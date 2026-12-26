@@ -8,7 +8,7 @@ import { FormHold, useFormHold } from "./form-hold";
 import { stopAt, useDraft } from "./fields";
 import { enterStays, Modal } from "./modal";
 import { Link, navigate } from "./router";
-import { SaveCancel, useSaving, type Saving, type Submit } from "./save-cancel";
+import { SaveCancel, useSaving, type Before, type Saving, type Submit } from "./save-cancel";
 
 type FormProps = {
   /** What Save reads. */
@@ -18,6 +18,8 @@ type FormProps = {
   busy?: boolean;
   /** Beside Save and Cancel: what refused the whole save. */
   actions?: ReactNode;
+  /** Asked before a save. */
+  before?: Before;
   /** Whether it saved. */
   onSubmit: () => Promise<boolean>;
   children: ReactNode;
@@ -43,7 +45,7 @@ const send = (submit: FormProps["onSubmit"], hold: ReturnType<typeof useFormHold
 
 function Buttons(props: FormProps & { saving: Saving; changed?: boolean; onCancel: () => void; className?: string }) {
   return (
-    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} saving={props.saving} disabled={props.busy || props.ready === false} idle={props.changed === false} onCancel={props.onCancel}>
+    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} saving={props.saving} disabled={props.busy || props.ready === false} idle={props.changed === false} before={props.before} onCancel={props.onCancel}>
       {props.actions}
     </SaveCancel>
   );
@@ -78,7 +80,7 @@ export function Dialog(
         event.preventDefault();
         hold.attempt(true);
         if (hold.held) setTimeout(stopAt); // Once React has drawn the refusals.
-        else if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(send(props.onSubmit, hold));
+        else if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(send(props.onSubmit, hold), props.before);
       }}
     >
       {props.loading ? (
@@ -144,7 +146,7 @@ export function FormPage(props: FormProps & PageParts & { changed: boolean; rese
         event.preventDefault();
         hold.attempt(true);
         if (hold.held) setTimeout(stopAt); // Once React has drawn the refusals.
-        else if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(send(props.onSubmit, hold));
+        else if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(send(props.onSubmit, hold), props.before);
       }}
     >
       <FormHold hold={hold}>
@@ -177,7 +179,7 @@ export function Refusals() {
   return draft.failed ? <ErrorBox error={draft.failed} /> : null;
 }
 
-type DraftForm = Omit<FormProps, "busy" | "actions" | "before" | "onSubmit">;
+type DraftForm = Omit<FormProps, "busy" | "actions" | "onSubmit">;
 
 /** A Dialog over a form `DraftProvider`: Save sends its Draft. */
 export function DraftDialog(props: DraftForm & { label: string; head?: ReactNode; dirty?: boolean; loading?: boolean; onClose: () => void }) {

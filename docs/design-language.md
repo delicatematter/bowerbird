@@ -454,7 +454,7 @@ What `design-check` lets through, each with its reason:
 | `count` | `src/words.ts (16)` `src/title-draft.ts (5)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx` `src/title-preview.tsx` `src/title-seasons.tsx` `src/title-side.tsx` | One Title's files or episodes, on its page and its dialogs |
 | `count` | `src/import-screen.tsx (2)` | How far an import is, and the seasons a show on disk opens to |
 | `count` | `src/scan-progress.ts` `src/library-search.tsx` | How far a run is, in files read or in Titles |
-| `count` | `src/fields.tsx` `src/pages/ImportStep.tsx (2)` | Which row of which list, for a screen reader; it counts no Title |
+| `count` | `src/fields.tsx` `src/pages/ImportStep.tsx (3)` | Which row of which list, for a screen reader; it counts no Title |
 | `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
 | `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused Media path |
 | `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |

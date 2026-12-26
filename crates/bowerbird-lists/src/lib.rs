@@ -7,7 +7,7 @@ mod list;
 mod operations;
 mod read;
 
-pub use barred::{bar, barred_count};
+pub use barred::bar;
 pub use follow::{Followed, Handles, Lists};
 pub use list::{List, ListSource, validate_list};
 pub use operations::register;

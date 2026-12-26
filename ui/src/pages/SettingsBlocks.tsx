@@ -7,7 +7,7 @@ import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { AskDelete } from "../delete";
 import { useHold, useRefusal } from "../form-hold";
-import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When, withCode } from "../common";
+import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useChoices, useMediaPaths, refusalWords, When, withCode } from "../common";
 import { SWITCH_PATH } from "../compare";
 import { NotFound } from "../not-found";
 import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
@@ -30,9 +30,11 @@ import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { ConnectButton } from "../connect-button";
 import { askRow, reachedAsked, useReachTest } from "../reach";
-import { ButtonPrimary, ButtonSecondary, CheckedMark } from "../button";
+import { ButtonPrimary, ButtonSecondary, CheckedMark, type Asked } from "../button";
 import { settingsSaved as saved, useSettings } from "../settings";
 import { clientIn, isClient } from "../download-client";
+import { LIST, hasKey, keyGiven, readsAnew, withKind } from "../lists";
+import { useListPreview } from "../list-preview";
 import { at, withAt } from "../tree";
 import { configApplied, type LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -43,6 +45,10 @@ import type {
   Field,
   Item,
   JellyfinTestOutput,
+  List,
+  ListAnswer,
+  ListSource,
+  ListTestOutput,
   MediaPathStatus,
   Mode,
   PlexTestOutput,
@@ -71,6 +77,8 @@ import {
   ALLOWS_NO_ONE,
   REQUIRED,
   SHADOW,
+  wholeNumber,
+  choiceWords,
   configItemWords,
   configKindMany,
   configKindOne,
@@ -552,13 +560,13 @@ function LibraryTrouble() {
  * How a Config item's fields read and write it in the nearest Draft. `item` is as edited; `errors` what the last save
  * refused of it.
  */
-export function useItemAccess(props: { kind: string; id: string; file?: Item; input?: Access["input"]; base?: string }) {
-  const { kind, id, file, input, base } = props;
+export function useItemAccess(props: { kind: string; id: string; file?: Item; /** What a new one holds before its first edit. */ start?: unknown; input?: Access["input"]; base?: string }) {
+  const { kind, id, file, start, input, base } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
   // As its edits began; undefined for a new one, with nothing to go back to.
   const original = drafted?.original !== undefined ? drafted.original : file ? (file.item ?? null) : undefined;
-  const item = drafted ? drafted.item : original;
+  const item = drafted ? drafted.item : (original ?? (file ? null : start));
   const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
   const replace = (next: unknown) => draft.setItem(kind, id, next, file ? original : undefined);
   const access: Access = {
@@ -597,10 +605,19 @@ export function ItemErrors({ file, errors, fields, base = "" }: { file?: Item; e
   );
 }
 
+/** A List's form shows the keys its kind takes. */
+const listAccess = (access: Access, item: Partial<List>, replace: (next: unknown) => void): Access => ({
+  ...access,
+  shows: ({ key }) => hasKey(item, key),
+  given: (key) => keyGiven(item, key),
+  write: (key, value) => (key === "kind" ? replace(withKind(item, value as ListSource)) : access.write(key, value)),
+});
+
 /** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
-function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item }) {
+function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item; start?: unknown }) {
   const { kind, id, file, fields } = props;
-  const { access, drafted, errors } = useItemAccess(props);
+  const { access: own, item, drafted, errors, replace } = useItemAccess(props);
+  const access = kind === LIST ? listAccess(own, (item ?? {}) as Partial<List>, replace) : own;
   return (
     <>
       <ItemErrors file={file} errors={errors} fields={fields} />
@@ -642,6 +659,8 @@ export function ConfigList({ kind }: { kind: string }) {
       {head}
       {items.length === 0 ? (
         <Empty title={`No ${many}`} />
+      ) : kind === LIST ? (
+        <ListRows key={saves} items={items} onEdit={(id) => setOpen({ id })} />
       ) : kind in TESTS ? (
         <TestedRows key={saves} kind={kind} items={items} onEdit={(id) => setOpen({ id })} />
       ) : (
@@ -667,6 +686,53 @@ export function ConfigList({ kind }: { kind: string }) {
 
 /** The kinds whose rows show whether each server answers, and the test that reads them. */
 const TESTS: Record<string, string> = { jellyfin_sink: "jellyfin_test", plex_server: "plex_test" };
+
+const LIST_COLUMNS: Columns = { name: "lists", widths: ["200px", "160px", null, "100px", "480px"], narrow: ["140px", "130px", null, "72px", "300px"] };
+
+/** Lists, each with how many Titles it holds: read when drawn, and by its Connect. One that is off is not read. */
+function ListRows({ items, onEdit }: { items: Item[]; onEdit: (id: string) => void }) {
+  const { answer, testing, failed, test } = useReachTest<ListTestOutput>("list_test");
+  const asked = (one: ListAnswer | undefined, failed?: OperationError): Asked | undefined =>
+    failed ? { ok: false, reason: failed.message } : one && (one.error === null ? { ok: true } : { ok: false, reason: one.error });
+  return (
+    <ColumnTable columns={LIST_COLUMNS} className="stack config-rows">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>Name</th>
+          <th>Kind</th>
+          <th>Profile</th>
+          <th className="num">Titles</th>
+          <th />
+        </TableRow>
+      </thead>
+      <tbody>
+        {items.map((file) => {
+          const list = (file.item ?? {}) as Partial<List>;
+          const on = list.enabled !== false;
+          const read = answer?.lists[file.id];
+          return (
+            <ConfigRow
+              key={file.id}
+              kind={LIST}
+              file={file}
+              off={!on}
+              onEdit={() => onEdit(file.id)}
+              connect={{
+                disabled: !on || file.errors.length > 0,
+                connect: () => test().then(({ answer, failed }) => asked(answer?.lists[file.id], failed)),
+                known: on ? (testing ? "asking" : asked(read, failed)) : undefined,
+              }}
+            >
+              <td data-label="Kind">{list.kind && choiceWords(list.kind)}</td>
+              <td data-label="Profile">{list.profile}</td>
+              <td className="num" data-label="Titles">{on ? read?.titles != null && wholeNumber(read.titles) : <span className={pillClass("off")}>Off</span>}</td>
+            </ConfigRow>
+          );
+        })}
+      </tbody>
+    </ColumnTable>
+  );
+}
 
 type Tested = JellyfinTestOutput | PlexTestOutput;
 const answersOf = (tested: Tested): Record<string, Reached | null> => ("sinks" in tested ? tested.sinks : tested.servers);
@@ -708,7 +774,8 @@ function addressOf(file: Item): string {
   return typeof url === "string" ? url : "";
 }
 
-function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; address?: string; connect?: Pick<Parameters<typeof ConnectButton>[0], "connect" | "known"> }) {
+/** `children`: its cells between its name and its actions. */
+function ConfigRow(props: { kind: string; file: Item; off?: boolean; onEdit: () => void; address?: string; connect?: Pick<Parameters<typeof ConnectButton>[0], "connect" | "known" | "disabled">; children?: ReactNode }) {
   const { kind, file } = props;
   const id = file.id;
   const actions = (
@@ -720,12 +787,13 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; addres
     </>
   );
   return (
-    <TableRow rowStyle="plain" data-item={`${kind}/${id}`} opens={props.onEdit}>
+    <TableRow rowStyle={props.off ? "off" : "plain"} data-item={`${kind}/${id}`} opens={props.onEdit}>
       <td className="row-name">
         {id}
         <ItemTrouble file={file} />
       </td>
       {props.address !== undefined && <AddressCell url={props.address} />}
+      {props.children}
       <td className="row-actions">
         {props.connect ? (
           <ConnectButton name={id} {...props.connect}>
@@ -806,7 +874,9 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const { kind, back, onDone } = props;
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  const choices = useChoices();
   const draft = useDraft();
+  const preview = useListPreview();
   const [name, setName] = useState("");
   const one = configKindOne(kind) ?? kind;
   const adding = props.id === undefined;
@@ -814,6 +884,8 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const fields = schema.status === "ready" ? (schema.value.fields[kind] ?? []) : undefined;
   const found = list.status === "ready" ? list.value.kinds[0] : undefined;
   const file = adding ? undefined : found?.items.find((item) => item.id === id);
+  // A List starts with the Profile a Title a person adds starts with.
+  const start = fields && { ...blank(fields), ...(kind === LIST && choices.status === "ready" && { profile: choices.value.new_want_profile_id }) };
   const taken = adding && (found?.items ?? []).some((item) => item.id === id);
   const [problem, leave] = useRefusal(!adding ? undefined : name === "" ? REQUIRED : taken ? "taken" : undefined, name);
   // Typing its name drafts a new item, each field at its default, so Save can send it with nothing else changed.
@@ -821,7 +893,16 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
     const to = typedName(typed);
     setName(to);
     if (to === id || !fields) return;
-    const item = draft.items[`${kind}/${id}`]?.item ?? blank(fields);
+    let item = draft.items[`${kind}/${id}`]?.item ?? start;
+    // A Secret typed before the name is one of the item as it is named now.
+    for (const [secret, value] of Object.entries(draft.secrets)) {
+      const own = `${kind}.${id}.`;
+      if (!secret.startsWith(own)) continue;
+      const moved = `${kind}.${to}.${secret.slice(own.length)}`;
+      draft.setSecret(secret, undefined);
+      draft.setSecret(moved, value);
+      item = Object.fromEntries(Object.entries(item as object).map(([key, held]) => [key, held === secret ? moved : held]));
+    }
     draft.setItem(kind, id, null, null);
     draft.setItem(kind, to, item, undefined);
   };
@@ -845,28 +926,42 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
           </div>
         </div>
       )}
-      <ItemFields kind={kind} id={id} fields={fields} file={file} />
+      <ItemFields kind={kind} id={id} fields={fields} file={file} start={start} />
     </>
   );
   const drafted = draft.items[`${kind}/${id}`];
-  const dirty = adding ? name !== "" || (fields !== undefined && !same(drafted?.item, blank(fields))) : draft.changes > 0;
+  const dirty = adding ? name !== "" || (fields !== undefined && !same(drafted?.item, start)) : draft.changes > 0;
   const ready = !!fields && id !== "";
   const named = configItemWords(kind, id) ?? id;
   const label = adding ? `Add ${one}` : named;
+  const submit = adding ? "Add" : "Save";
+  const list_item = (drafted?.item ?? file?.item ?? start) as Partial<List> | undefined;
+  const typed = Object.entries(draft.secrets).some(([secret]) => secret.startsWith(`${kind}.${id}.`));
+  const previews = kind === LIST && !!list_item && readsAnew(list_item, file?.item as Partial<List> | undefined, typed);
   return back ? (
-    <DraftPage title={adding ? label : id} back={back} submit={adding ? "Add" : "Save"} ready={ready} after={props.after}>
+    <DraftPage title={adding ? label : id} back={back} submit={submit} ready={ready} after={props.after}>
       {body}
     </DraftPage>
   ) : (
     <DraftDialog
       label={label}
       dirty={dirty}
-      submit={adding ? "Add" : "Save"}
+      submit={previews ? "Preview" : submit}
+      before={
+        previews
+          ? async (shown) => {
+              if (!(await draft.check())) return "refused";
+              shown();
+              return preview.ask({ list_id: id, list: list_item as List, secrets: draft.secrets }, submit);
+            }
+          : undefined
+      }
       ready={ready}
-      loading={!failed && (!fields || list.status !== "ready")}
+      loading={!failed && (!fields || list.status !== "ready" || (kind === LIST && choices.status === "loading"))}
       onClose={onDone}
     >
       {body}
+      {preview.dialog}
     </DraftDialog>
   );
 }

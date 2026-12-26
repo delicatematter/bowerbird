@@ -853,6 +853,36 @@ mod tests {
     }
 
     #[test]
+    fn a_title_on_several_lists_matches_each_and_one_on_none_only_is_not() {
+        let lists = BTreeSet::from(["friends", "sunday-films"].map(ListId::new));
+        let nothing = BTreeSet::new();
+        let title = |lists| Known {
+            kind: Kind::Film,
+            year: None,
+            status: None,
+            lists: Some(lists),
+            facts: None,
+        };
+        for (lists, test, value, holds) in [
+            (&lists, "is", "friends", true),
+            (&lists, "is", "sunday-films", true),
+            (&lists, "is", "sunday", false),
+            (&lists, "is_not", "friends", false),
+            (&lists, "is_not", "critics", true),
+            (&nothing, "is", "friends", false),
+            (&nothing, "is_not", "friends", true),
+        ] {
+            let condition = condition("list", test, &[value]);
+            assert_eq!(condition.validate("c"), [], "{test} {value}");
+            assert_eq!(
+                condition.holds(&title(lists), &Given::default()),
+                holds,
+                "{test} {value}"
+            );
+        }
+    }
+
+    #[test]
     fn all_or_any_of_a_rules_conditions() {
         let said = facts();
         let title = Known {

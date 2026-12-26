@@ -2,17 +2,20 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { BinButton } from "./bin";
 import { ButtonSecondary } from "./button";
-import { ErrorBox, Spinner, toOperationError, useMediaPaths } from "./common";
+import { call } from "./api";
+import { ErrorBox, Spinner, toOperationError, useLoad, useMediaPaths } from "./common";
 import { AskDelete } from "./delete";
 import { same } from "./draft";
 import { FieldError } from "./fields";
 import { Dialog } from "./form";
+import { LIST } from "./lists";
+import { configApplied } from "./live";
 import { Segment, Segmented } from "./segmented";
 import { SampleMenu } from "./sample-menu";
 import { refusedFields, saveSettings } from "./settings-save";
 import { addedAndRemoved, FACTS, factInfo, isWhole, matchedBy, offered, PROBE, probeOf, TAG_FACTS, TAG_RULE_SET, takesOne, testsOf, testWord, trimmed, valueOf, valueWord, withFact, withTest, type TagCondition, type TagRule } from "./tag-rules";
 import { TagAdder } from "./title-head";
-import type { OperationError, SaveFieldError } from "./types";
+import type { ConfigListOutput, OperationError, SaveFieldError } from "./types";
 import { countOf, REQUIRED } from "./words";
 import { useRefusal } from "./form-hold";
 import { afterPress } from "./press";
@@ -201,6 +204,7 @@ function Values({ condition, onChange }: { condition: TagCondition; onChange: (v
   const { fact, test, values } = condition;
   const info = factInfo(fact);
   if (info?.words) return <WordChips values={values} words={Object.fromEntries(info.words.map((word) => [word, valueWord(fact, word)]))} add={`Add ${info.word}`} or onChange={onChange} />;
+  if (info?.holds === "list") return <ListChips values={values} onChange={onChange} />;
   const one = takesOne(test);
   return <ValueChips fact={fact} values={values} full={one && values.length > 0} onChange={onChange} />;
 }
@@ -258,6 +262,16 @@ function WordChips({ values, words, add, or, onChange }: { values: string[]; wor
       )}
     </Chips>
   );
+}
+
+/** The Lists there are, to pick from; one named here and gone since stays. */
+function ListChips({ values, onChange }: { values: string[]; onChange: (values: string[]) => void }) {
+  const lists = useLoad(`config_list:${LIST}`, () => call<ConfigListOutput>("config_list", { kind: LIST }), configApplied);
+  if (lists.status === "loading") return <Spinner />;
+  if (lists.status === "failed") return <ErrorBox error={lists.error} />;
+  const ids = (lists.value.kinds[0]?.items ?? []).map(({ id }) => id);
+  if (ids.length + values.length === 0) return <span className="muted">No Lists</span>;
+  return <WordChips values={values} words={Object.fromEntries(ids.map((id) => [id, id]))} add="Add List" or onChange={onChange} />;
 }
 
 /** Enter adds what is typed, and so does leaving the box, so Done never drops a value. */

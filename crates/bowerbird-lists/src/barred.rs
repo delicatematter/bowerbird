@@ -20,10 +20,6 @@ pub fn bar(connection: &mut Connection, kind: Kind, ids: &[u64]) -> Result<(), S
     Ok(transaction.commit()?)
 }
 
-pub fn barred_count(connection: &Connection) -> Result<u32, StoreError> {
-    Ok(connection.query_row("SELECT COUNT(*) FROM list_barred", [], |row| row.get(0))?)
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct Barred(HashSet<(bool, u64)>);
 

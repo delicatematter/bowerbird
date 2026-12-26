@@ -47,6 +47,9 @@ A run lists each source's films and shows, then takes them one at a time through
 **Cost:** two more calls per source. When one fails, nothing is offered from that source and the import goes on.
 **Revisit if:** they give the keys to a client they trust.
 
+### Setup offers their lists, each with a tick
+Which come in, which are off and why one refuses: [lists.md](lists.md#lists-from-radarr-and-sonarr).
+
 ### Setup's run is kept in the store once it has read its sources
 **Chose:** a run in setup writes what it read (`import_waiting`, and `import_waiting_item` with a row per film or show) before it looks on disk, and deletes it when all of it is in. A start goes on with it (`Importer::resume`): it looks on disk again, then waits or brings the rest in. What a person typed and has not confirmed stays in the page.
 **Over:** asking for the addresses and keys again; keeping the keys; keeping the folders found, which the disk may contradict by then.

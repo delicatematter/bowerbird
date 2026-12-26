@@ -98,7 +98,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
     },
     ScheduleDefault {
         name: ScheduleName::ListSync,
-        description: "Reads each List and wants what is new on it.",
+        description: "Reads each List and asks for what is new on it.",
         enabled: false,
         when: Span::hours(1),
         follows: Some("a List is enabled"),

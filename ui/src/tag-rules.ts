@@ -52,7 +52,7 @@ export const factsAdded = (set: TagRuleSet) => [...new Set((set.rules ?? []).fla
 
 // ---- One rule
 
-export type FactInfo = { fact: string; word: string; sample: string; of: "Films and shows" | "Films" | "Shows"; holds: "text" | "word" | "language" | "country" | "number" | "tag"; words?: string[] };
+export type FactInfo = { fact: string; word: string; sample: string; of: "Films and shows" | "Films" | "Shows"; holds: "text" | "word" | "language" | "country" | "number" | "tag" | "list"; words?: string[] };
 
 export const FACTS: FactInfo[] = [
   { fact: "kind", word: "Kind", sample: "film, show", of: "Films and shows", holds: "word", words: ["film", "show"] },
@@ -64,6 +64,7 @@ export const FACTS: FactInfo[] = [
   { fact: "rating", word: "Rating", sample: "7.8", of: "Films and shows", holds: "number" },
   { fact: "votes", word: "Votes", sample: "1200", of: "Films and shows", holds: "number" },
   { fact: "tag", word: "Tag", sample: "kids, bbc", of: "Films and shows", holds: "tag" },
+  { fact: "list", word: "List", sample: "friends, sunday-films", of: "Films and shows", holds: "list" },
   { fact: "keyword", word: "Keyword", sample: "adult animation, christmas", of: "Films", holds: "text" },
   { fact: "studio", word: "Studio", sample: "Pixar, A24", of: "Films", holds: "text" },
   { fact: "network", word: "Network", sample: "BBC One, HBO", of: "Shows", holds: "text" },

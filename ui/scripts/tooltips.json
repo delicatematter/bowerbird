@@ -64,7 +64,7 @@
   "profile: tolerance": "How far off target a file may be.",
   "schedule: certificate": "Gets and renews the Let's Encrypt certificate.",
   "schedule: library_scan": "Finds files added or removed outside Bowerbird.",
-  "schedule: list_sync": "Reads each List and wants what is new on it.",
+  "schedule: list_sync": "Reads each List and asks for what is new on it.",
   "schedule: metadata_refresh": "Looks each Title up again, the newest ones most often.",
   "schedule: new_releases": "Reads each Tracker's newest Releases for what is wanted.",
   "schedule: prowlarr_sync": "Adds and removes Trackers as Prowlarr has them.",
