@@ -26,6 +26,13 @@ compare:
   sonarr:
     api_key: compare.sonarr.api_key
     url: http://127.0.0.1:1/
+deluge:
+  category: films
+  password: deluge.password
+  path_mappings:
+  - client: /downloads
+    local: /data
+  url: http://127.0.0.1:1/
 downloads:
   client: transmission
   least_daily_progress: 3%
@@ -79,6 +86,14 @@ qbittorrent:
   - client: /downloads
     local: /data
   save_path: /downloads
+  url: http://127.0.0.1:1/
+  username: operator
+rtorrent:
+  category: films
+  password: rtorrent.password
+  path_mappings:
+  - client: /downloads
+    local: /data
   url: http://127.0.0.1:1/
   username: operator
 schedules:
