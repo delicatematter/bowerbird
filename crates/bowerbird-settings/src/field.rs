@@ -979,7 +979,7 @@ mod tests {
             keys,
             [
                 "resolution",
-                "compression",
+                "remux_only",
                 "min",
                 "max",
                 "target",

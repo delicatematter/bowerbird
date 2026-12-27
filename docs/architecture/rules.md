@@ -158,17 +158,16 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 **Revisit if:** Releases are judged on their files' sizes before the download, which a Listing seldom gives.
 
 ### A held file over a max keeps its Level, and one that takes none is below every Level
-**Chose:** a held file that meets no Level takes the first of its resolution whose min it meets, whatever that Level's max and compression. The score then decides, with its size off target. One that takes none even so, by resolution or under every min, is below every Level. It is upgraded like one below the top Level. An open Want searches for it and takes a Release of any Level. A done Want takes any Level from a Feed. A Release that meets no Level is still never taken.
+**Chose:** a held file that meets no Level takes the first that takes its resolution and source and whose min it meets, whatever that Level's max. The score then decides, with its size off target. One that takes none even so is below every Level. It is upgraded like one below the top Level. An open Want searches for it and takes a Release of any Level. A done Want takes any Level from a Feed. A Release that meets no Level is still never taken.
 **Over:** no Level for a file over the max, which let a 1080p Release replace a 2160p file with no score compared; a rule that a lower resolution never replaces a higher one, an exception to the score; storing the Level a file was taken at, which a change to the Profile makes wrong.
 **Because:** a file larger than its Level allows is a size mismatch, not a worse file, and tuning a max must not open the Library to any Release. An open Want still moves a file below every Level toward its target.
-The cost: a compressed file over the min of a lossless Level counts as that Level, so its size, not its name, ranks it.
-**Revisit if:** the quality of every adopted file is read from the media.
+**Revisit if:** files over a max are often kept where a smaller one is wanted.
 
-### Lossless is read from the name
-**Chose:** with `Level.compression`, `lossless` takes the parser's `remux` and `disc`, and `compressed` all else. A Level without it takes both. A name that states no source is compressed. A held file goes by the name it is recognized by, or by its size: one of a Level's resolution within `tolerance` of that Level's target meets it, and one that meets no Level goes by resolution and min alone.
-**Over:** size alone; every `UHD BluRay` as lossless.
+### A remux is read from the name
+**Chose:** a Level with `remux_only` takes only the parser's `remux` and `disc`. One without it takes both and all else. A held file goes by its stored source, and an unknown one is no remux.
+**Over:** size standing in for the name where the switch is on; every `UHD BluRay` as a remux.
 **Because:** 18% of 1080p remuxes are under 10 GB/h, the size of an encode. Most names with `UHD BluRay` and no more are encodes.
-A held file is on disk, so its size can stand in for a name that says nothing (on the owner's word).
+One rule for a Release and a held file keeps their scores comparable.
 **Revisit if:** remuxes are often listed without saying so.
 
 ### A Level an earlier one covers is warned of
@@ -179,18 +178,18 @@ A held file is on disk, so its size can stand in for a name that says nothing (o
 ## The shipped Profiles
 
 ### The shipped Levels
-**Chose:** one Level in each Profile, in GB/h. The 2160p Levels prefer HDR.
+**Chose:** one Level in each Profile, in GB/h. The 2160p Levels prefer HDR. None is `remux_only`, so size alone tells two of one resolution apart.
 
 | Level | min | target | max | in |
 |---|---|---|---|---|
-| 2160p lossless | 20 | 40 | 70 | `2160p-lossless` |
-| 2160p compressed | 3 | 9 | 23 | `2160p-compressed` |
-| 1080p lossless | 7 | 20 | 30 | `1080p-lossless` |
-| 1080p compressed | 0.8 | 3.3 | 12 | `1080p-compressed` |
+| 2160p | 20 | 40 | 70 | `2160p-lossless` |
+| 2160p | 3 | 9 | 23 | `2160p-compressed` |
+| 1080p | 7 | 20 | 30 | `1080p-lossless` |
+| 1080p | 0.8 | 3.3 | 12 | `1080p-compressed` |
 
 `any` takes 0 to 200 of any resolution, with no target.
 **Over:** lower Levels under it by default. Setup asks instead.
-**Because:** the ranges come from 27,497 real Releases and published disc bitrates. The lossless targets and maxes are set by choice inside what those show.
+**Because:** the ranges come from 27,497 real Releases and published disc bitrates. The targets and maxes of the two larger ones are set by choice inside what those show.
 **Revisit if:** the sizes of Releases taken drift from these.
 
 ### `any` takes the largest and does not search again
@@ -210,13 +209,13 @@ A held file is on disk, so its size can stand in for a name that says nothing (o
 
 | Profile | Gets |
 |---|---|
-| `2160p-compressed` | 1080p of both kinds: 0.8, 20 and 30 |
-| `2160p-lossless` | 2160p compressed: 3, 9 and 23; then 1080p lossless: 7, 20 and 30 |
-| `1080p-lossless` | 1080p compressed: 0.8, 3.3 and 12; then 720p: 0.6, 1.7 and 6 |
+| `2160p-compressed` | 1080p: 0.8, 20 and 30 |
+| `2160p-lossless` | 2160p: 3, 9 and 23; then 1080p: 7, 20 and 30 |
+| `1080p-lossless` | 1080p: 0.8, 3.3 and 12; then 720p: 0.6, 1.7 and 6 |
 | `1080p-compressed` | 720p: 0.6, 1.7 and 6 |
 
 **Over:** a setup step that asks about each Profile.
-**Because:** setup asks for as little as it can. A new person has something to watch sooner, and it is replaced once the better one is out. Under a 2160p Profile, a lossless 1080p copy is worth more than a compressed one, so the 1080p range of both kinds runs from the compressed min to the lossless max and aims at the lossless target. The 720p min and target are the 5th percentile and the median of 5,190 real 720p Releases, 0.56 and 1.65 GB/h; 95% are under 4.1. The 720p max is near Radarr's default, 100 MB a minute or 6.3 GB/h (Sonarr's is 130, 8.2). Both prefer 95 MB a minute, 6 GB/h, at every resolution, which fewer than 5% of 720p Releases reach.
+**Because:** setup asks for as little as it can. A new person has something to watch sooner, and it is replaced once the better one is out. Under a 2160p Profile, a large 1080p copy is worth more than a small one, so 1080p aims at the target and max of `1080p-lossless`. Under `2160p-compressed` it starts from the min of `1080p-compressed`. The 720p min and target are the 5th percentile and the median of 5,190 real 720p Releases, 0.56 and 1.65 GB/h; 95% are under 4.1. The 720p max is near Radarr's default, 100 MB a minute or 6.3 GB/h (Sonarr's is 130, 8.2). Both prefer 95 MB a minute, 6 GB/h, at every resolution, which fewer than 5% of 720p Releases reach.
 **Revisit if:** many people take the lower Levels off.
 
 ### An older install is set up at its first start

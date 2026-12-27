@@ -51,7 +51,6 @@ import {
   type SavedScoring,
 } from "../tuner";
 import type {
-  Compression,
   ConfigListOutput,
   ConfigSchemaOutput,
   Field,
@@ -66,12 +65,11 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, countOf, itemTroubleWord, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, rateBytes, rateLabel, sizeLabel, trackerTroubleWord, typedName, percentValue, NOT_SET, REQUIRED, withoutYear } from "../words";
+import { DEFAULT_NOT_SAVED, countOf, itemTroubleWord, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, REMUX_ONLY_WORD, rateBytes, rateLabel, sizeLabel, trackerTroubleWord, typedName, percentValue, NOT_SET, REQUIRED, withoutYear } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 import { TableRow, rowClick } from "../table-row";
 
-const COMPRESSIONS: Compression[] = ["lossless", "compressed"];
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
 /** How many Titles whose files arrived last Fitting offers. */
 const OFFERED = 10;
@@ -595,7 +593,9 @@ function ProfilePanel(props: {
             <TableRow rowStyle="head">
               <th>Priority</th>
               <th>Resolution</th>
-              <th>Compression</th>
+              <th>
+                {REMUX_ONLY_WORD} <Help tip="tuner.remux_only" about={REMUX_ONLY_WORD} />
+              </th>
               <th>Smallest</th>
               <th>Target</th>
               <th>Largest</th>
@@ -688,19 +688,8 @@ function LevelRow(props: {
           ))}
         </select>
       </td>
-      <td data-label="Compression">
-        <select
-          aria-label={`${name} compression`}
-          value={level.compression ?? ""}
-          onChange={(event) => set((l) => void (l.compression = (event.target.value as Compression) || undefined))}
-        >
-          <option value="">Any</option>
-          {COMPRESSIONS.map((compression) => (
-            <option key={compression} value={compression}>
-              {COMPRESSION_WORDS[compression]}
-            </option>
-          ))}
-        </select>
+      <td data-label={REMUX_ONLY_WORD}>
+        <Checkbox type="inside-table-row" label={`${name} ${REMUX_ONLY_WORD}`} on={level.remux_only ?? false} onChange={(on) => set((l) => void (l.remux_only = on || undefined))} />
       </td>
       {rate("min", "Smallest")}
       {rate("target", "Target")}

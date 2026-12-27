@@ -40,18 +40,16 @@ pub struct Profile {
 #[serde(deny_unknown_fields)]
 // The editor's columns in the order a Level is read out
 // ("1080p 2.5GB/h to 10GB/h, target 5GB/h"), not the schema's alphabetical one.
-#[schemars(extend("x-order" = ["resolution", "compression", "min", "max", "target", "prefer_hdr"]))]
+#[schemars(extend("x-order" = ["resolution", "remux_only", "min", "max", "target", "prefer_hdr"]))]
 pub struct Level {
     /// The resolution this Level takes.
     ///
     /// SD covers 480p, 576p and DVDs of unknown resolution. Any takes every resolution, unknown
     /// included.
     pub resolution: LevelResolution,
-    /// A remux or a full disc, by its name, is lossless.
-    ///
-    /// If empty, both.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compression: Option<Compression>,
+    /// Take only a Release whose name says Remux or full disc.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remux_only: bool,
     /// The smallest file, per hour of running time.
     ///
     /// If empty, half of `target`, or no lower limit if that is empty too.
@@ -86,25 +84,6 @@ text_enum! {
     }
 }
 
-text_enum! {
-    /// Read from the name alone: some 1080p remuxes are as small as an encode, so a size
-    /// cannot tell. A name that says neither is `compressed`.
-    #[derive(PartialOrd, Ord)]
-    pub enum Compression ("compression") {
-        Lossless = "lossless",
-        Compressed = "compressed",
-    }
-}
-
-impl Compression {
-    pub fn of(quality: &Quality) -> Self {
-        match quality.modifier {
-            Some(Modifier::Remux | Modifier::Disc) => Self::Lossless,
-            _ => Self::Compressed,
-        }
-    }
-}
-
 impl LevelResolution {
     pub fn takes(self, resolution: Option<Resolution>, source: Option<Source>) -> bool {
         match self {
@@ -124,10 +103,11 @@ impl Level {
     /// Whether it takes `quality`, its size aside.
     pub fn takes(&self, quality: &Quality) -> bool {
         self.resolution.takes(quality.resolution, quality.source)
-            && (self.compression).is_none_or(|one| one == Compression::of(quality))
+            && (!self.remux_only || quality.is_remux_or_disc())
     }
 
-    /// `quality` with the resolution and compression this Level takes in place of any it does not.
+    /// `quality` with the resolution this Level takes in place of another, and a remux where it
+    /// takes only those.
     #[must_use]
     pub fn nearest(&self, quality: &Quality) -> Quality {
         let mut near = *quality;
@@ -140,23 +120,18 @@ impl Level {
                 LevelResolution::Any => near.resolution,
             };
         }
-        if self
-            .compression
-            .is_some_and(|one| one != Compression::of(&near))
-        {
-            near.modifier = match self.compression {
-                Some(Compression::Lossless) => Some(Modifier::Remux),
-                _ => None,
-            };
+        if self.remux_only && !near.is_remux_or_disc() {
+            near.modifier = Some(Modifier::Remux);
         }
         near
     }
 
-    /// `2160p lossless`, or `2160p` when it takes both.
+    /// `2160p remux only` when that is on, or `2160p`.
     pub fn kind(&self) -> String {
-        match self.compression {
-            Some(compression) => format!("{} {compression}", self.resolution),
-            None => self.resolution.to_string(),
+        if self.remux_only {
+            format!("{} remux only", self.resolution)
+        } else {
+            self.resolution.to_string()
         }
     }
 
@@ -209,8 +184,8 @@ impl Profile {
 /// A Profile item as older builds wrote it, in the shape this one reads:
 /// `tolerance_percent: 10` as `tolerance: 10%` and a Level's `min_gb_per_hour: 1.8` (and `max_`, `target_`) as
 /// `min: 1.8GB/h`, to the byte, so it judges as it did. A target past the max, once how to ask
-/// for the largest, goes: no target asks for the same. `None` when nothing is old, or an old key's
-/// value is not a number 0 or more, which Config then refuses by its key.
+/// for the largest, goes: no target asks for the same. A Level's
+/// `compression` goes. `None` when nothing is old, or an old key's value is not a number 0 or more, which Config then refuses by its key.
 pub fn rewrite_older(item: &serde_json::Value) -> Option<serde_json::Value> {
     let mut item = item.clone();
     let map = item.as_object_mut()?;
@@ -240,6 +215,7 @@ pub fn rewrite_older(item: &serde_json::Value) -> Option<serde_json::Value> {
                 rewrote = true;
             }
         }
+        rewrote |= level.remove("compression").is_some();
         let rate = |end: &str| serde_json::from_value::<Rate>(level.get(end)?.clone()).ok();
         if let (Some(target), Some(max)) = (rate("target"), rate("max"))
             && target.bytes() > max.bytes()
@@ -395,6 +371,18 @@ mod tests {
                 {"resolution": "sd", "max": "2GB/h", "target": "2GB/h"},
             ]})),
             "a target past the max asked for the largest"
+        );
+        assert_eq!(
+            rewrite(json!({"levels": [
+                {"resolution": "2160p", "compression": "lossless", "min": "20GB/h"},
+                {"resolution": "2160p", "compression": "compressed", "min": "3GB/h"},
+                {"resolution": "1080p", "min": "7GB/h"},
+            ]})),
+            Some(json!({"levels": [
+                {"resolution": "2160p", "min": "20GB/h"},
+                {"resolution": "2160p", "min": "3GB/h"},
+                {"resolution": "1080p", "min": "7GB/h"},
+            ]}))
         );
         assert_eq!(rewrite(json!({"tolerance": "10%"})), None);
         assert_eq!(rewrite(json!({"tolerance_percent": -2})), None);

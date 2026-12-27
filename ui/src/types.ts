@@ -836,12 +836,6 @@ export type Comparison = {
 /** Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
 export type ComparisonReason = "level_up" | "level_down" | "held_pre_release" | "held_no_level" | "held_incomplete" | "language_unlisted" | "language_up" | "language_down" | "score_up" | "score_short" | "done" | "same_file" | "maybe_same_file" | "file_shared" | "picked" | "locked";
 
-/**
- * Read from the name alone: some 1080p remuxes are as small as an encode, so a size
- * cannot tell. A name that says neither is `compressed`.
- */
-export type Compression = "lossless" | "compressed";
-
 export type ConfigAction = "create" | "update" | "delete" | "reset";
 
 /** One item changed by a save, with its new content (`None` once deleted). */
@@ -1530,7 +1524,8 @@ export type HdrFrom = "name" | "source";
 export type HdrSeen = "sdr" | "unread" | Hdr;
 
 export type HeldQuality = {
-  compression: Compression;
+  /** A remux or a full disc, by its name; else none. */
+  modifier: Modifier | null;
   /** Why its resolution is not known; none for a file no scan read since this was kept. */
   no_resolution: Unchecked | null;
   /** Set for a cam and the like, which no Profile takes. */
@@ -1863,12 +1858,6 @@ export type LeaveUpgrades = "queue" | "lock" | "skip";
 /** One rung of a Profile. Sizes are per hour of running time. */
 export type Level = {
   /**
-   * A remux or a full disc, by its name, is lossless.
-   * 
-   * If empty, both.
-   */
-  compression?: Compression | null;
-  /**
    * The largest file, per hour of running time.
    * 
    * If empty, double `target`, or no upper limit if that is empty too.
@@ -1882,6 +1871,8 @@ export type Level = {
   min?: Rate | null;
   /** Take a Release with HDR before one without. */
   prefer_hdr?: boolean;
+  /** Take only a Release whose name says Remux or full disc. */
+  remux_only?: boolean;
   /**
    * The resolution this Level takes.
    * 
@@ -1900,12 +1891,11 @@ export type Level = {
 
 /** One Level's answer for one release, for `profile_check`. */
 export type LevelCheck = {
-  /** Absent when it takes both. */
-  compression?: Compression | null;
   /** 1 is best. */
   level: number;
   met: boolean;
   on_target: boolean;
+  remux_only: boolean;
   resolution: LevelResolution;
   /** In words, with the numbers for the running time given. */
   why: string;
@@ -1920,12 +1910,6 @@ export type LevelResolution = "2160p" | "1080p" | "720p" | "sd" | "any";
 /** One rung of a Profile. Sizes are per hour of running time. */
 export type LevelSummary = {
   /**
-   * A remux or a full disc, by its name, is lossless.
-   * 
-   * If empty, both.
-   */
-  compression?: Compression | null;
-  /**
    * The largest file, per hour of running time.
    * 
    * If empty, double `target`, or no upper limit if that is empty too.
@@ -1939,6 +1923,8 @@ export type LevelSummary = {
   min?: Rate | null;
   /** Take a Release with HDR before one without. */
   prefer_hdr?: boolean;
+  /** Take only a Release whose name says Remux or full disc. */
+  remux_only?: boolean;
   /**
    * The resolution this Level takes.
    * 
@@ -5272,8 +5258,7 @@ export type UnmetTitle = {
   quality_met: boolean;
   /** What they would weigh at the target; absent when the Profile states no target. */
   target_bytes: number | null;
-  /** Absent when both do. */
-  target_compression: Compression | null;
+  target_remux_only: boolean;
   target_resolution: LevelResolution;
   title_id: TitleId;
   year: number | null;

@@ -411,7 +411,7 @@ A custom property set outside the theme block.
 | `--fold-gap` | From a folded Event's caret to its text |
 | `--number-box` | Narrower in a Tuner Level, whose row holds three (rule 44) |
 | `--col` `--col-narrow` | A list column's width, and on a narrow window |
-| `--cell` `--priority` `--resolution` `--compression` `--size` `--hdr` `--short` `--long` `--bin` | A Tuner Level's column widths |
+| `--cell` `--priority` `--resolution` `--remux` `--size` `--hdr` `--short` `--long` `--bin` | A Tuner Level's column widths |
 
 ## Exceptions
 
@@ -483,4 +483,4 @@ What `design-check` lets through, each with its reason:
 | `popup` | `.blackout` | The cover on the way to the Library, in place of a half drawn page |
 | `width` | `.search input` | It fills the header's search, which has the search width |
 | `width` | `.unit-input select.unit-menu` | A unit reads as a word, as wide as it is |
-| `width` | `.tuner-levels select:not(.unit-menu)` `.tuner-levels td:nth-child(3) select` | A Tuner Level's row (rule 44) |
+| `width` | `.tuner-levels select:not(.unit-menu)` | A Tuner Level's row (rule 44) |

@@ -146,6 +146,12 @@ impl Quality {
         });
     }
 
+    /// A remux or a full disc, as its name or the stored source says. A size cannot tell: some
+    /// 1080p remuxes are as small as an encode.
+    pub fn is_remux_or_disc(&self) -> bool {
+        matches!(self.modifier, Some(Modifier::Remux | Modifier::Disc))
+    }
+
     /// As a file holds it: a file's HDR is measured or stated (BEHAVIORS 8.1), never read
     /// from its Release's source. A disc image's headers are never read, so there its
     /// name's source reading stands, as for its Release.

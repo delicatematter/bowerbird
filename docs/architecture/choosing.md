@@ -19,8 +19,8 @@ A Profile is a short list of Levels, best first. Each Level is a resolution with
 
 ## The rule
 
-1. **Meets.** A Release meets a Level when it has that resolution, is lossless or compressed as the Level asks, and its size is between min and max. A Release that meets none is not taken, however long nothing else appears.
-2. **On target.** A Release or file is on target when its size is within `tolerance` of `target`. This decides when a Want is done. It also lets a held file of the Level's resolution meet the Level whatever compression its name gives. Past that, it never decides if a file is replaced.
+1. **Meets.** A Release meets a Level when it has that resolution, is a remux or a full disc where the Level is `remux_only`, and its size is between min and max. A Release that meets none is not taken, however long nothing else appears.
+2. **On target.** A Release or file is on target when its size is within `tolerance` of `target`. This decides when a Want is done. It never decides if a file is replaced.
 3. **Score.** A plain sum of the points in `scoring` (all rows: BEHAVIORS 4.3).
    - `level`: 5000 for each Level above the lowest.
    - `on_target`: 1000 at the target, falling in a straight line to 0 at the Level's min and max.
@@ -79,7 +79,7 @@ Two Levels may share a resolution. This one wants the disc copy and takes the we
 | Field | On | Meaning | When left out |
 |---|---|---|---|
 | `resolution` | Level | `2160p`, `1080p`, `720p`, `sd`, or `any` | required |
-| `compression` | Level | `lossless` (a remux or a full disc, by its name) or `compressed` (all else); a held file of the resolution also meets either on target | both |
+| `remux_only` | Level | takes only a remux or a full disc, by a Release's name or a held file's stored source | off |
 | `min`, `max` | Level | the sizes per hour that meet it | half and double of `target`; no limit when that is also left out |
 | `target` | Level | the size to aim for | the largest in range wins |
 | `prefer_hdr` | Level | HDR adds points; never required | off; on for the shipped 2160p Levels |
@@ -98,10 +98,10 @@ The timings and size spreads below were measured on 16 films and 10 seasons: 54 
 **Over:** absolute sizes, where one target starves a long film and bloats a short one.
 **Because:** one Profile then serves a 40-minute episode and a three-hour film. Sizes spread less per hour in 4 of 5 classes: the coefficient of variation falls from 0.53 to 0.41 for 4K web and from 0.21 to 0.13 for 4K remux. 1080p web is the exception, 0.35 to 0.38. Per hour also separates 4K episodes of Apple TV (about 11) from those of Amazon (about 7).
 
-### A Level says lossless or compressed; its size range does the rest
-**Chose:** lossless or compressed is read from the name. No other source is told apart, but cams and telesyncs are always refused.
+### A Level can take remuxes only; its size range does the rest
+**Chose:** one switch, `remux_only`, read from the name. No other source is told apart, but cams and telesyncs are always refused.
 **Over:** size alone; a field for each source.
-**Because:** of 27,497 Releases, 18% of the 1080p remuxes are under 10 GB/h, inside the range of encodes. `UHD BluRay` alone names mostly encodes, so it counts as compressed ([rules.md](rules.md#lossless-is-read-from-the-name)).
+**Because:** of 27,497 Releases, 18% of the 1080p remuxes are under 10 GB/h, inside the range of encodes. `UHD BluRay` alone names mostly encodes, so it is no remux ([rules.md](rules.md#a-remux-is-read-from-the-name)).
 
 ### A Feed waits an hour, counted from publish time
 **Chose:** `scoring.wait_for_better`, `1h`, one number for films and episodes and for every Profile.

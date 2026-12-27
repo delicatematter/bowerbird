@@ -2242,9 +2242,9 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict() {
 
     let list = world.list(json!({"outcome": "differed"})).await;
 
-    let takes = json!({"verdict": "takes", "level": "Level 1, 1080p compressed"});
+    let takes = json!({"verdict": "takes", "level": "Level 1, 1080p"});
     let turned_down = |by: &str, level: Value, reason: &str| json!({"verdict": "turned_down", "by": by, "level": level, "reason": reason});
-    let level_1 = json!("Level 1, 1080p compressed");
+    let level_1 = json!("Level 1, 1080p");
     assert_eq!(
         verdicts(&list),
         [
@@ -2565,7 +2565,7 @@ async fn a_pack_grab_of_unknown_size_is_measured_by_the_files_it_imported() {
     assert_eq!(items.len(), 1, "{list}");
     assert_eq!(
         items[0]["bowerbird"]["nothing"]["verdict"],
-        json!({"verdict": "takes", "level": "Level 1, 1080p compressed, on target"}),
+        json!({"verdict": "takes", "level": "Level 1, 1080p, on target"}),
         "{list}"
     );
 }
@@ -2628,12 +2628,12 @@ async fn a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films(
         [
             (
                 json!(2024),
-                json!({"verdict": "turned_down", "by": "same_named", "level": "Level 1, 1080p compressed",
+                json!({"verdict": "turned_down", "by": "same_named", "level": "Level 1, 1080p",
                     "reason": "turned down: fits 2 films of this name"})
             ),
             (
                 json!(1998),
-                json!({"verdict": "takes", "level": "Level 1, 1080p compressed"})
+                json!({"verdict": "takes", "level": "Level 1, 1080p"})
             ),
         ],
         "{list}"
