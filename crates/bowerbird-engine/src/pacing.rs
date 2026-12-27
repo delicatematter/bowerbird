@@ -136,7 +136,14 @@ pub(crate) fn refresh_age(title: &Title, parts: &[Part], now: i64) -> i64 {
     }
 }
 
-/// The wait before a Title whose lookup failed is tried again.
+/// The wait after a Title's `failures`th failed lookup in a row, when the fault was the source's:
+/// 5 minutes more each time, up to an hour, so it never outlasts the fault by long.
+pub(crate) fn source_down_wait(failures: u32) -> i64 {
+    const STEP: i64 = 5 * 60;
+    STEP * i64::from(failures.clamp(1, 12))
+}
+
+/// The wait before a Title the source answered for, but not with its facts, is tried again.
 pub(crate) const FAILED_BACKOFF: Backoff = Backoff {
     first: DAY,
     max: 7 * DAY,

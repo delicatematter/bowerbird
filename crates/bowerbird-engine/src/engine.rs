@@ -2735,8 +2735,9 @@ impl Engine {
         let looked_up = self.refresh_in_background(&task, now).await;
         let calls = source.requests_sent().saturating_sub(before);
         (self.inner.adopted_budget.lock().await).spend(u32::try_from(calls).unwrap_or(u32::MAX));
+        let failures = tries.saturating_add(1);
         let failed = |why| {
-            let wait = pacing::FAILED_BACKOFF.wait(tries.saturating_add(1));
+            let wait = pacing::FAILED_BACKOFF.wait(failures);
             (now.saturating_add(wait), Some(why))
         };
         let again = match looked_up {
@@ -2746,6 +2747,10 @@ impl Engine {
                     i64::try_from(wait.as_secs()).unwrap_or(i64::MAX).max(1)
                 });
                 Some((now.saturating_add(wait), None))
+            }
+            Ok(LookedUp::SourceDown(why)) => {
+                let wait = pacing::source_down_wait(failures);
+                Some((now.saturating_add(wait), Some(why)))
             }
             Ok(LookedUp::Failed(why)) => Some(failed(why)),
             Err(error) => Some(failed(error.to_string())),
@@ -2822,7 +2827,12 @@ impl Engine {
             }
             Err(error) => {
                 tracing::warn!(%title_id, %error, "refreshing a Title");
-                return Ok(LookedUp::Failed(error.message));
+                let down = matches!(error.kind, ErrorKind::Unavailable | ErrorKind::Forbidden);
+                return Ok(if down {
+                    LookedUp::SourceDown(error.message)
+                } else {
+                    LookedUp::Failed(error.message)
+                });
             }
         };
         let store = &self.inner.store;
@@ -10071,7 +10081,9 @@ async fn held_back(indexer: &dyn IndexerProtocol, error: &OperationError) -> Opt
 /// How the lookup of a stored Title ended.
 enum LookedUp {
     Refreshed,
-    /// Why.
+    /// The source gave no answer, an error of its own or a refusal, and which.
+    SourceDown(String),
+    /// Why, such as an id the source does not know.
     Failed(String),
     /// `OperationError::held_back`, and its `retry_after`.
     HeldBack(Option<Duration>),

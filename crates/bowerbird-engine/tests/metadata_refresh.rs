@@ -30,12 +30,13 @@ use serde_json::json;
 
 const HOUR: i64 = 3600;
 
-/// Films by TMDB id, each looked up as last set; the ids in `down` fail, and those in `held` are
-/// held back with that Retry-After. Counts lookups.
+/// Films by TMDB id, each looked up as last set; the ids in `down` get no answer, those in `gone`
+/// are not known, and those in `held` are held back with that Retry-After. Counts lookups.
 #[derive(Default)]
 struct Films {
     titles: Mutex<BTreeMap<u64, TitleMetadata>>,
     down: Mutex<BTreeSet<u64>>,
+    gone: Mutex<BTreeSet<u64>>,
     held: Mutex<BTreeMap<u64, Option<Duration>>>,
     lookups: Mutex<BTreeMap<u64, u32>>,
     /// The calls each lookup costs.
@@ -75,6 +76,8 @@ impl MetadataSource for Films {
         *self.lookups.lock().unwrap().entry(id).or_default() += 1;
         let answer = if self.down.lock().unwrap().contains(&id) {
             Err(OperationError::new(ErrorKind::Unavailable, "down"))
+        } else if self.gone.lock().unwrap().contains(&id) {
+            Err(OperationError::new(ErrorKind::NotFound, "no such film"))
         } else if let Some(wait) = self.held.lock().unwrap().get(&id) {
             let mut held = OperationError::new(ErrorKind::Forbidden, "not asked").held_back();
             held.retry_after = *wait;
@@ -307,13 +310,13 @@ async fn look_ups_that_cost_calls_keep_below_the_sources_limit() {
     assert!((100..=112).contains(&calls), "{calls} calls in a minute");
 }
 
-/// A film whose source is down keeps its stored name and is tried again after a day, then two,
-/// at hourly runs. The other film goes on.
+/// A film its source no longer knows keeps its stored name and is tried again after a day, then
+/// two, at hourly runs. The other film goes on.
 #[tokio::test(start_paused = true)]
 async fn a_failing_refresh_keeps_the_stored_data_and_backs_off() {
     let start = now();
     let (mut library, ids) = Library::new(&films("Quay Film", 7200, 2), start, 200 * DAY).await;
-    library.source.down.lock().unwrap().insert(7200);
+    library.source.gone.lock().unwrap().insert(7200);
     library.source.set(film("Quay Film Renamed", 7200));
 
     let mut tried = Vec::new();
@@ -332,6 +335,44 @@ async fn a_failing_refresh_keeps_the_stored_data_and_backs_off() {
     assert_eq!(library.source.lookups(7201), 1, "the other film");
     let title = library.title(&ids[0]).await;
     assert_eq!(title.name, "Quay Film 0", "stored data kept");
+}
+
+/// While its source is down, a film waits 5 minutes more after each failure, never over an hour.
+/// The first answer ends that, and the next outage starts at 5 minutes again.
+#[tokio::test(start_paused = true)]
+async fn a_source_that_is_down_is_asked_again_within_the_hour() {
+    let start = now();
+    let (library, _) = Library::new(&films("Quay Film", 7250, 1), start, 200 * DAY).await;
+    let down = |is: bool| {
+        let mut down = library.source.down.lock().unwrap();
+        if is {
+            down.insert(7250)
+        } else {
+            down.remove(&7250)
+        }
+    };
+    down(true);
+    let waits = async |from: i64, minutes: i64| {
+        let run = library.engine.refresh_titles_since(from, true).await;
+        run.unwrap();
+        let (mut tried, mut waits) = (0, Vec::new());
+        for minute in 0..=minutes {
+            let before = library.source.lookups(7250);
+            let at = from + minute * 60;
+            library.engine.work_background_at(at).await.unwrap();
+            if library.source.lookups(7250) > before {
+                waits.push(minute - tried);
+                tried = minute;
+            }
+        }
+        waits
+    };
+    let growing = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 60, 60, 60];
+    assert_eq!(waits(start, 570).await, growing);
+    down(false);
+    assert_eq!(waits(start + DAY, 120).await, [0], "it answered");
+    down(true);
+    assert_eq!(waits(start + 2 * DAY, 30).await, [0, 5, 10, 15]);
 }
 
 /// A lookup held back is no failed one: it is tried again when its wait ends, or at the next
