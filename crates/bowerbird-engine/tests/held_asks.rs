@@ -48,7 +48,7 @@ impl Harness {
     async fn new() -> (Self, TitleId) {
         let h = Self::with_nothing_on_disk();
         h.scan_season_1().await;
-        h.engine.match_adopted_at(now()).await.unwrap();
+        h.engine.look_up_at(now()).await.unwrap();
         let title_id = h.title_id().await;
         (h, title_id)
     }

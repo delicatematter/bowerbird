@@ -1063,15 +1063,16 @@ async fn a_newer_build_reads_every_kept_row() {
         "{fixtures}"
     );
     assert!(fixture["by"]["name"].is_string(), "its keeper: {fixtures}");
-    // Its one Task's kind word, `move`, has no handler: only the start's scan is listed.
+    // Its one Task's kind word, `move`, has no handler: only the start's scan and the look-up
+    // of the Want not matched are listed.
     let tasks = bowerbird
         .call("task_list", json!({"without_background": true}))
         .await;
-    assert_eq!(
-        (&tasks["total"], &tasks["items"][0]["change"]["kind"]),
-        (&json!(1), &json!("media_path.scan")),
-        "{tasks}"
-    );
+    let mut kinds: Vec<&Value> = (tasks["items"].as_array().unwrap().iter())
+        .map(|task| &task["change"]["kind"])
+        .collect();
+    kinds.sort_by_key(|kind| kind.as_str());
+    assert_eq!(kinds, ["media_path.scan", "title.lookup"], "{tasks}");
     let profile = config["kinds"]
         .as_array()
         .unwrap()
@@ -1265,7 +1266,7 @@ async fn scan_refusal_closed(bowerbird: &Bowerbird) -> Vec<Value> {
     panic!("a scan still refused after 30 s");
 }
 
-/// Waits until no Task is queued or running.
+/// Waits until no Task is queued or running, but a look-up put off since no source answers here.
 async fn tasks_settled(bowerbird: &Bowerbird) {
     let mut every = tokio::time::interval(std::time::Duration::from_millis(100));
     for _ in 0..300 {
@@ -1273,7 +1274,10 @@ async fn tasks_settled(bowerbird: &Bowerbird) {
         let tasks = bowerbird
             .call("task_list", json!({"without_background": true}))
             .await;
-        if tasks["queued"] == 0 && tasks["running"] == json!([]) {
+        let put_off = (tasks["items"].as_array().unwrap().iter())
+            .filter(|task| task["change"]["kind"] == "title.lookup" && !task["reason"].is_null())
+            .count();
+        if tasks["queued"] == put_off && tasks["running"] == json!([]) {
             return;
         }
     }
@@ -1892,16 +1896,20 @@ async fn decisions_stored_before_the_points_ranking_read() {
 async fn tasks_stored_under_an_old_kind_word_are_ignored_and_a_move_still_plans() {
     let dir = fixture_copy();
     let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    let id: String = (db.query_row("SELECT id FROM task", [], |row| row.get(0))).unwrap();
     let body = |db: &rusqlite::Connection| -> String {
-        db.query_row("SELECT body FROM task", [], |row| row.get(0))
-            .unwrap()
+        db.query_row("SELECT body FROM task WHERE id = ?1", [&id], |row| {
+            row.get(0)
+        })
+        .unwrap()
     };
     let stored = body(&db);
     drop(db);
     let log = Arc::new(Mutex::new(Vec::new()));
     let bowerbird = started(dir.path(), &log).await;
 
-    // The start's own scan of the Media path kept as not loaded may be listed.
+    // The start's own scan of the Media path kept as not loaded may be listed, and the look-up of
+    // the Want not matched.
     let tasks = bowerbird
         .call(
             "task_list",
@@ -1909,13 +1917,12 @@ async fn tasks_stored_under_an_old_kind_word_are_ignored_and_a_move_still_plans(
         )
         .await;
     let items = tasks["items"].as_array().unwrap();
-    let scans = |task: &Value| task["change"]["kind"] == "media_path.scan";
-    assert!(items.iter().all(scans), "{tasks}");
-    assert_eq!(
-        (&tasks["total"], &tasks["titles"]),
-        (&json!(items.len()), &json!([])),
-        "{tasks}"
-    );
+    let started = |task: &Value| {
+        ["media_path.scan", "title.lookup"]
+            .contains(&task["change"]["kind"].as_str().unwrap_or_default())
+    };
+    assert!(items.iter().all(started), "{tasks}");
+    assert_eq!(tasks["total"], items.len(), "{tasks}");
     let plan = json!({"title_id": "title_0VdiXxKILCbPcajs5", "media_path_id": "standup",
         "plan": true});
     let plan = bowerbird.call("title_move", plan).await;

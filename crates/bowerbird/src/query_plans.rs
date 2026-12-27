@@ -70,7 +70,7 @@ const LIBRARY: &[Walk] = &[
 /// The page and its count work out every Want's state, done ones too, and filter by
 /// name from the body: one walk of the Wants joined to their Titles, one row per Title asked
 /// for, the planner walking either side. The Open tab reads the open Wants' ids from the body.
-/// `match_at` reads the Wants not matched, in the match pacer's order.
+/// `match_at` reads the Wants not matched.
 const WANTS: &[Walk] = &[
     walk_of(
         "title",

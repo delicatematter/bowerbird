@@ -124,7 +124,9 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
 
     let top = json!({ "top": levels(&["1080p", "720p"]) });
     let rig = Rig::with(world, top, |plugins| plugins.metadata_source = ended());
-    rig.engine.pace().await;
+    rig.engine
+        .pace_at(bowerbird_core::date::now_seconds())
+        .await;
     rig.engine.tick().await.unwrap();
 
     let (wants, events) = rig

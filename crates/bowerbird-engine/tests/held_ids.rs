@@ -194,7 +194,6 @@ async fn refresh(rig: &Rig) {
     for second in 0..2 {
         rig.engine.work_background_at(at + second).await.unwrap();
     }
-    rig.engine.pace_at(at).await;
 }
 
 async fn state_of(world: &World, title: &TitleId, season: u32, number: u32) -> PartState {
@@ -349,7 +348,7 @@ async fn scan_want_match_adopted(
         })
         .await
         .unwrap();
-    rig.engine.match_adopted_at(now()).await.unwrap();
+    rig.engine.look_up_at(now()).await.unwrap();
     (rig, scanned, wanted)
 }
 
@@ -499,7 +498,7 @@ async fn a_joined_episode_reads_by_the_wants_scope_and_keeps_its_file() {
             let holder = std::slice::from_ref(&wanted);
             assert_eq!(holders(&rig).await, holder, "{why}");
         } else {
-            rig.engine.match_adopted_at(now()).await.unwrap();
+            rig.engine.look_up_at(now()).await.unwrap();
             assert_eq!(titles(&rig).await, std::slice::from_ref(&wanted), "{why}");
         }
 

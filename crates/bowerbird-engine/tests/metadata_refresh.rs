@@ -10,7 +10,7 @@ use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -39,8 +39,6 @@ struct Films {
     gone: Mutex<BTreeSet<u64>>,
     held: Mutex<BTreeMap<u64, Option<Duration>>>,
     lookups: Mutex<BTreeMap<u64, u32>>,
-    /// The calls each lookup costs.
-    calls_each: AtomicU64,
 }
 
 impl Films {
@@ -89,7 +87,7 @@ impl MetadataSource for Films {
     }
 
     fn requests_sent(&self) -> u64 {
-        u64::from(self.total()) * self.calls_each.load(Ordering::Relaxed)
+        u64::from(self.total())
     }
 }
 
@@ -294,24 +292,6 @@ async fn an_old_library_is_looked_up_one_a_second_newest_first() {
     let once = (7100..7250).all(|tmdb| library.source.lookups(tmdb) == 1);
     assert!(once, "each once");
     assert_eq!(due(start + HOUR).await.unwrap(), 0);
-}
-
-/// Look-ups that cost calls keep to the budget first matches have, 100 a minute, whatever the
-/// second: here three a look-up.
-#[tokio::test(start_paused = true)]
-async fn look_ups_that_cost_calls_keep_below_the_sources_limit() {
-    let start = now();
-    let (library, _) = Library::new(&films("Harbor Film", 7400, 80), start, 200 * DAY).await;
-    library.source.calls_each.store(3, Ordering::Relaxed);
-    let run = library.engine.refresh_titles_since(start).await;
-    run.unwrap();
-    for second in 0..=60 {
-        let at = start + second;
-        library.engine.work_background_at(at).await.unwrap();
-    }
-    let calls = library.source.requests_sent();
-    // A minute of the budget, its burst of 10, and the last look-up's overdraft.
-    assert!((100..=112).contains(&calls), "{calls} calls in a minute");
 }
 
 /// A film its source no longer knows keeps its stored name and is tried again after a day, then

@@ -8,6 +8,7 @@ mod download_settings;
 mod engine;
 mod engine_settings;
 mod feed;
+mod first_lookup;
 mod follow;
 mod gauges;
 mod held_rate;

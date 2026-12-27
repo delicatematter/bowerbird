@@ -17,7 +17,7 @@ import { STATES } from "./states";
 import { byDay, startsAt } from "./task-days";
 import { stripOf } from "./task-strip";
 import type { Task, TaskListOutput, TasksWaiting } from "./types";
-import { CANCELING_LABEL, KEEP_LABEL, SEARCHING, TASK_WORDS, changeWords, clockLabel, countOf, shownError, taskRefusalWords } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, CANCELING_LABEL, KEEP_LABEL, SEARCHING, TASK_WORDS, cancelAllWords, cancelTaskWords, changeWords, clockLabel, countOf, shownError, taskRefusalWords } from "./words";
 
 const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.nudge.name === "task";
 
@@ -60,7 +60,7 @@ export function TaskBar() {
       <div ref={bar} className="task-box">
         <button type="button" className="task-strip" aria-expanded={open} onClick={() => setOpen(!open)}>
           <Progress {...far} />
-          <span className="task-name">{[nameOf(task), task.searching && SEARCHING].filter(Boolean).join(" · ")}</span>
+          <span className="task-name">{`${nameOf(task)} · ${task.searching ? SEARCHING : changeWords(task.change)}`}</span>
           <span className="task-chevron" aria-hidden="true" />
         </button>
         {open && <TaskMenu />}
@@ -128,7 +128,7 @@ function Section({ title, tasks }: { title: string; tasks: Task[] }) {
 }
 
 function WaitingHead({ waiting }: { waiting: TasksWaiting }) {
-  const { titles, last, only_searches } = waiting;
+  const { titles, last, kinds } = waiting;
   // Scans are of no Title.
   const parts: ReactNode[] = [titles > 0 && countOf(titles, "Title"), last != null && <>last <When at={last} due /></>].filter(Boolean);
   return (
@@ -137,7 +137,7 @@ function WaitingHead({ waiting }: { waiting: TasksWaiting }) {
         title={<>Waiting <span className="muted"><Joined parts={parts} /></span></>}
         add={
           <ButtonSecondary
-            confirm={{ title: only_searches ? `Cancel the searches of ${countOf(titles, "Title")}?` : "Cancel every waiting Task?", action: "Cancel all", doing: CANCELING_LABEL, cancel: KEEP_LABEL }}
+            confirm={{ title: cancelAllWords(waiting), text: kinds.includes("title.lookup") && "Look-ups start again in a day", action: "Cancel all", doing: CANCELING_LABEL, cancel: KEEP_LABEL }}
             onClick={() => call("task_cancel", { all: true })}
           >
             Cancel all
@@ -188,6 +188,8 @@ function WaitingRow({ task, now }: { task: Task; now: number }) {
     return undefined;
   };
   const at = startsAt(task, now);
+  // One that may start already only goes before the rest.
+  const run = at ? "Run now" : "Run next";
   // Its day is the table's head.
   const start = at && (Date.parse(at) - now < HOUR ? <When at={at} due /> : <time dateTime={at}>{clockLabel(at, Date.parse(at))}</time>);
   return (
@@ -202,17 +204,17 @@ function WaitingRow({ task, now }: { task: Task; now: number }) {
         <>
           <TaskChange task={task} />
           <td data-label="Starts" className="tone-primary">
-            {task.waits ? <Joined parts={[STATES.rate_limited.word, start].filter(Boolean)} /> : (start ?? TASK_WORDS.queued)}
+            <Joined parts={[task.waits && STATES.rate_limited.word, task.look_up && ATTEMPT_OUTCOME_LABEL[task.look_up], start ?? (!task.waits && TASK_WORDS.queued)].filter(Boolean)} />
           </td>
         </>
       )}
       <td className="row-actions">
         {/* Trackers that take no search now would hold it back all the same. */}
-        <ButtonSecondary label={`Run ${task.name} now`} disabled={!!task.waits || task.run_now} ask={() => ask("task_run")}>
-          Run now
+        <ButtonSecondary label={`${run}: ${task.name}`} off={task.run_now ? { text: "Next to start" } : task.waits ? { text: STATES.rate_limited.word } : undefined} ask={() => ask("task_run")}>
+          {run}
         </ButtonSecondary>
-        <ButtonSecondary label={`Cancel ${task.name}`} ask={() => ask("task_cancel")}>
-          Cancel
+        <ButtonSecondary label={`${cancelTaskWords(task.change)}: ${task.name}`} ask={() => ask("task_cancel")}>
+          {cancelTaskWords(task.change)}
         </ButtonSecondary>
       </td>
     </TableRow>
@@ -222,7 +224,7 @@ function WaitingRow({ task, now }: { task: Task; now: number }) {
 /** What it works on; its change; its state; when it last moved. */
 const TASK_COLUMNS: Columns = { name: "tasks", widths: [null, "20%", "264px", "126px"] };
 /** Activity's: the last column holds When, or Run now and Cancel, so its sections line up. */
-const QUEUE_COLUMNS: Columns = { name: "queue", widths: [null, "20%", "180px", "210px"] };
+const QUEUE_COLUMNS: Columns = { name: "queue", widths: [null, "18%", "200px", "250px"] };
 
 function TaskTable({ columns, dim, tasks }: { columns: Columns; dim?: boolean; tasks: Task[] }) {
   return (

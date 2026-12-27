@@ -32,7 +32,7 @@ Bowerbird downloads by itself for everything that is wanted. So any tool that ma
 - `new_releases` reads each Tracker's Feed every 15 minutes. It takes missing files for each wanted Title, and better files for one that is not Locked.
 - A film or episode that is wanted is searched for when it comes out.
 - `list_sync` reads each List that is on every hour. What is new on it becomes wanted.
-- `search_again` runs once a day, for Titles marked for it.
+- `search_again` queues searches once a day, for Titles marked for it.
 - `import_run`, `import_rescan`, `library_adopt` and `title_refresh` start no Download themselves. What they make wanted is then picked up here.
 
 A new file replaces the held one only after it passes every check. The old file is then deleted.

@@ -42,6 +42,8 @@ pub struct Outcome {
     pub nothing: bool,
     /// Unix seconds: when the first spent daily quota the run met resets.
     pub quota_resets_at: Option<i64>,
+    /// Unix seconds: it did nothing before this, so the Schedule's next run is then.
+    pub waits_until: Option<i64>,
 }
 
 impl Outcome {
@@ -50,12 +52,17 @@ impl Outcome {
             said: said.into(),
             nothing,
             quota_resets_at: None,
+            waits_until: None,
         }
     }
 
-    /// It did nothing, as it may not before `until`, in Unix seconds.
+    /// It did nothing, as it may not before `until`, in Unix seconds. The Schedule runs then,
+    /// once even while it is off.
     pub fn waiting(until: i64) -> Self {
-        Self::nothing_if(true, format!("waiting until {}", date::timestamp(until)))
+        Self {
+            waits_until: Some(until),
+            ..Self::nothing_if(true, format!("waiting until {}", date::timestamp(until)))
+        }
     }
 }
 
@@ -83,7 +90,7 @@ pub struct Schedule {
     /// Always on at its own `when`: `schedule_set` cannot change it.
     pub fixed: bool,
     pub when: Span,
-    /// RFC 3339, UTC. Absent while off.
+    /// RFC 3339, UTC. Absent while off, unless a run asked for by hand waits until then.
     pub next_run_at: Option<String>,
     /// RFC 3339, UTC: when the run going on now started. Absent when none is.
     pub running_since: Option<String>,
@@ -164,7 +171,7 @@ struct ScheduleRecord {
     enabled: bool,
     #[serde(deserialize_with = "schedule::read_when")]
     when: Span,
-    /// Unix seconds.
+    /// Unix seconds. While off, only what [`Outcome::waiting`] put there.
     #[serde(with = "date::stored_option")]
     next_run_at: Option<i64>,
 }
@@ -261,7 +268,7 @@ impl Schedules {
         });
     }
 
-    /// Starts every Schedule that is on and due at `now` and waits for those runs: for
+    /// Starts every Schedule due at `now` and waits for those runs: for
     /// tests on the test clock.
     #[cfg(feature = "testing")]
     pub async fn run_due_at(&self, now: i64) -> Result<Vec<ScheduleRun>, StoreError> {
@@ -291,7 +298,7 @@ impl Schedules {
         let mut next = None::<i64>;
         for (record, (_, work)) in rows {
             let feed = new_feed && record.name == ScheduleName::NewReleases;
-            let Some(at) = record.next_run_at.filter(|_| record.enabled) else {
+            let Some(at) = record.next_run_at else {
                 if feed {
                     self.new_feed_ran();
                 }
@@ -394,7 +401,7 @@ impl Schedules {
             quota_resets_at: None,
         };
         let started = run.clone();
-        let (schedule_id, when) = (schedule.id.clone(), schedule.when);
+        let (schedule_id, enabled, when) = (schedule.id.clone(), schedule.enabled, schedule.when);
         let recorded = self
             .inner
             .store
@@ -403,12 +410,10 @@ impl Schedules {
                 write_run(&transaction, &run)?;
                 // Guarded: a `schedule_set` since `records()` read it keeps its own timing.
                 let mut moved_on = false;
-                if let Some(next) = next
-                    && let Some(mut stored) = read_schedule(&transaction, &schedule_id)?
-                    && stored.enabled
-                    && stored.when == when
+                if let Some(mut stored) = read_schedule(&transaction, &schedule_id)?
+                    && (stored.enabled, stored.when) == (enabled, when)
                 {
-                    stored.next_run_at = Some(next);
+                    stored.next_run_at = next;
                     write_schedule(&transaction, &stored)?;
                     moved_on = true;
                 }
@@ -465,13 +470,14 @@ impl Schedules {
         } = started;
         let name = claim.name;
         let finished_at = date::now_seconds();
-        let (failed, outcome, nothing, quota_resets_at) = match result {
+        let (failed, outcome, nothing, quota_resets_at, waits_until) = match result {
             Ok(Outcome {
                 said,
                 nothing,
                 quota_resets_at,
-            }) => (false, said, nothing, quota_resets_at),
-            Err(why) => (true, why, false, None),
+                waits_until,
+            }) => (false, said, nothing, quota_resets_at, waits_until),
+            Err(why) => (true, why, false, None, None),
         };
         if failed {
             tracing::warn!(schedule = %name, %outcome, "a Schedule's run failed");
@@ -510,6 +516,12 @@ impl Schedules {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 write_run(&transaction, &stored)?;
+                if waits_until.is_some()
+                    && let Some(mut schedule) = read_schedule(&transaction, &schedule_id)?
+                {
+                    schedule.next_run_at = waits_until;
+                    write_schedule(&transaction, &schedule)?;
+                }
                 transaction.execute(
                     "DELETE FROM schedule_run WHERE schedule_id = ?1 AND id NOT IN \
                      (SELECT id FROM schedule_run WHERE schedule_id = ?1 \
@@ -750,10 +762,7 @@ impl Schedules {
             follows: default.follows.is_some(),
             fixed: default.fixed,
             when: schedule.when,
-            next_run_at: schedule
-                .next_run_at
-                .filter(|_| schedule.enabled)
-                .map(date::timestamp),
+            next_run_at: schedule.next_run_at.map(date::timestamp),
             running_since,
             runs,
         })

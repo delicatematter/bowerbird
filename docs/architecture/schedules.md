@@ -12,7 +12,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 | Schedule | Default | What it does |
 |---|---|---|
 | `new_releases` | 15m | reads every Tracker's Feed |
-| `search_again` | 1d | searches again for each Title flagged `search_again` whose Download is done and whose Media path is loaded |
+| `search_again` | 1d | queues a `title.search` Task for each Title flagged `search_again` whose Download is done and whose Media path is loaded |
 | `stuck_downloads` | 1h | cancels each [stuck](downloads.md#a-stuck-download-is-canceled-by-a-schedule) Download |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
 | `metadata_refresh` | 1h, fixed | queues a lookup of each Title whose facts are too old |
@@ -30,7 +30,7 @@ A loop looks at them at least once a minute and starts what is due.
 **Chose:** a Schedule is work a person would time, switch off or run now. The list is fixed (`SCHEDULE_DEFAULTS`), and nobody adds one. These stay inside the Engine:
 
 - the worker round and the Media path probes
-- matching of adopted Titles and pending Wants, with its backoff
+- the pace of background Tasks, and the backoff of first look-ups
 - the spacing of searches
 - seeding ends, and polls of the download client and sinks
 - Trackers' Rate limits
@@ -75,8 +75,8 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 - A Schedule that runs is not started again. `schedule_run` answers Conflict, and an on-time run waits.
 - A Schedule that could cancel, delete or pass over something only because a Tracker, the download client, a disk or Bowerbird was down starts no sooner than an hour after a launch (`ScheduleDefault::waits_at_launch`, `LAUNCH_WAIT`). That is `stuck_downloads` and `search_again`. The hour is fixed, whatever its `when`.
 - Any other Schedule due while Bowerbird was down, or new, runs once at start.
-- An off Schedule never runs by itself. `schedule_run` runs it and leaves it off.
-- Run now does what the run on time would do then. A `Run` does not say who asked for it, so no work can treat the two apart. One that has to wait gets `Run::waits_until`, or knows its own back-off, and ends as `waiting until <time>` (`Outcome::waiting`).
+- An off Schedule never runs by itself, but for a run asked for by hand that waits. `schedule_run` runs it and leaves it off.
+- Run now does what the run on time would do then. A `Run` does not say who asked for it, so no work can treat the two apart. One that has to wait gets `Run::waits_until`, or knows its own back-off, and ends as `waiting until <time>` (`Outcome::waiting`). The Schedule then runs at that time, off or on.
 
 **Over:** queuing a second run; running every missed slot; waiting at launch for every Schedule; waiting one `when`, where a scan put off 6 hours at each restart might never run.
 **Because:** each run covers everything due, so a second one does the same work twice. A download client that started with Bowerbird has an hour to go on before a Download is judged stuck. The scan queued at the start has the hour to find a disk that is back; `search_again` run before it would pass over that disk's Titles for another day. The others cancel no Download and delete no media file at a launch:

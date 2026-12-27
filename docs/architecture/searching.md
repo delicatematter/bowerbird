@@ -77,10 +77,10 @@ A season turned on searches that season alone. A repeated `title_create` that br
 **Revisit if:** something other than an ask should search a Part at once.
 
 ### Starts are spaced, not queued
-**Chose:** the worker starts at most one match a minute. It also starts at most one search a minute for asked Parts and Parts never searched. The most overdue goes first. The Rate limit of each Tracker and Metadata source is the backstop.
+**Chose:** the worker starts at most one search a minute for asked Parts and Parts never searched. The most overdue goes first. The Rate limit of each Tracker is the backstop.
 **Over:** starting every due Part at once and letting the Rate limit queue them.
 **Because:** hundreds of Wants would otherwise burst at every Tracker after a restart or an import, and queued requests hold Jobs in `searching`.
-**Revisit if:** one spacing is wrong for both Trackers and the Metadata source.
+**Revisit if:** one spacing is wrong for every Tracker.
 
 ## What is missing is searched once, staggered
 
@@ -188,7 +188,7 @@ The list holds the best 20 (`job::ALTERNATIVES_KEPT`). A Feed's Release that arr
 **Revisit if:** ranking the list shows in a Feed poll's time.
 
 ### A Feed Release for an unlisted episode looks its show up again
-**Chose:** a Feed may name a season or episode its show's Title does not list, but its Scope would take. Before the pass judges, that show is refreshed at once, past the File cache, unless it was refreshed in the last hour (`want::looked_up_at`, stored with the Title, failed lookups too). The lookup runs inside `past_the_cache`, a task-local that the Metadata sources' client reads. It takes no turn from the match pacer. What the source still lacks is kept as a `not_listed` Feed reject, ahead of Decide's own.
+**Chose:** a Feed may name a season or episode its show's Title does not list, but its Scope would take. Before the pass judges, that show is refreshed at once, past the File cache, unless it was refreshed in the last hour (`want::looked_up_at`, stored with the Title, failed lookups too). The lookup runs inside `past_the_cache`, a task-local that the Metadata sources' client reads. It waits for no background Task. What the source still lacks is kept as a `not_listed` Feed reject, ahead of Decide's own.
 **Over:** waiting for the hourly `metadata_refresh`, which renews a show that airs once a day; a lookup per poll; a `fresh` flag passed through every source; the time of the last lookup in memory, which a restart loses.
 **Because:** a new season can come out before the Title lists it, and then the Want holds no Part a Release could match. The File cache keeps a lookup for 24 hours, so a cached one returns the answer that lacked the season. A task-local reaches the one HTTP client without changing every source and its fake. The pacer is skipped because a Feed shows a Release once. The Rate limit still holds, and the hour caps a show at 24 lookups a day.
 **Revisit if:** a busy Feed makes these lookups show in a source's Rate limit.

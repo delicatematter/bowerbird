@@ -38,16 +38,6 @@ impl Frequency {
     pub fn spacing(self) -> Option<Duration> {
         (self.count > 0).then(|| self.per.to_std() / self.count)
     }
-
-    /// Whichever allows fewer in the same Span.
-    pub fn slower(self, other: Self) -> Self {
-        let per_time = |a: Self, b: Self| u128::from(a.count) * u128::from(b.per.seconds());
-        if per_time(other, self) < per_time(self, other) {
-            other
-        } else {
-            self
-        }
-    }
 }
 
 impl fmt::Display for Frequency {
@@ -120,14 +110,6 @@ mod tests {
         assert_eq!(frequency("4/h").spacing(), Some(Duration::from_secs(900)));
         assert_eq!(frequency("1/2h").spacing(), Some(Duration::from_secs(7200)));
         assert_eq!(frequency("0/h").spacing(), None);
-    }
-
-    #[test]
-    fn the_slower_has_fewer_in_the_same_time() {
-        let slower = |a: &str, b: &str| frequency(a).slower(frequency(b)).to_string();
-        assert_eq!(slower("100/m", "1/s"), "1/s");
-        assert_eq!(slower("1/s", "100/m"), "1/s");
-        assert_eq!(slower("60/m", "2/s"), "60/m");
     }
 
     #[test]

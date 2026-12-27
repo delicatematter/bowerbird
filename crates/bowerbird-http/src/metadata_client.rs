@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::{MetadataSourceName, is_past_the_cache};
-use bowerbird_core::{ErrorKind, Frequency, OperationError, duration_words};
+use bowerbird_core::{ErrorKind, OperationError, duration_words};
 use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Method, RequestBuilder, StatusCode, Url};
 use serde::de::DeserializeOwned;
@@ -100,11 +100,6 @@ impl MetadataClient {
     /// Requests that went past the cache since start, refused ones included.
     pub fn requests_sent(&self) -> u64 {
         self.sent.load(Ordering::Relaxed)
-    }
-
-    /// Its Rate limit's `calls` now.
-    pub fn calls_allowed(&self) -> Frequency {
-        self.http.rate_limit(&self.key).calls
     }
 
     /// Sets its Rate limit, which a relay address's clients share.
@@ -964,7 +959,10 @@ mod tests {
         let dir = tempfile_dir("bowerbird-own-quota");
         let caches = Caches::new(dir.clone());
         let rate = RateLimit {
-            daily: Some(Frequency::new(1, bowerbird_core::Span::days(1))),
+            daily: Some(bowerbird_core::Frequency::new(
+                1,
+                bowerbird_core::Span::days(1),
+            )),
             ..RateLimit::per_minute(60, 10)
         };
         let http = HttpClient::new().unwrap();

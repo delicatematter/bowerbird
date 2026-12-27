@@ -123,6 +123,13 @@ impl Rig {
         let _: Result<(), _> = tokio::time::timeout(Duration::from_secs(seconds), working).await;
     }
 
+    /// A run of `search_again` and what its Tasks do. How many it queued.
+    pub async fn search_again(&self) -> usize {
+        let queued = self.engine.search_again().await.unwrap();
+        self.work(5).await;
+        queued
+    }
+
     pub async fn tick(&self) {
         tick(&self.engine).await;
     }

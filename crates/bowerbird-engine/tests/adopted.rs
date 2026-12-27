@@ -172,7 +172,7 @@ impl Harness {
     }
 
     async fn match_adopted(&self, at: i64) {
-        self.engine.match_adopted_at(at).await.unwrap();
+        self.engine.look_up_at(at).await.unwrap();
     }
 
     /// How many adopted Titles wait for a match.
@@ -610,77 +610,6 @@ async fn a_held_film_with_a_want_and_no_match_is_listed_as_no_match() {
             "{filter}: {listed:#}"
         );
     }
-}
-
-/// A library of 120 films fills in within minutes on the default budget, oldest
-/// first, never faster than it, and a Want added meanwhile is matched at its own pace.
-#[tokio::test]
-async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
-    let mut titles = vec![film("Dune", 2021, 438_631, "tt1160419")];
-    for n in 0..120 {
-        let name = format!("Film {n}");
-        titles.push(film(
-            &name,
-            2000,
-            1_000_000 + n,
-            &format!("tt{}", 9_000_000 + n),
-        ));
-    }
-    let source = FakeMetadataSource { titles };
-    let h = Harness::over(Arc::new(Uncached::new(Arc::new(source))), 60);
-    let mut ids = Vec::new();
-    for n in 0..120 {
-        ids.push(
-            h.adopt(&format!("Film {n}"), 2000, ExternalIds::default())
-                .await,
-        );
-    }
-    let at = now();
-
-    let mut want = None;
-    let mut done = None;
-    for second in 0..=20 * 60 {
-        h.engine.pace_at(at + second).await;
-        h.match_adopted(at + second).await;
-        if second == 30 {
-            assert!(h.waiting().await > 75, "a burst, then the budget's pace");
-            let dune = h.want(Kind::Film, "Dune", Some(2021), ExternalIds::default());
-            want = Some(dune.await.id);
-        }
-        if second == 30 + 70 {
-            let want = want.clone().unwrap();
-            let matched = h.store.call(move |c| want::get(c, &want)).await;
-            assert!(matched.unwrap().matched, "the Want was not starved");
-        }
-        if second % 10 == 0 && h.waiting().await == 0 {
-            done = Some(second);
-            break;
-        }
-    }
-    let done = done.expect("all matched within twenty minutes");
-    // Two calls each (a search, then the film) at 100 a minute, after a burst of 10.
-    assert!((2 * 60..=3 * 60).contains(&done), "matched at {done} s");
-    let first = h.title(&ids[0]).await;
-    assert_eq!(first.ids.tmdb_id, Some(1_000_000), "{first:?}");
-}
-
-/// An import brings a library as Wants with ids. They fill in at the budget's pace, not one
-/// `start_spacing_seconds` apart, so what is missing is known in minutes.
-#[tokio::test]
-async fn wants_with_an_id_are_matched_by_the_budget_and_one_by_name_waits_its_turn() {
-    let h = Harness::over(catalog(), 3600);
-    let dune = h.want(Kind::Film, "Dune", Some(2021), tmdb(438_631)).await;
-    let old = h.want(Kind::Film, "Dune", Some(1984), tmdb(841)).await;
-    let by_name = h
-        .want(Kind::Film, "Die Hard", Some(1988), ExternalIds::default())
-        .await;
-    h.engine.match_named_at(now()).await.unwrap();
-    let matched = async |want: &Want| {
-        let got = h.call("title_read", json!({"want_id": want.id})).await;
-        got["want"]["matched"].as_bool().unwrap()
-    };
-    assert!(matched(&dune).await && matched(&old).await);
-    assert!(!matched(&by_name).await, "by name");
 }
 
 /// A source that pauses mid-library holds the rest only until the pause ends, spaced

@@ -410,7 +410,7 @@ async fn a_title_passed_over_is_searched_again_once_its_disk_is_back() {
     assert_eq!(disk.count(noted).await, 1, "the Release passed over");
     let asked = disk.call("title_search", search.clone()).await;
     assert_eq!(asked["not_searched"], "not_loaded", "{asked}");
-    assert_eq!(disk.engine.search_again().await.unwrap(), 0, "not loaded");
+    assert_eq!(disk.search_again().await, 0, "not loaded");
     assert_eq!(disk.flags().await, flagged, "not loaded");
 
     disk.mount();
@@ -419,16 +419,16 @@ async fn a_title_passed_over_is_searched_again_once_its_disk_is_back() {
     assert_eq!(disk.feed.searches(), 0, "a scan searches nothing");
     *disk.feed.down.lock().unwrap() = true;
     for run in 1..=2 {
-        assert_eq!(disk.engine.search_again().await.unwrap(), 1, "down: {run}");
+        assert_eq!(disk.search_again().await, 1, "down: {run}");
         disk.tick().await;
         assert_eq!(disk.flags().await, flagged, "down: {run}");
     }
     *disk.feed.down.lock().unwrap() = false;
-    assert_eq!(disk.engine.search_again().await.unwrap(), 1, "answers");
+    assert_eq!(disk.search_again().await, 1, "answers");
     disk.tick().await;
     assert!(disk.taken().contains(&RELEASE.to_owned()));
     assert_eq!(disk.flags().await, Value::Null, "answered");
-    assert_eq!(disk.engine.search_again().await.unwrap(), 0, "not again");
+    assert_eq!(disk.search_again().await, 0, "not again");
 }
 
 /// The Want `title_create` made, matched and missing.

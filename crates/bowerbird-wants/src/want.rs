@@ -338,8 +338,8 @@ impl Served {
     }
 }
 
-/// When each pending Want's match is due, RFC 3339, UTC. The engine area gives it: the
-/// match pacer lives in its memory.
+/// When each pending Want's look-up is due, RFC 3339, UTC. The engine area gives it: the Task
+/// queue is its.
 pub type MatchAtOf = Arc<
     dyn Fn() -> futures::future::BoxFuture<'static, Result<HashMap<WantId, String>, StoreError>>
         + Send
@@ -586,6 +586,7 @@ pub fn ask_in(
                 &date::today(),
                 (Moves::Unskip, &[]),
             )?;
+            ask_look_up(transaction, &id)?;
             Ok(Asked {
                 want_id: id,
                 created: false,
@@ -758,8 +759,14 @@ pub fn ask_again(
             said.push(format!("tags {word}: {}", tags.join(", ")));
         }
     }
+    // A canceled Want is looked up once it is reopened ([`widen`]).
+    if !want.scope().is_empty() {
+        ask_look_up(&transaction, id)?;
+    }
     if said.is_empty() {
-        return Ok((get(&transaction, id)?, None));
+        let want = get(&transaction, id)?;
+        transaction.commit()?;
+        return Ok((want, None));
     }
     write_title(&transaction, &title)?;
     let changed = get(&transaction, id)?;
@@ -925,13 +932,14 @@ pub fn match_title_in(
     let mut want = get(transaction, id)?;
     if want.matched {
         return Err(StoreError::Conflict(format!(
-            "want {id} is already matched"
+            "{} is already matched",
+            want.title.name
         )));
     }
     if metadata.kind != want.title.kind {
         return Err(StoreError::Conflict(format!(
-            "want {id} is a {}, the match a {}",
-            want.title.kind, metadata.kind
+            "{} is a {}, the match a {}",
+            want.title.name, want.title.kind, metadata.kind
         )));
     }
     let named = Named {
@@ -1020,7 +1028,8 @@ pub fn match_title_in(
         settle_moved(transaction, &moved, &want.scope, metadata, today)?;
     }
     record.matched_at = Some(date::timestamp(now));
-    if std::mem::take(&mut record.imported) && by.is_none() {
+    let asked = std::mem::take(&mut record.import_asked);
+    if std::mem::take(&mut record.imported) && by.is_none() && !asked {
         found_missing(transaction, &missing_of(transaction, &want.title.id)?)?;
     }
     write_want(transaction, &record)?;
@@ -1285,12 +1294,8 @@ pub fn with_last_attempt(
              WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') != ?2)
          ORDER BY json_extract(job.body, '$.updated_at') DESC, job.id DESC LIMIT 1",
     )?;
-    let mut tried = connection.prepare(
-        "SELECT json_extract(body, '$.attempted_at'), json_extract(body, '$.not_found'),
-             json_array_length(body, '$.candidates'),
-             coalesce(json_extract(body, '$.match_refused'), 0)
-         FROM match_attempt WHERE title_id = ?1",
-    )?;
+    let unmatched = (wants.iter()).filter(|want| !want.want.matched);
+    let mut look_ups = last_look_ups(connection, unmatched.map(|want| &want.want.title.id))?;
     for want in wants {
         want.last_attempt = if want.want.matched {
             let searched = title_searched_at(connection, &want.want.title.id)?;
@@ -1324,22 +1329,55 @@ pub fn with_last_attempt(
                 None => None,
             }
         } else {
-            tried
-                .query_row([&want.want.title.id], |row| {
-                    let (at, not_found, candidates, refused): (String, bool, u32, bool) =
-                        (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
-                    let outcome = match (not_found, candidates, refused) {
-                        (true, ..) => AttemptOutcome::NotFound,
-                        (false, 0, true) => AttemptOutcome::Refused,
-                        (false, 0, false) => AttemptOutcome::Unanswered,
-                        (false, ..) => AttemptOutcome::Several,
-                    };
-                    Ok(Attempt { at, outcome })
-                })
-                .optional()?
+            look_ups.remove(&want.want.title.id)
         };
     }
     Ok(())
+}
+
+/// What the last look-up of each Title not matched yet came to; one whose first has not ended is
+/// left out. One canceled reads Canceled until the Title is asked for again.
+pub fn last_look_ups<'a>(
+    connection: &Connection,
+    ids: impl IntoIterator<Item = &'a TitleId>,
+) -> Result<HashMap<TitleId, Attempt>, StoreError> {
+    let ids: Vec<&TitleId> = ids.into_iter().collect();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut statement = connection.prepare(
+        "SELECT asked.value,
+             (SELECT json_extract(task.body, '$.ended_at') FROM task WHERE task.id = (
+                 SELECT id FROM task WHERE json_extract(body, '$.change.title_id') = asked.value
+                     AND json_extract(body, '$.change.kind') = 'title.lookup'
+                 ORDER BY id DESC LIMIT 1)
+                 AND json_extract(task.body, '$.state') = 'canceled'
+                 AND NOT EXISTS (SELECT 1 FROM want WHERE want.title_id = asked.value
+                     AND json_extract(want.body, '$.look_up_asked') = 1)),
+             json_extract(tried.body, '$.attempted_at'),
+             coalesce(json_extract(tried.body, '$.not_found'), 0),
+             coalesce(json_array_length(tried.body, '$.candidates'), 0),
+             coalesce(json_extract(tried.body, '$.match_refused'), 0)
+         FROM json_each(?1) AS asked
+             LEFT JOIN match_attempt AS tried ON tried.title_id = asked.value",
+    )?;
+    let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
+        let (canceled, tried): (Option<String>, Option<String>) = (row.get(1)?, row.get(2)?);
+        let (not_found, candidates, refused): (bool, u32, bool) =
+            (row.get(3)?, row.get(4)?, row.get(5)?);
+        let outcome = match (not_found, candidates, refused) {
+            _ if canceled.is_some() => AttemptOutcome::Canceled,
+            (true, ..) => AttemptOutcome::NotFound,
+            (false, 0, true) => AttemptOutcome::Refused,
+            (false, 0, false) => AttemptOutcome::Unanswered,
+            (false, ..) => AttemptOutcome::Several,
+        };
+        let id: TitleId = row.get(0)?;
+        Ok(canceled.or(tried).map(|at| (id, Attempt { at, outcome })))
+    })?;
+    Ok(rows
+        .filter_map(Result::transpose)
+        .collect::<Result<_, _>>()?)
 }
 
 /// A Job's outcome in one word, from its `state` and `stage`, whether it collects to choose,
@@ -2794,17 +2832,79 @@ pub(crate) fn asked_scope(kind: Kind, parts: &[Part]) -> Scope {
     }
 }
 
-/// [`ADOPTED_UNMATCHED`] Titles the worker matches on its own, oldest adopted first: not
-/// needing a match.
-pub fn adopted_to_match(connection: &Connection) -> Result<Vec<Title>, StoreError> {
-    titles_where(
+/// A Title whose first metadata Bowerbird still looks for on its own: not matched, not removed or
+/// canceled, and not waiting for a person's pick.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToLookUp {
+    pub title_id: TitleId,
+    /// None for a Title a scan adopted.
+    pub want_id: Option<WantId>,
+    /// A scan or an Import brought it, among many: nobody asked for this one by itself.
+    pub in_bulk: bool,
+    /// Asked for since its look-up was last queued: due now, whatever that one came to.
+    pub asked: bool,
+}
+
+/// Every [`ToLookUp`], or `only` this Title: Wants first, then what scans adopted, each oldest
+/// first.
+pub fn to_look_up(
+    connection: &Connection,
+    only: Option<&TitleId>,
+) -> Result<Vec<ToLookUp>, StoreError> {
+    let mut titles = wants_to_look_up(connection, only)?;
+    let this = only.map_or("", |_| " AND title.id = ?1");
+    titles.extend(look_ups(
         connection,
         &format!(
-            "{ADOPTED_UNMATCHED} AND json_extract(title.body, '$.needs_pick') = 0
-             ORDER BY title.id"
+            "SELECT title.id, NULL, 1, 0 FROM title WHERE {ADOPTED_UNMATCHED}
+                 AND json_extract(title.body, '$.needs_pick') = 0{this} ORDER BY title.id"
         ),
-        [],
+        only,
+    )?);
+    Ok(titles)
+}
+
+/// [`to_look_up`], of Titles with a Want.
+pub fn wants_to_look_up(
+    connection: &Connection,
+    only: Option<&TitleId>,
+) -> Result<Vec<ToLookUp>, StoreError> {
+    let this = only.map_or("", |_| " AND title.id = ?1");
+    let waiting = concat!(
+        "NOT ",
+        matched_want!(),
+        " AND json_extract(title.body, '$.needs_pick') = 0 AND ",
+        open_want!()
+    );
+    look_ups(
+        connection,
+        &format!(
+            "SELECT title.id, want.id, coalesce(json_extract(want.body, '$.imported'), 0)
+                     AND NOT coalesce(json_extract(want.body, '$.from_disk'), 0)
+                     AND NOT coalesce(json_extract(want.body, '$.import_asked'), 0),
+                 coalesce(json_extract(want.body, '$.look_up_asked'), 0)
+             FROM want JOIN title ON title.id = want.title_id WHERE {waiting}{this}
+             ORDER BY want.id"
+        ),
+        only,
     )
+}
+
+fn look_ups(
+    connection: &Connection,
+    sql: &str,
+    only: Option<&TitleId>,
+) -> Result<Vec<ToLookUp>, StoreError> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(only), |row| {
+        Ok(ToLookUp {
+            title_id: row.get(0)?,
+            want_id: row.get(1)?,
+            in_bulk: row.get(2)?,
+            asked: row.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// How far the worker has come with Titles a scan adopted.
@@ -2852,7 +2952,7 @@ pub fn wants_waiting(connection: &Connection) -> Result<u32, StoreError> {
     )?)
 }
 
-/// Whether the Title is one [`adopted_to_match`] could return, needing a match or not.
+/// Whether a scan adopted the Title and it is not matched, needing a match or not.
 pub fn is_adopted_unmatched(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         &format!("SELECT EXISTS (SELECT 1 FROM title WHERE title.id = ?1 AND {ADOPTED_UNMATCHED})"),
@@ -3429,7 +3529,8 @@ impl Rescoped {
 }
 
 /// Sets the Want's Scope to the union of what it has and `asked`, which reopens it when done or
-/// canceled. Parts only leave `skipped`, except on a canceled Want ([`set_scope`]).
+/// canceled. Parts only leave `skipped`, except on a canceled Want ([`set_scope`]). A person or
+/// an agent asks, so a Title not matched yet is looked up at once.
 pub fn widen(
     connection: &mut Connection,
     bus: &EventBus,
@@ -3440,6 +3541,7 @@ pub fn widen(
 ) -> Result<Rescoped, StoreError> {
     let transaction = connection.transaction()?;
     let (rescoped, logged) = widen_in(&transaction, id, asked, today, Some(by))?;
+    ask_look_up(&transaction, id)?;
     transaction.commit()?;
     publish(bus, logged);
     Ok(rescoped)
@@ -3453,7 +3555,7 @@ pub(crate) enum Moves {
     Unskip,
 }
 
-/// [`widen`] in the caller's transaction, answering what it did and the Events to publish
+/// [`widen`] in the caller's transaction, asking for no look-up, answering what it did and the Events to publish
 /// after commit: none when the Want already had that Scope and no Part moved.
 pub fn widen_in(
     transaction: &Connection,
@@ -3571,6 +3673,7 @@ fn ask_scope_but(
             (Moves::Both, kept),
             Some(by),
         )?;
+        ask_look_up(transaction, &id)?;
         return Ok((rescoped.change(), logged));
     }
     if unmatched(transaction, title_id)? {
@@ -3721,6 +3824,28 @@ fn rescope_parts(
     Ok(moved)
 }
 
+/// Its Title, if not matched yet, is looked up at once.
+fn ask_look_up(connection: &Connection, id: &WantId) -> Result<(), StoreError> {
+    let mut want = read_want(connection, id)?;
+    if !want.matched(&read_title(connection, &want.title_id)?) {
+        want.look_up_asked = true;
+        // `imported` stays: the match still reads it for seasonless Parts.
+        want.import_asked = want.imported;
+        write_want(connection, &want)?;
+    }
+    Ok(())
+}
+
+/// Every look-up asked for has its Task: clears [`WantRecord::look_up_asked`].
+pub fn look_ups_queued(connection: &Connection) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE want SET body = json_remove(body, '$.look_up_asked')
+         WHERE json_extract(body, '$.look_up_asked') = 1",
+        [],
+    )?;
+    Ok(())
+}
+
 /// Marks the Part [`PartRecord::asked`], or clears the mark when a search Job starts for it.
 pub fn set_asked(connection: &Connection, id: &PartId, asked: bool) -> Result<(), StoreError> {
     let Some(mut part) = read_part_if_any(connection, id)? else {
@@ -3766,6 +3891,24 @@ pub fn set_from_disk(connection: &Connection, id: &WantId) -> Result<(), StoreEr
     let mut want = read_want(connection, id)?;
     want.from_disk = true;
     write_want(connection, &want)
+}
+
+/// [`widen_in`] by an import, which is no ask: a Want it made stays [`WantRecord::imported`].
+pub fn widen_imported(
+    transaction: &Connection,
+    id: &WantId,
+    asked: &Scope,
+    today: &str,
+    by: Option<&str>,
+) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
+    let imported = read_want(transaction, id)?.imported;
+    let widened = widen_in(transaction, id, asked, today, by)?;
+    if imported {
+        let mut want = read_want(transaction, id)?;
+        want.imported = true;
+        write_want(transaction, &want)?;
+    }
+    Ok(widened)
 }
 
 /// Widens the Want an Import of another folder of the show made ([`WantRecord::from_disk`]) by
@@ -3994,10 +4137,10 @@ fn give_way(
         record::delete(connection, "want", "id", id.as_str())?;
         return Ok(());
     }
-    let name = title(connection, title_id)?.name;
+    let Title { name, year, .. } = title(connection, title_id)?;
+    let year = year.map_or_else(String::new, |year| format!(" ({year})"));
     Err(StoreError::Conflict(format!(
-        "{name} is already wanted by want {id}: change that one with title_update, \
-         or cancel it"
+        "{name}{year} is already wanted"
     )))
 }
 
@@ -5154,6 +5297,9 @@ pub struct TitleSummary {
     pub counts: PartCounts,
     /// Its Want's `state`, by [`WantState::of_title`].
     pub want_state: Option<WantState>,
+    /// While `want_state` is `not_matched`, what its last look-up came to; null while the first
+    /// is under way.
+    pub look_up: Option<AttemptOutcome>,
     /// In the Library: at least one of its files is on disk. A Title wanted with nothing
     /// held yet is only a Want.
     pub held: bool,
@@ -5675,6 +5821,8 @@ fn counted(
         .into_iter()
         .map(|upgrade| upgrade.title_id)
         .collect();
+    let unmatched = (states.iter()).filter(|(_, state)| **state == WantState::NotMatched);
+    let mut look_ups = last_look_ups(connection, unmatched.map(|(id, _)| id))?;
     let summaries: Vec<TitleSummary> = titles
         .into_iter()
         .map(|(title, held)| {
@@ -5686,6 +5834,7 @@ fn counted(
             TitleSummary {
                 downloads: downloads.remove(&title.id).unwrap_or_default(),
                 want_state: states.remove(&title.id),
+                look_up: look_ups.remove(&title.id).map(|last| last.outcome),
                 upgrading: upgrading.contains(&title.id),
                 counts: counts.remove(&title.id).unwrap_or_default(),
                 not_found: not_found.get(&title.id).copied().unwrap_or_default(),
@@ -5915,21 +6064,6 @@ fn counts_of(
             )
         })
         .collect())
-}
-
-/// Unmatched Wants the worker tries on its own: not needing a match or canceled, oldest first.
-pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
-    wants_where(
-        connection,
-        concat!(
-            "NOT ",
-            matched_want!(),
-            " AND json_extract(title.body, '$.needs_pick') = 0 AND ",
-            open_want!(),
-            " ORDER BY want.id"
-        ),
-        [],
-    )
 }
 
 /// The Title of every Want.
@@ -7959,6 +8093,14 @@ pub(crate) struct WantRecord {
     /// record from an older build reads false: a person's Scope.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_disk: bool,
+    /// Asked for since its Title's look-up was last queued, so what an earlier one found, or its
+    /// cancel, no longer counts ([`look_ups_queued`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub look_up_asked: bool,
+    /// An import made it, and a person or an agent asked for it by itself before the match. Its
+    /// look-up is then no background Task, and what the match finds missing is asked for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub import_asked: bool,
 }
 
 impl WantRecord {
@@ -7977,6 +8119,7 @@ impl WantRecord {
             selection: scope.selection.clone(),
             specials: scope.specials,
             future: Some(scope.future),
+            look_up_asked: matched_at.is_none(),
             matched_at,
             kept_at: None,
             added_at: date::timestamp(date::now_seconds()),
@@ -7985,6 +8128,7 @@ impl WantRecord {
             held_scope: false,
             imported: false,
             from_disk: false,
+            import_asked: false,
         }
     }
 
@@ -8188,19 +8332,7 @@ fn read_want_if_any(
     record::get(connection, "want", "id", id.as_str())
 }
 
-/// The Wants `condition` (and what follows it) selects from `want` joined with `title`.
-fn wants_where(
-    connection: &Connection,
-    condition: &str,
-    params: impl Params,
-) -> Result<Vec<Want>, StoreError> {
-    records_where(connection, condition, params)?
-        .into_iter()
-        .map(|(want, title)| want.into_want(connection, &title))
-        .collect()
-}
-
-/// [`wants_where`]'s rows as stored.
+/// The Wants `condition` takes and their Titles, as stored.
 fn records_where(
     connection: &Connection,
     condition: &str,

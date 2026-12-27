@@ -26,6 +26,7 @@ mod feed_share;
 mod feeds;
 mod fetched_again;
 mod file_safety;
+mod first_lookup;
 mod flow;
 mod folder_check;
 mod gone_files;

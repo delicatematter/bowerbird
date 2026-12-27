@@ -1,5 +1,5 @@
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
-use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
 use bowerbird_http::MetadataClient;
 use bowerbird_upstream::relay;
 use futures::FutureExt as _;
@@ -122,10 +122,6 @@ impl MetadataSource for RelayFormat {
 
     fn requests_sent(&self) -> u64 {
         self.client.requests_sent()
-    }
-
-    fn calls_allowed(&self) -> Option<Frequency> {
-        Some(self.client.calls_allowed())
     }
 }
 

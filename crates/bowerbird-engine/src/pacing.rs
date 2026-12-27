@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::{ReleaseDates, ShowStatus};
-use bowerbird_core::{Frequency, Numbering, Part, Title};
+use bowerbird_core::{Numbering, Part, Title};
 
 use crate::job::JobState;
 
@@ -150,16 +150,6 @@ pub(crate) const NOT_KNOWN_BACKOFF: Backoff = Backoff {
     max: 7 * DAY,
 };
 
-/// The due items, most overdue first.
-pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>) -> Vec<T> {
-    let mut due: Vec<(i64, T)> = items
-        .into_iter()
-        .filter_map(|(item, at)| at.filter(|at| *at <= now).map(|at| (at, item)))
-        .collect();
-    due.sort_by_key(|(at, _)| *at);
-    due.into_iter().map(|(_, item)| item).collect()
-}
-
 /// The Parts each Job searches for, in the order of `due`, a Title's Parts due now. A
 /// season's due Parts in one state, missing or held, are one Job when
 /// there is more than one, so Search asks for the season and a pack can fill or better
@@ -247,62 +237,6 @@ impl Pacer {
             next = at.saturating_add(spaced);
         }
         starts
-    }
-}
-
-/// Calls to a service, refilled at `calls` up to `burst`: a token bucket. Spending may
-/// overdraw it, since a call's cost is known only after it (a show's seasons); the debt is
-/// waited out before the next.
-#[derive(Debug)]
-pub(crate) struct CallBudget {
-    /// Calls gained per `per` seconds; a count of 0 reads as 1, as the HTTP rate limiter
-    /// reads it.
-    count: i64,
-    /// The unit: a call is `per` of them, so a second refills exactly `count`.
-    per: i64,
-    burst: i64,
-    available: i64,
-    /// Unix seconds of the last refill; `None` until first asked, so it starts full.
-    at: Option<i64>,
-}
-
-impl CallBudget {
-    pub fn new(calls: Frequency, burst: u32) -> Self {
-        let mut budget = Self {
-            count: 1,
-            per: 1,
-            burst: i64::from(burst.max(1)),
-            available: 0,
-            at: None,
-        };
-        budget.set_calls(calls);
-        budget.available = budget.burst * budget.per;
-        budget
-    }
-
-    /// From now on it refills at `calls`; what it holds stays.
-    pub fn set_calls(&mut self, calls: Frequency) {
-        let per = calls.per().as_i64().max(1);
-        self.available = self.available.saturating_mul(per) / self.per;
-        self.count = i64::from(calls.count().max(1));
-        self.per = per;
-    }
-
-    /// Whether one more call fits at `now`.
-    pub fn has_room(&mut self, now: i64) -> bool {
-        let elapsed = self.at.map_or(0, |at| now.saturating_sub(at).max(0));
-        self.available = self
-            .available
-            .saturating_add(elapsed.saturating_mul(self.count))
-            .min(self.burst.saturating_mul(self.per));
-        self.at = Some(self.at.map_or(now, |at| at.max(now)));
-        self.available >= self.per
-    }
-
-    pub fn spend(&mut self, calls: u32) {
-        self.available = self
-            .available
-            .saturating_sub(i64::from(calls).saturating_mul(self.per));
     }
 }
 
@@ -425,13 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn due_is_most_overdue_first_and_skips_the_rest() {
-        let items = [("later", Some(50)), ("running", None), ("first", Some(10))];
-        assert_eq!(due(40, items), ["first"]);
-        assert_eq!(due(50, items), ["first", "later"]);
-    }
-
-    #[test]
     fn match_waits_grow_from_the_first_retry() {
         let backoff = Backoff {
             first: HOUR,
@@ -546,47 +473,5 @@ mod tests {
             [0, 60],
             "a tick takes only the due"
         );
-    }
-
-    #[test]
-    fn a_call_budget_refills_by_the_minute_and_waits_out_an_overdraw() {
-        let mut budget = CallBudget::new("120/m".parse().unwrap(), 3);
-        let mut spent = 0;
-        while budget.has_room(0) {
-            budget.spend(1);
-            spent += 1;
-        }
-        assert_eq!(spent, 3, "the burst, at once");
-        assert!(budget.has_room(1), "two a second come back");
-        budget.spend(5);
-        assert!(!budget.has_room(2), "a show's seasons overdrew it");
-        assert!(budget.has_room(4));
-        assert!(budget.has_room(1_000));
-        budget.spend(3);
-        assert!(
-            !budget.has_room(1_000),
-            "a long idle refills only the burst"
-        );
-    }
-
-    #[test]
-    fn a_slower_frequency_refills_slower_and_keeps_what_is_left() {
-        let mut budget = CallBudget::new("120/m".parse().unwrap(), 3);
-        assert!(budget.has_room(0));
-        budget.spend(3);
-        assert!(budget.has_room(1), "two a second");
-        budget.set_calls("30/m".parse().unwrap());
-        budget.spend(2);
-        assert!(!budget.has_room(2), "one every two seconds now");
-        assert!(budget.has_room(3));
-    }
-
-    #[test]
-    fn a_slow_frequency_is_not_rounded_up() {
-        let mut budget = CallBudget::new("1/h".parse().unwrap(), 1);
-        assert!(budget.has_room(0));
-        budget.spend(1);
-        assert!(!budget.has_room(3599));
-        assert!(budget.has_room(3600));
     }
 }

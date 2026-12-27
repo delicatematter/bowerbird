@@ -105,11 +105,11 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Because:** a source that fails with a 5xx is rarely back a second later, and asking again adds load.
 **Revisit if:** TMDB's 5xx turn out to be single failures that a retry would fix.
 
-### Adopted Titles, Wants with an id and background refreshes have their own budget, counted in requests
-**Chose:** matching Titles a scan adopted, and Wants whose Title came with an id, and the refreshes of `metadata_refresh` spend a budget of their own: 100 requests a minute, 10 at once, and never more than the lowest Rate limit of the chosen sources. It counts the requests each really sent (`MetadataSource::requests_sent`). Its own worker loop runs every second: Wants first, then adopted Titles, then one refresh at most. Wants known by name alone keep the slower pacer, one a minute.
-**Over:** sharing the match pacer, which takes hours for a library of hundreds; one budget per Title; an estimate of TMDB's request count, which charges other sources for calls they never make.
-**Because:** an import brings a whole library as Wants, and what is missing of it is known only once each is matched: one a minute takes hours. A TMDB show costs one request plus one per 20 seasons, and a cached answer costs nothing. TMDB's own limit is 120 a minute, so a sixth stays free and a Want by name never waits behind a library. The relay's served pace is 120 a minute too, and one lookup there is one request. So a refresh a second, 60 a minute, fits below the budget through the relay, and with an own TheTVDB key the budget slows it. Requests others send during a match count too, which errs on the safe side.
-**Revisit if:** Wants by name wait on their match during a first import.
+### Lookups nobody waits for go one a second
+**Chose:** first lookups of what a scan or an Import brought, and the refreshes of `metadata_refresh`, are background Tasks. `Engine::work_background_at` starts at most one a second and waits for it to end, first lookups first. The source's Rate limit is the only cap on calls.
+**Over:** a call budget of their own beside the Rate limit.
+**Because:** an Import brings a whole library, and what is missing of it is known only once each Title is matched. The Rate limit takes calls in turn, so a call a person waits for stands behind one of these at most.
+**Revisit if:** a person's lookup waits long during a first Import.
 
 ### Saved settings apply at the next call
 **Chose:** every source is built at start, and the settings are read at each call. A call in flight finishes on its source. A changed `tmdb.rate_limit` changes the limit in place: calls already made still count, today's quota included, and a waiting call keeps its turn.
@@ -329,7 +329,7 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 
 - An ended show counts from its last air date, a film from its earliest date (`pacing::refresh_age`).
 - The age counts from `metadata_at`, which every match and every successful lookup set, whoever answered: the source, the relay or the File cache.
-- Each is a background `title.refresh` Task ([tasks.md](tasks.md#a-background-task-is-a-run-apart-that-no-page-shows)). `Engine::work_background_at` runs one a second at most, on [the budget first matches have](#adopted-titles-wants-with-an-id-and-background-refreshes-have-their-own-budget-counted-in-requests). The shortest-lived facts go first.
+- Each is a background `title.refresh` Task ([tasks.md](tasks.md#a-background-task-is-a-run-apart-that-no-page-shows)). `Engine::work_background_at` runs [one a second at most](#lookups-nobody-waits-for-go-one-a-second), after first lookups. The shortest-lived facts go first.
 - A failed lookup keeps the stored facts. Its Task is queued again with a later `not_before`. When the source does not know the Title (`not_found`), that is a day on, then longer, up to a week. Any other failure is a fault that ends by itself: 5 minutes on, 5 more for each in a row, an hour at most (`pacing::fault_wait`), and past the File cache, which may hold a show's answer with no episodes. `task::Failures` counts the two apart.
 - A lookup the source never answered for (`OperationError::held_back`) is not a failed one, through the relay or with an own key: a call not sent, such as during a pause or with the quota spent, a wait the source asked for, or an edge's page. The Task's `not_before` is when the error's Retry-After ends, or an hour on when there is none. The source's own error counts as failed, though a 5xx pauses the source: without a growing wait, one Title it cannot answer would pause it for all again and again. So does the relay's own error when the own key was held back.
 - `cache_clear` makes every Title due once (`Engine::make_titles_due`): it sets `refresh_due`, which the next answer clears, and cancels the Tasks put off. `metadata_at` stays, since the age of a Title's text is read from it.

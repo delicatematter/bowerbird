@@ -93,7 +93,7 @@ impl Harness {
             6,
             "six episodes"
         );
-        rig.engine.match_adopted_at(now()).await.unwrap();
+        rig.engine.look_up_at(now()).await.unwrap();
         let title_id = rig
             .store
             .call(|c| {

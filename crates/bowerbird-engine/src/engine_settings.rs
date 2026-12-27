@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use bowerbird_core::{Frequency, Language, LanguagePoints, Span, ValidationError, language_words};
+use bowerbird_core::{Language, LanguagePoints, ValidationError, language_words};
 use bowerbird_profiles::{ChainSettings, ChainSettingsOf, LanguagesOf};
 use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::matching_settings::MatchingSettings;
-use crate::pacing::{Backoff, CallBudget, Pacer};
+use crate::pacing::{Backoff, Pacer};
 use crate::storage_settings::StorageSettings;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -24,14 +24,10 @@ pub struct EngineSettings {
     /// Constant: the longest that wait grows to.
     #[serde(skip)]
     pub match_max_interval_minutes: u64,
-    /// Constant: the least time between two searches for missing Parts, and between two
-    /// matches of new Wants, so many Wants never burst at the Indexers or the metadata source.
+    /// Constant: the least time between two searches for missing Parts, so many Wants never
+    /// burst at the Indexers.
     #[serde(skip)]
     pub start_spacing_seconds: u64,
-    /// Constant: metadata source calls spent matching adopted Titles, and Wants whose Title
-    /// came with an id; capped at each round to the source's Rate limit.
-    #[serde(skip)]
-    pub adopted_calls: Frequency,
     /// Audio languages to take, each with its points.
     ///
     /// `original` is the film's or show's own. A release is in the listed language with the
@@ -46,7 +42,6 @@ impl Default for EngineSettings {
             match_interval_minutes: 60,
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
-            adopted_calls: Frequency::new(100, Span::minutes(1)),
             languages: vec![Language::Original.into()],
         }
     }
@@ -70,11 +65,6 @@ impl EngineSettings {
             seconds(spacing),
             usize::try_from(per_tick).unwrap_or(usize::MAX),
         )
-    }
-
-    /// A few calls at once at most: the source's own burst is for Wants.
-    pub(crate) fn adopted_budget(&self) -> CallBudget {
-        CallBudget::new(self.adopted_calls, 10)
     }
 }
 

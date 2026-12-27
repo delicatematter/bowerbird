@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, TaskId, TitleId};
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::want::{NotSearched, SearchWait};
+use bowerbird_core::want::{AttemptOutcome, NotSearched, SearchWait};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError,
     Page, PartState, ToolClass, date, text_enum,
@@ -30,8 +30,8 @@ use crate::job;
 use crate::last_search;
 use crate::moving::MoveMethod;
 use crate::task_handlers::{
-    HANDLERS, MEDIA_PATH_SCAN, OnFiles, TITLE_PREVIEW, TITLE_SEARCH, TITLE_SEARCH_MISSING,
-    TaskHandler, missing_change, search_change,
+    HANDLERS, MEDIA_PATH_SCAN, OnFiles, TITLE_LOOKUP, TITLE_PREVIEW, TITLE_REFRESH, TITLE_SEARCH,
+    TITLE_SEARCH_MISSING, TaskHandler, missing_change, search_change,
 };
 
 /// Titles marked by [`Engine::queuing`], until dropped.
@@ -60,8 +60,8 @@ const ALIVE_EVERY: Duration = Duration::from_secs(60);
 
 /// How many Tasks run at once.
 const PLACES: usize = 4;
-/// Tasks that search take at most these places, so one is always free for a move, a removal
-/// or a lock.
+/// Tasks that search take at most these places, so one is always free for a move, a removal,
+/// a lock or a first look-up. First look-ups take at most these too.
 const SEARCHING_PLACES: usize = PLACES - 1;
 /// How many scans run at once. They take none of the [`PLACES`].
 const SCANS: usize = 8;
@@ -212,12 +212,12 @@ pub(crate) struct TaskRecord {
     /// never holds one ([`newest_run`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background: bool,
-    /// In the background only: such a Task is queued again.
+    /// Of a `title.refresh` in the background and a `title.lookup`: such a Task is queued again.
     #[serde(default, skip_serializing_if = "Failures::none")]
     pub failures: Failures,
 }
 
-/// The runs of a background Task that failed, by what its next wait grows with.
+/// The runs of a Task that failed, by what its next wait grows with.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Failures {
@@ -365,6 +365,8 @@ pub struct Task {
     pub waits: Option<TaskWait>,
     /// RFC 3339, UTC: it starts no sooner.
     pub not_before: Option<String>,
+    /// Of a queued `title.lookup`: what its last run came to, which it waits out.
+    pub look_up: Option<AttemptOutcome>,
     /// `task_run` asked: it starts before the rest.
     pub run_now: bool,
     /// Bowerbird's own upkeep: no page shows it.
@@ -481,13 +483,38 @@ pub(crate) struct Kinds {
 }
 
 impl Kinds {
+    fn of(handlers: &[&'static dyn TaskHandler]) -> Self {
+        let handlers = handlers.iter();
+        let kinds: Vec<&str> = handlers.clone().map(|handler| handler.kind()).collect();
+        Self {
+            handled: Value::from(kinds).to_string(),
+            ahead: (handlers.clone().filter(|handler| !handler.bulk()))
+                .map(|handler| handler.kind())
+                .collect(),
+            bulk: (handlers.clone().filter(|handler| handler.bulk()))
+                .map(|handler| handler.kind())
+                .collect(),
+            searching: (handlers.clone().filter(|handler| handler.searches()))
+                .map(|handler| handler.kind())
+                .collect(),
+            changing: (handlers.clone())
+                .filter(|handler| handler.files() == OnFiles::Changes)
+                .map(|handler| handler.kind())
+                .collect(),
+            scanning: (handlers.filter(|handler| handler.files() == OnFiles::Scans))
+                .map(|handler| handler.kind())
+                .collect(),
+        }
+    }
+
     /// The order kinds are taken in: 0 not bulk and waiting on no search, 1 not bulk and
-    /// waiting on one, 2 bulk.
+    /// waiting on one, 2 first look-ups, 3 the other bulk kinds.
     fn group(&self, kind: &str) -> u8 {
         match (self.ahead.contains(&kind), self.searching.contains(&kind)) {
             (true, false) => 0,
             (true, true) => 1,
-            (false, _) => 2,
+            (false, _) if kind == TITLE_LOOKUP => 2,
+            (false, _) => 3,
         }
     }
 
@@ -516,11 +543,20 @@ struct Busy {
     changing: bool,
     /// How many scans run, each of another Media path (`kind_has_task`).
     scans: usize,
+    /// First look-ups and searches take every searching place, so no search starts.
     searching: bool,
+    /// First look-ups alone do, so none starts: searches never hold one back.
+    looking: bool,
 }
 
 impl Busy {
     fn of(kinds: &Kinds, running: &[TaskRecord]) -> Self {
+        let looking = (running.iter())
+            .filter(|task| task.change.kind == TITLE_LOOKUP)
+            .count();
+        let searching = (running.iter())
+            .filter(|task| kinds.is_searching(task))
+            .count();
         Self {
             titles: (running.iter())
                 .filter_map(|task| task.change.title_id.clone())
@@ -528,11 +564,8 @@ impl Busy {
             full: running.iter().filter(|task| !kinds.is_scan(task)).count() >= PLACES,
             changing: running.iter().any(|task| kinds.is_changing(task)),
             scans: running.iter().filter(|task| kinds.is_scan(task)).count(),
-            searching: (running
-                .iter()
-                .filter(|task| kinds.is_searching(task))
-                .count())
-                >= SEARCHING_PLACES,
+            searching: looking + searching >= SEARCHING_PLACES,
+            looking: looking >= SEARCHING_PLACES,
         }
     }
 
@@ -743,11 +776,13 @@ fn cancel(
     now: &str,
 ) -> Result<(), StoreError> {
     task.state = TaskState::Canceled;
+    // It said why the Task waited.
+    task.reason = None;
     task.ended_at = Some(now.to_owned());
     set_state(connection, run, &task, TaskState::Queued)
 }
 
-fn write(connection: &Connection, task: &TaskRecord) -> Result<(), StoreError> {
+pub(crate) fn write(connection: &Connection, task: &TaskRecord) -> Result<(), StoreError> {
     connection.execute(
         "UPDATE task SET body = ?2 WHERE id = ?1",
         params![task.id.as_str(), record::encode(task)?],
@@ -799,9 +834,9 @@ fn waiting_run_of(
     Ok(newest.and_then(|(run, waiting)| waiting.then_some(run)))
 }
 
-/// The Titles of the background Tasks queued or running, each with when its last was queued, Unix
-/// seconds.
-pub(crate) fn background_titles(
+/// The Titles of the background `title.refresh` Tasks queued or running, each with when its last
+/// was queued, Unix seconds.
+pub(crate) fn refreshing_titles(
     connection: &Connection,
     kinds: &Kinds,
 ) -> Result<HashMap<TitleId, i64>, StoreError> {
@@ -811,9 +846,11 @@ pub(crate) fn background_titles(
     let mut statement = connection.prepare(
         "SELECT json_extract(body, '$.change.title_id'), json_extract(body, '$.queued_at')
          FROM task WHERE run = ?1 AND json_extract(body, '$.state') IN ('queued', 'running')
-         ORDER BY id",
+             AND json_extract(body, '$.change.kind') = ?2 ORDER BY id",
     )?;
-    let titles = statement.query_map([&run], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+    let titles = statement.query_map([run.as_str(), TITLE_REFRESH], |row| {
+        Ok((row.get(0)?, row.get::<_, String>(1)?))
+    })?;
     let mut queued = HashMap::new();
     for title in titles {
         let (title_id, at) = title?;
@@ -822,23 +859,24 @@ pub(crate) fn background_titles(
     Ok(queued)
 }
 
-/// Cancels the background Tasks put off to a later time.
+/// Cancels the background `title.refresh` Tasks put off to a later time.
 pub(crate) fn cancel_put_off(connection: &Connection, kinds: &Kinds) -> Result<(), StoreError> {
     let Some(run) = waiting_run_of(connection, kinds, true)? else {
         return Ok(());
     };
     let now = date::timestamp(date::now_seconds());
     for task in in_state(connection, kinds, &run, TaskState::Queued, i64::MAX)? {
-        if task.not_before.is_some() {
+        if task.not_before.is_some() && task.change.kind == TITLE_REFRESH {
             cancel(connection, &run, task, &now)?;
         }
     }
     Ok(())
 }
 
-/// The next background Task that may start at `now`, now running: one asked to run now, then in
-/// the order queued, then those put off. They hold no place and no Title. One runs at a time, so
-/// a running one is left over from an end that could not be stored, and runs again.
+/// The next background Task that may start at `now`, now running: one asked to run now, then
+/// first look-ups, each in the order queued, then those put off. They hold no place and no
+/// Title. One runs at a time, so a running one is left over from an end that could not be stored,
+/// and runs again.
 pub(crate) fn take_background(
     connection: &mut Connection,
     kinds: &Kinds,
@@ -855,8 +893,9 @@ pub(crate) fn take_background(
                  AND json_extract(body, '$.state') IN ('queued', 'running')
                  AND coalesce(json_extract(body, '$.not_before'), '') <= ?2
              ORDER BY coalesce(json_extract(body, '$.run_now'), 0) DESC,
+                 json_extract(body, '$.change.kind') = ?3 DESC,
                  coalesce(json_extract(body, '$.not_before'), ''), id LIMIT 1",
-            params![run.as_str(), at],
+            params![run.as_str(), at, TITLE_LOOKUP],
             pair,
         )
         .optional()?;
@@ -872,7 +911,7 @@ pub(crate) fn take_background(
     Ok(Some(task))
 }
 
-/// The running background Task is queued again and starts no sooner than `until`, Unix seconds:
+/// The running Task is queued again and starts no sooner than `until`, Unix seconds:
 /// it `failed` with these `failures` so far, or was held back.
 pub(crate) fn put_off(
     connection: &mut Connection,
@@ -893,6 +932,95 @@ pub(crate) fn put_off(
     set_state(&transaction, &run, &task, TaskState::Running)?;
     transaction.commit()?;
     Ok(())
+}
+
+/// The queued and running Tasks of `kind`, in the background or not.
+pub(crate) fn open_tasks(
+    connection: &Connection,
+    kinds: &Kinds,
+    kind: &str,
+) -> Result<Vec<TaskRecord>, StoreError> {
+    let mut open = Vec::new();
+    for background in [false, true] {
+        if let Some(run) = waiting_run_of(connection, kinds, background)? {
+            open.extend(open_in(connection, &run, kind)?);
+        }
+    }
+    Ok(open)
+}
+
+/// The run's queued and running Tasks of `kind`.
+fn open_in(
+    connection: &Connection,
+    run: &TaskId,
+    kind: &str,
+) -> Result<Vec<TaskRecord>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM task WHERE run = ?1
+             AND json_extract(body, '$.state') IN ('queued', 'running')
+             AND json_extract(body, '$.change.kind') = ?2",
+    )?;
+    decoded(statement.query_map(params![run.as_str(), kind], pair)?)
+}
+
+/// When the Title's last Task of `kind` was canceled, Unix seconds; None when it was not.
+pub(crate) fn canceled_at(
+    connection: &Connection,
+    kind: &str,
+    title_id: &TitleId,
+) -> Result<Option<i64>, StoreError> {
+    let last: Option<(String, Option<String>)> = connection
+        .query_row(
+            "SELECT json_extract(body, '$.state'), json_extract(body, '$.ended_at') FROM task
+             WHERE json_extract(body, '$.change.title_id') = ?1
+                 AND json_extract(body, '$.change.kind') = ?2
+             ORDER BY id DESC LIMIT 1",
+            [title_id.as_str(), kind],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(last
+        .filter(|(state, _)| state == TaskState::Canceled.as_str())
+        .and_then(|(_, at)| at.as_deref().and_then(date::seconds)))
+}
+
+/// Queues `task` in its waiting run or a new one.
+pub(crate) fn queue_one(
+    transaction: &Connection,
+    kinds: &Kinds,
+    task: &TaskRecord,
+) -> Result<(), StoreError> {
+    let run = waiting_run_of(transaction, kinds, task.background)?;
+    insert(transaction, &run.unwrap_or_else(|| task.id.clone()), task)
+}
+
+/// Ends a queued Task with nothing left to do.
+pub(crate) fn settle(
+    transaction: &Connection,
+    mut task: TaskRecord,
+    now: i64,
+) -> Result<(), StoreError> {
+    let (run, _) = read(transaction, &task.id)?;
+    task.state = TaskState::Done;
+    task.ended_at = Some(date::timestamp(now));
+    set_state(transaction, &run, &task, TaskState::Queued)
+}
+
+/// The Task, now running.
+#[cfg(feature = "testing")]
+pub(crate) fn start(
+    connection: &mut Connection,
+    id: &TaskId,
+    now: i64,
+) -> Result<TaskRecord, StoreError> {
+    let transaction = connection.transaction()?;
+    let (run, mut task) = read(&transaction, id)?;
+    let from = task.state;
+    task.state = TaskState::Running;
+    task.last_alive_at = Some(date::timestamp(now));
+    set_state(&transaction, &run, &task, from)?;
+    transaction.commit()?;
+    Ok(task)
 }
 
 /// The run's Tasks in `state`, oldest first, at most `limit`: an index lookup.
@@ -929,8 +1057,8 @@ pub(crate) fn decoded(
 }
 
 /// The run's oldest queued Task that may start, taking kinds that are not bulk and wait on
-/// no search first, then those that wait on one, then bulk kinds ([`Kinds::group`]); each
-/// group in the order queued, an index walk per kind. A kind that changes files is not walked
+/// no search first, then those that wait on one, then first look-ups, then the other bulk kinds
+/// ([`Kinds::group`]); each group in the order queued, an index walk per kind. A kind that changes files is not walked
 /// while a Task on files runs, a scan while one changes them or [`SCANS`] run. While a scan runs
 /// or every place is taken, a change that waits holds back every new scan, so scans never keep it
 /// waiting in turn. While every place
@@ -956,7 +1084,9 @@ fn next_queued(
             if kinds.scanning.contains(kind) {
                 no_scan
             } else {
-                busy.full || (kinds.changing.contains(kind) && (busy.changing || scans_run))
+                busy.full
+                    || (busy.looking && **kind == TITLE_LOOKUP)
+                    || (kinds.changing.contains(kind) && (busy.changing || scans_run))
             }
         });
     if let Some(asked) = first_asked(connection, kinds, run, busy, &held, &now)? {
@@ -966,7 +1096,7 @@ fn next_queued(
     let unread: Vec<&str> = (held.iter().copied())
         .chain(walking.iter().copied().filter(|kind| unsearched(kind)))
         .collect();
-    for group in 0..3 {
+    for group in 0..4 {
         let walked: Vec<&str> = (walking.iter().copied())
             .filter(|kind| kinds.group(kind) == group)
             .collect();
@@ -1152,7 +1282,7 @@ pub(crate) fn queue_missing(
 ) -> Result<usize, StoreError> {
     let mut queued = waiting_tasks(transaction, kinds, TITLE_SEARCH_MISSING)?;
     queued.retain(|task| task.state == TaskState::Queued);
-    let mut at = after_last(&queued, now, spacing);
+    let mut at = after_last(queued.iter(), now, spacing);
     let mut run = waiting_run(transaction, kinds)?;
     let mut added = 0;
     for (title_id, part_ids) in groups {
@@ -1200,7 +1330,7 @@ pub(crate) fn queue_spaced(
     (now, spacing): (i64, i64),
 ) -> Result<usize, StoreError> {
     let waiting = waiting_tasks(transaction, kinds, TITLE_SEARCH)?;
-    let mut at = after_last(&waiting, now, spacing);
+    let mut at = after_last(waiting.iter(), now, spacing);
     let mut run = waiting_run(transaction, kinds)?;
     let mut added = 0;
     for title_id in title_ids {
@@ -1221,8 +1351,12 @@ pub(crate) fn queue_spaced(
 }
 
 /// `spacing` seconds after the last of `queued` starts, no sooner than `now`.
-fn after_last(queued: &[TaskRecord], now: i64, spacing: i64) -> i64 {
-    let last = (queued.iter())
+pub(crate) fn after_last<'a>(
+    queued: impl Iterator<Item = &'a TaskRecord>,
+    now: i64,
+    spacing: i64,
+) -> i64 {
+    let last = queued
         .filter_map(|task| date::seconds(task.not_before.as_deref()?))
         .max();
     last.map_or(now, |last| last.saturating_add(spacing).max(now))
@@ -1454,6 +1588,37 @@ pub(crate) fn ask(
     insert(transaction, &run, &task)
 }
 
+/// Queues one `title.search` of `groups` that asks no Tracker whose Feed is off, unless a queued or
+/// running one searches them already. Whether it did.
+pub(crate) fn queue_followed(
+    transaction: &Connection,
+    kinds: &Kinds,
+    title_id: &TitleId,
+    groups: Vec<Vec<PartId>>,
+) -> Result<bool, StoreError> {
+    let now = date::timestamp(date::now_seconds());
+    let searched = (waiting_tasks(transaction, kinds, TITLE_SEARCH)?.into_iter())
+        .filter(|task| task.change.title_id.as_ref() == Some(title_id))
+        .any(|task| {
+            if task.owed.is_empty() {
+                return task.not_before.is_none_or(|at| at <= now);
+            }
+            (task.owed.iter()).any(|owed| groups.contains(&owed.part_ids))
+        });
+    if groups.is_empty() || searched {
+        return Ok(false);
+    }
+    let mut task = TaskRecord::new(search_change(title_id.clone()), OWN);
+    task.owed = (groups.into_iter())
+        .map(|part_ids| OwedSearch {
+            followed_only: true,
+            ..OwedSearch::whole(part_ids)
+        })
+        .collect();
+    queue_one(transaction, kinds, &task)?;
+    Ok(true)
+}
+
 /// `task` waits for `wait`, or for what it waits for already when that ends first.
 fn sooner(task: &mut TaskRecord, wait: SearchWait) {
     let known = (task.waits.as_ref()).and_then(|known| date::seconds(&known.until));
@@ -1507,12 +1672,7 @@ pub(crate) fn waiting_tasks(
     let Some(run) = waiting_run(connection, kinds)? else {
         return Ok(Vec::new());
     };
-    let mut statement = connection.prepare(
-        "SELECT id, body FROM task WHERE run = ?1
-             AND json_extract(body, '$.state') IN ('queued', 'running')
-             AND json_extract(body, '$.change.kind') = ?2",
-    )?;
-    decoded(statement.query_map(params![run.as_str(), kind], pair)?)
+    open_in(connection, &run, kind)
 }
 
 /// Those Parts of `title_ids` whose first search still waits or runs: a `title.search_missing`
@@ -1661,27 +1821,7 @@ impl Engine {
     }
 
     pub(crate) fn kinds(&self) -> Kinds {
-        let handlers = self.inner.task_handlers.iter();
-        let kinds: Vec<&str> = handlers.clone().map(|handler| handler.kind()).collect();
-        Kinds {
-            handled: Value::from(kinds).to_string(),
-            ahead: (handlers.clone().filter(|handler| !handler.bulk()))
-                .map(|handler| handler.kind())
-                .collect(),
-            bulk: (handlers.clone().filter(|handler| handler.bulk()))
-                .map(|handler| handler.kind())
-                .collect(),
-            searching: (handlers.clone().filter(|handler| handler.searches()))
-                .map(|handler| handler.kind())
-                .collect(),
-            changing: (handlers.clone())
-                .filter(|handler| handler.files() == OnFiles::Changes)
-                .map(|handler| handler.kind())
-                .collect(),
-            scanning: (handlers.filter(|handler| handler.files() == OnFiles::Scans))
-                .map(|handler| handler.kind())
-                .collect(),
-        }
+        Kinds::of(&self.inner.task_handlers)
     }
 
     pub(crate) fn now(&self) -> i64 {
@@ -2200,8 +2340,16 @@ fn served(connection: &Connection, kinds: &Kinds, task: TaskRecord) -> Result<Ta
             || (task.change.title_id.as_ref()).map_or(Ok(false), |title_id| {
                 crate::job::searching(connection, title_id)
             })?);
+    let look_up = match &task.change.title_id {
+        Some(title_id) if task.change.kind == TITLE_LOOKUP && task.state == TaskState::Queued => {
+            let mut last = want::last_look_ups(connection, [title_id])?;
+            last.remove(title_id).map(|last| last.outcome)
+        }
+        _ => None,
+    };
     Ok(Task {
         id: task.id,
+        look_up,
         searching,
         name,
         file: task.file.map(|file| file.path),
@@ -2419,28 +2567,23 @@ fn waiting(
     run: &TaskId,
     now: i64,
 ) -> Result<TasksWaiting, StoreError> {
-    let searches = [TITLE_SEARCH, TITLE_PREVIEW, TITLE_SEARCH_MISSING];
-    Ok(connection.query_row(
+    let (titles, last, listed): (u32, Option<String>, String) = connection.query_row(
         &format!(
             "SELECT count(DISTINCT json_extract(body, '$.change.title_id')), max({STARTS}),
-                 min(json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?4)))
+                 json_group_array(DISTINCT json_extract(body, '$.change.kind'))
              FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued' AND {}",
             handled(3)
         ),
-        params![
-            run.as_str(),
-            date::timestamp(now),
-            kinds.handled,
-            serde_json::to_string(&searches)?
-        ],
-        |row| {
-            Ok(TasksWaiting {
-                titles: count(row.get(0)?),
-                last: row.get(1)?,
-                only_searches: row.get(2)?,
-            })
-        },
-    )?)
+        params![run.as_str(), date::timestamp(now), kinds.handled,],
+        |row| Ok((count(row.get(0)?), row.get(1)?, row.get(2)?)),
+    )?;
+    let mut kinds: Vec<String> = serde_json::from_str(&listed)?;
+    kinds.sort();
+    Ok(TasksWaiting {
+        titles,
+        last,
+        kinds,
+    })
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -2548,7 +2691,8 @@ pub struct TasksWaiting {
     pub titles: u32,
     /// When the last one starts; null when each may start now.
     pub last: Option<String>,
-    pub only_searches: bool,
+    /// They are of these kinds, first by name.
+    pub kinds: Vec<String>,
 }
 
 /// The Tasks that run and those just ended. A queued one is not counted.
@@ -2992,6 +3136,49 @@ mod tests {
                 let (next, took) = steps(c, |c| take_next(c, &kinds, 0));
                 assert!(next?.is_none());
                 assert!(took < 2_000, "{took} steps past {RUN} searching Tasks");
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// A first look-up goes before the searches queued ahead of it, and beside three that run.
+    /// Three look-ups leave a place, which no search takes.
+    #[tokio::test]
+    async fn first_look_ups_wait_behind_no_search_and_leave_a_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_wants::testing::store(dir.path());
+        (store)
+            .call(|c| {
+                let kinds = Kinds::of(HANDLERS);
+                let add = |c: &mut Connection, kind: &str, n: usize| {
+                    let change = || TaskChange {
+                        kind: kind.into(),
+                        title_id: Some(TitleId::generate()),
+                        fields: Map::new(),
+                    };
+                    let tasks: Vec<_> = (0..n).map(|_| TaskRecord::new(change(), OWN)).collect();
+                    queue(c, &kinds, &tasks).map(drop)
+                };
+                let taken = |c: &mut Connection| {
+                    let mut taken = Vec::new();
+                    while let Some(task) = take_next(c, &kinds, 0)? {
+                        taken.push(task.change.kind);
+                    }
+                    Ok::<_, StoreError>(taken)
+                };
+                add(c, TITLE_SEARCH, 5)?;
+                assert_eq!(taken(c)?, [TITLE_SEARCH; 3]);
+                add(c, TITLE_LOOKUP, 5)?;
+                assert_eq!(taken(c)?, [TITLE_LOOKUP], "beside three searches");
+
+                let run = waiting_run(c, &kinds)?.unwrap();
+                for task in in_state(c, &kinds, &run, TaskState::Running, 9)? {
+                    end(c, &task.id, Ok(None))?;
+                }
+                assert_eq!(taken(c)?, [TITLE_LOOKUP; 3], "before two searches");
+                add(c, "title.remove", 1)?;
+                assert_eq!(taken(c)?, ["title.remove"], "a place is free");
                 Ok(())
             })
             .await
@@ -3702,10 +3889,13 @@ mod tests {
                 };
                 let (places, waiting) = read(c)?;
                 assert_eq!(places, [3, 2, 1, 0].map(Some));
-                assert_eq!((waiting.titles, waiting.only_searches), (2, true));
+                assert_eq!(
+                    (waiting.titles, &waiting.kinds[..]),
+                    (2, &[TITLE_SEARCH.into(), TITLE_SEARCH_MISSING.into()][..])
+                );
                 assert_eq!(waiting.last, at(24));
                 queue(c, &kinds, &[task(PROBE, &a, None)])?;
-                assert!(!read(c)?.1.only_searches);
+                assert_eq!(read(c)?.1.kinds.len(), 3);
                 Ok(())
             })
             .await

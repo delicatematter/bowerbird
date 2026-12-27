@@ -66,6 +66,7 @@ import {
   kindWord,
   errorWords,
   isShow,
+  lookUpState,
   titleWantState,
   withoutYear,
 } from "./words";
@@ -410,6 +411,7 @@ function ResultRow(props: {
     ) : (
       <StatePill state="searching" label={WANTED_LABEL} />
     );
+  else if (wanted === "not_matched" && known?.look_up) state = <StatePill state={lookUpState(known.look_up)} />;
   else if (wanted) state = <StatePill state={titleWantState(wanted, !!known?.held)} />;
   else if (known?.held) state = <StatePill state="available" />;
   else {

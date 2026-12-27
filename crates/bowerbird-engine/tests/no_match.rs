@@ -227,12 +227,12 @@ async fn a_day(rig: &Rig, start: i64) {
     }
 }
 
-/// Every Want, Title and Part row as stored.
+/// Every Want, Title and Part row as stored, less the mark that its look-up is still to queue.
 async fn rows(world: &World) -> Vec<(String, String)> {
     (world.store)
         .call(|c| {
             let mut statement = c.prepare(
-                "SELECT 'want ' || id, body FROM want UNION ALL SELECT 'title ' || id, body FROM title
+                "SELECT 'want ' || id, json_remove(body, '$.look_up_asked') FROM want UNION ALL SELECT 'title ' || id, body FROM title
                  UNION ALL SELECT 'part ' || id, body FROM part ORDER BY 1",
             )?;
             let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;

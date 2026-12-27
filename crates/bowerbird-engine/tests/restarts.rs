@@ -341,7 +341,7 @@ impl Show {
             .await
             .unwrap();
         let engine = self.engine();
-        engine.pace().await;
+        engine.pace_at(bowerbird_core::date::now_seconds()).await;
         engine
     }
 

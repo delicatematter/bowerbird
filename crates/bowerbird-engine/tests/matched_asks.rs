@@ -87,7 +87,7 @@ impl Harness {
         let scanned = self.engine.scan_library().await.unwrap().unwrap();
         let films = &scanned.media_paths[&MediaPathId::new("films")];
         assert_eq!(films.adopted, 3, "{scanned:#?}");
-        self.engine.match_adopted_at(now()).await.unwrap();
+        self.engine.look_up_at(now()).await.unwrap();
         self.title_id().await
     }
 

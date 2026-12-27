@@ -73,7 +73,8 @@ function State({ got, part }: { got: TitleReadOutput; part?: DatedPart }) {
     <div className="title-side-state">
       <p className={`type-title${trouble ? " tone-error" : stalled ? " tone-attention" : ""}`}>
         {gone ? <Link to={`/settings/warnings/${gone.id}`}>{GONE_LABEL}</Link> : word}
-        {!gone && trouble && got.want_state && <Help tip={wantStateTip(got.want_state, got.title.kind)} about={word} />}
+        {/* The Match line says why nothing matches. */}
+        {!gone && trouble && got.want_state && got.want_state !== "not_matched" && <Help tip={wantStateTip(got.want_state, got.title.kind)} about={word} />}
       </p>
       {note && <p className="tone-info">{note}</p>}
     </div>
