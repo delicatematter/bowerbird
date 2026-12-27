@@ -1502,7 +1502,7 @@ export const OIDC_WORD = "OIDC";
 
 const CHOICE_NAMES: Record<string, string> = {
   auth: "Sign-in",
-  naming: "Names of new folders",
+  naming: "Names of newly added folders",
   oidc: "OIDC",
   address: "Custom address",
   plex_watchlist: "Plex Watchlist",

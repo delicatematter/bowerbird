@@ -204,13 +204,23 @@ function Values({ page, only, needs, title, add, after, under }: Parameters<type
     <>
       {sections.map((section, index) => (
         <Fragment key={section.key}>
-          <SettingsGroup title={title ?? (section.key === page ? "" : groupWords(section.key))} add={index === 0 && draft.bar} data-section={section.key}>
+          <SettingsGroup title={title ?? (section.key === page ? "" : <GroupTitle of={section.key} />)} add={index === 0 && draft.bar} data-section={section.key}>
             {draft.bar && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
             {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} reason={nameTip(field.key)} />))}
           </SettingsGroup>
           {under?.[section.key]}
         </Fragment>
       ))}
+    </>
+  );
+}
+
+/** A section's heading, with its `?` where hints.ts has one for the section. */
+function GroupTitle({ of }: { of: string }) {
+  const title = groupWords(of);
+  return (
+    <>
+      {title} <Help tip={of} about={title} />
     </>
   );
 }

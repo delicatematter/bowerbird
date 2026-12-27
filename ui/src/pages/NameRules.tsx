@@ -1,9 +1,9 @@
-// Settings > Storage: what new files are called. Rules by Tag, then the name of every other show and film. Edits stay in the page's draft.
+// Settings > Storage: what newly added files are called. Rules by Tag, then the name of every other show and film. Edits stay in the page's draft.
 import { useEffect, useId, useState } from "react";
 import { BinButton } from "../bin";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Changed } from "../changed";
-import { ColumnTable, type Columns } from "../columns";
+import { ColumnTable, Th, type Columns } from "../columns";
 import { ErrorBox, KindMark, KindTag, toOperationError } from "../common";
 import { kindWord, REQUIRED } from "../words";
 import { same } from "../draft";
@@ -24,7 +24,7 @@ import { RuleIf } from "../tag-rule-words";
 import type { Kind, OperationError, SaveFieldError } from "../types";
 import { fieldAt, nameTip, useSettings } from "./SettingsBlocks";
 
-const COLUMNS: Columns = { name: "name-rules", widths: ["68px", "260px", null, "180px"], narrow: ["60px", "190px", null, "170px"] };
+const COLUMNS: Columns = { name: "name-rules", widths: ["96px", "260px", null, "180px"], narrow: ["92px", "190px", null, "170px"] };
 /** Typing rests this long before the server is asked. */
 const PAUSE_MS = 400;
 const NEW_RULE = { kind: "show", match: "all", conditions: [{ fact: "tag", test: "is", values: [] }] } satisfies Omit<NameRule, "format">;
@@ -64,7 +64,7 @@ export function NameRules() {
       <ListHead
         title={
           <>
-            Names of new files <Help tip={NAME_RULES} about="Names of new files" />
+            Names of newly added files <Help tip={NAME_RULES} about="Names of newly added files" />
           </>
         }
         add={
@@ -78,7 +78,7 @@ export function NameRules() {
       <ColumnTable columns={COLUMNS} className="stack">
         <thead>
           <TableRow rowStyle="head">
-            <th>Order</th>
+            <Th tip="column.name_order">Order</Th>
             <th>If</th>
             <th>Name</th>
             <th />

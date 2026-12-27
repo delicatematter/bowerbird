@@ -168,8 +168,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Confirm dialog | The confirm for a question no button can ask by itself: one read from the server first (Cancel of a download), or one a save, a link or a closing dialog asks | `ConfirmDialog` from `confirm.tsx` | Confirm tokens |
 | Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` | as above |
 | Preview | What a save would change, estimated, asked before it is saved. Only the Tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
-| Save confirm | The confirm a page asks before its Save. `wordsOf` says what the save does, or nothing to ask nothing: a changed name of new files on Storage (`namesWords`) | `useSaveConfirm` from `save-confirm.tsx` | Confirm tokens |
-| Client switch | The Save confirm asked before a save that chooses another download client, or gives it another address, while downloads are in progress in the one before | `useClientSwitch` from `client-switch.tsx` | Confirm tokens |
+| Client switch | Asked before a save that chooses another download client, or gives it another address, while downloads are in progress in the one before | `useClientSwitch` from `client-switch.tsx` | Confirm tokens |
 | Start searches switch | Whether a change of many Titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` | `Checkbox` tokens, `--dim` |
 | Rule conditions | What a rule tests, edited: All conditions or Any condition, then a fact, a test and values each; `only` holds it to one fact | `Conditions`, `Part` from `tag-rule-dialog.tsx` | `.rule-condition` |
 | Tag rule dialog | One Tag rule: its name, conditions, Tag changes and the Titles it matches | `TagRuleDialog` from `tag-rule-dialog.tsx` | `Dialog` tokens, `.tag` |
