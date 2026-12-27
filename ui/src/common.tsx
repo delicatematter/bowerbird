@@ -391,13 +391,13 @@ export function ClientWord({ download }: { download: DownloadWordOf & Pick<Downl
   return <Help text={clientSays(download, client) ?? undefined} about={downloadWord(download)} />;
 }
 
-/** A Tracker's seeding rule in words, Unmanaged with its mark; with `trackerId`, a link to where the rule is set. */
+/** A Tracker's seeding rule in words with its mark; with `trackerId`, a link to where the rule is set. */
 export function SeedingWords({ rule, trackerId }: { rule: SeedingRule; trackerId?: string | null }) {
   const words = seedingWords(rule);
   return (
     <span className={rule.enabled ? undefined : "nowrap"}>
       {trackerId ? <Link to={`/settings/trackers/${encodeURIComponent(trackerId)}`}>{words}</Link> : words}
-      {!rule.enabled && <Help tip="seeding.unmanaged" about={words} />}
+      <Help tip={rule.enabled ? "seeding.removed_at" : "seeding.unmanaged"} about={words} />
     </span>
   );
 }
