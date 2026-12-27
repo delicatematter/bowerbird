@@ -12,8 +12,7 @@ pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseParseInput {
-    /// A release or file name, not a path, e.g.
-    /// `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`.
+    /// A release or file name, not a path.
     pub release_name: String,
     /// `film` when absent. `show` reads seasons, numbers, absolute numbers and air
     /// dates.

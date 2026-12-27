@@ -86,14 +86,14 @@ pub fn register(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleCreateInput {
-    /// `film` or `show`.
     pub kind: Kind,
     /// As you would search for it, e.g. "Dune".
     pub name: String,
     /// Tells remakes apart.
     #[serde(default)]
     pub year: Option<u16>,
-    /// When known. A film already stored with the same id is reused whatever its name.
+    /// When known: Indexers search by them. A film already stored with the same id is reused
+    /// whatever its name.
     #[serde(default)]
     pub ids: ExternalIds,
     /// Which Parts to get. Default: all, and Parts announced later too; a Title's Want
@@ -115,9 +115,8 @@ pub struct TitleCreateInput {
     /// Tags to take off, the Tag rules' too: its match does not bring them back.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
-    /// The Release to take, by its name as title_list_releases lists it. Needs `ids`. It is
-    /// taken even when the Profile rules it out, and its file is kept as your choice.
-    /// Absent, or nothing to pick: Best.
+    /// The Release to take, by its name in title_list_releases. Needs `ids`. Taken even when the
+    /// Profile rules it out, and its file is kept as your choice. Absent: Best.
     #[serde(default)]
     pub release_name: Option<String>,
 }
@@ -157,16 +156,15 @@ pub struct TitleCreate {
 
 impl Operation for TitleCreate {
     const NAME: &'static str = "title_create";
-    const DESCRIPTION: &'static str = "Ask for a Title. A Title has one Want for life. A Title \
-        already known (adopted, removed, or wanted before) is reused; one with a Want answers \
-        that Want with `existed` true: `scope` widens it, reopening a done or canceled one, and \
-        `profile_id` changes its Profile as title_set_profile does. Refused while the Media path \
-        its Kind and Tags pick is read-only. It answers at once: the worker then matches one Want a minute (`match_at`) \
-        for its year, ids and Parts; title_refresh matches one now. With release_name (Pick \
-        release) it is matched at once and takes that Release as title_set_pick does; with nothing \
-        to pick it is added on Best, `picked: false`. A name no Tracker lists while \
-        others are, one a pick may not take, or one for a Part the Title lacks, is refused \
-        before anything is written.";
+    const DESCRIPTION: &'static str = "Ask for a Title. One already known (adopted, removed, or \
+        wanted before) is reused; one with a Want answers that Want with `existed` true: `scope` \
+        widens it, reopening a done or canceled one, and `profile_id` changes its Profile as \
+        title_set_profile does. Refused while the Media path its Kind and Tags pick is \
+        read-only. It answers at once: the worker then matches one Want a minute (`match_at`) \
+        for its year, ids and Parts; title_refresh matches one now. With release_name it is \
+        matched at once and takes that Release as title_set_pick does; with nothing to pick it \
+        is added on Best, `picked: false`. A name no Tracker lists while others are, one a pick \
+        may not take, or one for a Part the Title lacks, is refused before anything is written.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleCreateInput;
     type Output = TitleCreateOutput;
@@ -514,8 +512,8 @@ impl Operation for ProfileList {
     const NAME: &'static str = "profile_list";
     const DESCRIPTION: &'static str = "Every Profile a Want can use, with its Levels (best \
         first), what each comes to for a two-hour film, and its tolerance. new_want_profile_id \
-        is the caller's New Want Profile (2160p-compressed until new_want_profile_set names one); titles \
-        counts the Titles that have it.";
+        is the caller's New Want Profile (2160p-compressed until new_want_profile_set names \
+        one).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ProfileListOutput;

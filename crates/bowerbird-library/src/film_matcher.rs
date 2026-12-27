@@ -60,13 +60,13 @@ text_enum! {
     pub enum Unmatchable ("unmatchable reason") {
         /// Neither the folder nor the file name gives a title.
         NoTitle = "no_title",
-        /// A film without a year: too easy to confuse with a remake.
+        /// A film without a year.
         NoYear = "no_year",
         /// A film or show folder with no video file in it.
         NoVideo = "no_video",
         /// A folder with no video of its own whose folders hold some.
         TitlesBelow = "titles_below",
-        /// A Blu-ray or DVD folder instead of a video file.
+        /// A Blu-ray or DVD folder.
         DiscFolder = "disc_folder",
         /// A film or episode that already has a file, or matched a larger one.
         ExtraVideo = "extra_video",
@@ -76,7 +76,7 @@ text_enum! {
         /// A video outside any show folder, or a film in a Media path that takes
         /// only shows.
         NoShowFolder = "no_show_folder",
-        /// The path is not UTF-8, so it cannot be stored.
+        /// The path is not UTF-8.
         NotUtf8 = "not_utf8",
         /// A folder the process may not read.
         Unreadable = "unreadable",

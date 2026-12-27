@@ -590,7 +590,6 @@ export type CertificateState = {
 /** Where Let's Encrypt stands. */
 export type CertificateWord = "off" | "requesting" | "active" | "failed";
 
-/** One item. */
 export type Change = {
   id: ConfigItemId;
   /** The whole item. Null deletes it. */
@@ -599,8 +598,8 @@ export type Change = {
   /** The Profile's id until now: its Titles move to `id`. */
   renamed_from?: ConfigItemId | null;
   /**
-   * The item as you read it, before your edits: only they are saved, onto the item as it is
-   * now, and one of a part changed since is refused. Without it, `item` replaces the whole.
+   * The item as you read it: only your edits are saved, and one of a part changed since is
+   * refused. Without it, `item` replaces the whole.
    */
   was?: unknown;
 };
@@ -1129,21 +1128,21 @@ export type ExplainedRelease = {
   why: string;
 };
 
-/** Indexers search by these, so a match does not hang on spelling. */
+/** Indexers search by these. */
 export type ExternalIds = {
   /** With the `tt` prefix. */
   imdb_id: string | null;
   tmdb_id: number | null;
-  /** TheTVDB's, for shows: television Indexers search by it. */
+  /** For shows. */
   tvdb_id: number | null;
 };
 
-/** Indexers search by these, so a match does not hang on spelling. */
+/** Indexers search by these. */
 export type ExternalIdsInput = {
   /** With the `tt` prefix. */
   imdb_id?: string | null;
   tmdb_id?: number | null;
-  /** TheTVDB's, for shows: television Indexers search by it. */
+  /** For shows. */
   tvdb_id?: number | null;
 };
 
@@ -1768,7 +1767,7 @@ export type JobTakenOver = {
 /** Why two Titles for one film or show stay two (BEHAVIORS.md 8.17). */
 export type KeptApart = "ids_differ" | "has_profile" | "locked" | "picked_media_path" | "removed" | "has_want" | "has_download" | "has_warning" | "both_hold" | "held_twice" | "kept_apart";
 
-/** A show's Tags `daily` and `anime` set how it is numbered. */
+/** `film` or `show`. */
 export type Kind = "film" | "show";
 
 /** A Config kind and every item in its folder. */
@@ -1805,7 +1804,6 @@ export type Landing = {
 
 export type LandsBy = "tag" | "kind" | "default";
 
-/** A release's audio language. */
 export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original" | "not_english";
 
 /** Where a Release's audio language comes from. */
@@ -2882,7 +2880,7 @@ export type MediaPathHeld = {
   titles: number;
 };
 
-/** A Media path's id, as the Library's Config item names it. */
+/** As media_path_list names it. */
 export type MediaPathId = string;
 
 /** A Media path a person may pick for a Title at title_create. */
@@ -3474,7 +3472,7 @@ export type RecognizedBy = "size" | "file_list";
 
 export type RecordKind = "grabbed" | "imported" | "failed" | "deleted";
 
-/** As `indexer_response` serves one or a fixture holds one; their other fields are ignored. */
+/** As `indexer_response` serves one or a fixture holds one. */
 export type RecordedResponse = {
   function: RequestFunction;
   response: SiteResponseInput;
@@ -3594,23 +3592,20 @@ export type ReleaseFiles = {
 /** A `release_` id; the same wherever it is seen. */
 export type ReleaseId = string;
 
-/** What an Indexer would report. */
 export type ReleaseInput = {
   /** Its Adapter's `added_dub`. */
   added_dub?: Language | null;
   bytes?: number | null;
   /** Its Tracker category, as a `judged` step names it. */
   category?: string | null;
-  /** The audio language its Tracker's Category states, held beside those the name states. */
+  /** The language its Tracker's Category states, beside those the name states. */
   category_language?: Language | null;
   /** The ids its Tracker gave; they settle the Title match as in a search. */
   ids?: ExternalIdsInput;
-  /** The Release's name. */
   name: string;
   /**
-   * Without `title_id`, how many episodes it holds, whose running time its size is
-   * measured against. Absent: those the name lists, or 1, so give it for a season
-   * pack.
+   * Without `title_id`, how many episodes its size is for. Absent: those the name lists, or 1,
+   * so give it for a season pack.
    */
   part_count?: number | null;
   /** RFC 3339. Settles which Episode order the name follows. */
@@ -3642,7 +3637,6 @@ export type ReplacementFile = {
   score: number;
 };
 
-/** A Site request the Adapter should build. None is sent. */
 export type RequestAsked = {
   /** The `next` that `parse` gave, for a page after the first. */
   next?: unknown;
@@ -3834,7 +3828,6 @@ export type Schedule = {
 /** A `schedule_` id. */
 export type ScheduleId = string;
 
-/** One of Bowerbird's timed jobs. */
 export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "list_sync" | "missing_search" | "title_refresh";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
@@ -4150,10 +4143,7 @@ export type SiteResponse = {
   body: string;
   /** Names lowercased. A `set-cookie` reads `<set-cookie>`. */
   headers: Record<string, string>;
-  /**
-   * When the answer came, RFC 3339, UTC: what `ago` counts back from. `null` in one kept
-   * before Bowerbird noted it.
-   */
+  /** RFC 3339, UTC: what `ago` counts back from. `null` in one kept before Bowerbird noted it. */
   received_at: string | null;
   state: unknown;
   status: number;
@@ -4170,10 +4160,7 @@ export type SiteResponseInput = {
   body: string;
   /** Names lowercased. A `set-cookie` reads `<set-cookie>`. */
   headers: Record<string, string>;
-  /**
-   * When the answer came, RFC 3339, UTC: what `ago` counts back from. `null` in one kept
-   * before Bowerbird noted it.
-   */
+  /** RFC 3339, UTC: what `ago` counts back from. `null` in one kept before Bowerbird noted it. */
   received_at?: string | null;
   state?: unknown;
   status: number;
@@ -4498,7 +4485,7 @@ export type SubtitleTrack = {
 
 export type Sure = "yes" | "no" | "several" | "none";
 
-/** Lowercase letters and digits, words joined with `-`: `science-fiction`, `1990s`. */
+/** Lowercase letters and digits, joined with `-`: `science-fiction`. */
 export type Tag = string;
 
 /** A Title whose Tags the Tag rules change. */
@@ -5495,10 +5482,7 @@ export type WantProgress = {
 /** The order `title_list_wanted` gives Wants in. Ties go by `state`. */
 export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "next";
 
-/**
- * Where a Want stands: the first of these that holds, in this order; canceled is read
- * before every other.
- */
+/** A Want's state is the first of these that holds; canceled is read before every other. */
 export type WantState = "needs_pick" | "not_merged" | "not_matched" | "error" | "client_down" | "no_tracker" | "not_loaded" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
 
 /**
@@ -7217,7 +7201,7 @@ export type AdapterContractInput = {
    * Trackers.
    */
   adapter?: AdapterId | null;
-  /** Answer this Adapter as Bowerbird ships it instead, one of the contract's `shipped`. */
+  /** Answer this one of the contract's `shipped` instead. */
   shipped?: AdapterId | null;
   /** Answer only `text`: the contract, or `adapter`, as one Markdown document. */
   text?: boolean;
@@ -7293,7 +7277,7 @@ export type EventListInput = {
   before?: EventId | null;
   /** The page's size. */
   limit?: number;
-  /** Only Events with one of these names, e.g. `["want_added"]`; empty for every name. */
+  /** Only Events with one of these names, e.g. `["want_added"]`. */
   names?: string[];
   /** The previous page's `next_offset`. */
   offset?: number;
@@ -7346,14 +7330,13 @@ export type ImportCheckInput = {
   /** The lists import_run brings in, by name; with no address, the saved Radarr's. */
   radarr_lists?: string[];
   /**
-   * A Radarr quality profile, by name, to the Profile its films take, kept for
-   * later Imports. One not named takes what was kept, else what its name says.
+   * Radarr's quality profile, by name, to the Profile its films take. Kept: one not named
+   * takes the last given, else what its name says.
    */
   radarr_profiles?: Record<string, ProfileId>;
   /**
-   * A root folder, as Radarr sees it, to the Media path that is the same folder here,
-   * kept for later Imports. One not named takes what was kept, else the Media
-   * path at its own path.
+   * Radarr's root folder to the Media path that is the same folder here. Kept: one not named
+   * takes the last given, else the Media path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
   /** E.g. `http://radarr:7878`. */
@@ -7395,14 +7378,13 @@ export type ImportRunInput = {
   /** The lists import_run brings in, by name; with no address, the saved Radarr's. */
   radarr_lists?: string[];
   /**
-   * A Radarr quality profile, by name, to the Profile its films take, kept for
-   * later Imports. One not named takes what was kept, else what its name says.
+   * Radarr's quality profile, by name, to the Profile its films take. Kept: one not named
+   * takes the last given, else what its name says.
    */
   radarr_profiles?: Record<string, ProfileId>;
   /**
-   * A root folder, as Radarr sees it, to the Media path that is the same folder here,
-   * kept for later Imports. One not named takes what was kept, else the Media
-   * path at its own path.
+   * Radarr's root folder to the Media path that is the same folder here. Kept: one not named
+   * takes the last given, else the Media path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
   /** E.g. `http://radarr:7878`. */
@@ -7470,9 +7452,7 @@ export type JobListInput = {
   offset?: number;
   /** Only Jobs in this state. */
   state?: JobState | null;
-  /** Only this Title's Jobs. */
   title_id?: TitleId | null;
-  /** Only this Want's Jobs. */
   want_id?: WantId | null;
 };
 
@@ -7641,7 +7621,7 @@ export type ProfileCheckInput = {
   added_dub?: Language | null;
   /** The release's whole size. */
   bytes?: number | null;
-  /** The audio language its Tracker's Category states, held beside those the name states. */
+  /** The language its Tracker's Category states, beside those the name states. */
   category_language?: Language | null;
   /** An unsaved Profile. */
   draft?: ProfileInput | null;
@@ -7683,7 +7663,7 @@ export type RelayAboutInput = Record<string, never>;
 export type ReleaseExplainInput = {
   /** When no `title_id`; `film` when absent. */
   kind?: Kind | null;
-  /** The film's or show's name, when no `title_id`. */
+  /** When no `title_id`. */
   name?: string | null;
   /** The size of `on_disk_name`. */
   on_disk?: Size | null;
@@ -7693,9 +7673,8 @@ export type ReleaseExplainInput = {
    */
   on_disk_name?: string | null;
   /**
-   * When no `title_id`, e.g. `[korean]`: a Release in one is `original`, not a dub.
-   * Absent is none, so a stated language is judged against no own language;
-   * `profile_check` reads absent as not judged.
+   * When no `title_id`, e.g. `[korean]`: a Release in one is `original`, not a dub. Absent: a
+   * stated language is judged against none.
    */
   own_languages?: Language[];
   /** One `profile_list` lists, such as `2160p-compressed`. */
@@ -7719,10 +7698,7 @@ export type ReleaseParseInput = {
    * dates.
    */
   kind?: Kind | null;
-  /**
-   * A release or file name, not a path, e.g.
-   * `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`.
-   */
+  /** A release or file name, not a path. */
   release_name: string;
 };
 
@@ -7778,11 +7754,9 @@ export type SettingsSaveInput = {
   /** Dotted keys to return to their default. */
   reset?: string[];
   /**
-   * Run the Tag rules over every Title once saved, also those saved before.
-   * 
-   * Without it the Titles there are keep their Tags until a save with it: only new ones take
-   * the change. With `plan` and nothing else, `tag_changes` lists the Titles that keep Tags
-   * from older rules.
+   * Run the Tag rules over every Title once saved, also those saved before. Without it only
+   * new Titles take the change. With `plan` and nothing else, `tag_changes` lists the Titles
+   * that keep Tags from older rules.
    */
   retag?: boolean;
   /** Start what the plan counts, its searches and replacements: only a person may. */
@@ -7881,9 +7855,11 @@ export type TitleClearRefusalsInput = {
 };
 
 export type TitleCreateInput = {
-  /** When known. A film already stored with the same id is reused whatever its name. */
+  /**
+   * When known: Indexers search by them. A film already stored with the same id is reused
+   * whatever its name.
+   */
   ids?: ExternalIdsInput;
-  /** `film` or `show`. */
   kind: Kind;
   /**
    * Usually one of metadata_lookup's `media_paths`. Default: the first with a placement
@@ -7895,9 +7871,8 @@ export type TitleCreateInput = {
   /** Default: the caller's New Want Profile; a Want keeps its own. */
   profile_id?: ProfileId | null;
   /**
-   * The Release to take, by its name as title_list_releases lists it. Needs `ids`. It is
-   * taken even when the Profile rules it out, and its file is kept as your choice.
-   * Absent, or nothing to pick: Best.
+   * The Release to take, by its name in title_list_releases. Needs `ids`. Taken even when the
+   * Profile rules it out, and its file is kept as your choice. Absent: Best.
    */
   release_name?: string | null;
   /**
@@ -7949,10 +7924,7 @@ export type TitleListInput = {
   locked?: boolean;
   /** One with no year is left out. */
   max_year?: number | null;
-  /**
-   * Only Titles under this Media path: the one their files are in, else the one picked at
-   * title_create, else the one their Kind and Tags pick.
-   */
+  /** Only Titles whose files go to this Media path, as title_explain_placement says. */
   media_path_id?: MediaPathId | null;
   /** One with no rating is left out. */
   min_rating?: number | null;
@@ -7998,7 +7970,7 @@ export type TitleListReleasesInput = {
   ids?: ExternalIdsInput;
   /** For one not added. */
   kind?: Kind | null;
-  /** For one not added: the Profile it would be added with. */
+  /** The Profile it would be added with. */
   profile_id?: ProfileId | null;
   /**
    * Answer at once and search on: a `release_list` Nudge tells to ask again while `asking`
@@ -8088,15 +8060,14 @@ export type TitleSetProfileInput = {
 
 export type TitleUpdateInput = {
   /**
-   * True: no Release replaces a held file but by file.replace. Missing Parts are still
-   * fetched under its Profile, and no scan changes that Profile. False clears that, searches
-   * for better files, and an Import then leaves it as set.
+   * True: only file.replace replaces a held file, and no scan changes the Profile; missing
+   * Parts are still fetched. False searches for better files, and an Import then leaves it as
+   * set.
    */
   locked?: boolean | null;
   /**
-   * The entry to match it to, by one id from metadata_search or match_attempt_list. Its
-   * files stay on the Parts of the same season and number. The entry it has already changes
-   * nothing.
+   * The entry to match it to, by one id from metadata_search or match_attempt_list. Its files
+   * stay on the Parts of the same season and number.
    */
   match_ids?: ExternalIdsInput | null;
   /** Move its files there. With none, its next file goes there. */
@@ -8105,7 +8076,6 @@ export type TitleUpdateInput = {
   new_episodes?: boolean | null;
   /** Say what saving would do, change nothing. Asks no Tracker. */
   plan?: boolean;
-  /** As title_set_profile's. */
   profile_id?: ProfileId | null;
   /** Releases to take, as title_set_pick does: one each for different episodes. */
   release_names?: string[];

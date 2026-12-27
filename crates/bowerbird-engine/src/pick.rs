@@ -257,7 +257,7 @@ pub struct TitleListReleasesInput {
     pub kind: Option<Kind>,
     #[serde(default)]
     pub ids: ExternalIds,
-    /// For one not added: the Profile it would be added with.
+    /// The Profile it would be added with.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
     /// For one not added. `daily` searches by air date.

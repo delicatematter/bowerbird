@@ -6,7 +6,8 @@ use crate::metadata_types::language::Language;
 use crate::text_enum;
 
 text_enum! {
-    /// A show's Tags `daily` and `anime` set how it is numbered.
+    /// `film` or `show`.
+    // A show's Tags `daily` and `anime` set how it is numbered.
     pub enum Kind ("kind") {
         Film = "film",
         Show = "show" (not "series"),
@@ -20,14 +21,14 @@ impl Kind {
     }
 }
 
-/// Indexers search by these, so a match does not hang on spelling.
+/// Indexers search by these.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct ExternalIds {
     pub tmdb_id: Option<u64>,
     /// With the `tt` prefix.
     pub imdb_id: Option<String>,
-    /// TheTVDB's, for shows: television Indexers search by it.
+    /// For shows.
     pub tvdb_id: Option<u64>,
 }
 

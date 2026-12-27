@@ -397,8 +397,7 @@ impl Operation for TokenList {
     const DESCRIPTION: &'static str = "Every valid Token: its agent, the user it signs in as, \
         and when it ends; and `mcp_url`, the MCP address. An agent's Token comes only from MCP \
         login, which a signed-in person allows in a browser. A `metrics_only` one is a \
-        scraper's: it only reads /metrics. REST also takes a Session from POST \
-        /auth/sign-in.";
+        scraper's: it only reads /metrics.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TokenListOutput;

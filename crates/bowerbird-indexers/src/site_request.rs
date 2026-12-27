@@ -54,8 +54,7 @@ pub struct SiteResponse {
     /// Empty for a 3xx.
     pub body: String,
     pub state: Option<serde_json::Value>,
-    /// When the answer came, RFC 3339, UTC: what `ago` counts back from. `null` in one kept
-    /// before Bowerbird noted it.
+    /// RFC 3339, UTC: what `ago` counts back from. `null` in one kept before Bowerbird noted it.
     #[serde(default)]
     pub received_at: Option<String>,
 }

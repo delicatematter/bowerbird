@@ -3,7 +3,6 @@
 use crate::text_enum;
 
 text_enum! {
-    /// A release's audio language.
     pub enum Language ("language") {
         /// The film's or show's own, whatever it is.
         Original = "original",

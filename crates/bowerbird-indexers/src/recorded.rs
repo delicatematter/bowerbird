@@ -33,14 +33,13 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// As `indexer_response` serves one or a fixture holds one; their other fields are ignored.
+/// As `indexer_response` serves one or a fixture holds one.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct RecordedResponse {
     pub function: RequestFunction,
     pub response: SiteResponse,
 }
 
-/// A Site request the Adapter should build. None is sent.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RequestAsked {
