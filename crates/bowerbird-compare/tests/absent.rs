@@ -7,8 +7,8 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse as _;
@@ -26,7 +26,7 @@ use bowerbird_wants::{want, warning};
 const KEY: &str = "hand-written";
 
 /// The hand-written answers, their `/movies` and `/tv` moved under `root`.
-fn answer(root: &Path, call: &Call) -> Answer {
+fn answer(root: &Path, call: &Call, called: &str) -> Answer {
     let segments: Vec<&str> = call.path.split('/').collect();
     let ["", source, "api", "v3", endpoint] = segments.as_slice() else {
         return Answer::Made(StatusCode::NOT_FOUND.into_response());
@@ -47,7 +47,8 @@ fn answer(root: &Path, call: &Call) -> Answer {
     let body = std::fs::read_to_string(fixtures().join(name)).unwrap_or_else(|_| "[]".into());
     let root = root.display();
     let body = (body.replace("\"/movies/", &format!("\"{root}/movies/")))
-        .replace("\"/tv/", &format!("\"{root}/tv/"));
+        .replace("\"/tv/", &format!("\"{root}/tv/"))
+        .replace("Remux-2160p", called);
     Answer::Made(([(header::CONTENT_TYPE, "application/json")], body).into_response())
 }
 
@@ -92,6 +93,8 @@ struct World {
     importer: Importer,
     url: String,
     history_fails: Arc<AtomicBool>,
+    /// What Radarr now calls the file it called `Remux-2160p`.
+    called: Arc<Mutex<&'static str>>,
 }
 
 impl World {
@@ -120,11 +123,13 @@ impl World {
         let served = root.clone();
         let history_fails = Arc::<AtomicBool>::default();
         let fails = Arc::clone(&history_fails);
+        let called = Arc::new(Mutex::new("Remux-2160p"));
+        let now = Arc::clone(&called);
         let answers = move |call: &Call| {
             if call.path.ends_with("/history") && fails.load(Ordering::Relaxed) {
                 return Answer::Made(StatusCode::BAD_REQUEST.into_response());
             }
-            answer(&served, call)
+            answer(&served, call, *now.lock().unwrap())
         };
         let url = replay(fixtures(), answers).await.unwrap();
         Self {
@@ -134,6 +139,7 @@ impl World {
             importer,
             url,
             history_fails,
+            called,
         }
     }
 
@@ -399,4 +405,18 @@ async fn an_import_goes_on_without_the_history() {
     world.import().await;
     let held = world.held("Metropolis (1927)").await;
     assert!(held["recognized"].is_object(), "{held}");
+}
+
+/// What an import stored of a file stays when a later one hears less, or something else.
+#[tokio::test]
+async fn a_later_import_drops_no_source() {
+    let world = World::new().await;
+    put(&named_under(&world.root, "movies"));
+    for called in ["Remux-2160p", "Unknown", "WEBDL-2160p"] {
+        *world.called.lock().unwrap() = called;
+        world.import().await;
+        let quality = &world.held("Nosferatu (1922)").await["quality"];
+        let kept = (quality["source"].as_str(), quality["modifier"].as_str());
+        assert_eq!(kept, (Some("blu_ray"), Some("remux")), "{called}");
+    }
 }

@@ -228,7 +228,10 @@ fn answer(films: &[Film], shows: &[Film], call: &Call) -> Answer {
             json!({
                 "title": name, "tmdbId": id, "monitored": true, "rootFolderPath": root,
                 "path": folder, "qualityProfileId": 4,
-                "movieFile": {"path": format!("{folder}/film.mkv"), "size": bytes},
+                "movieFile": {
+                    "path": format!("{folder}/film.mkv"), "size": bytes,
+                    "quality": {"quality": {"name": "Remux-2160p"}},
+                },
             })
         }),
         "series" => numbered(shows, &|id, (name, _)| {
@@ -328,6 +331,12 @@ async fn a_confirmed_folder_brings_in_everything_that_was_missing_under_it() {
         Ok(c.query_row(count, [], |row| row.get::<_, u32>(0))?)
     });
     assert_eq!(read.await.unwrap(), 4, "read before any scan");
+    let remuxes = world.store.call(|c| {
+        let count = "SELECT count(*) FROM media_file
+             WHERE json_extract(body, '$.quality.modifier') = 'remux'";
+        Ok(c.query_row(count, [], |row| row.get::<_, u32>(0))?)
+    });
+    assert_eq!(remuxes.await.unwrap(), 2, "as Radarr called them");
 
     world
         .run_sql("INSERT INTO onboarding_skipped (id) VALUES (1)")
