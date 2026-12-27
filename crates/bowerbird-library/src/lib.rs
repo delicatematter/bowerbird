@@ -3,6 +3,7 @@
 //! Title and Tag operations.
 
 mod absent;
+mod archive;
 pub mod copy_checks;
 pub mod doctor;
 mod episode_matcher;
@@ -37,6 +38,7 @@ pub mod testing;
 mod unmatched;
 
 pub use absent::{Absent, Looks, STANDS, STANDS_TO_START, absent};
+pub use archive::{Archive, archive};
 pub use bowerbird_wants::want::TitleSummary;
 pub use episode_matcher::file_numbers;
 pub use files_name::{FilesName, files_name};

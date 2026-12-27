@@ -103,10 +103,11 @@ use bowerbird_core::store::{Store, Tables};
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{
-    CrossSeeding, DownloadClientNow, Engine, FormerClient, HitAndRunThreshold, Indexers,
-    MustFinish, Plugins, SeedingRules,
+    CrossSeedTo, CrossSeeding, DownloadClientNow, Engine, FormerClient, HitAndRunThreshold,
+    Indexers, MustFinish, Plugins, SeedingRules,
 };
 use bowerbird_http::HttpClient;
+use bowerbird_indexers::CrossSeedMatch;
 use bowerbird_indexers::script::ScriptHost;
 use bowerbird_profiles::Profiles;
 use bowerbird_secrets::Secrets;
@@ -379,7 +380,13 @@ fn app(
     });
     let switches_of = Arc::clone(&built);
     let cross_seeding: Arc<CrossSeeding> = Arc::new(move |id| {
-        (switches_of.get(id)).is_some_and(|tracker| tracker.cross_seeding.enabled)
+        let set = switches_of.get(id)?.cross_seeding;
+        set.enabled.then(|| match set.takes {
+            CrossSeedMatch::Strict => CrossSeedTo::Strict,
+            CrossSeedMatch::Partial => CrossSeedTo::Partial {
+                max_download: set.max_download.bytes(),
+            },
+        })
     });
     let shares_of = Arc::clone(&built);
     let hit_and_run_threshold: Arc<HitAndRunThreshold> = Arc::new(move |id| {

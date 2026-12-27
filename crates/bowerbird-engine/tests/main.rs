@@ -69,6 +69,7 @@ mod other_titles;
 mod out_rule;
 mod pack_against_held;
 mod packs_across_seasons;
+mod partial_cross_seeds;
 mod pick_one_episode;
 mod pick_reopens;
 mod pick_scope;

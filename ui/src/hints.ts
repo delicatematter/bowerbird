@@ -105,6 +105,8 @@ export const HINTS: Record<string, string> = {
   "tracker.search_for": "Its Feed counts only for these too.",
   "tracker.seeding": "When to remove this site's finished downloads.",
   "tracker.cross_seeding.enabled": "Cross-seeds new downloads from your other Trackers to this one: some sites count each one as a full download.",
+  "tracker.cross_seeding.match": "Strict needs all files the same, Partial only the video.",
+  "tracker.cross_seeding.max_download": "The most to download of the other files for one Release.",
   "tracker.seeding.enabled": "Lets Bowerbird remove this site's downloads once seeded.",
   "tracker.seeding.ratio": "Removes a download once its upload ratio reaches this.",
   "tracker.seeding.remove_when": "Remove when any condition is met, or only when all are.",

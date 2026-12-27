@@ -47,9 +47,19 @@ pub type HitAndRunThreshold = dyn Fn(&IndexerId) -> Option<MustFinish> + Send + 
 /// every round, so a saved rule applies to its downloads from the next one.
 pub type SeedingRules = dyn Fn(&IndexerId) -> SeedingRule + Send + Sync;
 
-/// Whether a Tracker in Config has `cross_seeding.enabled`, false for an id it lacks. Asked at
-/// every round, as [`SeedingRules`] is.
-pub type CrossSeeding = dyn Fn(&IndexerId) -> bool + Send + Sync;
+/// What is cross-seeded to a Tracker in Config, `None` while its `cross_seeding.enabled` is off
+/// or for an id it lacks. Asked at every round, as [`SeedingRules`] is.
+pub type CrossSeeding = dyn Fn(&IndexerId) -> Option<CrossSeedTo> + Send + Sync;
+
+/// A Tracker's `cross_seeding.match`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CrossSeedTo {
+    Strict,
+    /// At most this many bytes are downloaded for one Release.
+    Partial {
+        max_download: u64,
+    },
+}
 
 /// The download client the settings name now, `None` when there is none. Asked at each use,
 /// so a saved change reaches the next call; a call in flight finishes on the client it got.

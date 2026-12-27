@@ -109,7 +109,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
   if (!adding && !file) return id === picked ? <Loading /> : <NotFound />;
   const seedingField = fields.find((field) => field.key === "seeding");
-  const crossSeeding = fields.find((field) => field.key === "cross_seeding")?.fields.find((field) => field.key === "cross_seeding.enabled");
+  const crossSeeding = fields.find((field) => field.key === "cross_seeding");
   const limitField = fields.find((field) => field.key === "rate_limit");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
@@ -188,11 +188,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
               </Panel>
             )
           ) : section === "cross_seeding" ? (
-            crossSeeding && (
-              <Panel key={section} section={section}>
-                <FieldEditor field={crossSeeding} access={access} />
-              </Panel>
-            )
+            crossSeeding && <CrossSeeding key={section} field={crossSeeding} access={access} />
           ) : section === "rate_limit" ? (
             limitField && (
               <Panel key={section} section={section} help={<HelpMark field={limitField} name="tracker.rate_limit" />}>
@@ -543,6 +539,29 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
       )}
       {error && <FieldError>{error}</FieldError>}
     </>
+  );
+}
+
+/**
+ * `cross_seeding.enabled`, then `match` while it is on, with `max_download` beside it while that is Partial: picking
+ * Partial moves nothing.
+ */
+function CrossSeeding({ field, access }: { field: Field; access: Access }) {
+  const row = (key: string) => {
+    const shown = field.fields.find((f) => f.key === `cross_seeding.${key}`);
+    return shown && <FieldEditor field={shown} access={access} />;
+  };
+  const on = access.read("cross_seeding.enabled").value === true;
+  return (
+    <Panel section="cross_seeding">
+      {row("enabled")}
+      {on && (
+        <div className="field-pair">
+          {row("match")}
+          {access.read("cross_seeding.match").value === "partial" && row("max_download")}
+        </div>
+      )}
+    </Panel>
   );
 }
 

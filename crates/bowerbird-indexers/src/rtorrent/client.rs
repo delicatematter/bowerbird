@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -451,10 +451,65 @@ impl RTorrent {
         Ok(())
     }
 
+    /// Whether rTorrent moves a torrent when its download finishes. That is a command of its config
+    /// or of ruTorrent's, on the event itself or in a method the event calls.
+    async fn moves_finished(&self) -> Result<bool, OperationError> {
+        let event = [Param::Text(""), Param::Text("event.download.finished")];
+        let mut commands = self.call("method.get", &event).await?;
+        let mut seen = BTreeSet::new();
+        for _ in 0..DEEPEST_METHOD {
+            let mut names = BTreeSet::new();
+            words(&commands, &mut names);
+            if MOVES.iter().any(|moves| names.contains(*moves)) {
+                return Ok(true);
+            }
+            let new: Vec<String> = names.difference(&seen).cloned().collect();
+            if new.is_empty() {
+                break;
+            }
+            let calls: Vec<(&str, Vec<&str>)> = (new.iter())
+                .map(|name| ("method.get", vec!["", name.as_str()]))
+                .collect();
+            let answer = (self.call("system.multicall", &[Param::Calls(&calls)])).await?;
+            let answers = xml_rpc::answers(answer).ok_or_else(unreadable)?;
+            // A fault is a word that is no method of a person's: rTorrent's own have no text.
+            commands = answers.into_iter().filter_map(Result::ok).collect();
+            seen.extend(new);
+        }
+        Ok(false)
+    }
+
     /// `None` when it is not a whole path: of rTorrent's own working folder.
     async fn default_location(&self) -> Result<Option<PathBuf>, OperationError> {
         let folder: PathBuf = read(self.call("directory.default", &[]).await?)?;
         Ok(folder.is_absolute().then_some(folder))
+    }
+}
+
+/// What moves a torrent. `d.set_*` are the names of old configs.
+const MOVES: [&str; 5] = [
+    "d.directory.set",
+    "d.directory_base.set",
+    "d.set_directory",
+    "d.set_directory_base",
+    "mv",
+];
+
+/// Methods that call each other are followed this far.
+const DEEPEST_METHOD: usize = 8;
+
+/// Every word in the commands that could name one.
+fn words(commands: &Value, into: &mut BTreeSet<String>) {
+    match commands {
+        Value::String(text) => {
+            let named = |letter: char| letter.is_ascii_alphanumeric() || "._".contains(letter);
+            let words = text.split(|letter| !named(letter));
+            let words = words.filter(|word| word.contains(|c: char| c.is_ascii_alphabetic()));
+            into.extend(words.map(str::to_owned));
+        }
+        Value::Array(parts) => parts.iter().for_each(|part| words(part, into)),
+        Value::Object(handlers) => handlers.values().for_each(|part| words(part, into)),
+        _ => {}
     }
 }
 
@@ -532,6 +587,19 @@ impl DownloadClient for RTorrent {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<(), OperationError>> {
         self.on_one("d.check_hash", id).boxed()
+    }
+
+    /// The event is for every torrent, and nothing on one torrent keeps it from being moved.
+    fn refuses_partial(&self) -> BoxFuture<'_, Result<Option<String>, OperationError>> {
+        async move {
+            let moves = self.moves_finished().await?;
+            Ok(moves.then(|| {
+                "Partial needs rTorrent's move of finished downloads \
+                 (event.download.finished) turned off"
+                    .to_owned()
+            }))
+        }
+        .boxed()
     }
 
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {

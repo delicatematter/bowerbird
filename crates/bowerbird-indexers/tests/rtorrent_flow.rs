@@ -45,6 +45,8 @@ struct Fake {
     fails: Option<(&'static str, &'static str)>,
     /// Every call but a read of `d.*`: the method and its texts.
     calls: Vec<(String, Vec<String>)>,
+    /// What `method.get` answers for each event and method of a person's.
+    methods: Map<String, Value>,
     refuses: Option<StatusCode>,
     /// The bytes it takes in one call, and what it says to more.
     limit: (usize, &'static str),
@@ -76,7 +78,17 @@ fn xml(value: &Value) -> String {
             format!("<value><array><data>{values}</data></array></value>")
         }
         Value::Number(number) => format!("<value><i8>{number}</i8></value>"),
-        text => format!("<value><string>{}</string></value>", text.as_str().unwrap()),
+        Value::Object(members) => {
+            let member =
+                |(name, value)| format!("<member><name>{name}</name>{}</member>", xml(value));
+            let members: String = members.iter().map(member).collect();
+            format!("<value><struct>{members}</struct></value>")
+        }
+        text => {
+            let text = text.as_str().unwrap().replace('&', "&amp;");
+            let text = text.replace('<', "&lt;").replace('>', "&gt;");
+            format!("<value><string>{text}</string></value>")
+        }
     }
 }
 
@@ -102,6 +114,10 @@ impl Fake {
         let no_torrent = || "invalid parameters: info-hash not found".to_owned();
         match method {
             "directory.default" => Ok(json!("/downloads")),
+            "method.get" => {
+                let method = self.methods.get(&params[1]).cloned();
+                method.ok_or("Key not found.".into())
+            }
             "load.start" | "load.raw_start" | "load.raw" => {
                 if self.reads_adds {
                     let set = |command: &str| {
@@ -201,6 +217,7 @@ async fn start_with(password: &str) -> Start {
         reads_adds: true,
         fails: None,
         calls: Vec::new(),
+        methods: Map::new(),
         refuses: None,
         limit: (524_288, TOO_LARGE[0]),
     }));
@@ -668,6 +685,56 @@ async fn another_torrent_over_the_same_file_is_found() {
     }
     start.fake.lock().unwrap().fails = Some(("f.multicall", "no such command"));
     start.client.shares_files(&id()).await.unwrap_err();
+}
+
+/// As crazymax/rtorrent-rutorrent has them, on 0.16.29 and 0.9.8.
+#[tokio::test]
+async fn partial_is_refused_while_rtorrent_moves_finished_downloads() {
+    let start = start_with("hunter2").await;
+    let own = json!({
+        "!_timestamp": ["d.timestamp.finished.set_if_z", ["system.time", 0]],
+        "!view.complete": "view.filter_download=complete",
+        "automovertorrent": "cat=",
+        "seedingtimertorrent": "d.custom.set=seedingtime,\"$execute.capture={date,+%s}\"",
+        "thistoryrtorrent": "execute.nothrow={sh,-c,\\\"$0\\\" </dev/null >/dev/null 2>&1 &,php,\
+            /plugins/history/update.php,2,$d.name=,$d.custom1=,rtorrent}",
+    });
+    let set = |event: &Value, more: &[(&str, &str)]| {
+        let mut fake = start.fake.lock().unwrap();
+        fake.methods = Map::new();
+        fake.methods
+            .insert("event.download.finished".into(), event.clone());
+        for (name, text) in more {
+            fake.methods.insert((*name).into(), json!(text));
+        }
+    };
+    let with = |key: &str, command: &str| {
+        let mut event = own.clone();
+        event[key] = json!(command);
+        event
+    };
+    let refuses = async || start.client.refuses_partial().await.unwrap().is_some();
+    // A method that moves, called by nothing.
+    let mover = "d.directory.set=$argument.1=; execute=mkdir,-p,$argument.1=; \
+        execute=mv,-u,$argument.0=,$argument.1=; d.save_full_session=";
+    let method = ("d.move_to_complete", mover);
+    set(&own, &[method, ("d.loop", "d.loop=")]);
+    assert!(!refuses().await);
+    set(&with("round", "d.loop="), &[method, ("d.loop", "d.loop=")]);
+    assert!(!refuses().await);
+
+    let called = "d.move_to_complete=$d.data_path=,$d.get_finished_dir=";
+    set(&with("move_complete", called), &[method]);
+    assert!(refuses().await);
+    set(&with("mine", "after="), &[("after", called), method]);
+    assert!(refuses().await, "two methods deep");
+    let autotools = "d.directory_base.set=\"$execute.capture={php,/plugins/autotools/check.php,\
+        $d.base_path=}\" ; execute={php,/plugins/autotools/move.php,$d.hash=}";
+    set(&with("automovertorrent", autotools), &[]);
+    assert!(refuses().await, "ruTorrent's own");
+
+    start.fake.lock().unwrap().fails = Some(("method.get", "not allowed"));
+    start.client.refuses_partial().await.unwrap_err();
 }
 
 /// Stopped, then checked; only `start` starts it, and one that is gone is not found.

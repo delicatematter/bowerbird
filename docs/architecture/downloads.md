@@ -225,7 +225,7 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 ## Cross-seeding
 
 ### Bowerbird reads the files before the client sees the torrent
-**Chose:** a Release of another Tracker with the same name is looked at once the Job's files are placed (`cross_seed.rs`). Its torrent file must list the same names and sizes, and every piece must be in the files, which Bowerbird reads itself. Only then does the client get it: stopped, checked by the client, and started at 100%.
+**Chose:** a Release of another Tracker with the same name is looked at once the Job's files are placed (`cross_seed.rs`). Its torrent file must list the same names and sizes, and every piece must be in the files, which Bowerbird reads itself. Only then does the client get it: stopped, checked by the client, and started at 100%. [Partial](#partial-cross-seeding) differs.
 **Over:** the client's check alone.
 **Because:** some clients rename a file that a check finds short of a piece, `film.mkv` to `film.mkv.part`. The first torrent then has no file. Seen in qBittorrent and Transmission: their fixture READMEs say when. Deluge and rTorrent rename nothing. A library file is mostly a hard link to the same bytes, so a client that downloaded into it would damage the library. The cost is that the files are read twice.
 **Revisit if:** each client can check without a rename.
@@ -264,3 +264,72 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 **Chose:** the check every removal makes (`DownloadClient::shares_files`): any other torrent in the client that uses a file keeps them all, a cross-seed or another program's.
 **Over:** reading it from the stored Jobs.
 **Because:** only the client knows every torrent it has, and a wrong delete cannot be undone.
+
+### Partial cross-seeding
+
+With `match` on Partial, a Release with the same video and other small files is taken too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/edge-piece-dark.svg">
+  <img src="../diagrams/edge-piece-light.svg" alt="A torrent is an nfo that is not held, then a video that is, cut into pieces of one size. The first piece lies in the nfo and is downloaded. The second holds the end of the nfo and the start of the video: it is the edge piece, and it is downloaded and written into both. The other pieces lie in the video alone, and are proved before anything is added.">
+</picture>
+
+1. Fetch the torrent file.
+2. Find each video and archive part among the held files by its exact size, else refuse.
+3. Add up the pieces that touch a file not held. Over `max_download`, refuse. Refuse too while the client saves unfinished torrents elsewhere or moves finished ones.
+4. Read the held files and prove every other piece. One wrong piece refuses.
+5. Record the torrent's own folder, `.bowerbird-seed/<info hash>` in the download folder. Make it, and hard link the held files into it under the torrent's names.
+6. Add the torrent stopped, pointed at that folder.
+7. The client checks it. If it lacks more than step 3 counted, it checks once more, then the torrent and its folder are removed.
+8. Start it.
+9. The client downloads the other files and the edge pieces. Not complete after 24 hours, the torrent and its folder are removed.
+10. Once complete, it seeds by its Tracker's rule. Its folder goes when it does.
+
+| | |
+|---|---|
+| Must match | The size of each video and archive part, and every piece that lies in held files alone |
+| May differ | Their names and folders, and every other file: another one, one more or one fewer |
+| Written into a held file | An edge piece, by the client |
+
+An **edge piece** holds the end of one file and the start of the next, where one of the two is not held. A torrent is checked by the piece, so it cannot be proved before the download. The client writes all of it, the held file's part too, which changes that file's modified time. A small archive part can lie in edge pieces alone.
+
+### Partial links the held files and accepts the write of an edge piece
+**Chose:** hard links in a folder of the torrent's own. Every piece but the edge ones is proved first.
+**Over:** pointing the client at the held files, and a copy or a clone of them.
+**Because:** a client renames, cuts and deletes what it was given, so it gets names of its own. A copy takes the space again, and few disks can clone. The rest of the video is proved by then, so an edge piece writes the bytes that are there already, unless that very part differs.
+**Revisit if:** a held file is ever found changed by one.
+
+### Transmission's incomplete folder rules Partial out
+**Chose:** nothing is added while it is on (`DownloadClient::refuses_partial`), and the Job says to turn it off.
+**Over:** adding it, then moving the torrent to its own folder, which takes it out of the incomplete folder.
+**Because:** the folder is one setting for every torrent, and a restart of Transmission puts the torrent back under it. Its files are then in two folders, and Transmission does not say which are where, so a failed try cannot be cleaned up.
+**Revisit if:** Transmission gets a setting for each torrent.
+
+### rTorrent's move of finished downloads rules Partial out
+**Chose:** as above, while a command on `event.download.finished`, or a method it calls, sets the torrent's folder or runs `mv`. Bowerbird reads them with `method.get`.
+**Over:** keeping one torrent from being moved; adding it all the same.
+**Because:** the event runs for every torrent and asks nothing of one. The move goes to one folder for all, where the first Download of that name often is. `mv` then fails, rTorrent looks in the first Download's folder all the same, and the torrent never gets whole. A check does not fire the event, so Strict is not affected.
+**Cost:** a move inside a script is not seen. That torrent is removed as the next section says.
+**Revisit if:** rTorrent can leave a torrent out of an event.
+
+### A Release the client's settings refuse stays a candidate
+**Chose:** it is marked `client_refused`. Each round asks the client again, and looks at the Release once nothing refuses it.
+**Over:** forgetting it, as any other refused one.
+**Because:** the cause is one setting, which the Job tells a person to change. The Tracker is not asked meanwhile, so it costs none of its daily limit.
+
+### A cross-seed the client moved goes from where it is
+**Chose:** with every file outside its own folder, `Engine::leaving` looks at the disk. The own folder empty and no file a held one: the client deletes them where they are. Files still in the own folder: the move failed, so that folder goes, and at the paths the client names only empty files that it began.
+**Over:** leaving them, as for any file outside the own folder.
+**Because:** a moved one would keep its small files, and the video's space by its link, for good. The held files are on the record from before the folder was made, so they are known by their paths.
+
+### A small file that is held is downloaded all the same
+**Chose:** only videos and archive parts are linked.
+**Over:** linking each file of the same size.
+**Because:** an nfo often lies in edge pieces alone, so nothing proves that it is the same one. A download of a few kilobytes costs less than writing over the first one.
+**Revisit if:** Trackers count so small a download.
+
+### The own folder is on record before it is made
+**Chose:** the Job keeps it in `seed_folders`. One sweep each round, `Engine::clear_seed_folders`, is all that deletes one, once no Job has its torrent in the client.
+**Over:** deleting it wherever a try fails.
+**Because:** a restart at any step then leaves nothing behind, and one place holds every check of what is deleted ([file-safety.md](file-safety.md)).
+**Revisit if:** a round ever takes long from it.

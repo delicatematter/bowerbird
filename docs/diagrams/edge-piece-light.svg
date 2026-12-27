@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 210" width="880" height="210" role="img" aria-label="A torrent is an nfo that is not held, then a video that is, cut into pieces of one size. The first piece lies in the nfo and is downloaded. The second holds the end of the nfo and the start of the video: it is the edge piece, and it is downloaded and written into both. The other pieces lie in the video alone, and are proved before anything is added.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.d{fill:none;stroke:#57606a;stroke-width:1;stroke-dasharray:5 3}
+.g{fill:none;stroke:#1a7f37;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<text x="78" y="45.5" class="t" text-anchor="end">files</text>
+<rect x="90" y="20" width="190" height="44" rx="2" class="d"/>
+<text x="186" y="38.5" class="n" text-anchor="middle">nfo</text><text x="186" y="54.5" class="t" text-anchor="middle">not held</text>
+<rect x="284" y="20" width="574" height="44" rx="2" class="b"/>
+<text x="570" y="38.5" class="n" text-anchor="middle">video</text><text x="570" y="54.5" class="t" text-anchor="middle">held, hard linked</text>
+<text x="78" y="113.5" class="t" text-anchor="end">pieces</text>
+<rect x="92" y="88" width="124" height="44" rx="2" class="d"/>
+<text x="154" y="106.5" class="n" text-anchor="middle">1</text><text x="154" y="122.5" class="t" text-anchor="middle">downloaded</text>
+<rect x="220" y="88" width="124" height="44" rx="2" class="b"/>
+<text x="282" y="106.5" class="n" text-anchor="middle">2, edge</text><text x="282" y="122.5" class="t" text-anchor="middle">downloaded</text>
+<rect x="348" y="88" width="124" height="44" rx="2" class="g"/>
+<text x="410" y="106.5" class="n" text-anchor="middle">3</text><text x="410" y="122.5" class="t" text-anchor="middle">proved first</text>
+<rect x="476" y="88" width="124" height="44" rx="2" class="g"/>
+<text x="538" y="106.5" class="n" text-anchor="middle">4</text><text x="538" y="122.5" class="t" text-anchor="middle">proved first</text>
+<rect x="604" y="88" width="124" height="44" rx="2" class="g"/>
+<text x="666" y="106.5" class="n" text-anchor="middle">5</text><text x="666" y="122.5" class="t" text-anchor="middle">proved first</text>
+<rect x="732" y="88" width="124" height="44" rx="2" class="g"/>
+<text x="794" y="106.5" class="n" text-anchor="middle">6</text><text x="794" y="122.5" class="t" text-anchor="middle">proved first</text>
+<path d="M282,66L282,86" class="d"/>
+<path d="M282,134L282,158" class="b"/>
+<text x="282" y="174" class="n" text-anchor="middle">written into both files</text>
+<text x="282" y="190" class="t" text-anchor="middle">the one write into a held file</text>
+</svg>

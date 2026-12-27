@@ -1,7 +1,7 @@
 use std::fmt;
 
 use bowerbird_core::config::entry_field;
-use bowerbird_core::{Frequency, Percent, Rate, Span, ValidationError};
+use bowerbird_core::{Frequency, Percent, Rate, Size, Span, ValidationError};
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -16,6 +16,8 @@ bowerbird_core::text_enum! {
         Switch = "switch",
         /// A length of time, like `1w2d`, `6h` or `90s`.
         Span = "span",
+        /// A size, like `700MB`.
+        Size = "size",
         /// A size per hour of running time, like `1.8GB/h`.
         Rate = "rate",
         /// A number with `%`, like `10%`.
@@ -101,6 +103,10 @@ impl Field {
             Shape::Number => range("a number"),
             Shape::Switch => "on or off".to_owned(),
             Shape::Span => Span::EXPECTS.to_owned(),
+            Shape::Size if self.minimum.is_some() => {
+                format!("{}, more than 0", Size::EXPECTS)
+            }
+            Shape::Size => Size::EXPECTS.to_owned(),
             Shape::Rate => Rate::EXPECTS.to_owned(),
             Shape::Percent if self.minimum.is_none() && self.maximum.is_none() => {
                 Percent::EXPECTS.to_owned()
@@ -133,6 +139,7 @@ impl Field {
     fn shape_example(&self) -> Option<&'static str> {
         match self.shape {
             Shape::Span => Some("1d12h"),
+            Shape::Size => Some("700MB"),
             Shape::Rate => Some("1.8GB/h"),
             Shape::Percent => Some("10%"),
             Shape::Frequency => Some("10/m"),
@@ -148,6 +155,7 @@ impl Field {
                 | Shape::Integer
                 | Shape::Number
                 | Shape::Span
+                | Shape::Size
                 | Shape::Rate
                 | Shape::Percent
                 | Shape::Frequency
@@ -193,6 +201,10 @@ impl Field {
             Shape::Span => value
                 .as_str()
                 .is_some_and(|text| text.parse::<Span>().is_ok()),
+            Shape::Size => value
+                .as_str()
+                .and_then(|text| text.parse::<Size>().ok())
+                .is_some_and(|size| within(size.bytes() as f64)),
             Shape::Rate => value
                 .as_str()
                 .is_some_and(|text| text.parse::<Rate>().is_ok()),
@@ -749,6 +761,7 @@ impl Walker<'_> {
         }
         let written = match name {
             Some("Span") => Some(Shape::Span),
+            Some("Size") => Some(Shape::Size),
             Some("Rate") => Some(Shape::Rate),
             Some("Percent") => Some(Shape::Percent),
             Some("Frequency") => Some(Shape::Frequency),

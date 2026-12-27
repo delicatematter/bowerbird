@@ -93,6 +93,13 @@ pub trait DownloadClient: Send + Sync {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<(), OperationError>>;
 
+    /// Why a Partial cross-seed cannot work in this client as it is set now: it saves an unfinished
+    /// Download outside the folder it was given. In words that say what to change; `None` when it
+    /// can.
+    fn refuses_partial(&self) -> BoxFuture<'_, Result<Option<String>, OperationError>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
     /// Starts a stopped Download, a whole one to seed. `not_found` when the client no longer has
     /// it.
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>>;

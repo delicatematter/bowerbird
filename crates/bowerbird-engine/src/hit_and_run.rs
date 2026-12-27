@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use bowerbird_core::id::{JobId, TitleId};
+use bowerbird_core::id::{IndexerId, JobId, TitleId};
+use bowerbird_core::plugin::DownloadFigures;
 use bowerbird_core::store::StoreError;
 use bowerbird_wants::want::{self, TitleChange};
 use rusqlite::Connection;
@@ -42,6 +43,13 @@ impl HitAndRuns {
             Ok((holders.iter()).any(|holder| holder.job_id != *job_id && holder.in_client()))
         };
         Ok((past && !kept()?).then(|| line(&must_finish.tracker)))
+    }
+
+    /// The line for a Download of `indexer_id` with these `figures`.
+    pub(crate) fn on(&self, indexer_id: &IndexerId, figures: &DownloadFigures) -> Option<String> {
+        (self.0)(indexer_id)
+            .filter(|must_finish| figures.is_past(must_finish.at))
+            .map(|must_finish| line(&must_finish.tracker))
     }
 
     /// Each line once, for the Title's running Jobs that `stops`.

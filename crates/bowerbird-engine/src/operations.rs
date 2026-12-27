@@ -31,7 +31,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::cross_seed::CrossSeed;
+use crate::cross_seed::{self, CrossSeed};
 use crate::engine::{
     Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, SeasonAsk, TitleFiles,
     judge_held, measured_over, stops_now,
@@ -198,6 +198,9 @@ pub struct DownloadSummary {
     pub moving: bool,
     /// A cross-seed whose files the client still checks: it seeds once every piece is there.
     pub checking: bool,
+    /// Added over the files of a Download from another Tracker. title_cancel_download takes its
+    /// `client_download_id` as `cross_seed`.
+    pub cross_seed: bool,
     /// As its running Job's Parts last stored it.
     pub stuck: Option<Stuck>,
 }
@@ -340,6 +343,10 @@ impl Operation for TitleCancel {
 pub struct TitleCancelDownloadInput {
     /// As download_list gives it.
     pub job_id: JobId,
+    /// A cross-seed's `client_download_id`: cancel it alone.
+    #[serde(default)]
+    #[schemars(with = "Option<String>")]
+    pub cross_seed: Option<ClientDownloadId>,
     /// Say what canceling would do, change nothing.
     #[serde(default)]
     pub plan: bool,
@@ -365,8 +372,8 @@ impl Operation for TitleCancelDownload {
         the Library changes. The Release is blocked for its Title: only a pick takes it again, \
         or Bowerbird after title_clear_refusals. Refused (a conflict) for a complete one moving \
         into the Library, and for a Job with none: one still searching, seeding after placing, \
-        or ended. `change` is null when this cancel was asked already. Tell the person the \
-        plan's `hit_and_run`.";
+        or ended. An unfinished cross-seed goes with only the files downloaded for it. `change` \
+        is null when this cancel was asked already. Tell the person the plan's `hit_and_run`.";
     type Input = TitleCancelDownloadInput;
     type Output = TitleCancelDownloadOutput;
 
@@ -375,6 +382,9 @@ impl Operation for TitleCancelDownload {
         context: CallContext,
         input: TitleCancelDownloadInput,
     ) -> Result<TitleCancelDownloadOutput, OperationError> {
+        if let Some(id) = input.cross_seed {
+            return self.cancel_cross_seed(input.job_id, id, input.plan).await;
+        }
         let by = context.caller.to_string();
         self.read_state(input.job_id.clone()).await?;
         let unplaceable_of = self.engine.unplaceable_of();
@@ -412,6 +422,44 @@ impl Operation for TitleCancelDownload {
 }
 
 impl TitleCancelDownload {
+    async fn cancel_cross_seed(
+        &self,
+        job_id: JobId,
+        id: ClientDownloadId,
+        plan: bool,
+    ) -> Result<TitleCancelDownloadOutput, OperationError> {
+        let inner = &self.engine.inner;
+        let read = match (inner.plugins.download_client)() {
+            Some(client) => (client.downloads(std::slice::from_ref(&id)).await).unwrap_or_default(),
+            None => Vec::new(),
+        };
+        let figures = read.into_iter().next().map(|download| download.figures);
+        let hit_and_runs = self.engine.hit_and_runs();
+        let (job, hit_and_run, asked) = (inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let from = cross_seed::fetching_from(&transaction, &job_id, &id)?;
+                let hit_and_run = (from.zip(figures))
+                    .and_then(|(tracker, figures)| hit_and_runs.on(&tracker, &figures));
+                let asked = cross_seed::ask_cancel(&transaction, &job_id, &id)?;
+                let job = job::get(&transaction, &job_id)?.job;
+                // Dropping the transaction rolls it back.
+                if !plan {
+                    transaction.commit()?;
+                }
+                Ok((job, hit_and_run, asked && !plan))
+            })
+            .await?;
+        if asked {
+            self.engine.started([&job.id]);
+        }
+        Ok(TitleCancelDownloadOutput {
+            job,
+            hit_and_run,
+            change: asked.then(|| "cancel asked".to_owned()),
+        })
+    }
+
     /// Stores what the client says now: the last read may be from before its last byte. A
     /// client that does not answer leaves the stored state.
     async fn read_state(&self, job_id: JobId) -> Result<(), OperationError> {
@@ -445,6 +493,7 @@ fn held_by(
         /// Every running Job holding it stops.
         stopping: bool,
         checking: bool,
+        cross_seed: bool,
         stuck: Option<Stuck>,
     }
     let mut holders: HashMap<ClientDownloadId, Holder> = HashMap::new();
@@ -467,6 +516,7 @@ fn held_by(
                 seeding: None,
                 indexer_id: row.release.map(|release| release.indexer_id),
                 checking: false,
+                cross_seed: false,
                 stopping: stored.as_ref().is_some_and(|progress| progress.stopping),
                 stuck: stored.and_then(|progress| progress.stuck),
             },
@@ -477,6 +527,7 @@ fn held_by(
             continue;
         }
         let checking = seeding.cross_seed.is_some_and(CrossSeed::is_checked);
+        let seeds = !seeding.cross_seed.is_some_and(CrossSeed::is_unfinished);
         // A later Job holding the Download keeps when its seeding began.
         let earlier = (holders.get(&seeding.client_download_id)).and_then(|h| h.seeding_since);
         let since = earlier.map_or(seeding.since, |earlier| earlier.min(seeding.since));
@@ -486,12 +537,13 @@ fn held_by(
                 job_id: seeding.job_id,
                 title_id: seeding.title_id,
                 release_name: seeding.release_name,
-                seeding_since: (!checking).then_some(since),
-                seeding: (!checking)
+                seeding_since: seeds.then_some(since),
+                seeding: seeds
                     .then(|| (seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
                 checking,
+                cross_seed: seeding.cross_seed.is_some(),
                 indexer_id: seeding.indexer_id,
-                stopping: false,
+                stopping: seeding.cross_seed == Some(CrossSeed::Canceled),
                 stuck: None,
             },
         );
@@ -511,6 +563,7 @@ fn held_by(
                 stopping: false,
                 moving: false,
                 checking: false,
+                cross_seed: false,
                 stuck: None,
             });
             continue;
@@ -529,6 +582,7 @@ fn held_by(
             stopping: holder.stopping,
             moving,
             checking: holder.checking,
+            cross_seed: holder.cross_seed,
             stuck: holder.stuck,
             download,
         });

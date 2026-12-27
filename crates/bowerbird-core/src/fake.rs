@@ -358,6 +358,26 @@ pub fn torrent_of(name: &str, data: &[u8]) -> TorrentFile {
     TorrentFile([start.as_bytes(), &Sha1::digest(data)[..], b"ee"].concat())
 }
 
+/// The torrent file of `files` in the folder `name`, in pieces of `piece_bytes`.
+pub fn torrent_of_files(name: &str, files: &[(&str, &[u8])], piece_bytes: usize) -> TorrentFile {
+    use sha1::{Digest as _, Sha1};
+    let text = |text: &str| format!("{}:{text}", text.len());
+    let mut listed = String::new();
+    let mut data = Vec::new();
+    for (path, bytes) in files {
+        let path: String = path.split('/').map(text).collect();
+        listed += &format!("d6:lengthi{}e4:pathl{path}ee", bytes.len());
+        data.extend_from_slice(bytes);
+    }
+    let pieces: Vec<u8> = (data.chunks(piece_bytes)).flat_map(Sha1::digest).collect();
+    let start = format!(
+        "d4:infod5:filesl{listed}e4:name{}12:piece lengthi{piece_bytes}e6:pieces{}:",
+        text(name),
+        pieces.len()
+    );
+    TorrentFile([start.as_bytes(), &pieces, b"ee"].concat())
+}
+
 /// Holds Downloads in memory. A test moves them along with `set_status` or `complete`.
 #[derive(Debug, Default)]
 pub struct FakeDownloadClient {
@@ -406,10 +426,13 @@ struct FakeDownloads {
     started: Vec<ClientDownloadId>,
     /// The folder each `add` named, in order.
     added_to: Vec<PathBuf>,
+    /// Where it saves a Download, when that is not the deepest folder of its files.
+    save_paths: HashMap<ClientDownloadId, PathBuf>,
     /// Adds into it fail, as into one no path mapping gives the client.
     unmapped: Option<PathBuf>,
     /// How often `takes_folder` was called.
     folders_asked: usize,
+    refuses_partial: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -527,6 +550,11 @@ impl FakeDownloadClient {
             .insert(id.clone(), name.to_owned());
     }
 
+    /// Where it says it saves the Download.
+    pub fn set_save_path(&self, id: &ClientDownloadId, folder: PathBuf) {
+        lock(&self.downloads).save_paths.insert(id.clone(), folder);
+    }
+
     /// The files it answers for a Download it holds.
     pub fn set_files(&self, id: &ClientDownloadId, files: Vec<DownloadFile>) {
         if let Some(known) = lock(&self.downloads).statuses.get_mut(id) {
@@ -553,6 +581,10 @@ impl FakeDownloadClient {
     }
 
     /// What `shares_files` answers from now on, of every Download.
+    pub fn set_refuses_partial(&self, reason: Option<&str>) {
+        lock(&self.downloads).refuses_partial = reason.map(str::to_owned);
+    }
+
     pub fn set_shares_files(&self, answer: Result<bool, OperationError>) {
         lock(&self.downloads).shares_files = Some(answer);
     }
@@ -788,6 +820,15 @@ impl DownloadClient for FakeDownloadClient {
         future::ready(Ok(())).boxed()
     }
 
+    fn refuses_partial(&self) -> BoxFuture<'_, Result<Option<String>, OperationError>> {
+        let downloads = lock(&self.downloads);
+        let answer = match &downloads.down {
+            Some(down) => Err(down.clone()),
+            None => Ok(downloads.refuses_partial.clone()),
+        };
+        future::ready(answer).boxed()
+    }
+
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {
         let mut downloads = lock(&self.downloads);
         if let Some(down) = &downloads.down {
@@ -824,7 +865,8 @@ impl DownloadClient for FakeDownloadClient {
         }
         let files = (downloads.statuses.get(id)).map(|download| download.files.clone());
         let files = files.map(|files| DownloadFiles {
-            save_path: common_folder(&files),
+            save_path: (downloads.save_paths.get(id).cloned())
+                .unwrap_or_else(|| common_folder(&files)),
             files,
         });
         future::ready(files.ok_or_else(|| not_found(id))).boxed()

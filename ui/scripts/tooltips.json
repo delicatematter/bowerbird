@@ -201,6 +201,8 @@
   "tracker: check_new_releases": "Check this site's newest Releases regularly.",
   "tracker: cross_seeding": "Cross-seed downloads from your other Trackers to this one.",
   "tracker: cross_seeding.enabled": "Cross-seeds downloads from your other Trackers to this one.",
+  "tracker: cross_seeding.match": "`strict` takes only the very same files.",
+  "tracker: cross_seeding.max_download": "The most to download for one Release, with `partial`.",
   "tracker: enabled": "Use this site.",
   "tracker: film_points": "Points added to the score of its Releases of films.",
   "tracker: hit_and_run_threshold": "At `10%` done, stopping a download counts as a hit and run.",

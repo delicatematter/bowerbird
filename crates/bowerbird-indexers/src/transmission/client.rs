@@ -538,6 +538,16 @@ impl DownloadClient for Transmission {
         self.check_files(id).boxed()
     }
 
+    /// Its incomplete folder is for every torrent, and no answer says which files of one are there.
+    /// A move to the torrent's own folder takes it out only until Transmission restarts.
+    fn refuses_partial(&self) -> BoxFuture<'_, Result<Option<String>, OperationError>> {
+        async move {
+            let on = self.folders().await?.incomplete_dir_enabled;
+            Ok(on.then(|| "Partial needs Transmission's incomplete folder turned off".to_owned()))
+        }
+        .boxed()
+    }
+
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {
         self.begin(id).boxed()
     }

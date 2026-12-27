@@ -116,6 +116,7 @@ mod tests {
             "{listed}"
         );
         assert_eq!(item["hit_and_run_threshold"], "10%", "{listed}");
+        assert_eq!(item["cross_seeding"], json!({"enabled": true}), "{listed}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), tracker);
     }
 }

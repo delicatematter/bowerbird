@@ -52,6 +52,7 @@ const UNNEEDED_JOB: &str = concat!(
     json_extract(job.body, '$.state') != 'running'
     AND json_extract(job.body, '$.seeding_since') IS NULL
     AND coalesce(json_array_length(job.body, '$.seeding_out'), 0) = 0
+    AND coalesce(json_array_length(job.body, '$.seed_folders'), 0) = 0
     AND json_extract(job.body, '$.updated_at') < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
     AND job.title_id NOT IN (SELECT want.title_id FROM want
         JOIN title ON title.id = want.title_id WHERE ",
@@ -524,6 +525,14 @@ mod tests {
                      WHERE id = 'job_8a'",
                     [],
                 )?;
+                job(c, "job_9a", "title_a", &["part_9"], "canceled", old - DAY);
+                job(c, "job_9b", "title_a", &["part_9"], "failed", old);
+                c.execute(
+                    "UPDATE job SET body = json_set(body, '$.seed_folders',
+                         json_array(json_object('info_hash', 'x')))
+                     WHERE id = 'job_9a'",
+                    [],
+                )?;
                 assert_eq!(prune_jobs(c, cutoff, BATCH)?, 2);
                 assert_eq!(prune_jobs(c, cutoff, BATCH)?, 0);
                 Ok((
@@ -540,10 +549,14 @@ mod tests {
         for id in ["job_1a", "job_2b"] {
             assert!(!jobs.iter().any(|job| job == id), "{id} pruned: {jobs:?}");
         }
-        assert_eq!(jobs.len(), 15, "{jobs:?}");
+        assert_eq!(jobs.len(), 17, "{jobs:?}");
         assert!(
             jobs.iter().any(|job| job == "job_8a"),
             "a Download seeding out its rule keeps its Job"
+        );
+        assert!(
+            jobs.iter().any(|job| job == "job_9a"),
+            "a cross-seed's folder keeps the Job that deletes it"
         );
         assert!(
             jobs.iter().any(|job| job == "job_7a"),
