@@ -74,6 +74,7 @@ import type {
   Placed,
   ShowStatus,
   Quality,
+  Rate,
   RecognizedBy,
   Resolution,
   Revision,
@@ -719,7 +720,7 @@ const COMPARISON_WORDS: Record<ComparisonReason, string> = {
   level_up: "Better Level",
   level_down: "Lower Level",
   held_pre_release: "Your file a pre-release",
-  held_no_level: "Your file meets no Level",
+  held_no_level: "Your file below every Level",
   held_incomplete: "Your file incomplete",
   language_unlisted: "Language not listed",
   language_up: "Better language",
@@ -841,7 +842,7 @@ export const priorityWords = (text: string) => text.replace(/\blevel (\d+)(?=,| 
 export function factCell(fact: Fact, side: Facts, tracker: (id: string) => string = (id) => id): string {
   switch (fact) {
     case "level": {
-      const level = side.level == null ? "no Level" : `Priority ${side.level}`;
+      const level = side.level == null ? "Below" : `Priority ${side.level}`;
       const shown = side.resolution ? `${level}, ${side.resolution}` : level;
       return side.incomplete ? `${shown}, ${INCOMPLETE_WORD}` : shown;
     }
@@ -912,6 +913,12 @@ export const pointsLabel = (points: number) => `${points} ${points === 1 || poin
 export const targetLabel = (target: Target) => {
   const bytes = rateBytes(target.rate);
   return `target ${bytes == null ? target.rate : rateLabel(bytes)} ±${target.tolerance}`;
+};
+
+/** "max 23 GB/h": its own Level's, under a size over it. */
+export const overMaxLabel = (max: Rate) => {
+  const bytes = rateBytes(max);
+  return `max ${bytes == null ? max : rateLabel(bytes)}`;
 };
 
 const AUDIO_WORDS: Record<Audio, string> = {

@@ -177,7 +177,7 @@ pub fn fact_cell(fact: Fact, side: &Facts) -> String {
         Fact::Level => {
             let level = side
                 .level
-                .map_or_else(|| "no Level".to_owned(), |level| format!("Level {level}"));
+                .map_or_else(|| "Below".to_owned(), |level| format!("Level {level}"));
             let level = match side.resolution {
                 Some(resolution) => format!("{level}, {resolution}"),
                 None => level,

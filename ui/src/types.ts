@@ -1170,10 +1170,12 @@ export type Facts = {
   /** A held file that is incomplete; shown in the level row. */
   incomplete?: boolean;
   language: Language;
-  /** 1 is best; absent when it meets no Level. */
+  /** 1 is best; absent for a file below every Level. */
   level: number | null;
+  /** Its own Level's max, when a held file's size is over it. */
+  over_max?: Rate | null;
   resolution: Resolution | null;
-  /** Absent for a file that meets no Level. */
+  /** Absent for a file below every Level. */
   score?: Score | null;
   source: Source | null;
   /** Its own Level's, shown beside its size; absent with no Level or no target there. */
@@ -4911,7 +4913,7 @@ export type TitleFile = {
    * adopted one, like every adopted file, was not checked.
    */
   unchecked: Unchecked | null;
-  /** Why it meets no Level of the Profile, when it meets none. */
+  /** Why it is below every Level of the Profile, when it is. */
   unmet: string | null;
   /**
    * Its Want's Profile still looks for better than it: an open Want's for any upgrade,
@@ -5496,7 +5498,7 @@ export type WantProgress = {
   unreleased: number;
   /**
    * Of `available`, those whose file the Profile wants better: below its top Level, off
-   * its target, a cam, or meeting no Level.
+   * its target, a cam, or below every Level.
    */
   wants_better: number;
   /** Of its held files that want better, the first reason in [`WantsBetterReason`]'s order. */

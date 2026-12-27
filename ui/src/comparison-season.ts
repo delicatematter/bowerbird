@@ -61,6 +61,7 @@ function averaged(sides: Weighted<Facts>[]): Facts {
     language: pick("language"),
     beside_another: pick("beside_another"),
     incomplete: pick("incomplete"),
+    over_max: pick("over_max"),
     bytes_per_hour: mean(sides.map(({ value, weight }) => ({ value: sizeOf(value), weight }))),
     bytes_per_hour_up_to: null,
     score: score == null ? null : { total: score, parts: [] },

@@ -18,7 +18,7 @@ text_enum! {
     pub enum ComparisonReason ("reason") {
         /// The file is a cam, telesync, telecine or workprint.
         HeldPreRelease = "held_pre_release",
-        /// The file meets no Level.
+        /// The file is below every Level.
         HeldNoLevel = "held_no_level",
         /// The file is incomplete: it holds nothing, so any Release that fits replaces it.
         HeldIncomplete = "held_incomplete",
@@ -147,7 +147,7 @@ impl HdrSeen {
 /// The facts of the held file or the Release, as the comparison read them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Facts {
-    /// 1 is best; absent when it meets no Level.
+    /// 1 is best; absent for a file below every Level.
     pub level: Option<usize>,
     pub resolution: Option<Resolution>,
     pub source: Option<Source>,
@@ -170,7 +170,7 @@ pub struct Facts {
     /// Absent when not known: an adopted file's, and `release_explain`'s.
     #[serde(default)]
     pub tracker: Option<IndexerId>,
-    /// Absent for a file that meets no Level.
+    /// Absent for a file below every Level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<Score>,
     /// A held file that is incomplete; shown in the level row.
@@ -179,6 +179,9 @@ pub struct Facts {
     /// Its own Level's, shown beside its size; absent with no Level or no target there.
     #[serde(default)]
     pub target: Option<Target>,
+    /// Its own Level's max, when a held file's size is over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over_max: Option<Rate>,
 }
 
 /// A Level's target and the band around it that counts as on target.
@@ -433,6 +436,7 @@ mod tests {
             score: None,
             incomplete: false,
             target: None,
+            over_max: None,
         };
         let film = Comparison::new(ComparisonReason::LevelUp, side.clone(), side);
         assert!(film.covers(None, None));

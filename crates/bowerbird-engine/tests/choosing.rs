@@ -1885,11 +1885,11 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
 
 /// A Release that says 1080p, 4 GB/h over the episode's two hours, is a 2160p file
 /// running four, 2 GB/h. It is held as Verify measured it, at the 2160p Level, so the
-/// Want wants nothing better; measured over two hours it would be over 2160p's max, meet
-/// no Level, and every like Release would replace it.
+/// Want wants nothing better; measured over two hours it would be over 2160p's max, off
+/// target, and the Want would look for better.
 #[tokio::test(start_paused = true)]
 async fn a_file_is_held_at_the_level_it_measured_not_the_one_claimed() {
-    let levels = json!([{"resolution": "2160p", "max": "3GB/h"},
+    let levels = json!([{"resolution": "2160p", "max": "3GB/h", "target": "2GB/h"},
                         {"resolution": "1080p", "max": "6GB/h"}]);
     let mut h = Harness::new(Way::Feed, profile(levels)).await.at_once();
     h.read_containers_as(Reads {

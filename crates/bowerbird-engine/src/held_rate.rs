@@ -58,7 +58,7 @@ pub(crate) fn held_rates(
             let Some((config, compiled)) = profile else {
                 continue;
             };
-            // One that meets no Level is held to the first, as on its Title's page.
+            // One below every Level is held to the first, as on its Title's page.
             let level = (compiled.fit_held(&quality, measured)).map_or(0, |fit| fit.level);
             let aim = config.levels.get(level).and_then(|level| level.target);
             if let (Some(rate), Some(aim)) = (measured.bytes_per_hour(), aim) {

@@ -165,7 +165,7 @@ The answer is kept per record in `compare_search`, so no grab is searched twice.
 | no comparison covers it, and no file was held at the choice (`media_file::on_disk_at`) | Missing |
 | no comparison covers it, and a file was held | none |
 | the held file is incomplete | Missing |
-| the chosen Level is above the held one, or the held file meets none | Higher level |
+| the chosen Level is above the held one, or the held file is below every Level | Higher level |
 | the chosen Level is the held one or below | Same level |
 
 **Over:** judging the held file again under today's Profile; the Job's `shadowed_over`.
