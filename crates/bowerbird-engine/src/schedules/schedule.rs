@@ -174,6 +174,18 @@ struct ScheduleRecord {
     /// Unix seconds. While off, only what [`Outcome::waiting`] put there.
     #[serde(with = "date::stored_option")]
     next_run_at: Option<i64>,
+    /// The last run said it waits until `next_run_at`: nothing moves that but a run.
+    #[serde(default)]
+    promised: bool,
+}
+
+impl ScheduleRecord {
+    /// Counts the next run from `now`, or keeps the one promised, on or off.
+    fn retime(&mut self, now: i64) {
+        if !self.promised {
+            self.next_run_at = self.enabled.then(|| schedule::next_after(self.when, now));
+        }
+    }
 }
 
 /// Every Schedule, its work, and what runs now. Cheap to clone.
@@ -414,6 +426,7 @@ impl Schedules {
                     && (stored.enabled, stored.when) == (enabled, when)
                 {
                     stored.next_run_at = next;
+                    stored.promised = false;
                     write_schedule(&transaction, &stored)?;
                     moved_on = true;
                 }
@@ -520,6 +533,7 @@ impl Schedules {
                     && let Some(mut schedule) = read_schedule(&transaction, &schedule_id)?
                 {
                     schedule.next_run_at = waits_until;
+                    schedule.promised = true;
                     write_schedule(&transaction, &schedule)?;
                 }
                 transaction.execute(
@@ -565,7 +579,8 @@ impl Schedules {
 
     /// Before any run starts, so an unfinished run is one the last process stopped in the
     /// middle of: ended as failed, so none shows running. Also puts off each Schedule that
-    /// waits at launch, if due within [`LAUNCH_WAIT`].
+    /// waits at launch, if due within [`LAUNCH_WAIT`]. A promised run keeps its time: it then
+    /// says until when it waits now.
     async fn launch(&self, now: i64) -> Result<(), StoreError> {
         let schedules: Vec<(ScheduleRecord, bool)> = (self.records(now).await?)
             .into_iter()
@@ -578,7 +593,10 @@ impl Schedules {
                 for (mut schedule, waits) in schedules {
                     end_unfinished(&transaction, &schedule.id, now)?;
                     let soonest = schedule::next_after(LAUNCH_WAIT, now);
-                    if waits && schedule.next_run_at.is_some_and(|at| at < soonest) {
+                    if waits
+                        && !schedule.promised
+                        && schedule.next_run_at.is_some_and(|at| at < soonest)
+                    {
                         schedule.next_run_at = Some(soonest);
                         write_schedule(&transaction, &schedule)?;
                     }
@@ -600,8 +618,9 @@ impl Schedules {
     }
 
     /// Switches a Schedule on or off, or retimes it. Turned on or retimed, it next runs one
-    /// `when` from now. Answers what changed in words, e.g. `on · every 2h`: the
-    /// `enabled` and `when` it already has change nothing, answer `None` and log nothing.
+    /// `when` from now; a run it promised keeps its time. Answers what changed in words, e.g.
+    /// `on · every 2h`: the `enabled` and `when` it already has change nothing, answer `None`
+    /// and log nothing.
     pub async fn set(
         &self,
         id: &ScheduleRef,
@@ -613,7 +632,7 @@ impl Schedules {
             schedule::check(when)
                 .map_err(|why| OperationError::new(ErrorKind::InvalidInput, why))?;
         }
-        let (mut schedule, (default, _)) = self.record(id).await?;
+        let (schedule, (default, _)) = self.record(id).await?;
         if let (Some(on), Some(feature)) = (on, default.follows)
             && on != schedule.enabled
         {
@@ -645,36 +664,30 @@ impl Schedules {
             change.push("next run set".into());
         }
         let now = date::now_seconds();
-        let turned_on = on == Some(true);
-        if let Some(on) = on {
-            schedule.enabled = on;
-        }
-        if let Some(when) = when {
-            schedule.when = when;
-        }
-        if !schedule.enabled {
-            schedule.next_run_at = None;
-        } else if turned_on || when.is_some() || schedule.next_run_at.is_none() {
-            schedule.next_run_at = Some(schedule::next_after(schedule.when, now));
-        }
-        let event = Event::ScheduleChanged {
-            schedule_id: schedule.id.clone(),
-            schedule: schedule.name,
-            by,
-            enabled: schedule.enabled,
-            when: schedule.when,
-            next_run_at: schedule.next_run_at.map(date::timestamp),
-        };
-        let stored = schedule.clone();
-        let logged = self
+        let id = schedule.id;
+        let (schedule, logged) = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                write_schedule(&transaction, &stored)?;
+                // Read again: a run that ended since may have promised the next one.
+                let mut schedule = read_schedule(&transaction, &id)?
+                    .ok_or_else(|| StoreError::NotFound(format!("Schedule {id}")))?;
+                schedule.enabled = on.unwrap_or(schedule.enabled);
+                schedule.when = when.unwrap_or(schedule.when);
+                schedule.retime(now);
+                write_schedule(&transaction, &schedule)?;
+                let event = Event::ScheduleChanged {
+                    schedule_id: schedule.id.clone(),
+                    schedule: schedule.name,
+                    by,
+                    enabled: schedule.enabled,
+                    when: schedule.when,
+                    next_run_at: schedule.next_run_at.map(date::timestamp),
+                };
                 let logged = event_log::append(&transaction, &event)?;
                 transaction.commit()?;
-                Ok(logged)
+                Ok((schedule, logged))
             })
             .await?;
         self.inner.bus.publish(logged);
@@ -812,7 +825,7 @@ impl Schedules {
                     };
                     if (on, when) != (schedule.enabled, schedule.when) {
                         (schedule.enabled, schedule.when) = (on, when);
-                        schedule.next_run_at = on.then(|| schedule::next_after(when, now));
+                        schedule.retime(now);
                         write_schedule(c, &schedule)?;
                     }
                     stored.push(schedule);
@@ -853,6 +866,7 @@ fn seed(
         enabled: on,
         when: default.when,
         next_run_at: on.then_some(now),
+        promised: false,
     };
     write_schedule(c, &schedule)?;
     Ok(schedule)

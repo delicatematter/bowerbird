@@ -794,11 +794,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Run now starts a run at once, even when the schedule is off, and shows the result when the run ends. Pressed again during a run, it starts nothing. The next run is then a full length away, unless this one waits.
 
-  Run now only starts the run early. The run does what a run on time would do at that moment, and skips no wait. In the first hour after Bowerbird starts, a run of the check for stuck downloads cancels nothing and a run of `search_again` queues nothing, and Last run says Waiting until and when the hour ends. After a failed request, a run of the certificate schedule asks for nothing until its wait is over (9.44), and Last run says the same with that time. The next run is at that time, even when the schedule is off.
+  Run now only starts the run early. The run does what a run on time would do at that moment, and skips no wait. In the first hour after Bowerbird starts, a run of the check for stuck downloads cancels nothing and a run of `search_again` queues nothing, and Last run says Waiting until and when the hour ends. After a failed request, a run of the certificate schedule asks for nothing until its wait is over (9.44), and Last run says the same with that time. The next run is at that time, even when the schedule is off. Until then, changing Enabled or the length does not move that run, and turning the schedule off, here or by the setting it follows, does not stop it. A new length counts from that run. After a restart the run is still at that time, or at once when that time has passed. If the hour after the restart is not over by then, it does nothing, and Last run says the new time.
 
   When Run now fails, the whole error stands in place of Last run until the next run.
 
-  Last run is empty until the first run, and Next run is empty while the schedule is off, unless Run now waits until a time. The last run says what is true now:
+  Last run is empty until the first run, and Next run is empty while the schedule is off, unless a run waits until a time. The last run says what is true now:
   - A newer scan, such as one started from the Library, shows in place of the library scan's own run, with how many media paths it scanned.
   - A feed run with no feed to read shows only its time. Under the run, each feed that fails or waits is named, with its error or the time it goes on.
   - A check for stuck downloads that reached no download client says Not answering, or No download client when there is none.

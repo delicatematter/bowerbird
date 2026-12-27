@@ -72,7 +72,8 @@ pub struct ScheduleSet(Schedules);
 impl Operation for ScheduleSet {
     const NAME: &'static str = "schedule_set";
     const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it: \
-        turned on or retimed, it next runs one `when` from now. A field left out stays. \
+        turned on or retimed, it next runs one `when` from now, but a run it waits for keeps its \
+        time. A field left out stays. \
         Given what it has, `change` is null. A `fixed` one is refused.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = ScheduleSetInput;
