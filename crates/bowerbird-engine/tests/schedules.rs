@@ -670,24 +670,42 @@ async fn a_stored_needs_upgrading_row_is_search_again() {
     );
 }
 
-/// Ten runs on time do not push out the last Run now, which a start may have to resume.
+/// `metadata_refresh` is fixed: `schedule_set` refuses a change, what it has is no change, and
+/// the off and the length an older build stored are not read. It then runs every hour.
 #[tokio::test]
-async fn the_last_run_now_is_kept_past_the_runs_after_it() {
+async fn a_fixed_schedule_takes_no_change_and_reads_none_stored() {
     let h = harness();
-    let refresh = h.schedule(ScheduleName::MetadataRefresh).await;
-    let first = h.run_to_end(&refresh.id).await;
-    let now = date::now_seconds();
-    for hour in 1..=12 {
-        h.schedules
-            .run_due_at(now + hour * 3600 + 60)
-            .await
-            .unwrap();
+    let name = ScheduleName::MetadataRefresh;
+    let id = ScheduleRef::Name(name);
+    let set = |on, when| h.schedules.set(&id, on, when, "test".into());
+    for (on, when, field) in [
+        (Some(false), None, "enabled: "),
+        (None, Some(Span::hours(2)), "when: "),
+        (Some(true), Some(Span::days(1)), "when: "),
+    ] {
+        let refused = set(on, when).await.unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::InvalidInput);
+        assert!(refused.message.starts_with(field), "{}", refused.message);
     }
-    let listed = h.schedule(ScheduleName::MetadataRefresh).await.runs;
-    assert!(listed.iter().all(|run| run.id != first.id), "ten since");
-    let kept = h
-        .schedules
-        .last_run_now(ScheduleName::MetadataRefresh)
-        .await;
-    assert_eq!(kept.unwrap().map(|run| run.id), Some(first.id));
+    let (_, change) = set(Some(true), Some(Span::hours(1))).await.unwrap();
+    assert_eq!(change, None);
+
+    h.store
+        .call(|c| {
+            c.execute(
+                "UPDATE schedule SET body = json_set(body, '$.enabled', json('false'),
+                     '$.when', '7d', '$.next_run_at', NULL)
+                 WHERE name = 'metadata_refresh'",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let read = h.schedule(name).await;
+    assert_eq!((read.enabled, read.when), (true, Span::hours(1)));
+    assert!(read.fixed);
+    let next = h.next_run(name).await.unwrap();
+    h.schedules.run_due_at(next).await.unwrap();
+    assert_eq!(h.next_run(name).await, Some(next + 3600));
 }

@@ -287,6 +287,7 @@ impl Harness {
     async fn refresh(&self) {
         let at = common::now() + WEEK;
         self.engine.refresh_titles_since(at, false).await.unwrap();
+        self.engine.work_background_at(at).await.unwrap();
         self.engine.pace_at(at).await;
     }
 
@@ -318,7 +319,7 @@ impl Harness {
         for day in days {
             let at = start + day * DAY;
             self.engine.refresh_titles_since(at, false).await.unwrap();
-            self.engine.pace_at(at).await;
+            self.engine.work_background_at(at).await.unwrap();
             seen.push(counted.requests_sent());
         }
         seen

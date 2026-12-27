@@ -206,6 +206,19 @@ pub(crate) struct TaskRecord {
     /// Trackers' limits held back; empty, its whole Title once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owed: Vec<OwedSearch>,
+    /// Bowerbird's own upkeep, which no page shows. Only for a Task queued in bulk that nobody
+    /// asked for by itself, that changes nothing a person owns, and whose failure needs nobody
+    /// (docs/architecture/tasks.md). Such Tasks are runs of their own, so a run a page counts
+    /// never holds one ([`newest_run`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
+    /// Its failed runs in a row, in the background only: such a Task is queued again.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tries: u32,
+}
+
+fn is_zero(tries: &u32) -> bool {
+    *tries == 0
 }
 
 /// Why a queued Task waits, and until when.
@@ -312,6 +325,8 @@ impl TaskRecord {
             not_before: None,
             run_now: false,
             owed: Vec::new(),
+            background: false,
+            tries: 0,
         }
     }
 }
@@ -340,6 +355,8 @@ pub struct Task {
     pub not_before: Option<String>,
     /// `task_run` asked: it starts before the rest.
     pub run_now: bool,
+    /// Bowerbird's own upkeep: no page shows it.
+    pub background: bool,
 }
 
 /// One change of a `task_add`, in the order given.
@@ -600,9 +617,9 @@ fn counted(
     Ok(())
 }
 
-/// Queues `tasks` in this order, in the waiting run or a new one, leaving out each whose file
-/// has a queued or running Task, and each of a bulk kind whose Title or Media path has one of
-/// that kind. The ids queued.
+/// Queues `tasks`, all in the background or none, in this order, in the waiting run or a new
+/// one, leaving out each whose file has a queued or running Task, and each of a bulk kind whose
+/// Title or Media path has one of that kind. The ids queued.
 pub(crate) fn queue(
     connection: &mut Connection,
     kinds: &Kinds,
@@ -610,13 +627,14 @@ pub(crate) fn queue(
 ) -> Result<Vec<TaskId>, StoreError> {
     let transaction = connection.transaction()?;
     let mut queued = Vec::new();
-    let mut run = waiting_run(&transaction, kinds)?;
+    let background = tasks.first().is_some_and(|task| task.background);
+    let mut run = waiting_run_of(&transaction, kinds, background)?;
     for task in tasks {
         let change = &task.change;
         let waiting = match (&task.file, &change.title_id) {
             (Some(file), Some(title_id)) => file_has_task(&transaction, kinds, title_id, file)?,
             _ if kinds.ahead.contains(&change.kind.as_str()) => false,
-            _ => kind_has_task(&transaction, change)?,
+            _ => kind_has_task(&transaction, change, background)?,
         };
         if waiting {
             continue;
@@ -663,10 +681,12 @@ const PUT_OFF: &str =
     "coalesce(json_extract(body, '$.not_before') > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 0)";
 
 /// Whether a queued or running Task of `change`'s kind works on its Title or Media path. One
-/// put off to a later time does not count: the change asks for now.
+/// put off to a later time does not count: the change asks for now. Tasks in the background and
+/// the others do not count for each other.
 pub(crate) fn kind_has_task(
     connection: &Connection,
     change: &TaskChange,
+    background: bool,
 ) -> Result<bool, StoreError> {
     let (on, key) = match (&change.title_id, change.media_path_id()) {
         (Some(title_id), _) => ("$.change.title_id", title_id.as_str()),
@@ -680,9 +700,10 @@ pub(crate) fn kind_has_task(
                      AND json_extract(body, '$.change.kind') = ?2
                      AND json_extract(body, '$.state') IN ('queued', 'running')
                      AND NOT (json_extract(body, '$.state') = 'queued' AND {PUT_OFF})
+                     AND coalesce(json_extract(body, '$.background'), 0) = ?3
                  LIMIT 1"
             ),
-            params![key, change.kind],
+            params![key, change.kind, background],
             |_| Ok(()),
         )
         .optional()?
@@ -722,14 +743,15 @@ fn write(connection: &Connection, task: &TaskRecord) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// The run with a Task that waits, else the newest, and whether one waits. A new run starts only
-/// once none waits, but a run's id is its first Task's, made while it was planned: one queued and
+/// Of the `background` runs or of the others: the run with a Task that waits, else the newest,
+/// and whether one waits. A new run starts only once none waits, but a run's id is its first Task's, made while it was planned: one queued and
 /// ended meanwhile has a larger id than the run that waits. Ids sort by creation, so the newest
 /// run's id is the largest. A run whose first Task has no handler another build made, and is
 /// ignored whole.
 fn newest_run(
     connection: &Connection,
     kinds: &Kinds,
+    background: bool,
 ) -> Result<Option<(TaskId, bool)>, StoreError> {
     for waits in ["queued + running > 0", "true"] {
         let run = connection
@@ -737,10 +759,11 @@ fn newest_run(
                 &format!(
                     "SELECT task_counts.id, queued + running > 0 FROM task_counts
                      JOIN task ON task.id = task_counts.id WHERE {waits} AND {}
+                         AND coalesce(json_extract(body, '$.background'), 0) = ?2
                      ORDER BY task_counts.id DESC LIMIT 1",
                     handled(1)
                 ),
-                [&kinds.handled],
+                params![kinds.handled, background],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
@@ -752,7 +775,108 @@ fn newest_run(
 }
 
 fn waiting_run(connection: &Connection, kinds: &Kinds) -> Result<Option<TaskId>, StoreError> {
-    Ok(newest_run(connection, kinds)?.and_then(|(run, waiting)| waiting.then_some(run)))
+    waiting_run_of(connection, kinds, false)
+}
+
+fn waiting_run_of(
+    connection: &Connection,
+    kinds: &Kinds,
+    background: bool,
+) -> Result<Option<TaskId>, StoreError> {
+    let newest = newest_run(connection, kinds, background)?;
+    Ok(newest.and_then(|(run, waiting)| waiting.then_some(run)))
+}
+
+/// The Titles of the background Tasks queued or running, each with when its last was queued, Unix
+/// seconds.
+pub(crate) fn background_titles(
+    connection: &Connection,
+    kinds: &Kinds,
+) -> Result<HashMap<TitleId, i64>, StoreError> {
+    let Some(run) = waiting_run_of(connection, kinds, true)? else {
+        return Ok(HashMap::new());
+    };
+    let mut statement = connection.prepare(
+        "SELECT json_extract(body, '$.change.title_id'), json_extract(body, '$.queued_at')
+         FROM task WHERE run = ?1 AND json_extract(body, '$.state') IN ('queued', 'running')
+         ORDER BY id",
+    )?;
+    let titles = statement.query_map([&run], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+    let mut queued = HashMap::new();
+    for title in titles {
+        let (title_id, at) = title?;
+        queued.insert(title_id, date::seconds(&at).unwrap_or_default());
+    }
+    Ok(queued)
+}
+
+/// The background Tasks put off to a later time may start now.
+pub(crate) fn start_put_off(connection: &Connection, kinds: &Kinds) -> Result<(), StoreError> {
+    if let Some(run) = waiting_run_of(connection, kinds, true)? {
+        connection.execute(
+            "UPDATE task SET body = json_remove(body, '$.not_before')
+             WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
+                 AND json_extract(body, '$.not_before') IS NOT NULL",
+            [&run],
+        )?;
+    }
+    Ok(())
+}
+
+/// The next background Task that may start at `now`, now running: one asked to run now, then in
+/// the order queued, then those put off. They hold no place and no Title.
+pub(crate) fn take_background(
+    connection: &mut Connection,
+    kinds: &Kinds,
+    now: i64,
+) -> Result<Option<TaskRecord>, StoreError> {
+    let transaction = connection.transaction()?;
+    let Some(run) = waiting_run_of(&transaction, kinds, true)? else {
+        return Ok(None);
+    };
+    let at = date::timestamp(now);
+    let next = transaction
+        .query_row(
+            "SELECT id, body FROM task WHERE run = ?1
+                 AND json_extract(body, '$.state') = 'queued'
+                 AND coalesce(json_extract(body, '$.not_before'), '') <= ?2
+             ORDER BY coalesce(json_extract(body, '$.run_now'), 0) DESC,
+                 coalesce(json_extract(body, '$.not_before'), ''), id LIMIT 1",
+            params![run.as_str(), at],
+            pair,
+        )
+        .optional()?;
+    let Some((id, body)) = next else {
+        return Ok(None);
+    };
+    let mut task: TaskRecord = record::decode("task", &id, &body)?;
+    task.state = TaskState::Running;
+    task.last_alive_at = Some(at);
+    set_state(&transaction, &run, &task, TaskState::Queued)?;
+    transaction.commit()?;
+    Ok(Some(task))
+}
+
+/// The running background Task is queued again and starts no sooner than `until`, Unix seconds:
+/// it `failed`, or was held back.
+pub(crate) fn put_off(
+    connection: &mut Connection,
+    id: &TaskId,
+    until: i64,
+    failed: Option<String>,
+) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    let (run, mut task) = read(&transaction, id)?;
+    if failed.is_some() {
+        task.tries = task.tries.saturating_add(1);
+        task.reason = failed;
+    }
+    task.state = TaskState::Queued;
+    task.run_now = false;
+    task.not_before = Some(date::timestamp(until));
+    set_state(&transaction, &run, &task, TaskState::Running)?;
+    transaction.commit()?;
+    Ok(())
 }
 
 /// The run's Tasks in `state`, oldest first, at most `limit`: an index lookup.
@@ -929,7 +1053,8 @@ fn change_waits(
 }
 
 /// Whether a queued Task of `task`'s Title in an `unread` kind comes before it in the order
-/// taken: in an earlier group, or in its group and queued earlier. A walk of the Title's
+/// taken: in an earlier group, or in its group and queued earlier. One in the background holds
+/// nothing. A walk of the Title's
 /// Tasks, only while a kind is left unread.
 fn waits_behind(
     connection: &Connection,
@@ -949,6 +1074,7 @@ fn waits_behind(
         "SELECT id, json_extract(body, '$.change.kind') FROM task
          WHERE json_extract(body, '$.change.title_id') = ?1
              AND json_extract(body, '$.state') = 'queued'
+             AND json_extract(body, '$.background') IS NULL
              AND json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?2))
              AND coalesce(json_extract(body, '$.not_before'), '') <= ?3",
     )?;
@@ -1196,7 +1322,7 @@ fn take_next(
 }
 
 /// Ends the Task as its run left it. One whose Trackers held a search back is queued again.
-fn end(
+pub(crate) fn end(
     connection: &mut Connection,
     id: &TaskId,
     outcome: Result<Option<String>, String>,
@@ -1465,7 +1591,9 @@ pub(crate) fn set_placed(
     write(connection, &task)
 }
 
-/// Deletes the runs that ended more than [`KEPT_SECONDS`] before `now`, with their Tasks.
+/// Deletes the runs that ended more than [`KEPT_SECONDS`] before `now`, with their Tasks. A run in
+/// the background may never end, since a Title that keeps failing waits in it, so its Tasks go
+/// one by one.
 pub(crate) fn prune(
     connection: &mut Connection,
     kinds: &Kinds,
@@ -1488,6 +1616,23 @@ pub(crate) fn prune(
             "DELETE FROM task_counts WHERE id = ?1",
         ] {
             transaction.execute(table, [run])?;
+        }
+    }
+    if let Some(run) = waiting_run_of(&transaction, kinds, true)? {
+        // The first Task stays: its id is the run's.
+        let gone = transaction.execute(
+            "DELETE FROM task WHERE run = ?1 AND id <> ?1 AND json_extract(body, '$.ended_at') < ?2",
+            params![run.as_str(), date::timestamp(before)],
+        )?;
+        if gone > 0 {
+            transaction.execute(
+                "UPDATE task_counts SET (done, failed, canceled) = (
+                     SELECT coalesce(sum(state = 'done'), 0), coalesce(sum(state = 'failed'), 0),
+                         coalesce(sum(state = 'canceled'), 0)
+                     FROM (SELECT json_extract(body, '$.state') AS state FROM task WHERE run = ?1))
+                 WHERE id = ?1",
+                [run.as_str()],
+            )?;
         }
     }
     transaction.commit()?;
@@ -1676,7 +1821,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Cancels every Task that has not started; how many.
+    /// Cancels every Task that has not started, but none in the background; how many.
     pub async fn cancel_queued_tasks(&self) -> Result<u32, OperationError> {
         let (kinds, now) = (self.kinds(), date::timestamp(date::now_seconds()));
         let canceled = (self.inner.store)
@@ -1841,7 +1986,10 @@ impl Engine {
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                if let Some(run) = waiting_run(&transaction, &kinds)? {
+                for background in [false, true] {
+                    let Some(run) = waiting_run_of(&transaction, &kinds, background)? else {
+                        continue;
+                    };
                     let running =
                         in_state(&transaction, &kinds, &run, TaskState::Running, i64::MAX)?;
                     for mut task in running {
@@ -1975,8 +2123,94 @@ fn list(
     input: &TaskListInput,
     now: i64,
 ) -> Result<TaskListOutput, StoreError> {
+    let mut listed = list_shown(connection, kinds, input, now)?;
+    if input.without_background || input.in_progress {
+        return Ok(listed);
+    }
+    let Some((run, _)) = newest_run(connection, kinds, true)? else {
+        return Ok(listed);
+    };
+    let [queued, running, done, failed, canceled] = counts(connection, &run)?;
+    listed.queued += count(queued);
+    listed.done += count(done);
+    listed.failed += count(failed);
+    listed.canceled += count(canceled);
+    for task in in_state(connection, kinds, &run, TaskState::Running, i64::MAX)? {
+        listed.running.push(served(connection, kinds, task)?);
+    }
+    let mut items = listed.page.items;
+    let left = i64::from(input.limit.get()) - i64::try_from(items.len()).unwrap_or(i64::MAX);
+    let from = i64::from(input.offset.get()) - i64::from(listed.page.total);
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM task WHERE run = ?1
+         ORDER BY CASE json_extract(body, '$.state')
+                 WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, id
+         LIMIT ?2 OFFSET ?3",
+    )?;
+    let page = params![run.as_str(), left.max(0), from.max(0)];
+    for task in decoded(statement.query_map(page, pair)?)? {
+        items.push(served(connection, kinds, task)?);
+    }
+    let total = listed.page.total + count(queued + running + done + failed + canceled);
+    listed.page = Page::new(items, total, input.offset);
+    Ok(listed)
+}
+
+/// A run's Tasks queued, running, done, failed and canceled.
+fn counts(connection: &Connection, run: &TaskId) -> Result<[i64; 5], StoreError> {
+    Ok(connection.query_row(
+        "SELECT queued, running, done, failed, canceled FROM task_counts WHERE id = ?1",
+        [run],
+        |row| {
+            Ok([
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ])
+        },
+    )?)
+}
+
+fn served(connection: &Connection, kinds: &Kinds, task: TaskRecord) -> Result<Task, StoreError> {
+    let name = match &task.change.title_id {
+        Some(title_id) => want::title(connection, title_id)?.name,
+        None => task.change.media_path_id().unwrap_or_default().to_owned(),
+    };
+    let searching = task.state == TaskState::Running
+        && kinds.searching.contains(&task.change.kind.as_str())
+        && (task.change.kind == TITLE_PREVIEW
+            || (task.change.title_id.as_ref()).map_or(Ok(false), |title_id| {
+                crate::job::searching(connection, title_id)
+            })?);
+    Ok(Task {
+        id: task.id,
+        searching,
+        name,
+        file: task.file.map(|file| file.path),
+        change: task.change,
+        state: task.state,
+        queued_at: task.queued_at,
+        last_alive_at: task.last_alive_at,
+        ended_at: task.ended_at,
+        reason: task.reason,
+        waits: task.waits,
+        not_before: task.not_before,
+        run_now: task.run_now,
+        background: task.background,
+    })
+}
+
+/// The newest run that is not in the background.
+fn list_shown(
+    connection: &Connection,
+    kinds: &Kinds,
+    input: &TaskListInput,
+    now: i64,
+) -> Result<TaskListOutput, StoreError> {
     let (offset, limit) = (input.offset, input.limit);
-    let Some((run, _)) = newest_run(connection, kinds)? else {
+    let Some((run, _)) = newest_run(connection, kinds, false)? else {
         return Ok(TaskListOutput {
             queued: 0,
             running: Vec::new(),
@@ -1989,47 +2223,7 @@ fn list(
             page: Page::new(Vec::new(), 0, offset),
         });
     };
-    let (queued, running, done, failed, canceled): (i64, i64, i64, i64, i64) = connection
-        .query_row(
-            "SELECT queued, running, done, failed, canceled FROM task_counts WHERE id = ?1",
-            [&run],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            },
-        )?;
-    let served = |task: TaskRecord| -> Result<Task, StoreError> {
-        let name = match &task.change.title_id {
-            Some(title_id) => want::title(connection, title_id)?.name,
-            None => task.change.media_path_id().unwrap_or_default().to_owned(),
-        };
-        let searching = task.state == TaskState::Running
-            && kinds.searching.contains(&task.change.kind.as_str())
-            && (task.change.kind == TITLE_PREVIEW
-                || (task.change.title_id.as_ref()).map_or(Ok(false), |title_id| {
-                    crate::job::searching(connection, title_id)
-                })?);
-        Ok(Task {
-            id: task.id,
-            searching,
-            name,
-            file: task.file.map(|file| file.path),
-            change: task.change,
-            state: task.state,
-            queued_at: task.queued_at,
-            last_alive_at: task.last_alive_at,
-            ended_at: task.ended_at,
-            reason: task.reason,
-            waits: task.waits,
-            not_before: task.not_before,
-            run_now: task.run_now,
-        })
-    };
+    let [queued, running, done, failed, canceled] = counts(connection, &run)?;
     let ended = done + failed + canceled;
     let ended_shown = ended_shown(connection, kinds, &run, now)?;
     let progress = progress(connection, kinds, &run, (running, ended), &ended_shown, now)?;
@@ -2080,10 +2274,10 @@ fn list(
         records.extend(part);
     }
     let running_tasks = (running_records.into_iter())
-        .map(&served)
+        .map(|task| served(connection, kinds, task))
         .collect::<Result<_, _>>()?;
     let items = (records.into_iter())
-        .map(&served)
+        .map(|task| served(connection, kinds, task))
         .collect::<Result<_, _>>()?;
     let titles = if input.titles {
         let mut statement = connection.prepare(
@@ -2259,8 +2453,8 @@ impl Operation for TaskAdd {
     const NAME: &'static str = "task_add";
     const DESCRIPTION: &'static str = "Queue changes to Titles as Tasks, run in order: \
         title.set_profile (as title_set_profile), title.set_locked, file.move (title_move; a Task per file), \
-        title.remove (title_delete), file.replace, file.ignore, file.keep, or title.search (a person only). Each is planned now and refused as its operation would \
-        refuse it.";
+        title.remove (title_delete), file.replace, file.ignore, file.keep, or title.search (a person only). Each is refused now as its \
+        operation would.";
     type Input = TaskAddInput;
     type Output = TaskAddOutput;
 
@@ -2299,15 +2493,19 @@ pub struct TaskListInput {
     /// Also each Title's counts.
     #[serde(default)]
     pub titles: bool,
-    /// Only the Tasks `progress` counts: those running and those just ended.
+    /// Only those running and just ended, as `progress` counts.
     #[serde(default)]
     pub in_progress: bool,
     /// Also `waiting`, and the queued ones first to start first.
     #[serde(default)]
     pub waiting: bool,
+    /// Leave out the `background` ones.
+    #[serde(default)]
+    pub without_background: bool,
 }
 
-/// The newest run: the Tasks queued since none was waiting.
+/// The newest run: the Tasks queued since none was waiting. Then the newest run in the
+/// background, which `progress`, `waiting` and `titles` never count.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TaskListOutput {
     pub queued: u32,
@@ -2370,7 +2568,7 @@ impl Operation for TaskList {
 pub struct TaskCancelInput {
     #[serde(default)]
     pub task_id: Option<TaskId>,
-    /// Every queued one, in place of `task_id`.
+    /// Every queued one but `background` ones.
     #[serde(default)]
     pub all: bool,
 }

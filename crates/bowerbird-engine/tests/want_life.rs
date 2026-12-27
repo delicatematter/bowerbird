@@ -201,6 +201,7 @@ impl Life {
             .refresh_titles_since(self.now, false)
             .await
             .unwrap();
+        self.engine.work_background_at(self.now).await.unwrap();
         self.run().await;
     }
 

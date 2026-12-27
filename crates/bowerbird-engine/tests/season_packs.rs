@@ -799,6 +799,7 @@ impl Run {
                         .refresh_titles_since(bowerbird_core::date::now_seconds(), false)
                         .await
                         .unwrap();
+                    self.engine.work_background_at(self.now).await.unwrap();
                     self.engine.pace_at(self.now).await;
                     self.tick().await;
                 }

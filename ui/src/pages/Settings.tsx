@@ -1,12 +1,13 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead, SettingsGroup } from "../page-head";
-import { ButtonSecondary } from "../button";
+import { AskedMark, ButtonSecondary } from "../button";
 import { MetadataCredits, MetadataInUse } from "../attribution";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
+import { AskDelete } from "../delete";
 import { DraftProvider, PlainRow } from "../fields";
 import { Link } from "../router";
-import type { InstallRotateOutput, SystemInfoOutput, User } from "../types";
+import type { CacheClearOutput, InstallRotateOutput, SystemInfoOutput, User } from "../types";
 import { useClientSwitch } from "../client-switch";
 import { pickedOnly } from "../download-client";
 import { useSettings } from "../settings";
@@ -21,6 +22,7 @@ import { Secrets } from "./Secrets";
 import { TagRules } from "./TagRules";
 import { Warnings } from "./Warnings";
 import { CompareConnections } from "./CompareConnections";
+import { STEP_MARK_WORDS } from "../words";
 
 type Entry = { page: SettingsPage; label: string };
 
@@ -105,6 +107,30 @@ function InstallId() {
   );
 }
 
+/** Every cache holds answers of the metadata sources, so none is named. */
+function MetadataCaches() {
+  const [deleted, setDeleted] = useState(false);
+  return (
+    <SettingsGroup title="Caches">
+      <PlainRow name="Metadata caches" tip="metadata.caches">
+        <AskDelete
+          what="the metadata caches"
+          onDelete={async () => {
+            await call<CacheClearOutput>("cache_clear", {});
+            setDeleted(true);
+          }}
+          button={(ask) => (
+            <button type="button" aria-label="Delete the metadata caches" onClick={ask}>
+              Delete…
+            </button>
+          )}
+        />
+        {deleted && <AskedMark asked={{ ok: true }} done={STEP_MARK_WORDS.done} />}
+      </PlainRow>
+    </SettingsGroup>
+  );
+}
+
 function Subpage(props: { page: SettingsPage; head: ReactNode; children?: ReactNode; after?: ReactNode }) {
   return (
     <section>
@@ -168,6 +194,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
           <MetadataSources>
             <InstallId />
           </MetadataSources>
+          <MetadataCaches />
           <Feedback />
           <MetadataCredits />
         </section>

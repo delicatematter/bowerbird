@@ -1,6 +1,6 @@
 //! BEHAVIORS.md 6.3 and 6.15: a `metadata_refresh` run queues each filled Title whose stored
-//! metadata is too old for its release date, or every one with a Run now, and the worker looks
-//! them up at its own pace, so a library never bursts.
+//! metadata is too old for its release date, or every one with a Run now, as a background Task,
+//! and the worker looks them up at its own pace, so a library never bursts.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -10,9 +10,11 @@ use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, Rating, ReleaseDates, ShowStatus, TitleMetadata, TitleQuery,
@@ -20,9 +22,8 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{
     ErrorKind, ExternalIds, FileNumbering, Kind, OperationError, PartNumber, PartState, Scope, date,
 };
-use bowerbird_engine::EngineSettings;
 use bowerbird_wants::want::{self, NewWant};
-use common::{ChangingSource, DAY, Rig, World, now};
+use common::{ChangingSource, DAY, Rig, World, levels, now, show};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 use serde_json::json;
@@ -37,6 +38,8 @@ struct Films {
     down: Mutex<BTreeSet<u64>>,
     held: Mutex<BTreeMap<u64, Option<Duration>>>,
     lookups: Mutex<BTreeMap<u64, u32>>,
+    /// The calls each lookup costs.
+    calls_each: AtomicU64,
 }
 
 impl Films {
@@ -83,7 +86,7 @@ impl MetadataSource for Films {
     }
 
     fn requests_sent(&self) -> u64 {
-        0
+        u64::from(self.total()) * self.calls_each.load(Ordering::Relaxed)
     }
 }
 
@@ -149,10 +152,12 @@ impl Library {
     }
 }
 
-/// The `metadata_refresh` run at `at`, and the worker's pace then.
+/// The `metadata_refresh` run at `at`, and the background Tasks of the seconds after.
 async fn run(rig: &Rig, at: i64) {
     rig.engine.refresh_titles_since(at, false).await.unwrap();
-    rig.engine.pace_at(at).await;
+    for second in 0..5 {
+        rig.engine.work_background_at(at + second).await.unwrap();
+    }
 }
 
 async fn wanted_film(world: &World, metadata: &TitleMetadata) -> TitleId {
@@ -251,35 +256,55 @@ async fn a_title_is_looked_up_again_by_age_and_takes_what_the_source_says() {
     assert_eq!(library.source.lookups(7001), 1, "its age starts again");
 }
 
-/// The first runs over an old library: one lookup each start spacing (the default minute), so 60
-/// an hour whatever is due, each film once though every hour queues the rest again. The film
-/// not out yet goes first, though its facts are the youngest.
+/// A run over an old library: one lookup a second, each film once, and an hourly run meanwhile
+/// queues none twice. The film not out yet goes first, though its facts are the youngest.
 #[tokio::test(start_paused = true)]
-async fn an_old_library_is_looked_up_one_a_minute_over_runs_newest_first() {
+async fn an_old_library_is_looked_up_one_a_second_newest_first() {
     let start = now();
     let mut listed = films("Harbor Film", 7100, 150);
     let mut coming = film("Tide Clock", 7300);
     coming.parts[0].release_dates.digital = Some("2099-01-01".into());
     listed.push(coming);
-    let (mut library, ids) = Library::new(&listed, start, 365 * DAY).await;
+    let (library, ids) = Library::new(&listed, start, 365 * DAY).await;
     filled_at(&library, &ids[150], start - 8 * DAY).await;
-    library.rig.settings = EngineSettings::default();
-    library.rig.restart();
-    for (hour, queued, done) in [(0, 151, 60), (1, 91, 120), (2, 31, 151), (3, 0, 151)] {
-        let began = start + hour * HOUR;
-        let due = library.engine.refresh_titles_since(began, false).await;
-        assert_eq!(due.unwrap(), queued, "hour {hour}");
-        for half_minutes in 0..120 {
-            library.engine.pace_at(began + half_minutes * 30).await;
-            if (hour, half_minutes) == (0, 1) {
-                assert_eq!(library.source.total(), 1, "half a minute on");
-                assert_eq!(library.source.lookups(7300), 1, "not out yet, so first");
-            }
+    let due = async |at| library.engine.refresh_titles_since(at, false).await;
+    assert_eq!(due(start).await.unwrap(), 151);
+    for second in 0..151 {
+        if second == 60 {
+            assert_eq!(due(start + second).await.unwrap(), 91, "what is left");
         }
-        assert_eq!(library.source.total(), done, "hour {hour}");
+        let at = start + second;
+        library.engine.work_background_at(at).await.unwrap();
+        let looked_up = library.source.total();
+        assert_eq!(i64::from(looked_up), second + 1, "second {second}");
+        assert_eq!(library.source.lookups(7300), 1, "not out yet, so first");
     }
+    library
+        .engine
+        .work_background_at(start + 151)
+        .await
+        .unwrap();
     let once = (7100..7250).all(|tmdb| library.source.lookups(tmdb) == 1);
     assert!(once, "each once");
+    assert_eq!(due(start + HOUR).await.unwrap(), 0);
+}
+
+/// Look-ups that cost calls keep to the budget first matches have, 100 a minute, whatever the
+/// second: here three a look-up.
+#[tokio::test(start_paused = true)]
+async fn look_ups_that_cost_calls_keep_below_the_sources_limit() {
+    let start = now();
+    let (library, _) = Library::new(&films("Harbor Film", 7400, 80), start, DAY).await;
+    library.source.calls_each.store(3, Ordering::Relaxed);
+    let run = library.engine.refresh_titles_since(start, true).await;
+    run.unwrap();
+    for second in 0..=60 {
+        let at = start + second;
+        library.engine.work_background_at(at).await.unwrap();
+    }
+    let calls = library.source.requests_sent();
+    // A minute of the budget, its burst of 10, and the last look-up's overdraft.
+    assert!((100..=112).contains(&calls), "{calls} calls in a minute");
 }
 
 /// A film whose source is down keeps its stored name and is tried again after a day, then two,
@@ -287,15 +312,18 @@ async fn an_old_library_is_looked_up_one_a_minute_over_runs_newest_first() {
 #[tokio::test(start_paused = true)]
 async fn a_failing_refresh_keeps_the_stored_data_and_backs_off() {
     let start = now();
-    let (library, ids) = Library::new(&films("Quay Film", 7200, 2), start, 200 * DAY).await;
+    let (mut library, ids) = Library::new(&films("Quay Film", 7200, 2), start, 200 * DAY).await;
     library.source.down.lock().unwrap().insert(7200);
     library.source.set(film("Quay Film Renamed", 7200));
 
     let mut tried = Vec::new();
-    for hour in 0..=72 {
+    for hour in 0..=74 {
+        // Its backoff is stored.
+        if hour == 30 {
+            library.rig.restart();
+        }
         let before = library.source.lookups(7200);
         run(&library, start + hour * HOUR).await;
-        library.engine.pace_at(start + hour * HOUR + 60).await;
         if library.source.lookups(7200) > before {
             tried.push(hour);
         }
@@ -336,7 +364,8 @@ async fn a_lookup_held_back_starts_no_backoff_and_is_tried_when_its_wait_ends() 
                 run.unwrap();
             }
             let before = library.source.lookups(7200);
-            library.engine.pace_at(at).await;
+            library.engine.work_background_at(at).await.unwrap();
+            library.engine.work_background_at(at + 1).await.unwrap();
             if library.source.lookups(7200) > before {
                 tried.push(minute);
             }
@@ -445,60 +474,37 @@ async fn a_show_whose_source_never_listed_its_episodes_is_refreshed() {
 
     run(&rig, start + 23 * HOUR).await;
     assert_eq!(source.lookups(&empty), 1, "it rests a day");
-    // The refresh stamps the wall clock, which can be past `start`.
     run(&rig, start + DAY + 60).await;
     run(&rig, start + 2 * DAY + 60).await;
     assert_eq!(source.lookups(&empty), 3, "the answer counts: no backoff");
 }
 
-/// Run now on `metadata_refresh` looks up every held film, one per start spacing (the default
-/// minute), and once each. A restart and an on-time run in the middle drop nothing.
-/// Then the Run now is over and age applies.
+/// Run now on `metadata_refresh` looks up every held film once, one a second. A second Run now
+/// and an on-time run queue none twice, and a restart drops none. Then age applies.
 #[tokio::test(start_paused = true)]
-async fn run_now_looks_up_every_held_title_once_one_a_minute_across_a_restart() {
+async fn run_now_looks_up_every_held_title_once_across_a_restart() {
     let start = now();
     let (mut library, _) = Library::new(&films("Dock Film", 7600, 5), start, DAY).await;
-    library.rig.settings = EngineSettings::default();
-    library.rig.restart();
-    let due = library.engine.refresh_titles_since(start, true);
-    assert_eq!(due.await.unwrap(), 5, "Run now");
-    let mut seen = Vec::new();
-    for seconds in [0, 30, 60, 90, 120, 180, 240, 300, 3600, 7200] {
-        if seconds == 120 {
-            library.rig.restart();
-            let resumed = library.engine.refresh_titles_since(start, true);
-            assert_eq!(resumed.await.unwrap(), 3, "what is left");
-        }
-        library.engine.pace_at(start + seconds).await;
-        seen.push((seconds, library.source.total()));
-        if seconds == 120 {
-            let on_time = library.engine.refresh_titles_since(start + 150, false);
-            on_time.await.unwrap();
-        }
+    for (every, due) in [(true, 5), (true, 5), (false, 0)] {
+        let run = library.engine.refresh_titles_since(start, every).await;
+        assert_eq!(run.unwrap(), due);
     }
-    assert_eq!(
-        seen,
-        [
-            (0, 1),
-            (30, 1),
-            (60, 2),
-            (90, 2),
-            (120, 3),
-            (180, 4),
-            (240, 5),
-            (300, 5),
-            (3600, 5),
-            (7200, 5)
-        ],
-        "(seconds, lookups in all), a restart at 120"
-    );
+    for second in 0..10 {
+        if second == 2 {
+            library.rig.restart();
+        }
+        let at = start + second;
+        library.engine.work_background_at(at).await.unwrap();
+        let looked_up = i64::from(library.source.total());
+        assert_eq!(looked_up, (second + 1).min(5), "second {second}");
+    }
     let each: Vec<u32> = (7600..7605).map(|id| library.source.lookups(id)).collect();
     assert_eq!(each, [1; 5], "each film once");
 
     run(&library, start + DAY).await;
     assert_eq!(library.source.total(), 5, "an on-time run waits the age");
     run(&library, start + 181 * DAY).await;
-    assert_eq!(library.source.total(), 6, "age applies again");
+    assert_eq!(library.source.total(), 10, "age applies again");
 }
 
 /// Titles an older build filled have no facts for Tag rules: a run takes those once, and one whose
@@ -527,10 +533,137 @@ async fn a_title_with_no_stored_facts_is_looked_up_once_at_the_next_run() {
             library.source.down.lock().unwrap().clear();
         }
         run(&library, start + day * DAY).await;
-        library.engine.pace_at(start + day * DAY + HOUR).await;
         seen.push([7700, 7701, 7702].map(|id| library.source.lookups(id)));
     }
     assert_eq!(seen, [[1, 1, 0], [1, 2, 0], [1, 3, 0]]);
     run(&library, start + 4 * DAY).await;
     assert_eq!(library.source.total(), 4, "all have their facts");
+}
+
+/// What `task_list` answers: its counts queued, done and failed, its total, and each Task's
+/// Title with whether it is in the background.
+async fn listed(rig: &Rig, input: serde_json::Value) -> ([u32; 3], u32, Vec<(String, bool)>) {
+    let input = serde_json::from_value(input).unwrap();
+    let list = rig.engine.list_tasks(input).await.unwrap();
+    let tasks = list.page.items.into_iter();
+    let tasks = tasks.map(|task| (task.name, task.background)).collect();
+    (
+        [list.queued, list.done, list.failed],
+        list.page.total,
+        tasks,
+    )
+}
+
+/// A Run now changes nothing in the list a page reads: not its Tasks, its counts or its ended
+/// ones. Without the filter every Task is there, paged past the others. A failed one keeps why and
+/// waits to run again. Cancel all leaves them.
+#[tokio::test(start_paused = true)]
+async fn background_tasks_are_listed_only_without_the_filter_and_no_page_counts_them() {
+    let start = now();
+    let (library, ids) = Library::new(&films("Quay Film", 7900, 3), start, DAY).await;
+    let shown = || json!({"without_background": true, "waiting": true, "titles": true});
+    // One Task a person queued, ended: a newer run in the background does not take its place.
+    let changes = serde_json::from_value(
+        json!([{"kind": "title.set_locked", "title_id": ids[0], "locked": true}]),
+    );
+    let added = (library.engine).add_tasks(changes.unwrap(), "ada".into(), false, false);
+    added.await.unwrap();
+    library.engine.run_tasks().await;
+    let before = listed(&library, shown()).await;
+    let locked = ("Quay Film 0".to_owned(), false);
+    assert_eq!(before, ([0, 1, 0], 1, vec![locked.clone()]));
+
+    library.source.down.lock().unwrap().insert(7900);
+    let run = library.engine.refresh_titles_since(start, true).await;
+    assert_eq!(run.unwrap(), 3);
+    assert_eq!(listed(&library, shown()).await, before, "queued");
+    assert_eq!(library.engine.cancel_queued_tasks().await.unwrap(), 0);
+    library.engine.run_tasks().await;
+    assert_eq!(library.source.total(), 0, "the Task worker runs none");
+
+    let film = |n: u32| (format!("Quay Film {n}"), true);
+    let (counts, total, tasks) = listed(&library, json!({})).await;
+    assert_eq!((counts, total), ([3, 1, 0], 4));
+    assert_eq!(tasks, [locked.clone(), film(0), film(1), film(2)]);
+    let (_, _, page) = listed(&library, json!({"offset": 2, "limit": 1})).await;
+    assert_eq!(page, [film(1)], "a page past the others");
+
+    for second in 0..3 {
+        let at = start + second;
+        library.engine.work_background_at(at).await.unwrap();
+    }
+    assert_eq!(library.source.total(), 3);
+    assert_eq!(listed(&library, shown()).await, before, "ended");
+    assert_eq!(listed(&library, json!({})).await.0, [1, 3, 0]);
+    let all = library.engine.list_tasks(Default::default()).await.unwrap();
+    let failed = (all.page.items.into_iter()).find_map(|task| task.reason);
+    assert_eq!(failed.as_deref(), Some("down"));
+}
+
+/// A Task a person asked for runs though a background one of its Title was queued first.
+#[tokio::test(start_paused = true)]
+async fn a_background_task_holds_back_no_task_of_its_title() {
+    let start = now();
+    let (library, ids) = Library::new(&films("Quay Film", 7950, 1), start, DAY).await;
+    let run = library.engine.refresh_titles_since(start, true).await;
+    run.unwrap();
+    let queued = library.engine.queue_searches(ids, "ada").await;
+    assert_eq!(queued.unwrap(), 1);
+    library.engine.run_tasks().await;
+    let (counts, total, _) = listed(&library, json!({"without_background": true})).await;
+    assert_eq!((counts[0], total), (0, 1), "it ran");
+    assert_eq!(library.source.total(), 0, "before the background one");
+}
+
+/// A season a background Task finds is searched as any other missing one: by a Job, which pages
+/// show, and by nothing in the background.
+#[tokio::test(start_paused = true)]
+async fn a_season_a_background_task_finds_is_searched_by_an_ordinary_job() {
+    let start = now() + DAY;
+    let world = World::new();
+    let source = Arc::new(ChangingSource::default());
+    let tracker = FakeFeed::new(false);
+    let aired = |seasons: &[(u32, u32, &str)]| {
+        show("Paper Lanterns", 900_301, ShowStatus::Continuing, seasons)
+    };
+    source.set(aired(&[(1, 1, "2099-03-01")]));
+    world
+        .wanted_show(&aired(&[(1, 1, "2099-03-01")]), "hd")
+        .await;
+    let rig = Rig::with(world, json!({"hd": levels(&["any"])}), |plugins| {
+        plugins.metadata_source = source.clone();
+        plugins.indexers = common::indexers(vec![("tracker-0", tracker.clone())]);
+    });
+    source.set(aired(&[(1, 1, "2099-03-01"), (2, 1, "2025-03-01")]));
+    let run = rig.engine.refresh_titles_since(start, true).await;
+    assert_eq!(run.unwrap(), 1);
+    rig.engine.work_background_at(start).await.unwrap();
+    assert_eq!(tracker.searches(), 0, "the look-up searches nothing");
+    rig.engine.pace_at(start + 60).await;
+    rig.engine.round_at(start + 60).await.unwrap();
+    assert_eq!(rig.jobs_made().await, 1, "season 2 is searched");
+    assert_ne!(tracker.searches(), 0);
+    let ended = ([0, 1, 0], 1, vec![("Paper Lanterns".to_owned(), true)]);
+    assert_eq!(listed(&rig, json!({})).await, ended);
+}
+
+/// A Title that keeps failing holds its run open; the Tasks that ended go after 30 days all the
+/// same, and the counts follow.
+#[tokio::test(start_paused = true)]
+async fn ended_background_tasks_go_after_30_days_though_one_still_waits() {
+    let start = now();
+    let (library, _) = Library::new(&films("Quay Film", 7970, 3), start, DAY).await;
+    library.source.down.lock().unwrap().insert(7972);
+    let run = library.engine.refresh_titles_since(start, true).await;
+    run.unwrap();
+    for second in 0..3 {
+        let at = start + second;
+        library.engine.work_background_at(at).await.unwrap();
+    }
+    library.engine.prune_tasks(now() + 29 * DAY).await;
+    assert_eq!(listed(&library, json!({})).await.0, [1, 2, 0]);
+    library.engine.prune_tasks(now() + 31 * DAY).await;
+    // The run's first Task stays with it.
+    let (counts, total, _) = listed(&library, json!({})).await;
+    assert_eq!((counts, total), ([1, 1, 0], 2));
 }

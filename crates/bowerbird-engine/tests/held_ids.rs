@@ -191,6 +191,9 @@ async fn refresh(rig: &Rig) {
     assert_eq!(holders(rig).await.len(), 1, "only the scan's Title");
     let at = now() + WEEK;
     rig.engine.refresh_titles_since(at, false).await.unwrap();
+    for second in 0..2 {
+        rig.engine.work_background_at(at + second).await.unwrap();
+    }
     rig.engine.pace_at(at).await;
 }
 

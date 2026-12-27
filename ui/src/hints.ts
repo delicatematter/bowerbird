@@ -46,6 +46,7 @@ export const HINTS: Record<string, string> = {
   "matching.refuse_replacement_of_other_length": "Refuses a replacement much longer or shorter than your file.",
   "matching.refuse_unrelated_name": "Refuses a Release whose name is none of the Title's names, even when the Tracker's id matches.",
   "matching.refuse_names_in_other_languages": "Refuses a Release named only in a language that is not the Title's, one of yours or English.",
+  "metadata.caches": "The sources' answers, kept for a day.",
   "metadata.films": "Where to look up films.",
   "feedback.needs_relay": "Needs the Relay on, with its built-in address.",
   "feedback.enabled": "Lets an agent send one once you agree to its text.",
@@ -84,7 +85,7 @@ export const HINTS: Record<string, string> = {
   "schedule.stuck_downloads": "Cancels a stuck download and tries another Release.",
   "schedule.prowlarr_sync": "On while Prowlarr is connected.",
   "schedule.pruning": "Deletes old Activity and finished Jobs.",
-  "schedule.metadata_refresh": "Checks for new episodes and updates film and show details.",
+  "schedule.metadata_refresh": "Always on, to find new episodes and update details.",
   "schedule.watch_sync": "Reads plays. On while Jellyfin or Plex syncs watch data.",
 
   // A Tracker

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bowerbird::events::Outlets;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
-use bowerbird_core::{ConfigKind, ErrorKind, date};
+use bowerbird_core::{ConfigKind, ErrorKind};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_engine::{Engine, OWN, Polls};
 use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
@@ -322,29 +322,13 @@ fn metadata_refresh(e: Engine) -> Work {
             let titles = engine
                 .refresh_titles_since(run.started_at, run.asked)
                 .await
-                .map_err(|e| e.to_string())?;
-            // Due, not refreshed: the worker looks them up at its own pace.
+                .map_err(|e| e.message)?;
+            // Due, not refreshed: the worker looks them up at its own pace. Background work logs
+            // no `schedule_ran`; what a look-up changes logs its own Events.
             let said = format!("{} due", count(titles, "Title"));
-            Ok(Outcome::nothing_if(titles == 0, said))
+            Ok(Outcome::nothing_if(true, said))
         }
     })
-}
-
-/// At a start, the last Run now of `metadata_refresh` goes on where it stopped.
-pub async fn resume(engine: &Engine, schedules: &Schedules) {
-    let last = match schedules.last_run_now(ScheduleName::MetadataRefresh).await {
-        Ok(last) => last,
-        Err(error) => {
-            tracing::error!(%error, "reading the last Run now of metadata_refresh");
-            return;
-        }
-    };
-    let asked = last.and_then(|run| date::seconds(&run.started_at));
-    if let Some(since) = asked
-        && let Err(error) = engine.refresh_titles_since(since, true).await
-    {
-        tracing::error!(%error, "resuming the last Run now of metadata_refresh");
-    }
 }
 
 fn prune(r: Retention) -> Work {
@@ -515,46 +499,6 @@ mod tests {
             refused["errors"][0]["field"], "media_paths.inside.path",
             "{refused}"
         );
-    }
-
-    /// A start resumes the last Run now of `metadata_refresh`. The film it left due is
-    /// still due after the restart, and an on-time run there counts it.
-    #[tokio::test]
-    async fn a_start_resumes_the_last_run_now_of_metadata_refresh() {
-        let dir = tempfile::tempdir().unwrap();
-        let now = bowerbird_core::date::now_seconds();
-        let app = crate::app_offline(dir.path());
-        let media = dir.path().join("media");
-        std::fs::create_dir_all(&media).unwrap();
-        let library = json!({"config": [{"kind": "library", "id": "library", "item": {
-            "media_paths": [{"id": "media", "path": media, "download_folder": crate::testing::DOWNLOADS}]}}]});
-        let saved = call(&app.registry, "settings_save", library).await;
-        assert_eq!(saved["errors"], json!([]), "{saved}");
-        let input = json!({"kind": "film", "name": "Harbor Film", "year": 2000,
-            "ids": {"tmdb_id": 7801}, "profile_id": "any"});
-        let added = call(&app.registry, "title_create", input).await;
-        let title_id = added["title"]["id"].as_str().unwrap().to_owned();
-        let day_ago = bowerbird_core::date::timestamp(now - 86_400);
-        app.store
-            .call(move |c| {
-                c.execute(
-                    "UPDATE title SET body = json_set(body, '$.metadata_at', ?2) WHERE id = ?1",
-                    (&title_id, &day_ago),
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let input = json!({"schedule_id": "metadata_refresh"});
-        let started = call(&app.registry, "schedule_run", input).await;
-        let run = crate::ended(&app, &started).await;
-        assert_eq!(run["outcome"], "1 Title due", "{run}");
-        drop(app);
-
-        let app = crate::app_offline(dir.path());
-        super::resume(&app.engine, &app.schedules).await;
-        let due = app.engine.refresh_titles_since(now + 60, false).await;
-        assert_eq!(due.unwrap(), 1, "the Run now goes on");
     }
 
     /// The library scan Schedule queues a scan Task per Media path, as `library_scan`

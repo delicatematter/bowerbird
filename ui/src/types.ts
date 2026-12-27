@@ -3826,6 +3826,8 @@ export type ScanRefusal = {
 export type Schedule = {
   description: string;
   enabled: boolean;
+  /** Always on at its own `when`: `schedule_set` cannot change it. */
+  fixed: boolean;
   /** On exactly while its feature is set up: `schedule_set` cannot switch it. */
   follows: boolean;
   id: ScheduleId;
@@ -4596,6 +4598,8 @@ export type Target = {
 
 /** A Task as `task_list` serves it. */
 export type Task = {
+  /** Bowerbird's own upkeep: no page shows it. */
+  background: boolean;
   change: TaskChange;
   ended_at: string | null;
   /** A move's file. */
@@ -6445,6 +6449,8 @@ export type ScheduleSetOutput = {
   change: string | null;
   description: string;
   enabled: boolean;
+  /** Always on at its own `when`: `schedule_set` cannot change it. */
+  fixed: boolean;
   /** On exactly while its feature is set up: `schedule_set` cannot switch it. */
   follows: boolean;
   id: ScheduleId;
@@ -7760,7 +7766,7 @@ export type ScheduleSetInput = {
   enabled?: boolean | null;
   /** Its name, e.g. `library_scan`, or its id. */
   schedule_id: ScheduleRef;
-  /** From `1m` to `365d`: like `15m`, `6h` or `1d`. */
+  /** `1m` to `365d`, like `6h`. */
   when?: Span | null;
 };
 
@@ -7842,13 +7848,13 @@ export type TaskAddInput = {
 };
 
 export type TaskCancelInput = {
-  /** Every queued one, in place of `task_id`. */
+  /** Every queued one but `background` ones. */
   all?: boolean;
   task_id?: TaskId | null;
 };
 
 export type TaskListInput = {
-  /** Only the Tasks `progress` counts: those running and those just ended. */
+  /** Only those running and just ended, as `progress` counts. */
   in_progress?: boolean;
   /** The page's size. */
   limit?: number;
@@ -7858,6 +7864,8 @@ export type TaskListInput = {
   titles?: boolean;
   /** Also `waiting`, and the queued ones first to start first. */
   waiting?: boolean;
+  /** Leave out the `background` ones. */
+  without_background?: boolean;
 };
 
 export type TaskRunInput = {

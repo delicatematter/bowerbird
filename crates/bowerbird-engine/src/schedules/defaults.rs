@@ -1,5 +1,5 @@
 //! The one place a Schedule's default lives. It only seeds the store the first time it sees
-//! the Schedule; `schedule_set` changes it after.
+//! the Schedule; `schedule_set` changes it after, unless the Schedule is fixed.
 
 use bowerbird_core::Span;
 use bowerbird_core::schedule::ScheduleName;
@@ -17,6 +17,8 @@ pub struct ScheduleDefault {
     /// Set for a Schedule that is on exactly while its feature is, in words: `on` is then
     /// read from the feature, not stored, and `schedule_set` cannot change it.
     pub follows: Option<&'static str>,
+    /// Always as it is here: what the store holds is not read, and `schedule_set` changes nothing.
+    pub fixed: bool,
     /// It starts no sooner than [`LAUNCH_WAIT`] after a launch: set for one whose run could
     /// cancel, delete or pass over something only because a Tracker, the download client, a
     /// disk or Bowerbird was down (docs/architecture/schedules.md).
@@ -30,6 +32,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         enabled: true,
         when: Span::minutes(15),
         follows: None,
+        fixed: false,
         waits_at_launch: false,
     },
     ScheduleDefault {
@@ -38,6 +41,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         enabled: true,
         when: Span::days(1),
         follows: None,
+        fixed: false,
         waits_at_launch: true,
     },
     ScheduleDefault {
@@ -46,6 +50,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         enabled: true,
         when: Span::hours(1),
         follows: None,
+        fixed: false,
         waits_at_launch: true,
     },
     ScheduleDefault {
@@ -54,6 +59,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         enabled: true,
         when: Span::hours(6),
         follows: None,
+        fixed: false,
         waits_at_launch: false,
     },
     ScheduleDefault {
@@ -62,6 +68,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         enabled: true,
         when: Span::hours(1),
         follows: None,
+        fixed: true,
         waits_at_launch: false,
     },
     ScheduleDefault {
@@ -70,6 +77,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         enabled: true,
         when: Span::days(1),
         follows: None,
+        fixed: false,
         waits_at_launch: false,
     },
     ScheduleDefault {
@@ -78,6 +86,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         enabled: false,
         when: Span::hours(6),
         follows: Some("a Jellyfin or Plex syncs watch data"),
+        fixed: false,
         waits_at_launch: false,
     },
     ScheduleDefault {
@@ -86,6 +95,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         enabled: false,
         when: Span::days(1),
         follows: Some("Let's Encrypt is configured"),
+        fixed: false,
         waits_at_launch: false,
     },
     ScheduleDefault {
@@ -94,6 +104,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         enabled: false,
         when: Span::hours(1),
         follows: Some("Prowlarr is connected"),
+        fixed: false,
         waits_at_launch: false,
     },
     ScheduleDefault {
@@ -102,6 +113,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         enabled: false,
         when: Span::hours(1),
         follows: Some("a List is enabled"),
+        fixed: false,
         waits_at_launch: false,
     },
 ];

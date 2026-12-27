@@ -852,9 +852,24 @@ async fn held_file(
 
 pub(crate) const TITLE_REFRESH: &str = "title.refresh";
 
+/// A `title.refresh` of the `metadata_refresh` run started at `since`.
+pub(crate) fn background_refresh(title_id: TitleId, since: i64) -> TaskRecord {
+    let change = TaskChange {
+        kind: TITLE_REFRESH.into(),
+        title_id: Some(title_id),
+        fields: Map::new(),
+    };
+    TaskRecord {
+        queued_at: bowerbird_core::date::timestamp(since),
+        background: true,
+        ..TaskRecord::new(change, OWN)
+    }
+}
+
 /// Looks one matched Title up again, reading the source's cache, as a refresh of every show
-/// queues it. Its quit rule is the HTTP client's per-call timeout (`bowerbird_http`'s
-/// `TIMEOUT`): a source that stops answering fails the call, so the lookup ends.
+/// queues it. One in the background runs at its own pace instead
+/// ([`Engine::work_background_at`]). Its quit rule is the HTTP client's per-call timeout
+/// (`bowerbird_http`'s `TIMEOUT`): a source that stops answering fails the call, so the lookup ends.
 pub(crate) struct TitleRefreshTask;
 
 #[derive(Deserialize, JsonSchema)]
@@ -955,7 +970,7 @@ impl TaskHandler for TitleSearchTask {
             let (queued, locked) = (engine.inner.store)
                 .call(move |c| {
                     Ok((
-                        task::kind_has_task(c, &waiting)?,
+                        task::kind_has_task(c, &waiting, false)?,
                         want::title(c, &id)?.locked,
                     ))
                 })
@@ -1260,7 +1275,7 @@ impl Engine {
             .call(move |c| {
                 let mut searching = Vec::new();
                 for title_id in searched {
-                    if !task::kind_has_task(c, &search_change(title_id.clone()))? {
+                    if !task::kind_has_task(c, &search_change(title_id.clone()), false)? {
                         searching.push(title_id);
                     }
                 }

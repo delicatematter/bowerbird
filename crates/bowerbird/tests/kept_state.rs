@@ -1064,7 +1064,9 @@ async fn a_newer_build_reads_every_kept_row() {
     );
     assert!(fixture["by"]["name"].is_string(), "its keeper: {fixtures}");
     // Its one Task's kind word, `move`, has no handler: only the start's scan is listed.
-    let tasks = bowerbird.call("task_list", json!({})).await;
+    let tasks = bowerbird
+        .call("task_list", json!({"without_background": true}))
+        .await;
     assert_eq!(
         (&tasks["total"], &tasks["items"][0]["change"]["kind"]),
         (&json!(1), &json!("media_path.scan")),
@@ -1268,7 +1270,9 @@ async fn tasks_settled(bowerbird: &Bowerbird) {
     let mut every = tokio::time::interval(std::time::Duration::from_millis(100));
     for _ in 0..300 {
         every.tick().await;
-        let tasks = bowerbird.call("task_list", json!({})).await;
+        let tasks = bowerbird
+            .call("task_list", json!({"without_background": true}))
+            .await;
         if tasks["queued"] == 0 && tasks["running"] == json!([]) {
             return;
         }
@@ -1898,7 +1902,12 @@ async fn tasks_stored_under_an_old_kind_word_are_ignored_and_a_move_still_plans(
     let bowerbird = started(dir.path(), &log).await;
 
     // The start's own scan of the Media path kept as not loaded may be listed.
-    let tasks = bowerbird.call("task_list", json!({"titles": true})).await;
+    let tasks = bowerbird
+        .call(
+            "task_list",
+            json!({"titles": true, "without_background": true}),
+        )
+        .await;
     let items = tasks["items"].as_array().unwrap();
     let scans = |task: &Value| task["change"]["kind"] == "media_path.scan";
     assert!(items.iter().all(scans), "{tasks}");

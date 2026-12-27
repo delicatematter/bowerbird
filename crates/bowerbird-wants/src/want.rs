@@ -3241,6 +3241,34 @@ pub fn filled_titles(connection: &Connection) -> Result<Vec<(Title, i64)>, Store
     filled_where(connection, None)
 }
 
+/// The engine looked `id` up again at `now`, Unix seconds; `refreshed`, its facts are new.
+pub fn set_looked_up(
+    connection: &Connection,
+    id: &TitleId,
+    now: i64,
+    refreshed: bool,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE title SET body = json_set(body, '$.looked_up_at', ?2,
+             '$.metadata_at', CASE WHEN ?3 THEN ?2 ELSE json_extract(body, '$.metadata_at') END)
+         WHERE id = ?1",
+        params![id.as_str(), date::timestamp(now), refreshed],
+    )?;
+    Ok(())
+}
+
+/// When the engine last looked `id` up again, failed or not, Unix seconds.
+pub fn looked_up_at(connection: &Connection, id: &TitleId) -> Result<Option<i64>, StoreError> {
+    let at: Option<Option<String>> = connection
+        .query_row(
+            "SELECT json_extract(body, '$.looked_up_at') FROM title WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(at.flatten().as_deref().and_then(date::seconds))
+}
+
 /// `id`'s row of [`filled_titles`].
 pub fn filled_title(
     connection: &Connection,
@@ -6584,6 +6612,7 @@ pub(crate) fn insert_title(
         removed_at: None,
         needs_pick: false,
         metadata_at: None,
+        looked_up_at: None,
         tags: BTreeMap::new(),
         namesakes: None,
         named_by_folder: false,
@@ -7506,6 +7535,9 @@ pub(crate) struct TitleRecord {
     /// that has not been matched yet. Ids alone do not say so: a scan reads them from
     /// containers and .nfo files.
     pub metadata_at: Option<String>,
+    /// When the engine last looked it up again, failed or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looked_up_at: Option<String>,
     /// Every Tag with where it came from. A refresh replaces the rules'; `removed` keeps one they
     /// would give from coming back.
     pub tags: BTreeMap<Tag, TagOrigin>,
@@ -8268,6 +8300,7 @@ mod tests {
             removed_at: None,
             needs_pick: false,
             metadata_at: None,
+            looked_up_at: None,
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,
@@ -11057,6 +11090,7 @@ mod tests {
             removed_at: None,
             needs_pick: false,
             metadata_at: None,
+            looked_up_at: None,
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,

@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bowerbird_core::id::{PartId, TitleId};
+use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::{ReleaseDates, ShowStatus};
 use bowerbird_core::{Frequency, Numbering, Part, Title};
 
@@ -137,43 +137,10 @@ pub(crate) fn refresh_age(title: &Title, parts: &[Part], now: i64) -> i64 {
 }
 
 /// The wait before a Title whose lookup failed is tried again.
-const FAILED_BACKOFF: Backoff = Backoff {
+pub(crate) const FAILED_BACKOFF: Backoff = Backoff {
     first: DAY,
     max: 7 * DAY,
 };
-
-/// This process's last lookup of each Title, Unix seconds, and how many failed in a row.
-#[derive(Debug, Default)]
-pub(crate) struct Lookups(HashMap<TitleId, (i64, u32)>);
-
-impl Lookups {
-    /// The lookup of `id` at `now` ended, `refreshed` or not.
-    pub fn ended(&mut self, id: &TitleId, now: i64, refreshed: bool) {
-        let failed = self.0.get(id).map_or(0, |(_, failed)| *failed);
-        let failed = if refreshed {
-            0
-        } else {
-            failed.saturating_add(1)
-        };
-        self.0.insert(id.clone(), (now, failed));
-    }
-
-    /// When `id` was last looked up, failed or not.
-    pub fn last(&self, id: &TitleId) -> Option<i64> {
-        self.0.get(id).map(|(at, _)| *at)
-    }
-
-    /// When `id`, last filled at `filled_at`, is due with facts good for `age`.
-    pub fn due_at(&self, id: &TitleId, filled_at: i64, age: i64) -> i64 {
-        match self.0.get(id) {
-            None => filled_at.saturating_add(age),
-            Some((at, 0)) => filled_at.max(*at).saturating_add(age),
-            Some((at, failed)) => {
-                (filled_at.saturating_add(age)).max(at.saturating_add(FAILED_BACKOFF.wait(*failed)))
-            }
-        }
-    }
-}
 
 /// The due items, most overdue first.
 pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>) -> Vec<T> {

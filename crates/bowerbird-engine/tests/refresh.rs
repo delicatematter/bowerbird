@@ -37,10 +37,10 @@ async fn episodes(world: &World, title_id: &TitleId) -> Vec<(u32, u32, String)> 
     episodes
 }
 
-/// The `metadata_refresh` run started at `at`, and the worker's pace at `at`.
+/// The `metadata_refresh` run started at `at`, and the background Tasks at `at`.
 async fn run(engine: &Engine, at: i64) {
     engine.refresh_titles_since(at, false).await.unwrap();
-    engine.pace_at(at).await;
+    engine.work_background_at(at).await.unwrap();
 }
 
 /// An Engine over `world` that asks `source`.
@@ -83,7 +83,7 @@ async fn a_show_that_still_airs_is_looked_up_daily_from_its_match_and_an_ended_o
     let start = matched + DAY;
     run(&rig.engine, start).await;
     assert_eq!(lookups(), (1, 0), "a day after the match");
-    rig.engine.pace_at(start + 3600).await;
+    rig.engine.work_background_at(start + 3600).await.unwrap();
     assert_eq!(lookups(), (1, 0), "once per run");
 
     // The source moves S01E02 earlier and announces S01E03.
@@ -155,7 +155,10 @@ impl MetadataSource for Gated {
 
 /// The engine's Tasks, each with its state, kind, Title name and reason.
 async fn tasks(engine: &Engine) -> Vec<(TaskState, String, String, Option<String>)> {
-    let listed = engine.list_tasks(TaskListInput::default());
+    let listed = engine.list_tasks(TaskListInput {
+        without_background: true,
+        ..TaskListInput::default()
+    });
     (listed.await.unwrap().page.items.into_iter())
         .map(|task| (task.state, task.change.kind, task.name, task.reason))
         .collect()
@@ -180,8 +183,8 @@ fn refreshing(rig: &Rig) -> Registry {
 }
 
 /// `title_refresh` with no `title_id` queues a `title.refresh` Task per show
-/// and answers before any runs. A second call while they wait queues none twice. Each Task
-/// ends Done, or Failed with why.
+/// and answers before any runs, whatever waits in the background. A second call while they wait
+/// queues none twice. Each Task ends Done, or Failed with why.
 #[tokio::test(start_paused = true)]
 async fn refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went() {
     let world = World::new();
@@ -218,6 +221,8 @@ async fn refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went(
     let engine = &rig.engine;
     let registry = refreshing(&rig);
 
+    let background = engine.refresh_titles_since(now() + DAY, true).await;
+    assert_eq!(background.unwrap(), 2, "which count for nothing below");
     let started = call(&registry, "title_refresh", json!({})).await;
     assert_eq!(started, json!({"refreshed": [], "refreshing": 2}));
     let again = call(&registry, "title_refresh", json!({})).await;
