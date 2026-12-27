@@ -156,6 +156,7 @@ mod tests {
             needs_pick: false,
             metadata_at: None,
             looked_up_at: None,
+            refresh_due: false,
             tags: BTreeMap::from([(tag("show"), TagOrigin::Classifier)]),
             namesakes: None,
             named_by_folder: false,

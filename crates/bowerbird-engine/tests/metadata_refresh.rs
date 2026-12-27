@@ -274,7 +274,11 @@ async fn an_old_library_is_looked_up_one_a_second_newest_first() {
     assert_eq!(due(start).await.unwrap(), 151);
     for second in 0..151 {
         if second == 60 {
-            assert_eq!(due(start + second).await.unwrap(), 91, "what is left");
+            assert_eq!(
+                due(start + second).await.unwrap(),
+                0,
+                "what is left waits already"
+            );
         }
         let at = start + second;
         library.engine.work_background_at(at).await.unwrap();
@@ -636,9 +640,9 @@ async fn runs_queue_each_due_title_once_across_a_restart() {
     let films = films("Dock Film", 7600, 6);
     let (mut library, ids) = Library::new(&films, start, 200 * DAY).await;
     filled_at(&library, &ids[5], start - 2 * DAY).await;
-    for _ in 0..2 {
+    for queued in [5, 0] {
         let run = library.engine.refresh_titles_since(start).await;
-        assert_eq!(run.unwrap(), 5);
+        assert_eq!(run.unwrap(), queued);
     }
     for second in 0..10 {
         if second == 2 {
@@ -651,6 +655,45 @@ async fn runs_queue_each_due_title_once_across_a_restart() {
     }
     let each: Vec<u32> = (7600..7606).map(|id| library.source.lookups(id)).collect();
     assert_eq!(each, [1, 1, 1, 1, 1, 0]);
+}
+
+/// Deleting the caches makes every Title due once: one with young facts, and one that waits because
+/// its source did not know it, which a run before leaves waiting and does not count. A removed
+/// film is left out.
+#[tokio::test(start_paused = true)]
+async fn deleting_the_caches_makes_every_title_due_once() {
+    let start = now();
+    let (library, ids) = Library::new(&films("Dock Film", 7650, 3), start, DAY).await;
+    filled_at(&library, &ids[1], start - 200 * DAY).await;
+    library.source.gone.lock().unwrap().insert(7651);
+    let removed = ids[2].clone();
+    let removing = library.store.call(move |c| {
+        let transaction = c.transaction()?;
+        want::remove_title(&transaction, &removed, "local")?;
+        Ok(transaction.commit()?)
+    });
+    removing.await.unwrap();
+    let due = async |at| library.engine.refresh_titles_since(at).await.unwrap();
+    let lookups = || [7650, 7651, 7652].map(|id| library.source.lookups(id));
+    let work = async |from| {
+        for second in 0..5 {
+            let at = from + second;
+            library.engine.work_background_at(at).await.unwrap();
+        }
+    };
+    assert_eq!(due(start).await, 1);
+    work(start).await;
+    assert_eq!(due(start + 10).await, 0, "it waits");
+    assert_eq!(lookups(), [0, 1, 0]);
+
+    library.source.gone.lock().unwrap().clear();
+    library.engine.make_titles_due().await.unwrap();
+    work(start + 20).await;
+    assert_eq!(lookups(), [0, 1, 0], "the delete looks nothing up");
+    assert_eq!(due(start + 30).await, 2);
+    work(start + 30).await;
+    assert_eq!(lookups(), [1, 2, 0]);
+    assert_eq!(due(start + HOUR).await, 0, "once");
 }
 
 /// Titles an older build filled have no facts for Tag rules: a run takes those once, and one whose

@@ -46,7 +46,7 @@ export const HINTS: Record<string, string> = {
   "matching.refuse_replacement_of_other_length": "Refuses a replacement much longer or shorter than your file.",
   "matching.refuse_unrelated_name": "Refuses a Release whose name is none of the Title's names, even when the Tracker's id matches.",
   "matching.refuse_names_in_other_languages": "Refuses a Release named only in a language that is not the Title's, one of yours or English.",
-  "metadata.caches": "The sources' answers, kept for a day.",
+  "metadata.caches": "The sources' answers; Delete looks every Title up again.",
   "metadata.films": "Where to look up films.",
   "feedback.needs_relay": "Needs the Relay on, with its built-in address.",
   "feedback.enabled": "Lets an agent send one once you agree to its text.",

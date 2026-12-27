@@ -101,14 +101,18 @@ function Row({ schedule }: { schedule: Schedule }) {
         {changed && <span className="visually-hidden"> changed</span>}
       </td>
       <td data-label="Enabled">
-        {/* One that follows a setting is switched there, and a fixed one is always on, as its `?` says (rule 14). */}
-        <Checkbox
-          type="inside-table-row"
-          on={schedule.follows ? schedule.enabled : edit.enabled}
-          label={`${name} enabled`}
-          disabled={schedule.follows || schedule.fixed}
-          onChange={(enabled) => draft.setSchedule(schedule.id, { ...edit, enabled }, original)}
-        />
+        {/* One that follows a setting is switched there, as its `?` says (rule 14). A fixed one has no control, only its value. */}
+        {schedule.fixed ? (
+          "Always"
+        ) : (
+          <Checkbox
+            type="inside-table-row"
+            on={schedule.follows ? schedule.enabled : edit.enabled}
+            label={`${name} enabled`}
+            disabled={schedule.follows}
+            onChange={(enabled) => draft.setSchedule(schedule.id, { ...edit, enabled }, original)}
+          />
+        )}
       </td>
       <td className={`nowrap${wrong ? " invalid" : ""}`} data-label="Every" onBlur={leave}>
         {schedule.fixed ? (

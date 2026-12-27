@@ -3309,14 +3309,28 @@ pub(crate) fn matched_records(connection: &Connection) -> Result<Vec<TitleRecord
     )
 }
 
-/// The matched Titles in the Library with no stored facts: what an older build filled, or one
-/// whose Kind changed.
-pub fn without_facts(connection: &Connection) -> Result<HashSet<TitleId>, StoreError> {
+/// Makes every matched Title that is not removed due for a look-up, whatever its age.
+pub fn make_refresh_due(connection: &Connection) -> Result<(), StoreError> {
+    connection.execute(
+        concat!(
+            "UPDATE title SET body = json_set(body, '$.refresh_due', json('true')) WHERE ",
+            matched_title!(),
+            " AND json_extract(title.body, '$.removed_at') IS NULL"
+        ),
+        [],
+    )?;
+    Ok(())
+}
+
+/// The matched Titles due whatever their age: those of [`make_refresh_due`], and those with no
+/// stored facts, which an older build filled or whose Kind changed.
+pub fn due_at_any_age(connection: &Connection) -> Result<HashSet<TitleId>, StoreError> {
     let mut statement = connection.prepare(concat!(
         "SELECT title.id FROM title WHERE ",
         matched_title!(),
         " AND json_extract(title.body, '$.removed_at') IS NULL
-          AND json_type(title.body, '$.facts') IS NULL"
+          AND (json_type(title.body, '$.facts') IS NULL
+               OR json_extract(title.body, '$.refresh_due'))"
     ))?;
     let ids = statement.query_map([], |row| row.get(0))?;
     Ok(ids.collect::<Result<_, _>>()?)
@@ -6613,6 +6627,7 @@ pub(crate) fn insert_title(
         needs_pick: false,
         metadata_at: None,
         looked_up_at: None,
+        refresh_due: false,
         tags: BTreeMap::new(),
         namesakes: None,
         named_by_folder: false,
@@ -6677,6 +6692,7 @@ fn fill_in(
         title.orders.clone_from(&metadata.orders);
     }
     title.metadata_at = Some(date::timestamp(date::now_seconds()));
+    title.refresh_due = false;
     title.facts = Some(KeptFacts {
         year: metadata.year,
         said: metadata.facts.clone(),
@@ -7538,6 +7554,9 @@ pub(crate) struct TitleRecord {
     /// When the engine last looked it up again, failed or not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looked_up_at: Option<String>,
+    /// Due for a look-up whatever its age, until a source next fills it in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refresh_due: bool,
     /// Every Tag with where it came from. A refresh replaces the rules'; `removed` keeps one they
     /// would give from coming back.
     pub tags: BTreeMap<Tag, TagOrigin>,
@@ -8301,6 +8320,7 @@ mod tests {
             needs_pick: false,
             metadata_at: None,
             looked_up_at: None,
+            refresh_due: false,
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,
@@ -11091,6 +11111,7 @@ mod tests {
             needs_pick: false,
             metadata_at: None,
             looked_up_at: None,
+            refresh_due: false,
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,

@@ -99,7 +99,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `title_search` | Download | Searches now and downloads missing and better files. Forgets the Title's picks. `season` also wants that season. | `title_cancel_download` until it is placed | Itself, `plan: true` |
 | `adapter_fixture_keep` | Settings | Stores a site response as a test for an Adapter. | `adapter_fixture_remove` | `adapter_fixture_list` |
 | `adapter_fixture_remove` | Settings | Deletes a stored test response. | No | `adapter_fixture_list` |
-| `cache_clear` | Settings | Empties one cache, or all. The next read asks the source. | Not needed | `cache_stats` |
+| `cache_clear` | Settings | Empties one cache, or all. The next read asks the source, and the next `metadata_refresh` looks every Title up again. | Not needed | `cache_stats` |
 | `feedback_add` | Settings | Sends a report about Bowerbird to its makers. Show your user the text and ask first. | No | None |
 | `indexer_test` | Settings | Calls a Tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
 | `install_rotate` | Settings | Gives this install a new id. The old id is lost. | No | None |

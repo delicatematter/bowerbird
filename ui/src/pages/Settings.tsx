@@ -125,7 +125,9 @@ function MetadataCaches() {
               Delete…
             </button>
           )}
-        />
+        >
+          <p>The next metadata refresh looks every Title up again</p>
+        </AskDelete>
         {deleted && <AskedMark asked={{ ok: true }} done={STEP_MARK_WORDS.done} />}
       </PlainRow>
     </SettingsGroup>

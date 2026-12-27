@@ -1715,19 +1715,23 @@ impl Engine {
     }
 
     /// The `metadata_refresh` run started at `since`: queues a background `title.refresh` Task
-    /// for each filled Title whose facts are older than its [`pacing::refresh_age`] or lack what
-    /// Tag rules read, and answers how many are due, those with a Task that waits included.
+    /// for each filled Title whose facts are older than its [`pacing::refresh_age`], or that is due
+    /// at any age, and answers how many it queued: a Title whose Task waits already is none.
     /// [`Engine::work_background_at`] runs them.
     pub async fn refresh_titles_since(&self, since: i64) -> Result<usize, OperationError> {
         let kinds = self.kinds();
         let (mut due, waiting) = (self.inner.store)
             .call(move |c| {
-                let missing = want::without_facts(c)?;
+                let at_any_age = want::due_at_any_age(c)?;
                 let mut due = Vec::new();
                 for (title, filled_at) in want::filled_titles(c)? {
                     let parts = want::parts(c, &title.id)?;
                     let age = pacing::refresh_age(&title, &parts, since);
-                    let good_for = if missing.contains(&title.id) { 0 } else { age };
+                    let good_for = if at_any_age.contains(&title.id) {
+                        0
+                    } else {
+                        age
+                    };
                     let due_at = filled_at.saturating_add(good_for);
                     if due_at <= since {
                         due.push((age, due_at, filled_at, title.id));
@@ -1736,7 +1740,6 @@ impl Engine {
                 Ok((due, task::background_titles(c, &kinds)?))
             })
             .await?;
-        let titles = due.len();
         // What changes most often goes first.
         due.sort_by_key(|(age, due_at, ..)| (*age, *due_at));
         let tasks = (due.into_iter())
@@ -1744,8 +1747,22 @@ impl Engine {
             .filter(|(_, _, filled_at, id)| waiting.get(id).is_none_or(|at| at <= filled_at))
             .map(|(.., id)| crate::task_handlers::background_refresh(id, since))
             .collect();
-        self.queue_tasks(tasks).await?;
-        Ok(titles)
+        Ok(self.queue_tasks(tasks).await?.len())
+    }
+
+    /// Makes every Title due, so the next `metadata_refresh` run looks each up again. One whose
+    /// Task waits after a failed look-up waits no longer: that Task is canceled.
+    pub async fn make_titles_due(&self) -> Result<(), OperationError> {
+        let kinds = self.kinds();
+        (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                want::make_refresh_due(&transaction)?;
+                task::cancel_put_off(&transaction, &kinds)?;
+                Ok(transaction.commit()?)
+            })
+            .await?;
+        Ok(())
     }
 
     /// Advances every running Job as far as it goes now, file work included. A failing Job

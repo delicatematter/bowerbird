@@ -566,15 +566,21 @@ mod tests {
         };
         matched("Harbor Film", 7001, 200).await.unwrap();
         matched("Quay Film", 7002, 1).await.unwrap();
-        for _ in 0..2 {
+        let queued = async |outcome: &str| {
             let input = json!({"schedule_id": "metadata_refresh"});
             let started = call(&app.registry, "schedule_run", input).await;
             let run = crate::ended(&app, &started).await;
-            assert_eq!(run["outcome"], "1 due Title queued for a look-up");
-        }
+            assert_eq!(run["outcome"], format!("{outcome} queued for a look-up"));
+        };
+        queued("1 due Title").await;
+        queued("0 due Titles").await;
         let tasks = call(&app.registry, "task_list", json!({})).await;
         assert_eq!(tasks["total"], 1, "{tasks}");
         assert_eq!(tasks["items"][0]["name"], "Harbor Film");
+
+        // The other film is due once the caches are deleted.
+        call(&app.registry, "cache_clear", json!({})).await;
+        queued("1 due Title").await;
     }
 
     /// Turning `sync_watch_data` on runs `watch_sync` at once, saved off it runs

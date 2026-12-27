@@ -822,6 +822,20 @@ pub(crate) fn background_titles(
     Ok(queued)
 }
 
+/// Cancels the background Tasks put off to a later time.
+pub(crate) fn cancel_put_off(connection: &Connection, kinds: &Kinds) -> Result<(), StoreError> {
+    let Some(run) = waiting_run_of(connection, kinds, true)? else {
+        return Ok(());
+    };
+    let now = date::timestamp(date::now_seconds());
+    for task in in_state(connection, kinds, &run, TaskState::Queued, i64::MAX)? {
+        if task.not_before.is_some() {
+            cancel(connection, &run, task, &now)?;
+        }
+    }
+    Ok(())
+}
+
 /// The next background Task that may start at `now`, now running: one asked to run now, then in
 /// the order queued, then those put off. They hold no place and no Title. One runs at a time, so
 /// a running one is left over from an end that could not be stored, and runs again.
