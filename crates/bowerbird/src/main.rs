@@ -237,7 +237,7 @@ fn app(
         bowerbird_core::profile::rewrite_older,
     )?;
     if !profiles.is_empty() {
-        tracing::info!(?profiles, "Profiles rewritten: their keys name no unit");
+        tracing::info!(?profiles, "Profiles rewritten: they held older keys");
     }
     setup_profiles::run(&config_dir, &store)?;
     bowerbird_settings::config::rewrite_each_before_load::<bowerbird_indexers::Adapter>(

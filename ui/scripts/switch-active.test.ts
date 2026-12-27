@@ -5,7 +5,7 @@ import { choicesOf, leadWords, missingWords, qualityWords, rowsNow } from "../sr
 import type { HeldQuality, UnmetTitle } from "../src/types.ts";
 import { numbersIn } from "./numbers-in.ts";
 
-const held = (resolution: HeldQuality["resolution"], compression: HeldQuality["compression"] = "compressed", pre_release: HeldQuality["pre_release"] = null): HeldQuality => ({ resolution, compression, pre_release, no_resolution: null });
+const held = (resolution: HeldQuality["resolution"], modifier: HeldQuality["modifier"] = null, pre_release: HeldQuality["pre_release"] = null): HeldQuality => ({ resolution, modifier, pre_release, no_resolution: null });
 
 const row = (over: Partial<UnmetTitle>): UnmetTitle => ({
   title_id: "title_a",
@@ -17,26 +17,24 @@ const row = (over: Partial<UnmetTitle>): UnmetTitle => ({
   quality_met: false,
   bytes: 1,
   target_resolution: "1080p",
-  target_compression: "compressed",
+  target_remux_only: false,
   target_bytes: 2,
   ...over,
 });
 
-test("compressed is said only beside lossless at the resolution asked for", () => {
-  const cases: [HeldQuality[], UnmetTitle["target_resolution"], UnmetTitle["target_compression"], string, string][] = [
-    [[held("720p")], "1080p", "compressed", "720p", "1080p"],
-    [[held("480p"), held("720p")], "1080p", "compressed", "480p and 720p", "1080p"],
-    [[held("1080p", "lossless")], "1080p", "compressed", "1080p lossless", "1080p compressed"],
-    [[held("1080p", "lossless")], "2160p", "compressed", "1080p lossless", "2160p"],
-    [[held("1080p")], "1080p", "lossless", "1080p compressed", "1080p lossless"],
-    [[held("720p")], "1080p", "lossless", "720p", "1080p lossless"],
-    [[held("576p", "lossless")], "sd", "compressed", "576p lossless", "SD compressed"],
-    [[held("1080p", "compressed", "cam")], "1080p", "compressed", "1080p CAM", "1080p"],
-    [[held(null)], "1080p", null, "Unread", "1080p"],
-    [[{ ...held(null), no_resolution: "unreadable" }], "1080p", null, "Unreadable", "1080p"],
+test("a remux is said only where the Level is Remux only", () => {
+  const cases: [HeldQuality[], UnmetTitle["target_resolution"], boolean, string, string][] = [
+    [[held("720p")], "1080p", false, "720p", "1080p"],
+    [[held("480p"), held("720p")], "1080p", false, "480p and 720p", "1080p"],
+    [[held("1080p"), held("1080p", "remux")], "2160p", true, "1080p and 1080p remux", "2160p remux only"],
+    [[held("1080p")], "1080p", true, "1080p", "1080p remux only"],
+    [[held("576p", "disc")], "sd", false, "576p", "SD"],
+    [[held("1080p", null, "cam")], "1080p", false, "1080p CAM", "1080p"],
+    [[held(null)], "1080p", false, "Unread", "1080p"],
+    [[{ ...held(null), no_resolution: "unreadable" }], "1080p", false, "Unreadable", "1080p"],
   ];
-  for (const [qualities, target_resolution, target_compression, yours, target] of cases)
-    assert.deepEqual(qualityWords(row({ qualities, target_resolution, target_compression })), { yours, target });
+  for (const [qualities, target_resolution, target_remux_only, yours, target] of cases)
+    assert.deepEqual(qualityWords(row({ qualities, target_resolution, target_remux_only })), { yours, target });
 });
 
 test("a Title judged since the list was read replaces its row, or leaves it once it meets its Profile", () => {

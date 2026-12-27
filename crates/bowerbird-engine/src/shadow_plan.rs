@@ -8,7 +8,7 @@ use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::Unchecked;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    CallContext, Compression, Kind, LevelResolution, Operation, OperationError, PartState, Quality,
+    CallContext, Kind, LevelResolution, Modifier, Operation, OperationError, PartState, Quality,
     Resolution, Source, Title, ToolClass, text_enum,
 };
 use bowerbird_library::media_file;
@@ -57,8 +57,7 @@ pub struct UnmetTitle {
     /// What those files weigh.
     pub bytes: u64,
     pub target_resolution: LevelResolution,
-    /// Absent when both do.
-    pub target_compression: Option<Compression>,
+    pub target_remux_only: bool,
     /// What they would weigh at the target; absent when the Profile states no target.
     pub target_bytes: Option<u64>,
 }
@@ -66,7 +65,8 @@ pub struct UnmetTitle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct HeldQuality {
     pub resolution: Option<Resolution>,
-    pub compression: Compression,
+    /// A remux or a full disc, by its name; else none.
+    pub modifier: Option<Modifier>,
     /// Set for a cam and the like, which no Profile takes.
     pub pre_release: Option<Source>,
     /// Why its resolution is not known; none for a file no scan read since this was kept.
@@ -77,7 +77,7 @@ impl HeldQuality {
     fn of(quality: &Quality, no_resolution: Option<Unchecked>) -> Self {
         Self {
             resolution: quality.resolution,
-            compression: Compression::of(quality),
+            modifier: quality.modifier.filter(|_| quality.is_remux_or_disc()),
             pre_release: pre_release(quality),
             no_resolution,
         }
@@ -142,7 +142,7 @@ fn unmet(
     read: &TitleFiles,
     kept: &HashSet<bowerbird_core::id::PartId>,
 ) -> Option<UnmetTitle> {
-    let (target_resolution, target_compression) = profile.first_level()?;
+    let (target_resolution, target_remux_only) = profile.first_level()?;
     let (mut bytes, mut target) = (0_u64, Some(0_u64));
     let (mut quality_met, mut qualities) = (true, Vec::new());
     let mut seen = HashSet::new();
@@ -172,7 +172,7 @@ fn unmet(
             qualities.push(held);
         }
     }
-    qualities.sort_by_key(|held| (held.resolution, held.compression == Compression::Lossless));
+    qualities.sort_by_key(|held| (held.resolution, held.modifier.is_some()));
     (!seen.is_empty()).then(|| UnmetTitle {
         title_id: title.id.clone(),
         kind: title.kind,
@@ -183,7 +183,7 @@ fn unmet(
         quality_met,
         bytes,
         target_resolution,
-        target_compression,
+        target_remux_only,
         target_bytes: target,
     })
 }

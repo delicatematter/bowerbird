@@ -271,33 +271,21 @@ async fn levels_of(name: &str, gb: u64) -> [Value; 4] {
     levels.try_into().unwrap()
 }
 
-/// A remux, a UHD Blu-ray and a Blu-ray disc are lossless. `UHD.BluRay` with an encoder's
-/// codec is an encode, and a name with no source counts as compressed.
+/// No shipped Level is `remux_only`: each takes an encode of its size as it does a remux.
 #[tokio::test]
-async fn a_release_is_lossless_or_compressed_by_its_name_whatever_its_size() {
+async fn the_shipped_levels_go_by_size_whatever_the_name_says() {
     for (name, gb, expected) in [
         (REMUX, 40, json!([1, null, null, null])),
         (FULL_DISC, 40, json!([1, null, null, null])),
-        // The size of an encode, and still a remux.
-        (REMUX, 20, json!([1, null, null, null])),
-        (UHD_ENCODE, 20, json!([null, 1, null, null])),
-        (HD_REMUX, 8, json!([null, null, 1, null])),
+        (UHD_ENCODE, 40, json!([1, null, null, null])),
+        (REMUX, 20, json!([1, 1, null, null])),
+        (UHD_ENCODE, 20, json!([1, 1, null, null])),
+        (HD_REMUX, 8, json!([null, null, 1, 1])),
         (HD_DISC_AVC, 20, json!([null, null, 1, null])),
-        (HD_ENCODE, 8, json!([null, null, null, 1])),
+        (HD_ENCODE, 8, json!([null, null, 1, 1])),
         (HD_WEB, 3, json!([null, null, null, 1])),
-        (HD_BARE, 8, json!([null, null, null, 1])),
+        (HD_BARE, 8, json!([null, null, 1, 1])),
     ] {
         assert_eq!(json!(levels_of(name, gb).await), expected, "{name} at {gb}");
     }
-}
-
-#[tokio::test]
-async fn a_release_of_the_other_compression_says_so() {
-    let input =
-        json!({"profile_id": "1080p-compressed", "release_name": HD_REMUX, "bytes": 16 * GB});
-    let checked = call(&registry(json!({})), "profile_check", input).await;
-    assert_eq!(
-        checked["levels"][0]["why"], "lossless, not 1080p compressed",
-        "{checked:#}"
-    );
 }

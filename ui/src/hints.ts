@@ -164,6 +164,7 @@ export const HINTS: Record<string, string> = {
 
   // Ranking
   "profile.tolerance": "How far from the target size a file may be.",
+  "tuner.remux_only": "A full disc counts, an unknown source does not.",
   "tuner.trackers": "Extra points for every Release from this Tracker.",
   "profiles.default": "What a film or show you add starts with. Yours alone.",
   "profiles": "What to aim for: smallest, target and largest size per hour.",

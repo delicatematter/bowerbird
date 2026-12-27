@@ -4,7 +4,8 @@ import type { LevelSummary } from "./types";
 import { choiceWords, perHour, PREFER_HDR_WORD, rateLabel, sizeLabel } from "./words";
 
 /** "prefer HDR" after the resolution. */
-const PREFER_HDR = PREFER_HDR_WORD.charAt(0).toLowerCase() + PREFER_HDR_WORD.slice(1);
+// A no-break space: a long name wraps before "prefer".
+const PREFER_HDR = (PREFER_HDR_WORD.charAt(0).toLowerCase() + PREFER_HDR_WORD.slice(1)).replace(" ", "\u00a0");
 
 /** A size per hour as shown: a Rate, or for a film's running time the size it comes to (ui-library.md). */
 const sizeOf = (minutes?: number | null) => (bytesPerHour: number | null) => {
@@ -12,8 +13,8 @@ const sizeOf = (minutes?: number | null) => (bytesPerHour: number | null) => {
   return minutes ? sizeLabel((bytesPerHour * minutes) / 60) : rateLabel(bytesPerHour);
 };
 
-/** A Level's name: its resolution and compression, and "prefer HDR" after them. */
-export const levelLabel = (level: LevelSummary) => `${choiceWords(level.resolution)}${level.compression ? ` ${level.compression}` : ""}${level.prefer_hdr ? `, ${PREFER_HDR}` : ""}`;
+/** A Level's name: its resolution, "remux" when it takes only those, and "prefer HDR". */
+export const levelLabel = (level: LevelSummary) => `${choiceWords(level.resolution)}${level.remux_only ? " remux only" : ""}${level.prefer_hdr ? `, ${PREFER_HDR}` : ""}`;
 
 /** A Profile's Levels, best first, in force: `two_hours` has the defaults filled in. */
 export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; minutes?: number | null }) {

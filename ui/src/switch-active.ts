@@ -1,6 +1,6 @@
 // Switch to Active: what its list, its lines and its three choices read. BEHAVIORS 5.13.
 // node --test runs this file, and node needs the extension on a runtime import.
-import type { HeldQuality, LeaveUpgrades, LevelResolution, Resolution, ShadowPlanOutput, UnmetTitle } from "./types.ts";
+import type { HeldQuality, LeaveUpgrades, ShadowPlanOutput, UnmetTitle } from "./types.ts";
 import { SOURCE_WORDS, choiceWords, resolutionWord, wholeCountOf, wholeNumber } from "./words.ts";
 
 /** A Title judged again after its Profile changed; `row` unset once it meets it. */
@@ -33,22 +33,11 @@ export function choicesOf(rows: UnmetTitle[]): { upgrades: LeaveUpgrades; title:
   ];
 }
 
-const within = (resolution: Resolution | null, asked: LevelResolution) =>
-  asked === "any" || resolution === asked || (asked === "sd" && (resolution === "480p" || resolution === "576p"));
-
-/** "480p and 720p" held, "1080p" asked for. Compressed is said only beside lossless at the same resolution. */
+/** "480p and 1080p" held, "2160p" asked for. A held remux or disc is said only where a remux is asked for. */
 export function qualityWords(row: UnmetTitle): { yours: string; target: string } {
-  const { target_resolution: resolution, target_compression: compression } = row;
-  const held = (one: HeldQuality) =>
-    [
-      resolutionWord(one),
-      one.pre_release ? (SOURCE_WORDS[one.pre_release] ?? one.pre_release) : one.compression === "lossless" ? "lossless" : compression === "lossless" && within(one.resolution, resolution) && "compressed",
-    ]
-      .filter(Boolean)
-      .join(" ");
-  const said = compression === "lossless" || (compression === "compressed" && row.qualities.some((one) => within(one.resolution, resolution) && one.compression === "lossless"));
+  const held = (one: HeldQuality) => [resolutionWord(one), one.pre_release ? (SOURCE_WORDS[one.pre_release] ?? one.pre_release) : row.target_remux_only && one.modifier].filter(Boolean).join(" ");
   return {
     yours: new Intl.ListFormat("en-US").format([...new Set(row.qualities.map(held))]),
-    target: said ? `${choiceWords(resolution)} ${compression}` : choiceWords(resolution),
+    target: `${choiceWords(row.target_resolution)}${row.target_remux_only ? " remux only" : ""}`,
   };
 }

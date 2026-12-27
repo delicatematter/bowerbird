@@ -1,9 +1,9 @@
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::words;
 use bowerbird_core::{
-    Comparison, ComparisonReason, Compression, Facts, Hdr, HdrSeen, Kind, Language, Level,
-    LevelResolution, Percent, Point, Profile, Quality, Rate, Resolution, RuledOut, Score, Scoring,
-    Size, Source, Spoken, Target, ValidationError,
+    Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Kind, Language, Level, LevelResolution,
+    Percent, Point, Profile, Quality, Rate, Resolution, RuledOut, Score, Scoring, Size, Source,
+    Spoken, Target, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -38,8 +38,10 @@ pub struct Fit {
 pub enum Unmet {
     /// A cam, telesync, telecine or workprint: always refused.
     PreRelease(Source),
-    /// No Level has its resolution, or none of those takes its compression, then given.
-    NoLevel(Option<Resolution>, Option<Compression>),
+    /// No Level has its resolution.
+    NoLevel(Option<Resolution>),
+    /// Every Level of its resolution is `remux_only`, and it is neither a remux nor a disc.
+    NotRemux(Option<Resolution>),
     /// Over the max of the nearest Level of its resolution, best being 0.
     Over {
         level: usize,
@@ -62,7 +64,7 @@ impl Unmet {
             Self::Over { level, .. } | Self::Under { level, .. } | Self::Unsized { level } => {
                 Some(level)
             }
-            Self::PreRelease(_) | Self::NoLevel(..) => None,
+            Self::PreRelease(_) | Self::NoLevel(_) | Self::NotRemux(_) => None,
         }
     }
 
@@ -70,7 +72,7 @@ impl Unmet {
     pub fn short(self) -> String {
         let words = match self {
             Self::PreRelease(source) => return words::capitalized(source.as_str()),
-            Self::NoLevel(..) => RuledOut::NoLevel.short(None),
+            Self::NoLevel(_) | Self::NotRemux(_) => RuledOut::NoLevel.short(None),
             Self::Over { .. } => "Too big for its Level",
             Self::Under { .. } => "Too small for its Level",
             Self::Unsized { .. } => "Size unknown",
@@ -102,8 +104,7 @@ pub type OfferedFit<'a> = (&'a Quality, &'a Fit, Spoken);
 pub struct AtTarget {
     /// Whether that file would replace it.
     pub better: bool,
-    /// Whether the held one's resolution and compression are the first Level's, or it takes that
-    /// Level by its size ([`CompiledProfile::fit_held`]).
+    /// Whether the held one's resolution, and remux where asked, are the first Level's.
     pub quality_met: bool,
     /// The size aimed for; with no target there, the held one's brought into the Level's range,
     /// and `None` when its quality is another.
@@ -116,9 +117,7 @@ pub struct LevelCheck {
     /// 1 is best.
     pub level: usize,
     pub resolution: LevelResolution,
-    /// Absent when it takes both.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub compression: Option<Compression>,
+    pub remux_only: bool,
     pub met: bool,
     pub on_target: bool,
     /// In words, with the numbers for the running time given.
@@ -300,69 +299,37 @@ impl CompiledProfile {
         words::per_hour(bytes_per_hour, ends).to_string()
     }
 
-    /// The first Level a Release meets by its name and size, or why it meets none.
-    pub fn fit(&self, quality: &Quality, measured: Measured) -> Result<Fit, Unmet> {
-        self.fit_where(quality, measured, |level| level.takes(quality))
-    }
-
-    /// [`Self::fit`] for a file on disk. It also meets a Level of its resolution whose target its
-    /// size is on, whatever compression its name gives: a file is not replaced only because its
-    /// name does not say what it is. One that meets none takes the first Level of its resolution
-    /// whose min it meets, so a file too large for its Level is off target there. The rest are
+    /// [`Self::fit`] for a file on disk, by the same rule. One that meets no Level is tried again
+    /// without the maxes, so a file too large for its Level is off target there. The rest are
     /// below every Level.
     pub fn fit_held(&self, on_disk: &Quality, measured: Measured) -> Result<Fit, Unmet> {
-        let met = self.fit_where(on_disk, measured, |level| {
-            self.takes_held(level, on_disk, measured)
-        });
+        let met = self.fit(on_disk, measured);
         if matches!(met, Ok(_) | Err(Unmet::PreRelease(_))) {
             return met;
         }
         let per_hour = measured.gb_per_hour();
-        let of_resolution =
-            |level: &Level| (level.resolution).takes(on_disk.resolution, on_disk.source);
         let without_max = self.levels.iter().position(|level| {
             let (min, _) = level.ends();
-            of_resolution(level)
+            level.takes(on_disk)
                 && min.is_none_or(|min| {
                     per_hour.is_some_and(|size| size >= min.gb_per_hour() - EPSILON)
                 })
         });
         match without_max {
             Some(index) => Ok(self.fitted(index, measured.bytes_per_hour(), on_disk)),
-            None => self.fit_where(on_disk, measured, of_resolution),
+            None => met,
         }
     }
 
-    fn takes_held(&self, level: &Level, on_disk: &Quality, measured: Measured) -> bool {
-        level.takes(on_disk)
-            || (level.resolution.takes(on_disk.resolution, on_disk.source)
-                && self.is_size_on_target(level, measured))
-    }
-
-    /// In the Level's range, and in the band around its target.
-    fn is_size_on_target(&self, level: &Level, measured: Measured) -> bool {
-        let (Some(target), Some(per_hour)) = (level.target_gb(), measured.gb_per_hour()) else {
-            return false;
-        };
-        let (min, max) = level.range();
-        (per_hour - target).abs() <= self.band(target) + EPSILON
-            && min.is_none_or(|min| per_hour >= min - EPSILON)
-            && max.is_none_or(|max| per_hour <= max + EPSILON)
-    }
-
-    fn fit_where(
-        &self,
-        quality: &Quality,
-        measured: Measured,
-        takes: impl Fn(&Level) -> bool,
-    ) -> Result<Fit, Unmet> {
+    /// The first Level a Release meets by its name and size, or why it meets none.
+    pub fn fit(&self, quality: &Quality, measured: Measured) -> Result<Fit, Unmet> {
         if let Some(source) = pre_release(quality) {
             return Err(Unmet::PreRelease(source));
         }
         let bytes_per_hour = measured.bytes_per_hour();
         let mut nearest: Option<(f64, Unmet)> = None;
         for (index, level) in self.levels.iter().enumerate() {
-            if !takes(level) {
+            if !level.takes(quality) {
                 continue;
             }
             let (min, max) = level.ends();
@@ -397,15 +364,13 @@ impl CompiledProfile {
         }
         Err(match nearest {
             Some((_, unmet)) => unmet,
-            None => Unmet::NoLevel(quality.resolution, self.compression_missed(quality)),
+            None if self.has_resolution_of(quality) => Unmet::NotRemux(quality.resolution),
+            None => Unmet::NoLevel(quality.resolution),
         })
     }
 
-    /// What kept `quality` from every Level of its resolution, when there is one.
-    fn compression_missed(&self, quality: &Quality) -> Option<Compression> {
-        (self.levels.iter())
-            .any(|level| level.resolution.takes(quality.resolution, quality.source))
-            .then(|| Compression::of(quality))
+    fn has_resolution_of(&self, quality: &Quality) -> bool {
+        (self.levels.iter()).any(|level| level.resolution.takes(quality.resolution, quality.source))
     }
 
     fn fitted(&self, index: usize, bytes_per_hour: Option<u64>, quality: &Quality) -> Fit {
@@ -589,9 +554,9 @@ impl CompiledProfile {
         .with_reason(reason)
     }
 
-    /// The first Level's resolution, and its compression unless it takes both.
-    pub fn first_level(&self) -> Option<(LevelResolution, Option<Compression>)> {
-        (self.levels.first()).map(|level| (level.resolution, level.compression))
+    /// The first Level's resolution, and whether it is `remux_only`.
+    pub fn first_level(&self) -> Option<(LevelResolution, bool)> {
+        (self.levels.first()).map(|level| (level.resolution, level.remux_only))
     }
 
     /// The held file against one of the first Level's quality and target size, and otherwise like
@@ -600,7 +565,7 @@ impl CompiledProfile {
     pub fn at_target(&self, on_disk: &Quality, measured: Measured, kind: Kind) -> Option<AtTarget> {
         let level = self.levels.first()?;
         let quality_met = (self.fit_held(on_disk, measured)).is_ok_and(|fit| fit.level == 0)
-            || (pre_release(on_disk).is_none() && self.takes_held(level, on_disk, measured));
+            || (pre_release(on_disk).is_none() && level.takes(on_disk));
         let rate = level.target.or_else(|| {
             let held = Rate::per_hour(Size::from_bytes(measured.bytes_per_hour()?));
             let (min, max) = level.ends();
@@ -651,11 +616,12 @@ impl CompiledProfile {
         };
         match unmet {
             Unmet::PreRelease(source) => format!("a {source}: always refused"),
-            Unmet::NoLevel(Some(resolution), Some(compression)) => {
-                format!("no Level for {resolution} {compression}")
+            Unmet::NotRemux(Some(resolution)) => {
+                format!("not a remux, and {resolution} is remux only")
             }
-            Unmet::NoLevel(Some(resolution), None) => format!("no Level for {resolution}"),
-            Unmet::NoLevel(None, _) => "of unknown resolution, which no Level takes".to_owned(),
+            Unmet::NotRemux(None) => "not a remux".to_owned(),
+            Unmet::NoLevel(Some(resolution)) => format!("no Level for {resolution}"),
+            Unmet::NoLevel(None) => "of unknown resolution, which no Level takes".to_owned(),
             Unmet::Over { max, .. } => format!("{size}max {max}{assumed}"),
             Unmet::Under { min, .. } => format!("{size}min {min}{assumed}"),
             Unmet::Unsized { level } => format!(
@@ -697,7 +663,7 @@ impl CompiledProfile {
                 } else if !level.takes(quality) {
                     match quality.resolution {
                         _ if level.resolution.takes(quality.resolution, quality.source) => {
-                            format!("{}, not {}", Compression::of(quality), level.kind())
+                            "not a remux".to_owned()
                         }
                         Some(resolution) => format!("{resolution} is not {}", level.resolution),
                         None => format!("of unknown resolution, not {}", level.resolution),
@@ -724,7 +690,7 @@ impl CompiledProfile {
                 LevelCheck {
                     level: index + 1,
                     resolution: level.resolution,
-                    compression: level.compression,
+                    remux_only: level.remux_only,
                     met,
                     on_target,
                     why,
@@ -748,8 +714,8 @@ impl CompiledProfile {
                 (Some(_), None) => false,
                 (Some(a), Some(b)) => a >= b,
             };
-            let compression = a.compression.is_none() || a.compression == b.compression;
-            resolution && compression && low && high
+            let remux = !a.remux_only || b.remux_only;
+            resolution && remux && low && high
         };
         let mut warnings = Vec::new();
         for (later, level) in self.levels.iter().enumerate() {
@@ -1110,7 +1076,7 @@ mod tests {
             (
                 FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality,
                 3,
-                Err(Unmet::NoLevel(Some(Resolution::P720), None)),
+                Err(Unmet::NoLevel(Some(Resolution::P720))),
             ),
             (
                 FilmParser.parse("Dune.2021.2160p.HDCAM-A").quality,
@@ -1754,11 +1720,11 @@ mod tests {
         );
     }
 
-    /// 2160p compressed from 3 to 23 GB/h near 9, then 1080p from 0.8 to 30 GB/h near 20, by the
+    /// 2160p from 3 to 23 GB/h near 9, then 1080p from 0.8 to 30 GB/h near 20, by the
     /// default points.
-    fn compressed_4k() -> CompiledProfile {
+    fn web_4k() -> CompiledProfile {
         compiled(json!({ "levels": [
-            { "resolution": "2160p", "compression": "compressed", "prefer_hdr": true,
+            { "resolution": "2160p", "prefer_hdr": true,
               "min": "3GB/h", "max": "23GB/h", "target": "9GB/h" },
             { "resolution": "1080p",
               "min": "0.8GB/h", "max": "30GB/h", "target": "20GB/h" },
@@ -1770,7 +1736,7 @@ mod tests {
     /// with none it is below every Level. A Release over a max still meets none.
     #[test]
     fn a_held_file_over_a_max_keeps_the_level_and_one_under_every_min_is_below() {
-        let two = compressed_4k();
+        let two = web_4k();
         let split = compiled(json!({ "levels": [
             { "resolution": "2160p", "min": "20GB/h", "max": "30GB/h" },
             { "resolution": "2160p", "min": "3GB/h", "max": "15GB/h" },
@@ -1891,7 +1857,7 @@ mod tests {
     #[test]
     fn a_held_file_over_its_max_is_replaced_by_score_and_one_below_by_any_level() {
         use ComparisonReason::{HeldNoLevel, LevelDown, ScoreShort, ScoreUp};
-        let profile = compressed_4k();
+        let profile = web_4k();
         let large = FilmParser.parse("Dune 2021 2160p DV HDR10").quality;
         let sd = FilmParser.parse("Dune 2021 480p").quality;
         let (hd_release, uhd_release) = (hd(), uhd());
@@ -2006,6 +1972,13 @@ mod tests {
             profile.unreachable(),
             ["Level 2, 1080p is never met: Level 1, any takes everything it would"]
         );
+        for (first, second, warnings) in [(true, false, 0), (false, true, 1)] {
+            let profile = compiled(json!({ "levels": [
+                { "resolution": "1080p", "remux_only": first },
+                { "resolution": "1080p", "remux_only": second },
+            ] }));
+            assert_eq!(profile.unreachable().len(), warnings, "{first}, {second}");
+        }
     }
 
     /// `profile`'s score for `quality` measured as `measured`, alone in the original language,
@@ -2266,7 +2239,7 @@ mod tests {
             };
             for name in held {
                 let quality = FilmParser.parse(name).quality;
-                // The held file's own name, at the Level's resolution and compression.
+                // The held file's own name, at the Level's resolution, a remux where asked.
                 let release = Quality {
                     hdr: quality.hdr,
                     ..level.nearest(&FilmParser.parse("Dune.2021.WEB-DL-B").quality)
@@ -2300,36 +2273,41 @@ mod tests {
         assert!(answers.iter().all(|&count| count > 0), "{answers:?}");
     }
 
-    /// A file whose name gives no source meets a Level of its resolution by a size on its
-    /// target. A Release, or a cam, does not.
+    /// A held file meets a `remux_only` Level only as a stored remux or disc, as a Release does,
+    /// whatever its size. Another takes the next Level that fits, and a remux replaces it.
     #[test]
-    fn a_held_file_counts_as_a_level_of_its_resolution_by_its_size_on_target() {
+    fn a_remux_only_level_takes_a_release_or_a_held_file_by_its_source_alone() {
         let profile = compiled(json!({ "levels": [
-            { "resolution": "2160p", "compression": "lossless",
+            { "resolution": "2160p", "remux_only": true,
               "min": "20GB/h", "max": "70GB/h", "target": "40GB/h" },
-            { "resolution": "2160p", "compression": "compressed",
+            { "resolution": "2160p",
               "min": "3GB/h", "max": "23GB/h", "target": "9GB/h" },
-            { "resolution": "1080p", "compression": "lossless",
+            { "resolution": "1080p", "remux_only": true,
               "min": "7GB/h", "max": "30GB/h", "target": "20GB/h" },
         ] }))
         .with_scoring(Scoring::default());
         let remux = FilmParser.parse("Dune.2021.2160p.BluRay.REMUX-B").quality;
         let target = profile.fit(&remux, at(40.0)).unwrap();
         for (name, size, level, listed) in [
-            ("Dune 2021 2160p", 39.2, Some(0), false),
-            ("Dune 2021 2160p", 32.0, Some(0), false),
-            ("Dune 2021 2160p", 48.0, Some(0), false),
-            ("Dune.2021.2160p.WEB-DL-A", 40.0, Some(0), false),
-            ("Dune 2021 2160p", 29.9, Some(0), true),
-            ("Dune 2021 2160p", 55.1, Some(0), true),
-            ("Dune 2021 2160p", 20.0, Some(1), true),
-            ("Dune 2021 1080p", 20.0, Some(2), true),
-            ("Dune 2021 1080p", 25.0, Some(2), true),
-            ("Dune 2021", 40.0, None, true),
+            ("Dune.2021.2160p.BluRay.REMUX-A", 40.0, Some(0), false),
+            ("Dune.2021.COMPLETE.UHD.BLURAY-A", 40.0, Some(0), false),
+            ("Dune.2021.2160p.BluRay.REMUX-A", 80.0, Some(0), true),
+            ("Dune.2021.2160p.BluRay.REMUX-A", 10.0, Some(1), true),
+            ("Dune.2021.2160p.BluRay.x265-A", 40.0, Some(1), true),
+            ("Dune.2021.2160p.WEB-DL-A", 9.0, Some(1), true),
+            ("Dune 2021 2160p", 40.0, Some(1), true),
+            ("Dune 2021 2160p", 2.0, None, true),
+            ("Dune.2021.1080p.BluRay.REMUX-A", 20.0, Some(2), true),
+            ("Dune.2021.1080p.BluRay.x264-A", 20.0, None, true),
+            ("Dune 2021 1080p", 20.0, None, true),
             ("Dune.2021.2160p.HDCAM-A", 40.0, None, true),
         ] {
             let quality = FilmParser.parse(name).quality;
             let case = format!("{name} at {size}");
+            let release = profile.fit(&quality, at(size)).ok().map(|fit| fit.level);
+            let over_max =
+                [23.0, 70.0].iter().any(|max| size > *max) && level != Some(0) || size > 70.0;
+            assert_eq!(release, level.filter(|_| !over_max), "{case}: a Release");
             let held = profile.fit_held(&quality, at(size)).ok();
             assert_eq!(held.map(|fit| fit.level), level, "{case}");
             let better = (profile.at_target(&quality, at(size), Kind::Film).unwrap()).better;
@@ -2339,11 +2317,6 @@ mod tests {
             let replaced = profile.upgrade(file, (&remux, &target, ORIGINAL), &UNKNOWN, Kind::Film);
             assert_eq!(replaced.better, listed, "{case}");
         }
-        let unsaid = FilmParser.parse("Dune 2021 2160p").quality;
-        assert!(profile.fit(&unsaid, at(40.0)).is_err(), "a Release");
-        let chosen = (&unsaid, at(40.0), ORIGINAL);
-        let outranked = profile.outranks(chosen, (&remux, &target, ORIGINAL), &UNKNOWN, Kind::Film);
-        assert!(outranked.better, "a chosen Release");
     }
 
     /// The default threshold of 500 points, 1080p near 3 GB/h: half way to an end of the range

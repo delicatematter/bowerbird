@@ -25,7 +25,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M280,170L280,188" class="l g" marker-end="url(#g)"/>
 <rect x="110" y="190" width="340" height="46" rx="2" class="b"/>
 <text x="280" y="208.5" class="n" text-anchor="middle">meets a Level</text>
-<text x="280" y="224.5" class="t" text-anchor="middle">resolution, lossless or not, size per hour</text>
+<text x="280" y="224.5" class="t" text-anchor="middle">resolution, remux if asked, size per hour</text>
 <path d="M280,238L280,256" class="l g" marker-end="url(#g)"/>
 <rect x="110" y="258" width="340" height="46" rx="2" class="b"/>
 <text x="280" y="276.5" class="n" text-anchor="middle">better than the held file</text>

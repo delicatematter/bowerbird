@@ -399,18 +399,20 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - a resolution: 2160p, 1080p, 720p, SD or Any. SD is 480p, 576p and a DVD that states no resolution. Any takes every resolution, an unknown one too.
   - a smallest and a largest size, per hour of running time (2.4)
   - optionally, a target size
-  - optionally, a compression: lossless releases alone, or compressed ones alone
+  - optionally, Remux only
   - optionally, Prefer HDR
 
   A Level's number reads "Priority 2" on every page, never "Level 2". Where no number is shown, the word is Level. The API, the MCP and the setting keys keep `level`.
 
-  A remux and a full disc are lossless. Everything else is compressed: web, TV, every encode, and a name that states no source. An x265 encode named `UHD BluRay` is compressed too. For a release, only the name decides this, never the size, because many 1080p remuxes are no larger than an encode.
+  With Remux only on, a level takes only a release whose name says it is a remux or a full disc. It takes no web or TV release, no encode, and none whose name states no source. An x265 encode named `UHD BluRay` is an encode. Only the name decides this, never the size, because many 1080p remuxes are no larger than an encode. With Remux only off, a level takes every release of its resolution and sizes, a remux too.
 
-  A held file is judged by its resolution and its size too. It also counts as a level when its resolution is the level's and its size is on the level's target (2.9), whatever its name says of compression. So a file whose name says only the title and the year is not replaced for its name. For example, a 2160p file of 39 GB an hour counts as 2160p lossless near 40 GB an hour.
+  Remux only is off unless you set it, and off at every level of a new install (2.7).
 
-  A held file that fits no level is judged again without the largest sizes and the compression. It then counts as the first level that has its resolution and whose smallest size it reaches. So a file too large for its level keeps that level, off target. For example, a 2160p file of 32 GB an hour counts as a 2160p level of 3 to 23 GB an hour. Where a comparison shows its size, "max 23 GB/h" stands under it.
+  A held file counts as a level by the same rule as a release. At a Remux only level, the source stored with the file must be a remux or a full disc. Any other source does not count, and neither does an unknown one, whatever the size of the file. For example, a 2160p encode of 40 GB an hour does not count as a 2160p Remux only level, so a remux can replace it.
 
-  A held file that takes no level even so is below every level, and pages read "Below". It is too small for every level of its resolution, or no level has its resolution. No level is stored with a file: it is worked out each time from the file and the profile as they are now.
+  A held file that fits no level is judged again without the largest sizes. It then counts as the first level that takes it otherwise and whose smallest size it reaches. So a file too large for its level keeps that level, off target. For example, a 2160p file of 32 GB an hour counts as a 2160p level of 3 to 23 GB an hour. Where a comparison shows its size, "max 23 GB/h" stands under it.
+
+  A held file that takes no level even so is below every level, and pages read "Below". It is too small for every level that would take it, or no level takes its resolution and source. No level is stored with a file: it is worked out each time from the file and the profile as they are now.
 
   A release gets no second try. One over a level's largest size does not fit that level.
 
@@ -422,12 +424,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - With no target, size adds no points. When two releases score the same, the larger one wins (4.3).
   - An older version allowed a target above the largest size. Bowerbird removes such a target at start.
 
+  An older version had a Compression setting. Bowerbird removes it at start, and the level takes any release of its resolution and sizes.
+
   A profile needs at least one level. A save that breaks this rule or a size rule is refused. The Tuner shows the problem at once, at the size you typed or under the levels.
 
   Prefer HDR is off unless you set it. The 2160p levels of a new install have it on. At such a level, HDR adds points (4.3), but the level still takes a release without HDR. HDR here means HDR10, HDR10+, HLG or Dolby Vision. At a level without Prefer HDR, HDR changes nothing.
 
-  Outside the Tuner, a chosen profile shows its levels below it: name, smallest, target and largest. The name includes the compression and "prefer HDR". Beside a film with a known running time, the numbers are sizes for that film. The page of a film or show gives only a short form with the size for it, such as "1080p, 2.5 GB an episode". Setup's Import gives only the name.
-  - Tests: `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers`, `a_target_is_left_out_or_from_the_smallest_to_the_largest`, `an_older_profile_reads_in_this_shape` (`crates/bowerbird-core/src/profile.rs`); "sizes out of order are refused as the engine refuses them", "a Profile with no Level is refused as the engine refuses it" (`ui/scripts/tuner.test.ts`); `a_cinema_recording_is_always_refused`; `a_level_without_a_target_has_no_on_target_zone`; `a_held_file_counts_as_a_level_of_its_resolution_by_its_size_on_target`, `a_held_file_over_a_max_keeps_the_level_and_one_under_every_min_is_below`, `any_stops_wanting_better_once_it_holds_a_file` (`crates/bowerbird-profiles/src/compiled_profile.rs`); `hdr_scores_where_the_level_prefers_it_and_its_base_scores_nothing` (`crates/bowerbird-engine/src/decide/choice.rs`)
+  Outside the Tuner, a chosen profile shows its levels below it: name, smallest, target and largest. The name says "remux only" where that is on, such as "2160p remux only", and "prefer HDR" where that is on. Beside a film with a known running time, the numbers are sizes for that film. The page of a film or show gives only a short form with the size for it, such as "1080p, 2.5 GB an episode". Setup's Import gives only the name.
+  - Tests: `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers`, `a_target_is_left_out_or_from_the_smallest_to_the_largest`, `an_older_profile_reads_in_this_shape` (`crates/bowerbird-core/src/profile.rs`); "sizes out of order are refused as the engine refuses them", "a Profile with no Level is refused as the engine refuses it" (`ui/scripts/tuner.test.ts`); `a_cinema_recording_is_always_refused`; `a_level_without_a_target_has_no_on_target_zone`; `a_remux_only_level_takes_a_release_or_a_held_file_by_its_source_alone`, `a_held_file_over_a_max_keeps_the_level_and_one_under_every_min_is_below`, `any_stops_wanting_better_once_it_holds_a_file` (`crates/bowerbird-profiles/src/compiled_profile.rs`); `hdr_scores_where_the_level_prefers_it_and_its_base_scores_nothing` (`crates/bowerbird-engine/src/decide/choice.rs`)
   - Waits on #14: a local run, by hand
   - Code: `CompiledProfile::fit`, `CompiledProfile::fit_held` (`bowerbird-profiles/src/compiled_profile.rs`); `Profile::validate`, `Level::prefer_hdr` (`bowerbird-core/src/profile.rs`); `LevelResolution::takes`, `rewrite_older` (`bowerbird-core/src/profile.rs`); `LevelRow` (`ui/src/pages/Tuner.tsx`); `levelRefusals` (`ui/src/tuner.ts`); `ProfileLevels`, `levelBrief` (`ui/src/profile-levels.tsx`); `ProfileSelect` (`ui/src/profile-select.tsx`); `pre_release`, `CompiledProfile::fit` (`bowerbird-profiles/src/compiled_profile.rs`)
 - **2.3** A release replaces a file only when it is better, and the score decides that. How the release was found makes no difference: this one rule holds for a feed and for every search (3.3). Only a release you pick (4.8) and Replace in Library Doctor (8.48) go past it. Bowerbird scores the release and the file by the same points (4.3). The points for the level, the language and the distance from the target size are all part of the score.
@@ -447,7 +451,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A release that fits a level, in a language on the list, replaces a file below every level (2.2), whatever the scores. The cases above still come first.
 
   The file is scored from what it is:
-  - Its resolution, HDR and tracks come from its headers (8.1, 8.36). Its source and its compression come from its name. Its size can stand for the compression (2.2).
+  - Its resolution, HDR and tracks come from its headers (8.1, 8.36). Its source, and whether it is a remux, come from its name.
   - Language comes from its audio tracks when they state every language. If not, it comes from the release name, or from the file's own name when no release is known. A language not on the list adds no points.
   - The file keeps the tracker it came from, and that tracker's points count for it. A file found on disk has no known tracker until Bowerbird recognizes its release (2.21) or an import names it (8.7). Until then, tracker points count for neither side.
   - It is upscaled when its release name says so. For a file found on disk, its own name decides.
@@ -481,7 +485,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - 1080p-compressed: 0.8, 3.3 and 12
   - any: every resolution up to 200, with no target
 
-  Each profile but `any` also takes the resolution below, until the better one is out. The two lossless ones take compressed releases of their own resolution before that. Setup does not ask about this. An install set up when it did keeps its profiles as they are. A profile added in the Tuner from one of these starts with its own level alone, and you can add a lower one yourself. A film that is out only below its profile's lowest level waits.
+  Each profile but `any` also takes the resolution below, until the better one is out. 2160p-lossless and 1080p-lossless first take their own resolution at smaller sizes. Remux only is off at every level (2.2), so size alone tells the levels of one resolution apart. Setup does not ask about this. An install set up when it did keeps its profiles as they are. A profile added in the Tuner from one of these starts with its own level alone, and you can add a lower one yourself. A film that is out only below its profile's lowest level waits.
 
   Each user has a default profile, and a new request starts on it.
   - Until you choose a default, it is 2160p-compressed. If that profile is gone, it is 4k-web, and after that the first profile by name.
@@ -493,8 +497,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - It saves the profiles the older version had built in and you had not saved: 4k-web, 4k-bluray, 1080p-web, 1080p-bluray and any. It changes no saved profile.
   - It renames 1080p to 1080p-web, with your edits. Everything that used 1080p follows. If you already had a 1080p-web, both stay as they are, and an unsaved 1080p stays only if something uses it.
   - It keeps 4k if you had saved it, or if a film, a show or a user's default uses it. Otherwise 4k is gone.
-  - Tests: `shipped_profiles_compile`; `a_release_is_lossless_or_compressed_by_its_name_whatever_its_size`, `a_release_of_the_other_compression_says_so` (`crates/bowerbird-profiles/tests/shipped_sizes.rs`); `the_1080p_level_takes_a_small_web_episode`; `under_the_default_a_half_hour_web_episode_of_600_mb_is_taken`, `a_1080p_re_encode_and_a_remux_stay_refused`, `web_and_blu_ray_rank_first_each_under_its_own_profile`, `a_stored_profile_with_the_old_1080p_level_judges_as_before` (`crates/bowerbird-profiles/tests/shipped_sizes.rs`); `a_4k_release_meets_4k_bluray_level_1_from_18_gb_an_hour_and_level_2_below`, `a_4k_bluray_level_1_release_replaces_a_held_level_2_file`, `a_4k_bluray_level_2_file_on_target_is_kept_against_a_level_2_copy_scoring_less`, `under_4k_bluray_a_film_with_only_1080p_out_takes_it` (`crates/bowerbird-profiles/tests/shipped_sizes.rs`), `a_held_4k_bluray_level_2_file_on_target_still_wants_better` (`crates/bowerbird-profiles/src/compiled_profile.rs`), `a_first_want_starts_on_2160p_compressed` (`crates/bowerbird/src/new_want_profile.rs`), `a_title_on_4k_preferred_reads_and_moves_to_4k_web` (`crates/bowerbird/tests/kept_state.rs`); `titles_on_1080p_follow_it_to_1080p_web`, `a_1080p_web_saved_before_the_upgrade_keeps_its_edits`, `an_edited_1080p_becomes_1080p_web_with_its_edits`, `a_4k_in_use_stays_with_its_level`, `a_shipped_profile_removed_or_renamed_stays_gone` (`crates/bowerbird/src/setup_profiles.rs`); `the_default_is_2160p_compressed_else_an_older_installs_4k_web_else_the_first_by_name` (`crates/bowerbird-profiles/src/profiles.rs`)
-  - Code: `shipped_profiles`, `profiles_at_setup`, `older_profiles` (`bowerbird-profiles/src/shipped_profiles.rs`); `Compression::of`, `Level::takes` (`bowerbird-core/src/profile.rs`), the YAML in `crates/bowerbird-profiles/profiles/`; `Profiles::get`, `Profiles::default_profile`; `setup_profiles::run` (`bowerbird/src/setup_profiles.rs`)
+  - Tests: `shipped_profiles_compile`; `the_shipped_levels_go_by_size_whatever_the_name_says` (`crates/bowerbird-profiles/tests/shipped_sizes.rs`); `the_1080p_level_takes_a_small_web_episode`; `under_the_default_a_half_hour_web_episode_of_600_mb_is_taken`, `a_1080p_re_encode_and_a_remux_stay_refused`, `web_and_blu_ray_rank_first_each_under_its_own_profile`, `a_stored_profile_with_the_old_1080p_level_judges_as_before` (`crates/bowerbird-profiles/tests/shipped_sizes.rs`); `a_4k_release_meets_4k_bluray_level_1_from_18_gb_an_hour_and_level_2_below`, `a_4k_bluray_level_1_release_replaces_a_held_level_2_file`, `a_4k_bluray_level_2_file_on_target_is_kept_against_a_level_2_copy_scoring_less`, `under_4k_bluray_a_film_with_only_1080p_out_takes_it` (`crates/bowerbird-profiles/tests/shipped_sizes.rs`), `a_held_4k_bluray_level_2_file_on_target_still_wants_better` (`crates/bowerbird-profiles/src/compiled_profile.rs`), `a_first_want_starts_on_2160p_compressed` (`crates/bowerbird/src/new_want_profile.rs`), `a_title_on_4k_preferred_reads_and_moves_to_4k_web` (`crates/bowerbird/tests/kept_state.rs`); `titles_on_1080p_follow_it_to_1080p_web`, `a_1080p_web_saved_before_the_upgrade_keeps_its_edits`, `an_edited_1080p_becomes_1080p_web_with_its_edits`, `a_4k_in_use_stays_with_its_level`, `a_shipped_profile_removed_or_renamed_stays_gone` (`crates/bowerbird/src/setup_profiles.rs`); `the_default_is_2160p_compressed_else_an_older_installs_4k_web_else_the_first_by_name` (`crates/bowerbird-profiles/src/profiles.rs`)
+  - Code: `shipped_profiles`, `profiles_at_setup`, `older_profiles` (`bowerbird-profiles/src/shipped_profiles.rs`); `Quality::is_remux_or_disc` (`bowerbird-core/src/parsed_release.rs`), `Level::takes` (`bowerbird-core/src/profile.rs`), the YAML in `crates/bowerbird-profiles/profiles/`; `Profiles::get`, `Profiles::default_profile`; `setup_profiles::run` (`bowerbird/src/setup_profiles.rs`)
 - **2.8** A new profile for a film or show takes effect as soon as it is saved.
   - Bowerbird judges the releases it was choosing among again, and takes the best at once. This includes releases a feed brought that were not judged yet.
   - It searches at once for anything missing and for better copies of the files you hold (3.3), in every season of a show. This holds for an open and a done request, and also when the files already meet the new profile.
@@ -597,7 +601,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Each level is one row:
   - Priority is its place, and 1 is taken first. Arrows move a level up or down. Any order of resolutions is allowed, and a new level goes last.
-  - Resolution, Compression (Any, Lossless or Compressed), Smallest, Target, Largest and a Prefer HDR tick are its settings (2.2).
+  - Resolution, a Remux only tick, Smallest, Target, Largest and a Prefer HDR tick are its settings (2.2).
   - Range draws the sizes, the target and the band on one scale. The scale is logarithmic, from 0.5 to 50 GB an hour. A size outside it stands at its end.
   - Two columns show the size the level aims for in a file of 30 and of 90 minutes. That is its target, or its largest size when it has none. The smallest and the largest show on hover.
 
@@ -1455,7 +1459,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `Poller::begin`, `compare_record::compared_from`; `Engine::follows_releases`, `first_searches` (`bowerbird-engine/src/task.rs`); `compare_list` (`bowerbird-compare/src/compare_list.rs`); `differs`, `same_tracker` (`bowerbird-compare/src/compare_list.rs`); `Part` (`ui/src/pages/Compare.tsx`)
 - **5.13** Switch to Active is the page that leaves Shadow in the web UI. Compare and Settings > Advanced open it, and so does setup's last step once it has ended setup. The one other way is Skip on setup's Import step (8.12), before a Radarr or Sonarr was given. In Active its address opens the Library.
 
-  The page lists every film and show with files that do not meet its profile. A file does not meet it when a release of the best level's quality and size would replace it (2.1), with language and tracker left out. A file that counts as the best level by its size has the right quality, whatever its name says (2.2). No tracker is asked. A locked film or show is not listed.
+  The page lists every film and show with files that do not meet its profile. A file does not meet it when a release of the best level's quality and size would replace it (2.1), with language and tracker left out. No tracker is asked. A locked film or show is not listed.
 
   Each film or show is one row: its quality and size, the quality and size its profile asks for, and the profile. The asked value it falls short of is marked: the quality, or the size when the quality is right. A show's sizes add up only the files that do not meet the profile. Where a file's resolution is not known, the row shows why in its place, such as Unreadable or Disc image (8.1). Another profile picked in a row is saved at once. The row is judged again and leaves the list when it now meets its profile.
 
@@ -2006,9 +2010,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 ## 8. Your existing library
 
-- **8.1** A scan reads what is on disk and recognizes films and shows (8.3). It records the files of those in the library, and lists the rest for you to import (8.8). Its HDR and its tracks come from its headers (8.36). Its source and its compression come from its name. What its name does not say comes from Radarr or Sonarr (8.7) or from the release Bowerbird recognizes it as (2.21).
+- **8.1** A scan reads what is on disk and recognizes films and shows (8.3). It records the files of those in the library, and lists the rest for you to import (8.8). Its HDR and its tracks come from its headers (8.36). Its source, and whether it is a remux, come from its name. What its name does not say comes from Radarr or Sonarr (8.7) or from the release Bowerbird recognizes it as (2.21).
 
-  A file Bowerbird downloads takes its source and its compression from its release. Every file keeps the source it has through scans, renames, moves, later imports and metadata refreshes. A file of another size under the same name is a new file (8.4), so it starts again. A source nothing states stays unknown.
+  A file Bowerbird downloads takes its source, and whether it is a remux, from its release. Every file keeps the source it has through scans, renames, moves, later imports and metadata refreshes. A file of another size under the same name is a new file (8.4), so it starts again. A source nothing states stays unknown.
 
   A file's resolution is that of its picture, whatever its name says. This holds however the file came in: by a scan, by an import from Radarr or Sonarr (8.7), by hand (8.8), by Keep this (8.48) or as a download. Only a file that cannot be read goes by its name. If the name gives no resolution either, the file has none, and Bowerbird keeps the reason. Pages show it in place of the resolution: Disc image, Unreadable format, Cannot open, Unreadable, Empty or Cut short.
 
@@ -2136,7 +2140,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   What comes in:
   - The same films and shows, with their files where they lie. Bowerbird reads each new file's headers as it comes in (8.1).
-  - What they know of a file, where its own name and headers do not say it: its source, its resolution, whether it is a remux, and what the release name says of its compression.
+  - What they know of a file, where its own name and headers do not say it: its source, its resolution, whether it is a remux, and its codecs and an upscale, as the release name says.
   - The release they downloaded a file as, with its tracker and the date. The file's page shows them, and the tracker's points then count for the file. The tracker stays empty when it is not one of yours here. The next import after you add it fills it in.
   - A request for each film or show they monitor, held or not, covering what they monitor. A season they monitor only in part is not requested (1.3).
   - A film or show already requested here adds what they monitor, unless you canceled the request.

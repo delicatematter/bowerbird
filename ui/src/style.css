@@ -289,7 +289,7 @@ td button.season-open,
 .type-small,
 .release-state,
 .control-small,
-.tuner-levels th button,
+.tuner-levels th button:not(.help-mark),
 td button,
 td a.button,
 .stack td[data-label]::before,
@@ -7893,7 +7893,7 @@ table.file-copies td {
   --cell: var(--space-6);
   --priority: 114px;
   --resolution: 122px;
-  --compression: 158px;
+  --remux: 134px;
   --size: 146px;
   --hdr: 108px;
   --short: 76px;
@@ -7906,6 +7906,7 @@ table.file-copies td {
     --cell: var(--space-4);
     --priority: 92px;
     --resolution: 106px;
+    --remux: 132px;
     --size: 132px;
     --hdr: 92px;
     --short: 66px;
@@ -7944,7 +7945,7 @@ table.file-copies td {
 }
 
 .tuner-levels th:nth-child(3) {
-  width: var(--compression);
+  width: var(--remux);
 }
 
 .tuner-levels th:is(:nth-child(4), :nth-child(5), :nth-child(6)) {
@@ -7976,11 +7977,7 @@ table.file-copies td {
   width: min(90px, 100%);
 }
 
-.tuner-levels td:nth-child(3) select {
-  width: 100%;
-}
-
-.tuner-levels th button {
+.tuner-levels th button:not(.help-mark) {
   min-height: var(--control-xs);
   padding: 0 var(--space-5);
 }
@@ -7999,7 +7996,7 @@ table.file-copies td {
     --cell: var(--space-3);
     --priority: 84px;
     --resolution: 102px;
-    --compression: 142px;
+    --remux: 120px;
     --number-box: calc(4ch + 14px);
     --size: 126px;
     --hdr: 84px;
@@ -8027,7 +8024,7 @@ table.file-copies td {
 
   .tuner-levels tr {
     display: grid;
-    grid-template-columns: var(--priority) var(--resolution) var(--compression) repeat(3, minmax(0, 1fr)) var(--bin);
+    grid-template-columns: var(--priority) var(--resolution) var(--remux) repeat(3, minmax(0, 1fr)) var(--bin);
     align-items: center;
   }
 
@@ -8111,7 +8108,7 @@ table.file-copies td {
     --cell: var(--space-3);
     --priority: 86px;
     --resolution: 102px;
-    --compression: 146px;
+    --remux: 146px;
     --bin: 58px;
     --number-box: calc(4ch + 14px);
   }
@@ -8136,7 +8133,7 @@ table.file-copies td {
 @container (600px <= width < 740px) {
   .tuner-profile {
     --resolution: 92px;
-    --compression: 138px;
+    --remux: 138px;
   }
 
   .tuner-levels select:not(.unit-menu) {

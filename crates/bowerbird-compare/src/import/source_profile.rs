@@ -68,7 +68,7 @@ fn named(name: &str) -> [&'static str; 2] {
         (true, true) => ["2160p-lossless", "4k-web"],
         (true, false) => ["2160p-compressed", "4k-web"],
         (false, true) if says(&["1080"]) => ["1080p-lossless", "1080p-web"],
-        // No resolution in the name: a remux is meant lossless, another disc is not.
+        // No resolution in the name: a remux takes the larger 2160p, another disc the smaller.
         (false, true) if !lower && remux => ["2160p-lossless", "4k-web"],
         (false, true) if !lower => ["2160p-compressed", "4k-web"],
         (false, _) => ["1080p-compressed", "1080p-web"],

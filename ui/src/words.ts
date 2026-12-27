@@ -5,7 +5,6 @@ import type {
   NameLeftOut,
   RuleLeftOut,
   SourceNameKind,
-  Compression,
   NotSearched,
   SearchFailure,
   SearchTerms,
@@ -2494,8 +2493,8 @@ const STEP_WORDS: Record<string, string> = {
   engine: "Stopped",
 };
 
-/** Which Releases of its resolution a Level takes, by what their names say. */
-export const COMPRESSION_WORDS: Record<Compression, string> = { lossless: "Lossless", compressed: "Compressed" };
+/** A Level whose `remux_only` is on, where the Level is drawn. */
+export const REMUX_ONLY_WORD = "Remux only";
 
 /** A Level whose `prefer_hdr` is on, where the Level is drawn. */
 export const PREFER_HDR_WORD = "Prefer HDR";
