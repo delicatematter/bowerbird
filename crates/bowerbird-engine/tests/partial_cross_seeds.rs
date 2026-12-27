@@ -943,6 +943,61 @@ async fn a_release_the_client_refused_is_tried_again_once_it_does_not() {
     }
 }
 
+/// An error of the client says nothing of the Release: it waits longer after each, and is added once
+/// the client answers. That holds for each question: whether it takes Partial, which files the first
+/// Download has, and whether it has the torrent already.
+#[tokio::test]
+async fn a_release_waits_while_the_client_answers_with_an_error() {
+    let failed = || Some(OperationError::new(ErrorKind::Conflict, "failed"));
+    let same_size = torrent_of_files(NAME, &[(VIDEO, &film()), (NFO, &[b'x'; 300])], PIECE);
+    for (case, torrent) in [("another nfo", torrent()), ("one of its size", same_size)] {
+        let partials = Partials::new(1).await;
+        let client = partials.client();
+        let fetched = || partials.away.fetched.lock().unwrap().len();
+        partials.away_has(torrent);
+        client.fail_refuses_partial(failed());
+        partials.placed().await;
+        partials.at(MINUTE).await;
+        client.fail_refuses_partial(None);
+        partials.at(9 * MINUTE).await;
+        assert_eq!(
+            (client.over_files(), fetched()),
+            (vec![], 1),
+            "{case}: put off"
+        );
+
+        client.fail_files(failed());
+        partials.at(12 * MINUTE).await;
+        client.fail_files(None);
+        partials.at(30 * MINUTE).await;
+        assert_eq!(
+            (client.over_files(), fetched()),
+            (vec![], 1),
+            "{case}: again"
+        );
+        partials.nothing_left(case).await;
+
+        client.fail_downloads(failed());
+        partials.at(33 * MINUTE).await;
+        partials.at(34 * MINUTE).await;
+        client.fail_downloads(None);
+        partials.at(72 * MINUTE).await;
+        assert_eq!(
+            (client.over_files(), fetched()),
+            (vec![], 2),
+            "{case}: read"
+        );
+
+        partials.at(75 * MINUTE).await;
+        assert_eq!(
+            (client.over_files(), fetched()),
+            (vec![second()], 2),
+            "{case}: added"
+        );
+        partials.held_as_before(case);
+    }
+}
+
 /// The client moved it once it was complete. What is its own goes with it from there. When one of
 /// the files is a held one, or something else uses them, all of them stay.
 #[tokio::test]

@@ -402,6 +402,7 @@ struct FakeDownloads {
     adds_unlisted: bool,
     list_error: Option<OperationError>,
     files_error: Option<OperationError>,
+    downloads_error: Option<OperationError>,
     /// What `shares_files` answers; `None` compares the files of the Downloads it holds.
     shares_files: Option<Result<bool, OperationError>>,
     /// Every call fails with it: the client does not answer. It keeps its Downloads.
@@ -433,6 +434,7 @@ struct FakeDownloads {
     /// How often `takes_folder` was called.
     folders_asked: usize,
     refuses_partial: Option<String>,
+    refuses_partial_error: Option<OperationError>,
 }
 
 #[derive(Debug, Clone)]
@@ -512,6 +514,11 @@ impl FakeDownloadClient {
         lock(&self.downloads).files_error = error;
     }
 
+    /// `downloads` fails with `error`, or answers again with `None`.
+    pub fn fail_downloads(&self, error: Option<OperationError>) {
+        lock(&self.downloads).downloads_error = error;
+    }
+
     /// The client stops answering every call with `error`, or answers again with `None`.
     pub fn set_down(&self, error: Option<OperationError>) {
         lock(&self.downloads).down = error;
@@ -580,11 +587,16 @@ impl FakeDownloadClient {
         lock(&self.downloads).added.clone()
     }
 
-    /// What `shares_files` answers from now on, of every Download.
     pub fn set_refuses_partial(&self, reason: Option<&str>) {
         lock(&self.downloads).refuses_partial = reason.map(str::to_owned);
     }
 
+    /// `refuses_partial` fails with `error`, or answers again with `None`.
+    pub fn fail_refuses_partial(&self, error: Option<OperationError>) {
+        lock(&self.downloads).refuses_partial_error = error;
+    }
+
+    /// What `shares_files` answers from now on, of every Download.
     pub fn set_shares_files(&self, answer: Result<bool, OperationError>) {
         lock(&self.downloads).shares_files = Some(answer);
     }
@@ -822,8 +834,9 @@ impl DownloadClient for FakeDownloadClient {
 
     fn refuses_partial(&self) -> BoxFuture<'_, Result<Option<String>, OperationError>> {
         let downloads = lock(&self.downloads);
-        let answer = match &downloads.down {
-            Some(down) => Err(down.clone()),
+        let error = (downloads.down.as_ref()).or(downloads.refuses_partial_error.as_ref());
+        let answer = match error {
+            Some(error) => Err(error.clone()),
             None => Ok(downloads.refuses_partial.clone()),
         };
         future::ready(answer).boxed()
@@ -847,8 +860,9 @@ impl DownloadClient for FakeDownloadClient {
     ) -> BoxFuture<'a, Result<Vec<ClientDownload>, OperationError>> {
         let mut downloads = lock(&self.downloads);
         downloads.downloads_calls += 1;
-        if let Some(down) = &downloads.down {
-            return future::ready(Err(down.clone())).boxed();
+        let error = (downloads.down.as_ref()).or(downloads.downloads_error.as_ref());
+        if let Some(error) = error {
+            return future::ready(Err(error.clone())).boxed();
         }
         let found = ids.iter().filter_map(|id| downloads.listed(id)).collect();
         future::ready(Ok(found)).boxed()
