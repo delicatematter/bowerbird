@@ -106,8 +106,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 - **4. Settings holds settings.** It never links to Onboarding or another one-time setup.
   Checked.
-- **56. A Settings page is its title, then sections.** Every block stands under a section heading, also when the page has one block. The one exception is a heading that would repeat the page's title: that block has none, such as the Trackers on Trackers. An action on a list, such as `Add`, is on its heading's line, or on the page title's when the list has no heading. A name inside a section is smaller than the heading. Warnings has no section heading: its tabs name the list.
-  Code: `ListHead`, and `SettingsGroup` which draws it (`page-head.tsx`): one size, one gap above and below, with or without an `Add`.
+- **56. A Settings page is its title, then sections.** Every block stands under a section heading, also when the page has one block. The one exception is a heading that would repeat the page's title: that block has none, such as the Trackers on Trackers. An action on a list, such as `Add Tracker`, is on its heading's line, or on the page title's when the list has no heading. A name inside a section is smaller than the heading. Warnings has no section heading: its tabs name the list.
+  Code: `ListHead`, and `SettingsGroup` which draws it (`page-head.tsx`): one size, one gap above and below, with or without an add control.
 - **2. Every setting sits in a group:** its h2 above, its rows in one panel, as Connections draws it. Related settings share a group, such as `qbittorrent.username` and `qbittorrent.password`.
   Code: `SettingsGroup` (`page-head.tsx`); `ListHead` for a list.
 - **3. No section collapses,** not even one that holds a single setting.
@@ -183,7 +183,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 ## Buttons and actions
 
-- **36. A button is a word that says what it does:** `Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay. It is drawn disabled while it cannot act. The one exception: a list of one row has no order arrows.
+- **36. A button is a word that says what it does:** `Add Tag`, not `+`; `Delete` when files are deleted, `Remove` when they stay. It is drawn disabled while it cannot act. The one exception: a list of one row has no order arrows.
   Code: the buttons of rule 10. `ResetIconButton` (`icons.tsx`) is the one button without words (rule 46). Checked: a sign in place of a word fails.
 - **46. A Reset button is a glyph with no text.** It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.
   Code: `ResetIconButton` (`icons.tsx`); it sits right after its control (`.field-value`, `style.css`). Checked.
@@ -204,7 +204,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 ## Lists and tables
 
-- **10. A list of things (connections, Media paths, rules) is the shared table.** Lists share their columns, and columns never change over time. The add control reads `Add`; inside a dialog, where no heading names the list, it names what it adds, such as `Add condition`. The delete control is the `--dim` bin that turns `--error` on hover or press.
+- **10. A list of things (connections, Media paths, rules) is the shared table.** Lists share their columns, and columns never change over time. The add control names what it adds in the UI's own word for it, such as `Add Media path`, `Add Tracker` or `Add condition`, and so does a dialog's button that saves the new thing. A bare `Add` stands only where the name does not fit, listed under Exceptions. The delete control is the `--dim` bin that turns `--error` on hover or press.
   Code: `ColumnTable` (`columns.tsx`); one connection table: `CONNECTION_COLUMNS` (`columns.tsx`), `AddressCell` (`address-cell.tsx`) under Name, Address, State; `ButtonPrimary` (`button.tsx`); `BinButton` (`bin.tsx`). The bin is checked.
 - **51. Every table is one table,** and behaves the same: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, two grays that barely differ, and the same rows (rule 63). What stands in a column lines up from row to row. No page has its own table look.
   Code: the Tables block in `style.css` styles bare `table`, so every table gets it; a bad value is `.tone-bad`. The Organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
@@ -438,6 +438,8 @@ What `design-check` lets through, each with its reason:
 
 | Check | Where | Why |
 |---|---|---|
+| `add` | `src/tag-rule-dialog.tsx` | The number box of a condition on year, rating or votes: seven digits wide (rule 44), too narrow for `Add Rating`; the row's first box names the fact |
+| `add` | `src/pages/Tuner.tsx` | The head over a Profile's Levels: its column is as wide as the bin under it, and the range beside it needs the room |
 | `fold` | `src/action-list.tsx` | What an action will do: a row per group, each opening to its lines |
 | `fold` | `src/comparison.tsx (3)` | A comparison, open until closed |
 | `fold` | `src/job-story.tsx (2)` | A long list of Release names inside an opened Job |

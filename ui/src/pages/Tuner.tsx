@@ -463,8 +463,8 @@ function Profiles({
           </>
         }
         add={
-          <button type="button" aria-label="Add Profile" onClick={() => setAdding(true)}>
-            Add
+          <button type="button" onClick={() => setAdding(true)}>
+            Add Profile
           </button>
         }
       />
@@ -779,7 +779,7 @@ function AddProfile({ draft, saved, shipped, onClose, onAdd }: { draft: Draft; s
           </div>
         </div>
         <div className="actions">
-          <SubmitButton>Add</SubmitButton>
+          <SubmitButton>Add Profile</SubmitButton>
           <button type="button" onClick={onClose}>
             Close
           </button>
@@ -880,8 +880,8 @@ function MetadataSearch({ onPick }: { onPick: (title: Title) => void }) {
     <>
       <input
         type="search"
-        aria-label="Add a Title"
-        placeholder="Add a Title"
+        aria-label="Add Title"
+        placeholder="Add Title"
         list={list}
         value={typed}
         autoComplete="off"

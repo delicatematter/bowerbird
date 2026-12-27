@@ -440,11 +440,11 @@ function ResultRow(props: {
             type="button"
             className="control-small"
             tabIndex={-1}
-            aria-label={`Add ${title.name}`}
+            aria-label={`Add ${kindWord(title.kind).toLowerCase()} ${title.name}`}
             disabled={added?.status === "adding"}
             onClick={props.onChoose}
           >
-            Add
+            Add {kindWord(title.kind).toLowerCase()}
           </button>
         )}
         {wanted && known?.want_id && known.ask_again && offers(wanted, "ask_again") && (
@@ -610,7 +610,7 @@ export function AddDialog(props: {
           </div>
         </div>
       }
-      submit="Add"
+      submit={`Add ${kindWord(kind).toLowerCase()}`}
       ready={ready}
       actions={
         <>

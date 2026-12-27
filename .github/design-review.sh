@@ -36,6 +36,7 @@ $shots}
 List each place where the change breaks a rule of docs/design-language.md, the first rules included.
 - Only what the added lines cause, or what they show in a screenshot. Nothing that was there before.
 - Only a break you can prove from the rule's own words. Read the code around it before you list it. No taste, no advice, nothing you could not check.
+- Rule 10, for every control the change adds or renames that adds a thing: a bare Add, or a word that is not the UI's own name for the thing, is a break. A bare Add passes only where Exceptions lists it, and only for space.
 - Rule 74, for every page the change touches: write down each number it shows and what it counts, from the added lines and the screenshots. Two units for the same films and shows, or a count of episodes in a show's row of a list about something else, is a break. Read a sentence the server writes in the Rust code.
 - Rule 77, when the change moves, sizes, wraps, cuts, shows or hides anything: a page it touches with no screenshot 1512 or none 1728 pixels wide (3024 and 3456 at double density) is a break. Name the page and the missing width. In those screenshots, a word broken in two, text cut or wrapped beside free room, and things out of line are breaks too.
 - What the document lists under Exceptions is allowed.

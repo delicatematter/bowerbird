@@ -69,8 +69,8 @@ export function NameRules() {
         }
         add={
           !pinned(NAME_RULES) && (
-            <ButtonPrimary label="Add name" onClick={() => setOpen({})}>
-              Add
+            <ButtonPrimary onClick={() => setOpen({})}>
+              Add name
             </ButtonPrimary>
           )
         }

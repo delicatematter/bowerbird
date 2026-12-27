@@ -8,7 +8,7 @@ import { FormHold, useFormHold } from "./form-hold";
 import { stopAt, useDraft } from "./fields";
 import { enterStays, Modal } from "./modal";
 import { Link, navigate } from "./router";
-import { SaveCancel, useSaving, type Before, type Saving, type Submit } from "./save-cancel";
+import { isAdd, SaveCancel, useSaving, type Before, type Saving, type Submit } from "./save-cancel";
 
 type FormProps = {
   /** What Save reads. */
@@ -190,7 +190,7 @@ export function DraftPage(props: DraftForm & PageParts) {
     <FormPage
       {...props}
       changed={draft.changes > 0}
-      reset={props.submit === "Add" ? undefined : draft.cancel}
+      reset={isAdd(props.submit) ? undefined : draft.cancel}
       busy={draft.saving}
       actions={<Refusals />}
       onSubmit={() => draft.save()}

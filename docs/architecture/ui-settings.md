@@ -41,7 +41,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** Save read as part of the tool above it.
 
 ### A list is rows; Add and Edit open the thing's own form
-**Chose:** a list of things (Compare connections, Jellyfin servers, users) is rows with nothing to edit in them. `Add` is at its head and each row's actions at the row's end. Add and Edit open the same form: a `Dialog` for a few fields, a `FormPage` at its own address for a thing with sections. Each form has its own Draft and Save. A confirmed Remove saves at once.
+**Chose:** a list of things (Compare connections, Jellyfin servers, users) is rows with nothing to edit in them. Its add control, such as `Add User`, is at its head and each row's actions at the row's end. Add and Edit open the same form: a `Dialog` for a few fields, a `FormPage` at its own address for a thing with sections. Each form has its own Draft and Save. A confirmed Remove saves at once.
 **Over:** every item as an open form under one page Save; a page per thing, however small.
 **Because:** open forms side by side are hard to scan. With a save per form, a half-edited second item never goes along with the first.
 **Revisit if:** a thing outgrows its dialog; then it moves to a `FormPage`.

@@ -73,7 +73,7 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
       <Part word="Then">
         {shown.map((change) => (
           <div className="rule-condition rule-change" key={change}>
-            <select aria-label="Change" value={change} onChange={(event) => swap(change, event.target.value as Change)}>
+            <select aria-label="Action" value={change} onChange={(event) => swap(change, event.target.value as Change)}>
               {[change, ...left].map((one) => (
                 <option key={one} value={one}>
                   {CHANGES[one]}
@@ -88,7 +88,7 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
             <BinButton
               remove
               word="Remove"
-              what={`Tag change: ${CHANGES[change]}`}
+              what={`action: ${CHANGES[change]}`}
               onDelete={() => {
                 edit({ [change]: [] });
                 setShown(shown.filter((one) => one !== change));
@@ -98,7 +98,7 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
           </div>
         ))}
         <ButtonSecondary disabled={left.length === 0} onClick={() => setShown([...shown, left[0]])}>
-          Add Tag change
+          Add action
         </ButtonSecondary>
         {unplaced.map((error) => (
           <FieldError key={error.field}>{error.message}</FieldError>

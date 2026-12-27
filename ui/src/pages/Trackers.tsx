@@ -59,7 +59,7 @@ export function Trackers() {
   const feeds = useFeeds();
   const head = (count?: ReactNode) => (
     <>
-      <PageHead title="Trackers" summary={count} actions={<ButtonPrimary label="Add Tracker" onClick={() => navigate(trackerPage())}>Add</ButtonPrimary>} />
+      <PageHead title="Trackers" summary={count} actions={<ButtonPrimary onClick={() => navigate(trackerPage())}>Add Tracker</ButtonPrimary>} />
     </>
   );
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;

@@ -678,7 +678,7 @@ export function ConfigList({ kind }: { kind: string }) {
   const one = configKindOne(kind) ?? kind;
   const many = configKindMany(kind) ?? kind;
   const tip = `connections.${kind}`;
-  const head = <ListHead title={tipText(tip) ? <>{many} <Help tip={tip} about={many} /></> : many} add={<ButtonPrimary label={`Add ${one}`} onClick={() => setOpen({})}>Add</ButtonPrimary>} />;
+  const head = <ListHead title={tipText(tip) ? <>{many} <Help tip={tip} about={many} /></> : many} add={<ButtonPrimary onClick={() => setOpen({})}>{`Add ${one}`}</ButtonPrimary>} />;
   if (list.status !== "ready") {
     return (
       <>
@@ -965,7 +965,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const ready = !!fields && id !== "";
   const named = configItemWords(kind, id) ?? id;
   const label = adding ? `Add ${one}` : named;
-  const submit = adding ? "Add" : "Save";
+  const submit = adding ? (`Add ${one}` as const) : "Save";
   const list_item = (drafted?.item ?? file?.item ?? start) as Partial<List> | undefined;
   const typed = Object.entries(draft.secrets).some(([secret]) => secret.startsWith(`${kind}.${id}.`));
   const previews = kind === LIST && !!list_item && readsAnew(list_item, file?.item as Partial<List> | undefined, typed);
@@ -1081,7 +1081,7 @@ export function MediaPaths(props: {
   const failed = [loaded, list, schema].find((load) => load.status === "failed");
   // An unreadable Library file is fixed on disk, not here.
   const addable = list.status === "ready" && schema.status === "ready" && savedItem?.item !== null;
-  const add = addable && <ButtonPrimary label="Add Media path" onClick={() => setOpen({})}>Add</ButtonPrimary>;
+  const add = addable && <ButtonPrimary onClick={() => setOpen({})}>Add Media path</ButtonPrimary>;
   const changes = held && libraryChanges(held.from, held.item);
   const body = () => {
     if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
@@ -1584,7 +1584,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
     <DraftDialog
       label={adding ? "Add Media path" : id}
       dirty={adding ? !same(added, blank) : draft.changes > 0}
-      submit={adding ? "Add" : "Save"}
+      submit={adding ? "Add Media path" : "Save"}
       ready={id !== "" && folderReady && downloadsReady && lacking(current, value ?? {}).length === 0}
       onClose={() => props.onDone(false)}
     >
@@ -1792,7 +1792,6 @@ function RuleList({ rules, onChange, ...props }: RuleListProps) {
         </ul>
       )}
       <ButtonSecondary
-        label="Add rule"
         onClick={() => {
           const key = next.current++;
           setKeys([...rowKeys, key]);
@@ -1801,7 +1800,7 @@ function RuleList({ rules, onChange, ...props }: RuleListProps) {
           onChange([...rules, {} as PlacementRule]);
         }}
       >
-        Add
+        Add rule
       </ButtonSecondary>
     </>
   );

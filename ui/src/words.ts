@@ -150,8 +150,11 @@ export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
 /** A Title taken out of the Library; asking for it again brings it back. */
 export const REMOVED_LABEL = "Removed";
 
-/** What the check beside a Save or Add button means. */
-export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Add: "Added", Done: "Done", Search: "Searching", "Switch to Active": "Switched" } as const;
+/** What the check beside a Save button means. */
+export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Done: "Done", Search: "Searching", "Switch to Active": "Switched" } as const;
+
+/** The same beside a form's own add button. */
+export const ADDED_LABEL = "Added";
 
 /** The Tuner's Save, when only its last step failed. */
 export const DEFAULT_NOT_SAVED = "Saved. Default Profile unchanged";
@@ -214,7 +217,8 @@ export const NAME_LEFT_OUT: Record<NameLeftOut, string> = {
 };
 
 /** What the same button reads while its request runs. */
-export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Add: "Adding…", Done: "Done", Search: "Searching…", "Switch to Active": "Switching…" } as const;
+export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Done: "Done", Search: "Searching…", "Switch to Active": "Switching…" } as const;
+export const ADDING_LABEL = "Adding…";
 
 /** The save button while what it would do is asked. */
 export const CHECKING_LABEL = "Checking…";
@@ -1539,6 +1543,24 @@ export function choiceWords(value: string, field?: Pick<Field, "choices" | "choi
 
 /** A settings group's key as a heading: `tmdb.rate_limit` reads "Rate limit". */
 export const groupWords = (key: string) => choiceWords(key.slice(key.lastIndexOf(".") + 1));
+
+/** What one entry of a list setting is, by the setting's own name. */
+const ENTRY_WORDS: Record<string, string> = {
+  allowed_domains: "domain",
+  allowed_emails: "email",
+  categories: "category",
+  hosts: "host",
+  languages: "language",
+  link_access: "Secret",
+  path_mappings: "path mapping",
+  plain_params: "plain value",
+  search: "Kind",
+  sign_in: "sign-in",
+  tags: "Tag",
+};
+
+/** What a list setting's add button names: `deluge.path_mappings` adds a "path mapping". */
+export const entryWord = (key: string) => ENTRY_WORDS[key.slice(key.lastIndexOf(".") + 1)] ?? "value";
 
 /** The head of a list setting's column: `path_in_client` in `deluge.path_mappings` reads "Path in Deluge". */
 export function columnWords(key: string, setting: string): string {

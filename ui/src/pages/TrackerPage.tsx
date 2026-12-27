@@ -163,7 +163,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       summary={summary}
       side={side}
       back={{ to: "/settings/trackers", label: "Trackers" }}
-      submit={adding ? "Add" : "Save"}
+      submit={adding ? "Add Tracker" : "Save"}
       ready={ready}
       top={!adding}
       bottom={adding}
