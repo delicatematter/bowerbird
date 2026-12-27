@@ -110,6 +110,8 @@ async fn an_import_racing_a_title_create_makes_one_title() {
             episodes: Vec::new(),
             read: Some(bowerbird_library::FileRead::unread()),
             imported_at: None,
+            told: Default::default(),
+            tracker: None,
         }];
         let import = world.store.call(move |connection| {
             let transaction = connection.transaction()?;

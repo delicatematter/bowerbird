@@ -160,6 +160,8 @@ impl Harness {
                 episodes: vec![PartNumber { season: 1, number }],
                 read: Some(bowerbird_library::FileRead::unread()),
                 imported_at: None,
+                told: Default::default(),
+                tracker: None,
             });
         }
         let mut item = sonarr_item(&self.held);

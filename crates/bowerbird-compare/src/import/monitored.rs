@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{ExternalIds, Kind, PartNumber, Scope, Selection};
+use bowerbird_core::{ExternalIds, Kind, PartNumber, Quality, Scope, Selection};
 use serde::{Deserialize, Serialize};
 
 /// One film or show as its source holds it. Setup keeps it in `import_waiting_item`.
@@ -50,6 +50,26 @@ pub struct SourceFile {
     /// When the source took the file in, in Unix seconds.
     #[serde(default)]
     pub imported_at: Option<i64>,
+    #[serde(default)]
+    pub told: Told,
+}
+
+/// What the source knows of a file that the file itself may not say.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Told {
+    pub quality: Quality,
+    /// None for a file the source did not grab.
+    pub grabbed: Option<Grabbed>,
+}
+
+/// The Release the source grabbed a file as.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Grabbed {
+    pub release_name: String,
+    /// Its indexer's name, as the source calls it.
+    pub indexer: Option<String>,
+    /// Unix seconds.
+    pub at: i64,
 }
 
 /// Whether a file's quality cutoff is met, by the ids of its film or show: what Compare

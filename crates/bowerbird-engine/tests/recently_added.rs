@@ -75,6 +75,8 @@ async fn import(rig: &Rig, id: u64, name: &str, files: &[(&str, Option<u32>, Opt
                 .collect(),
             read: Some(bowerbird_library::FileRead::unread()),
             imported_at,
+            told: Default::default(),
+            tracker: None,
         })
         .collect();
     let import = move |c: &mut rusqlite::Connection| {

@@ -10,6 +10,7 @@ use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, NoInput, Nudge, Operation, OperationError, Registry,
     RegistryError, ToolClass, date,
 };
+use bowerbird_engine::Indexers;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
 use bowerbird_library::{
     FileRead, LibraryConfig, judge_again, media_file, media_path_storage, onboarding,
@@ -26,6 +27,7 @@ use tokio::sync::Mutex;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::CompareSettings;
+use crate::compare_list::tracker_named;
 use crate::import::arr::{ApiKey, Arr, ArrAccess, Listed};
 use crate::import::import_item::{
     FoundFile, ImportCounts, MediaPaths, SkippedItem, add_title, find_files, import_item,
@@ -93,7 +95,15 @@ impl Importer {
             state: Mutex::default(),
             waiting: Mutex::default(),
             lists: OnceLock::new(),
+            trackers: OnceLock::new(),
         }))
+    }
+
+    /// Imports name a file's Tracker from here on. Called once Config's Trackers are read.
+    pub fn name_trackers(&self, trackers: Arc<Indexers>) {
+        if self.0.trackers.set(trackers).is_err() {
+            tracing::error!("an Importer was given its Trackers twice");
+        }
     }
 
     /// Imports bring lists over from here on. Called once `config` has every kind.
@@ -240,6 +250,8 @@ struct Shared {
     waiting: Mutex<Option<Waiting>>,
     /// Unset where nothing brings a list over.
     lists: OnceLock<BringLists>,
+    /// Set once Config has them; without, no Tracker is named.
+    trackers: OnceLock<Arc<Indexers>>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -773,7 +785,7 @@ impl Shared {
                     );
                     offered.insert(one.source, of);
                     let mut items = Vec::new();
-                    let mut each = pin!(arr.items(listed));
+                    let mut each = pin!(arr.items(listed).await);
                     while let Some(item) = each.next().await {
                         let item = item?;
                         self.read_one(&item, pathless).await?;
@@ -1344,7 +1356,7 @@ impl Shared {
             let mut items = match items {
                 Items::Listed(of, listed) => {
                     arr = of;
-                    arr.items(listed).boxed()
+                    arr.items(listed).await.boxed()
                 }
                 Items::Read(items) => futures::stream::iter(items.into_iter().map(Ok)).boxed(),
             };
@@ -1398,6 +1410,20 @@ impl Shared {
         Ok(found)
     }
 
+    fn find_trackers(&self, found: &mut [FoundFile]) {
+        let Some(trackers) = self.trackers.get() else {
+            return;
+        };
+        let mut ours = None;
+        for file in found {
+            let grabbed = file.told.grabbed.as_ref();
+            if let Some(theirs) = grabbed.and_then(|grabbed| grabbed.indexer.as_deref()) {
+                let ours = ours.get_or_insert_with(|| trackers());
+                file.tracker = tracker_named(ours.keys(), theirs).cloned();
+            }
+        }
+    }
+
     /// The Media path of each of the item's files held under one that may not be mounted.
     async fn bring(
         &self,
@@ -1417,6 +1443,7 @@ impl Shared {
         })
         .await?;
         located.found = self.read_new(located.found).await?;
+        self.find_trackers(&mut located.found);
         let left_out = located.left_out();
         let (found, outside) = (located.found, located.outside);
         let held_absent: Vec<MediaPathId> = located.absent.into_iter().map(|(id, _)| id).collect();

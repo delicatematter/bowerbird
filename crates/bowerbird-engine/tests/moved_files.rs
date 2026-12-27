@@ -600,6 +600,7 @@ async fn import_upgrade(lib: &Lib) {
                     episodes: vec![],
                     cutoff_met: None,
                     imported_at: None,
+                    told: Default::default(),
                 }],
                 tags: vec![],
                 root_folder: None,
@@ -614,6 +615,8 @@ async fn import_upgrade(lib: &Lib) {
                 episodes: vec![],
                 read: Some(bowerbird_library::FileRead::unread()),
                 imported_at: None,
+                told: Default::default(),
+                tracker: None,
             };
             let tx = c.unchecked_transaction()?;
             let brought = bowerbird_compare::import::import_item(

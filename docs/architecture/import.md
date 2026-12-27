@@ -79,6 +79,14 @@ In setup a folder not seen is asked about ([above](#in-setup-a-run-waits-while-a
 **Because:** both usually mount the library at the same paths, and Bowerbird never moves what a library holds (BEHAVIORS.md 8.11).
 **Revisit if:** files a mapped root folder lacks should read missing, as those under a Media path do.
 
+### What the source knows of a file fills what the file does not say
+**Chose:** each file takes from its `sceneName`, else the Release it was grabbed as, and then from its quality (`source_quality`), only what its own name and headers leave open. Its grab becomes its `recognized` Release and `grabbed_at`. The grab is found through the history: the import record names the file's id and its download, and the grab record of that download names the Release, the indexer and the date. The indexer is matched to a Tracker as Compare matches theirs, and stays empty when none or several fit. Every run does this for held files too.
+**Over:** the file's name alone; a quality or a grab kept in fields of its own; asking each film's or show's history.
+**Because:** a renamed file often says no source, so a remux read as unknown and a smaller encode could replace it. `recognized` is what Tracker points and the Title page read already. Two reads of the whole history cost a call per 1000 records.
+**Limits:** `HDTV-*` and `SDTV` give only a resolution, since the source also uses them where it does not know. Their Release group has no place of its own: it is in the Release name. Seeding rules and cross-seeding go by a Job's download, so an imported grab changes neither.
+**Cost:** a run holds the grabs in memory. An error in the history leaves them out of that run.
+**Revisit if:** a history is so long that an hourly run takes minutes.
+
 ### A file under a Media path not mounted counts as held
 **Chose:** before its items, a run asks `absent` of each Media path, counting a file the source names there as recorded, so an empty folder is absent too. A file under an absent one is held: a show's Want leaves out its episodes, as for a file outside, and a film held only there gets none. The run counts it (`files_absent`) and raises the scan's `scan_refused` Warning; a scan that succeeds closes it.
 **Over:** counting it not found, which wanted every held episode of a show again; refusing the whole run.

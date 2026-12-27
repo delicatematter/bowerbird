@@ -508,6 +508,7 @@ mod tests {
                 episodes: Vec::new(),
                 cutoff_met: None,
                 imported_at: None,
+                told: Default::default(),
             }],
             tags: Vec::new(),
             root_folder: Some(root.into()),
