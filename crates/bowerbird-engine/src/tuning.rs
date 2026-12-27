@@ -283,7 +283,7 @@ fn opens_a_file(connection: &Connection, reach: &Reach) -> Result<bool, StoreErr
             let facts = profile.facts((&held.quality, held.measured, spoken), &provenance);
             facts.score.map(|score| score.total)
         };
-        // One that meets no Level is replaced by any that does, whatever the numbers.
+        // One below every Level is replaced by any that meets one, whatever the numbers.
         if let (Some(was), Some(now)) = (score(&reach.before), score(&reach.after))
             && gained > now.saturating_sub(was)
         {

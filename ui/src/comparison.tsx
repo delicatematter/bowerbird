@@ -15,6 +15,7 @@ import {
   factCell,
   fileFactLines,
   litFact,
+  overMaxLabel,
   capitalized,
   reasonWords,
   targetLabel,
@@ -129,12 +130,13 @@ export function FactTable({ columns, rows }: { columns: string[]; rows: Row[] })
   );
 }
 
-/** One side's fact; a size with its own Level's target under it, unless the row says it once. */
+/** One side's fact; a size with its own Level's target under it, unless the row says it once, and the max it is over. */
 function Cell({ fact, side, target = true }: { fact: Fact; side: Facts; target?: boolean }) {
   return (
     <td className={wholeOf(fact)}>
       {factCell(fact, side)}
       {target && fact === "size" && side.target && <div className="muted comparison-target">{targetLabel(side.target)}</div>}
+      {fact === "size" && side.over_max && <div className="muted comparison-target">{overMaxLabel(side.over_max)}</div>}
     </td>
   );
 }

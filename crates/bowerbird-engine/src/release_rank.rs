@@ -478,7 +478,7 @@ pub(crate) fn held_row(
     };
     let spoken = held.spoken(&by.read.languages);
     let fit = profile.fit_held(&held.quality, held.measured).ok();
-    // One meeting no Level is scored as Decide scores such a Release: below the last Level.
+    // One below every Level is scored as Decide scores a Release that meets none.
     let scored_fit = fit.unwrap_or(Fit {
         level: profile.level_count(),
         on_target: false,

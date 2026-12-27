@@ -11105,7 +11105,7 @@ impl Looking {
 /// How the Part's Profile judges its file on disk.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HeldJudgment {
-    /// The Level it meets, 0 the best; `None` when it meets none.
+    /// The Level it has, 0 the best; `None` below every Level.
     pub level: Option<usize>,
     /// [`CompiledProfile::wants_better`].
     wants_better: bool,
@@ -11113,7 +11113,7 @@ pub(crate) struct HeldJudgment {
     pub off_target: bool,
     /// Off target, whether it is over.
     over_target: Option<bool>,
-    /// Why it meets no Level; never set for a cam, which meets none either.
+    /// Why it is below every Level; never set for a cam, which is too.
     pub unmet: Option<String>,
     /// A Profile judges the file, so a Release may replace it by Level and score, wanting
     /// better or not.

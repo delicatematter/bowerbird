@@ -735,7 +735,7 @@ pub struct WantProgress {
     pub processing: u32,
     pub unreleased: u32,
     /// Of `available`, those whose file the Profile wants better: below its top Level, off
-    /// its target, a cam, or meeting no Level.
+    /// its target, a cam, or below every Level.
     #[serde(default)]
     pub wants_better: u32,
     /// Of `wants_better`, those of a fulfilled Want whose file is off its Level's target: they keep
@@ -752,7 +752,7 @@ text_enum! {
     /// first, as a Release is judged (2.3), then target.
     #[derive(PartialOrd, Ord)]
     pub enum WantsBetterReason ("wants better reason") {
-        // A cam, or a file meeting no Level, is below the top Level too.
+        // A cam, or a file below every Level, is below the top Level too.
         BelowTopLevel = "below_top_level",
         OffTarget = "off_target",
         /// Never set now: only the Want in an Event an older build stored names it.

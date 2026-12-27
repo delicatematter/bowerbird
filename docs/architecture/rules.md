@@ -157,14 +157,15 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 **Because:** the Release and its file then meet the same Level, and a Profile change judges both alike.
 **Revisit if:** Releases are judged on their files' sizes before the download, which a Listing seldom gives.
 
-### A file that meets no Level is below every Level
-**Chose:** a file that meets no Level of its Profile, by resolution or by size, is upgraded like one below the top Level. An open Want searches for it and takes a Release of any Level. A done Want takes any Level from a Feed. A Release that meets no Level is still never taken.
-**Over:** keeping such a file and never replacing it.
-**Because:** an open Want moves toward its target. The cost: a file adopted under a plain name may be a remux over a Level's max, and replacing deletes it. A person who wants it kept sets the Title to Locked.
+### A held file over a max keeps its Level, and one that takes none is below every Level
+**Chose:** a held file that meets no Level takes the first of its resolution whose min it meets, whatever that Level's max and compression. The score then decides, with its size off target. One that takes none even so, by resolution or under every min, is below every Level. It is upgraded like one below the top Level. An open Want searches for it and takes a Release of any Level. A done Want takes any Level from a Feed. A Release that meets no Level is still never taken.
+**Over:** no Level for a file over the max, which let a 1080p Release replace a 2160p file with no score compared; a rule that a lower resolution never replaces a higher one, an exception to the score; storing the Level a file was taken at, which a change to the Profile makes wrong.
+**Because:** a file larger than its Level allows is a size mismatch, not a worse file, and tuning a max must not open the Library to any Release. An open Want still moves a file below every Level toward its target.
+The cost: a compressed file over the min of a lossless Level counts as that Level, so its size, not its name, ranks it.
 **Revisit if:** the quality of every adopted file is read from the media.
 
 ### Lossless is read from the name
-**Chose:** with `Level.compression`, `lossless` takes the parser's `remux` and `disc`, and `compressed` all else. A Level without it takes both. A name that states no source is compressed. A held file goes by the name it is recognized by, or by its size: one of a Level's resolution within `tolerance` of that Level's target meets it.
+**Chose:** with `Level.compression`, `lossless` takes the parser's `remux` and `disc`, and `compressed` all else. A Level without it takes both. A name that states no source is compressed. A held file goes by the name it is recognized by, or by its size: one of a Level's resolution within `tolerance` of that Level's target meets it, and one that meets no Level goes by resolution and min alone.
 **Over:** size alone; every `UHD BluRay` as lossless.
 **Because:** 18% of 1080p remuxes are under 10 GB/h, the size of an encode. Most names with `UHD BluRay` and no more are encodes.
 A held file is on disk, so its size can stand in for a name that says nothing (on the owner's word).

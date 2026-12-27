@@ -1579,7 +1579,7 @@ pub struct TitleFile {
     pub wants_better: bool,
     /// What it looks for in its place; null unless `wants_better`.
     pub seeks: Option<Seeks>,
-    /// Why it meets no Level of the Profile, when it meets none.
+    /// Why it is below every Level of the Profile, when it is.
     pub unmet: Option<String>,
     /// Its HDR is not known: no read of its headers has worked, and its name states none.
     /// `quality.hdr` is then null without meaning SDR.

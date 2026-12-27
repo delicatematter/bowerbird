@@ -102,8 +102,8 @@ pub type OfferedFit<'a> = (&'a Quality, &'a Fit, Spoken);
 pub struct AtTarget {
     /// Whether that file would replace it.
     pub better: bool,
-    /// Whether the held one's resolution and compression are the first Level's, or its size
-    /// stands for the compression ([`CompiledProfile::fit_held`]).
+    /// Whether the held one's resolution and compression are the first Level's, or it takes that
+    /// Level by its size ([`CompiledProfile::fit_held`]).
     pub quality_met: bool,
     /// The size aimed for; with no target there, the held one's brought into the Level's range,
     /// and `None` when its quality is another.
@@ -307,11 +307,30 @@ impl CompiledProfile {
 
     /// [`Self::fit`] for a file on disk. It also meets a Level of its resolution whose target its
     /// size is on, whatever compression its name gives: a file is not replaced only because its
-    /// name does not say what it is.
+    /// name does not say what it is. One that meets none takes the first Level of its resolution
+    /// whose min it meets, so a file too large for its Level is off target there. The rest are
+    /// below every Level.
     pub fn fit_held(&self, on_disk: &Quality, measured: Measured) -> Result<Fit, Unmet> {
-        self.fit_where(on_disk, measured, |level| {
+        let met = self.fit_where(on_disk, measured, |level| {
             self.takes_held(level, on_disk, measured)
-        })
+        });
+        if matches!(met, Ok(_) | Err(Unmet::PreRelease(_))) {
+            return met;
+        }
+        let per_hour = measured.gb_per_hour();
+        let of_resolution =
+            |level: &Level| (level.resolution).takes(on_disk.resolution, on_disk.source);
+        let without_max = self.levels.iter().position(|level| {
+            let (min, _) = level.ends();
+            of_resolution(level)
+                && min.is_none_or(|min| {
+                    per_hour.is_some_and(|size| size >= min.gb_per_hour() - EPSILON)
+                })
+        });
+        match without_max {
+            Some(index) => Ok(self.fitted(index, measured.bytes_per_hour(), on_disk)),
+            None => self.fit_where(on_disk, measured, of_resolution),
+        }
     }
 
     fn takes_held(&self, level: &Level, on_disk: &Quality, measured: Measured) -> bool {
@@ -408,7 +427,7 @@ impl CompiledProfile {
         }
     }
 
-    /// Whether a better release is still looked for. A file that meets no Level, a cam among
+    /// Whether a better release is still looked for. A file below every Level, a cam among
     /// them, always wants better. Points never make a file want better: HDR
     /// and language are points like any other.
     pub fn wants_better(&self, on_disk: &Quality, measured: Measured) -> bool {
@@ -471,7 +490,14 @@ impl CompiledProfile {
             }),
             incomplete: false,
             target: fit.and_then(|fit| self.target(fit.level)),
+            over_max: fit.and_then(|fit| self.max_passed(&fit)),
         }
+    }
+
+    /// The max of the Level a file has, when its size is over it.
+    fn max_passed(&self, fit: &Fit) -> Option<Rate> {
+        let (_, max) = self.levels.get(fit.level)?.ends();
+        max.filter(|max| fit.bytes_per_hour.is_some_and(|bytes| bytes > max.bytes()))
     }
 
     /// Better as a Release ranks (BEHAVIORS 2.3), by its score, Level and language among its
@@ -536,6 +562,7 @@ impl CompiledProfile {
             score: Some(score.clone()),
             incomplete: false,
             target: self.target(candidate.level),
+            over_max: None,
         };
         let reason = if candidate_in.points.is_none() {
             ComparisonReason::LanguageUnlisted
@@ -572,8 +599,8 @@ impl CompiledProfile {
     /// replaces. `None` for a Profile with no Level.
     pub fn at_target(&self, on_disk: &Quality, measured: Measured, kind: Kind) -> Option<AtTarget> {
         let level = self.levels.first()?;
-        let quality_met =
-            pre_release(on_disk).is_none() && self.takes_held(level, on_disk, measured);
+        let quality_met = (self.fit_held(on_disk, measured)).is_ok_and(|fit| fit.level == 0)
+            || (pre_release(on_disk).is_none() && self.takes_held(level, on_disk, measured));
         let rate = level.target.or_else(|| {
             let held = Rate::per_hour(Size::from_bytes(measured.bytes_per_hour()?));
             let (min, max) = level.ends();
@@ -873,7 +900,7 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any(),
                 ComparisonReason::HeldNoLevel,
-                ["no Level, 720p", "Level 1, 2160p"],
+                ["Below, 720p", "Level 1, 2160p"],
             ),
             (
                 &four_k,
@@ -1727,50 +1754,201 @@ mod tests {
         );
     }
 
-    /// A file that meets no Level is replaced by one that meets any, by an
-    /// open Want and a done one alike.
+    /// 2160p compressed from 3 to 23 GB/h near 9, then 1080p from 0.8 to 30 GB/h near 20, by the
+    /// default points.
+    fn compressed_4k() -> CompiledProfile {
+        compiled(json!({ "levels": [
+            { "resolution": "2160p", "compression": "compressed", "prefer_hdr": true,
+              "min": "3GB/h", "max": "23GB/h", "target": "9GB/h" },
+            { "resolution": "1080p",
+              "min": "0.8GB/h", "max": "30GB/h", "target": "20GB/h" },
+        ] }))
+        .with_scoring(Scoring::default())
+    }
+
+    /// A held file that fits no Level takes the first of its resolution whose min it meets, and
+    /// with none it is below every Level. A Release over a max still meets none.
     #[test]
-    fn a_file_outside_every_level_is_replaced_by_any_level() {
-        let profile = plain();
-        let low = profile.fit(
-            &FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality,
-            at(2.0),
-        );
-        let offered = low.unwrap();
-        for size in [0.5, 12.0] {
-            assert!(profile.wants_better(&hd(), at(size)), "{size}");
-            assert!(profile.wants_better(&hd(), at(size)), "{size}");
-            let upgrade = profile.upgrade(
-                (&hd(), at(size), ORIGINAL),
-                (&Quality::default(), &offered, ORIGINAL),
-                &UNKNOWN,
-                Kind::Film,
-            );
-            assert!(upgrade.better, "{size}");
-            assert_eq!(upgrade.reason, ComparisonReason::HeldNoLevel, "{upgrade:?}");
-            assert!(
-                profile
-                    .upgrade(
-                        (&hd(), at(size), ORIGINAL),
-                        (&Quality::default(), &offered, ORIGINAL),
-                        &UNKNOWN,
-                        Kind::Film
-                    )
-                    .better
+    fn a_held_file_over_a_max_keeps_the_level_and_one_under_every_min_is_below() {
+        let two = compressed_4k();
+        let split = compiled(json!({ "levels": [
+            { "resolution": "2160p", "min": "20GB/h", "max": "30GB/h" },
+            { "resolution": "2160p", "min": "3GB/h", "max": "15GB/h" },
+            { "resolution": "1080p", "min": "2GB/h", "max": "10GB/h" },
+        ] }));
+        let any = compiled(json!({ "levels": [
+            { "resolution": "2160p", "min": "3GB/h", "max": "15GB/h" },
+            { "resolution": "any", "min": "2GB/h", "max": "10GB/h" },
+        ] }));
+        for (case, profile, name, size, level, over_max) in [
+            (
+                "over the max",
+                &two,
+                "Dune 2021 2160p DV HDR10",
+                32.4,
+                Some(0),
+                Some("23GB/h"),
+            ),
+            (
+                "a remux over it",
+                &two,
+                "Dune.2021.2160p.BluRay.REMUX-A",
+                60.0,
+                Some(0),
+                Some("23GB/h"),
+            ),
+            (
+                "a remux in its range",
+                &two,
+                "Dune.2021.2160p.BluRay.REMUX-A",
+                20.0,
+                Some(0),
+                None,
+            ),
+            (
+                "over the max of the second",
+                &two,
+                "Dune 2021 1080p",
+                40.0,
+                Some(1),
+                Some("30GB/h"),
+            ),
+            (
+                "over the max of both",
+                &split,
+                "Dune 2021 2160p",
+                40.0,
+                Some(0),
+                Some("30GB/h"),
+            ),
+            (
+                "under a min, over the next max",
+                &split,
+                "Dune 2021 2160p",
+                17.0,
+                Some(1),
+                Some("15GB/h"),
+            ),
+            (
+                "under every min of its resolution",
+                &split,
+                "Dune 2021 2160p",
+                2.5,
+                None,
+                None,
+            ),
+            ("under every min", &two, "Dune 2021 1080p", 0.7, None, None),
+            (
+                "a resolution with no Level",
+                &two,
+                "Dune 2021 720p",
+                40.0,
+                None,
+                None,
+            ),
+            ("an unknown resolution", &two, "Dune 2021", 32.4, None, None),
+            (
+                "an unknown resolution, over Any",
+                &any,
+                "Dune 2021",
+                32.4,
+                Some(1),
+                Some("10GB/h"),
+            ),
+            (
+                "under a min, over Any",
+                &any,
+                "Dune 2021 2160p",
+                2.5,
+                Some(1),
+                None,
+            ),
+            ("a cam", &two, "Dune.2021.2160p.HDCAM-A", 32.4, None, None),
+        ] {
+            let quality = FilmParser.parse(name).quality;
+            let held = profile.fit_held(&quality, at(size));
+            assert_eq!(held.ok().map(|fit| fit.level), level, "{case}");
+            let facts = profile.facts((&quality, at(size), ORIGINAL), &UNKNOWN);
+            assert_eq!(facts.level, level.map(|level| level + 1), "{case}");
+            assert_eq!(facts.score.is_some(), level.is_some(), "{case}");
+            let over = facts.over_max.map(|max| max.to_string());
+            assert_eq!(over.as_deref(), over_max, "{case}");
+            if over_max.is_some() {
+                assert!(
+                    profile.fit(&quality, at(size)).is_err(),
+                    "{case}: a Release"
+                );
+            }
+        }
+        let unsized_file = Measured {
+            bytes: None,
+            ..at(1.0)
+        };
+        assert!(two.fit_held(&uhd(), unsized_file).is_err(), "unknown size");
+    }
+
+    /// A film and an episode of 32.4 GB/h in Dolby Vision, over the 23 GB/h max of its Level.
+    #[test]
+    fn a_held_file_over_its_max_is_replaced_by_score_and_one_below_by_any_level() {
+        use ComparisonReason::{HeldNoLevel, LevelDown, ScoreShort, ScoreUp};
+        let profile = compressed_4k();
+        let large = FilmParser.parse("Dune 2021 2160p DV HDR10").quality;
+        let sd = FilmParser.parse("Dune 2021 480p").quality;
+        let (hd_release, uhd_release) = (hd(), uhd());
+        let dolby = FilmParser
+            .parse("Dune.2021.2160p.WEB-DL.DV.HDR10-A")
+            .quality;
+        for (kind, minutes) in [(Kind::Film, 129), (Kind::Show, 47)] {
+            let sized = |gb_per_hour: f64| Measured {
+                bytes: Some(bytes(gb_per_hour * f64::from(minutes) / 60.0)),
+                running: Running::known(minutes),
+                hdr_unread: false,
+            };
+            for (case, held, size, release, release_size, reason) in [
+                ("1080p", &large, 32.4, &hd_release, 0.981, LevelDown),
+                (
+                    "1080p at its target",
+                    &large,
+                    32.4,
+                    &hd_release,
+                    20.0,
+                    LevelDown,
+                ),
+                (
+                    "small 2160p, no HDR",
+                    &large,
+                    32.4,
+                    &uhd_release,
+                    3.26,
+                    ScoreShort,
+                ),
+                ("2160p on target", &large, 32.4, &dolby, 9.0, ScoreUp),
+                (
+                    "1080p over 2160p under its min",
+                    &large,
+                    2.0,
+                    &hd_release,
+                    0.981,
+                    HeldNoLevel,
+                ),
+                ("1080p over 480p", &sd, 1.0, &hd_release, 0.981, HeldNoLevel),
+            ] {
+                let fit = profile.fit(release, sized(release_size)).unwrap();
+                let compared = profile.upgrade(
+                    (held, sized(size), ORIGINAL),
+                    (release, &fit, ORIGINAL),
+                    &UNKNOWN,
+                    kind,
+                );
+                assert_eq!(compared.reason, reason, "{kind}, {case}: {compared:?}");
+            }
+            assert!(profile.wants_better(&large, sized(32.4)), "{kind}");
+            assert_eq!(
+                profile.over_target(&large, sized(32.4)),
+                Some(true),
+                "{kind}"
             );
         }
-        let held = profile.fit(&hd(), at(2.7)).unwrap();
-        assert!(!profile.wants_better(&hd(), at(2.7)), "top Level");
-        assert!(
-            !profile
-                .upgrade(
-                    (&hd(), at(2.7), ORIGINAL),
-                    (&Quality::default(), &held, ORIGINAL),
-                    &UNKNOWN,
-                    Kind::Film
-                )
-                .better
-        );
     }
 
     #[test]
@@ -2142,11 +2320,11 @@ mod tests {
             ("Dune 2021 2160p", 32.0, Some(0), false),
             ("Dune 2021 2160p", 48.0, Some(0), false),
             ("Dune.2021.2160p.WEB-DL-A", 40.0, Some(0), false),
-            ("Dune 2021 2160p", 31.9, None, true),
-            ("Dune 2021 2160p", 48.1, None, true),
+            ("Dune 2021 2160p", 29.9, Some(0), true),
+            ("Dune 2021 2160p", 55.1, Some(0), true),
             ("Dune 2021 2160p", 20.0, Some(1), true),
             ("Dune 2021 1080p", 20.0, Some(2), true),
-            ("Dune 2021 1080p", 25.0, None, true),
+            ("Dune 2021 1080p", 25.0, Some(2), true),
             ("Dune 2021", 40.0, None, true),
             ("Dune.2021.2160p.HDCAM-A", 40.0, None, true),
         ] {
@@ -2169,8 +2347,8 @@ mod tests {
     }
 
     /// The default threshold of 500 points, 1080p near 3 GB/h: half way to an end of the range
-    /// is replaced. A Profile with no target replaces no file its Level takes, and one out of
-    /// its range aims for the nearest end.
+    /// is replaced. A Profile with no target replaces no file its Level takes, one over its max
+    /// among them.
     #[test]
     fn at_target_says_whether_quality_or_size_falls_short() {
         let near =
@@ -2218,7 +2396,7 @@ mod tests {
                 &largest,
                 "Dune.2021.1080p.WEB-DL-A",
                 30,
-                (true, true, gb(11)),
+                (false, true, gb(11)),
             ),
             (
                 "no target, another",
