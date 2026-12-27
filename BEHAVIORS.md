@@ -1446,7 +1446,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Episodes that both sides took from one season pack show as one row.
 
-  Compare starts for Radarr and for Sonarr apart, once Bowerbird can judge what that app grabs. That app's import is in, a feed was read, and no scan is left. Until then the app has no row. What it grabbed before that is no row and is in no count, also after a new version.
+  Compare starts for Radarr and for Sonarr apart, once Bowerbird can judge what that app grabs. That app's import is in, a feed was read, and no scan is left. Until then the app has no row. What it grabbed before that is no row and is in no count, also after a new version. A release Bowerbird chose for that film or episode is still a row, however far back the list reads.
 
   A film or episode whose own first search for what is missing (3.2) has not run yet is no row when they grab it. Its row comes once that search has run. One that needs no such search is a row at once.
 

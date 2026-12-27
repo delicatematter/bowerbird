@@ -868,8 +868,6 @@ fn compare(
             compared_from.insert(*source, from);
         }
     }
-    // What they grabbed before Bowerbird could judge it.
-    let mut grabbed_before: HashSet<Key> = HashSet::new();
     let mut joined: BTreeMap<Key, Joined> = BTreeMap::new();
     let choices = shadow_choices(connection, &from)?;
     let chose: Vec<(&JobId, &str)> = (choices.iter())
@@ -951,9 +949,6 @@ fn compare(
     let searches = compare_search::kept(connection, &from)?;
     for (source, id, record) in their_records(connection, &from, sources)? {
         if (compared_from.get(&source)).is_none_or(|from| record.at < *from) {
-            if record.kind == RecordKind::Grabbed {
-                grabbed_before.insert(Key::of(&record.part));
-            }
             continue;
         }
         let kind = match record.part {
@@ -1017,9 +1012,7 @@ fn compare(
     joined.retain(|key, entry| {
         let waits = (entry.source(key))
             .is_some_and(|of| sources.contains(&of) && !compared_from.contains_key(&of));
-        // Beside Bowerbird's choice their side would read as nothing, and they did grab.
-        let theirs_before = grabbed_before.contains(key) && entry.grabs().next().is_none();
-        !waits && !theirs_before && entry.chose_since(since)
+        !waits && entry.chose_since(since)
     });
     let titles = titles(connection, joined.keys())?;
     for (key, entry) in &mut joined {

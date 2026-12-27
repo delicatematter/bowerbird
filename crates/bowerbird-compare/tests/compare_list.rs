@@ -2857,9 +2857,9 @@ async fn warnings_count_those_not_dismissed() {
     assert_eq!(list["warnings"], 2, "{list}");
 }
 
-/// A grab from before its app is compared is no row and no count, also beside a choice of
-/// Bowerbird's: their side would read as nothing. An app not compared yet has no row at all, and
-/// the other app's rows stay.
+/// A grab from before its app is compared is no row and no count. Bowerbird's choice for that
+/// film is a row, whether or not `since` reaches back to the grab. An app not compared yet has no
+/// row at all, and the other app's rows stay.
 #[tokio::test]
 async fn only_grabs_from_when_their_app_is_compared_are_rows() {
     let world = World::new(true).await;
@@ -2867,7 +2867,7 @@ async fn only_grabs_from_when_their_app_is_compared_are_rows() {
     world.grab(3.0, film(1), "Long.Tide.2024.1080p-GRP").await;
     let (chosen, part) = world.film("Copper Fields", 2).await;
     world
-        .grab(3.0, film(2), "Copper.Fields.2024.1080p-GRP")
+        .grab(72.0, film(2), "Copper.Fields.2024.1080p-GRP")
         .await;
     world
         .choose(1.0, &chosen, &[part], "Copper.Fields.2024.1080p-GRP")
@@ -2893,13 +2893,20 @@ async fn only_grabs_from_when_their_app_is_compared_are_rows() {
         [
             ("Quiet Harbor".into(), "their_nothing".into()),
             ("Quiet Harbor".into(), "matched".into()),
+            ("Copper Fields".into(), "their_nothing".into()),
             ("Amber Coast".into(), "bowerbird_nothing".into()),
         ],
         "{list}"
     );
-    assert_eq!(list["counts"], json!({"matched": 1, "differed": 2}));
-    let lines = list["items"][2]["theirs"]["lines"].as_array().unwrap();
-    assert_eq!(lines.len(), 1, "{list}");
+    assert_eq!(list["counts"], json!({"matched": 1, "differed": 3}));
+    for (row, count) in [(2, 0), (3, 1)] {
+        let lines = list["items"][row]["theirs"]["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), count, "{list}");
+    }
+    let short = world
+        .list(json!({"since": date::timestamp(world.ago(24.0))}))
+        .await;
+    assert_eq!(words(&short), words(&list), "{short}");
 
     world
         .with(|c| {
@@ -2910,7 +2917,10 @@ async fn only_grabs_from_when_their_app_is_compared_are_rows() {
     let list = world.list(json!({})).await;
     assert_eq!(
         words(&list),
-        [("Amber Coast".into(), "bowerbird_nothing".into())],
+        [
+            ("Copper Fields".into(), "their_nothing".into()),
+            ("Amber Coast".into(), "bowerbird_nothing".into()),
+        ],
         "{list}"
     );
 }
