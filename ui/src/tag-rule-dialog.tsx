@@ -81,14 +81,14 @@ export function TagRuleDialog({ rule, taken, onDone, onClose }: { rule?: TagRule
               ))}
             </select>
             {change === "add_facts" ? (
-              <WordChips values={edited.add_facts ?? []} words={TAG_FACTS} add="Fact" onChange={(add_facts) => edit({ add_facts })} />
+              <WordChips values={edited.add_facts ?? []} of="fact" words={TAG_FACTS} add="Fact" onChange={(add_facts) => edit({ add_facts })} />
             ) : (
               <TagChips tags={edited[change] ?? []} onChange={(tags) => edit({ [change]: tags })} />
             )}
             <BinButton
               remove
               word="Remove"
-              what={CHANGES[change]}
+              what={`Tag change: ${CHANGES[change]}`}
               onDelete={() => {
                 edit({ [change]: [] });
                 setShown(shown.filter((one) => one !== change));
@@ -203,16 +203,17 @@ function useMatches(rule: TagRule, whole: boolean): Matched {
 function Values({ condition, onChange }: { condition: TagCondition; onChange: (values: string[]) => void }) {
   const { fact, test, values } = condition;
   const info = factInfo(fact);
-  if (info?.words) return <WordChips values={values} words={Object.fromEntries(info.words.map((word) => [word, valueWord(fact, word)]))} add={`Add ${info.word}`} or onChange={onChange} />;
+  if (info?.words) return <WordChips values={values} of={info.word} words={Object.fromEntries(info.words.map((word) => [word, valueWord(fact, word)]))} add={`Add ${info.word}`} or onChange={onChange} />;
   if (info?.holds === "list") return <ListChips values={values} onChange={onChange} />;
   const one = takesOne(test);
   return <ValueChips fact={fact} values={values} full={one && values.length > 0} onChange={onChange} />;
 }
 
-type ChipsProps = { values: string[]; word: (value: string) => string; or?: boolean; onRemove: (value: string) => void; children: ReactNode };
+type ChipsProps = { values: string[]; word: (value: string) => string; /** What a value is, before it in the question: `Tag`. */ of: string; or?: boolean; onRemove: (value: string) => void; children: ReactNode };
 
 /** The values held, each with its ×, then the box that adds one. */
-function Chips({ values, word, or, onRemove, children }: ChipsProps) {
+function Chips({ values, word, of, or, onRemove, children }: ChipsProps) {
+  const named = (value: string) => `${of} ${word(value)}`;
   return (
     <ul className="tags tag-editor rule-chips">
       {values.flatMap((value, at) => [
@@ -225,7 +226,7 @@ function Chips({ values, word, or, onRemove, children }: ChipsProps) {
           : []),
         <li key={value} className="tag type-small">
           {word(value)}
-          <ButtonLink label={`Remove ${word(value)}`} confirm={deleteOf(word(value), "Remove")} onClick={() => onRemove(value)}>
+          <ButtonLink label={`Remove ${named(value)}`} confirm={deleteOf(named(value), "Remove")} onClick={() => onRemove(value)}>
             ×
           </ButtonLink>
         </li>,
@@ -237,10 +238,10 @@ function Chips({ values, word, or, onRemove, children }: ChipsProps) {
 
 const without = (values: string[], value: string) => values.filter((one) => one !== value);
 
-function WordChips({ values, words, add, or, onChange }: { values: string[]; words: Record<string, string>; add: string; or?: boolean; onChange: (values: string[]) => void }) {
+function WordChips({ values, of, words, add, or, onChange }: { values: string[]; of: string; words: Record<string, string>; add: string; or?: boolean; onChange: (values: string[]) => void }) {
   const left = Object.keys(words).filter((word) => !values.includes(word));
   return (
-    <Chips values={values} word={(value) => words[value] ?? value} or={or} onRemove={(value) => onChange(without(values, value))}>
+    <Chips values={values} of={of} word={(value) => words[value] ?? value} or={or} onRemove={(value) => onChange(without(values, value))}>
       {left.length > 0 && (
         <select aria-label={add} value="" onChange={(event) => onChange([...values, event.target.value])}>
           <option value="" disabled hidden>
@@ -264,7 +265,7 @@ function ListChips({ values, onChange }: { values: string[]; onChange: (values: 
   if (lists.status === "failed") return <ErrorBox error={lists.error} />;
   const ids = (lists.value.kinds[0]?.items ?? []).map(({ id }) => id);
   if (ids.length + values.length === 0) return <span className="muted">No Lists</span>;
-  return <WordChips values={values} words={Object.fromEntries(ids.map((id) => [id, id]))} add="Add List" or onChange={onChange} />;
+  return <WordChips values={values} of="List" words={Object.fromEntries(ids.map((id) => [id, id]))} add="Add List" or onChange={onChange} />;
 }
 
 /** Enter adds what is typed, and so does leaving the box, so Done never drops a value. */
@@ -282,7 +283,7 @@ function ValueChips({ fact, values, full, onChange }: { fact: string; values: st
     if (value !== "" && !values.includes(value)) onChange([...values, value]);
   };
   return (
-    <Chips values={values} word={(value) => valueWord(fact, value)} or onRemove={(value) => onChange(without(values, value))}>
+    <Chips values={values} of={info?.word ?? "value"} word={(value) => valueWord(fact, value)} or onRemove={(value) => onChange(without(values, value))}>
       {!full && (
         <div className="toolbar">
           <input
@@ -316,7 +317,7 @@ function ValueChips({ fact, values, full, onChange }: { fact: string; values: st
 
 function TagChips({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
   return (
-    <Chips values={tags} word={(tag) => tag} onRemove={(tag) => onChange(without(tags, tag))}>
+    <Chips values={tags} of="Tag" word={(tag) => tag} onRemove={(tag) => onChange(without(tags, tag))}>
       <TagAdder has={tags} onAdd={(tag) => onChange([...without(tags, tag), tag])} />
     </Chips>
   );

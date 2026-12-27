@@ -321,7 +321,7 @@ function FoundLine({ row, found, answers, ask, forget }: { row: OfferRow; found:
         <ConnectButton name={row.name} itself={connectsItself(row, typed, tested !== undefined)} typed={typed} disabled={!isComplete(row, typed) || errors.length > 0} known={!tested || edited ? undefined : answers[tested.id]} connect={connect}>
           <BinButton
             word="Remove"
-            what={row.name}
+            what={row.tracker ? `Tracker ${row.name}` : `${PROWLARR} connection`}
             onDelete={async () => {
               if (tested) forget([tested.id]);
               found.drop(row);
@@ -440,7 +440,7 @@ function Trackers({ onTyped, onGiven, offers, loading, answers, ask, forget, lis
                     <ConnectButton name={name} known={answers[id]} connect={() => ask(id, input)}>
                       <BinButton
                         word="Remove"
-                        what={name}
+                        what={id === PICKED_PROWLARR ? `${PROWLARR} connection` : `Tracker ${name}`}
                         onDelete={async () => {
                           forget([id]);
                           setList((was) => was.filter((one) => one.id !== id));
