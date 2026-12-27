@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadClientKind,
-    DownloadFiles, FetchedLink, RemoveFiles,
+    DownloadFiles, FetchedLink, RemoveFiles, TorrentFile,
 };
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{ErrorKind, OperationError, Release, blocking};
@@ -354,15 +354,20 @@ impl Deluge {
         release: &Release,
         fetched: FetchedLink,
         folder: &Path,
+        paused: bool,
     ) -> Result<ClientDownloadId, OperationError> {
         let folder = self.paths().theirs(folder)?;
         let refused = |message| OperationError::new(ErrorKind::InvalidInput, message);
         // An add takes no label, so its name says whose it is until it has one.
-        let options = json!({
+        let mut options = json!({
             "download_location": folder.to_string_lossy(),
             "name": format!("{}{}", release.name, self.mark()),
             "move_completed": false,
         });
+        // Left out otherwise: Deluge's own setting says whether it starts.
+        if paused {
+            options["add_paused"] = json!(true);
+        }
         // The last is the name it keeps: an empty one is the torrent's own, which a magnet has not
         // got yet.
         let (method, params, unreadable, name) = match &fetched {
@@ -420,6 +425,43 @@ impl Deluge {
                 ),
             )),
         }
+    }
+
+    async fn add_to_check(
+        &self,
+        release: &Release,
+        torrent: &TorrentFile,
+        folder: &Path,
+    ) -> Result<ClientDownloadId, OperationError> {
+        let upload = FetchedLink::Torrent(torrent.clone());
+        let id = self.add_fetched(release, upload, folder, true).await?;
+        self.check_files(&id).await?;
+        Ok(id)
+    }
+
+    /// Deluge starts a torrent for its check and stops it after. One it restarted in the middle of
+    /// goes on by itself, so it may fetch next to nothing until [`Self::begin`].
+    async fn check_files(&self, id: &ClientDownloadId) -> Result<(), OperationError> {
+        self.limit(id, ONE_BYTE_A_SECOND).await?;
+        self.call::<Value>("core.force_recheck", json!([[id.as_str()]]))
+            .await?;
+        Ok(())
+    }
+
+    async fn begin(&self, id: &ClientDownloadId) -> Result<(), OperationError> {
+        self.labeled(id.as_str()).await?.ok_or_else(|| gone(id))?;
+        self.limit(id, NO_LIMIT).await?;
+        self.call::<Value>("core.resume_torrent", json!([id.as_str()]))
+            .await?;
+        Ok(())
+    }
+
+    /// `speed` is in KiB a second.
+    async fn limit(&self, id: &ClientDownloadId, speed: f64) -> Result<(), OperationError> {
+        let options = json!([[id.as_str()], {"max_download_speed": speed}]);
+        self.call::<Value>("core.set_torrent_options", options)
+            .await?;
+        Ok(())
     }
 
     /// Labels a torrent this added, then takes the mark off its name.
@@ -509,6 +551,10 @@ struct LabelOptions {
     move_completed_path: PathBuf,
 }
 
+/// The least Deluge can be told: 0 is no limit.
+const ONE_BYTE_A_SECOND: f64 = 1.0 / 1024.0;
+const NO_LIMIT: f64 = -1.0;
+
 /// What an add answers for a file or magnet it cannot use.
 const CANNOT_READ: [&str; 2] = [
     "Unable to add torrent, decoding filedump failed",
@@ -553,7 +599,27 @@ impl DownloadClient for Deluge {
         fetched: FetchedLink,
         folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
-        self.add_fetched(release, fetched, folder).boxed()
+        self.add_fetched(release, fetched, folder, false).boxed()
+    }
+
+    fn add_over_files<'a>(
+        &'a self,
+        release: &'a Release,
+        torrent: &'a TorrentFile,
+        folder: &'a Path,
+    ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
+        self.add_to_check(release, torrent, folder).boxed()
+    }
+
+    fn check_again<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.check_files(id).boxed()
+    }
+
+    fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.begin(id).boxed()
     }
 
     fn ids_of(&self, _: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId> {

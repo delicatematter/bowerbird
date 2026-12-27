@@ -19,7 +19,7 @@ use bowerbird_http::HttpClient;
 use bowerbird_indexers::rtorrent::{RTorrent, RTorrentSettings};
 use serde_json::json;
 
-use made_torrent::{bytes, release, torrent};
+use made_torrent::{also_on, bytes, release, torrent};
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
@@ -195,4 +195,73 @@ async fn the_client_reads_a_real_rtorrent() {
     let error = refused.list().await.unwrap_err();
     assert_eq!(error.message, UNAUTHORIZED, "{error:?}");
     assert_eq!(error.client_state, Some(ClientState::Refused), "{error:?}");
+}
+
+/// The very same file seeds under both torrents; one a byte off stays stopped, and goes with the
+/// file as it was.
+#[tokio::test]
+#[ignore = "needs an rTorrent of your own: tests/fixtures/rtorrent/README.md"]
+async fn a_torrent_seeds_over_files_already_there_at_a_real_rtorrent() {
+    let live = Live::from_env();
+    let (client, _a) = live.client("bowerbird-live", &live.password);
+    let name = format!("bowerbird-over-{}.bin", std::process::id());
+    let data = bytes(&name, 40_000);
+    let folder = live.here.join("own");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join(&name);
+    std::fs::write(&file, &data).unwrap();
+    let own = add(&client, &torrent(&name, &data, false), &folder)
+        .await
+        .unwrap();
+    let _ = settled(&client, &own, DownloadState::Completed).await;
+
+    let over = async |data: &[u8]| {
+        let torrent = TorrentFile(also_on("away", &torrent(&name, data, false)));
+        let id = client.add_over_files(&release(), &torrent, &folder).await;
+        let id = id.unwrap();
+        let checked = until(&client, &id, |one| {
+            matches!(one.state, DownloadState::Completed | DownloadState::Paused)
+                && one.progress > 0.0
+        });
+        (id.clone(), checked.await)
+    };
+    let (same, checked) = over(&data).await;
+    assert!(checked.progress >= 1.0, "{checked:?}");
+    client.start(&same).await.unwrap();
+    let started = until(&client, &same, |one| one.state == DownloadState::Completed).await;
+    assert_eq!(started.state, DownloadState::Completed, "{started:?}");
+    client.remove(&same, RemoveFiles::Keep).await.unwrap();
+    let gone = client.start(&same).await.unwrap_err();
+    assert_eq!(gone.kind, ErrorKind::NotFound, "{gone:?}");
+
+    let mut off = data.clone();
+    off[39_999] ^= 1;
+    let (short, checked) = over(&off).await;
+    assert_eq!(checked.state, DownloadState::Paused, "{checked:?}");
+    assert!(checked.progress < 1.0, "{checked:?}");
+    client.remove(&short, RemoveFiles::Keep).await.unwrap();
+
+    let held = client.downloads(std::slice::from_ref(&own)).await.unwrap();
+    assert_eq!(held[0].state, DownloadState::Completed, "{held:?}");
+    client.remove(&own, RemoveFiles::Delete).await.unwrap();
+}
+
+async fn until(
+    client: &RTorrent,
+    id: &ClientDownloadId,
+    done: impl Fn(&ClientDownload) -> bool,
+) -> ClientDownload {
+    let started = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(100));
+    loop {
+        tick.tick().await;
+        let one = client
+            .downloads(std::slice::from_ref(id))
+            .await
+            .unwrap()
+            .remove(0);
+        if done(&one) || started.elapsed() > DEADLINE {
+            return one;
+        }
+    }
 }

@@ -121,8 +121,8 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **The download client gets a torrent over files already there:** `Engine::cross_seed` → `DownloadClient::add_over_files`, `DownloadClient::start`
 - **Starts from:** a placed Download whose Release another Tracker has, with that Tracker's `cross_seeding.enabled` on.
 - **Can touch:** the Download's files, if the client wrote to them. A library file can be a hard link to one.
-- **Held by:** the torrent must list the same names and sizes, in a way no client reads otherwise (`unambiguous_torrent_files`), and its every piece is read from the files first. The client gets it stopped and is told to start only once its own check says 100%. Short of that twice, it is removed with `Keep`.
-- **Tests:** `cross_seeds.rs`: `a_release_with_other_files_is_never_added`, `a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept`, `a_cross_seed_whole_at_its_second_check_seeds`; `a_torrent_another_reader_could_read_otherwise_is_ambiguous`; `qbittorrent_live.rs`, `transmission_live.rs`
+- **Held by:** the torrent must list the same names and sizes, in a way no client reads otherwise (`unambiguous_torrent_files`), and its every piece is read from the files first. The client gets it stopped and is told to start only once its own check says 100%. Short of that twice, it is removed with `Keep`. Deluge starts it for the check, so there it may fetch one byte a second until then ([deluge.md](deluge.md)).
+- **Tests:** `cross_seeds.rs`: `a_release_with_other_files_is_never_added`, `a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept`, `a_cross_seed_whole_at_its_second_check_seeds`; `a_torrent_another_reader_could_read_otherwise_is_ambiguous`; `a_torrent_goes_over_files_paused_held_back_and_checked` in `deluge_flow.rs`; each client's `*_live.rs`
 
 **Bowerbird deletes a Download's files for rTorrent:** `RTorrent::remove` → `confined::remove_file`, `confined::remove_empty_dirs`
 - **Starts from:** the entry above, with `Delete`, when rTorrent is the client. It deletes no files itself ([rtorrent.md](rtorrent.md)).

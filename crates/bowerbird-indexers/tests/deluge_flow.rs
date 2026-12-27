@@ -139,9 +139,11 @@ impl Fake {
             }
             "core.set_torrent_options" => {
                 let id = params[0][0].as_str().unwrap();
-                self.torrents[id]["name"] = params[1]["name"].clone();
+                let torrent = self.torrents[id].take();
+                self.torrents[id] = with(torrent, params[1].clone());
                 result(Value::Null)
             }
+            "core.force_recheck" | "core.resume_torrent" => result(Value::Null),
             "core.remove_torrent" => {
                 result(self.torrents.remove(params[0].as_str().unwrap()).is_some())
             }
@@ -696,4 +698,47 @@ async fn another_torrent_over_the_same_file_is_found() {
     }
     fake.lock().unwrap().fails = Some("core.get_torrents_status");
     client.shares_files(&id()).await.unwrap_err();
+}
+
+/// Deluge starts a torrent for its check, and restarted in it goes on by itself: held to a byte a
+/// second it fetches nothing over the files. Only `start` lets it go.
+#[tokio::test]
+async fn a_torrent_goes_over_files_paused_held_back_and_checked() {
+    let (fake, client, _secrets) = start().await;
+    let torrent = TorrentFile(torrent("a.mkv", &bytes("a", 100), false));
+    let folder = Path::new(DOWNLOADS).join("films");
+    let added = client.add_over_files(&release(), &torrent, &folder).await;
+    assert_eq!(added.unwrap(), id());
+    let options = called(&fake, "core.add_torrent_file")[0][2].clone();
+    assert_eq!(options["add_paused"], true);
+    assert_eq!(options["download_location"], "/downloads/films");
+    let last_two = |fake: &Shared| {
+        let calls = fake.lock().unwrap().calls.clone();
+        let changes = calls.into_iter().filter(|(method, _)| {
+            let changes = ["core.set_torrent_options", "core.force_recheck"];
+            changes.contains(&method.as_str()) || method == "core.resume_torrent"
+        });
+        let changes: Vec<_> = changes.collect();
+        changes[changes.len() - 2..].to_vec()
+    };
+    let held = |speed: f64| {
+        let options = json!([[HASH], {"max_download_speed": speed}]);
+        ("core.set_torrent_options".to_owned(), options)
+    };
+    let checked = [
+        held(1.0 / 1024.0),
+        ("core.force_recheck".to_owned(), json!([[HASH]])),
+    ];
+    assert_eq!(last_two(&fake), checked);
+    assert_eq!(called(&fake, "core.resume_torrent"), Vec::<Value>::new());
+    client.check_again(&id()).await.unwrap();
+    assert_eq!(last_two(&fake), checked);
+    assert_eq!(called(&fake, "core.force_recheck").len(), 2);
+
+    client.start(&id()).await.unwrap();
+    let started = ("core.resume_torrent".to_owned(), json!([HASH]));
+    assert_eq!(last_two(&fake), [held(-1.0), started]);
+    fake.lock().unwrap().torrents.clear();
+    let gone = client.start(&id()).await.unwrap_err();
+    assert_eq!(gone.kind, ErrorKind::NotFound, "{gone:?}");
 }

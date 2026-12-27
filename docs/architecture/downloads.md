@@ -227,13 +227,13 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 ### Bowerbird reads the files before the client sees the torrent
 **Chose:** a Release of another Tracker with the same name is looked at once the Job's files are placed (`cross_seed.rs`). Its torrent file must list the same names and sizes, and every piece must be in the files, which Bowerbird reads itself. Only then does the client get it: stopped, checked by the client, and started at 100%.
 **Over:** the client's check alone.
-**Because:** some clients rename a file that a check finds short of a piece, `film.mkv` to `film.mkv.part`. The first torrent then has no file. Seen in both clients: their fixture READMEs say when. A library file is mostly a hard link to the same bytes, so a client that downloaded into it would damage the library. The cost is that the files are read twice.
+**Because:** some clients rename a file that a check finds short of a piece, `film.mkv` to `film.mkv.part`. The first torrent then has no file. Seen in qBittorrent and Transmission: their fixture READMEs say when. Deluge and rTorrent rename nothing. A library file is mostly a hard link to the same bytes, so a client that downloaded into it would damage the library. The cost is that the files are read twice.
 **Revisit if:** each client can check without a rename.
 
 ### A torrent file that can be read in two ways is refused
 **Chose:** `unambiguous_torrent_files` takes no torrent with a slash in a path part, a `path.utf-8` that differs from `path`, a file marked as padding or a link, or a v2 tree that differs from the v1 list.
 **Over:** the client's check alone.
-**Because:** the client then looks for a file Bowerbird did not compare, finds it missing, and renames the good ones. Seen in both clients.
+**Because:** the client then looks for a file Bowerbird did not compare, finds it missing, and renames the good ones. Seen in qBittorrent and Transmission.
 **Revisit if:** each client can check without a rename.
 
 ### A check that ends short is made once more

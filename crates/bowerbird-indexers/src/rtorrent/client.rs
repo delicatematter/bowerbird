@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadClientKind,
-    DownloadFiles, FetchedLink, RemoveFiles,
+    DownloadFiles, FetchedLink, RemoveFiles, TorrentFile,
 };
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{ErrorKind, OperationError, Release, blocking, confined};
@@ -314,6 +314,7 @@ impl RTorrent {
         &self,
         fetched: FetchedLink,
         folder: &Path,
+        stopped: bool,
     ) -> Result<ClientDownloadId, OperationError> {
         let theirs = self.folder_there(folder)?;
         let refused = |message| OperationError::new(ErrorKind::InvalidInput, message);
@@ -334,7 +335,11 @@ impl RTorrent {
                 client_download_id::from_torrent(&torrent.0)
                     .ok_or_else(|| refused("the link is not a torrent file"))?;
                 (
-                    "load.raw_start",
+                    if stopped {
+                        "load.raw"
+                    } else {
+                        "load.raw_start"
+                    },
                     Param::Data(&torrent.0),
                     client_download_id::v1_from_torrent(&torrent.0),
                     "rTorrent cannot read the torrent file",
@@ -378,6 +383,26 @@ impl RTorrent {
             }
         }
         Err(refused(unreadable))
+    }
+
+    async fn add_to_check(
+        &self,
+        torrent: &TorrentFile,
+        folder: &Path,
+    ) -> Result<ClientDownloadId, OperationError> {
+        let upload = FetchedLink::Torrent(torrent.clone());
+        let id = self.add_fetched(upload, folder, true).await?;
+        self.on_one("d.check_hash", &id).await?;
+        Ok(id)
+    }
+
+    /// A command that takes the torrent alone.
+    async fn on_one(&self, method: &str, id: &ClientDownloadId) -> Result<(), OperationError> {
+        match self.try_call(method, &[Param::Text(&theirs(id))]).await? {
+            Ok(_) => Ok(()),
+            Err(fault) if fault.no_torrent() => Err(gone(id)),
+            Err(fault) => Err(fault.of(method)),
+        }
     }
 
     async fn download_files(&self, id: &ClientDownloadId) -> Result<DownloadFiles, OperationError> {
@@ -490,7 +515,27 @@ impl DownloadClient for RTorrent {
         fetched: FetchedLink,
         folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
-        self.add_fetched(fetched, folder).boxed()
+        self.add_fetched(fetched, folder, false).boxed()
+    }
+
+    fn add_over_files<'a>(
+        &'a self,
+        _: &'a Release,
+        torrent: &'a TorrentFile,
+        folder: &'a Path,
+    ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
+        self.add_to_check(torrent, folder).boxed()
+    }
+
+    fn check_again<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.on_one("d.check_hash", id).boxed()
+    }
+
+    fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>> {
+        self.on_one("d.start", id).boxed()
     }
 
     fn ids_of(&self, _: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId> {

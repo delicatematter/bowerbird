@@ -36,6 +36,14 @@ This doc records how Bowerbird works with Deluge, and what Deluge really answers
 **Because:** Deluge takes the torrent and stays at `Downloading` 0% with the message `OK`. This is what a missing path mapping looks like. A folder missing on both sides is Deluge's to make.
 **Revisit if:** Deluge reports the fault itself.
 
+## Seeding files already there
+
+### Held to one byte a second while it is checked
+**Chose:** the add has `add_paused`. Before each `core.force_recheck` the torrent's `max_download_speed` is set to one byte a second. Once all is there, that limit goes and `core.resume_torrent` starts it.
+**Over:** `add_paused` alone; every file set to be skipped.
+**Because:** Deluge starts a paused torrent for its check and pauses it after. When Deluge restarts in between, the torrent goes on by itself, and with a piece missing it fetched that piece into the files. With the limit it wrote nothing. A skipped file gets a new date once it is wanted again, and a library file can be a hard link to it.
+**Revisit if:** Deluge checks a torrent without starting it.
+
 ## Reading answers
 
 ### Bowerbird speaks to the web page, and connects it to its daemon

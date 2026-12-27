@@ -21,7 +21,7 @@ use bowerbird_core::plugin::{
     TorrentFile,
 };
 use bowerbird_core::words::UNAUTHORIZED;
-use bowerbird_core::{ErrorKind, FilledLink, OperationError};
+use bowerbird_core::{ErrorKind, FilledLink, OperationError, TorrentHashes};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::rtorrent::{RTorrent, RTorrentSettings};
 use serde_json::{Map, Value, json};
@@ -102,7 +102,7 @@ impl Fake {
         let no_torrent = || "invalid parameters: info-hash not found".to_owned();
         match method {
             "directory.default" => Ok(json!("/downloads")),
-            "load.start" | "load.raw_start" => {
+            "load.start" | "load.raw_start" | "load.raw" => {
                 if self.reads_adds {
                     let set = |command: &str| {
                         let set = params.iter().find_map(|one| one.strip_prefix(command));
@@ -132,7 +132,7 @@ impl Fake {
                     .cloned()
                     .ok_or(format!("Command {:?} does not exist.", params[2]))
             }
-            "d.close" => held.map(|_| json!(0)).ok_or_else(no_torrent),
+            "d.close" | "d.check_hash" | "d.start" => held.map(|_| json!(0)).ok_or_else(no_torrent),
             "d.erase" => {
                 let gone = self.torrents.remove(&params[0]);
                 gone.map(|_| json!(0)).ok_or_else(no_torrent)
@@ -668,4 +668,45 @@ async fn another_torrent_over_the_same_file_is_found() {
     }
     start.fake.lock().unwrap().fails = Some(("f.multicall", "no such command"));
     start.client.shares_files(&id()).await.unwrap_err();
+}
+
+/// Stopped, then checked; only `start` starts it, and one that is gone is not found.
+#[tokio::test]
+async fn a_torrent_goes_over_files_stopped_and_checked() {
+    let start = start_with("hunter2").await;
+    let made = TorrentFile(torrent("a.mkv", &bytes("a", 100), false));
+    let folder = start.downloads.join("films");
+    // The fake adds every torrent under one id, so this one is not found.
+    let refused = (start.client.add_over_files(&release(), &made, &folder)).await;
+    assert_eq!(refused.unwrap_err().kind, ErrorKind::InvalidInput);
+    assert_eq!(
+        (start.called("load.raw"), start.called("load.raw_start")),
+        (1, 0)
+    );
+    assert_eq!(start.called("d.check_hash"), 0, "none to check");
+
+    let Some(TorrentHashes::V1(hash)) = TorrentHashes::of(&made.0) else {
+        panic!("a v1 torrent")
+    };
+    let mut held = Map::new();
+    held.insert("d.custom1".into(), json!("bowerbird"));
+    let own = hash.as_str().to_uppercase();
+    start.fake.lock().unwrap().torrents.insert(own, held);
+    let added = (start.client.add_over_files(&release(), &made, &folder)).await;
+    assert_eq!(added.unwrap().as_str(), hash.as_str());
+    assert_eq!(start.called("load.raw"), 1, "held already");
+    assert_eq!(start.called("d.check_hash"), 1);
+
+    start.client.check_again(&id()).await.unwrap();
+    assert_eq!(start.called("d.check_hash"), 2);
+    assert_eq!(start.called("d.start"), 0);
+    start.client.start(&id()).await.unwrap();
+    assert_eq!(start.called("d.start"), 1);
+    start.fake.lock().unwrap().torrents.clear();
+    for gone in [
+        start.client.start(&id()).await,
+        start.client.check_again(&id()).await,
+    ] {
+        assert_eq!(gone.unwrap_err().kind, ErrorKind::NotFound);
+    }
 }

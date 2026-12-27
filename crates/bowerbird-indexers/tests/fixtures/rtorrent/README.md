@@ -17,6 +17,7 @@ Seen on both, and read by the client as-is:
 - `d.directory` ends in the torrent's own folder when it has more than one file, and `f.path` starts below it. An rTorrent set to move what is finished answers the new folder by the time `d.complete` is 1.
 - 0.9.8 says `Could not find info-hash.`, 0.16.29 `invalid parameters: info-hash not found`.
 - A call larger than the web server's limit is answered with 413. One larger than rTorrent's own limit gets a fault: `XML-RPC request too large` on 0.9.8, `Content size exceeds maximum XML-RPC limit` on 0.16.29.
+- Loaded with `load.raw` over files another torrent seeds, then `d.check_hash`: `d.hashing` is 3, then 0 with `d.complete` 1, or 0 where a piece is missing. It stays stopped until `d.start`. No file is renamed or written, and its date stays. A restart during the check leaves it stopped, with only the pieces checked by then in `d.completed_bytes`.
 
 `tests/rtorrent_live.rs` runs the client against such an rTorrent. It is ignored by default:
 
@@ -29,4 +30,4 @@ BOWERBIRD_LIVE_RTORRENT_FOLDER_HERE=/path/mounted/at/downloads \
 cargo test -p bowerbird-indexers --test rtorrent_live -- --ignored
 ```
 
-It adds with the labels `bowerbird-live` and `bowerbird-live-other` and tries one wrong password. Never point it at an rTorrent in use.
+It adds with the labels `bowerbird-live` and `bowerbird-live-other` and tries one wrong password. Never point it at an rTorrent in use. On 0.9.8 add `--test-threads=1`: with both tests at once it crashed in 3 of 5 runs.

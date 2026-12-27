@@ -26,6 +26,12 @@ This doc records how Bowerbird works with rTorrent, and what rTorrent really ans
 **Chose:** with no folder there, only the Titles of that Media path wait, and the client's Warning names the folder.
 **Because:** rTorrent makes a torrent's own folder and none above it. 0.9.8 then stops the torrent and gives no reason, so it reads as paused.
 
+## Seeding files already there
+
+### Loaded stopped, then checked
+**Chose:** `load.raw`, then `d.check_hash`; `d.start` once `d.complete` is 1.
+**Because:** a stopped torrent stays stopped through its check, and also when rTorrent restarts in it. rTorrent then counts only what it had checked, and the second check finds the rest.
+
 ## Removing a torrent
 
 ### Bowerbird deletes the files itself

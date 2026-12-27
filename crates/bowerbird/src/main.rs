@@ -103,8 +103,8 @@ use bowerbird_core::store::{Store, Tables};
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{
-    CrossSeeding, DownloadClientNow, Engine, FormerClient, HitAndRunThreshold, Indexers, MustFinish, Plugins,
-    SeedingRules,
+    CrossSeeding, DownloadClientNow, Engine, FormerClient, HitAndRunThreshold, Indexers,
+    MustFinish, Plugins, SeedingRules,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::ScriptHost;

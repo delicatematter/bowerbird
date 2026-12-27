@@ -24,6 +24,12 @@ Seen on 2.2.0, 2.1.1 and 2.0.5, and read by the client as-is:
 - A paused torrent on a recheck reads `Paused` with `is_finished` true, and its `progress` starts from 0.
 - A folder it may not write puts no torrent in `Error`: the torrent stays `Downloading` and gets no further.
 
+Seen on 2.2.0 and 2.1.1, for a torrent added over files another one seeds:
+
+- Added with `add_paused`, then `core.force_recheck`: it reads `Checking` and not paused, then `Paused` with `progress` 100 or below. No file is renamed or written, and its date stays.
+- Restarted during the check, Deluge (seen on 2.2.0) checks again and then seeds or downloads, no longer paused. A peer gave it the missing piece, and it wrote that into the file. With `max_download_speed` at 1/1024 (KiB a second) it wrote nothing in 45 seconds. 0 is no limit.
+- With each `file_priorities` at 0 it fetches nothing either, but once they are 4 again each file has a new date.
+
 `tests/deluge_live.rs` runs the client against such a Deluge with its Label plugin on. It is ignored by default:
 
 ```
