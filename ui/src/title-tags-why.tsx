@@ -13,7 +13,7 @@ export function WhyTags({ tags }: { tags: TitleTag[] }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <ButtonSecondary onClick={() => setOpen(true)}>Why…</ButtonSecondary>
+      <ButtonSecondary onClick={() => setOpen(true)}>Why these Tags…</ButtonSecondary>
       {open && <WhyDialog tags={tags} onClose={() => setOpen(false)} />}
     </>
   );
