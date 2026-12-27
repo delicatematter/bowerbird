@@ -271,6 +271,7 @@ export const HINTS: Record<string, string> = {
   "title.not_found": "The last scan could not find the file where it was.",
   "tracker.unset": "Its key or password is missing.",
   "title.new_episodes": "Gets each new episode as it comes out.",
+  "library.organize": "Change many Titles in one table, then Apply.",
   "organizer.locked": "Only missing files are searched for.",
   "organizer.remove": "Removes the Title, and its files stay on disk.",
   "organizer.delete": "Removes the Title and deletes its files.",

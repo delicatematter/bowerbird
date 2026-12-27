@@ -31,7 +31,9 @@ import { ScanHead } from "../scan";
 import { PageHead } from "../page-head";
 import { useLeaveGuard } from "../fields";
 import type { Marks } from "../organizer";
+import { ButtonSecondary } from "../button";
 import { Checkbox } from "../checkbox";
+import { Help } from "../help";
 import { Organizer } from "./Organizer";
 
 const PAGE = 60;
@@ -149,9 +151,7 @@ export function Library() {
           actions={
             <>
               <ScanHead mediaPath="" />
-              <button type="button" onClick={() => redirect(addressOf({ ...filterOf(new URLSearchParams()), organize: true }))}>
-                Organize
-              </button>
+              <OrganizeButton onClick={() => redirect(addressOf({ ...filterOf(new URLSearchParams()), organize: true }))} />
             </>
           }
           tabs={tabRow}
@@ -247,6 +247,13 @@ export function Library() {
 }
 
 /** What both views take from the page: the Titles read once, the filters' view of them, and the head's tabs and filter bar. */
+const OrganizeButton = ({ onClick }: { onClick: () => void }) => (
+  <>
+    <ButtonSecondary onClick={onClick}>Organize</ButtonSecondary>
+    <Help tip="library.organize" about="Organize" />
+  </>
+);
+
 type Shared = {
   listed: Loaded<Listed>;
   view: ReturnType<typeof libraryView> | undefined;
@@ -280,11 +287,7 @@ function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | und
       actions={
         <>
           <ScanHead key={props.mediaPath} mediaPath={props.mediaPath} />
-          {!props.none && (
-            <button type="button" onClick={() => props.setFilters({ organize: true })}>
-              Organize
-            </button>
-          )}
+          {!props.none && <OrganizeButton onClick={() => props.setFilters({ organize: true })} />}
         </>
       }
       tabs={props.tabRow}
