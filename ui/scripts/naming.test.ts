@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { nameChanges, nameExample, namesSave, nameTicked, ruleExample, ruleMoved, usedInstead, type NameRule } from "../src/naming.ts";
+import { nameChanges, nameExample, namesSave, namesWords, nameTicked, ruleExample, ruleMoved, usedInstead, type NameRule } from "../src/naming.ts";
 import type { ImportCheckOutput, SourceName } from "../src/types.ts";
 
 test("the example under a name is what a file gets", () => {
@@ -88,4 +88,10 @@ test("setup puts a daily or anime name into the rule for that Tag", () => {
   const out = { ...anime, format: null, left_out: "no_episode" } as SourceName;
   assert.equal(usedInstead(settings(SHIPPED), out), "Frieren - Beyond Journey's End S01E05.mkv");
   assert.equal(usedInstead(settings(SHIPPED), { ...out, fixed: "Face-Off" }), "Face-Off");
+});
+
+test("only a save that changes a name asks first", () => {
+  for (const key of ["naming.rules", "naming.film_file", "naming.show_folder", "naming"]) assert.ok(namesWords({ settings: ["storage.allow_unchecked_files", key] }), key);
+  assert.equal(namesWords({ settings: ["storage.allow_unchecked_files"] }), undefined);
+  assert.equal(namesWords({ settings: [] }), undefined);
 });

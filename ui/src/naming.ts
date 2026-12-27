@@ -3,9 +3,10 @@
 // node --test runs this file, and node needs the extension on a runtime import.
 import { same } from "./draft.ts";
 import { ruleChanges } from "./rule-changes.ts";
+import type { SaveWords } from "./save-confirm";
 import type { Arr } from "./setup-arr";
 import type { TagCondition } from "./tag-rules";
-import type { ImportCheckOutput, Kind, SettingsGetOutput, SettingsSaveInput, SourceName } from "./types";
+import type { ImportCheckOutput, Kind, SettingsGetOutput, SettingsSaveInput, SettingsSaveOutput, SourceName } from "./types";
 
 const FILM: Record<string, string> = {
   title: "Dune - Part Two",
@@ -132,6 +133,12 @@ export function ruleMoved(rules: NameRule[], at: number, by: -1 | 1): NameRule[]
 /** What an edit changes in `rules`: one is known by whose files it names, or by its name. */
 export const nameChanges = (rules: NameRule[], from: NameRule[]) =>
   ruleChanges(rules, from, [same, (a, b) => same({ ...a, format: "" }, { ...b, format: "" }), (a, b) => a.kind === b.kind && a.format === b.format]);
+
+/** What is asked before a save that changes a name; undefined for one that changes none. */
+export const namesWords = ({ settings }: Pick<SettingsSaveOutput, "settings">): SaveWords | undefined =>
+  settings.some((key) => key === "naming" || key.startsWith("naming."))
+    ? { title: "Save the new names?", text: "Existing files and folders keep their names", action: "Save", removes: false }
+    : undefined;
 
 /** What a rule needs before the server is asked. */
 export const isWholeName = ({ conditions, format }: NameRule) => conditions.length > 0 && conditions.every((one) => one.values.length > 0) && format.trim() !== "";
