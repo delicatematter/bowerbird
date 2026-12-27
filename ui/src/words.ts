@@ -1908,7 +1908,7 @@ export const TRACKER_STATE_WORDS: Record<Exclude<TrackerState, "working" | "not_
   ignored: INVALID,
   off: "Off",
   sign_in_held: "Sign-in stopped",
-  refused: "Refused",
+  refused: UNAUTHORIZED,
   paused: "Paused",
   failing: "Failing",
   down: "Not answering",
@@ -2318,11 +2318,11 @@ export function clientSays(d: DownloadWordOf & Pick<DownloadProgress, "message">
 /** What leads to the client's settings while there is none: on Downloads, its Warning and the banner. */
 export const CLIENT_SET_UP = "Set up";
 
-/** The download client's state, the same on both Downloads pages and its Warning; one that answers has no word. */
+/** The download client's state, for its Warning and setup's step, and for both Downloads pages when it gave no reason; one that answers has no word. */
 export const CLIENT_STATE_WORDS: Record<Exclude<ClientState, "ready">, string> = {
   off: NO_CLIENT,
   down: "Not answering",
-  refused: "Refused",
+  refused: UNAUTHORIZED,
   error: "Error",
 };
 

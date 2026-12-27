@@ -6629,6 +6629,18 @@ td.row-actions {
   gap: var(--space-4);
 }
 
+/* A long reason wraps beside the name. */
+.head-summary:has(> .client-state) {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.client-state > .pill {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 /* One line: the pick gives way before Open and who saved it do. */
 .adapter-pick {
   display: inline-flex;

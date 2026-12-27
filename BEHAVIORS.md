@@ -843,7 +843,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The session is kept in memory only and is never stored, not even encrypted. So Bowerbird signs in again after every restart, when a call first needs the site. For a tracker with a feed, that is the feed read at start (3.1). Calls that wait for the same sign-in share it, so ten waiting calls sign in once.
 
-  A site that asks for a CAPTCHA at every sign-in needs no form. You sign in with your own browser and paste its cookie into the tracker's page, where the Adapter asks for it. Bowerbird sends that cookie with every call to the site, the torrent file's too. When it expires, the tracker reads Refused (3.26) and raises a Warning (7.4) until you paste a new one.
+  A site that asks for a CAPTCHA at every sign-in needs no form. You sign in with your own browser and paste its cookie into the tracker's page, where the Adapter asks for it. Bowerbird sends that cookie with every call to the site, the torrent file's too. When it expires, the tracker reads Unauthorized (3.26) and raises a Warning (7.4) until you paste a new one.
 
   A session ends in these cases:
   - The site no longer accepts it. Bowerbird drops it and signs in once.
@@ -908,12 +908,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Waits on #14: a local run, by hand
   - Code: `ConnectButton` (`ui/src/connect-button.tsx`), `trackerAsked` (`ui/src/pages/TrackerPage.tsx`), `indexer_test`, `Engine::tracker_worked_of`
   - Tests: `a_passed_test_of_a_saved_tracker_clears_its_polls_failure`, `a_test_of_a_trackers_typed_values_stores_nothing` (`crates/bowerbird/src/prowlarr.rs`)
-- **3.26** A tracker has one state, the same on Settings > Trackers and on its own page. The state shows as a word only when it stops the tracker: nothing stands there for Working, Not called and Off, and the list has no State column while no tracker has a word to show. In setup, which has no switch for a tracker, Off shows too. Where a tracker has a Connect, on its own page and in setup, a check beside that stands for Working, and a cross with the reason for Refused, Failing, Not answering and a missing key. The state is the first of these that is true:
+- **3.26** A tracker has one state, the same on Settings > Trackers and on its own page. The state shows as a word only when it stops the tracker: nothing stands there for Working, Not called and Off, and the list has no State column while no tracker has a word to show. In setup, which has no switch for a tracker, Off shows too. Where a tracker has a Connect, on its own page and in setup, a check beside that stands for Working, and a cross with the reason for Unauthorized, Failing, Not answering and a missing key. The state is the first of these that is true:
   - Invalid: its settings file has an error.
   - Not checked, with the reason behind a question mark: a key it needs is missing. Bowerbird starts without the tracker.
   - Off: you switched it off (3.10).
   - Sign-in stopped: its password is on hold (3.22).
-  - Refused: the site turned its key down.
+  - Unauthorized: the site turned its key down.
   - Paused: its limits, or a pause the site asked for, stop every call for now (3.38).
   - Failing: its feed shows a problem that needs you (7.4).
   - Not answering: its feed checks and searches get no answer (7.4).
@@ -1577,12 +1577,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Settings > Downloads holds those settings, and it lists no download.
 
-  When the download client does not answer or refuses its login, the head of the Downloads page says so in red beside the name, with the reason behind a question mark. While the download client answers, only its name stands there. Settings beside it opens Settings > Downloads. On Settings > Downloads, the mark beside Connect says the same.
+  When the download client does not work, the head of the Downloads page gives the reason in red beside the name, such as Unauthorized for a wrong password. While the download client answers, only its name stands there. Settings beside it opens Settings > Downloads. On Settings > Downloads, the reason beside Connect is in the same words.
 
   When you save a download client setting, its password or its API key, Bowerbird checks it at once. A warning about it follows within seconds.
   - Tests: `a_saved_client_setting_wakes_the_worker` (`crates/bowerbird-engine/src/engine.rs`)
   - Waits on #14: a local run, by hand
-  - Code: `Downloads`, `ClientPill`, `ClientConnect` (`ui/src/pages/Downloads.tsx`); the header in `ui/src/App.tsx`; `CLIENT_STATE_WORDS` (`ui/src/words.ts`); `wakes_worker`
+  - Code: `Downloads`, `ClientPill`, `ClientConnect`, `clientAsked` (`ui/src/pages/Downloads.tsx`); `whyWords` (`ui/src/connect-button.tsx`); the header in `ui/src/App.tsx`; `CLIENT_STATE_WORDS` (`ui/src/words.ts`); `wakes_worker`
 - **5.31** A film or show with files on disk keeps getting its files where they are. A new one goes to the media path you picked for it. With no pick, it goes to the first media path, from top to bottom, that takes its kind and whose tags it has.
 
   A media path takes films, shows or both, and has one list of tags for all it takes. An entry of that list is one tag, or several that a film or show must all have. One entry that matches is enough.

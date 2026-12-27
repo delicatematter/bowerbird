@@ -12,14 +12,14 @@ import { at } from "../tree";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { type Asked } from "../button";
-import { ConnectButton } from "../connect-button";
+import { ConnectButton, whyWords } from "../connect-button";
 import { testClient } from "../settings-save";
 import { TableRow } from "../table-row";
 import { CLIENT_NAMES, clientIn, isClientKey } from "../download-client";
 import { useClientName, useSettings } from "../settings";
 import { TrackerName } from "../tracker-names";
 import type { DownloadClientKind, DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_SET_UP, CLIENT_STATE_WORDS, REMOVED_LABEL, downloadState, nameAndYear, NO_CLIENT, pillClass, shownError } from "../words";
+import { CLIENT_SET_UP, CLIENT_STATE_WORDS, REMOVED_LABEL, downloadState, nameAndYear, NO_CLIENT, pillClass } from "../words";
 
 const PAGE = 100;
 
@@ -36,19 +36,14 @@ function useDownloads() {
 export const DOWNLOADS_PATH = "/downloads";
 const CLIENT_SETTINGS = "/settings/downloads";
 
-/** The client's name, its state where it does not work, the reason behind a mark, and a link to its settings. */
-function ClientPill({ client: { client, error } }: { client: Pick<DownloadListOutput, "client" | "error"> }) {
+/** The client's name, what its Connect says where it does not work, and a link to its settings. */
+function ClientPill({ client }: { client: Pick<DownloadListOutput, "client" | "error"> }) {
+  const asked = clientAsked(client);
   return (
     <span className="client-state">
       {useClientName()}
-      {client !== "ready" && client !== "off" && (
-        <>
-          {" "}
-          <span className={pillClass("trouble")}>{CLIENT_STATE_WORDS[client]}</span>
-          <Help text={shownError(error)} about={CLIENT_STATE_WORDS[client]} />
-        </>
-      )}
-      {client !== "off" && <Link to={CLIENT_SETTINGS}>Settings</Link>}
+      {asked && !asked.ok && <span className={pillClass("trouble")}>{whyWords(asked.reason)}</span>}
+      {asked && <Link to={CLIENT_SETTINGS}>Settings</Link>}
     </span>
   );
 }
@@ -92,7 +87,7 @@ export function ClientConnect({ shown, onMark }: { shown: ReturnType<typeof useC
   );
 }
 
-/** The client's state as its Connect marks it; undefined while there is no client. */
+/** The client's state as its Connect and the head of Downloads say it; undefined while there is no client. */
 const clientAsked = ({ client, error }: Pick<DownloadListOutput, "client" | "error">): Asked | undefined =>
   client === "off" ? undefined : client === "ready" ? { ok: true } : { ok: false, reason: error ?? CLIENT_STATE_WORDS[client] };
 

@@ -470,8 +470,8 @@ export function WarningItem({ warning }: { warning: WarningDetail }) {
   );
 }
 
-// A client that is off says so in its pill.
-const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "unknown_key", "setting_needed"].includes(warning.kind) && warning.client !== "off";
+// The pill of a client that is off, or of one that refused the password, says it whole.
+const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "unknown_key", "setting_needed"].includes(warning.kind) && warning.client !== "off" && warningReason(warning) !== warningWord(warning);
 
 function ReasonValue({ warning }: { warning: Warning }) {
   const reason = warning.reason ?? "";
