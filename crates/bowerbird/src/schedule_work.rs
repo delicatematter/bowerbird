@@ -279,9 +279,12 @@ fn search_again(e: Engine) -> Work {
 }
 
 fn stuck_downloads(e: Engine) -> Work {
-    work(move |_: Run| {
+    work(move |run: Run| {
         let engine = e.clone();
         async move {
+            if let Some(until) = run.waits_until {
+                return Ok(Outcome::waiting(until));
+            }
             let canceled = engine.give_up_stuck().await.map_err(|e| e.to_string())?;
             Ok(match canceled {
                 Some(n) => {
@@ -528,6 +531,40 @@ mod tests {
         let tasks = call(&app.registry, "task_list", json!({})).await;
         assert_eq!(tasks["queued"], 1, "{tasks}");
         assert_eq!(tasks["items"][0]["change"]["kind"], "media_path.scan");
+    }
+
+    /// In the first hour after a launch a check for stuck Downloads waits, by Run now as on time.
+    #[tokio::test]
+    async fn stuck_downloads_waits_out_the_first_hour_however_it_is_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = crate::app_offline(dir.path());
+        app.schedules.start().await;
+        let input = json!({"schedule_id": "stuck_downloads"});
+        let listed = async || {
+            let listed = call(&app.registry, "schedule_list", json!({})).await;
+            let all = listed["schedules"].as_array().unwrap().clone();
+            all.into_iter()
+                .find(|s| s["name"] == "stuck_downloads")
+                .unwrap()
+        };
+        let ends = listed().await["next_run_at"].as_str().unwrap().to_owned();
+        let waiting = format!("waiting until {ends}");
+
+        let started = call(&app.registry, "schedule_run", input).await;
+        let asked = crate::ended(&app, &started).await;
+        assert_eq!(asked["outcome"], waiting, "Run now");
+
+        // Given a minute, it comes due within the hour.
+        let minute = json!({"schedule_id": "stuck_downloads", "when": "1m"});
+        call(&app.registry, "schedule_set", minute).await;
+        let hour_ends = date::seconds(&ends).unwrap();
+        for (at, outcome) in [
+            (hour_ends - 1, waiting.as_str()),
+            (hour_ends + 60, "no download client answered"),
+        ] {
+            app.schedules.run_due_at(at).await.unwrap();
+            assert_eq!(listed().await["runs"][0]["outcome"], outcome, "on time");
+        }
     }
 
     /// Run now on `metadata_refresh` queues what the hourly run would: the film whose facts are

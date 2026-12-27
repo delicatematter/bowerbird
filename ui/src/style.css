@@ -6481,6 +6481,12 @@ td.row-actions {
   padding-right: var(--space-7);
 }
 
+/* As tall as Run now, so an error of one line leaves the row its height. */
+.schedules td > .error-box {
+  min-height: var(--control-s);
+  margin: 0;
+}
+
 /* Too narrow for the Last run column: it goes under its row, whole width. A phone stacks every cell instead. */
 @media (45rem < width <= 64rem) {
   .schedules,

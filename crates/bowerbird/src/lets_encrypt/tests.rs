@@ -159,7 +159,7 @@ async fn lets_encrypt_gets_a_certificate_and_serves_https_with_it() {
     let get = "GET / HTTP/1.1\r\nHost: 192.0.2.1:7979\r\n\r\n";
     assert!(ask(&mut kept_open, get).await.contains("200 ok"));
 
-    let outcome = s.lets_encrypt.run(START, false).await.unwrap();
+    let outcome = s.lets_encrypt.run(START).await.unwrap();
 
     assert_eq!(outcome.said, "certificate until 2027-04-01");
     assert!(!outcome.nothing);
@@ -184,11 +184,11 @@ async fn lets_encrypt_gets_a_certificate_and_serves_https_with_it() {
 #[tokio::test]
 async fn lets_encrypt_renews_when_a_third_of_its_lifetime_is_left() {
     let s = started(true).await;
-    s.lets_encrypt.run(START, false).await.unwrap();
+    s.lets_encrypt.run(START).await.unwrap();
     let asked = s.ca.asked().len();
     let renew_at = START + LIFETIME - LIFETIME / 3;
 
-    let early = s.lets_encrypt.run(renew_at - 60, false).await.unwrap();
+    let early = s.lets_encrypt.run(renew_at - 60).await.unwrap();
 
     assert_eq!(early.said, "valid until 2027-04-01");
     assert!(early.nothing);
@@ -198,7 +198,7 @@ async fn lets_encrypt_renews_when_a_third_of_its_lifetime_is_left() {
         "nothing asked before a third is left"
     );
     s.ca.set(|ca| ca.now = renew_at);
-    let renewed = s.lets_encrypt.run(renew_at, false).await.unwrap();
+    let renewed = s.lets_encrypt.run(renew_at).await.unwrap();
     assert!(!renewed.nothing, "{renewed:?}");
     let (validity, _) = fetch_tls(s.address, &s.ca.root()).await.unwrap();
     assert_eq!(
@@ -232,7 +232,7 @@ async fn a_failed_request_shows_its_reason_and_backs_off() {
     s.ca.set(|ca| ca.checks = refusing);
     let orders = |s: &Started| s.ca.asked().iter().filter(|a| *a == "POST /order").count();
 
-    let reason = s.lets_encrypt.run(START, false).await.unwrap_err();
+    let reason = s.lets_encrypt.run(START).await.unwrap_err();
 
     let state = s.lets_encrypt.state().await.unwrap();
     assert_eq!(state.state, CertificateWord::Failed, "{state:?}");
@@ -242,21 +242,16 @@ async fn a_failed_request_shows_its_reason_and_backs_off() {
         "the check's own words: {reason}"
     );
     let hour = 3600;
-    let waited = s.lets_encrypt.run(START + hour - 1, false).await.unwrap();
+    let waited = s.lets_encrypt.run(START + hour - 1).await.unwrap();
     assert_eq!(waited.said, "waiting until 2027-01-01T01:00:00Z");
-    assert_eq!(orders(&s), 1, "a timed run waits out the hour");
-    s.lets_encrypt.run(START + hour, false).await.unwrap_err();
+    assert_eq!(orders(&s), 1, "a run waits out the hour");
+    s.lets_encrypt.run(START + hour).await.unwrap_err();
     assert_eq!(orders(&s), 2, "then asks again");
-    s.lets_encrypt.run(START + 2 * hour, false).await.unwrap();
+    s.lets_encrypt.run(START + 2 * hour).await.unwrap();
     assert_eq!(orders(&s), 2, "the second failure waits two hours");
-    s.lets_encrypt
-        .run(START + 2 * hour, true)
-        .await
-        .unwrap_err();
-    assert_eq!(orders(&s), 3, "a person's Run now asks at once");
 
     s.ca.set(|ca| ca.checks = s.address);
-    s.lets_encrypt.run(START + 2 * hour, true).await.unwrap();
+    s.lets_encrypt.run(START + 3 * hour).await.unwrap();
     let state = s.lets_encrypt.state().await.unwrap();
     assert_eq!((state.state, state.reason), (CertificateWord::Active, None));
 }
@@ -269,7 +264,7 @@ async fn a_slow_check_is_waited_for() {
     let takes = Some(std::time::Duration::from_secs(20));
     s.ca.set(|ca| (ca.checks, ca.check_takes) = (refusing, takes));
 
-    let reason = s.lets_encrypt.run(START, false).await.unwrap_err();
+    let reason = s.lets_encrypt.run(START).await.unwrap_err();
 
     assert!(
         reason.contains("refused"),
@@ -281,7 +276,7 @@ async fn a_slow_check_is_waited_for() {
 #[tokio::test]
 async fn an_account_the_server_no_longer_knows_is_made_again() {
     let s = started(true).await;
-    s.lets_encrypt.run(START, false).await.unwrap();
+    s.lets_encrypt.run(START).await.unwrap();
     let accounts = |s: &Started| {
         let asked = s.ca.asked();
         asked.iter().filter(|a| *a == "POST /account").count()
@@ -289,7 +284,7 @@ async fn an_account_the_server_no_longer_knows_is_made_again() {
     let renew_at = START + LIFETIME - LIFETIME / 3;
     s.ca.set(|ca| (ca.now, ca.forgot_account) = (renew_at, true));
 
-    let renewed = s.lets_encrypt.run(renew_at, false).await.unwrap();
+    let renewed = s.lets_encrypt.run(renew_at).await.unwrap();
 
     assert!(!renewed.nothing, "{renewed:?}");
     assert_eq!(accounts(&s), 2, "a new account renews");
@@ -306,7 +301,7 @@ async fn an_account_the_server_no_longer_knows_is_made_again() {
     let address = tcp.local_addr().unwrap();
     serve(tcp, &restarted);
     s.ca.set(|ca| ca.checks = address);
-    let renewed = restarted.run(renew_at + LIFETIME, false).await.unwrap();
+    let renewed = restarted.run(renew_at + LIFETIME).await.unwrap();
     assert!(!renewed.nothing, "{renewed:?}");
     assert_eq!(accounts(&s), 3);
 }
@@ -315,7 +310,7 @@ async fn an_account_the_server_no_longer_knows_is_made_again() {
 async fn with_the_switch_off_nothing_changes() {
     let s = started(false).await;
 
-    let outcome = s.lets_encrypt.run(START, true).await.unwrap();
+    let outcome = s.lets_encrypt.run(START).await.unwrap();
 
     assert_eq!(
         (outcome.said.as_str(), outcome.nothing),

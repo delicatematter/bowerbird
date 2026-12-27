@@ -278,6 +278,12 @@ export const NO_FEED_OUTCOME = "no Feed";
 /** A `stuck_downloads` run's outcome when no download client is set up or it did not answer, as the server writes it. */
 export const NO_CLIENT_OUTCOME = "no download client answered";
 
+/** A run's outcome as Last run reads it: the server's `waiting until <time>` in local time. */
+export function runWords(outcome: string, now: number): string {
+  const until = /^waiting until (\S+)$/.exec(outcome)?.[1];
+  return until ? waitingUntilLabel(until, now) : capitalized(outcome);
+}
+
 /** A Feed's error under its Tracker's name: the server's `Tracker <id>: ` lead would say the name twice. */
 export const feedError = (id: string, error: string | null) => shownError(error?.replace(`Tracker ${id}: `, "") ?? null);
 

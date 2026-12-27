@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use bowerbird_core::Span;
@@ -22,13 +22,15 @@ const KEEP_RUNS: i64 = 10;
 /// The loop looks again at least this often, in clock seconds, in case the clock jumped.
 const LOOK_AGAIN: i64 = 60;
 
-/// One run as the work sees it.
+/// One run as the work sees it: never whether a person asked for it, as Run now only starts
+/// the run early.
 #[derive(Debug, Clone, Copy)]
 pub struct Run {
     /// Unix seconds.
     pub started_at: i64,
-    /// Asked for with `schedule_run`, rather than on time.
-    pub asked: bool,
+    /// Unix seconds: when the wait after a launch ends, for a Schedule that has one
+    /// ([`ScheduleDefault::waits_at_launch`]) while it lasts.
+    pub waits_until: Option<i64>,
     pub cause: Option<RunCause>,
 }
 
@@ -49,6 +51,11 @@ impl Outcome {
             nothing,
             quota_resets_at: None,
         }
+    }
+
+    /// It did nothing, as it may not before `until`, in Unix seconds.
+    pub fn waiting(until: i64) -> Self {
+        Self::nothing_if(true, format!("waiting until {}", date::timestamp(until)))
     }
 }
 
@@ -176,6 +183,8 @@ struct Inner {
     /// second run.
     running: Mutex<HashMap<ScheduleName, i64>>,
     wake: Notify,
+    /// Unix seconds: when [`Schedules::start`] ran.
+    launched_at: OnceLock<i64>,
     trackers_on: TrackersOn,
     follows: Follows,
     new_feeds: Mutex<NewFeeds>,
@@ -216,6 +225,7 @@ impl Schedules {
                 defaults,
                 running: Mutex::default(),
                 wake: Notify::new(),
+                launched_at: OnceLock::new(),
                 new_feeds: Mutex::default(),
                 trackers_on,
                 follows,
@@ -227,7 +237,8 @@ impl Schedules {
     /// Schedule due while Bowerbird was down runs once, not once per slot it missed: now, or
     /// [`LAUNCH_WAIT`] from now ([`ScheduleDefault::waits_at_launch`]).
     pub async fn start(&self) {
-        if let Err(error) = self.launch(date::now_seconds()).await {
+        let launched_at = *self.inner.launched_at.get_or_init(date::now_seconds);
+        if let Err(error) = self.launch(launched_at).await {
             tracing::error!(%error, "readying the Schedules at launch");
         }
         let schedules = self.clone();
@@ -346,6 +357,15 @@ impl Schedules {
             .map_or(true, |running| running.contains_key(&name))
     }
 
+    /// When the wait after the launch ends, while `name` still has to wait.
+    fn waits_until(&self, name: ScheduleName, now: i64) -> Option<i64> {
+        let mut defaults = self.inner.defaults.iter().map(|(default, _)| default);
+        let waits = defaults.any(|default| default.name == name && default.waits_at_launch);
+        let launched_at = self.inner.launched_at.get().filter(|_| waits)?;
+        let until = schedule::next_after(LAUNCH_WAIT, *launched_at);
+        (now < until).then_some(until)
+    }
+
     /// Records the run, counts the next one from its start, and runs the work in a
     /// task of its own, so a panic in it still ends the run. Answers the run as started.
     async fn begin(
@@ -413,10 +433,11 @@ impl Schedules {
         });
         let schedules = self.clone();
         let begun = started.clone();
+        let waits_until = self.waits_until(schedule.name, now);
         let handle = tokio::spawn(async move {
             let job = tokio::spawn(work(Run {
                 started_at: now,
-                asked,
+                waits_until,
                 cause,
             }));
             let result = match job.await {

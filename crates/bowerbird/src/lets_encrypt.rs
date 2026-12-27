@@ -320,14 +320,14 @@ impl LetsEncrypt {
         let lets_encrypt = self.clone();
         work(move |run: Run| {
             let lets_encrypt = lets_encrypt.clone();
-            async move { lets_encrypt.run(run.started_at, run.asked).await }
+            async move { lets_encrypt.run(run.started_at).await }
         })
     }
 
     /// Asks for a certificate when none is served for the DNS name or a third of its
-    /// lifetime is left. After a failure only a run a person asked for skips the back-off, so
-    /// neither a restart nor the switch adds a request.
-    pub(crate) async fn run(&self, now: i64, asked: bool) -> Result<Outcome, String> {
+    /// lifetime is left. No run skips the back-off after a failure, so neither a restart, the
+    /// switch nor Run now adds a request.
+    pub(crate) async fn run(&self, now: i64) -> Result<Outcome, String> {
         let inner = &self.0;
         let settings = inner.certificates.settings.get();
         let (Some(name), Some(email)) =
@@ -343,14 +343,10 @@ impl LetsEncrypt {
         }
         let failed = self.failure().await.map_err(|error| error.to_string())?;
         if let Some(failed) = &failed
-            && !asked
-            && now < failed.at + back_off(failed.failures)
+            && let until = failed.at + back_off(failed.failures)
+            && now < until
         {
-            let said = format!(
-                "waiting until {}",
-                date::timestamp(failed.at + back_off(failed.failures))
-            );
-            return Ok(Outcome::nothing_if(true, said));
+            return Ok(Outcome::waiting(until));
         }
         inner.requesting.store(true, Ordering::Relaxed);
         let requesting = Requesting(inner);
