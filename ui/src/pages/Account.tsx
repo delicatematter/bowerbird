@@ -217,7 +217,7 @@ function Users({ user }: { user: User }) {
             Users <Help tip="users" about="Users" />
           </>
         }
-        add={<ButtonPrimary label="Add User" onClick={() => setAdding(true)}>Add</ButtonPrimary>} />
+        add={<ButtonPrimary onClick={() => setAdding(true)}>Add User</ButtonPrimary>} />
       {remove.error && <ErrorBox error={remove.error} />}
       {people.status === "loading" && <Loading />}
       {people.status === "failed" && <ErrorBox error={people.error} />}
@@ -272,7 +272,7 @@ function AddUserDialog({ passwordNeeded, passwords, onClose }: { passwordNeeded:
   return (
     <Dialog
       label="Add User"
-      submit="Add"
+      submit="Add User"
       dirty={email !== "" || password !== "" || again !== ""}
       busy={pending}
       actions={error && !taken && <ErrorBox error={error} />}
@@ -325,7 +325,7 @@ function Tokens() {
       <SettingValues
         page="account"
         only={[TOKEN_LIFETIME]}
-        add={<ButtonPrimary label="Add metrics Token" onClick={() => setAdding(true)}>Add</ButtonPrimary>}
+        add={<ButtonPrimary onClick={() => setAdding(true)}>Add metrics Token</ButtonPrimary>}
         title={
           <>
             Tokens <Help tip="tokens" about="Tokens" />
@@ -398,7 +398,7 @@ function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) 
   return (
     <Dialog
       label="Add metrics Token"
-      submit="Add"
+      submit="Add metrics Token"
       dirty={name !== "" || lifetime !== undefined}
       busy={pending}
       actions={error && <ErrorBox error={error} />}

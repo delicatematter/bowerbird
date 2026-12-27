@@ -27,7 +27,7 @@ Paths are under `ui/src/`.
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
 | Page head | A page's h1, its summary value, actions at the right, tabs below | `PageHead` from `page-head.tsx` | `--space-4` `--space-6` `--space-7` |
-| Section head | The h2 over a block of a Settings page (rule 56), a list's `Add` at the right | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
+| Section head | The h2 over a block of a Settings page (rule 56), a list's add control at the right, such as `Add Tracker` | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
 | Settings group | A group of settings: h2 above, its `add` or Save bar at the right, rows in one panel, values beside the group's own widest key, two rows to a line where they fit (rule 61) | `SettingsGroup` from `page-head.tsx` | `--key-col` `--value-col` `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
 | Settings pane | What a Settings page's groups are drawn in | `SettingsPane` from `pages/Settings.tsx` | |
 | Step buttons | A setup step's buttons ([rule 72](design-language.md#buttons-and-actions)): its own, Next and its mark at the left, Skip at the right end. A refusal anywhere in the step's `StepHold`, or a Connect with no answer yet, holds Next | `StepButtons`, `useStepNext` from `step-buttons.tsx`; `StepHold` from `form-hold.tsx` | `--page` `--success` |
@@ -43,7 +43,7 @@ Paths are under `ui/src/`.
 | Setting row | One config key, its control and its `?` | `FieldEditor`, `FieldKey` from `fields.tsx` | `--key-col` `--line-faint` `--mono` `--pending` |
 | Rate limit rows | `rate_limit` of a Tracker or Adapter: plain rows, emptied to remove it | `RateLimitRows` from `rate-limit-rows.tsx` | as Setting row |
 | Save and Cancel | A page or dialog that collects edits; `inHead` puts it on the first group's heading line (`Draft.bar`) | `DraftProvider`, `SaveBar` from `fields.tsx`; `SaveCancel` from `save-cancel.tsx` | `--pending` |
-| Save button | Every Save, Apply and Add of a form: `Checking…` while a Preview is read, `Saving…` while its request runs, then a check for 2 seconds, or a cross once refused; `useSaving` holds its state, one for all bars of the same save | `SaveButton`, `useSaving` from `save-cancel.tsx` | `--success` `--error` |
+| Save button | Every Save, Apply and add button of a form, such as `Add Tracker`: `Checking…` while a Preview is read, `Saving…` while its request runs, then a check for 2 seconds, or a cross once refused; `useSaving` holds its state, one for all bars of the same save | `SaveButton`, `useSaving` from `save-cancel.tsx` | `--success` `--error` |
 | Secret field | Any password, key or token: empty or dots | `SecretBox` from `secret-box.tsx` | input tokens |
 | Settings write | Every save of a setting, Config item or Secret; a refused one throws, and `atFields` or `refusedFields` say what to show at which field | `saveSettings` from `settings-save.ts` | |
 | Browse | Beside every field that takes a folder on the server: opens its folders in columns and fills the field with the lit one, which its button names | `BrowseFolder` from `folder-pick.tsx`; `.folder-field` around the input and it, outside a Setting row | `Dialog` tokens, `--row` `--row-hover` `--row-height` `--line` `--selected` `--selected-ink` `--faint` |
@@ -73,7 +73,7 @@ Paths are under `ui/src/`.
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Primary button | The page's one main action, an Add over a list | `ButtonPrimary` from `button.tsx`; in a form `SubmitButton` from `form-hold.tsx`, and for a save the Save button above | `--ink` `--selected-ink` `--white` `--black` |
+| Primary button | The page's one main action, an add control over a list, such as `Add Tracker` | `ButtonPrimary` from `button.tsx`; in a form `SubmitButton` from `form-hold.tsx`, and for a save the Save button above | `--ink` `--selected-ink` `--white` `--black` |
 | Secondary button | Any other action; with `ask`, a Check that spins while it runs, then leaves a check or a cross with its reason (`AskedMark`); with `off`, disabled in its place, its tooltip saying why | `ButtonSecondary` from `button.tsx` | `--raised` `--line` `--success` `--error` |
 | Connect button | Every test of a thing at an address, with the values in view and saving nothing: Connect, then the film reel, a check, or a cross with the reason beside it. The row's other buttons are its children | `ConnectButton` from `connect-button.tsx` | `--raised` `--line` `--success` `--error` |
 | Checked field's mark | What a field's check came to ([rule 76](design-language.md#words-hints-and-states)), after its button: the spinner, a check, an amber mark or a cross, each with its reason | `CheckedMark` from `button.tsx`; for a folder `FolderMark` from `folder-check.tsx` | `--beam` `--success` `--attention` `--error` |
@@ -134,7 +134,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Table | Every table; a bare `<table>` gets the look, and fits when columns should size to their content. Every row is a `TableRow` from `table-row.tsx` with one `rowStyle` ([Row styles](design-language.md#row-styles)); a grid's is a `GridRow`. A row that opens or selects takes the click itself, by `opens` (rule 37); a card in a list, by `rowClick`. A row head is `th scope="row"`. A bad value is `.tone-bad`. `stack` stacks on narrow screens. The Organizer and Compare lists are grids in the same look | the Tables block in `style.css` | `--panel` `--line` `--raised` `--line-strong` `--row` `--row-alt` `--row-hover` `--selected` `--recommended` `--faint` `--bad` |
 | Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | as Table |
 | Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `ConnectionRow` from `connection-row.tsx`, with its Connect, Edit and bin; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
-| Media paths | The Media paths as a table in the order a Title is matched, with Add, arrows, Edit and Remove; `page` for setup's step, `held` for a Library not saved yet | `MediaPaths` from `pages/SettingsBlocks.tsx` | table tokens, `.tag` |
+| Media paths | The Media paths as a table in the order a Title is matched, with Add Media path, arrows, Edit and Remove; `page` for setup's step, `held` for a Library not saved yet | `MediaPaths` from `pages/SettingsBlocks.tsx` | table tokens, `.tag` |
 | Profile Levels | A Profile's Levels as values under its select | `ProfileLevels` from `profile-levels.tsx` | as Table |
 | Tag rule | What a Tag rule tests and the Tags it adds or removes, in a table | `RuleIf`, `RuleThen`, `RuleTags` from `tag-rule-words.tsx` | `--dim` `.tag` |
 | Tracker answers | What a search came to at each Tracker, a row each: a check and its Releases, or a cross and the fixed reason, then what it was asked. `failedWords` (`words.ts`) where only a line fits | `TrackerAnswers` from `tracker-answers-table.tsx` | as Table; `--success` `--error` |
@@ -171,7 +171,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Client switch | Asked before a save that chooses another download client, or gives it another address, while downloads are in progress in the one before | `useClientSwitch` from `client-switch.tsx` | Confirm tokens |
 | Start searches switch | Whether a change of many Titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` | `Checkbox` tokens, `--dim` |
 | Rule conditions | What a rule tests, edited: All conditions or Any condition, then a fact, a test and values each; `only` holds it to one fact | `Conditions`, `Part` from `tag-rule-dialog.tsx` | `.rule-condition` |
-| Tag rule dialog | One Tag rule: its name, conditions, Tag changes and the Titles it matches | `TagRuleDialog` from `tag-rule-dialog.tsx` | `Dialog` tokens, `.tag` |
+| Tag rule dialog | One Tag rule: its name, conditions, actions and the Titles it matches | `TagRuleDialog` from `tag-rule-dialog.tsx` | `Dialog` tokens, `.tag` |
 | Tag Preview | Which Titles a save of Tag rules changes, for all Titles or new ones only, with a switch that moves files. `TagLine` is one Title's Tags as they change ([rule 78](design-language.md#lists-and-tables)) | `useTagPreview`, `saveOf`, `TagLine` from `tag-preview.tsx` | `Dialog` tokens, `--pending` `--selected` |
 | Why these Tags | What gave or removed each of a Title's Tags | `WhyTags` from `title-tags-why.tsx` | `Dialog` tokens |
 | List Preview | How many Titles a List would ask for, and why the rest are left | `useListPreview`, `ListPreviewDialog` from `list-preview.tsx` | `Dialog` tokens, `ActionList` tokens |

@@ -544,6 +544,31 @@ test("design-check: rule 76, a checked field's result is a mark, never a word", 
   holds(["state"], SOURCES.filter(({ file }) => !file.startsWith("src/library/")).flatMap((source) => stateFaults(source, sourceOf("src/words.ts", read("src/words.ts")))));
 });
 
+/** An add control that names nothing: a button, a form's own button or a box that reads only Add. */
+const addFaults = (source: Source, words?: Source): Found[] => {
+  type Child = Source["elements"][number]["children"][number];
+  const isButton = (name: string) => /^button$|Button/.test(name);
+  const blank = (child?: Child) => !child || (child.type === "JSXText" && !String(child.value).trim());
+  const elements = source.elements.map((one) => ({
+    ...one,
+    name: "Control",
+    // `Add {kind}` is named by what follows it.
+    children: isButton(one.name) || one.inside.some(isButton) ? one.children.filter((_, at) => blank(one.children[at + 1])) : [],
+    attributes: new Map([...one.attributes].filter(([name]) => name === "submit" || name === "placeholder")),
+  }));
+  return shownIn({ ...source, elements, fragments: [] }, words)
+    .filter(({ text }) => text === "Add")
+    .map(({ line }) => ({ check: "add", where: source.file, at: `${source.file}:${line}`, say: "rule 10: an add control names what it adds, `Add Tracker`; a bare `Add` is an exception, only where the name does not fit" }));
+};
+
+test("design-check: rule 10, an add control names what it adds", () => {
+  const of = (jsx: string) => addFaults(sourceOf("src/x.tsx", `const LABEL = "Add"; const x = <p>${jsx}</p>;`)).length;
+  for (const bad of ["<button>Add</button>", "<ButtonPrimary>Add</ButtonPrimary>", "<button><span>Add</span></button>", "<SubmitButton>{LABEL}</SubmitButton>", `<Dialog submit={adding ? "Add" : "Save"} />`, `<input placeholder="Add" />`]) assert.equal(of(bad), 1, bad);
+  for (const good of ["<button>Add Tracker</button>", "<button>{`Add ${one}`}</button>", "<button>Add {kind}</button>", `<Dialog submit="Add Tracker" />`, "<b>Add</b>"]) assert.equal(of(good), 0, good);
+  const words = sourceOf("src/words.ts", read("src/words.ts"));
+  holds(["add"], SOURCES.flatMap((source) => addFaults(source, words)));
+});
+
 const SOURCE_CHECKS = ["setup", "color", "drawn", "button", "word", "confirm", "save", "fold", "heading", "enter", "input", "unit", "popover"];
 
 test("design-check: rules 1 to 75 a component's source shows", () => {

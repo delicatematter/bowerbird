@@ -56,7 +56,7 @@ export function Adapters() {
       add={
         <span className="actions">
           <AgentInstructions />
-          {absent.length > 0 && <ButtonPrimary label="Add Adapter" onClick={() => setAdding(true)}>Add</ButtonPrimary>}
+          {absent.length > 0 && <ButtonPrimary onClick={() => setAdding(true)}>Add Adapter</ButtonPrimary>}
         </span>
       }
     />
@@ -143,7 +143,7 @@ function AddAdapter({ choices, onClose }: { choices: ShippedAdapter[]; onClose: 
     }
   };
   return (
-    <Dialog label="Add Adapter" submit="Add" busy={busy} actions={failed && <ErrorBox error={failed} />} onSubmit={add} onClose={onClose}>
+    <Dialog label="Add Adapter" submit="Add Adapter" busy={busy} actions={failed && <ErrorBox error={failed} />} onSubmit={add} onClose={onClose}>
       <div className="field" data-key="adapter">
         <FieldKey plain name="Adapter" htmlFor="add-adapter" />
         <div className="field-value">

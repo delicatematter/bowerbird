@@ -110,8 +110,8 @@ export function TagRules() {
             <ButtonSecondary label="Import rule set" onClick={() => file.current?.click()}>
               Import
             </ButtonSecondary>
-            <ButtonPrimary label="Add rule set" onClick={() => navigate(ruleSetPage(NEW_SET))}>
-              Add
+            <ButtonPrimary onClick={() => navigate(ruleSetPage(NEW_SET))}>
+              Add Tag rule set
             </ButtonPrimary>
           </>
         }
@@ -379,7 +379,7 @@ function SetForm({ id, file, saved, blank, start, sets, fields }: SetFormProps) 
           <Link to={METADATA}>← Metadata</Link>
         </p>
         <PageHead
-          title={saved?.name ?? (set.name.trim() || "Add rule set")}
+          title={saved?.name ?? (set.name.trim() || "Add Tag rule set")}
           actions={
             <>
               {changes > 0 && <span className="changed-count">{changes} changed</span>}
@@ -405,8 +405,8 @@ function SetForm({ id, file, saved, blank, start, sets, fields }: SetFormProps) 
           }
           add={
             !built && (
-              <ButtonPrimary label="Add rule" onClick={() => setOpen({})}>
-                Add
+              <ButtonPrimary onClick={() => setOpen({})}>
+                Add rule
               </ButtonPrimary>
             )
           }

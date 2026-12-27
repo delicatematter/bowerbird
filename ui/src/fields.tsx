@@ -48,7 +48,7 @@ import {
 import { ResetIconButton } from "./icons";
 import { TableRow } from "./table-row";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { capitalized, choiceWords, columnWords, groupWords, NOT_SET, REQUIRED, type FieldMark } from "./words";
+import { capitalized, choiceWords, columnWords, entryWord, groupWords, NOT_SET, REQUIRED, type FieldMark } from "./words";
 
 
 // ---- The Draft: every unsaved edit on a page.
@@ -1126,6 +1126,7 @@ function ListInput(props: {
   const add =
     picked ? (
       <AddBox
+        what={entryWord(props.label)}
         label={`Add to ${props.label}`}
         placeholder="Choose"
         taken={items.flatMap((row) => {
@@ -1141,7 +1142,7 @@ function ListInput(props: {
         disabled={props.disabled}
       />
     ) : (
-      <ButtonSecondary label={`Add to ${props.label}`} disabled={props.disabled} onClick={() => props.onChange(rowAdded(saved, item))}>Add</ButtonSecondary>
+      <ButtonSecondary disabled={props.disabled} onClick={() => props.onChange(rowAdded(saved, item))}>{`Add ${entryWord(props.label)}`}</ButtonSecondary>
     );
   if (item.shape === "group") {
     return (
@@ -1256,7 +1257,7 @@ function MapInput(props: {
         );
       })}
       <AddBox
-        what="key"
+        what={entryWord(props.label)}
         label={`${props.label} new key`}
         placeholder="key"
         taken={Object.keys(map)}
@@ -1366,7 +1367,7 @@ export function namedChoice<T>(typed: string, offered: T[], labels: (choice: T) 
  */
 function AddBox(props: {
   /** What it adds: the button reads "Add {what}". */
-  what?: string;
+  what: string;
   label: string;
   placeholder: string;
   taken: string[];
@@ -1412,7 +1413,7 @@ function AddBox(props: {
           ))}
         </datalist>
       )}
-      <ButtonSecondary disabled={!ok} onClick={add}>{props.what ? `Add ${props.what}` : "Add"}</ButtonSecondary>
+      <ButtonSecondary disabled={!ok} onClick={add}>{`Add ${props.what}`}</ButtonSecondary>
       {taken && <FieldError aside>Taken</FieldError>}
     </div>
   );

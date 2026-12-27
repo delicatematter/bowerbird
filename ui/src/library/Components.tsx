@@ -496,7 +496,7 @@ export function Components() {
           <button type="button" className="primary" onClick={() => setFollowing(true)}>
             Preview
           </button>
-          {following && <ListPreviewDialog name="sunday-films" submit="Add" counts={{ total: 214, known: 151, away: 6, barred: 0, unidentified: 3, wanted: 54 }} onSave={() => setFollowing(false)} onCancel={() => setFollowing(false)} />}
+          {following && <ListPreviewDialog name="sunday-films" submit="Add List" counts={{ total: 214, known: 151, away: 6, barred: 0, unidentified: 3, wanted: 54 }} onSave={() => setFollowing(false)} onCancel={() => setFollowing(false)} />}
         </Part>
         <Part name="TitlePreviewDialog" from="title-preview.tsx">
           <button type="button" className="primary" onClick={() => setSaving(true)}>

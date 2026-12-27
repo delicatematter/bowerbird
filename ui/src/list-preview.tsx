@@ -9,10 +9,10 @@ import { countRows } from "./lists";
 import { Modal } from "./modal";
 import { ListHead } from "./page-head";
 import { Progress } from "./progress";
+import type { Submit } from "./save-cancel";
 import type { Counts, ListPreviewInput, ListPreviewOutput } from "./types";
 import { PREVIEW_WORDS, wholeCountOf } from "./words";
 
-type Submit = "Add" | "Save";
 type Asked = { name: string; submit: Submit; counts?: Counts; error?: OperationError; answer: (go: boolean) => void };
 
 /** `ask` opens the Preview of a List and answers whether to save it; `dialog` is what its form draws. */

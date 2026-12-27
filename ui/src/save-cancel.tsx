@@ -3,13 +3,17 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, type Asked } from "./button";
 import { cancelOff } from "./cancel-off";
 import { useHeld } from "./form-hold";
-import { CHECKING_LABEL, DOING_LABEL, DONE_LABEL } from "./words";
+import { ADDED_LABEL, ADDING_LABEL, CHECKING_LABEL, DOING_LABEL, DONE_LABEL } from "./words";
 
 /** How long the check of a save that worked stands. */
 const CHECK_MS = 2000;
 
-/** What a Save button reads. */
-export type Submit = keyof typeof DONE_LABEL;
+type Adds = `Add ${string}`;
+
+/** What a Save button reads. One that adds names its thing (design language rule 10). */
+export type Submit = keyof typeof DONE_LABEL | Adds;
+
+export const isAdd = (submit: Submit): submit is Adds => submit.startsWith("Add ");
 
 /** What a save answers: whether it worked, or that it was refused, with why where no field on the page says it. */
 export type Outcome = boolean | { refused: ReactNode };
@@ -75,7 +79,7 @@ export function SaveButton(props: {
   const doing = now === "checking" || now === "running" ? now : undefined;
   return (
     <span className="save-asked">
-      {now && typeof now === "object" && (now.ok || !props.idle) && <AskedMark asked={now} done={DONE_LABEL[submit]} />}
+      {now && typeof now === "object" && (now.ok || !props.idle) && <AskedMark asked={now} done={isAdd(submit) ? ADDED_LABEL : DONE_LABEL[submit]} />}
       <button
         type={onSave ? "button" : "submit"}
         className="primary saving-button"
@@ -84,7 +88,7 @@ export function SaveButton(props: {
         onClick={onSave && (() => void saving.run(onSave, props.before))}
       >
         <span className={doing ? "off" : undefined}>{submit}</span>
-        <span className={doing === "running" ? undefined : "off"}>{DOING_LABEL[submit]}</span>
+        <span className={doing === "running" ? undefined : "off"}>{isAdd(submit) ? ADDING_LABEL : DOING_LABEL[submit]}</span>
         {props.before && <span className={`checking${doing === "checking" ? "" : " off"}`}>{CHECKING_LABEL}</span>}
       </button>
     </span>

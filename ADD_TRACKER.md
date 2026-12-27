@@ -804,7 +804,7 @@ Then, in place of `"feed": true`, one search for a film and one for an episode t
 
 After each call, `indexer_response` with `"index": 0` shows what was sent last and what came back. If something is wrong, take that answer into `adapter_check`, fix the script there, and only then call the site again. A call that waits its turn under the rate limit may take a minute. Let it.
 
-If the person would rather not give you the keys, save the Adapter alone ([step 4](#step-4-save-it)). They then open Settings > Trackers, press Add, pick it and type the keys themselves. Now `indexer_test` works with `indexer_id` alone, and you never see a key. Add `adapter` to try a changed script on the saved keys.
+If the person would rather not give you the keys, save the Adapter alone ([step 4](#step-4-save-it)). They then open Settings > Trackers, press Add Tracker, pick it and type the keys themselves. Now `indexer_test` works with `indexer_id` alone, and you never see a key. Add `adapter` to try a changed script on the saved keys.
 
 ### A good result
 

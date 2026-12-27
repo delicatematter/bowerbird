@@ -43,7 +43,7 @@ import type {
   WarningListOutput,
 } from "../types";
 import { AttemptPick, picksChanged } from "../unmatched";
-import { NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, isShow, nameAndYear, shownError, spanMinutes, uncheckedLabel } from "../words";
+import { kindWord, NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, isShow, nameAndYear, shownError, spanMinutes, uncheckedLabel } from "../words";
 import { History } from "./TitleHistory";
 import { wantableAgain } from "./Warnings";
 
@@ -100,7 +100,7 @@ function Removed({ got }: { got: TitleReadOutput }) {
     <Empty title={`${title.name} · ${REMOVED_LABEL}`}>
       {isWantable(title) ? (
         <button type="button" onClick={() => setAsking(true)}>
-          Add
+          Add {kindWord(title.kind).toLowerCase()}
         </button>
       ) : (
         <SearchButton>Search films and shows</SearchButton>
