@@ -14,11 +14,11 @@ use crate::id::ReleaseId;
 use crate::library::PlacementRule;
 use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{
-    ClientDownload, ClientDownloadId, ClientState, Container, ContainerReader, DestinationPath,
-    DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles,
-    DownloadState, FeedPage, FetchedLink, IndexerProtocol, MetadataSource, PageToken, Placed,
-    PlacedAs, PlacementMethod, Placer, Processed, Processor, ReadFailure, RemoveFiles, SearchQuery,
-    SourcePath, TitleMetadata, TitleQuery, TorrentFile,
+    CHECKING, ClientDownload, ClientDownloadId, ClientState, Container, ContainerReader,
+    DestinationPath, DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile,
+    DownloadFiles, DownloadState, FeedPage, FetchedLink, IndexerProtocol, MetadataSource,
+    PageToken, Placed, PlacedAs, PlacementMethod, Placer, Processed, Processor, ReadFailure,
+    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, TorrentFile,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -399,6 +399,10 @@ struct FakeDownloads {
     /// Added by `add_over_files`, in order.
     over_files: Vec<ClientDownloadId>,
     checked_again: Vec<ClientDownloadId>,
+    /// Those whose files it checks now.
+    checking: HashSet<ClientDownloadId>,
+    /// Removals of these fail, as of files it cannot delete.
+    stuck_removals: HashMap<ClientDownloadId, OperationError>,
     started: Vec<ClientDownloadId>,
     /// The folder each `add` named, in order.
     added_to: Vec<PathBuf>,
@@ -572,6 +576,24 @@ impl FakeDownloadClient {
         lock(&self.downloads).kind = kind;
     }
 
+    /// The client checks the Download's files from now on: `queued`, at this progress.
+    pub fn check(&self, id: &ClientDownloadId, progress: f32) {
+        self.set_status(
+            id,
+            DownloadState::Queued,
+            progress,
+            DownloadFigures::default(),
+        );
+        lock(&self.downloads).checking.insert(id.clone());
+    }
+
+    /// Every `remove` of the Download fails with `error`; the client answers all else.
+    pub fn fail_removals_of(&self, id: &ClientDownloadId, error: OperationError) {
+        lock(&self.downloads)
+            .stuck_removals
+            .insert(id.clone(), error);
+    }
+
     /// Where it is from now on.
     pub fn move_to(&self, address: &str) {
         address.clone_into(&mut lock(&self.downloads).address);
@@ -621,7 +643,7 @@ impl FakeDownloads {
             name: self.names.get(id).cloned().or_else(own)?,
             state: download.state,
             progress: download.progress,
-            message: None,
+            message: (self.checking.contains(id)).then(|| CHECKING.to_owned()),
             figures: download.figures.clone(),
         })
     }
@@ -835,6 +857,9 @@ impl DownloadClient for FakeDownloadClient {
         let mut downloads = lock(&self.downloads);
         if let Some(down) = &downloads.down {
             return future::ready(Err(down.clone())).boxed();
+        }
+        if let Some(error) = downloads.stuck_removals.get(id) {
+            return future::ready(Err(error.clone())).boxed();
         }
         let result = match downloads.statuses.remove(id) {
             Some(_) => {

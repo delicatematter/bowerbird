@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, ClientLeft, DownloadClient, DownloadClientKind,
+    CHECKING, ClientDownload, ClientDownloadId, ClientLeft, DownloadClient, DownloadClientKind,
     DownloadFiles, DownloadState, FetchedLink, RemoveFiles,
 };
 use bowerbird_core::{ErrorKind, OperationError, Release, blocking};
@@ -78,11 +78,16 @@ impl Engine {
         let running = self.inner.store.call(|c| job::running(c)).await?;
         type At = (DownloadClientKind, Option<String>);
         let mut clients: Vec<(At, Vec<ClientDownloadId>)> = Vec::new();
+        // On their way into the Library.
+        let mut placing = HashSet::new();
         for row in running {
-            let elsewhere = row.job.stage == Stage::Fetch && !row.is_in(kind, address);
+            let elsewhere = !row.is_in(kind, address);
             let Some(id) = row.job.client_download_id.filter(|_| elsewhere) else {
                 continue;
             };
+            if row.job.stage != Stage::Fetch {
+                placing.insert(id.clone());
+            }
             let of = (row.client, row.client_address);
             match clients.iter_mut().find(|(client, _)| *client == of) {
                 Some((_, ids)) if ids.contains(&id) => {}
@@ -96,20 +101,23 @@ impl Engine {
                 Some(client) => self.standing(client.as_ref(), &ids).await.ok(),
                 None => None,
             };
-            let (mut removed, mut stays) = (0_u32, 0_u32);
+            let (mut removed, mut stays, mut finished) = (0_u32, 0_u32, 0_u32);
             for id in &ids {
                 match standing.as_ref().map(|all| all.get(id)) {
+                    _ if placing.contains(id) => finished += 1,
                     Some(Some(Standing::InProgress(_))) => removed += 1,
-                    Some(Some(Standing::Finished | Standing::Gone)) => {}
+                    Some(Some(Standing::Finished)) => finished += 1,
+                    Some(Some(Standing::Gone)) => {}
                     Some(Some(Standing::Stays(_)) | None) | None => stays += 1,
                 }
             }
-            if removed + stays > 0 {
+            if removed + stays + finished > 0 {
                 left.push(ClientLeft {
                     client,
                     address: address.unwrap_or_default(),
                     removed,
                     stays,
+                    finished,
                 });
             }
         }
@@ -135,6 +143,10 @@ impl Engine {
                 Some(download) if is_finished(download) => Standing::Finished,
                 Some(_) if !ours.contains(id) => {
                     Standing::Stays("it is not under Bowerbird's category".to_owned())
+                }
+                // It can be a finished one, at any progress.
+                Some(download) if download.message.as_deref() == Some(CHECKING) => {
+                    Standing::Stays("the client checks its files".to_owned())
                 }
                 Some(download) => match self.keeps(client.files(id).await).await? {
                     None => Standing::InProgress(RemoveFiles::Delete),

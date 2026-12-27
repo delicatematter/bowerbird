@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, DownloadFigures, DownloadState};
+use bowerbird_core::plugin::{
+    CHECKING, ClientDownload, ClientDownloadId, DownloadFigures, DownloadState,
+};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -118,7 +120,7 @@ impl Torrent {
         let word = |state, word: &str| (state, Some(word.to_owned()));
         let said = self.message.trim();
         match self.word() {
-            "hashing" => word(DownloadState::Queued, "checking"),
+            "hashing" => word(DownloadState::Queued, CHECKING),
             _ if self.complete != 0 => (DownloadState::Completed, None),
             "active" if self.down_rate == 0 => word(DownloadState::Downloading, "stalled"),
             "active" => (DownloadState::Downloading, None),

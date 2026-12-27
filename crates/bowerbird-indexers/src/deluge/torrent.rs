@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, DownloadFigures, DownloadState};
+use bowerbird_core::plugin::{
+    CHECKING, ClientDownload, ClientDownloadId, DownloadFigures, DownloadState,
+};
 use serde::Deserialize;
 
 use crate::client_text::printable;
@@ -118,7 +120,7 @@ impl Torrent {
             "Paused" | "Queued" if finished => (DownloadState::Completed, None),
             "Paused" => (DownloadState::Paused, None),
             "Queued" | "Allocating" => (DownloadState::Queued, None),
-            "Checking" => word(DownloadState::Queued, "checking"),
+            "Checking" => word(DownloadState::Queued, CHECKING),
             // Its files are on their way to another folder.
             "Downloading" | "Moving" => (DownloadState::Downloading, None),
             "Error" => (

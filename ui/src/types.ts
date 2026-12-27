@@ -662,6 +662,8 @@ export type ClientLeft = {
   address: string;
   /** The client they are in, and its address, empty when unknown. */
   client: DownloadClientKind;
+  /** Finished ones not in the Library yet: they stay too. */
+  finished: number;
   /** Those Bowerbird removes there, with their files. */
   removed: number;
   /** Those it cannot remove: they stay until a person removes them there. */

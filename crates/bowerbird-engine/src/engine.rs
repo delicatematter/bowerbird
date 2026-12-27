@@ -2128,8 +2128,12 @@ impl Engine {
                     )
                 }),
                 Err(error) => {
-                    tracing::warn!(%error, "download client unavailable; retrying");
-                    return Ok(());
+                    tracing::warn!(%job_id, %error, "removing a Download; retrying");
+                    // With no list the client is down, and each call can take its whole timeout.
+                    if listed.is_none() {
+                        return Ok(());
+                    }
+                    continue;
                 }
             };
             self.stop_seeding(&job_id, &id, hold, step).await;

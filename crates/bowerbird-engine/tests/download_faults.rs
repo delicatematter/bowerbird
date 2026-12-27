@@ -492,6 +492,10 @@ enum LeftAs {
     Shared,
     MaybeShared,
     Finished,
+    /// Finished, and on its way into the Library.
+    Placing,
+    /// Its files are checked again, perhaps of a finished one.
+    Checking,
     /// A person gave it another category there.
     NotOurs,
     /// Its file is in a Media path.
@@ -506,21 +510,23 @@ enum LeftAs {
 #[tokio::test]
 async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again_in_the_new_one() {
     // What is removed there, whether its files are kept, and what the save says first:
-    // removed and staying.
+    // removed, staying and finished.
     let cases = [
-        (LeftAs::InProgress, true, false, (1, 0)),
-        (LeftAs::NotBegun, true, true, (1, 0)),
-        (LeftAs::Shared, true, true, (1, 0)),
-        (LeftAs::MaybeShared, true, true, (1, 0)),
-        (LeftAs::Finished, false, false, (0, 0)),
-        (LeftAs::NotOurs, false, false, (0, 1)),
-        (LeftAs::InLibrary, false, false, (0, 1)),
-        (LeftAs::ClientDown, false, false, (0, 1)),
-        (LeftAs::GoneThere, false, false, (0, 0)),
+        (LeftAs::InProgress, true, false, (1, 0, 0)),
+        (LeftAs::NotBegun, true, true, (1, 0, 0)),
+        (LeftAs::Shared, true, true, (1, 0, 0)),
+        (LeftAs::MaybeShared, true, true, (1, 0, 0)),
+        (LeftAs::Finished, false, false, (0, 0, 1)),
+        (LeftAs::Placing, false, false, (0, 0, 1)),
+        (LeftAs::Checking, false, false, (0, 1, 0)),
+        (LeftAs::NotOurs, false, false, (0, 1, 0)),
+        (LeftAs::InLibrary, false, false, (0, 1, 0)),
+        (LeftAs::ClientDown, false, false, (0, 1, 0)),
+        (LeftAs::GoneThere, false, false, (0, 0, 0)),
     ];
     let ways = [Some(DownloadClientKind::Transmission), None];
     for (of, kind) in BOTH.into_iter().flat_map(|of| ways.map(|kind| (of, kind))) {
-        for (left_as, removed, kept, (says_removed, says_stays)) in cases {
+        for (left_as, removed, kept, says) in cases {
             let picked = kind.is_some();
             let case = format!("{of:?}, {kind:?}, {left_as:?}");
             let mut offered = offered(of, World::new(), None).await;
@@ -554,6 +560,12 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
                     old.set_shares_files(Err(failed));
                 }
                 LeftAs::Finished => offered.complete(1, 4 * GB),
+                LeftAs::Placing => {
+                    let sql = "UPDATE job SET body = json_set(body, '$.stage', 'process')";
+                    let set = offered.store.call(|c| Ok(c.execute(sql, [])?));
+                    set.await.unwrap();
+                }
+                LeftAs::Checking => old.check(&id(1), 0.4),
                 LeftAs::NotOurs => old.take_label(&id(1)),
                 LeftAs::ClientDown => {
                     let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
@@ -574,9 +586,9 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
                 let left = engine.left_behind(new.kind(), &address, former.as_ref());
                 let left = left.await.unwrap();
                 assert!(left.len() <= 1, "{case}: {left:?}");
-                (left.first()).map_or((0, 0), |left| (left.removed, left.stays))
+                (left.first()).map_or((0, 0, 0), |left| (left.removed, left.stays, left.finished))
             };
-            assert_eq!(left().await, (says_removed, says_stays), "{case}: said");
+            assert_eq!(left().await, says, "{case}: said");
             assert_eq!(old.removed(), [], "{case}: said only");
             *offered.world.switched_to.lock().unwrap() = Some(new.clone());
             for _ in 0..3 {
@@ -591,7 +603,7 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
             assert_eq!(added, [first], "{case}");
             assert_eq!(new.removed(), [], "{case}");
             assert_eq!(offered.client_warning().await, None, "{case}");
-            assert_eq!(left().await, (0, 0), "{case}");
+            assert_eq!(left().await, (0, 0, 0), "{case}");
             let state = offered.part_state().await;
             assert_eq!(state, PartState::Downloading, "{case}");
             let mark: Option<bool> = offered

@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, DownloadFigures, DownloadState};
+use bowerbird_core::plugin::{
+    CHECKING, ClientDownload, ClientDownloadId, DownloadFigures, DownloadState,
+};
 use serde::Deserialize;
 
 use crate::client_paths::ClientPaths;
@@ -218,7 +220,7 @@ pub(crate) fn download_state(state: &str) -> (DownloadState, Option<String>) {
         "stalledDL" => (DownloadState::Downloading, Some("stalled")),
         // A recheck of a finished torrent may yet find pieces missing.
         "checkingDL" | "checkingUP" | "checkingResumeData" => {
-            (DownloadState::Queued, Some("checking"))
+            (DownloadState::Queued, Some(CHECKING))
         }
         "queuedDL" | "allocating" => (DownloadState::Queued, None),
         // `paused*` before qBittorrent 5, `stopped*` since.

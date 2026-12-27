@@ -17,7 +17,9 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadProgress, DownloadState,
 };
-use bowerbird_core::{Nudge, PartState, Release, RemoveWhen, SeedingRule, date};
+use bowerbird_core::{
+    ErrorKind, Nudge, OperationError, PartState, Release, RemoveWhen, SeedingRule, date,
+};
 use bowerbird_engine::SeedingRules;
 use bowerbird_wants::want;
 use common::{DAY, Rig, Saved, World, fixed, levels, managed};
@@ -242,6 +244,28 @@ async fn the_seeding_sweep_reads_every_ratio_from_the_rounds_one_list() {
         "one call for all three"
     );
     assert_eq!(rig.client.removed(), [id(0)], "only the one past its ratio");
+}
+
+/// rTorrent's files are Bowerbird's to delete: one it may not delete holds back no other removal.
+#[tokio::test]
+async fn a_download_that_cannot_be_removed_holds_back_no_other() {
+    let rule = managed(None, Some(5), RemoveWhen::Any);
+    let (rig, _) = downloading(3, fixed(rule)).await;
+    for n in 0..3 {
+        let path = PathBuf::from(format!("/downloads/{}.mkv", name(n)));
+        rig.client
+            .complete(&id(n), vec![DownloadFile { path, bytes: 1 }]);
+    }
+    let start = common::now();
+    rig.engine.tick_at(start).await.unwrap();
+    let refused = OperationError::new(ErrorKind::Unavailable, "cannot delete a file");
+    rig.client.fail_removals_of(&id(0), refused.clone());
+    rig.client.fail_removals_of(&id(1), refused);
+    rig.engine.tick_at(start + 5 * DAY).await.unwrap();
+    assert_eq!(rig.client.removed(), [id(2)]);
+
+    let listed = rig.call("download_list", json!({})).await;
+    assert_eq!(listed["items"].as_array().unwrap().len(), 2, "tried again");
 }
 
 fn unmanaged() -> Arc<SeedingRules> {

@@ -46,6 +46,8 @@ pub struct ClientLeft {
     pub removed: u32,
     /// Those it cannot remove: they stay until a person removes them there.
     pub stays: u32,
+    /// Finished ones not in the Library yet: they stay too.
+    pub finished: u32,
 }
 
 /// Add, read, remove a Download. One value per configured client; category and save
@@ -363,6 +365,9 @@ text_enum! {
         Error = "error",
     }
 }
+
+/// The `message` of a Download whose files the client checks, a finished one's included.
+pub const CHECKING: &str = "checking";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DownloadFile {

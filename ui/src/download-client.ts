@@ -37,18 +37,24 @@ export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLe
   const url = `${to}.url`;
   // The client saved now can be another again: one saved with no address left them where they were.
   const moved = left.every(({ client }) => client === to);
-  const lines = left.flatMap(({ client, address, removed, stays }) => {
+  const placeOf = ({ client, address }: ClientLeft) => (client === to ? `at ${address}` : `in ${CLIENT_NAMES[client]}`);
+  const lines = left.flatMap((one) => {
+    const { client, address, removed, stays, finished } = one;
     const old = client === to ? address : CLIENT_NAMES[client];
+    const where = placeOf(one);
     const lost = removed === 1 ? `1 download in progress is lost: Bowerbird removes it and its files from ${old}.` : `${removed} downloads in progress are lost: Bowerbird removes them and their files from ${old}.`;
-    const stay = `${stays === 1 ? "1 download in progress stays" : `${stays} downloads in progress stay`} in ${old}, because Bowerbird cannot remove ${them(stays)}. Remove ${them(stays)} there.`;
-    return [...(removed > 0 ? [lost] : []), ...(stays > 0 ? [stay] : [])];
+    const same = moved ? `Remove ${them(stays)} there, unless it is the same ${CLIENT_NAMES[to]} at a new address.` : `Remove ${them(stays)} there.`;
+    const stay = `${stays === 1 ? "1 download in progress stays" : `${stays} downloads in progress stay`} ${where}, because Bowerbird cannot remove ${them(stays)}. ${same}`;
+    const unplaced = finished === 1 ? `1 finished download not in the Library yet stays ${where}.` : `${finished} finished downloads not in the Library yet stay ${where}.`;
+    return [...(removed > 0 ? [lost] : []), ...(stays > 0 ? [stay] : []), ...(finished > 0 ? [unplaced] : [])];
   });
-  const count = left.reduce((sum, { removed, stays }) => sum + removed + stays, 0);
+  const count = left.reduce((sum, { removed, stays, finished }) => sum + removed + stays + finished, 0);
+  const ends = left.map((one) => `Bowerbird no longer removes the finished downloads ${placeOf(one)}.`);
   const next = moved ? `at ${String(url in edits ? edits[url] : at(saved, url))}` : `in ${CLIENT_NAMES[to]}`;
   return {
     ...(moved ? { title: `Change ${CLIENT_NAMES[to]}'s address?`, action: "Change" } : { title: `Switch to ${CLIENT_NAMES[to]}?`, action: "Switch" }),
     removes: left.some(({ removed }) => removed > 0),
-    text: [...lines, shadow ? `In Shadow, Bowerbird does not queue ${them(count)} again.` : `Bowerbird queues ${them(count)} again ${next}.`].join(" "),
+    text: [...lines, shadow ? `In Shadow, Bowerbird does not queue ${them(count)} again.` : `Bowerbird queues ${them(count)} again ${next}.`, ...ends].join(" "),
   };
 }
 

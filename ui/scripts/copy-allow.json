@@ -41,7 +41,32 @@
   },
   {
     "file": "src/download-client.ts",
-    "text": "x in x , because Bowerbird cannot remove x . Remove x there.",
+    "text": "Remove x there, unless it is the same x at a new address.",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "Remove x there.",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "x x , because Bowerbird cannot remove x . x",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "1 finished download not in the Library yet stays x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "x finished downloads not in the Library yet stay x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "Bowerbird no longer removes the finished downloads x .",
     "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
   },
   {

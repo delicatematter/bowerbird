@@ -92,11 +92,12 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 
 - **Added:** add it, with a value that is not its default, to [`older_settings/settings.yaml`](../../crates/bowerbird/tests/fixtures/older_settings/settings.yaml).
 - **Removed:** name it in `GONE` (`crates/bowerbird/src/gone_settings.rs`), so a start drops it.
-- **Renamed, or its value takes another form:** add a step to `older_state::rewrite` that carries the old value over.
+- **Renamed:** before v1 nothing carries the value over, and a start stops on the old key. The pull request names the old key and the new one, and the key changes in that file too.
+- **Its value takes another form:** add a step to `older_state::rewrite` that carries the old value over.
 
-Never take a key out of that file or change it there. It is what 0.4.104 saved with every setting filled, plus each key added since. One test starts from it, and fails when a key stops the start or its value is lost.
+Take no key out of that file, and change none but a renamed one. It is what 0.4.104 saved with every setting filled, plus each key added since. One test starts from it, and fails when a key stops the start or its value is lost.
 
-A key of a Config item that is renamed: its kind's `ConfigKind::rename_old_keys` gives an item read from disk the new name, so the file waits for its next save.
+A renamed key of a Config item stops the start the same way. `ConfigKind::rename_old_keys` reads the keys renamed before this rule.
 
 ## Code shape
 

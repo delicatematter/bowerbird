@@ -47,6 +47,7 @@ This doc records how Bowerbird works with rTorrent, and what rTorrent really ans
 **Chose:** calls to `rtorrent.url`, at `/RPC2` when it has no path, with the web server's user name and password. A call is sent as `text/xml` with each value's type named.
 **Over:** its SCGI socket; JSON-RPC.
 **Because:** rTorrent has no password of its own, so a web server stands before it. 0.9.8 knows no JSON-RPC. 0.16 answers nothing for another content type, and refuses a value with no type.
+**Cost:** a torrent whose file names are not UTF-8 is not placed, and its removal leaves the files on disk.
 
 ### Details are asked for 100 torrents at a time
 **Chose:** one call names at most 100 torrents.
