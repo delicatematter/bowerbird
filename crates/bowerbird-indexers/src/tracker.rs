@@ -64,7 +64,7 @@ pub struct Tracker {
     /// If empty, Unmanaged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seeding: Option<SeedingRule>,
-    /// Seed downloads from your other Trackers here too.
+    /// Cross-seed downloads from your other Trackers to this one.
     #[serde(default, skip_serializing_if = "CrossSeeding::is_default")]
     pub cross_seeding: CrossSeeding,
     /// At `10%` done, stopping a download counts as a hit and run.
@@ -111,10 +111,11 @@ pub struct Tracker {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CrossSeeding {
-    /// Downloads from your other Trackers also seed here.
+    /// Cross-seeds downloads from your other Trackers to this one.
     ///
-    /// Once a download is placed, a Release of this Tracker with the very same files is added to
-    /// the download client over them. Nothing is downloaded again.
+    /// This Tracker may count each one as a full download. Once a download is placed, a Release
+    /// of this Tracker with the very same files is added to the download client over them.
+    /// Nothing is downloaded again.
     pub enabled: bool,
 }
 

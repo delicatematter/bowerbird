@@ -6,8 +6,8 @@
   },
   {
     "file": "src/hints.ts",
-    "text": "Seeds new downloads from your other Trackers here too, from the same files: removing one with its files in the download client breaks the other.",
-    "reason": "A removal made in the download client takes the files of both: a person must know it before turning this on."
+    "text": "Cross-seeds new downloads from your other Trackers to this one, from the same files. This Tracker may count each one as a full download. Removing one with its files in the download client breaks the other.",
+    "reason": "What the site counts, and that a removal made in the download client takes the files of both: a person must know both before turning this on."
   },
   {
     "file": "src/attribution.tsx",

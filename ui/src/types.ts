@@ -879,10 +879,11 @@ export type Counts = {
 /** A Tracker's `cross_seeding`. */
 export type CrossSeeding = {
   /**
-   * Downloads from your other Trackers also seed here.
+   * Cross-seeds downloads from your other Trackers to this one.
    * 
-   * Once a download is placed, a Release of this Tracker with the very same files is added to
-   * the download client over them. Nothing is downloaded again.
+   * This Tracker may count each one as a full download. Once a download is placed, a Release
+   * of this Tracker with the very same files is added to the download client over them.
+   * Nothing is downloaded again.
    */
   enabled: boolean;
 };
@@ -5123,7 +5124,7 @@ export type Tracker = {
    * you or an agent start, and the first search for something new.
    */
   check_new_releases?: boolean;
-  /** Seed downloads from your other Trackers here too. */
+  /** Cross-seed downloads from your other Trackers to this one. */
   cross_seeding?: CrossSeeding;
   /**
    * Use this site.
