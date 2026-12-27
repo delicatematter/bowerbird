@@ -1028,7 +1028,8 @@ pub fn match_title_in(
         settle_moved(transaction, &moved, &want.scope, metadata, today)?;
     }
     record.matched_at = Some(date::timestamp(now));
-    if std::mem::take(&mut record.imported) && by.is_none() {
+    let asked = std::mem::take(&mut record.import_asked);
+    if std::mem::take(&mut record.imported) && by.is_none() && !asked {
         found_missing(transaction, &missing_of(transaction, &want.title.id)?)?;
     }
     write_want(transaction, &record)?;
@@ -2879,7 +2880,8 @@ pub fn wants_to_look_up(
         connection,
         &format!(
             "SELECT title.id, want.id, coalesce(json_extract(want.body, '$.imported'), 0)
-                     AND NOT coalesce(json_extract(want.body, '$.from_disk'), 0),
+                     AND NOT coalesce(json_extract(want.body, '$.from_disk'), 0)
+                     AND NOT coalesce(json_extract(want.body, '$.import_asked'), 0),
                  coalesce(json_extract(want.body, '$.look_up_asked'), 0)
              FROM want JOIN title ON title.id = want.title_id WHERE {waiting}{this}
              ORDER BY want.id"
@@ -3827,6 +3829,8 @@ fn ask_look_up(connection: &Connection, id: &WantId) -> Result<(), StoreError> {
     let mut want = read_want(connection, id)?;
     if !want.matched(&read_title(connection, &want.title_id)?) {
         want.look_up_asked = true;
+        // `imported` stays: the match still reads it for seasonless Parts.
+        want.import_asked = want.imported;
         write_want(connection, &want)?;
     }
     Ok(())
@@ -8093,6 +8097,10 @@ pub(crate) struct WantRecord {
     /// cancel, no longer counts ([`look_ups_queued`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub look_up_asked: bool,
+    /// An import made it, and a person or an agent asked for it by itself before the match. Its
+    /// look-up is then no background Task, and what the match finds missing is asked for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub import_asked: bool,
 }
 
 impl WantRecord {
@@ -8120,6 +8128,7 @@ impl WantRecord {
             held_scope: false,
             imported: false,
             from_disk: false,
+            import_asked: false,
         }
     }
 

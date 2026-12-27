@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{ProfileId, TitleId};
-use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
+use bowerbird_core::plugin::{MetadataSource, PartMetadata, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Scope, date};
 use bowerbird_wants::want::{self, NewWant};
 use futures::future::{self, BoxFuture};
@@ -145,8 +145,8 @@ impl Lookups {
     }
 }
 
-/// What a person asks for, or matches a folder to, is an ordinary Task, one starting each second. What a scan or an
-/// Import brought is in the background, until a person asks for it too.
+/// What a person asks for, or matches a folder to, is an ordinary Task, one starting each
+/// second. What a scan or an Import brought is in the background, until a person asks for it too.
 #[tokio::test]
 async fn only_what_came_in_bulk_is_looked_up_in_the_background() {
     let l = Lookups::new(&[]);
@@ -292,6 +292,65 @@ async fn a_film_asked_for_again_is_looked_up_at_once() {
                     "none ended yet: {case}"
                 );
             }
+        }
+    }
+}
+
+/// An imported film that an agent asks for by itself is looked up at once, in sight, and what its
+/// match finds missing is asked for: with no Scope as with its own, before a first look-up and
+/// after a miss. The other imported films stay in the background.
+#[tokio::test]
+async fn an_imported_film_asked_for_by_itself_is_an_ordinary_ask() {
+    for scope in [None, Some(json!({}))] {
+        for missed in [false, true] {
+            let case = format!("{scope:?} {missed}");
+            let known = Arc::new(Flaky {
+                source: FakeMetadataSource {
+                    titles: vec![TitleMetadata {
+                        ids: ExternalIds {
+                            tmdb_id: Some(1),
+                            ..ExternalIds::default()
+                        },
+                        parts: vec![PartMetadata::default()],
+                        ..TitleMetadata::new(Kind::Film, "Copper Tide", Some(2019))
+                    }],
+                },
+                down: AtomicBool::new(missed),
+            });
+            let l = Lookups::over(known.clone());
+            let at = now();
+            l.film("Arrow Lake", From::Import).await;
+            l.film("Bright Harbor", From::Import).await;
+            let id = l.film("Copper Tide", From::Import).await;
+            l.queue(at).await;
+            if missed {
+                l.look_up(at).await;
+            }
+            known.down.store(false, Ordering::Relaxed);
+            let mut asked =
+                json!({ "kind": "film", "name": "Copper Tide", "year": 2019, "profile_id": "hd" });
+            if let Some(scope) = &scope {
+                asked["scope"] = scope.clone();
+            }
+            l.rig.call("title_create", asked).await;
+            for look in ["asked", "it stays so"] {
+                l.queue(at).await;
+                let queued = l.queued(at).await;
+                let background: Vec<bool> = queued.iter().map(|task| task.1).collect();
+                assert_eq!(background, [true, true, false], "{look}: {case}");
+                assert_eq!(queued[2].2, 0, "{look}: {case}");
+            }
+            l.rig.engine.look_up_at(at).await.unwrap();
+            assert!(l.matched(&id).await, "{case}");
+            let found_missing: Option<i64> = (l.rig.store)
+                .call(move |c| {
+                    let sql = "SELECT json_extract(body, '$.found_missing_at') FROM part
+                               WHERE title_id = ?1";
+                    Ok(c.query_row(sql, [&id], |row| row.get(0))?)
+                })
+                .await
+                .unwrap();
+            assert_eq!(found_missing, None, "searched as asked for: {case}");
         }
     }
 }
