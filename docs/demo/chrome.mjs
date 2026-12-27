@@ -16,6 +16,8 @@ export async function openChrome() {
     child.kill("SIGKILL");
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
+  // A signal ends Node without its "exit" event, which would leave Chrome running.
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
   const address = await new Promise((done, failed) => {
     let said = "";
     child.once("exit", () => failed(new Error(`Chrome ended: ${said}`)));
