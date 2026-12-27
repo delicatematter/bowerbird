@@ -20,15 +20,16 @@ use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
 use bowerbird_core::id::{JobId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadFile, DownloadState,
-    Placed, PlacementMethod, Placer, ReadFailure, Retire, SourcePath, StorageProbe,
+    PartMetadata, Picture, Placed, PlacementMethod, Placer, ReadFailure, Retire, SourcePath,
+    StorageProbe, TitleMetadata,
 };
-use bowerbird_core::{ErrorKind, Mode, OperationError, PartState, WarningKind};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, Mode, OperationError, PartState, WarningKind};
 use bowerbird_engine::{Engine, Job, JobState, Plugins, StepOutcome, StepResult};
 use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_files::process::Unpack;
 use bowerbird_library::{LibraryScanOutput, MediaPathScan, OwnFolders, Unmatchable};
 use bowerbird_wants::want::{self, Commit};
-use common::{Rig, World, levels, read, release_from};
+use common::{ChangingSource, Rig, World, levels, read, release_from};
 use futures::future::BoxFuture;
 use serde_json::json;
 
@@ -233,6 +234,19 @@ impl Lib {
         self.world.job(&self.engine, job).await
     }
 
+    /// The source and modifier of Dune's live file.
+    async fn source_of_dune(&self) -> [Option<String>; 2] {
+        let read = |c: &mut rusqlite::Connection| {
+            let sql = "SELECT json_extract(body, '$.quality.source'),
+                           json_extract(body, '$.quality.modifier')
+                       FROM media_file WHERE path LIKE 'Dune%'
+                           AND json_extract(body, '$.replaced_by') IS NULL
+                           AND json_extract(body, '$.gone_at') IS NULL";
+            Ok(c.query_row(sql, [], |row| Ok([row.get(0)?, row.get(1)?]))?)
+        };
+        self.store.call(read).await.unwrap()
+    }
+
     async fn state(&self, part: &PartId) -> PartState {
         let part = part.clone();
         self.store
@@ -276,6 +290,72 @@ async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
         assert_eq!(read(&lib.path(path)), path.as_bytes(), "{path}");
     }
     assert_eq!(read(&lib.path("downloads/dune.mkv")), NEW, "the Download");
+}
+
+/// A placed file's source is its Release's. Renamed to a bare name outside Bowerbird, it keeps
+/// it through scans, a second read of its headers and a refresh of its Title.
+#[tokio::test]
+async fn a_placed_file_keeps_its_releases_source() {
+    let reader = Arc::new(FullHd);
+    let mut lib = lib_reading(|_| Vec::new(), false, |_| Arc::new(FilePlacer), reader);
+    lib.another_film_stays("films").await;
+    let (want, _) = lib
+        .matched_film("Dune", 2021, "up", PartState::Missing, None)
+        .await;
+    let release = release_from("fake", "Dune.2021.1080p.BluRay.REMUX.AVC-GROUP");
+    lib.feed.find(vec![release]);
+    let jobs = lib.engine.search_title(want.title.id).await.unwrap();
+    lib.engine.tick().await.unwrap();
+    lib.write("downloads/dune.mkv", NEW);
+    let (job, steps) = lib.complete(&jobs[0], &["downloads/dune.mkv"]).await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    let remux = [Some("blu_ray".to_owned()), Some("remux".to_owned())];
+    assert_eq!(lib.source_of_dune().await, remux, "placed");
+
+    let placed = lib.live().await;
+    let placed = (placed.iter())
+        .find_map(|at| at.strip_prefix("films:Dune (2021)/"))
+        .unwrap();
+    let folder = lib.path("films/Dune (2021)");
+    std::fs::rename(folder.join(placed), folder.join("Dune (2021).mkv")).unwrap();
+    lib.scan().await;
+    let bare = "films:Dune (2021)/Dune (2021).mkv".to_owned();
+    assert!(lib.live().await.contains(&bare), "renamed");
+    assert_eq!(lib.source_of_dune().await, remux, "renamed");
+
+    lib.store
+        .call(|c| {
+            Ok(c.execute_batch(
+                "UPDATE media_file SET body = json_remove(body, '$.headers_read');
+                 UPDATE title SET body = json_set(body, '$.metadata_at', '2020-01-01T00:00:00Z')
+                     WHERE json_extract(body, '$.name') = 'Dune';",
+            )?)
+        })
+        .await
+        .unwrap();
+    lib.scan().await;
+    assert_eq!(lib.source_of_dune().await, remux, "read again");
+
+    let id = "SELECT json_extract(body, '$.ids.tmdb_id') FROM title
+              WHERE json_extract(body, '$.name') = 'Dune'";
+    let film = TitleMetadata {
+        ids: ExternalIds {
+            tmdb_id: u64::try_from(lib.count(id).await).ok(),
+            ..ExternalIds::default()
+        },
+        parts: vec![PartMetadata::default()],
+        ..TitleMetadata::new(Kind::Film, "Dune", Some(2021))
+    };
+    let source = Arc::new(ChangingSource::default());
+    source.set(film.clone());
+    lib.rig.plugins.metadata_source = source.clone();
+    lib.rig.restart();
+    let now = common::now();
+    lib.engine.refresh_titles_since(now).await.unwrap();
+    lib.engine.work_background_at(now).await.unwrap();
+    assert_eq!(source.lookups(&film), 1, "refreshed");
+    lib.scan().await;
+    assert_eq!(lib.source_of_dune().await, remux, "refreshed");
 }
 
 /// An upgrade deletes the old file, and its row keeps the path. A file put back
@@ -1810,6 +1890,23 @@ impl ContainerReader for Lengths {
             ..Container::default()
         });
         Box::pin(std::future::ready(Ok(container)))
+    }
+}
+
+/// Reads every video as 1080p.
+struct FullHd;
+
+impl ContainerReader for FullHd {
+    fn read<'a>(&'a self, _: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
+        let container = Container {
+            picture: Some(Picture {
+                width: 1920,
+                height: 1080,
+            }),
+            duration: Some(std::time::Duration::from_secs(155 * 60)),
+            ..Container::default()
+        };
+        Box::pin(std::future::ready(Ok(Some(container))))
     }
 }
 

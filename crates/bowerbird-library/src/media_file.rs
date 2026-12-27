@@ -1527,6 +1527,73 @@ pub fn date_by_source(
     Ok(())
 }
 
+/// Gives the adopted file at `path` what `stated`, Radarr's or Sonarr's word, says and it does
+/// not. One a Job placed goes by its own Release.
+pub fn fill_stated(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    stated: &Quality,
+) -> Result<(), StoreError> {
+    if *stated == Quality::default() {
+        return Ok(());
+    }
+    for mut file in live_rows_at(connection, media_path_id, path)? {
+        let before = file.quality;
+        if file.release_name.is_some() {
+            continue;
+        }
+        file.quality.fill_same_source(stated);
+        if file.quality == before {
+            continue;
+        }
+        file.resolution_filled();
+        write(connection, &file)?;
+    }
+    Ok(())
+}
+
+/// Gives the adopted file at `path` the Release Radarr or Sonarr grabbed it as, `at` in Unix
+/// seconds. One recognized already keeps its Release, and gains the Tracker it lacks.
+pub fn fill_grabbed(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    release_name: &str,
+    indexer_id: Option<&IndexerId>,
+    at: i64,
+) -> Result<(), StoreError> {
+    for mut file in live_rows_at(connection, media_path_id, path)? {
+        if file.release_name.is_some() {
+            continue;
+        }
+        match &mut file.recognized {
+            Some(known) => {
+                let same = known.release_name.eq_ignore_ascii_case(release_name);
+                if !same || known.indexer_id.is_some() || indexer_id.is_none() {
+                    continue;
+                }
+                known.indexer_id = indexer_id.cloned();
+            }
+            None => {
+                file.recognized = Some(Recognized {
+                    by: None,
+                    release_name: release_name.to_owned(),
+                    indexer_id: indexer_id.cloned(),
+                    site_id: None,
+                    info_hash: None,
+                    info_url: None,
+                    category_language: None,
+                    added_dub: None,
+                });
+                file.grabbed_at = Some(date::timestamp(at));
+            }
+        }
+        write(connection, &file)?;
+    }
+    Ok(())
+}
+
 /// Gives the live files at `path` what a read of their headers found, the
 /// file then `modified`. A read that works gives what the headers say: Header, and HDR over
 /// the name's except on a file a Job placed (BEHAVIORS 8.1); a cut-short or empty file is
@@ -1890,6 +1957,13 @@ impl MediaFile {
         *resolution = read.ok().or(*resolution);
         self.no_resolution = read.err().filter(|_| resolution.is_none());
     }
+
+    /// After [`Quality::fill`]: a resolution it gave needs no reason for having none.
+    fn resolution_filled(&mut self) {
+        if self.quality.resolution.is_some() {
+            self.no_resolution = None;
+        }
+    }
 }
 
 /// A media file: one file in the Library, for one Part it holds.
@@ -2000,7 +2074,7 @@ pub struct MediaFile {
     /// The Release a file with no `release_name` was recognized as.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recognized: Option<Recognized>,
-    /// RFC 3339, UTC: when its Job sent that Release to the download client.
+    /// RFC 3339, UTC: when its Job, or Radarr or Sonarr, sent its Release to the download client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grabbed_at: Option<String>,
     /// That Release's `category_language`: a bare-named dub stays a dub once placed.
@@ -2053,13 +2127,17 @@ impl PlacedBefore {
     }
 }
 
-/// The Release an adopted file is taken to be: inferred, never what a Job recorded.
+/// The Release an adopted file is taken to be: never what a Job recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Recognized {
-    pub by: RecognizedBy,
+    /// None when it was not inferred: Radarr or Sonarr grabbed the file as this Release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<RecognizedBy>,
     /// As its Tracker listed it.
     pub release_name: String,
-    pub indexer_id: IndexerId,
+    /// None when Radarr or Sonarr grabbed it from a Tracker that is not here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indexer_id: Option<IndexerId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2088,19 +2166,12 @@ pub fn recognize(
             if file.release_name.is_some() || file.recognized.is_some() {
                 continue;
             }
-            let quality = &mut file.quality;
-            quality.source = quality.source.or(named.source);
-            quality.resolution = quality.resolution.or(named.resolution);
-            quality.modifier = quality.modifier.or(named.modifier);
-            quality.codec = quality.codec.or(named.codec);
-            quality.audio = quality.audio.or(named.audio);
-            quality.upscaled |= named.upscaled;
-            let known = quality.resolution.is_some();
-            file.no_resolution = file.no_resolution.filter(|_| !known);
+            file.quality.fill(named);
+            file.resolution_filled();
             file.recognized = Some(Recognized {
-                by,
+                by: Some(by),
                 release_name: release.name.clone(),
-                indexer_id: release.indexer_id.clone(),
+                indexer_id: Some(release.indexer_id.clone()),
                 site_id: release.site_id.clone(),
                 info_hash: release.info_hash.clone(),
                 info_url: release.info_url.clone(),
@@ -2142,7 +2213,7 @@ impl MediaFile {
 
     /// The Tracker of [`MediaFile::from_release`].
     pub fn from_tracker(&self) -> Option<&IndexerId> {
-        (self.indexer_id.as_ref()).or_else(|| Some(&self.recognized.as_ref()?.indexer_id))
+        (self.indexer_id.as_ref()).or_else(|| self.recognized.as_ref()?.indexer_id.as_ref())
     }
 
     /// No HDR recorded, and no read of its headers that worked stated a color fact: that it

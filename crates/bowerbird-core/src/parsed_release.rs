@@ -126,6 +126,26 @@ impl Quality {
         Self { size, ..self }
     }
 
+    /// Takes from `other`, another word on the same file, what this does not say. HDR is left out:
+    /// a file's is measured or its own name's.
+    pub fn fill(&mut self, other: &Self) {
+        self.source = self.source.or(other.source);
+        self.resolution = self.resolution.or(other.resolution);
+        self.modifier = self.modifier.or(other.modifier);
+        self.codec = self.codec.or(other.codec);
+        self.audio = self.audio.or(other.audio);
+        self.upscaled |= other.upscaled;
+    }
+
+    /// [`Self::fill`] without the modifier of another source: a WEB-DL is no remux.
+    pub fn fill_same_source(&mut self, other: &Self) {
+        let differ = self.source.is_some() && self.source != other.source;
+        self.fill(&Self {
+            modifier: other.modifier.filter(|_| !differ),
+            ..*other
+        });
+    }
+
     /// As a file holds it: a file's HDR is measured or stated (BEHAVIORS 8.1), never read
     /// from its Release's source. A disc image's headers are never read, so there its
     /// name's source reading stands, as for its Release.

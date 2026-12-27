@@ -28,6 +28,8 @@ use tokio::sync::watch;
 const FILM: &str = "Copper Harbor (2019)/Copper Harbor (2019).mkv";
 const SUBTITLE: &str = "Copper Harbor (2019)/Copper Harbor (2019).en.srt";
 const FOLDER: &str = "Copper Harbor (2019)";
+/// What no name of its files says.
+const QUALITY: &str = r#"{"resolution":"720p","source":"blu_ray","modifier":"remux"}"#;
 const VIDEO: &[u8] = b"the film itself, on disk before the move";
 const TEXT: &[u8] = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n";
 
@@ -87,7 +89,7 @@ async fn hold(world: &World, part: &PartId, media_path: &'static str, path: &'st
     let part = part.clone();
     world
         .store
-        .call(move |c| common::hold(c, &part, media_path, path, 40, r#"{"resolution":"720p"}"#))
+        .call(move |c| common::hold(c, &part, media_path, path, 40, QUALITY))
         .await
         .unwrap();
 }
@@ -347,6 +349,10 @@ async fn a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links() 
 
     lib.call("library_scan", json!({})).await;
     assert_eq!(lib.files().await, [format!("archive:{FILM}")], "scanned");
+    let remuxes = "SELECT count(*) FROM media_file WHERE media_path_id = 'archive'
+         AND json_extract(body, '$.quality.source') = 'blu_ray'
+         AND json_extract(body, '$.quality.modifier') = 'remux'";
+    assert_eq!(lib.count(remuxes).await, 1, "its source moved with it");
     assert!(
         lib.open_warnings(bowerbird_core::WarningKind::FileGone)
             .await

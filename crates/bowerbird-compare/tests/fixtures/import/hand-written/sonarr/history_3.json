@@ -1,0 +1,4 @@
+{"page": 1, "pageSize": 1000, "totalRecords": 2, "records": [
+{"eventType": "downloadFolderImported", "sourceTitle": "Flatmates.S01.1080p.WEB-DL.H.264-EXAMPLE", "date": "2026-03-02T12:00:00Z", "downloadId": "B1", "data": {"fileId": "1033"}},
+{"eventType": "downloadFolderImported", "sourceTitle": "Flatmates.S01.1080p.WEB-DL.H.264-EXAMPLE", "date": "2026-03-02T12:00:00Z", "downloadId": "B1", "data": {"fileId": "1032"}}
+]}

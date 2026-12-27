@@ -1,5 +1,5 @@
-//! An Import while a Media path may not be mounted: what Radarr or Sonarr hold there
-//! counts as held.
+//! An Import over the hand-written answers and files on disk: a Media path that may not be
+//! mounted, where what Radarr or Sonarr hold counts as held, and what they know of a file.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -7,12 +7,15 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse as _;
 use bowerbird_compare::import::{ImportInput, ImportState, Importer};
-use bowerbird_core::id::{LibraryId, MediaPathId};
+use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::id::{IndexerId, LibraryId, MediaPathId};
+use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::Store;
 use bowerbird_core::{EventBus, ExternalIds, Kind, Library, Scope, Selection, WarningKind};
 use bowerbird_http::HttpClient;
@@ -23,20 +26,29 @@ use bowerbird_wants::{want, warning};
 const KEY: &str = "hand-written";
 
 /// The hand-written answers, their `/movies` and `/tv` moved under `root`.
-fn answer(root: &Path, call: &Call) -> Answer {
+fn answer(root: &Path, call: &Call, called: &str) -> Answer {
     let segments: Vec<&str> = call.path.split('/').collect();
     let ["", source, "api", "v3", endpoint] = segments.as_slice() else {
         return Answer::Made(StatusCode::NOT_FOUND.into_response());
     };
-    let name = match call.query.get("seriesId") {
-        Some(id) => format!("{source}/{endpoint}_{id}.json"),
-        None => format!("{source}/{endpoint}.json"),
-    };
+    let of = call.query.get("seriesId").or(call.query.get("eventType"));
+    let page = call.query.get("page").filter(|page| *page != "1");
+    let name: String = [
+        Some(*endpoint),
+        of.map(|of| &**of),
+        page.map(|page| &**page),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("_");
+    let name = format!("{source}/{name}.json");
     // Two series have no episodes written: they read as holding none.
     let body = std::fs::read_to_string(fixtures().join(name)).unwrap_or_else(|_| "[]".into());
     let root = root.display();
     let body = (body.replace("\"/movies/", &format!("\"{root}/movies/")))
-        .replace("\"/tv/", &format!("\"{root}/tv/"));
+        .replace("\"/tv/", &format!("\"{root}/tv/"))
+        .replace("Remux-2160p", called);
     Answer::Made(([(header::CONTENT_TYPE, "application/json")], body).into_response())
 }
 
@@ -80,6 +92,9 @@ struct World {
     store: Store,
     importer: Importer,
     url: String,
+    history_fails: Arc<AtomicBool>,
+    /// What Radarr now calls the file it called `Remux-2160p`.
+    called: Arc<Mutex<&'static str>>,
 }
 
 impl World {
@@ -106,15 +121,25 @@ impl World {
             std::sync::Arc::new(bowerbird_core::fake::FakeContainerReader),
         );
         let served = root.clone();
-        let url = replay(fixtures(), move |call| answer(&served, call))
-            .await
-            .unwrap();
+        let history_fails = Arc::<AtomicBool>::default();
+        let fails = Arc::clone(&history_fails);
+        let called = Arc::new(Mutex::new("Remux-2160p"));
+        let now = Arc::clone(&called);
+        let answers = move |call: &Call| {
+            if call.path.ends_with("/history") && fails.load(Ordering::Relaxed) {
+                return Answer::Made(StatusCode::BAD_REQUEST.into_response());
+            }
+            answer(&served, call, *now.lock().unwrap())
+        };
+        let url = replay(fixtures(), answers).await.unwrap();
         Self {
             _dir: dir,
             root,
             store,
             importer,
             url,
+            history_fails,
+            called,
         }
     }
 
@@ -156,6 +181,16 @@ impl World {
             })
             .await
             .unwrap()
+    }
+
+    /// The one media file whose path holds `name`.
+    async fn held(&self, name: &'static str) -> serde_json::Value {
+        let read = move |connection: &mut rusqlite::Connection| {
+            let like = format!("%{name}%");
+            let sql = "SELECT body FROM media_file WHERE path LIKE ?1";
+            Ok(connection.query_row(sql, [like], |row| row.get::<_, String>(0))?)
+        };
+        serde_json::from_str(&self.store.call(read).await.unwrap()).unwrap()
     }
 
     /// The open `scan_refused` Warnings, by Media path.
@@ -278,4 +313,110 @@ async fn a_monitored_films_file_gone_from_a_mounted_media_path_is_wanted() {
         world.wanted(Kind::Film, METROPOLIS).await.is_some(),
         "the monitored film whose file is gone is asked for: {state:?}"
     );
+}
+
+/// A file named only by its Title takes from the source what its own name lacks, and its Tracker
+/// once that one is here.
+#[tokio::test]
+async fn a_bare_named_file_takes_what_the_source_knows_of_it() {
+    let world = World::new().await;
+    put(&named_under(&world.root, "movies"));
+    put(&named_under(&world.root, "tv"));
+    let general = "The.General.1926.1080p.BluRay.x264-EXAMPLE";
+    let metropolis = "Metropolis.1927.1080p.WEB-DL.H.264-EXAMPLE";
+    let pack = "Flatmates.S01.1080p.WEB-DL.H.264-EXAMPLE";
+    // Its file; its source, resolution and modifier; its Release, whether from `example`, and when.
+    type Row = (
+        &'static str,
+        [Option<&'static str>; 3],
+        Option<(&'static str, bool, &'static str)>,
+    );
+    let rows: [Row; 7] = [
+        (
+            "Nosferatu (1922)",
+            [Some("blu_ray"), Some("2160p"), Some("remux")],
+            None,
+        ),
+        (
+            "Metropolis (1927)",
+            [Some("web_dl"), Some("1080p"), None],
+            Some((metropolis, true, "2026-03-02T10:00:00Z")),
+        ),
+        (
+            "The General (1926)",
+            [Some("blu_ray"), Some("1080p"), None],
+            Some((general, false, "2026-02-01T10:00:00Z")),
+        ),
+        ("His Girl Friday (1940)", [None, Some("1080p"), None], None),
+        ("Metropolis (2031)", [None, None, None], None),
+        (
+            "Flatmates - S01E01",
+            [Some("blu_ray"), Some("1080p"), Some("remux")],
+            None,
+        ),
+        (
+            "Flatmates - S01E04",
+            [Some("web_dl"), Some("1080p"), None],
+            Some((pack, true, "2026-03-02T10:00:01Z")),
+        ),
+    ];
+    for tracker_here in [false, true] {
+        if tracker_here {
+            let trackers = BTreeMap::from([("example", ()), ("other", ())].map(|(id, ())| {
+                let feed: Arc<dyn IndexerProtocol> = FakeFeed::finding(Vec::new());
+                (IndexerId::new(id), feed)
+            }));
+            world
+                .importer
+                .name_trackers(Arc::new(move || trackers.clone()));
+        }
+        world.import().await;
+        for (file, quality, grabbed) in &rows {
+            let held = world.held(file).await;
+            let text = |key: &str| held["quality"][key].as_str();
+            assert_eq!(
+                ["source", "resolution", "modifier"].map(text),
+                *quality,
+                "{file}"
+            );
+            let of = &held["recognized"];
+            let read = of["release_name"].as_str().map(|name| {
+                let at = held["grabbed_at"].as_str().unwrap();
+                (name, of["indexer_id"].as_str(), at)
+            });
+            let expected = grabbed
+                .map(|(name, ours, at)| (name, (ours && tracker_here).then_some("example"), at));
+            assert_eq!(read, expected, "{file}, its Tracker here: {tracker_here}");
+        }
+    }
+}
+
+/// Everything else comes in while the history does not answer, and the next run has it.
+#[tokio::test]
+async fn an_import_goes_on_without_the_history() {
+    let world = World::new().await;
+    put(&named_under(&world.root, "movies"));
+    world.history_fails.store(true, Ordering::Relaxed);
+    world.import().await;
+    let held = world.held("Metropolis (1927)").await;
+    assert_eq!(held["quality"]["source"], "web_dl", "{held}");
+    assert!(held["recognized"].is_null(), "{held}");
+    world.history_fails.store(false, Ordering::Relaxed);
+    world.import().await;
+    let held = world.held("Metropolis (1927)").await;
+    assert!(held["recognized"].is_object(), "{held}");
+}
+
+/// What an import stored of a file stays when a later one hears less, or something else.
+#[tokio::test]
+async fn a_later_import_drops_no_source() {
+    let world = World::new().await;
+    put(&named_under(&world.root, "movies"));
+    for called in ["Remux-2160p", "Unknown", "WEBDL-2160p"] {
+        *world.called.lock().unwrap() = called;
+        world.import().await;
+        let quality = &world.held("Nosferatu (1922)").await["quality"];
+        let kept = (quality["source"].as_str(), quality["modifier"].as_str());
+        assert_eq!(kept, (Some("blu_ray"), Some("remux")), "{called}");
+    }
 }

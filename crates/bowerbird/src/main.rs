@@ -529,6 +529,7 @@ fn app(
     bowerbird_indexers::prowlarr::register(&mut registry, &prowlarr)?;
     let list_readers = bowerbird_lists::Readers::new(http.clone(), list_addresses);
     importer.bring_lists(&config, &secrets, &list_readers, &compare_saved);
+    importer.name_trackers(Arc::clone(&indexers));
     let lists = bowerbird_lists::Lists::new(
         list_items,
         list_readers,

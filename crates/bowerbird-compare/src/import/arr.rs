@@ -22,16 +22,24 @@ use serde::de::DeserializeOwned;
 
 use crate::import::import_source::ImportSource;
 use crate::import::monitored::{
-    EpisodeMonitoring, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
+    EpisodeMonitoring, Grabbed, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem, Told,
 };
 use crate::import::offered::Offered;
 use crate::import::source_list::TheirLists;
 use crate::import::source_name::{self, Naming, SourceName};
 use crate::import::source_profile::{ProfileMapped, SourceProfile};
+use crate::import::source_quality::{self, FileQuality};
 use crate::import::source_tag_rule::{self, AutoTag, SourceTagRule};
 
 /// Shows read at once: a real Sonarr answers each call in tens of milliseconds.
 const AT_ONCE: usize = 4;
+
+/// History records asked for at once.
+const HISTORY_PAGE: u64 = 1000;
+
+/// Their event kinds, by the number a call names one by and the word an answer does.
+const GRABBED: (u8, &str) = (1, "grabbed");
+const IMPORTED: (u8, &str) = (3, "downloadFolderImported");
 
 /// Never stored.
 #[derive(Clone, Default, Deserialize, JsonSchema)]
@@ -85,14 +93,15 @@ impl Listed {
     /// comes without its episodes and files.
     pub(crate) fn counted(self) -> Vec<(SourceItem, usize)> {
         let films = self.films.into_iter().map(|movie| {
-            let item = film(movie, Vec::new());
+            let item = film(movie, Vec::new(), &mut Grabs::new());
             let files = item.files.len();
             (item, files)
         });
         let shows = self.series.into_iter().map(|series| {
             let files = series.statistics.episode_file_count.unwrap_or_default();
             let files = usize::try_from(files).unwrap_or(usize::MAX);
-            (show(series, Vec::new(), Vec::new(), Vec::new()), files)
+            let show = show(series, Vec::new(), Vec::new(), Vec::new(), &Grabs::new());
+            (show, files)
         });
         films.chain(shows).collect()
     }
@@ -250,10 +259,11 @@ impl Arr {
 
     /// Each listed film or show with its files, in order: a film costs nothing more, a show
     /// two calls (its episodes and its episode files).
-    pub fn items(
+    pub async fn items(
         &self,
         listed: Listed,
     ) -> impl Stream<Item = Result<SourceItem, OperationError>> + Send + '_ {
+        let mut grabs = self.grabs(&listed).await;
         let Listed {
             films,
             series,
@@ -265,11 +275,12 @@ impl Arr {
             .into_iter()
             .map(|movie| {
                 let labels = labels(&tags, &movie.tags);
-                Ok(film(movie, labels))
+                Ok(film(movie, labels, &mut grabs))
             })
             .collect();
+        let grabs = Arc::new(grabs);
         let shows = futures::stream::iter(series)
-            .map(move |one| self.show(one, Arc::clone(&tags)))
+            .map(move |one| self.show(one, Arc::clone(&tags), Arc::clone(&grabs)))
             .buffered(AT_ONCE);
         futures::stream::iter(films).chain(shows)
     }
@@ -278,15 +289,65 @@ impl Arr {
         &self,
         one: Series,
         tags: Arc<HashMap<u64, String>>,
+        grabs: Arc<Grabs>,
     ) -> Result<SourceItem, OperationError> {
         let labels = labels(&tags, &one.tags);
         if !one.monitored && one.statistics.episode_file_count == Some(0) {
-            return Ok(show(one, Vec::new(), Vec::new(), labels));
+            return Ok(show(one, Vec::new(), Vec::new(), labels, &grabs));
         }
         let id = [("seriesId", one.id.to_string())];
         let episodes: Vec<Episode> = self.get("/api/v3/episode", &id).await?;
         let files: Vec<EpisodeFile> = self.get("/api/v3/episodefile", &id).await?;
-        Ok(show(one, episodes, files, labels))
+        Ok(show(one, episodes, files, labels, &grabs))
+    }
+
+    /// The grab of each file they grabbed, by the file's id there. The import goes on without: the
+    /// next one fills them.
+    async fn grabs(&self, listed: &Listed) -> Grabs {
+        let held = listed.films.iter().any(|film| film.movie_file.is_some())
+            || (listed.series.iter()).any(|show| show.statistics.episode_file_count != Some(0));
+        if !held {
+            return Grabs::new();
+        }
+        let read = async {
+            Ok::<_, OperationError>(grabs_of(
+                self.history(GRABBED).await?,
+                self.history(IMPORTED).await?,
+            ))
+        };
+        read.await.unwrap_or_else(|error| {
+            tracing::warn!(source = self.source.as_str(), %error, "reading what was grabbed failed");
+            Grabs::new()
+        })
+    }
+
+    /// Every record of one kind in its history, newest first, a page at a time. One of a shape not
+    /// read is left out.
+    async fn history(
+        &self,
+        (number, kind): (u8, &str),
+    ) -> Result<Vec<HistoryRecord>, OperationError> {
+        let mut records = Vec::new();
+        for page in 1_u64.. {
+            let params = [
+                ("page", page.to_string()),
+                ("pageSize", HISTORY_PAGE.to_string()),
+                ("sortKey", "date".to_owned()),
+                ("sortDirection", "descending".to_owned()),
+                ("eventType", number.to_string()),
+            ];
+            let answer: HistoryPage = self.get("/api/v3/history", &params).await?;
+            let last = answer.records.is_empty() || page * HISTORY_PAGE >= answer.total_records;
+            let read = answer.records.into_iter();
+            records.extend(
+                read.filter_map(|record| serde_json::from_value::<HistoryRecord>(record).ok())
+                    .filter(|record| record.event_type == kind),
+            );
+            if last {
+                break;
+            }
+        }
+        Ok(records)
     }
 
     fn unreadable(&self, error: &serde_json::Error) -> OperationError {
@@ -388,7 +449,7 @@ fn imported_at(date_added: &str) -> Option<i64> {
         .filter(|at| *at > 0)
 }
 
-fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
+fn film(movie: Movie, tags: Vec<String>, grabs: &mut Grabs) -> SourceItem {
     let files = movie
         .movie_file
         .and_then(|file| {
@@ -398,6 +459,7 @@ fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
                 episodes: Vec::new(),
                 cutoff_met: file.quality_cutoff_not_met.map(|not_met| !not_met),
                 imported_at: file.date_added.as_deref().and_then(imported_at),
+                told: told(Kind::Film, &file.held, grabs.remove(&file.held.id)),
             })
         })
         .into_iter()
@@ -427,6 +489,7 @@ fn show(
     episodes: Vec<Episode>,
     files: Vec<EpisodeFile>,
     mut tags: Vec<String>,
+    grabs: &Grabs,
 ) -> SourceItem {
     let mut seasons: Vec<SeasonMonitoring> = series
         .seasons
@@ -472,9 +535,10 @@ fn show(
             Some(SourceFile {
                 path: PathBuf::from(file.path?),
                 bytes: file.size,
-                episodes: in_file.remove(&file.id)?,
+                episodes: in_file.remove(&file.held.id)?,
                 cutoff_met: file.quality_cutoff_not_met.map(|not_met| !not_met),
                 imported_at: file.date_added.as_deref().and_then(imported_at),
+                told: told(Kind::Show, &file.held, grabs.get(&file.held.id).cloned()),
             })
         })
         .collect();
@@ -573,6 +637,78 @@ struct MovieFile {
     size: Option<u64>,
     quality_cutoff_not_met: Option<bool>,
     date_added: Option<String>,
+    #[serde(flatten)]
+    held: HeldFile,
+}
+
+/// What an [`EpisodeFile`] says as a [`MovieFile`] does.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HeldFile {
+    /// 0 where none was sent: no grab has it.
+    #[serde(default)]
+    id: u64,
+    quality: Option<FileQuality>,
+    /// The Release it was first grabbed under.
+    scene_name: Option<String>,
+}
+
+/// A page of `/api/v3/history`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryPage {
+    total_records: u64,
+    records: Vec<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryRecord {
+    event_type: String,
+    date: String,
+    source_title: String,
+    /// The same on a grab and on each file imported from it.
+    download_id: Option<String>,
+    #[serde(default)]
+    data: HashMap<String, serde_json::Value>,
+}
+
+/// Each file's grab, by the file's id at the source.
+type Grabs = HashMap<u64, Grabbed>;
+
+/// Each imported file with the grab of its download; one imported from no grab of theirs has none.
+fn grabs_of(grabbed: Vec<HistoryRecord>, imported: Vec<HistoryRecord>) -> Grabs {
+    let mut by_download: HashMap<String, Grabbed> = HashMap::new();
+    for record in grabbed {
+        let id = record.download_id.filter(|id| !id.is_empty());
+        let (Some(id), Some(at)) = (id, bowerbird_core::date::seconds(&record.date)) else {
+            continue;
+        };
+        let indexer = record.data.get("indexer").and_then(|name| name.as_str());
+        let grab = Grabbed {
+            release_name: record.source_title,
+            indexer: indexer.map(str::to_owned),
+            at,
+        };
+        // The newest first: a pack has a record per episode.
+        by_download.entry(id).or_insert(grab);
+    }
+    let file = |record: HistoryRecord| {
+        let id = record.data.get("fileId")?.as_str()?.parse().ok()?;
+        Some((id, by_download.get(&record.download_id?)?.clone()))
+    };
+    imported.into_iter().filter_map(file).collect()
+}
+
+fn told(kind: Kind, held: &HeldFile, grabbed: Option<Grabbed>) -> Told {
+    let grabbed_as = grabbed
+        .as_ref()
+        .map(|grabbed| grabbed.release_name.as_str());
+    let release_name = held.scene_name.as_deref().or(grabbed_as);
+    Told {
+        quality: source_quality::stated(kind, release_name, held.quality.as_ref()),
+        grabbed,
+    }
 }
 
 #[derive(Deserialize)]
@@ -630,11 +766,12 @@ struct Episode {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EpisodeFile {
-    id: u64,
     path: Option<String>,
     size: Option<u64>,
     quality_cutoff_not_met: Option<bool>,
     date_added: Option<String>,
+    #[serde(flatten)]
+    held: HeldFile,
 }
 
 /// Over hand-written Sonarr and Radarr answers (`tests/fixtures/import/hand-written/README.md`).
@@ -656,14 +793,14 @@ mod tests {
     use axum::response::IntoResponse as _;
     use bowerbird_http::testing::{Answer, Call, replay};
 
-    /// `/<source>/api/v3/<endpoint>` is `<source>/<endpoint>.json`, and `?seriesId=N` is
-    /// `<source>/<endpoint>_N.json`.
+    /// `/<source>/api/v3/<endpoint>` is `<source>/<endpoint>.json`, and `?seriesId=N` and
+    /// `?eventType=N` are `<source>/<endpoint>_N.json`.
     fn answer(call: &Call) -> Answer {
         let segments: Vec<&str> = call.path.split('/').collect();
         let ["", source, "api", "v3", endpoint] = segments.as_slice() else {
             return Answer::Made(StatusCode::NOT_FOUND.into_response());
         };
-        let name = match call.query.get("seriesId") {
+        let name = match call.query.get("seriesId").or(call.query.get("eventType")) {
             Some(id) => format!("{source}/{endpoint}_{id}.json"),
             None => format!("{source}/{endpoint}.json"),
         };
@@ -702,7 +839,12 @@ mod tests {
         let radarr = arr(ImportSource::Radarr).await;
         let listed = radarr.list().await.unwrap();
         assert_eq!(listed.len(), 16);
-        let films: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
+        let films: Vec<SourceItem> = radarr
+            .items(listed)
+            .await
+            .map(Result::unwrap)
+            .collect()
+            .await;
         assert_eq!(
             count(&films, |f| f.monitored && f.files.is_empty()),
             3,
@@ -744,7 +886,12 @@ mod tests {
             let folder = path.and_then(|path| path.split('/').nth(1));
             movie.root_folder_path = folder.map(|folder| format!("/{folder}/"));
         }
-        let films: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
+        let films: Vec<SourceItem> = radarr
+            .items(listed)
+            .await
+            .map(Result::unwrap)
+            .collect()
+            .await;
         let library = crate::import::root_folder::tests::library();
         let mapped = crate::import::root_folder::tests::given(&[("/standup", "comedy")]);
         let folders = RootFolders::of(Some(&library), mapped, "radarr_root_folders").unwrap();
@@ -779,7 +926,7 @@ mod tests {
         let shows: Vec<SourceItem> = listed
             .series
             .into_iter()
-            .map(|one| show(one, Vec::new(), Vec::new(), Vec::new()))
+            .map(|one| show(one, Vec::new(), Vec::new(), Vec::new(), &Grabs::new()))
             .collect();
         assert_eq!(count(&shows, |s| s.kind != Kind::Show), 0);
         let tagged: Vec<(&str, &[String])> = shows
@@ -815,7 +962,7 @@ mod tests {
             .series
             .into_iter()
             .filter(|one| [189, 242].contains(&one.id))
-            .map(|one| show(one, Vec::new(), Vec::new(), Vec::new()))
+            .map(|one| show(one, Vec::new(), Vec::new(), Vec::new(), &Grabs::new()))
             .collect();
         let dir = tempfile::tempdir().unwrap();
         let store = bowerbird_wants::testing::store(&dir);
@@ -878,12 +1025,19 @@ mod tests {
     async fn shows_with_episodes() -> HashMap<u64, SourceItem> {
         let sonarr = arr(ImportSource::Sonarr).await;
         let listed = sonarr.list().await.unwrap();
+        let grabs = Arc::new(sonarr.grabs(&listed).await);
         let tags = Arc::new(listed.tags);
         let mut shows = HashMap::new();
         for one in listed.series {
             if [30, 89, 189, 224, 238].contains(&one.id) {
                 let id = one.id;
-                shows.insert(id, sonarr.show(one, Arc::clone(&tags)).await.unwrap());
+                shows.insert(
+                    id,
+                    sonarr
+                        .show(one, Arc::clone(&tags), Arc::clone(&grabs))
+                        .await
+                        .unwrap(),
+                );
             }
         }
         shows
@@ -972,7 +1126,12 @@ mod tests {
             ])
         );
         let listed = radarr.list().await.unwrap();
-        let films: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
+        let films: Vec<SourceItem> = radarr
+            .items(listed)
+            .await
+            .map(Result::unwrap)
+            .collect()
+            .await;
         assert_eq!(count(&films, |f| f.quality_profile.is_none()), 1);
 
         let sonarr = arr(ImportSource::Sonarr).await;
@@ -1003,6 +1162,8 @@ mod tests {
                     episodes: file.episodes.clone(),
                     read: Some(bowerbird_library::FileRead::unread()),
                     imported_at: None,
+                    told: file.told.clone(),
+                    tracker: None,
                 }),
                 None => outside.push(file.clone()),
             }
@@ -1040,7 +1201,12 @@ mod tests {
     async fn each_monitored_item_gets_its_one_want() {
         let radarr = arr(ImportSource::Radarr).await;
         let listed = radarr.list().await.unwrap();
-        let mut items: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
+        let mut items: Vec<SourceItem> = radarr
+            .items(listed)
+            .await
+            .map(Result::unwrap)
+            .collect()
+            .await;
         items.extend(shows_with_episodes().await.into_values());
         let dir = tempfile::tempdir().unwrap();
         let store = bowerbird_wants::testing::store(&dir);

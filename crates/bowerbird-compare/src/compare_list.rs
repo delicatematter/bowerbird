@@ -819,15 +819,36 @@ fn differs(ours: &BowerbirdLine, theirs: &TheirLine) -> Vec<CompareDiff> {
 /// digits, case aside, before any bracket: Prowlarr calls a site `Site (Prowlarr)`. A name
 /// that leaves nothing is unknown, so never differs.
 fn same_tracker(ours: &IndexerId, theirs: &str) -> bool {
-    let plain = |name: &str| -> String {
-        let name = name.split('(').next().unwrap_or(name);
-        (name.chars())
-            .filter(char::is_ascii_alphanumeric)
-            .map(|c| c.to_ascii_lowercase())
-            .collect()
-    };
-    let (ours, theirs) = (plain(ours.as_str()), plain(theirs));
+    let (ours, theirs) = (plain_name(ours.as_str()), plain_name(theirs));
     ours.is_empty() || theirs.is_empty() || ours.contains(&theirs) || theirs.contains(&ours)
+}
+
+fn plain_name(name: &str) -> String {
+    let name = name.split('(').next().unwrap_or(name);
+    (name.chars())
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// The one of `ours` that is their indexer, by [`same_tracker`]: the very name first. None when
+/// several are, or a name leaves nothing to tell by.
+pub(crate) fn tracker_named<'a>(
+    ours: impl Iterator<Item = &'a IndexerId>,
+    theirs: &str,
+) -> Option<&'a IndexerId> {
+    let their_name = plain_name(theirs);
+    if their_name.is_empty() {
+        return None;
+    }
+    let same: Vec<&IndexerId> = ours
+        .filter(|id| !plain_name(id.as_str()).is_empty() && same_tracker(id, theirs))
+        .collect();
+    let exact = (same.iter()).find(|id| plain_name(id.as_str()) == their_name);
+    match (exact, same.as_slice()) {
+        (Some(id), _) | (None, [id]) => Some(id),
+        _ => None,
+    }
 }
 
 /// Every row whose film or episode either side chose since `since`, newest first, from
@@ -2074,4 +2095,40 @@ fn judged(
         );
     }
     Ok(judged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn their_indexer_is_one_tracker_of_ours_or_none() {
+        for (case, ours, theirs, named) in [
+            (
+                "bracket and case",
+                &["example"][..],
+                "Example (Prowlarr)",
+                Some("example"),
+            ),
+            (
+                "part of the name",
+                &["example"],
+                "ExampleHD",
+                Some("example"),
+            ),
+            (
+                "the very name first",
+                &["example", "example-hd"],
+                "Example HD",
+                Some("example-hd"),
+            ),
+            ("two alike", &["example-a", "example-b"], "Example", None),
+            ("not here", &["example"], "Elsewhere", None),
+            ("no name", &["example"], "", None),
+        ] {
+            let ours: Vec<_> = ours.iter().map(|id| IndexerId::new(*id)).collect();
+            let found = tracker_named(ours.iter(), theirs);
+            assert_eq!(found.map(IndexerId::as_str), named, "{case}");
+        }
+    }
 }

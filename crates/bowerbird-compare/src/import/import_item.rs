@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::confined;
-use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
+use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::store::event_log;
 use bowerbird_core::title::name_and_year;
@@ -20,7 +20,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::import::import_source::ImportSource;
-use crate::import::monitored::{SourceFile, SourceItem};
+use crate::import::monitored::{SourceFile, SourceItem, Told};
 
 /// What a run did, or has done so far.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
@@ -191,6 +191,10 @@ pub struct FoundFile {
     pub read: Option<FileRead>,
     /// See [`SourceFile::imported_at`].
     pub imported_at: Option<i64>,
+    /// Nothing for a file of another size: the source has not seen it.
+    pub told: Told,
+    /// The Tracker of its [`Told::grabbed`]; none when it is none of ours.
+    pub tracker: Option<IndexerId>,
 }
 
 /// Where each of an item's files is.
@@ -243,6 +247,12 @@ pub fn find_files(
                 episodes: file.episodes.clone(),
                 read: None,
                 imported_at: file.imported_at,
+                told: if file.bytes.is_none_or(|bytes| bytes == meta.len()) {
+                    file.told.clone()
+                } else {
+                    Told::default()
+                },
+                tracker: None,
             }),
             _ => located.not_found += 1,
         }
@@ -360,6 +370,22 @@ pub fn import_item(
     for file in files {
         if let Some(at) = file.imported_at {
             media_file::date_by_source(connection, &file.media_path_id, &file.path, at)?;
+        }
+        media_file::fill_stated(
+            connection,
+            &file.media_path_id,
+            &file.path,
+            &file.told.quality,
+        )?;
+        if let Some(grabbed) = &file.told.grabbed {
+            media_file::fill_grabbed(
+                connection,
+                &file.media_path_id,
+                &file.path,
+                &grabbed.release_name,
+                file.tracker.as_ref(),
+                grabbed.at,
+            )?;
         }
     }
     let mut emptied = want::missing_of(connection, &title_id)?;
@@ -640,6 +666,7 @@ mod tests {
             episodes: Vec::new(),
             cutoff_met: None,
             imported_at: None,
+            told: Default::default(),
         });
         let located = find_files(&media_paths, &BTreeSet::new(), &files);
         let found: Vec<&str> = located.found.iter().map(|f| f.path.as_str()).collect();
@@ -706,6 +733,8 @@ mod tests {
                 .collect(),
             read: Some(FileRead::unread()),
             imported_at: None,
+            told: Told::default(),
+            tracker: None,
         }
     }
 
@@ -758,6 +787,87 @@ mod tests {
             total.add(&brought.counts);
         }
         total
+    }
+
+    #[tokio::test]
+    async fn the_next_import_fills_what_a_held_files_name_does_not_say() {
+        with_store(|connection| {
+            use bowerbird_core::{Modifier, Quality, Resolution, Source};
+            let remux = Quality {
+                source: Some(Source::BluRay),
+                resolution: Some(Resolution::P1080),
+                modifier: Some(Modifier::Remux),
+                ..Quality::default()
+            };
+            let rows = [
+                (
+                    "A (1999).mkv",
+                    (Some(Source::BluRay), Some(Modifier::Remux)),
+                ),
+                (
+                    "B.1999.1080p.BluRay-GRP.mkv",
+                    (Some(Source::BluRay), Some(Modifier::Remux)),
+                ),
+                ("C.1999.1080p.WEB-DL-GRP.mkv", (Some(Source::WebDl), None)),
+                ("Placed by a Job.mkv", (None, None)),
+            ];
+            let items = |read: bool, told: Told| -> Vec<_> {
+                (rows.iter().zip(1..))
+                    .map(|((path, _), id)| {
+                        let mut file = found(path, &[]);
+                        file.told = told.clone();
+                        file.read = file.read.filter(|_| read);
+                        (film(&format!("Film {id}"), id, true), vec![file])
+                    })
+                    .collect()
+            };
+            run(connection, &items(true, Told::default()));
+            connection.execute(
+                "UPDATE media_file SET body = json_set(body, '$.release_name', 'Film.4-GRP')
+                 WHERE path LIKE 'Placed%'",
+                [],
+            )?;
+            let told = Told {
+                quality: remux,
+                grabbed: None,
+            };
+            run(connection, &items(false, told));
+            for (path, expected) in rows {
+                let media_path_id = MediaPathId::new("media");
+                let held =
+                    media_file::live_rows_at(connection, &media_path_id, &LibraryPath::new(path))?;
+                let quality = held[0].quality;
+                assert_eq!((quality.source, quality.modifier), expected, "{path}");
+            }
+            Ok(())
+        })
+        .await;
+    }
+
+    #[test]
+    fn a_file_of_another_size_takes_nothing_from_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("film.mkv"), b"film").unwrap();
+        let media_paths = media_paths(&[("films", dir.path().to_str().unwrap())]);
+        let told = Told {
+            quality: bowerbird_core::Quality {
+                upscaled: true,
+                ..Default::default()
+            },
+            grabbed: None,
+        };
+        for (bytes, taken) in [(Some(4), true), (None, true), (Some(5), false)] {
+            let file = SourceFile {
+                path: dir.path().join("film.mkv"),
+                bytes,
+                episodes: Vec::new(),
+                cutoff_met: None,
+                imported_at: None,
+                told: told.clone(),
+            };
+            let located = find_files(&media_paths, &BTreeSet::new(), &[file]);
+            assert_eq!(located.found[0].told == told, taken, "{bytes:?}");
+        }
     }
 
     /// An import never brings a removed Title back, so it has no kept files to adopt:
@@ -1864,6 +1974,7 @@ mod tests {
                     episodes: vec![PartNumber { season: 1, number }],
                     cutoff_met: None,
                     imported_at: None,
+                    told: Default::default(),
                 })
                 .collect();
             let profile_id = ProfileId::new("1080p-compressed");
@@ -1928,6 +2039,7 @@ mod tests {
                 episodes: Vec::new(),
                 cutoff_met: None,
                 imported_at: None,
+                told: Default::default(),
             }];
             let counts = run(connection, &[(item.clone(), Vec::new())]);
             let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?
@@ -2090,6 +2202,7 @@ mod tests {
                 episodes: Vec::new(),
                 cutoff_met: None,
                 imported_at: None,
+                told: Default::default(),
             }];
             // Not on disk under a mounted Media path: missing, not elsewhere.
             let mut gone = film("Low Tide", 4, false);
@@ -2099,6 +2212,7 @@ mod tests {
                 episodes: Vec::new(),
                 cutoff_met: None,
                 imported_at: None,
+                told: Default::default(),
             }];
             let left_out = elsewhere.files.clone();
             let items = [

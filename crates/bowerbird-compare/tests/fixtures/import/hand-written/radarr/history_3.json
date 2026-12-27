@@ -1,0 +1,5 @@
+{"page": 1, "pageSize": 1000, "totalRecords": 3, "records": [
+{"eventType": "downloadFolderImported", "sourceTitle": "Metropolis.1927.1080p.WEB-DL.H.264-EXAMPLE", "date": "2026-03-02T11:00:00Z", "downloadId": "A2", "data": {"fileId": "502"}},
+{"eventType": "downloadFolderImported", "sourceTitle": "The.General.1926.1080p.BluRay.x264-EXAMPLE", "date": "2026-02-01T11:00:00Z", "downloadId": "A3", "data": {"fileId": "503"}},
+{"eventType": "downloadFolderImported", "sourceTitle": "Nosferatu (1922)", "date": "2026-01-01T11:00:00Z", "data": {"fileId": "501"}}
+]}

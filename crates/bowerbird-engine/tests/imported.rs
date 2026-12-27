@@ -98,6 +98,8 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
             episodes: vec![PartNumber { season, number: 1 }],
             read: Some(bowerbird_library::FileRead::unread()),
             imported_at: None,
+            told: Default::default(),
+            tracker: None,
         });
     }
     let brought = world

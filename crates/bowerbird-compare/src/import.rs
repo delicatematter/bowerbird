@@ -12,6 +12,7 @@ mod root_folder;
 mod source_list;
 mod source_name;
 mod source_profile;
+mod source_quality;
 mod source_tag_rule;
 mod unseen;
 mod waiting;
@@ -23,7 +24,7 @@ pub use import_item::{
 pub use import_source::ImportSource;
 pub use library_compared::{LibraryCompared, MediaPathCompared};
 pub use monitored::{
-    EpisodeMonitoring, FileCutoff, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
+    EpisodeMonitoring, FileCutoff, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem, Told,
 };
 pub use offered::{ClientOffer, ImportOffers, ProwlarrOffer, TrackerOffer, category};
 pub use operations::{ImportFound, ImportInput, ImportState, Importer, SourceFound, register};

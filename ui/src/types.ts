@@ -3470,10 +3470,12 @@ export type RecentResponse = {
   response: SiteResponse;
 };
 
-/** The Release an adopted file is taken to be: inferred, never what a Job recorded. */
+/** The Release an adopted file is taken to be: never what a Job recorded. */
 export type Recognized = {
-  by: RecognizedBy;
-  indexer_id: IndexerId;
+  /** None when it was not inferred: Radarr or Sonarr grabbed the file as this Release. */
+  by?: RecognizedBy | null;
+  /** None when Radarr or Sonarr grabbed it from a Tracker that is not here. */
+  indexer_id?: IndexerId | null;
   info_hash?: InfoHash | null;
   info_url?: string | null;
   /** As its Tracker listed it. */
@@ -4854,7 +4856,7 @@ export type TitleFile = {
   bytes: number;
   /** For a `cut_short` file: the size its container says the whole file is. */
   declared_bytes?: number | null;
-  /** RFC 3339, UTC: when its Job sent that Release to the download client. */
+  /** RFC 3339, UTC: when its Job, or Radarr or Sonarr, sent its Release to the download client. */
   grabbed_at?: string | null;
   /**
    * Its HDR is not known: no read of its headers has worked, and its name states none.

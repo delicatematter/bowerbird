@@ -383,6 +383,8 @@ async fn an_import_asking_one_season_leaves_the_held_ones_in_the_library() {
             episodes: vec![PartNumber { season: 1, number }],
             read: Some(bowerbird_library::FileRead::unread()),
             imported_at: None,
+            told: Default::default(),
+            tracker: None,
         })
         .collect();
     let brought = h

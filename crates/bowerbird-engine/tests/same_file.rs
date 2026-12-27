@@ -127,9 +127,9 @@ async fn an_adopted_file_as_long_as_the_torrents_film_is_that_release_after_one_
             continue;
         }
         let recognized = file.recognized.unwrap();
-        assert_eq!(recognized.by, RecognizedBy::FileList, "{case}");
+        assert_eq!(recognized.by, Some(RecognizedBy::FileList), "{case}");
         assert_eq!(recognized.release_name, NAME, "{case}");
-        assert_eq!(recognized.indexer_id.as_str(), "tracker", "{case}");
+        assert_eq!(recognized.indexer_id.unwrap().as_str(), "tracker", "{case}");
         assert_eq!(recognized.site_id.as_deref(), Some("42"), "{case}");
         assert_eq!(
             file.release_name, None,
