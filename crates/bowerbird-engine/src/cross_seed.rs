@@ -106,25 +106,22 @@ pub(crate) struct Comparing {
 }
 
 /// Why a Release is no Partial cross-seed.
-struct Unfit {
-    reason: String,
-    /// It is the client's settings.
-    by_client: bool,
+enum Unfit {
+    /// Its files.
+    Files(String),
+    /// The client's settings.
+    ClientRefuses(String),
+    /// The client answered with an error, which says nothing of the Release.
+    ClientFailed(String),
 }
 
 impl Unfit {
-    fn files(reason: impl Into<String>) -> Self {
-        Self {
-            reason: reason.into(),
-            by_client: false,
+    fn settled(self, next: &Next, now: i64) -> (Settled, Option<NewStepResult>) {
+        match self {
+            Self::Files(reason) => (Settled::Gone, Some(next.refused(reason))),
+            Self::ClientRefuses(reason) => (Settled::ClientRefused, Some(next.refused(reason))),
+            Self::ClientFailed(reason) => (Settled::PutOff(now), next.waiting(&reason)),
         }
-    }
-
-    fn settled(&self) -> Settled {
-        if self.by_client {
-            return Settled::ClientRefused;
-        }
-        Settled::Gone
     }
 }
 
@@ -447,10 +444,10 @@ enum Look {
     ClientDown,
     /// Its Tracker turns down links: not asked.
     Skipped,
-    /// It waits, and why.
+    /// Its Tracker does not answer: it waits, and why.
     PutOff(String),
-    /// The client's settings rule it out, and which.
-    ClientRefuses(String),
+    /// Its files or the client rule it out, for now or for good.
+    Unfit(Unfit),
     /// No cross-seed, and why, if a person is told.
     No(Option<String>),
 }
@@ -757,7 +754,7 @@ impl Engine {
                     silent.insert(tracker);
                     (Settled::PutOff(now), next.waiting(&reason))
                 }
-                Look::ClientRefuses(reason) => (Settled::ClientRefused, Some(next.refused(reason))),
+                Look::Unfit(unfit) => unfit.settled(next, now),
                 Look::No(reason) => (Settled::Gone, reason.map(|reason| next.refused(reason))),
             };
             self.settle_cross_seed(next, settled, step).await?;
@@ -802,7 +799,7 @@ impl Engine {
             Err(error) if error.kind == ErrorKind::Unavailable => return Look::ClientDown,
             // Gone from the client: its Job stops seeding this round.
             Err(error) if error.kind == ErrorKind::NotFound => return Look::No(None),
-            Err(error) => return Look::No(Some(error.message)),
+            Err(error) => return Look::Unfit(Unfit::ClientFailed(error.message)),
         };
         let torrent = match indexer.fetch_link(release).await {
             Ok(fetched) => {
@@ -834,27 +831,28 @@ impl Engine {
                 partial::pair(listed, &own, &pieces, max_download)
             }
         };
-        let mut partly = partly.map_err(Unfit::files);
+        let mut partly = partly.map_err(|reason| Unfit::Files(reason.into()));
         if partly.is_ok() {
             let refuses = client.refuses_partial().await;
             self.client_said(&refuses).await;
             match refuses {
                 Ok(None) => {}
                 Ok(Some(why)) => {
-                    partly = Err(Unfit {
-                        reason: format!("{FILES_DIFFER}, and {why}"),
-                        by_client: true,
-                    });
+                    let reason = format!("{FILES_DIFFER}, and {why}");
+                    partly = Err(Unfit::ClientRefuses(reason));
                 }
                 Err(error) if error.kind == ErrorKind::Unavailable => return Look::ClientDown,
-                Err(error) => partly = Err(Unfit::files(error.message)),
+                Err(error) => partly = Err(Unfit::ClientFailed(error.message)),
             }
         }
         let (files, partial, or_partial) = match (same, partly) {
             (Some(files), partly) => (files, None, partly),
-            (None, Ok((files, partial))) => (files, Some(partial), Err(Unfit::files(FILES_DIFFER))),
-            (None, Err(unfit)) if unfit.by_client => return Look::ClientRefuses(unfit.reason),
-            (None, Err(unfit)) => return Look::No(Some(unfit.reason)),
+            (None, Ok((files, partial))) => (
+                files,
+                Some(partial),
+                Err(Unfit::Files(FILES_DIFFER.to_owned())),
+            ),
+            (None, Err(unfit)) => return Look::Unfit(unfit),
         };
         let (files, pieces) = (Arc::new(files), Arc::new(pieces));
         let stop = Arc::new(AtomicBool::new(false));
@@ -951,13 +949,12 @@ impl Engine {
             },
         };
         if !whole {
-            let or_partial = Err(Unfit::files(FILES_DIFFER));
+            let or_partial = Err(Unfit::Files(FILES_DIFFER.to_owned()));
             let (files, partial) = match std::mem::replace(&mut comparing.or_partial, or_partial) {
                 Ok(partly) => partly,
                 Err(unfit) => {
-                    let settled = unfit.settled();
-                    let step = next.refused(unfit.reason);
-                    self.settle_cross_seed(next, settled, Some(step)).await?;
+                    let (settled, step) = unfit.settled(next, now);
+                    self.settle_cross_seed(next, settled, step).await?;
                     return Ok(None);
                 }
             };
@@ -996,6 +993,11 @@ impl Engine {
                 let (release, torrent) = (&comparing.release, &comparing.torrent);
                 let added = client.add_over_files(release, torrent, &folder).await;
                 added.map(|id| (id, folder))
+            }
+            Err(error) if error.kind != ErrorKind::Unavailable => {
+                let (settled, step) = Unfit::ClientFailed(error.message).settled(next, now);
+                self.settle_cross_seed(next, settled, step).await?;
+                return Ok(Some(comparing));
             }
             Err(error) => Err(error),
         };
