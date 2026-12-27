@@ -362,7 +362,7 @@ async fn the_points_decide_a_replacement_however_the_release_arrives() {
                         .call(move |c| want::set_flag(c, &title_id, flag, &[part_id]))
                         .await
                         .unwrap();
-                    film.engine.search_again().await.unwrap();
+                    film.search_again().await;
                 }
                 Unlocked => drop(film.call("title_update", lock(false)).await),
             }

@@ -123,7 +123,9 @@ async fn a_metadata_source_down_at_a_start_warns_only_after_the_tries() {
         });
         let (rig, want) = started(&late).await;
 
-        rig.engine.pace().await;
+        rig.engine
+            .pace_at(bowerbird_core::date::now_seconds())
+            .await;
 
         assert_eq!(late.calls.load(Ordering::Relaxed), 5, "{case}");
         if !matched {

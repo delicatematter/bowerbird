@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::{
-    CallContext, ErrorKind, ExternalIds, Frequency, Kind, Operation, OperationError, ToolClass,
+    CallContext, ErrorKind, ExternalIds, Kind, Operation, OperationError, ToolClass,
 };
 use bowerbird_http::{FeedbackError, HttpError, MetadataClient, RelayAddress, RelayConfig};
 use bowerbird_settings::Live;
@@ -245,10 +245,6 @@ impl MetadataSource for Relay {
 
     fn unusable(&self) -> Option<OperationError> {
         self.through().err()
-    }
-
-    fn calls_allowed(&self) -> Option<Frequency> {
-        self.through().ok()?.format.calls_allowed()
     }
 
     fn too_old(&self) -> bool {

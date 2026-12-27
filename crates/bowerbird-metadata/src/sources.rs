@@ -6,7 +6,7 @@ use std::time::Duration;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Frequency, Kind, OperationError};
+use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError};
 use bowerbird_http::TOO_OLD_HINT;
 use bowerbird_settings::Live;
 use bowerbird_wants::warning;
@@ -162,13 +162,6 @@ impl MetadataSource for Sources {
 
     fn unusable(&self) -> Option<OperationError> {
         self.films().unusable().or_else(|| self.shows().unusable())
-    }
-
-    /// The lower of the two chosen sources'.
-    fn calls_allowed(&self) -> Option<Frequency> {
-        let films = self.films().calls_allowed();
-        let shows = self.shows().calls_allowed();
-        films.into_iter().chain(shows).reduce(Frequency::slower)
     }
 }
 
@@ -348,9 +341,5 @@ impl MetadataSource for Watched {
 
     fn unusable(&self) -> Option<OperationError> {
         self.source.unusable()
-    }
-
-    fn calls_allowed(&self) -> Option<Frequency> {
-        self.source.calls_allowed()
     }
 }

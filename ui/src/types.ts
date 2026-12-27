@@ -4641,6 +4641,9 @@ export type TaskChange = {
   keep: FileAt;
   kind: "file.keep";
 } | {
+  kind: "title.lookup";
+  title_id: TitleId;
+} | {
   kind: "title.refresh";
   title_id: TitleId;
 } | {

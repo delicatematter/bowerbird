@@ -1,7 +1,7 @@
 use bowerbird_core::plugin::{
     EpisodeOrderName, MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery,
 };
-use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
 use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_http::{HttpClient, MetadataClient, SourceKey};
 use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
@@ -270,10 +270,6 @@ impl MetadataSource for Tvdb {
 
     fn unusable(&self) -> Option<OperationError> {
         self.credentials().err()
-    }
-
-    fn calls_allowed(&self) -> Option<Frequency> {
-        Some(self.client.calls_allowed())
     }
 
     fn search_lists_aliases(&self, _: Kind) -> bool {

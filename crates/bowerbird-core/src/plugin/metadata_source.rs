@@ -7,7 +7,6 @@ pub use bowerbird_upstream::metadata_types::metadata::{
     ShowType, TitleFacts, TitleMetadata,
 };
 
-use crate::frequency::Frequency;
 use crate::operation::{ErrorKind, OperationError};
 use crate::text_enum;
 use crate::title::{ExternalIds, Kind};
@@ -47,7 +46,7 @@ pub trait MetadataSource: Send + Sync {
         Box::pin(std::future::ready(Ok(None)))
     }
 
-    /// Requests sent past the cache since start: what the Call budget spends.
+    /// Requests sent past the cache since start.
     fn requests_sent(&self) -> u64;
 
     /// Whether a search result for `kind` lists its aliases, so `find` needs no lookup for them.
@@ -57,11 +56,6 @@ pub trait MetadataSource: Send + Sync {
 
     /// The refusal every call would get before asking anyone, such as a missing key.
     fn unusable(&self) -> Option<OperationError> {
-        None
-    }
-
-    /// Its Rate limit's `calls` now; `None` without one.
-    fn calls_allowed(&self) -> Option<Frequency> {
         None
     }
 

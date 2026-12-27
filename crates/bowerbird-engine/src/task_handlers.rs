@@ -41,6 +41,7 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &FileReplace,
     &FileIgnore,
     &FileKeep,
+    &TitleLookupTask,
     &TitleRefreshTask,
     &TitleSearchTask(TITLE_SEARCH),
     &TitleSearchTask(TITLE_SEARCH_MISSING),
@@ -848,6 +849,58 @@ async fn held_file(
         ..change.clone()
     };
     Ok(TaskRecord::new(change, by))
+}
+
+pub(crate) const TITLE_LOOKUP: &str = "title.lookup";
+
+/// The first look-up of a Title not matched yet ([`crate::first_lookup`]). A miss queues it again
+/// for its next try. One in the background runs at its own pace
+/// ([`Engine::work_background_at`]). Its quit rule is [`TitleRefreshTask`]'s.
+pub(crate) struct TitleLookupTask;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code, reason = "only its schema is read")]
+struct TitleLookupChange {
+    title_id: TitleId,
+}
+
+impl TaskHandler for TitleLookupTask {
+    fn kind(&self) -> &'static str {
+        TITLE_LOOKUP
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<TitleLookupChange>(generator, self.kind())
+    }
+
+    /// A slow source leaves a place for a move or a removal too.
+    fn searches(&self) -> bool {
+        true
+    }
+
+    fn bulk(&self) -> bool {
+        true
+    }
+
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let again = match engine.look_up_first(task, engine.now()).await {
+                Ok(kept) => return Ok(kept),
+                Err(again) => again,
+            };
+            let id = task.id.clone();
+            (engine.inner.store)
+                .call(move |c| task::put_off(c, &id, again.until, again.why, again.failures))
+                .await
+                .map(|()| None)
+                .map_err(|error| error.to_string())
+        })
+    }
 }
 
 pub(crate) const TITLE_REFRESH: &str = "title.refresh";

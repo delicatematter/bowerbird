@@ -12,7 +12,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 | Schedule | Default | What it does |
 |---|---|---|
 | `new_releases` | 15m | reads every Tracker's Feed |
-| `search_again` | 1d | searches again for each Title flagged `search_again` whose Download is done and whose Media path is loaded |
+| `search_again` | 1d | queues a `title.search` Task for each Title flagged `search_again` whose Download is done and whose Media path is loaded |
 | `stuck_downloads` | 1h | cancels each [stuck](downloads.md#a-stuck-download-is-canceled-by-a-schedule) Download |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
 | `metadata_refresh` | 1h, fixed | queues a lookup of each Title whose facts are too old |
@@ -30,7 +30,7 @@ A loop looks at them at least once a minute and starts what is due.
 **Chose:** a Schedule is work a person would time, switch off or run now. The list is fixed (`SCHEDULE_DEFAULTS`), and nobody adds one. These stay inside the Engine:
 
 - the worker round and the Media path probes
-- matching of adopted Titles and pending Wants, with its backoff
+- the pace of background Tasks, and the backoff of first look-ups
 - the spacing of searches
 - seeding ends, and polls of the download client and sinks
 - Trackers' Rate limits

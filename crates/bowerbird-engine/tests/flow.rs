@@ -703,7 +703,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
     let dated = h.add_film("dune", Some(2021), "hd").await.id;
     let undated = h.add_film("dune", None, "hd").await.id;
 
-    h.engine.pace().await;
+    h.engine.pace_at(bowerbird_core::date::now_seconds()).await;
     h.engine.tick().await.unwrap();
     assert!(!h.want(&undated).await.matched, "ambiguous");
     assert!(h.want(&dated).await.matched);
@@ -721,9 +721,8 @@ async fn the_worker_matches_and_searches_on_its_own() {
     assert_eq!(attempts[0]["candidates"].as_array().map(Vec::len), Some(2));
 }
 
-/// Wants added together wait their turn at the match pacer, one `start_spacing_seconds`
-/// apart, and each answer says when its turn is due; one the source found nothing for
-/// waits out its backoff behind the rest.
+/// Each answer says when its look-up starts: at once, whatever `start_spacing_seconds` is, and
+/// after a try the source found nothing for, once its backoff ends.
 #[tokio::test]
 async fn a_pending_want_says_when_its_match_is_due() {
     let world = World::new();
@@ -754,17 +753,14 @@ async fn a_pending_want_says_when_its_match_is_due() {
             .collect();
         due.try_into().unwrap()
     };
-    let [dune, arrival, sicario] = due().await;
-    assert_eq!((arrival - dune, sicario - dune), (60, 120), "added");
 
     // A second on, so the try is not older than the Want, which forgets it.
     let now = common::now() + 1;
-    rig.engine.pace_at(now).await;
-    let [dune, arrival, sicario] = due().await;
-    assert_eq!((arrival, sicario), (now + 60, now + 120), "Dune tried");
-    assert!(dune > sicario, "Dune waits out its backoff: {dune}");
-    let got = rig.call("title_read", json!({"want_id": ids[1]})).await;
-    assert_eq!(at(&got["want"]), now + 60, "Dune tried");
+    rig.engine.look_up_at(now).await.unwrap();
+    let [dune, _, _] = due().await;
+    assert!(dune > now + 60, "Dune waits out its backoff: {dune}");
+    let got = rig.call("title_read", json!({"want_id": ids[0]})).await;
+    assert_eq!(at(&got["want"]), dune, "the same on its own page");
 }
 
 /// With a 720p file on disk, a 1080p release short of the target is taken, then
@@ -962,7 +958,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
     let mut h = Harness::shows(&feed, season(SEVERANCE, 1));
     let want = h.add_show(SEVERANCE, Scope::default(), "hd").await;
 
-    h.engine.pace().await;
+    h.engine.pace_at(bowerbird_core::date::now_seconds()).await;
     assert!(h.want(&want.id).await.matched);
     h.engine.tick().await.unwrap();
     let query = &feed.queries()[0];
@@ -1026,7 +1022,7 @@ async fn a_chosen_season_fetches_its_episode_announced_later() {
     };
     let want = h.add_show(HARBOUR_LIGHTS, scope, "hd").await;
 
-    h.engine.pace().await;
+    h.engine.pace_at(bowerbird_core::date::now_seconds()).await;
     h.engine.tick().await.unwrap();
     assert_eq!(h.taken(), [e1]);
     h.complete(1, video(e1));
@@ -1072,7 +1068,7 @@ async fn night_ferry(
         ..Scope::default()
     };
     let want = h.add_show(NIGHT_FERRY, scope, "up").await;
-    h.engine.pace().await;
+    h.engine.pace_at(bowerbird_core::date::now_seconds()).await;
     (h, want)
 }
 
@@ -1106,7 +1102,7 @@ async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
     let three = [two[0], two[1], (3, 1, AIRED)];
     h.answers(source(NIGHT_FERRY, Some(ShowStatus::Continuing), &three));
     h.refresh_asked(&want.title.id).await;
-    h.engine.pace().await;
+    h.engine.pace_at(bowerbird_core::date::now_seconds()).await;
     let state = h.want(&want.id).await.state;
     assert_ne!(state, WantState::Available, "returned");
     h.place_all().await;
@@ -1356,7 +1352,7 @@ async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
     let start = common::now();
     h.engine.follow(start).await;
     let want = h.add_show(OLD_NAME, Scope::default(), "hd").await;
-    h.engine.pace().await;
+    h.engine.pace_at(bowerbird_core::date::now_seconds()).await;
     h.engine.tick().await.unwrap();
     h.complete(1, video("Night.Ferry.S01E01"));
     h.engine.tick().await.unwrap();
@@ -1407,7 +1403,7 @@ async fn one_feed_pass_with_two_episodes_starts_a_job_for_each() {
         let start = common::now();
         h.engine.follow(start).await;
         h.add_show(LANTERN_BAY, Scope::default(), "hd").await;
-        h.engine.pace().await;
+        h.engine.pace_at(bowerbird_core::date::now_seconds()).await;
         h.engine.tick().await.unwrap();
         assert!(h.taken().is_empty(), "the search finds nothing");
 
@@ -1468,7 +1464,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
     let h = Harness::shows(&feed, season(SEVERANCE, 3));
     let want = h.add_show(SEVERANCE, Scope::default(), "hd").await;
 
-    h.engine.pace().await;
+    h.engine.pace_at(bowerbird_core::date::now_seconds()).await;
     h.engine.tick().await.unwrap();
     let queries = feed.queries();
     assert_eq!(queries.len(), 1, "one search for the season: {queries:?}");
@@ -1527,7 +1523,7 @@ async fn a_show_added_tagged_daily_takes_the_release_dated_each_air_date() {
         "added: {tags:?}"
     );
 
-    h.engine.pace().await;
+    h.engine.pace_at(bowerbird_core::date::now_seconds()).await;
     h.engine.tick().await.unwrap();
     let queries = feed.queries();
     assert!(

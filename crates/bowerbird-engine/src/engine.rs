@@ -24,11 +24,10 @@ use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
-    FileFacts, Frequency, Incomplete, Kind, LanguagePoints, Languages, Library, LibraryPath,
-    LoggedEvent, MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber,
-    PartState, Percent, Profile, Quality, RefusalCause, Release, SearchFailure, SearchTerms,
-    SeedingRule, Size, Spoken, Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date,
-    torrent_files,
+    FileFacts, Incomplete, Kind, LanguagePoints, Languages, Library, LibraryPath, LoggedEvent,
+    MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
+    Percent, Profile, Quality, RefusalCause, Release, SearchFailure, SearchTerms, SeedingRule,
+    Size, Spoken, Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::copy_checks::CopyCheck;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
@@ -54,6 +53,7 @@ use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
+use crate::first_lookup::Again;
 use crate::job::{
     self, Alternatives, DownloadCancel, Job, JobRow, JobState, NewSeedingOut, NewStepResult,
     OtherTitleHolds, Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome, Transition,
@@ -61,9 +61,8 @@ use crate::job::{
 use crate::judged_library::JudgedLibrary;
 use crate::last_search;
 use crate::live_progress::{self, Fetching};
-use crate::match_attempt;
 use crate::matching_settings::MatchingSettings;
-use crate::pacing::{self, Asks, CallBudget, Pacer, SearchClock};
+use crate::pacing::{self, Asks, Pacer, SearchClock};
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
@@ -74,6 +73,7 @@ use crate::seeding;
 use crate::stall::{self, At, StuckFor, Watch};
 use crate::storage_settings::StorageSettings;
 use crate::task::{self, OWN, Owed, OwedSearch, TaskRecord};
+use crate::task_handlers::TITLE_LOOKUP;
 use crate::transfer::{self, Transfer};
 use crate::verify;
 
@@ -159,14 +159,11 @@ pub(crate) struct Inner {
     pub(crate) wake: Notify,
     /// Media paths a placement found it may not write, for the probe loop to try again.
     probe_due: std::sync::Mutex<BTreeSet<MediaPathId>>,
-    /// When each Media path that is not loaded was last looked at again.
-    /// Held only for a moment, as `match_pacer`: every Want read waits for both. Only the
-    /// worker's round takes from them, so one it found ready stays ready while it reads.
+    /// Held only for a moment: every Want read waits for it. Only the worker's round takes from
+    /// it, so once found ready it stays ready while it reads.
     search_pacer: Mutex<Pacer>,
-    match_pacer: Mutex<Pacer>,
-    /// What adopted Titles' matches and background refreshes ask the metadata source, paced
-    /// apart: a whole library waits behind no Want.
-    adopted_budget: Mutex<CallBudget>,
+    /// [`Engine::queue_lookups`]'s last run, by the minute.
+    pub(crate) lookups_queued: bowerbird_core::store::Kept<i64, AtomicBool>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
     pub(crate) judged_library: crate::judged_library::KeptLibrary,
@@ -763,8 +760,7 @@ impl Engine {
                 scan,
                 search_pacer: Mutex::new(settings.get().pacer()),
                 schedule_settings,
-                match_pacer: Mutex::new(settings.get().pacer()),
-                adopted_budget: Mutex::new(settings.get().adopted_budget()),
+                lookups_queued: Default::default(),
                 judged_library: Default::default(),
                 stored_parts: Default::default(),
                 on_disk: Default::default(),
@@ -1049,22 +1045,24 @@ impl Engine {
                 library.probe_media_paths(&mut probes, probing).await;
             }
         });
-        // Apart too, every second: a large library fills in at the budget's pace, not one
-        // batch per poll.
-        let adopted = self.clone();
+        // Apart from each other: a background look-up may wait for its source, and one a person
+        // asked for is queued meanwhile.
+        let looking = self.clone();
         tokio::spawn(async move {
-            let mut every_second = tokio::time::interval(Duration::from_secs(1));
-            every_second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut every_second = every_second();
             loop {
                 every_second.tick().await;
-                let now = bowerbird_core::date::now_seconds();
-                if let Err(error) = adopted.match_named_at(now).await {
-                    tracing::error!(%error, "matching Wants by their ids");
+                if let Err(error) = looking.queue_lookups(date::now_seconds()).await {
+                    tracing::error!(%error, "queuing look-ups");
                 }
-                if let Err(error) = adopted.match_adopted_at(now).await {
-                    tracing::error!(%error, "matching adopted Titles");
-                }
-                if let Err(error) = adopted.work_background_at(now).await {
+            }
+        });
+        let background = self.clone();
+        tokio::spawn(async move {
+            let mut every_second = every_second();
+            loop {
+                every_second.tick().await;
+                if let Err(error) = background.work_background_at(date::now_seconds()).await {
                     tracing::error!(%error, "running a background Task");
                 }
             }
@@ -1658,10 +1656,10 @@ impl Engine {
             .await
     }
 
-    /// Searches again for the Parts flagged [`TitleFlag::SearchAgain`] that no Download holds;
-    /// [`job::apply`] takes the flag from them once every Tracker asked has answered. A Title
-    /// whose Trackers take no search now, or whose Media path is not loaded, keeps it. Answers
-    /// how many Titles it searches for.
+    /// Queues a `title.search` for each Title with Parts flagged [`TitleFlag::SearchAgain`] that no
+    /// Download holds; [`job::apply`] takes the flag from them once every Tracker asked has
+    /// answered, so a canceled Task leaves it. A Title whose Media path is not loaded keeps it.
+    /// Answers how many Titles it queued.
     pub async fn search_again(&self) -> Result<usize, StoreError> {
         let flag = TitleFlag::SearchAgain;
         let flagged = (self.inner.store).call(move |c| want::flagged(c, flag));
@@ -1676,42 +1674,45 @@ impl Engine {
             .filter(|w| clock.due(&w.part.id))
             .map(|w| w.part.id.clone())
             .collect();
-        let mut searching = 0;
+        let mut queued = 0;
         for (title_id, mut parts) in flagged {
             parts.retain(|part| !due.contains(part));
-            if self.not_searched(&title_id).await?.is_some() {
+            // Its Task waits for its Trackers' limits.
+            if (self.not_searched(&title_id).await?).is_some_and(|why| !why.waits()) {
                 continue;
             }
-            let profiles = self.inner.plugins.profiles.clone();
-            let started = self
+            let (profiles, kinds) = (self.inner.plugins.profiles.clone(), self.kinds());
+            let added = self
                 .inner
                 .store
                 .call(move |c| {
                     let transaction = c.transaction()?;
-                    let mut done = Vec::new();
+                    let mut free = Vec::new();
                     for part in parts {
                         if job::held_elsewhere(&transaction, None, &part)?.is_none() {
-                            done.push(part);
+                            free.push(part);
                         }
                     }
                     let title = want::title(&transaction, &title_id)?;
                     // No file of a Locked Title nor a pick: its flag goes now.
                     let mut groups = search_now(&transaction, &profiles, &title)?;
                     for group in &mut groups {
-                        group.retain(|part| done.contains(part));
+                        group.retain(|part| free.contains(part));
                     }
-                    let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
-                    job::follow_only(&transaction, &started)?;
-                    done.retain(|part| !started.iter().any(|job| job.part_ids.contains(part)));
-                    want::clear_flag(&transaction, &title_id, flag, &done)?;
+                    groups.retain(|group| !group.is_empty());
+                    free.retain(|part| !groups.iter().flatten().any(|searched| searched == part));
+                    want::clear_flag(&transaction, &title_id, flag, &free)?;
+                    let added = task::queue_followed(&transaction, &kinds, &title_id, groups)?;
                     transaction.commit()?;
-                    Ok(started)
+                    Ok(added)
                 })
                 .await?;
-            searching += usize::from(!started.is_empty());
-            self.started(started.iter().map(|job| &job.id));
+            queued += usize::from(added);
         }
-        Ok(searching)
+        if queued > 0 {
+            self.searches_owed();
+        }
+        Ok(queued)
     }
 
     /// The `metadata_refresh` run started at `since`: queues a background `title.refresh` Task
@@ -1737,7 +1738,7 @@ impl Engine {
                         due.push((age, due_at, filled_at, title.id));
                     }
                 }
-                Ok((due, task::background_titles(c, &kinds)?))
+                Ok((due, task::refreshing_titles(c, &kinds)?))
             })
             .await?;
         // What changes most often goes first.
@@ -2279,19 +2280,25 @@ impl Engine {
         }
     }
 
-    /// What the worker does unasked: match pending Wants and search Parts that are
-    /// due, as far as the pacers allow. Errors are logged; the next run retries.
-    pub async fn pace(&self) {
-        self.pace_at(bowerbird_core::date::now_seconds()).await;
+    /// What the worker does unasked: search Parts that are due, as far as the pacer allows.
+    /// Errors are logged; the next run retries.
+    async fn pace(&self) {
+        self.search_paced(date::now_seconds()).await;
     }
 
-    /// `pace` at `now`, Unix seconds, so tests can run the clock.
+    /// [`Engine::pace`] at `now`, Unix seconds, after the look-ups due then, run in this call and
+    /// not as Tasks: for tests, which run no Task worker.
+    #[cfg(feature = "testing")]
     pub async fn pace_at(&self, now: i64) {
+        if let Err(error) = self.look_up_at(now).await {
+            tracing::error!(%error, "looking up Titles");
+        }
+        self.search_paced(now).await;
+    }
+
+    async fn search_paced(&self, now: i64) {
         if let Err(error) = self.warn_no_media_path().await {
             tracing::error!(%error, "warning of Titles no Media path takes");
-        }
-        if let Err(error) = self.match_pending(now).await {
-            tracing::error!(%error, "matching pending Wants");
         }
         // With no Indexer a search fails at once, and pacing reads that failed Job as a
         // search: no Part would get its real first search.
@@ -2300,74 +2307,6 @@ impl Engine {
         {
             tracing::error!(%error, "searching due Parts");
         }
-    }
-
-    async fn match_pending(&self, now: i64) -> Result<(), StoreError> {
-        // Held, the loop beside this one is matching, and takes the Wants with an id in its next
-        // second. One known by name is only matched here: skipped, its wake would be spent.
-        let budget = self.inner.adopted_budget.try_lock().ok();
-        if !self.inner.match_pacer.lock().await.ready(now) {
-            return Ok(());
-        }
-        let backoff = self.inner.settings.get().match_backoff();
-        let (pending, tried) = self
-            .inner
-            .store
-            .call(|c| {
-                match_attempt::sweep(c)?;
-                let pending = want::to_match(c)?;
-                Ok((pending, match_attempt::tried(c)?))
-            })
-            .await?;
-        let due = pacing::due(
-            now,
-            pending
-                .into_iter()
-                .filter(|want| budget.is_some() || want.title.ids.is_empty())
-                .map(|want| {
-                    let at = match_attempt::due_of(&tried, &want.title.id, backoff);
-                    (want, Some(at))
-                }),
-        );
-        let taken = self.inner.match_pacer.lock().await.take(now, due.len());
-        if !due.is_empty() {
-            tracing::debug!(due = due.len(), taken, "matching pending Wants");
-        }
-        for want in due.into_iter().take(taken) {
-            self.match_want(want, now).await?;
-        }
-        Ok(())
-    }
-
-    /// When each pending Want's match is due at `now`, Unix seconds: in `match_pending`'s
-    /// order, as the match pacer stands.
-    async fn match_due(&self, now: i64) -> Result<HashMap<WantId, i64>, StoreError> {
-        let backoff = self.inner.settings.get().match_backoff();
-        let (pending, tried) = self
-            .inner
-            .store
-            .read(|c| {
-                let pending = want::to_match(c)?;
-                let titles: Vec<&TitleId> = pending.iter().map(|want| &want.title.id).collect();
-                let tried = match_attempt::tried_of(c, &titles)?;
-                Ok((pending, tried))
-            })
-            .await?;
-        let mut named: HashMap<WantId, i64> = HashMap::new();
-        let mut due: Vec<(i64, WantId)> = Vec::new();
-        for want in pending {
-            let at = match_attempt::due_of(&tried, &want.title.id, backoff);
-            if want.title.ids.is_empty() {
-                due.push((at, want.id));
-            } else {
-                named.insert(want.id, at.max(now));
-            }
-        }
-        due.sort_by_key(|(at, _)| *at);
-        let ats: Vec<i64> = due.iter().map(|(at, _)| *at).collect();
-        let starts = self.inner.match_pacer.lock().await.starts(now, &ats);
-        named.extend(due.into_iter().map(|(_, id)| id).zip(starts));
-        Ok(named)
     }
 
     /// When each Title's next search starts at `now`, Unix seconds: the sooner of the due
@@ -2464,13 +2403,13 @@ impl Engine {
         })
     }
 
-    /// [`Engine::match_due`] for the Want reads, which the store area registers.
+    /// [`Engine::lookup_starts`] for the Want reads, which the store area registers.
     pub fn match_at_of(&self) -> want::MatchAtOf {
         let engine = self.clone();
         Arc::new(move || {
             let engine = engine.clone();
             Box::pin(async move {
-                let due = engine.match_due(date::now_seconds()).await?;
+                let due = engine.lookup_starts(date::now_seconds()).await?;
                 Ok((due.into_iter())
                     .map(|(id, at)| (id, date::timestamp(at)))
                     .collect())
@@ -2481,7 +2420,7 @@ impl Engine {
     /// Only what [`bowerbird_metadata::find`] takes; the rest is left for `title_update` with
     /// the candidates recorded. Several fitting results mark the Title as needing a match,
     /// and it is not tried again.
-    async fn match_want(&self, want: Want, now: i64) -> Result<(), StoreError> {
+    pub(crate) async fn match_want(&self, want: Want, now: i64) -> Result<(), StoreError> {
         let source = self.inner.plugins.metadata_source.as_ref();
         let found = bowerbird_metadata::find_for_want(source, &want.title).await;
         let (want_id, title_id) = (want.id, want.title.id);
@@ -2559,103 +2498,11 @@ impl Engine {
             .await
     }
 
-    /// Wants whose Title came with an id, as an import's do, matched at `now`, Unix seconds, on
-    /// the budget [`Engine::match_adopted_at`] spends: one a minute would leave an imported
-    /// library without its missing Parts for hours. One known by name alone waits for
-    /// `match_pending`.
-    pub async fn match_named_at(&self, now: i64) -> Result<(), StoreError> {
-        let mut budget = self.inner.adopted_budget.lock().await;
-        budget.set_calls(self.adopted_cap());
-        if !budget.has_room(now) {
-            return Ok(());
-        }
-        let backoff = self.inner.settings.get().match_backoff();
-        let (pending, tried) = self
-            .inner
-            .store
-            .call(|c| Ok((want::to_match(c)?, match_attempt::tried(c)?)))
-            .await?;
-        let named = pending
-            .into_iter()
-            .filter(|want| !want.title.ids.is_empty())
-            .map(|want| {
-                let at = match_attempt::due_of(&tried, &want.title.id, backoff);
-                (want, Some(at))
-            });
+    /// Matches a Title a scan adopted as a Want's would be.
+    pub(crate) async fn match_adopted(&self, title: Title, now: i64) -> Result<(), StoreError> {
         let source = self.inner.plugins.metadata_source.as_ref();
-        for want in pacing::due(now, named) {
-            if !budget.has_room(now) {
-                break;
-            }
-            let before = source.requests_sent();
-            let matched = self.match_want(want, now).await;
-            let calls = source.requests_sent().saturating_sub(before);
-            budget.spend(u32::try_from(calls).unwrap_or(u32::MAX));
-            matched?;
-        }
-        Ok(())
-    }
-
-    /// Titles a scan adopted get their metadata as a Want's would, oldest first, as fast as
-    /// their own call budget allows, at `now`, Unix seconds. The budget stays below the
-    /// source's rate limit, so Wants and show refreshes are never queued behind a library.
-    /// A Title that failed waits out its own backoff, one the Rate limit refused only until
-    /// the refusal ends; the rest go on. Who still waits is in the store, so a restart
-    /// resumes where it stopped.
-    // These lookups become `title.lookup` Tasks.
-    pub async fn match_adopted_at(&self, now: i64) -> Result<(), StoreError> {
-        let mut budget = self.inner.adopted_budget.lock().await;
-        budget.set_calls(self.adopted_cap());
-        if !budget.has_room(now) {
-            return Ok(());
-        }
-        let backoff = self.inner.settings.get().match_backoff();
-        let (adopted, tried) = self
-            .inner
-            .store
-            // No sweep here: `match_pending` sweeps, and a second one in the same second
-            // would drop the attempt a Want added that second just recorded.
-            .call(|c| Ok((want::adopted_to_match(c)?, match_attempt::tried(c)?)))
-            .await?;
-        // Oldest adopted first rather than most overdue: a library fills in the order it
-        // was taken in.
-        let due = adopted.into_iter().filter(|title| {
-            tried
-                .get(&title.id)
-                .is_none_or(|tried| tried.due_at(backoff) <= now)
-        });
-        for title in due {
-            if !budget.has_room(now) {
-                break;
-            }
-            // Charged whatever the outcome: a failure retried every second would spend the
-            // source's whole rate limit.
-            let (calls, result) = self.match_one_adopted(title, now).await;
-            budget.spend(calls);
-            result?;
-        }
-        Ok(())
-    }
-
-    /// Below the chosen sources' Rate limits as they stand now: a save may change either.
-    fn adopted_cap(&self) -> Frequency {
-        let own = self.inner.settings.get().adopted_calls;
-        let source = self.inner.plugins.metadata_source.calls_allowed();
-        source.map_or(own, |source| own.slower(source))
-    }
-
-    /// The metadata source calls it took, and how matching went.
-    async fn match_one_adopted(&self, title: Title, now: i64) -> (u32, Result<(), StoreError>) {
-        let source = self.inner.plugins.metadata_source.as_ref();
-        // Other callers' requests meanwhile count too: on the safe side.
-        let before = source.requests_sent();
-        let found = bowerbird_metadata::find_for_adopted(source, &self.inner.store, &title).await;
-        let calls = source.requests_sent().saturating_sub(before);
-        let calls = u32::try_from(calls).unwrap_or(u32::MAX);
-        match found {
-            Ok(found) => (calls, self.settle_adopted(title.id, found, now).await),
-            Err(error) => (calls, Err(error)),
-        }
+        let found = bowerbird_metadata::find_for_adopted(source, &self.inner.store, &title).await?;
+        self.settle_adopted(title.id, found, now).await
     }
 
     async fn settle_adopted(
@@ -2722,16 +2569,9 @@ impl Engine {
             .await
     }
 
-    /// Runs the next background Task: the worker calls this once a second, after first matches,
-    /// whose call budget it shares. One look-up a second at most, also of cached answers.
+    /// Runs the next background Task: the worker calls this once a second, so one look-up a
+    /// second at most, also of cached answers. The source's own Rate limit holds it back further.
     pub async fn work_background_at(&self, now: i64) -> Result<(), StoreError> {
-        {
-            let mut budget = self.inner.adopted_budget.lock().await;
-            budget.set_calls(self.adopted_cap());
-            if !budget.has_room(now) {
-                return Ok(());
-            }
-        }
         let kinds = self.kinds();
         let next = (self.inner.store)
             .call(move |c| task::take_background(c, &kinds, now))
@@ -2739,45 +2579,63 @@ impl Engine {
         let Some(task) = next else {
             return Ok(());
         };
-        let source = self.inner.plugins.metadata_source.as_ref();
-        let before = source.requests_sent();
+        let ran = if task.change.kind == TITLE_LOOKUP {
+            self.look_up_first(&task, now).await.map(drop)
+        } else {
+            self.refresh_again(&task, now).await
+        };
+        self.settle_background(task, ran).await
+    }
+
+    pub(crate) async fn settle_background(
+        &self,
+        task: TaskRecord,
+        ran: Result<(), Again>,
+    ) -> Result<(), StoreError> {
+        (self.inner.store)
+            .call(move |c| match ran {
+                Err(again) => task::put_off(c, &task.id, again.until, again.why, again.failures),
+                Ok(()) => task::end(c, &task.id, Ok(None)).map(drop),
+            })
+            .await
+    }
+
+    /// Runs a background `title.refresh`.
+    async fn refresh_again(&self, task: &TaskRecord, now: i64) -> Result<(), Again> {
         let mut failures = task.failures;
-        let looked_up = self.refresh_in_background(&task, now).await;
-        let calls = source.requests_sent().saturating_sub(before);
-        (self.inner.adopted_budget.lock().await).spend(u32::try_from(calls).unwrap_or(u32::MAX));
-        let again = match looked_up {
-            Ok(LookedUp::Refreshed) => None,
+        let (wait, why) = match self.refresh_in_background(task, now).await {
+            Ok(LookedUp::Refreshed) => return Ok(()),
             Ok(LookedUp::HeldBack(wait)) => {
                 let wait = wait.map_or(HELD_BACK_FOR, |wait| {
                     i64::try_from(wait.as_secs()).unwrap_or(i64::MAX).max(1)
                 });
-                Some((now.saturating_add(wait), None))
+                (wait, None)
             }
             Ok(LookedUp::NotKnown(why)) => {
                 failures = task::Failures {
                     not_known: failures.not_known.saturating_add(1),
                     faults: 0,
                 };
-                let wait = pacing::NOT_KNOWN_BACKOFF.wait(failures.not_known);
-                Some((now.saturating_add(wait), Some(why)))
+                (
+                    pacing::NOT_KNOWN_BACKOFF.wait(failures.not_known),
+                    Some(why),
+                )
             }
             failed @ (Ok(LookedUp::Failed(_)) | Err(_)) => {
                 failures.faults = failures.faults.saturating_add(1);
-                let wait = pacing::fault_wait(failures.faults);
                 let why = match failed {
                     Ok(LookedUp::Failed(why)) => why,
                     Err(error) => error.to_string(),
                     Ok(_) => String::new(),
                 };
-                Some((now.saturating_add(wait), Some(why)))
+                (pacing::fault_wait(failures.faults), Some(why))
             }
         };
-        (self.inner.store)
-            .call(move |c| match again {
-                Some((until, why)) => task::put_off(c, &task.id, until, why, failures),
-                None => task::end(c, &task.id, Ok(None)).map(drop),
-            })
-            .await
+        Err(Again {
+            until: now.saturating_add(wait),
+            why,
+            failures,
+        })
     }
 
     /// Looks up a background `title.refresh`'s Title, unless it left the Library or was looked up
@@ -3449,11 +3307,18 @@ impl Engine {
             let (id, title, owed) = (task_id.clone(), title_id.clone(), owed.clone());
             let search = search.clone();
             let (offered, answered) = (found.releases.clone(), found.answered);
-            let kinds = self.kinds();
+            let (kinds, profiles) = (self.kinds(), self.inner.plugins.profiles.clone());
             let started = (self.inner.store)
                 .call(move |c| {
                     let transaction = c.transaction()?;
                     task::settle_owed(&transaction, &id, &owed)?;
+                    let mut part_ids = search.part_ids.clone();
+                    if search.followed_only && search.trackers.is_empty() {
+                        // It may have waited long: a Title Locked since asks for no better file.
+                        let now = want::title(&transaction, &title)?;
+                        let now = search_now(&transaction, &profiles, &now)?;
+                        part_ids.retain(|part| now.iter().flatten().any(|asked| asked == part));
+                    }
                     if let Some(job_id) = &search.job_id {
                         job::answered_later(&transaction, job_id, &answered)?;
                     }
@@ -3462,7 +3327,7 @@ impl Engine {
                     }
                     let started = if search.trackers.is_empty() || !offered.is_empty() {
                         let found_by = search.job_id.as_ref();
-                        let groups = std::slice::from_ref(&search.part_ids);
+                        let groups = std::slice::from_ref(&part_ids);
                         job::start_in(&transaction, &title, groups, &offered, found_by)?
                     } else {
                         Vec::new()
@@ -10096,6 +9961,12 @@ async fn held_back(indexer: &dyn IndexerProtocol, error: &OperationError) -> Opt
         why: NotSearched::RateLimited,
         until: date::now_seconds().saturating_add(asked_to_wait(error)?),
     })
+}
+
+fn every_second() -> tokio::time::Interval {
+    let mut every_second = tokio::time::interval(Duration::from_secs(1));
+    every_second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    every_second
 }
 
 /// How the lookup of a stored Title ended.

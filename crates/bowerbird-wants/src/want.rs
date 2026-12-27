@@ -338,8 +338,8 @@ impl Served {
     }
 }
 
-/// When each pending Want's match is due, RFC 3339, UTC. The engine area gives it: the
-/// match pacer lives in its memory.
+/// When each pending Want's look-up is due, RFC 3339, UTC. The engine area gives it: the Task
+/// queue is its.
 pub type MatchAtOf = Arc<
     dyn Fn() -> futures::future::BoxFuture<'static, Result<HashMap<WantId, String>, StoreError>>
         + Send
@@ -2794,17 +2794,74 @@ pub(crate) fn asked_scope(kind: Kind, parts: &[Part]) -> Scope {
     }
 }
 
-/// [`ADOPTED_UNMATCHED`] Titles the worker matches on its own, oldest adopted first: not
-/// needing a match.
-pub fn adopted_to_match(connection: &Connection) -> Result<Vec<Title>, StoreError> {
-    titles_where(
+/// A Title whose first metadata Bowerbird still looks for on its own: not matched, not removed or
+/// canceled, and not waiting for a person's pick.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToLookUp {
+    pub title_id: TitleId,
+    /// None for a Title a scan adopted.
+    pub want_id: Option<WantId>,
+    /// A scan or an Import brought it, among many: nobody asked for this one by itself.
+    pub in_bulk: bool,
+}
+
+/// Every [`ToLookUp`], or `only` this Title: Wants first, then what scans adopted, each oldest
+/// first.
+pub fn to_look_up(
+    connection: &Connection,
+    only: Option<&TitleId>,
+) -> Result<Vec<ToLookUp>, StoreError> {
+    let mut titles = wants_to_look_up(connection, only)?;
+    let this = only.map_or("", |_| " AND title.id = ?1");
+    titles.extend(look_ups(
         connection,
         &format!(
-            "{ADOPTED_UNMATCHED} AND json_extract(title.body, '$.needs_pick') = 0
-             ORDER BY title.id"
+            "SELECT title.id, NULL, 1 FROM title WHERE {ADOPTED_UNMATCHED}
+                 AND json_extract(title.body, '$.needs_pick') = 0{this} ORDER BY title.id"
         ),
-        [],
+        only,
+    )?);
+    Ok(titles)
+}
+
+/// [`to_look_up`], of Titles with a Want.
+pub fn wants_to_look_up(
+    connection: &Connection,
+    only: Option<&TitleId>,
+) -> Result<Vec<ToLookUp>, StoreError> {
+    let this = only.map_or("", |_| " AND title.id = ?1");
+    let waiting = concat!(
+        "NOT ",
+        matched_want!(),
+        " AND json_extract(title.body, '$.needs_pick') = 0 AND ",
+        open_want!()
+    );
+    look_ups(
+        connection,
+        &format!(
+            "SELECT title.id, want.id, coalesce(json_extract(want.body, '$.imported'), 0)
+                 OR coalesce(json_extract(want.body, '$.from_disk'), 0)
+             FROM want JOIN title ON title.id = want.title_id WHERE {waiting}{this}
+             ORDER BY want.id"
+        ),
+        only,
     )
+}
+
+fn look_ups(
+    connection: &Connection,
+    sql: &str,
+    only: Option<&TitleId>,
+) -> Result<Vec<ToLookUp>, StoreError> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(only), |row| {
+        Ok(ToLookUp {
+            title_id: row.get(0)?,
+            want_id: row.get(1)?,
+            in_bulk: row.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// How far the worker has come with Titles a scan adopted.
@@ -2852,7 +2909,7 @@ pub fn wants_waiting(connection: &Connection) -> Result<u32, StoreError> {
     )?)
 }
 
-/// Whether the Title is one [`adopted_to_match`] could return, needing a match or not.
+/// Whether a scan adopted the Title and it is not matched, needing a match or not.
 pub fn is_adopted_unmatched(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         &format!("SELECT EXISTS (SELECT 1 FROM title WHERE title.id = ?1 AND {ADOPTED_UNMATCHED})"),
@@ -5917,21 +5974,6 @@ fn counts_of(
         .collect())
 }
 
-/// Unmatched Wants the worker tries on its own: not needing a match or canceled, oldest first.
-pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
-    wants_where(
-        connection,
-        concat!(
-            "NOT ",
-            matched_want!(),
-            " AND json_extract(title.body, '$.needs_pick') = 0 AND ",
-            open_want!(),
-            " ORDER BY want.id"
-        ),
-        [],
-    )
-}
-
 /// The Title of every Want.
 pub fn wanted_titles(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     let wants = records_where(connection, "TRUE", [])?;
@@ -8188,19 +8230,7 @@ fn read_want_if_any(
     record::get(connection, "want", "id", id.as_str())
 }
 
-/// The Wants `condition` (and what follows it) selects from `want` joined with `title`.
-fn wants_where(
-    connection: &Connection,
-    condition: &str,
-    params: impl Params,
-) -> Result<Vec<Want>, StoreError> {
-    records_where(connection, condition, params)?
-        .into_iter()
-        .map(|(want, title)| want.into_want(connection, &title))
-        .collect()
-}
-
-/// [`wants_where`]'s rows as stored.
+/// The Wants `condition` takes and their Titles, as stored.
 fn records_where(
     connection: &Connection,
     condition: &str,

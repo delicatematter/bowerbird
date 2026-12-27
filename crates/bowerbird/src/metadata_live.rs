@@ -100,11 +100,9 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     assert_eq!(show, "Harbor Lights");
     assert_eq!(sent_keys.lock().unwrap().len(), 2, "TMDB is not asked");
 
-    // The adopted cap is the lower of the chosen sources': TMDB's while it serves shows.
-    let before = source.calls_allowed().unwrap();
     save(
         &saved,
-        json!({"metadata.shows": "tmdb", "tmdb.rate_limit": {"calls": "7/m", "at_once": 20}}),
+        json!({"tmdb.rate_limit": {"calls": "7/m", "at_once": 20}}),
     );
     let tmdb_key = RateLimitKey::Metadata(MetadataSourceName::Tmdb);
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -114,7 +112,4 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     })
     .await
     .expect("the watcher applies the new limit");
-    assert_eq!(source.calls_allowed(), Some("7/m".parse().unwrap()));
-    save(&saved, json!({"metadata.shows": "tvdb"}));
-    assert_eq!(source.calls_allowed(), Some(before));
 }

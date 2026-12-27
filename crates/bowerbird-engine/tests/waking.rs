@@ -120,8 +120,7 @@ impl MetadataSource for Held {
 
 const HERON: u64 = 7;
 
-/// The loop that matches Wants by their ids holds up none known by name, whose wake the round
-/// would spend for nothing; the round leaves the Wants with an id to it.
+/// A look-up whose source is slow holds up no other, and is not started twice.
 #[tokio::test]
 async fn a_want_by_name_is_matched_while_another_is_looked_up_by_its_id() {
     let heron = TitleMetadata {
@@ -145,7 +144,7 @@ async fn a_want_by_name_is_matched_while_another_is_looked_up_by_its_id() {
     let add = json!({"kind": "film", "name": "Heron", "year": 2020,
         "ids": {"tmdb_id": HERON}, "profile_id": "hd"});
     let by_id = rig.call("title_create", add).await;
-    let mut matching = Box::pin(rig.engine.match_named_at(common::now()));
+    let mut matching = Box::pin(rig.engine.look_up_at(common::now()));
     tokio::select! {
         ended = &mut matching => panic!("ended before the lookup: {ended:?}"),
         () = source.looking.notified() => {}
@@ -153,7 +152,9 @@ async fn a_want_by_name_is_matched_while_another_is_looked_up_by_its_id() {
 
     let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "hd"});
     let by_name = rig.call("title_create", add).await;
-    rig.engine.pace().await;
+    rig.engine
+        .pace_at(bowerbird_core::date::now_seconds())
+        .await;
     let matched = async |want: &serde_json::Value| {
         let got = rig.call("title_read", json!({"want_id": want["id"]})).await;
         got["want"]["matched"] == true
@@ -178,7 +179,9 @@ async fn a_match_after_the_workers_to_the_same_entry_changes_nothing() {
     let input = json!({"kind": "film", "name": "Dune", "year": 2021,
         "ids": {"tmdb_id": 438_631}, "profile_id": "hd"});
     let added = rig.call("title_create", input).await;
-    rig.engine.pace().await;
+    rig.engine
+        .pace_at(bowerbird_core::date::now_seconds())
+        .await;
     let got = rig
         .call("title_read", json!({"want_id": added["id"]}))
         .await;

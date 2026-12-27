@@ -18,7 +18,7 @@ The queue itself is simple. It knows the order, the limits and whether a Task is
 | `file.keep`, `file.ignore` | first | `file.keep` only | no rule of their own |
 | `title.set_profile`, `title.set_locked`, `file.replace` | second, they search | no | an hour |
 | `media_path.scan` | last, bulk | reads them | 10 minutes with no folder or file header read |
-| `title.refresh` | last, bulk | no | 30 seconds per call to the source |
+| `title.lookup`, `title.refresh` | last, bulk | no | 30 seconds per call to the source |
 | `title.search`, `title.search_missing`, `title.preview` | last, bulk | no | an hour |
 
 A minute spent waiting for a Tracker's turn does not count toward the hour.
@@ -126,7 +126,7 @@ Tables `task_counts` and `task_title_counts` hold the counts of each run and Tit
 
 The Library scan is one `media_path.scan` Task per Media path, queued through `Engine::queue_scans` by `library_scan`, its Schedule and an added Media path. A refresh of every show is one `title.refresh` Task per show. A Task that nobody asked for has `OWN` as its `by`.
 
-These stay out of the queue: `title_refresh` of one Title, since it answers with what changed, and the paced lookups of found Titles.
+`title_refresh` of one Title stays out of the queue, since it answers with what changed.
 **Over:** one Task for a whole scan; one per folder; a time limit for the whole queue.
 **Because:** a Task per Media path lets a refused path fail alone and a restart resume by path, without storing walk progress per folder. Each one walks every root to follow moved files, so a scan of N paths walks N times. With a few paths that is cheap next to reading headers. A move queued during scans waits for those that run, but not for the scans after them.
 
@@ -140,15 +140,23 @@ A scan's quit rule counts that scan's own reads (`ReadCount`), as a scan called 
 2. It changes nothing a person owns: no file, Download or Want, and no search at a Tracker.
 3. Its failure needs nobody. It is queued again by itself (`put_off`), and what needs a person becomes a Warning.
 
-It is set only where items come in bulk: today by `task_handlers::background_refresh`, for `metadata_refresh`. Work such a Task finds that fails the second test goes the ordinary, visible way. A new season's Parts turn `missing`, and [the first search of missing Parts](searching.md) takes them as Jobs, or as a `title.search` Task when Trackers' limits hold the search back.
+It is set only where items come in bulk: by `task_handlers::background_refresh`, for `metadata_refresh`, and by [first look-ups](#a-title-not-matched-yet-has-one-titlelookup-task) of what a scan or an Import brought. Work such a Task finds that fails the second test goes the ordinary, visible way. A new season's Parts turn `missing`, and [the first search of missing Parts](searching.md) takes them as Jobs, or as a `title.search` Task when Trackers' limits hold the search back.
 
-Background Tasks have runs of their own, so `newest_run` and all that reads it, such as the counts, Cancel all and the four places, never meet one. The Task worker runs none. `Engine::work_background_at` takes one a second, on a call budget. `task_list` adds them after the others, and every page asks `without_background`. A run with a Title that keeps failing never ends, so its ended Tasks are deleted one by one after 30 days.
+Background Tasks have runs of their own, so `newest_run` and all that reads it, such as the counts, Cancel all and the four places, never meet one. The Task worker runs none. `Engine::work_background_at` takes one a second, first look-ups first. `task_list` adds them after the others, and every page asks `without_background`. A run with a Title that keeps failing never ends, so its ended Tasks are deleted one by one after 30 days.
 **Over:** hiding them in the UI alone, where counts by state and pages of 200 would still hold them; a table of their own; a queue in memory.
 **Because:** a run on a large library is hundreds of lookups that change nothing a person would act on. In the list they would bury the Tasks a person queued, and in its four places they would hold them up. Stored, they go on after a restart. The cost: a page cannot cancel a run.
-**Revisit if:** a second kind needs another pace than one call budget.
+**Revisit if:** a kind needs another pace than one a second.
+
+### A Title not matched yet has one `title.lookup` Task
+**Chose:** once a second `Engine::queue_lookups` compares the Titles still to match (`want::to_look_up`) with the open `title.lookup` Tasks. It queues what is missing and ends what is no longer needed. It is in the background when a scan or an Import brought the Title, and visible when a person, an agent or a List asked for it. Visible ones start a second apart.
+
+After a miss the Task is put off to the next try, which the match attempt says. When what it waits for changes, such as a new Want on an adopted Title, it is brought forward. After a cancel, the Title gets no other Task for a day.
+**Over:** queuing at each place that makes, imports or unmatches a Title; a loop per kind of Title with a call budget; a new Task per try.
+**Because:** many paths leave a Title not matched, and one that forgot to queue would leave it so for good. A Task per try would fill the list with failures. The comparison is kept until a table it read changes, so an idle Library costs nothing.
+**Revisit if:** the comparison is slow on a first import of a very large library.
 
 ### One search per Title of many is a bulk Task
-**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does. A Tuner save with its searches on queues one for each Title it judges anew. Queue on [Switch to Active](compare.md#queue-spaces-its-searches-with-not_before) queues one for each Title listed, spaced out. Organize's Search queues one for each picked Title through `task_add`, whose plan refuses a Title with nothing to search, so its Preview says which are left out. `task_add` refuses it without `search`, as the search is all it does. A scan queues none. A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task).
+**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does. A Tuner save with its searches on queues one for each Title it judges anew. Queue on [Switch to Active](compare.md#queue-spaces-its-searches-with-not_before) queues one for each Title listed, spaced out. The `search_again` Schedule queues one for each flagged Title (`queue_followed`), which asks no Tracker whose Feed is off and drops what the Title no longer wants when it starts. Organize's Search queues one for each picked Title through `task_add`, whose plan refuses a Title with nothing to search, so its Preview says which are left out. `task_add` refuses it without `search`, as the search is all it does. A scan queues none. A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task).
 **Over:** searching at once, outside the queue; a Task per scan.
 **Because:** a large Library would otherwise start one search per Title at once. Behind the work people queue, they keep to each Tracker's pace.
 **Revisit if:** these searches leave a Tracker no calls for its Feed.

@@ -30,8 +30,8 @@ use crate::job;
 use crate::last_search;
 use crate::moving::MoveMethod;
 use crate::task_handlers::{
-    HANDLERS, MEDIA_PATH_SCAN, OnFiles, TITLE_PREVIEW, TITLE_SEARCH, TITLE_SEARCH_MISSING,
-    TaskHandler, missing_change, search_change,
+    HANDLERS, MEDIA_PATH_SCAN, OnFiles, TITLE_LOOKUP, TITLE_PREVIEW, TITLE_REFRESH, TITLE_SEARCH,
+    TITLE_SEARCH_MISSING, TaskHandler, missing_change, search_change,
 };
 
 /// Titles marked by [`Engine::queuing`], until dropped.
@@ -212,12 +212,12 @@ pub(crate) struct TaskRecord {
     /// never holds one ([`newest_run`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background: bool,
-    /// In the background only: such a Task is queued again.
+    /// Of a `title.refresh` in the background and a `title.lookup`: such a Task is queued again.
     #[serde(default, skip_serializing_if = "Failures::none")]
     pub failures: Failures,
 }
 
-/// The runs of a background Task that failed, by what its next wait grows with.
+/// The runs of a Task that failed, by what its next wait grows with.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Failures {
@@ -747,7 +747,7 @@ fn cancel(
     set_state(connection, run, &task, TaskState::Queued)
 }
 
-fn write(connection: &Connection, task: &TaskRecord) -> Result<(), StoreError> {
+pub(crate) fn write(connection: &Connection, task: &TaskRecord) -> Result<(), StoreError> {
     connection.execute(
         "UPDATE task SET body = ?2 WHERE id = ?1",
         params![task.id.as_str(), record::encode(task)?],
@@ -799,9 +799,9 @@ fn waiting_run_of(
     Ok(newest.and_then(|(run, waiting)| waiting.then_some(run)))
 }
 
-/// The Titles of the background Tasks queued or running, each with when its last was queued, Unix
-/// seconds.
-pub(crate) fn background_titles(
+/// The Titles of the background `title.refresh` Tasks queued or running, each with when its last
+/// was queued, Unix seconds.
+pub(crate) fn refreshing_titles(
     connection: &Connection,
     kinds: &Kinds,
 ) -> Result<HashMap<TitleId, i64>, StoreError> {
@@ -811,9 +811,11 @@ pub(crate) fn background_titles(
     let mut statement = connection.prepare(
         "SELECT json_extract(body, '$.change.title_id'), json_extract(body, '$.queued_at')
          FROM task WHERE run = ?1 AND json_extract(body, '$.state') IN ('queued', 'running')
-         ORDER BY id",
+             AND json_extract(body, '$.change.kind') = ?2 ORDER BY id",
     )?;
-    let titles = statement.query_map([&run], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+    let titles = statement.query_map([run.as_str(), TITLE_REFRESH], |row| {
+        Ok((row.get(0)?, row.get::<_, String>(1)?))
+    })?;
     let mut queued = HashMap::new();
     for title in titles {
         let (title_id, at) = title?;
@@ -822,23 +824,24 @@ pub(crate) fn background_titles(
     Ok(queued)
 }
 
-/// Cancels the background Tasks put off to a later time.
+/// Cancels the background `title.refresh` Tasks put off to a later time.
 pub(crate) fn cancel_put_off(connection: &Connection, kinds: &Kinds) -> Result<(), StoreError> {
     let Some(run) = waiting_run_of(connection, kinds, true)? else {
         return Ok(());
     };
     let now = date::timestamp(date::now_seconds());
     for task in in_state(connection, kinds, &run, TaskState::Queued, i64::MAX)? {
-        if task.not_before.is_some() {
+        if task.not_before.is_some() && task.change.kind == TITLE_REFRESH {
             cancel(connection, &run, task, &now)?;
         }
     }
     Ok(())
 }
 
-/// The next background Task that may start at `now`, now running: one asked to run now, then in
-/// the order queued, then those put off. They hold no place and no Title. One runs at a time, so
-/// a running one is left over from an end that could not be stored, and runs again.
+/// The next background Task that may start at `now`, now running: one asked to run now, then
+/// first look-ups, each in the order queued, then those put off. They hold no place and no
+/// Title. One runs at a time, so a running one is left over from an end that could not be stored,
+/// and runs again.
 pub(crate) fn take_background(
     connection: &mut Connection,
     kinds: &Kinds,
@@ -855,8 +858,9 @@ pub(crate) fn take_background(
                  AND json_extract(body, '$.state') IN ('queued', 'running')
                  AND coalesce(json_extract(body, '$.not_before'), '') <= ?2
              ORDER BY coalesce(json_extract(body, '$.run_now'), 0) DESC,
+                 json_extract(body, '$.change.kind') = ?3 DESC,
                  coalesce(json_extract(body, '$.not_before'), ''), id LIMIT 1",
-            params![run.as_str(), at],
+            params![run.as_str(), at, TITLE_LOOKUP],
             pair,
         )
         .optional()?;
@@ -872,7 +876,7 @@ pub(crate) fn take_background(
     Ok(Some(task))
 }
 
-/// The running background Task is queued again and starts no sooner than `until`, Unix seconds:
+/// The running Task is queued again and starts no sooner than `until`, Unix seconds:
 /// it `failed` with these `failures` so far, or was held back.
 pub(crate) fn put_off(
     connection: &mut Connection,
@@ -893,6 +897,91 @@ pub(crate) fn put_off(
     set_state(&transaction, &run, &task, TaskState::Running)?;
     transaction.commit()?;
     Ok(())
+}
+
+/// The queued and running Tasks of `kind`, in the background or not.
+pub(crate) fn open_tasks(
+    connection: &Connection,
+    kinds: &Kinds,
+    kind: &str,
+) -> Result<Vec<TaskRecord>, StoreError> {
+    let mut open = Vec::new();
+    for background in [false, true] {
+        if let Some(run) = waiting_run_of(connection, kinds, background)? {
+            open.extend(open_in(connection, &run, kind)?);
+        }
+    }
+    Ok(open)
+}
+
+/// The run's queued and running Tasks of `kind`.
+fn open_in(
+    connection: &Connection,
+    run: &TaskId,
+    kind: &str,
+) -> Result<Vec<TaskRecord>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM task WHERE run = ?1
+             AND json_extract(body, '$.state') IN ('queued', 'running')
+             AND json_extract(body, '$.change.kind') = ?2",
+    )?;
+    decoded(statement.query_map(params![run.as_str(), kind], pair)?)
+}
+
+/// When the Title's last canceled Task of `kind` was, Unix seconds.
+pub(crate) fn canceled_at(
+    connection: &Connection,
+    kind: &str,
+    title_id: &TitleId,
+) -> Result<Option<i64>, StoreError> {
+    let at: Option<String> = connection.query_row(
+        "SELECT max(json_extract(body, '$.ended_at')) FROM task
+         WHERE json_extract(body, '$.change.title_id') = ?1
+             AND json_extract(body, '$.change.kind') = ?2
+             AND json_extract(body, '$.state') = 'canceled'",
+        [title_id.as_str(), kind],
+        |row| row.get(0),
+    )?;
+    Ok(at.as_deref().and_then(date::seconds))
+}
+
+/// Queues `task` in its waiting run or a new one.
+pub(crate) fn queue_one(
+    transaction: &Connection,
+    kinds: &Kinds,
+    task: &TaskRecord,
+) -> Result<(), StoreError> {
+    let run = waiting_run_of(transaction, kinds, task.background)?;
+    insert(transaction, &run.unwrap_or_else(|| task.id.clone()), task)
+}
+
+/// Ends a queued Task with nothing left to do.
+pub(crate) fn settle(
+    transaction: &Connection,
+    mut task: TaskRecord,
+    now: i64,
+) -> Result<(), StoreError> {
+    let (run, _) = read(transaction, &task.id)?;
+    task.state = TaskState::Done;
+    task.ended_at = Some(date::timestamp(now));
+    set_state(transaction, &run, &task, TaskState::Queued)
+}
+
+/// The Task, now running.
+#[cfg(feature = "testing")]
+pub(crate) fn start(
+    connection: &mut Connection,
+    id: &TaskId,
+    now: i64,
+) -> Result<TaskRecord, StoreError> {
+    let transaction = connection.transaction()?;
+    let (run, mut task) = read(&transaction, id)?;
+    let from = task.state;
+    task.state = TaskState::Running;
+    task.last_alive_at = Some(date::timestamp(now));
+    set_state(&transaction, &run, &task, from)?;
+    transaction.commit()?;
+    Ok(task)
 }
 
 /// The run's Tasks in `state`, oldest first, at most `limit`: an index lookup.
@@ -1152,7 +1241,7 @@ pub(crate) fn queue_missing(
 ) -> Result<usize, StoreError> {
     let mut queued = waiting_tasks(transaction, kinds, TITLE_SEARCH_MISSING)?;
     queued.retain(|task| task.state == TaskState::Queued);
-    let mut at = after_last(&queued, now, spacing);
+    let mut at = after_last(queued.iter(), now, spacing);
     let mut run = waiting_run(transaction, kinds)?;
     let mut added = 0;
     for (title_id, part_ids) in groups {
@@ -1200,7 +1289,7 @@ pub(crate) fn queue_spaced(
     (now, spacing): (i64, i64),
 ) -> Result<usize, StoreError> {
     let waiting = waiting_tasks(transaction, kinds, TITLE_SEARCH)?;
-    let mut at = after_last(&waiting, now, spacing);
+    let mut at = after_last(waiting.iter(), now, spacing);
     let mut run = waiting_run(transaction, kinds)?;
     let mut added = 0;
     for title_id in title_ids {
@@ -1221,8 +1310,12 @@ pub(crate) fn queue_spaced(
 }
 
 /// `spacing` seconds after the last of `queued` starts, no sooner than `now`.
-fn after_last(queued: &[TaskRecord], now: i64, spacing: i64) -> i64 {
-    let last = (queued.iter())
+pub(crate) fn after_last<'a>(
+    queued: impl Iterator<Item = &'a TaskRecord>,
+    now: i64,
+    spacing: i64,
+) -> i64 {
+    let last = queued
         .filter_map(|task| date::seconds(task.not_before.as_deref()?))
         .max();
     last.map_or(now, |last| last.saturating_add(spacing).max(now))
@@ -1454,6 +1547,37 @@ pub(crate) fn ask(
     insert(transaction, &run, &task)
 }
 
+/// Queues one `title.search` of `groups` that asks no Tracker whose Feed is off, unless a queued or
+/// running one searches them already. Whether it did.
+pub(crate) fn queue_followed(
+    transaction: &Connection,
+    kinds: &Kinds,
+    title_id: &TitleId,
+    groups: Vec<Vec<PartId>>,
+) -> Result<bool, StoreError> {
+    let now = date::timestamp(date::now_seconds());
+    let searched = (waiting_tasks(transaction, kinds, TITLE_SEARCH)?.into_iter())
+        .filter(|task| task.change.title_id.as_ref() == Some(title_id))
+        .any(|task| {
+            if task.owed.is_empty() {
+                return task.not_before.is_none_or(|at| at <= now);
+            }
+            (task.owed.iter()).any(|owed| groups.contains(&owed.part_ids))
+        });
+    if groups.is_empty() || searched {
+        return Ok(false);
+    }
+    let mut task = TaskRecord::new(search_change(title_id.clone()), OWN);
+    task.owed = (groups.into_iter())
+        .map(|part_ids| OwedSearch {
+            followed_only: true,
+            ..OwedSearch::whole(part_ids)
+        })
+        .collect();
+    queue_one(transaction, kinds, &task)?;
+    Ok(true)
+}
+
 /// `task` waits for `wait`, or for what it waits for already when that ends first.
 fn sooner(task: &mut TaskRecord, wait: SearchWait) {
     let known = (task.waits.as_ref()).and_then(|known| date::seconds(&known.until));
@@ -1507,12 +1631,7 @@ pub(crate) fn waiting_tasks(
     let Some(run) = waiting_run(connection, kinds)? else {
         return Ok(Vec::new());
     };
-    let mut statement = connection.prepare(
-        "SELECT id, body FROM task WHERE run = ?1
-             AND json_extract(body, '$.state') IN ('queued', 'running')
-             AND json_extract(body, '$.change.kind') = ?2",
-    )?;
-    decoded(statement.query_map(params![run.as_str(), kind], pair)?)
+    open_in(connection, &run, kind)
 }
 
 /// Those Parts of `title_ids` whose first search still waits or runs: a `title.search_missing`

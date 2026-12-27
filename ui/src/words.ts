@@ -682,6 +682,8 @@ export function changeWords(change: TaskChange): string {
       return change.ignored ? "Ignore" : "Unignore";
     case "file.keep":
       return "Keep";
+    case "title.lookup":
+      return "Look up";
     case "title.refresh":
       return "Refresh";
     case "title.search":

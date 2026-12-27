@@ -59,7 +59,7 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 **Because:** matching writes Titles and Parts, not one attempt at a Part. With one writer of Parts, the two paths cannot disagree.
 
 ### A refused match is not a failed try
-**Chose:** a match can be refused by the Metadata source's Rate limit: a pause after a 429, a Retry-After or a 5xx, the stop after an edge's page, a queue too long, a spent quota. It then records `refused_until` and is tried again when that ends, with no added backoff. Any answer from the source backs off as usual: an hour, doubling up to a day. The Call budget spaces the Titles a refusal held.
+**Chose:** a match can be refused by the Metadata source's Rate limit: a pause after a 429, a Retry-After or a 5xx, the stop after an edge's page, a queue too long, a spent quota. It then records `refused_until` and is tried again when that ends, with no added backoff. Any answer from the source backs off as usual: an hour, doubling up to a day.
 **Over:** the backoff for every failure, which left a first scan's shows blank for an hour after a one-minute pause.
 **Because:** a refused call asked the source nothing, and the source said when to ask again. A 5xx counts as a pause because the HTTP client already pauses the source on one. So a source that stays down is asked once per pause, not once per Title.
 **Revisit if:** a source down for days keeps hundreds of attempts rewriting at every pause.

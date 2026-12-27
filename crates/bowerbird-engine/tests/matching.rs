@@ -261,7 +261,7 @@ async fn every_folder_of_the_library_matches_as_its_case_says() {
         "the scan reads no year"
     );
 
-    rig.engine.match_adopted_at(now()).await.unwrap();
+    rig.engine.look_up_at(now()).await.unwrap();
 
     let mut outcomes = Vec::new();
     for (folder, files, _) in &library {

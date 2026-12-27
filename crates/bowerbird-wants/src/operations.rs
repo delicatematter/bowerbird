@@ -160,7 +160,7 @@ impl Operation for TitleCreate {
         wanted before) is reused; one with a Want answers that Want with `existed` true: `scope` \
         widens it, reopening a done or canceled one, and `profile_id` changes its Profile as \
         title_set_profile does. Refused while the Media path its Kind and Tags pick is \
-        read-only. It answers at once: the worker then matches one Want a minute (`match_at`) \
+        read-only. It answers at once: the worker then looks it up (`match_at`) \
         for its year, ids and Parts; title_refresh matches one now. With release_name it is \
         matched at once and takes that Release as title_set_pick does; with nothing to pick it \
         is added on Best, `picked: false`. A name no Tracker lists while others are, one a pick \

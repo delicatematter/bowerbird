@@ -177,7 +177,9 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
                 })
                 .await
                 .unwrap();
-            rig.engine.pace().await;
+            rig.engine
+                .pace_at(bowerbird_core::date::now_seconds())
+                .await;
             want.title.id
         }
     };

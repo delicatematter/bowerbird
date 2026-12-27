@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use bowerbird_core::id::{MediaPathId, TitleId, WantId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{Kind, LibraryPath};
+use bowerbird_core::{Kind, LibraryPath, date};
 use bowerbird_metadata::MatchAttemptRecord;
 use bowerbird_wants::want;
 use rusqlite::Connection;
@@ -102,8 +102,7 @@ pub(crate) fn tried(connection: &Connection) -> Result<HashMap<TitleId, Tried>, 
     tried_where(connection, "", [])
 }
 
-/// [`tried`] for these Titles, less what [`sweep`] would forget: `Engine::match_due`'s
-/// read, which does not sweep.
+/// [`tried`] for these Titles, less what [`sweep`] would forget, for a read that does not sweep.
 pub(crate) fn tried_of(
     connection: &Connection,
     title_ids: &[&TitleId],
@@ -118,6 +117,23 @@ pub(crate) fn tried_of(
 /// When `title`'s match is due: at once if never tried.
 pub(crate) fn due_of(tried: &HashMap<TitleId, Tried>, title: &TitleId, backoff: Backoff) -> i64 {
     tried.get(title).map_or(0, |tried| tried.due_at(backoff))
+}
+
+/// The Title's last try and what it found.
+pub(crate) fn last(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Option<(Tried, String)>, StoreError> {
+    let attempt: Option<MatchAttemptRecord> =
+        record::get(connection, "match_attempt", "title_id", title_id.as_str())?;
+    Ok(attempt.map(|attempt| {
+        let tried = Tried {
+            attempts: attempt.attempts,
+            attempted_at: date::seconds(&attempt.attempted_at).unwrap_or_default(),
+            refused_until: attempt.refused_until,
+        };
+        (tried, attempt.reason)
+    }))
 }
 
 fn tried_where(

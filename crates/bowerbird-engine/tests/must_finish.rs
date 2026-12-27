@@ -180,14 +180,14 @@ async fn a_feeds_better_release_replaces_only_a_download_its_tracker_lets_go() {
 
 /// The Download that had to finish is placed, then the Schedule searches once and takes the
 /// flag.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_flagged_title_is_searched_once_its_download_is_placed() {
     let d = Downloading::new(Some("10%"), 8, 4.0, false).await;
     d.feed(BETTER).await;
     d.tracker.find(vec![release_gb(BETTER, 8)]);
 
     let searches = d.tracker.searches();
-    assert_eq!(d.engine.search_again().await.unwrap(), 0, "running");
+    assert_eq!(d.search_again().await, 0, "running");
     assert_eq!(d.flags().await, json!(["search_again"]), "running");
 
     let path = PathBuf::from(format!("/downloads/{FIRST}.mkv"));
@@ -199,16 +199,16 @@ async fn a_flagged_title_is_searched_once_its_download_is_placed() {
     assert_eq!(d.taken(), [FIRST], "placed: nothing before the Schedule");
     assert_eq!(d.tracker.searches(), searches, "placed: not searched");
 
-    assert_eq!(d.engine.search_again().await.unwrap(), 1, "the Schedule");
+    assert_eq!(d.search_again().await, 1, "the Schedule");
     d.tick().await;
     assert_eq!(d.taken(), [FIRST, BETTER], "the Schedule");
     assert_eq!(d.flags().await, Value::Null, "the Schedule");
-    assert_eq!(d.engine.search_again().await.unwrap(), 0, "a day later");
+    assert_eq!(d.search_again().await, 0, "a day later");
 }
 
 /// The flag stays while any Tracker asked is down, so the next run searches again and takes the
 /// better Release once it is back.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_flag_stays_until_every_tracker_asked_has_answered() {
     for (case, others) in [("its only Tracker", false), ("one of two", true)] {
         let second = others.then(|| FakeFeed::new(true));
@@ -224,14 +224,14 @@ async fn a_flag_stays_until_every_tracker_asked_has_answered() {
         lost.find(vec![release_gb(BETTER, 8)]);
         *lost.down.lock().unwrap() = true;
         for run in 1..=2 {
-            assert_eq!(d.engine.search_again().await.unwrap(), 1, "{case}: {run}");
+            assert_eq!(d.search_again().await, 1, "{case}: {run}");
             d.tick().await;
             assert_eq!(d.taken(), [FIRST], "{case}: {run}");
             assert_eq!(d.flags().await, json!(["search_again"]), "{case}: {run}");
         }
 
         *lost.down.lock().unwrap() = false;
-        assert_eq!(d.engine.search_again().await.unwrap(), 1, "{case}: back");
+        assert_eq!(d.search_again().await, 1, "{case}: back");
         d.tick().await;
         assert_eq!(d.taken(), [FIRST, BETTER], "{case}: back");
         assert_eq!(d.flags().await, Value::Null, "{case}: back");
@@ -264,7 +264,7 @@ async fn the_flags_an_older_build_stored_are_searched_again() {
 }
 
 /// One with a Feed alone is not asked, so the flag does not wait for it, and it starts no search.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_flag_waits_for_no_tracker_without_a_search() {
     let feed_only = Arc::new(FakeFeed {
         has_feed: true,
@@ -281,7 +281,7 @@ async fn a_flag_waits_for_no_tracker_without_a_search() {
     d.tick().await;
     assert_eq!(d.flags().await, json!(["search_again"]));
 
-    assert_eq!(d.engine.search_again().await.unwrap(), 1);
+    assert_eq!(d.search_again().await, 1);
     d.tick().await;
     assert_eq!(d.flags().await, Value::Null);
     assert_eq!(feed_only.searches(), 0);
@@ -424,4 +424,43 @@ async fn stopping_a_download_past_the_share_says_so_first() {
         assert_eq!(d.client.removed(), [id(1)], "{case}: picked");
         assert_eq!(d.flags().await, Value::Null, "{case}: picked");
     }
+}
+
+/// Each run queues one ordinary search a flagged Title, and none while one waits. Canceled, the
+/// flag stays, so the next run queues it again.
+#[tokio::test]
+async fn search_again_queues_one_task_a_title_and_a_canceled_one_keeps_the_mark() {
+    let d = Downloading::new(None, 8, 0.0, false).await;
+    let path = PathBuf::from(format!("/downloads/{FIRST}.mkv"));
+    let bytes = 8 * GB;
+    (d.client).complete(&id(1), vec![DownloadFile { path, bytes }]);
+    d.tick().await;
+    d.tick().await;
+    let (title_id, part) = (d.title_id.clone(), d.part.clone());
+    (d.store)
+        .call(move |c| want::set_flag(c, &title_id, TitleFlag::SearchAgain, &[part]))
+        .await
+        .unwrap();
+    let searches = d.tracker.searches();
+    let queued = async || {
+        let list = d.engine.list_tasks(Default::default()).await.unwrap();
+        let tasks = list.page.items.into_iter();
+        let queued = tasks.filter(|task| json!(task.state) == "queued");
+        queued
+            .map(|task| (task.id, task.change.kind.to_string(), task.background))
+            .collect::<Vec<_>>()
+    };
+
+    for (run, added) in [("first", 1), ("while it waits", 0)] {
+        assert_eq!(d.engine.search_again().await.unwrap(), added, "{run}");
+        let [(_, kind, background)] = &queued().await[..] else {
+            panic!("{run}: one Task");
+        };
+        assert_eq!((kind.as_str(), *background), ("title.search", false));
+    }
+    let task = queued().await.remove(0).0;
+    d.engine.cancel_task(task).await.unwrap();
+    assert_eq!(d.flags().await, json!(["search_again"]), "canceled");
+    assert_eq!(d.tracker.searches(), searches, "canceled");
+    assert_eq!(d.engine.search_again().await.unwrap(), 1, "the next run");
 }
