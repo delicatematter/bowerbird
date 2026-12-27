@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use crate::cross_seed::{self, CrossSeed, CrossSeedCandidate};
 use crate::decide::{self, Holder};
 use crate::pacing::{Asks, PastJob};
+use crate::partial::SeedFolder;
 use crate::refusal::{self, NewRefusal};
 use crate::same_file::PlacedFrom;
 use crate::task::Owed;
@@ -209,6 +210,10 @@ pub(crate) struct JobRecord {
     /// is never cross-seeded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cross_seeds: Option<Vec<CrossSeedCandidate>>,
+    /// The own folder of each Partial cross-seed, from before it is made until it is deleted
+    /// ([`crate::partial`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seed_folders: Vec<SeedFolder>,
     /// While it downloads or places: other Releases its Profile accepted for its Parts, from
     /// its own Decide and the Feeds since. A ruled-out Download looks here before it searches.
     /// Kept past a placing end until judged against what it placed.
@@ -478,9 +483,12 @@ pub(crate) struct SeedingOut {
     /// the file's size or what was free then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_room: Option<u64>,
-    /// It is a cross-seed: added over the files of the Job's own Download, nothing downloaded.
+    /// It is a cross-seed: added over the files of the Job's own Download, or over hard links to them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cross_seed: Option<CrossSeed>,
+    /// A Partial cross-seed: the most bytes it may still download once its files are checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_fetch: Option<u64>,
 }
 
 impl SeedingOut {
@@ -1118,6 +1126,7 @@ pub(crate) fn start_in(
                 replaced_files: Vec::new(),
                 seeding_out: Vec::new(),
                 cross_seeds: None,
+                seed_folders: Vec::new(),
                 alternatives: Vec::new(),
                 newly_offered: Vec::new(),
                 shadowed_at: None,
@@ -1221,6 +1230,7 @@ pub(crate) fn start_picked(
         replaced_files: Vec::new(),
         seeding_out: Vec::new(),
         cross_seeds: None,
+        seed_folders: Vec::new(),
         alternatives: Vec::new(),
         newly_offered: Vec::new(),
         shadowed_at: None,
@@ -1535,6 +1545,7 @@ pub(crate) fn apply(
             unplaced: out.unplaced,
             no_room: out.no_room,
             cross_seed: None,
+            to_fetch: None,
         });
     }
     match transition.alternatives {
@@ -2126,6 +2137,8 @@ pub(crate) struct Seeding {
     /// [`SeedingOut::removal_unanswered`]: not seeding, only waiting to be removed.
     pub removal_unanswered: bool,
     pub cross_seed: Option<CrossSeed>,
+    /// [`SeedingOut::to_fetch`].
+    pub to_fetch: Option<u64>,
 }
 
 /// One of a Job's holds on a Download. A Job may hold the same Download both ways.
@@ -2171,6 +2184,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 placeable: false,
                 removal_unanswered: false,
                 cross_seed: None,
+                to_fetch: None,
             });
         }
         for out in job.seeding_out {
@@ -2188,6 +2202,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                     && !unplaced_parts(connection, (&job.id, job.picked), out.since)?.is_empty(),
                 removal_unanswered: out.removal_unanswered,
                 cross_seed: out.cross_seed,
+                to_fetch: out.to_fetch,
             });
         }
     }
@@ -3935,6 +3950,7 @@ mod tests {
                 unplaced: false,
                 no_room: None,
                 cross_seed: None,
+                to_fetch: None,
             }]
         );
         assert!(!left);

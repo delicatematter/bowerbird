@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use bowerbird_core::confined;
 use bowerbird_core::plugin::{Blame, DownloadFile, Processed, Processor, Unread, cannot_read};
 use bowerbird_core::{DiskFault, ErrorKind, OperationError, Size};
+use bowerbird_library::{Archive, archive};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use rars::filename::LegacyNameEncoding;
@@ -54,31 +55,6 @@ impl Processor for Unpack {
             }
         }
         .boxed()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Archive {
-    /// A volume of a RAR set: `.rar`, or the old `.r00` naming's later volumes.
-    Rar,
-    Zip,
-    SevenZip,
-}
-
-fn archive(path: &Path) -> Option<Archive> {
-    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    match extension.as_str() {
-        "rar" => Some(Archive::Rar),
-        "zip" => Some(Archive::Zip),
-        "7z" => Some(Archive::SevenZip),
-        // `.r00` to `.z99`: the old RAR naming's later volumes.
-        e if e.len() == 3
-            && matches!(e.as_bytes()[0], b'r'..=b'z')
-            && e[1..].bytes().all(|b| b.is_ascii_digit()) =>
-        {
-            Some(Archive::Rar)
-        }
-        _ => None,
     }
 }
 
@@ -1660,23 +1636,6 @@ mod tests {
                 "{format}"
             );
             assert_eq!(std::fs::metadata(&placed).unwrap().len(), bytes, "{format}");
-        }
-    }
-
-    #[test]
-    fn archives_by_name() {
-        for (name, want) in [
-            ("a.rar", Some(Archive::Rar)),
-            ("a.part02.RAR", Some(Archive::Rar)),
-            ("a.r00", Some(Archive::Rar)),
-            ("a.s12", Some(Archive::Rar)),
-            ("a.zip", Some(Archive::Zip)),
-            ("a.7z", Some(Archive::SevenZip)),
-            ("a.mkv", None),
-            ("a.nfo", None),
-            ("a.srt", None),
-        ] {
-            assert_eq!(archive(Path::new(name)), want, "{name}");
         }
     }
 }

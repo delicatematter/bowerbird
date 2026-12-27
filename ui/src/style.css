@@ -4602,8 +4602,24 @@ button.fold:hover {
   position: relative;
 }
 
+/* A row and the one its control shows, in the free room beside it (rule 34). The second has a key column of its own. */
+.field-pair {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-10);
+}
+
+.field-pair > .field {
+  flex: 1 1 auto;
+}
+
+:where(.field-pair) > .field + .field {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
 /* Out to the panel's edge, over its padding. A list's own rows highlight one by one. */
-.settings-form > .field:not(:has(.table-scroll, table)):hover {
+.settings-form > .field:not(:has(.table-scroll, table)):hover,
+.settings-form > .field-pair > .field:hover {
   background: var(--row-hover);
   box-shadow: -12px 0 0 var(--row-hover), 12px 0 0 var(--row-hover);
 }

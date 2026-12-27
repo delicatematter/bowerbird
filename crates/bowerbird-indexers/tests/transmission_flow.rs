@@ -322,6 +322,15 @@ async fn files_are_where_transmission_keeps_them_now() {
     }
 }
 
+/// Its incomplete folder takes every unfinished torrent, whatever folder it was given.
+#[tokio::test]
+async fn partial_is_refused_while_the_incomplete_folder_is_on() {
+    let (fake, client, _secrets) = start().await;
+    assert_eq!(client.refuses_partial().await.unwrap(), None);
+    fake.lock().unwrap().incomplete = true;
+    assert!(client.refuses_partial().await.unwrap().is_some());
+}
+
 /// Another torrent's data goes with a removal that deletes a file it uses.
 #[tokio::test]
 async fn another_torrent_over_the_same_file_is_found() {

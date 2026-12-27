@@ -93,7 +93,9 @@ pub use tag::{Tag, TagOrigin};
 pub use tag_rule::{TagRuleRef, TagRuleSet};
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use title_flag::TitleFlag;
-pub use torrent_hashes::{TorrentHashes, TorrentPieces, torrent_files, unambiguous_torrent_files};
+pub use torrent_hashes::{
+    PieceFile, TorrentHashes, TorrentPieces, torrent_files, unambiguous_torrent_files,
+};
 pub use want::{
     Announced, Attempt, AttemptOutcome, BestSeen, Choosing, CollectedRelease, FileNumbering,
     Judged, NotSearched, PartActivity, PartChange, PartNumber, RunningJob, Scope, SeasonChange,

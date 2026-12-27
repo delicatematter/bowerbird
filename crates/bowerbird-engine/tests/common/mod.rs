@@ -176,7 +176,7 @@ impl World {
             container_reader: Arc::new(FakeContainerReader),
             placer: self.placer.clone(),
             seeding_rules: Arc::new(|_| bowerbird_core::SeedingRule::UNMANAGED),
-            cross_seeding: Arc::new(|_| false),
+            cross_seeding: Arc::new(|_| None),
             hit_and_run_threshold: Arc::new(|_| None),
         }
     }

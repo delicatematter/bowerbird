@@ -14,9 +14,9 @@ use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
     DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles,
     DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink,
-    IndexerProtocol, NameChecks, Picture, Placed, PlacedAs, PlacementMethod, Processed,
-    RemoveFiles, Retire, SearchQuery, SourcePath, StorageProbe, Stuck, StuckKind, Tracks,
-    Unchecked, Unread, cannot_read, past_the_cache, unchecked,
+    IndexerProtocol, NameChecks, Picture, Placed, PlacedAs, PlacementMethod, Processed, Retire,
+    SearchQuery, SourcePath, StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread,
+    cannot_read, past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -2076,7 +2076,7 @@ impl Engine {
                 ..
             } = seeding;
             // `Engine::cross_seed` starts it or removes it.
-            if cross_seed.is_some_and(CrossSeed::is_checked) {
+            if cross_seed.is_some_and(CrossSeed::is_unfinished) {
                 continue;
             }
             let ratio = match &ratios {
@@ -7503,7 +7503,7 @@ impl Engine {
     /// unless `keep_files` says why not: the step result to record, if any. The last holder
     /// to let go removes it, so every Tracker's rule is met first. `Err` while the client is
     /// unreachable.
-    async fn remove_download(
+    pub(crate) async fn remove_download(
         &self,
         letting_go: (&JobId, job::Hold),
         id: &ClientDownloadId,
@@ -7523,15 +7523,19 @@ impl Engine {
         Ok(match (held, (self.inner.plugins.download_client)()) {
             (Ok(true), _) => Some((StepOutcome::Ok, "kept: a Job still holds it".into())),
             (Ok(false), Some(client)) => {
-                let kept = self.keep_files(client.as_ref(), id).await?;
-                let files = match kept {
-                    Some(_) => RemoveFiles::Keep,
-                    None => RemoveFiles::Delete,
+                let leaving = match self.seed_folder_of(id).await? {
+                    None => self.keep_files(client.as_ref(), id).await?.into(),
+                    Some(own) => self.leaving(client.as_ref(), id, &own).await?,
                 };
-                let removed = client.remove(id, files).await;
+                let removed = client.remove(id, leaving.files).await;
                 self.client_said(&removed).await;
+                if removed.is_ok() {
+                    let ended = leaving.clone();
+                    // Of no use to anyone: its failure is logged.
+                    let _ = tokio::task::spawn_blocking(move || ended.delete_begun()).await;
+                }
                 match removed {
-                    Ok(()) => Some(match kept {
+                    Ok(()) => Some(match leaving.kept {
                         Some(reason) => (
                             StepOutcome::Ok,
                             format!("removed from the download client, its files kept: {reason}"),
@@ -7605,7 +7609,7 @@ impl Engine {
         }
     }
 
-    async fn inside_library(&self, files: Vec<DownloadFile>) -> Option<String> {
+    pub(crate) async fn inside_library(&self, files: Vec<DownloadFile>) -> Option<String> {
         let library = self.inner.library_config.library()?;
         tokio::task::spawn_blocking(move || {
             guard::inside_library(&library, files.iter().map(|file| file.path.as_path()))

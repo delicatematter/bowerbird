@@ -1,4 +1,6 @@
 adapter: example-key
+cross_seeding:
+  enabled: true
 must_finish_at: 10%
 seeding:
   managed: true

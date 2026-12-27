@@ -1,6 +1,7 @@
 //! Cross-seeding (BEHAVIORS 5.51): once a Download's files are placed, the same Release on
-//! another Tracker is added to the client over those files and seeds there too. Nothing is
-//! downloaded and no search is made: the Releases come from what was already found.
+//! another Tracker is added to the client over those files and seeds there too. No search is made:
+//! the Releases come from what was already found. One that differs only in small files goes the
+//! way of [`crate::partial`].
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -15,7 +16,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::store::StoreError;
 use bowerbird_core::store::record;
 use bowerbird_core::{
-    ErrorKind, Nudge, OperationError, Release, TorrentHashes, TorrentPieces,
+    ErrorKind, Nudge, OperationError, PieceFile, Release, TorrentHashes, TorrentPieces,
     unambiguous_torrent_files,
 };
 use rusqlite::Connection;
@@ -27,6 +28,8 @@ use crate::job::{
     self, CROSS_SEED_STEP, JobRecord, NewStepResult, Seeding, SeedingOut, Stage, StepDetail,
     StepOutcome,
 };
+use crate::partial::{self, FILES_DIFFER, Partial, SeedFolderMade};
+use crate::plugins::CrossSeedTo;
 use crate::same_file::{plain, same_elsewhere};
 use crate::{feed, last_search};
 
@@ -38,12 +41,21 @@ pub(crate) enum CrossSeed {
     Checking,
     /// The same once more: its first check ended short, as when the client was restarted in it.
     CheckingAgain,
+    /// Its check ended, and it downloads the files that were not held.
+    Fetching,
     Seeding,
+    /// A person asked it gone: the next round removes it.
+    Canceled,
 }
 
 impl CrossSeed {
     pub(crate) fn is_checked(self) -> bool {
         matches!(self, Self::Checking | Self::CheckingAgain)
+    }
+
+    /// Not seeding yet: [`Engine::cross_seed`] follows it.
+    pub(crate) fn is_unfinished(self) -> bool {
+        self != Self::Seeding
     }
 }
 
@@ -58,6 +70,10 @@ pub(crate) struct CrossSeedCandidate {
     /// Seconds of that wait. The next is twice as long, up to a day.
     #[serde(default)]
     pub waits: i64,
+    /// Only a setting of the client's kept it out ([`DownloadClient::refuses_partial`]): looked at
+    /// again once that is changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub client_refused: bool,
 }
 
 impl CrossSeedCandidate {
@@ -76,11 +92,40 @@ pub(crate) struct Comparing {
     release: Release,
     torrent: TorrentFile,
     hashes: TorrentHashes,
-    files: Arc<Vec<DownloadFile>>,
-    folder: PathBuf,
+    files: Arc<Vec<PieceFile>>,
+    /// Set for one that is not the very same.
+    partial: Option<Partial>,
+    /// What to try when a byte differs although every name and size is the same, or why not.
+    or_partial: Result<(Vec<PieceFile>, Partial), Unfit>,
+    pieces: Arc<TorrentPieces>,
+    /// The Job's own Download.
+    own: DownloadFiles,
     /// Ends the reading.
     stop: Arc<AtomicBool>,
     held: Held,
+}
+
+/// Why a Release is no Partial cross-seed.
+struct Unfit {
+    reason: String,
+    /// It is the client's settings.
+    by_client: bool,
+}
+
+impl Unfit {
+    fn files(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            by_client: false,
+        }
+    }
+
+    fn settled(&self) -> Settled {
+        if self.by_client {
+            return Settled::ClientRefused;
+        }
+        Settled::Gone
+    }
 }
 
 enum Held {
@@ -100,6 +145,18 @@ impl Comparing {
             unplaced: false,
             no_room: None,
             cross_seed: Some(CrossSeed::Checking),
+            to_fetch: self.partial.as_ref().map(|partial| partial.to_fetch),
+        }
+    }
+
+    /// Whether its Tracker still takes such a one.
+    fn is_taken(&self, to: Option<CrossSeedTo>) -> bool {
+        match (&self.partial, to) {
+            (None, to) => to.is_some(),
+            (Some(partial), Some(CrossSeedTo::Partial { max_download })) => {
+                partial.to_fetch <= max_download
+            }
+            (Some(_), _) => false,
         }
     }
 }
@@ -119,6 +176,9 @@ fn said(
     }));
     step
 }
+
+/// How long the files that were not held may take to arrive.
+const FETCHES_WITHIN: i64 = 86_400;
 
 /// How long a stopped cross-seed may still show its state from before the check it was asked for.
 const CHECK_STARTS_WITHIN: i64 = 60;
@@ -159,6 +219,7 @@ fn offer<'a>(record: &mut JobRecord, releases: impl Iterator<Item = &'a Release>
                 release: release.clone(),
                 not_before: 0,
                 waits: 0,
+                client_refused: false,
             });
         }
     }
@@ -246,8 +307,20 @@ enum Settled {
     /// Not tried: its Tracker did not answer for another one just now. That is no fault of this
     /// one, so its own wait does not grow.
     Behind(i64),
-    /// Never again; the Download it was added as, if it was.
-    Gone(Option<SeedingOut>),
+    /// Not before a setting of the client's is changed.
+    ClientRefused,
+    /// Never again.
+    Gone,
+    /// Added, a Partial one in this folder of its own.
+    Added(SeedingOut, Option<PathBuf>),
+}
+
+impl JobRecord {
+    fn forget_candidate(&mut self, release_id: &ReleaseId) {
+        if let Some(candidates) = &mut self.cross_seeds {
+            candidates.retain(|candidate| candidate.release.id != *release_id);
+        }
+    }
 }
 
 /// Settles the Job's candidate `release_id`, `step` saying how.
@@ -267,11 +340,17 @@ fn settle(
         Settled::Behind(now) => candidates
             .filter(|candidate| candidate.release.id == *release_id)
             .for_each(|candidate| candidate.not_before = now.saturating_add(RETRY_SECONDS)),
-        Settled::Gone(added) => {
-            if let Some(candidates) = &mut record.cross_seeds {
-                candidates.retain(|candidate| candidate.release.id != *release_id);
+        Settled::ClientRefused => candidates
+            .filter(|candidate| candidate.release.id == *release_id)
+            .for_each(|candidate| candidate.client_refused = true),
+        Settled::Gone => record.forget_candidate(release_id),
+        Settled::Added(added, own_folder) => {
+            record.forget_candidate(release_id);
+            let folders = record.seed_folders.iter_mut();
+            for folder in folders.filter(|folder| own_folder.as_ref() == Some(&folder.path())) {
+                folder.known_as(&added.client_download_id);
             }
-            record.seeding_out.extend(added);
+            record.seeding_out.push(added);
         }
     }
     job::write(&transaction, &record)?;
@@ -282,7 +361,7 @@ fn settle(
     Ok(())
 }
 
-/// The cross-seed `id`, still checked, goes on to `stand` from `now` on.
+/// The cross-seed `id`, not seeding yet, goes on to `stand` from `now` on.
 fn goes_on(
     connection: &mut Connection,
     job_id: &JobId,
@@ -293,7 +372,10 @@ fn goes_on(
     let transaction = connection.transaction()?;
     let mut record = job::read(&transaction, job_id)?;
     for out in &mut record.seeding_out {
-        if out.client_download_id == *id && out.cross_seed.is_some_and(CrossSeed::is_checked) {
+        // Not over a cancel asked since it was read.
+        if out.client_download_id == *id
+            && (out.cross_seed).is_some_and(|now| now.is_unfinished() && now != CrossSeed::Canceled)
+        {
             out.cross_seed = Some(stand);
             out.since = now;
         }
@@ -306,22 +388,55 @@ fn goes_on(
     Ok(())
 }
 
+/// Asks the next round to remove the Job's cross-seed `id`, which does not seed yet; `false` when
+/// it was asked already.
+pub(crate) fn ask_cancel(
+    connection: &Connection,
+    job_id: &JobId,
+    id: &ClientDownloadId,
+) -> Result<bool, StoreError> {
+    let mut record = job::read(connection, job_id)?;
+    let mut asked = None;
+    for out in &mut record.seeding_out {
+        if out.client_download_id == *id && out.cross_seed.is_some_and(CrossSeed::is_unfinished) {
+            asked = Some(out.cross_seed.replace(CrossSeed::Canceled) != Some(CrossSeed::Canceled));
+        }
+    }
+    let asked = asked.ok_or_else(|| {
+        StoreError::Conflict(format!("job {job_id} has no unfinished cross-seed {id}"))
+    })?;
+    job::write(connection, &record)?;
+    Ok(asked)
+}
+
+/// The Tracker of the Job's cross-seed `id` while it downloads. One still checked asked its Tracker
+/// for nothing.
+pub(crate) fn fetching_from(
+    connection: &Connection,
+    job_id: &JobId,
+    id: &ClientDownloadId,
+) -> Result<Option<IndexerId>, StoreError> {
+    let seeding_out = job::read(connection, job_id)?.seeding_out;
+    Ok((seeding_out.into_iter())
+        .find(|out| out.client_download_id == *id && out.cross_seed == Some(CrossSeed::Fetching))
+        .map(|out| out.indexer_id))
+}
+
 /// The `listed` files of a torrent where `own` has them, in the torrent's order. `None` unless
 /// both hold the very same names and sizes.
-fn same_files(listed: Vec<DownloadFile>, own: &DownloadFiles) -> Option<Vec<DownloadFile>> {
+fn same_files(listed: &[DownloadFile], own: &DownloadFiles) -> Option<Vec<PieceFile>> {
     let on_disk: HashSet<(PathBuf, u64)> = (own.files.iter())
         .map(|file| (file.path.clone(), file.bytes))
         .collect();
-    let files: Vec<DownloadFile> = (listed.into_iter())
-        .map(|file| DownloadFile {
-            path: own.save_path.join(file.path),
-            bytes: file.bytes,
-        })
+    let named: HashSet<(PathBuf, u64)> = (listed.iter())
+        .map(|file| (own.save_path.join(&file.path), file.bytes))
         .collect();
-    let named: HashSet<(PathBuf, u64)> = (files.iter())
-        .map(|file| (file.path.clone(), file.bytes))
-        .collect();
-    (!files.is_empty() && named.len() == files.len() && named == on_disk).then_some(files)
+    let same = !listed.is_empty() && named.len() == listed.len() && named == on_disk;
+    let files = listed.iter().map(|file| PieceFile {
+        bytes: file.bytes,
+        held: Some(own.save_path.join(&file.path)),
+    });
+    same.then(|| files.collect())
 }
 
 /// What a look at one candidate came to.
@@ -334,8 +449,17 @@ enum Look {
     Skipped,
     /// It waits, and why.
     PutOff(String),
+    /// The client's settings rule it out, and which.
+    ClientRefuses(String),
     /// No cross-seed, and why, if a person is told.
     No(Option<String>),
+}
+
+/// The bytes the client has yet to download of it.
+fn lacks(download: &ClientDownload) -> Option<u64> {
+    let figures = &download.figures;
+    let (bytes, done) = figures.bytes.zip(figures.bytes_done)?;
+    bytes.checked_sub(done)
 }
 
 impl Engine {
@@ -347,7 +471,7 @@ impl Engine {
         now: i64,
     ) -> Result<(), StoreError> {
         let wanted: Vec<Release> = (releases.iter())
-            .filter(|release| (self.inner.plugins.cross_seeding)(&release.indexer_id))
+            .filter(|release| (self.inner.plugins.cross_seeding)(&release.indexer_id).is_some())
             .cloned()
             .collect();
         if wanted.is_empty() {
@@ -373,7 +497,11 @@ impl Engine {
         let Some(client) = (self.inner.plugins.download_client)() else {
             return;
         };
-        if let Err(error) = self.end_checks(client.as_ref(), now).await {
+        let followed = match self.end_checks(client.as_ref(), now).await {
+            Ok(()) => self.clear_seed_folders(client.as_ref()).await,
+            failed => failed,
+        };
+        if let Err(error) = followed {
             tracing::warn!(%error, "following cross-seeds; retrying");
             return;
         }
@@ -392,7 +520,7 @@ impl Engine {
         now: i64,
     ) -> Result<(), OperationError> {
         let mut checking = self.inner.store.call(move |c| job::seeding(c, now)).await?;
-        checking.retain(|seeding| seeding.cross_seed.is_some_and(CrossSeed::is_checked));
+        checking.retain(|seeding| seeding.cross_seed.is_some_and(CrossSeed::is_unfinished));
         if checking.is_empty() {
             return Ok(());
         }
@@ -412,7 +540,8 @@ impl Engine {
 
     /// Whole, it is started. Short of a piece it is checked once more, since every byte was there
     /// when it was added, then removed, its files kept: started, it would download into files
-    /// another Download seeds.
+    /// another Download seeds. A Partial one is started once it lacks no more than was counted: all
+    /// it then writes into a held file is an edge piece. It has a day to get that.
     async fn end_check(
         &self,
         client: &dyn DownloadClient,
@@ -426,25 +555,64 @@ impl Engine {
             let indexer_id = seeding.indexer_id.as_ref();
             indexer_id.map(|indexer_id| said(seeding.stage, indexer_id, name, outcome, reason))
         };
+        let canceled = seeding.cross_seed == Some(CrossSeed::Canceled);
+        let by_hand = canceled
+            .then(|| step(StepOutcome::Rejected, "removed: canceled by hand".into()))
+            .flatten();
         // Gone from the client: someone removed it there.
         let Some(download) = download else {
-            self.stop_seeding(job_id, id, seeding.hold, None).await;
+            self.stop_seeding(job_id, id, seeding.hold, by_hand).await;
             return Ok(());
         };
+        if canceled {
+            return self.end_cross_seed(client, seeding, by_hand).await;
+        }
         let whole = download.progress >= 1.0;
+        let fetching = seeding.cross_seed == Some(CrossSeed::Fetching);
+        let halted = matches!(download.state, DownloadState::Paused | DownloadState::Error);
+        let lacks_as_counted = (seeding.to_fetch)
+            .is_some_and(|counted| whole || lacks(download).is_some_and(|lacks| lacks <= counted));
+        let percent = (f64::from(download.progress) * 100.0).floor();
+        let mut reason = format!("removed: the client found {percent}% of its files");
         match download.state {
+            DownloadState::Completed if fetching && whole => {
+                let step = step(StepOutcome::Ok, "seeding".into());
+                return self.checked(seeding, (CrossSeed::Seeding, now), step).await;
+            }
+            _ if fetching && halted && self.has_left_own_folder(client, id).await? => {
+                reason = "removed: the download client moved it to another folder".into();
+            }
+            DownloadState::Error if fetching => {
+                reason = "removed: the download client reports an error".into();
+            }
+            _ if fetching && now < seeding.since + FETCHES_WITHIN => return Ok(()),
+            _ if fetching => {
+                reason = "removed: its other files did not arrive in 24 hours".into();
+            }
             DownloadState::Queued => return Ok(()),
             DownloadState::Paused | DownloadState::Error
                 if !whole && now < seeding.since + CHECK_STARTS_WITHIN =>
             {
                 return Ok(());
             }
-            DownloadState::Completed if whole => {
+            DownloadState::Completed | DownloadState::Paused
+                if lacks_as_counted && !self.is_in_own_folder(client, id).await? =>
+            {
+                reason = "removed: the download client saves it in another folder".into();
+            }
+            DownloadState::Completed | DownloadState::Paused
+                if lacks_as_counted || (whole && download.state == DownloadState::Completed) =>
+            {
                 let begun = client.start(id).await;
                 self.client_said(&begun).await;
                 begun?;
-                let step = step(StepOutcome::Ok, "seeding from the same files".into());
-                return self.checked(seeding, (CrossSeed::Seeding, now), step).await;
+                let (stand, says) = match (whole, seeding.to_fetch) {
+                    (true, None) => (CrossSeed::Seeding, "seeding from the same files"),
+                    (true, Some(_)) => (CrossSeed::Seeding, "seeding"),
+                    (false, _) => (CrossSeed::Fetching, "downloading its other files"),
+                };
+                let step = step(StepOutcome::Ok, says.into());
+                return self.checked(seeding, (stand, now), step).await;
             }
             // One that runs is not: it would write into the files. Nor one in error: qBittorrent
             // can say it still checks that one until it is restarted.
@@ -459,20 +627,57 @@ impl Engine {
             }
             _ => {}
         }
-        let removed = client.remove(id, RemoveFiles::Keep).await;
-        self.client_said(&removed).await;
-        if let Err(error) = removed
-            && error.kind != ErrorKind::NotFound
-        {
-            return Err(error);
+        let step = step(StepOutcome::Rejected, reason);
+        self.end_cross_seed(client, seeding, step).await
+    }
+
+    /// Takes it out of the client, the held files kept. Its own folder goes the next round
+    /// ([`Engine::clear_seed_folders`]).
+    async fn end_cross_seed(
+        &self,
+        client: &dyn DownloadClient,
+        seeding: &Seeding,
+        step: Option<NewStepResult>,
+    ) -> Result<(), OperationError> {
+        let (job_id, id) = (&seeding.job_id, &seeding.client_download_id);
+        if seeding.to_fetch.is_some() {
+            self.remove_download((job_id, seeding.hold), id).await?;
+        } else {
+            let removed = client.remove(id, RemoveFiles::Keep).await;
+            self.client_said(&removed).await;
+            if let Err(error) = removed
+                && error.kind != ErrorKind::NotFound
+            {
+                return Err(error);
+            }
         }
-        let percent = (f64::from(download.progress) * 100.0).floor();
-        let step = step(
-            StepOutcome::Rejected,
-            format!("removed: the client found {percent}% of its files"),
-        );
         self.stop_seeding(job_id, id, seeding.hold, step).await;
         Ok(())
+    }
+
+    /// Whether the client saves the Partial cross-seed `id` where it was told to.
+    async fn is_in_own_folder(
+        &self,
+        client: &dyn DownloadClient,
+        id: &ClientDownloadId,
+    ) -> Result<bool, OperationError> {
+        match self.seed_folder_of(id).await? {
+            Some((_, folder)) => self.is_only_in(client, id, &folder).await,
+            None => Ok(false),
+        }
+    }
+
+    /// Whether the client has every file of the Partial cross-seed `id` elsewhere.
+    async fn has_left_own_folder(
+        &self,
+        client: &dyn DownloadClient,
+        id: &ClientDownloadId,
+    ) -> Result<bool, OperationError> {
+        let Some((_, folder)) = self.seed_folder_of(id).await? else {
+            return Ok(false);
+        };
+        let files = self.client_files(client, id).await?;
+        Ok(files.is_some_and(|files| folder.is_left_by(&files)))
     }
 
     /// Its check ended, and it goes on to `stand`.
@@ -503,7 +708,8 @@ impl Engine {
         let mut went_on = Vec::new();
         for comparing in std::mem::take(&mut *held) {
             // Its Job let go of the files meanwhile, or its Tracker was switched off.
-            let on = (self.inner.plugins.cross_seeding)(&comparing.release.indexer_id);
+            let to = (self.inner.plugins.cross_seeding)(&comparing.release.indexer_id);
+            let on = comparing.is_taken(to);
             let Some(next) = (waiting.iter()).find(|next| on && next.is(&comparing)) else {
                 comparing.stop.store(true, Ordering::Relaxed);
                 continue;
@@ -511,6 +717,11 @@ impl Engine {
             went_on.push((&next.job_id, &next.candidate.release.id));
             held.extend(self.compared(client, comparing, next, now, in_line).await?);
         }
+        let still_refused = (waiting.iter()).any(|next| next.candidate.client_refused) && {
+            let refuses = client.refuses_partial().await;
+            self.client_said(&refuses).await;
+            !matches!(refuses, Ok(None))
+        };
         // The Trackers that did not answer: a call can take 30 seconds, so none is asked twice.
         let mut silent = HashSet::new();
         for next in &waiting {
@@ -521,7 +732,8 @@ impl Engine {
                 return Ok(());
             }
             let id = (&next.job_id, &next.candidate.release.id);
-            if next.candidate.not_before > now || went_on.contains(&id) {
+            let refused = still_refused && next.candidate.client_refused;
+            if refused || next.candidate.not_before > now || went_on.contains(&id) {
                 continue;
             }
             let tracker = &next.candidate.release.indexer_id;
@@ -545,10 +757,8 @@ impl Engine {
                     silent.insert(tracker);
                     (Settled::PutOff(now), next.waiting(&reason))
                 }
-                Look::No(reason) => (
-                    Settled::Gone(None),
-                    reason.map(|reason| next.refused(reason)),
-                ),
+                Look::ClientRefuses(reason) => (Settled::ClientRefused, Some(next.refused(reason))),
+                Look::No(reason) => (Settled::Gone, reason.map(|reason| next.refused(reason))),
             };
             self.settle_cross_seed(next, settled, step).await?;
         }
@@ -577,8 +787,8 @@ impl Engine {
         let release = &next.candidate.release;
         let indexer_id = &release.indexer_id;
         let indexer = (self.inner.plugins.indexers)().remove(indexer_id);
-        let Some(indexer) = indexer.filter(|_| (self.inner.plugins.cross_seeding)(indexer_id))
-        else {
+        let to = (self.inner.plugins.cross_seeding)(indexer_id);
+        let Some((indexer, to)) = indexer.zip(to) else {
             return Look::No(None);
         };
         if self.turning_down_links(indexer_id).await {
@@ -617,51 +827,85 @@ impl Engine {
         let (Some(listed), Some(pieces)) = (listed, TorrentPieces::of(&torrent.0)) else {
             return Look::No(Some("its torrent file cannot be compared".into()));
         };
-        let Some(files) = same_files(listed, &own) else {
-            return Look::No(Some("its files differ".into()));
+        let same = same_files(&listed, &own);
+        let partly = match to {
+            CrossSeedTo::Strict => Err(FILES_DIFFER),
+            CrossSeedTo::Partial { max_download } => {
+                partial::pair(listed, &own, &pieces, max_download)
+            }
         };
-        let files = Arc::new(files);
-        let wakes = self.clone();
+        let mut partly = partly.map_err(Unfit::files);
+        if partly.is_ok() {
+            let refuses = client.refuses_partial().await;
+            self.client_said(&refuses).await;
+            match refuses {
+                Ok(None) => {}
+                Ok(Some(why)) => {
+                    partly = Err(Unfit {
+                        reason: format!("{FILES_DIFFER}, and {why}"),
+                        by_client: true,
+                    });
+                }
+                Err(error) if error.kind == ErrorKind::Unavailable => return Look::ClientDown,
+                Err(error) => partly = Err(Unfit::files(error.message)),
+            }
+        }
+        let (files, partial, or_partial) = match (same, partly) {
+            (Some(files), partly) => (files, None, partly),
+            (None, Ok((files, partial))) => (files, Some(partial), Err(Unfit::files(FILES_DIFFER))),
+            (None, Err(unfit)) if unfit.by_client => return Look::ClientRefuses(unfit.reason),
+            (None, Err(unfit)) => return Look::No(Some(unfit.reason)),
+        };
+        let (files, pieces) = (Arc::new(files), Arc::new(pieces));
         let stop = Arc::new(AtomicBool::new(false));
-        let (stopped, read) = (Arc::clone(&stop), Arc::clone(&files));
-        let reading = tokio::task::spawn_blocking(move || {
-            let held = pieces.held_by(&read, &stopped);
-            wakes.inner.wake.notify_one();
-            held
-        });
+        let reading = self.read_held(&pieces, &files, &stop);
         Look::Reading(Box::new(Comparing {
             job_id: next.job_id.clone(),
             release: release.clone(),
             torrent,
             hashes,
             files,
-            folder: own.save_path,
+            partial,
+            or_partial,
+            pieces,
+            own,
             stop,
             held: Held::Reading(reading),
         }))
     }
 
+    fn read_held(
+        &self,
+        pieces: &Arc<TorrentPieces>,
+        files: &Arc<Vec<PieceFile>>,
+        stop: &Arc<AtomicBool>,
+    ) -> tokio::task::JoinHandle<std::io::Result<bool>> {
+        let wakes = self.clone();
+        let (pieces, files, stop) = (Arc::clone(pieces), Arc::clone(files), Arc::clone(stop));
+        tokio::task::spawn_blocking(move || {
+            let held = pieces.held_by(&files, &stop);
+            wakes.inner.wake.notify_one();
+            held
+        })
+    }
+
     /// Whether the client has the torrent for something else: as a Job's Download, or given it by
-    /// hand. One over these `files` that no Job holds is an add a restart cut short: it is added
-    /// again, which finds it there.
+    /// hand. One over the files of `comparing` that no Job holds is an add a restart cut short: it
+    /// is added again, which finds it there. A Partial one cut short was taken out before this
+    /// ([`Engine::clear_seed_folders`]).
     async fn in_client_already(
         &self,
         client: &dyn DownloadClient,
-        hashes: &TorrentHashes,
-        files: &[DownloadFile],
+        comparing: &Comparing,
     ) -> Result<bool, OperationError> {
-        let ids: Vec<ClientDownloadId> = match hashes {
-            TorrentHashes::V1(hash) | TorrentHashes::V2(hash) => vec![hash],
-            TorrentHashes::Hybrid { v1, v2 } => vec![v1, v2],
-        }
-        .into_iter()
-        .map(|hash| ClientDownloadId::new(hash.as_str()))
-        .collect();
-        let listed = client.downloads(&ids).await;
+        let listed = client.downloads(&partial::ids_of(&comparing.hashes)).await;
         self.client_said(&listed).await;
         let Some(download) = listed?.into_iter().next() else {
             return Ok(false);
         };
+        if comparing.partial.is_some() {
+            return Ok(true);
+        }
         let id = download.client_download_id.clone();
         let held = (self.inner.store)
             .call(move |c| job::download_holders(c, &id))
@@ -672,7 +916,12 @@ impl Engine {
         let theirs = client.files(&download.client_download_id).await;
         self.client_said(&theirs).await;
         let theirs = theirs?.files;
-        Ok(theirs.len() != files.len() || !theirs.iter().all(|file| files.contains(file)))
+        let files = &comparing.files;
+        let is_ours = |file: &DownloadFile| {
+            (files.iter())
+                .any(|own| own.held.as_ref() == Some(&file.path) && own.bytes == file.bytes)
+        };
+        Ok(theirs.len() != files.len() || !theirs.iter().all(is_ours))
     }
 
     /// What is left of `comparing`: itself while it reads or waits for the client.
@@ -702,27 +951,51 @@ impl Engine {
             },
         };
         if !whole {
-            let step = next.refused("its files differ".into());
-            self.settle_cross_seed(next, Settled::Gone(None), Some(step))
-                .await?;
-            return Ok(None);
+            let or_partial = Err(Unfit::files(FILES_DIFFER));
+            let (files, partial) = match std::mem::replace(&mut comparing.or_partial, or_partial) {
+                Ok(partly) => partly,
+                Err(unfit) => {
+                    let settled = unfit.settled();
+                    let step = next.refused(unfit.reason);
+                    self.settle_cross_seed(next, settled, Some(step)).await?;
+                    return Ok(None);
+                }
+            };
+            comparing.files = Arc::new(files);
+            comparing.partial = Some(partial);
+            let reading = self.read_held(&comparing.pieces, &comparing.files, &comparing.stop);
+            comparing.held = Held::Reading(reading);
+            let compared = self.compared(client, comparing, next, now, in_line);
+            return Box::pin(compared).await;
         }
         comparing.held = Held::Whole;
         if next.candidate.not_before > now || self.adds_refused(now).await {
             return Ok(Some(comparing));
         }
-        let added = match self
-            .in_client_already(client, &comparing.hashes, &comparing.files)
-            .await
-        {
-            Ok(false) => {
-                (client.add_over_files(&comparing.release, &comparing.torrent, &comparing.folder))
-                    .await
-            }
+        let added = match self.in_client_already(client, &comparing).await {
             Ok(true) => {
-                self.settle_cross_seed(next, Settled::Gone(None), None)
-                    .await?;
+                self.settle_cross_seed(next, Settled::Gone, None).await?;
                 return Ok(None);
+            }
+            Ok(false) => {
+                let folder = match self.folder_for(client, &comparing).await? {
+                    SeedFolderMade::Made(folder) => folder,
+                    SeedFolderMade::NotYet => return Ok(Some(comparing)),
+                    SeedFolderMade::PutOff(reason) => {
+                        let step = next.waiting(&reason);
+                        self.settle_cross_seed(next, Settled::PutOff(now), step)
+                            .await?;
+                        return Ok(Some(comparing));
+                    }
+                    SeedFolderMade::No(reason) => {
+                        let step = Some(next.refused(reason));
+                        self.settle_cross_seed(next, Settled::Gone, step).await?;
+                        return Ok(None);
+                    }
+                };
+                let (release, torrent) = (&comparing.release, &comparing.torrent);
+                let added = client.add_over_files(release, torrent, &folder).await;
+                added.map(|id| (id, folder))
             }
             Err(error) => Err(error),
         };
@@ -735,18 +1008,39 @@ impl Engine {
                 (Settled::PutOff(now), next.waiting(&error.message))
             }
             added => {
-                self.client_added(&added, now).await;
-                match added {
-                    Ok(id) => (Settled::Gone(Some(comparing.seeding_out(id, now))), None),
+                let (id, folder) = added.map_or_else(
+                    |error| (Err(error), None),
+                    |(id, folder)| (Ok(id), Some(folder)),
+                );
+                self.client_added(&id, now).await;
+                match id {
+                    Ok(id) => {
+                        let folder = folder.filter(|_| comparing.partial.is_some());
+                        (Settled::Added(comparing.seeding_out(id, now), folder), None)
+                    }
                     Err(error) if error.kind == ErrorKind::Unavailable => {
                         return Ok(Some(comparing));
                     }
-                    Err(error) => (Settled::Gone(None), Some(next.refused(error.message))),
+                    Err(error) => (Settled::Gone, Some(next.refused(error.message))),
                 }
             }
         };
         let waits = matches!(settled, Settled::PutOff(_));
         self.settle_cross_seed(next, settled, step).await?;
         Ok(waits.then_some(comparing))
+    }
+
+    /// Where the client saves it: the held files' folder, or a new one of its own for a Partial.
+    async fn folder_for(
+        &self,
+        client: &dyn DownloadClient,
+        comparing: &Comparing,
+    ) -> Result<SeedFolderMade, StoreError> {
+        let Some(partial) = &comparing.partial else {
+            return Ok(SeedFolderMade::Made(comparing.own.save_path.clone()));
+        };
+        let from = (&comparing.own, &comparing.hashes);
+        self.make_seed_folder(client, &comparing.job_id, from, (&comparing.files, partial))
+            .await
     }
 }

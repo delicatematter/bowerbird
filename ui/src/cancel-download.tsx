@@ -8,7 +8,7 @@ import { HitAndRuns } from "./hit-and-runs";
 import { pickAtParts } from "./release-pick";
 import { navigate } from "./router";
 import { TrackerName } from "./tracker-names";
-import type { TitleCancelDownloadOutput, JobListOutput, JobSummary, PartNumber } from "./types";
+import type { DownloadSummary, TitleCancelDownloadOutput, JobListOutput, JobSummary, PartNumber } from "./types";
 import { CANCELING_LABEL, CANCEL_AND_REMOVE_LABEL, KEEP_LABEL, SELECT_DIFFERENT_LABEL, type DownloadWordOf, episodesLabel, isMoving, nameAndYear, sizeLabel } from "./words";
 
 /** What came down so far: the confirm names it, since a Tracker counts it. */
@@ -24,6 +24,44 @@ function Lost({ tracker, download }: { tracker: string; download?: Figures }) {
     <>
       Permanently deletes {sizeLabel(done)}
       {download?.bytes ? ` of ${sizeLabel(download.bytes)}` : ""} from <TrackerName id={tracker} />
+    </>
+  );
+}
+
+/** A cross-seed being checked or downloading, as `download_list` serves it. Its Job placed its own Download, and goes on. */
+export function CancelCrossSeed({ jobId, name, download }: { jobId: string; name: string; download: DownloadSummary }) {
+  const [asked, setAsked] = useState<{ hitAndRun: string | null }>();
+  const planning = useAction();
+  const cancel = (plan: boolean) => call<TitleCancelDownloadOutput>("title_cancel_download", { job_id: jobId, cross_seed: download.client_download_id, plan });
+  const ask = () => planning.run(async () => ({ hitAndRun: (await cancel(true)).hit_and_run }), setAsked);
+  const title = `Cancel the cross-seed of ${name}?`;
+  return (
+    <>
+      <AskingButton waits={planning.pending} onClick={() => void (planning.pending || ask())}>
+        Cancel…
+      </AskingButton>
+      {planning.error && (
+        <ConfirmDialog title={title} cancel={KEEP_LABEL} onConfirm={() => undefined} onClose={planning.clear}>
+          <ErrorBox error={planning.error} />
+        </ConfirmDialog>
+      )}
+      {asked && (
+        <ConfirmDialog
+          title={title}
+          text={
+            <>
+              Ends the cross-seed{download.indexer_id && <> to <TrackerName id={download.indexer_id} /></>} and keeps your files
+            </>
+          }
+          action={CANCEL_AND_REMOVE_LABEL}
+          doing={CANCELING_LABEL}
+          cancel={KEEP_LABEL}
+          onConfirm={() => cancel(false)}
+          onClose={() => setAsked(undefined)}
+        >
+          <HitAndRuns lines={asked.hitAndRun ? [asked.hitAndRun] : []} />
+        </ConfirmDialog>
+      )}
     </>
   );
 }

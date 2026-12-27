@@ -38,6 +38,8 @@ export function defaults(field: Field): unknown {
       return field.nullable ? null : "";
     case "span":
       return field.nullable ? null : "0s";
+    case "size":
+      return field.nullable ? null : "0B";
     case "rate":
       return field.nullable ? null : "0B/h";
     case "percent":
@@ -102,6 +104,7 @@ export function fromText(field: Field, text: string): unknown {
       return Number.isFinite(number) ? number : raw;
     }
     case "span":
+    case "size":
     case "rate":
     case "percent":
     case "frequency":

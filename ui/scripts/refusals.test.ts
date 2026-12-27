@@ -16,6 +16,10 @@ test("a value is refused by its shape and its bounds", () => {
   assert.equal(valueRefusal(count, 10), "a at_once");
   assert.equal(valueRefusal(field("wait", { shape: "span" }), "abc"), A_NUMBER);
   assert.equal(valueRefusal(field("wait", { shape: "span" }), "6h"), undefined);
+  const most = field("most", { shape: "size", minimum: 1 });
+  assert.equal(valueRefusal(most, "1B"), undefined);
+  const refused = ["0MB", "-5MB", "abc"].map((value) => valueRefusal(most, value));
+  assert.deepEqual(new Set(refused), new Set([valueRefusal(most, "")]), "one line for each");
   assert.equal(valueRefusal(field("url", { required: true }), ""), REQUIRED);
   assert.equal(valueRefusal(field("url", { nullable: true }), null), undefined);
 });

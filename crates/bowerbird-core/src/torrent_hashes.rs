@@ -220,40 +220,108 @@ impl TorrentPieces {
         })
     }
 
-    /// Whether `files`, in the torrent's order, hold every piece. Reads each to its end; false
-    /// once `stop` is set.
-    pub fn held_by(&self, files: &[DownloadFile], stop: &AtomicBool) -> io::Result<bool> {
+    /// The bytes of the pieces that touch a file not held: what a client has to download. `None`
+    /// when `files` are not what the pieces were made of.
+    pub fn to_fetch(&self, files: &[PieceFile]) -> Option<u64> {
+        let total = self.total(files)?;
+        let (mut at, mut counted, mut bytes) = (0, 0, 0);
+        for file in files {
+            let end = at + file.bytes;
+            if file.held.is_none() && file.bytes > 0 {
+                // A piece across two such files counts once.
+                let first = (at / self.piece_bytes).max(counted);
+                let after = end.div_ceil(self.piece_bytes);
+                if first < after {
+                    let stop = after.saturating_mul(self.piece_bytes).min(total);
+                    bytes += stop - first * self.piece_bytes;
+                    counted = after;
+                }
+            }
+            at = end;
+        }
+        Some(bytes)
+    }
+
+    /// The size of `files` together, when it takes exactly these pieces.
+    fn total(&self, files: &[PieceFile]) -> Option<u64> {
+        let mut total: u64 = 0;
+        for file in files {
+            total = total.checked_add(file.bytes)?;
+        }
+        let pieces = total.div_ceil(self.piece_bytes);
+        (usize::try_from(pieces) == Ok(self.hashes.len())).then_some(total)
+    }
+
+    /// Whether `files`, in the torrent's order, hold every piece but those that touch a file not
+    /// held ([`Self::to_fetch`]). Reads each held one to its end; false once `stop` is set.
+    pub fn held_by(&self, files: &[PieceFile], stop: &AtomicBool) -> io::Result<bool> {
+        if self.total(files).is_none() {
+            return Ok(false);
+        }
         let mut hashes = self.hashes.iter();
         let mut piece = Sha1::new();
         let mut left = self.piece_bytes;
+        // The piece being read lacks bytes, so nothing can prove it.
+        let mut lacks = false;
         let mut buffer = vec![0; READ_BYTES];
         for file in files {
-            let mut open = File::open(&file.path)?;
+            let Some(path) = &file.held else {
+                let mut bytes = file.bytes;
+                if bytes > 0 {
+                    piece.reset();
+                }
+                while bytes > 0 {
+                    let step = bytes.min(left);
+                    bytes -= step;
+                    left -= step;
+                    lacks = left > 0;
+                    if left == 0 {
+                        hashes.next();
+                        left = self.piece_bytes;
+                    }
+                }
+                continue;
+            };
+            let mut open = File::open(path)?;
             if open.metadata()?.len() != file.bytes {
                 return Ok(false);
             }
-            loop {
+            // Never past the listed size, in case the file grows.
+            let mut unread = file.bytes;
+            while unread > 0 {
                 if stop.load(Ordering::Relaxed) {
                     return Ok(false);
                 }
-                let most = usize::try_from(left).map_or(READ_BYTES, |left| left.min(READ_BYTES));
+                let most = left.min(unread);
+                let most = usize::try_from(most).map_or(READ_BYTES, |most| most.min(READ_BYTES));
                 let read = open.read(&mut buffer[..most])?;
                 if read == 0 {
-                    break;
+                    return Ok(false);
                 }
                 piece.update(&buffer[..read]);
                 left -= read as u64;
+                unread -= read as u64;
                 if left == 0 {
-                    if hashes.next() != Some(&piece.finalize_reset().into()) {
+                    let hash = hashes.next();
+                    let found = <[u8; 20]>::from(piece.finalize_reset());
+                    if !std::mem::take(&mut lacks) && hash != Some(&found) {
                         return Ok(false);
                     }
                     left = self.piece_bytes;
                 }
             }
         }
-        let whole = left == self.piece_bytes || hashes.next() == Some(&piece.finalize().into());
-        Ok(whole && hashes.next().is_none())
+        let ended = left == self.piece_bytes || lacks;
+        Ok(ended || hashes.next() == Some(&piece.finalize().into()))
     }
+}
+
+/// One file of a torrent as its pieces run over it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PieceFile {
+    pub bytes: u64,
+    /// Where its bytes are on disk, if they are.
+    pub held: Option<PathBuf>,
 }
 
 const READ_BYTES: usize = 1 << 20;
@@ -578,7 +646,8 @@ mod tests {
             let write = |name: &str, data: &[u8], bytes| {
                 let path = folder.path().join(name);
                 std::fs::write(&path, data).unwrap();
-                DownloadFile { path, bytes }
+                let held = Some(path);
+                PieceFile { bytes, held }
             };
             let files = [write("film", film, named.0), write("extra", extra, named.1)];
             pieces.held_by(&files, &AtomicBool::new(false)).unwrap()
@@ -646,13 +715,143 @@ mod tests {
         ] {
             assert_eq!(held(film, extra, named, pieces), whole, "{case}");
         }
-        let gone = [DownloadFile {
-            path: folder.path().join("gone"),
+        let gone = [PieceFile {
+            held: Some(folder.path().join("gone")),
             bytes: 15,
         }];
         assert!(all.held_by(&gone, &AtomicBool::new(false)).is_err());
         for (piece_bytes, pieces) in [("0", &pieces[..]), ("6", &pieces[..30])] {
             assert_eq!(TorrentPieces::of(&torrent_of(piece_bytes, pieces)), None);
+        }
+    }
+
+    /// The files of a torrent in order, a `-` before one not held, over pieces of 4 bytes. What is
+    /// wrong is the byte at `wrong` of all of them end to end.
+    #[test]
+    fn only_the_pieces_that_touch_a_missing_file_are_left_to_fetch() {
+        let folder = tempfile::tempdir().unwrap();
+        for (case, files, wrong, to_fetch, held) in [
+            ("nothing missing", &["aaaaaa", "bb"][..], None, 0, true),
+            ("missing before", &["-aaaaaa", "bbbbbb"], None, 8, true),
+            (
+                "missing between",
+                &["aaaaaa", "-bb", "cccccc"],
+                None,
+                4,
+                true,
+            ),
+            ("missing after", &["aaaaaa", "-bb"], None, 4, true),
+            (
+                "missing at the short end",
+                &["aaaaaaaa", "-b"],
+                None,
+                1,
+                true,
+            ),
+            (
+                "whole pieces missing",
+                &["aaaaa", "-bbbbbbbb", "cccc"],
+                None,
+                12,
+                true,
+            ),
+            (
+                "two in one piece",
+                &["aaaaa", "-b", "-c", "dddd"],
+                None,
+                4,
+                true,
+            ),
+            ("two apart", &["-a", "bbbbbbbb", "-c"], None, 6, true),
+            (
+                "a tiny one between two parts",
+                &["aaaaaa", "-b", "cccccc"],
+                None,
+                4,
+                true,
+            ),
+            ("an empty one", &["aaa", "-", "bbbbb"], None, 0, true),
+            ("every file missing", &["-aaaaaa", "-bb"], None, 8, true),
+            (
+                "a wrong byte beside an empty one",
+                &["aaa", "-", "bbbbb"],
+                Some(1),
+                0,
+                false,
+            ),
+            (
+                "a wrong byte before the shared piece",
+                &["aaaaaa", "-bb"],
+                Some(3),
+                4,
+                false,
+            ),
+            (
+                "a wrong byte in the shared piece",
+                &["aaaaaa", "-bb"],
+                Some(4),
+                4,
+                true,
+            ),
+            (
+                "a wrong byte after it",
+                &["-aa", "bbbbbb"],
+                Some(4),
+                4,
+                false,
+            ),
+            (
+                "a wrong byte in the short end",
+                &["-aa", "bbbbb"],
+                Some(6),
+                4,
+                false,
+            ),
+            (
+                "a wrong byte in a short end shared",
+                &["bbbbb", "-a"],
+                Some(4),
+                2,
+                true,
+            ),
+        ] {
+            let bytes = |file: &str| file.trim_start_matches('-').as_bytes().to_vec();
+            let all: Vec<u8> = files.iter().flat_map(|file| bytes(file)).collect();
+            let pieces = TorrentPieces {
+                piece_bytes: 4,
+                hashes: (all.chunks(4))
+                    .map(|piece| Sha1::digest(piece).into())
+                    .collect(),
+            };
+            let mut at = 0;
+            let mut laid = Vec::new();
+            for (number, file) in files.iter().enumerate() {
+                let mut data = bytes(file);
+                if let Some(wrong) = wrong.and_then(|wrong: usize| wrong.checked_sub(at))
+                    && let Some(byte) = data.get_mut(wrong)
+                {
+                    *byte ^= 1;
+                }
+                at += data.len();
+                let path = folder.path().join(number.to_string());
+                std::fs::write(&path, &data).unwrap();
+                laid.push(PieceFile {
+                    bytes: data.len() as u64,
+                    held: (!file.starts_with('-')).then_some(path),
+                });
+            }
+            assert_eq!(pieces.to_fetch(&laid), Some(to_fetch), "{case}");
+            let found = pieces.held_by(&laid, &AtomicBool::new(false)).unwrap();
+            assert_eq!(found, held, "{case}");
+
+            // Sizes the pieces were not made of, also past what a number can hold.
+            for bytes in [100, u64::MAX] {
+                let mut other = laid.clone();
+                other.push(PieceFile { bytes, held: None });
+                assert_eq!(pieces.to_fetch(&other), None, "{case}: {bytes} more");
+                let found = pieces.held_by(&other, &AtomicBool::new(false)).unwrap();
+                assert!(!found, "{case}: {bytes} more");
+            }
         }
     }
 

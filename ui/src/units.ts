@@ -187,6 +187,8 @@ export function unitOf(field: Field): Unit | undefined {
   switch (field.shape) {
     case "span":
       return spanUnit((given && spanLetter(given)) || "h");
+    case "size":
+      return sizeUnit((given && writtenSize(given)) || "GB");
     case "rate":
       return sizeUnit(SIZE_UNITS.find((size) => given?.endsWith(`${size}/h`)) ?? "GB", true);
     case "percent":

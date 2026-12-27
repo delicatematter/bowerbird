@@ -651,7 +651,7 @@ export function HelpMark({ field, name, id, under = "" }: { field: Field; name: 
   return <Help tip={`${useContext(HintScope)}${under}${field.key}`} about={name} id={id} />;
 }
 
-const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "percent", "frequency", "choice", "switch", "profile", "media_path"].includes(field.shape);
+const simple = (field: Field) => ["text", "integer", "number", "span", "size", "rate", "percent", "frequency", "choice", "switch", "profile", "media_path"].includes(field.shape);
 
 /**
  * A whole key, breaking only after a `.`, never inside a name; `children`, its marks, stay on its last line.
@@ -795,6 +795,7 @@ export function Input(props: {
     case "number":
       return <NumberInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "span":
+    case "size":
     case "rate":
     case "percent":
     case "frequency": {

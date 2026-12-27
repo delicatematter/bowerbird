@@ -17,6 +17,7 @@ use bowerbird_core::{
     ErrorKind, Mode, OperationError, PartState, Release, RemoveWhen, SeedingRule, TorrentHashes,
     WarningKind,
 };
+use bowerbird_engine::CrossSeedTo;
 use serde_json::{Value, json};
 
 use crate::common::{self, DAY, Rig, World, levels, managed};
@@ -95,7 +96,10 @@ impl Seeds {
                 common::indexers(vec![("home", home.clone()), ("away", away.clone())]);
             plugins.seeding_rules = Arc::new(rule_of);
             let on = Arc::clone(&on);
-            plugins.cross_seeding = Arc::new(move |tracker| on.lock().unwrap().contains(tracker));
+            plugins.cross_seeding = Arc::new(move |tracker| {
+                let on = on.lock().unwrap().contains(tracker);
+                on.then_some(CrossSeedTo::Strict)
+            });
         });
         let start = common::now();
         Self {

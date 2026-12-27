@@ -24,6 +24,7 @@ mod matching_settings;
 mod moving;
 mod operations;
 mod pacing;
+mod partial;
 mod pick;
 mod placing;
 mod plugins;
@@ -62,8 +63,8 @@ pub use operations::register;
 pub use pacing::PastJob;
 pub use pick::{ListedRelease, TitleListReleasesInput, TitleListReleasesOutput, decide_of};
 pub use plugins::{
-    CrossSeeding, DownloadClientNow, FormerClient, HitAndRunThreshold, Indexers, MustFinish,
-    Plugins, SeedingRules, has_indexer, is_searched,
+    CrossSeedTo, CrossSeeding, DownloadClientNow, FormerClient, HitAndRunThreshold, Indexers,
+    MustFinish, Plugins, SeedingRules, has_indexer, is_searched,
 };
 pub use refusal::Refusal;
 pub use release_rank::RankedRelease;

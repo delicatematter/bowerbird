@@ -129,12 +129,11 @@
       </p>
       <h3>Does it get subtitles?</h3>
       <p>No. It places only the video, with the subtitle tracks inside it.</p>
-      <h3>Can it cross-seed?</h3>
+      <h3>Is cross-seeding supported?</h3>
       <p>
-        Yes, with all four download clients; qBittorrent must be 4.4 or later. On a tracker's page in Settings &gt;
-        Trackers, turn on cross-seeding to that tracker. When it has the same release as a download from another
-        tracker, Bowerbird compares every byte and seeds it there from the files you already have. That tracker may
-        count each one as a full download.
+        Yes, to each tracker you turn it on for. Strict adds a release when all its files are the same as in a download
+        from another tracker; Partial needs only the same video, and downloads the other files up to a size you set.
+        Partial needs Transmission's incomplete folder turned off, and rTorrent's move of finished downloads too.
       </p>
       <h2 id="releases">Releases and metadata</h2>
       <h3>How does it choose which release to take?</h3>

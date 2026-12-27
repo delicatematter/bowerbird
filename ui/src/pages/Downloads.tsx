@@ -2,7 +2,7 @@
 import { type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { CancelDownload } from "../cancel-download";
+import { CancelCrossSeed, CancelDownload } from "../cancel-download";
 import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, sameRelease, When, toOperationError } from "../common";
 import { saveInput } from "../draft";
 import { useDraft } from "../fields";
@@ -150,11 +150,18 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
 type RowProps = { download: DownloadSummary; seeding: boolean };
 
 function Row(props: RowProps) {
-  const { title, job_id: jobId, seeding_since: since, stopping, moving, checking } = props.download;
-  const cancelable = title && jobId && !since && !stopping && !moving && !checking;
+  const { title, job_id: jobId, seeding_since: since, stopping, moving } = props.download;
+  const cancelable = title && jobId && !since && !stopping && !moving;
+  const cancel =
+    cancelable &&
+    (props.download.cross_seed ? (
+      <CancelCrossSeed jobId={jobId} name={nameAndYear(title.name, title.year)} download={props.download} />
+    ) : (
+      <CancelDownload jobId={jobId} titleId={title.id} download={props.download} />
+    ));
   return (
     <TableRow rowStyle="plain" opens={!!title}>
-      <Cells {...props} cancel={<td className="cancel-cell">{cancelable && <CancelDownload jobId={jobId} titleId={title.id} download={props.download} />}</td>} />
+      <Cells {...props} cancel={<td className="cancel-cell">{cancel}</td>} />
     </TableRow>
   );
 }
@@ -184,7 +191,14 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
           <DownloadName download={download} />
         )}
       </td>
-      <td className="nowrap" data-label="Tracker">{download.indexer_id && <TrackerName id={download.indexer_id} />}</td>
+      <td className="nowrap" data-label="Tracker">
+        {download.indexer_id && (
+          <div className="cell-lines">
+            <TrackerName id={download.indexer_id} />
+            {download.cross_seed && <span className="cell-note">Cross-seed</span>}
+          </div>
+        )}
+      </td>
       <td className="nowrap" data-label="State">
         <StatePill state={seeds ? "seeding" : downloadState(download)} />
         <ClientWord download={download} />

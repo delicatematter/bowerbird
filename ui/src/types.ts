@@ -869,6 +869,9 @@ export type Counts = {
   wanted: number;
 };
 
+/** What of a Release must be the very same to cross-seed it. */
+export type CrossSeedMatch = "strict" | "partial";
+
 /** A Tracker's `cross_seeding`. */
 export type CrossSeeding = {
   /**
@@ -876,9 +879,17 @@ export type CrossSeeding = {
    * 
    * This Tracker may count each one as a full download. Once a download is placed, a Release
    * of this Tracker with the very same files is added to the download client over them.
-   * Nothing is downloaded again.
    */
   enabled: boolean;
+  /**
+   * `strict` takes only the very same files.
+   * 
+   * `partial` also takes a Release with the same video and downloads its other files, into a
+   * folder of its own that holds hard links to the videos.
+   */
+  match?: CrossSeedMatch;
+  /** The most to download for one Release, with `partial`. */
+  max_download?: Size;
 };
 
 /**
@@ -1016,6 +1027,11 @@ export type DownloadSummary = {
   /** A cross-seed whose files the client still checks: it seeds once every piece is there. */
   checking: boolean;
   client_download_id: ClientDownloadId;
+  /**
+   * Added over the files of a Download from another Tracker. title_cancel_download takes its
+   * `client_download_id` as `cross_seed`.
+   */
+  cross_seed: boolean;
   /** The Tracker it came from, whose rule `seeding` is. */
   indexer_id: IndexerId | null;
   /** The running or seeding Job that added it; none when no Job holds it any more. */
@@ -4062,7 +4078,7 @@ export type ServedUpstream = {
 };
 
 /** What a Field holds, and so which input edits it. */
-export type Shape = "text" | "integer" | "number" | "switch" | "span" | "rate" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
+export type Shape = "text" | "integer" | "number" | "switch" | "span" | "size" | "rate" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
 export type ShippedAdapter = {
   id: AdapterId;
@@ -7862,6 +7878,8 @@ export type TitleCancelInput = {
 };
 
 export type TitleCancelDownloadInput = {
+  /** A cross-seed's `client_download_id`: cancel it alone. */
+  cross_seed?: string | null;
   /** As download_list gives it. */
   job_id: JobId;
   /** Say what canceling would do, change nothing. */
