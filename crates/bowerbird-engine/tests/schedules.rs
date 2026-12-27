@@ -205,10 +205,20 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
 }
 
 /// Run now on a Schedule that may do nothing yet leaves its run at the time it says, not a
-/// `when` from the press. Off, it runs that once.
+/// `when` from the press. Off, it runs that once. A save of its row or a restart in between
+/// keeps that run; a new `when` counts from it.
 #[tokio::test]
 async fn a_run_that_waits_until_a_time_runs_then() {
-    for on in [true, false] {
+    let week = Span::days(7);
+    for (case, on, save, restart) in [
+        ("on", true, None, false),
+        ("off", false, None, false),
+        ("turned on", false, Some((true, None)), false),
+        ("turned off", true, Some((false, None)), false),
+        ("retimed", true, Some((true, Some(week))), false),
+        ("turned on, retimed", false, Some((true, Some(week))), false),
+        ("restarted", true, None, true),
+    ] {
         let (dir, now) = (TempDir::new().unwrap(), date::now_seconds());
         let store = Store::open(
             dir.path().join("bowerbird.db"),
@@ -216,22 +226,26 @@ async fn a_run_that_waits_until_a_time_runs_then() {
         )
         .unwrap();
         let until = now + 1800;
-        let schedules = Schedules::new(
-            store,
-            EventBus::default(),
-            move |_| {
-                work(move |run: Run| async move {
-                    Ok(match run.started_at < until {
-                        true => Outcome::waiting(until),
-                        false => Outcome::nothing_if(false, "done"),
+        let over_the_store = || {
+            Schedules::new(
+                store.clone(),
+                EventBus::default(),
+                move |_| {
+                    work(move |run: Run| async move {
+                        let waits = (run.started_at < until).then_some(until);
+                        Ok(match run.waits_until.or(waits) {
+                            Some(until) => Outcome::waiting(until),
+                            None => Outcome::nothing_if(false, "done"),
+                        })
                     })
-                })
-            },
-            Arc::new(std::collections::BTreeMap::new),
-            Arc::new(|_| None),
-        );
+                },
+                Arc::new(std::collections::BTreeMap::new),
+                Arc::new(|_| None),
+            )
+        };
+        let mut schedules = over_the_store();
         let name = ScheduleRef::Name(ScheduleName::SearchAgain);
-        let read = async || {
+        let read = async |schedules: &Schedules| {
             let all = schedules.list().await.unwrap();
             let one = all
                 .into_iter()
@@ -240,20 +254,46 @@ async fn a_run_that_waits_until_a_time_runs_then() {
             let next = one.next_run_at.as_deref().and_then(date::seconds);
             (next, one.runs[0].outcome.clone().unwrap())
         };
+        let waiting = |until| {
+            let said = format!("waiting until {}", date::timestamp(until));
+            (Some(until), said)
+        };
         if !on {
             let off = schedules.set(&name, Some(false), None, "test".into());
             off.await.unwrap();
         }
         let started = schedules.run(&name, "test".into()).await.unwrap();
         schedules.ended(&started.id).await.unwrap();
-        let waiting = format!("waiting until {}", date::timestamp(until));
-        assert_eq!(read().await, (Some(until), waiting.clone()), "on: {on}");
+        assert_eq!(read(&schedules).await, waiting(until), "{case}");
 
+        if let Some((on, when)) = save {
+            let saved = schedules.set(&name, Some(on), when, "test".into());
+            saved.await.unwrap();
+        }
+        if restart {
+            schedules = over_the_store();
+            schedules.start().await;
+        }
+        assert_eq!(read(&schedules).await, waiting(until), "{case}, since");
         schedules.run_due_at(until - 1).await.unwrap();
-        assert_eq!(read().await, (Some(until), waiting), "on: {on}, early");
+        assert_eq!(read(&schedules).await, waiting(until), "{case}, early");
         schedules.run_due_at(until).await.unwrap();
-        let next = on.then_some(until + 86_400);
-        assert_eq!(read().await, (next, "done".into()), "on: {on}, then");
+        let mut ran = until;
+        if restart {
+            // The hour since the launch is not over: it says so, and runs then.
+            let (next, said) = read(&schedules).await;
+            ran = next.unwrap();
+            assert!(ran >= now + 3600, "{case}");
+            assert_eq!((next, said), waiting(ran), "{case}, then");
+            schedules.run_due_at(ran).await.unwrap();
+        }
+        let (on, when) = save.unwrap_or((on, None));
+        let next = on.then_some(ran + when.unwrap_or(Span::days(1)).as_i64());
+        assert_eq!(
+            read(&schedules).await,
+            (next, "done".into()),
+            "{case}, then"
+        );
     }
 }
 

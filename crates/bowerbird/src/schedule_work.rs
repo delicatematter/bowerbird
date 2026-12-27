@@ -562,24 +562,32 @@ mod tests {
         let ends = listed().await["next_run_at"].as_str().unwrap().to_owned();
         let waiting = format!("waiting until {ends}");
 
+        // Given a minute, it comes due within the hour.
+        let every = async |when: &str| {
+            let input = json!({"schedule_id": name, "when": when});
+            call(&app.registry, "schedule_set", input).await
+        };
+        every("1m").await;
+        let hour_ends = date::seconds(&ends).unwrap();
+        app.schedules.run_due_at(hour_ends - 1).await.unwrap();
+        assert_eq!(
+            listed().await["runs"][0]["outcome"],
+            waiting,
+            "{name}: on time"
+        );
+
         let started = call(&app.registry, "schedule_run", input).await;
         let asked = crate::ended(&app, &started).await;
         assert_eq!(asked["outcome"], waiting, "{name}: Run now");
+        every("1d").await;
         let next = &listed().await["next_run_at"];
-        assert_eq!(*next, ends, "{name}: runs when it says");
-
-        // Given a minute, it comes due within the hour.
-        let minute = json!({"schedule_id": name, "when": "1m"});
-        call(&app.registry, "schedule_set", minute).await;
-        let hour_ends = date::seconds(&ends).unwrap();
-        for (at, outcome) in [(hour_ends - 1, waiting.as_str()), (hour_ends + 60, after)] {
-            app.schedules.run_due_at(at).await.unwrap();
-            assert_eq!(
-                listed().await["runs"][0]["outcome"],
-                outcome,
-                "{name}: on time"
-            );
-        }
+        assert_eq!(*next, ends, "{name}: runs when it says, saved since or not");
+        app.schedules.run_due_at(hour_ends).await.unwrap();
+        assert_eq!(
+            listed().await["runs"][0]["outcome"],
+            after,
+            "{name}: after the hour"
+        );
     }
 
     /// Run now on `metadata_refresh` queues what the hourly run would: the film whose facts are
