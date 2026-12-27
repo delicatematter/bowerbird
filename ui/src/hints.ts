@@ -107,6 +107,7 @@ export const HINTS: Record<string, string> = {
   "tracker.seeding.ratio": "Removes a download once its upload ratio reaches this.",
   "tracker.seeding.remove_when": "Remove when any condition is met, or only when all are.",
   "tracker.seeding.seed_time": "Removes a download once it has seeded this long.",
+  "seeding.removed_at": "Removes the download from the client once it reaches this.",
   "seeding.unmanaged": "The client's own limits decide when downloads are removed.",
   "tracker.proxy": "Sends every call to this site through this HTTP proxy.",
   "tracker.search_for.tags": "Tags come from metadata, your Sonarr or Radarr import, or you. They are checked before each search: a film or show needs all of these.",

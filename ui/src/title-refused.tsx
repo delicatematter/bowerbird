@@ -58,8 +58,9 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
   const rows = byRelease(mine);
   const forgets = offers(want.state, "forget");
   const episodes = parts.some((part) => part.season != null);
+  // The joiner keeps a range on one line.
   const label = (row: Refusal[]) =>
-    episodesLabel(partNumbers(parts.filter((part) => row.some((refusal) => refusal.part_id === part.id))));
+    episodesLabel(partNumbers(parts.filter((part) => row.some((refusal) => refusal.part_id === part.id)))).replaceAll("–", "–\u2060");
 
   const forget = async (row?: Refusal[]) => {
     setBusy(true);
@@ -85,9 +86,11 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
           <TableRow rowStyle="head">
             {episodes && <th>Episode</th>}
             <th>Release</th>
-            <th>What happened</th>
+            <th>
+              <span className="nowrap">What happened</span>
+            </th>
             <th>When</th>
-            {forgets && <th aria-label="Forget" />}
+            {forgets && <th aria-label="Forget and search" />}
           </TableRow>
         </thead>
         <tbody>
@@ -107,7 +110,7 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
               {forgets && (
                 <td>
                   <button type="button" disabled={busy} onClick={() => void forget(row)}>
-                    Forget
+                    Forget and search
                   </button>
                 </td>
               )}

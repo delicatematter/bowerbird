@@ -296,13 +296,13 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Media path shows where the files are: the whole path of a film's file, or a show's folder. With no file it shows where the next one goes. You can always change it (8.33). A show also has its list of seasons (1.3). There, each held episode shows its quality, such as `720p TV`, and reads In Library until a better file downloads.
 
-  Changes wait on the page, marked as changed, until you press Preview and then Save (1.40). On a phone, the bar with these buttons stays at the bottom of the screen. Search, Cancel on a download, Remove, Forget on a refused release, and Want it again beside an incomplete file act at once.
+  Changes wait on the page, marked as changed, until you press Preview and then Save (1.40). On a phone, the bar with these buttons stays at the bottom of the screen. Search, Cancel on a download, Remove, Forget and search on a refused release, and Want it again beside an incomplete file act at once.
 
   Search and a film's Choose stay in their place, and are off with the reason in their tooltip when they cannot act. On a show, Search asks for every wanted season. When a search starts nothing, it says why. It says Already running only when nothing else stopped the search.
 
   The size bar compares the files with the target of the level they meet. While a better file is wanted, it uses the profile's first level. While a film downloads, the page names the release.
 
-  Last search says why nothing was taken. Refused releases are listed below, each with Forget (7.11). A done request offers no Forget.
+  Last search says why nothing was taken. Refused releases are listed below, each with Forget and search (7.11). A done request offers neither this nor Forget and search again.
   - Tests: `ask_again_offers_the_scope_a_canceled_want_had` (`crates/bowerbird-engine/tests/asked_again.rs`); `ui/scripts/title-draft.test.ts`, `ui/scripts/want-actions.test.ts`, `ui/scripts/words.test.ts`
   - Code: `offers`, `searchOff` (`ui/src/want-actions.ts`), `wantedWords` (`ui/src/words.ts`), `sizesFor` (`ui/src/size-slider.tsx`); `WantRecord::keep_canceled`, `with_ask_again` (`bowerbird-wants/src/want.rs`); `AskAgain` (`ui/src/ask-again.tsx`); `TitleLines` (`ui/src/title-lines.tsx`); `CancelDownload` (`ui/src/cancel-download.tsx`); `TitlePage`, `Drafted` (`ui/src/pages/TitlePage.tsx`); `TitleSide` (`ui/src/title-side.tsx`); `TitlePreviewDialog` (`ui/src/title-preview.tsx`); `saveInput` (`ui/src/title-draft.ts`); `WantAddress` (`ui/src/App.tsx`)
 - **1.37** You cannot ask for anything while the Library has no media path. Every way of asking is refused: the search, a film's or show's page, an agent and an import. The refusal says to add a media path in Settings > Storage. The add dialog reads No Media path, links to Settings > Storage, and its Add stays off.
@@ -463,7 +463,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   None of these cases applies to a release you picked (4.8).
 
-  A refused release is not taken again for that film or those episodes, unless you clear the refusal with Forget (7.11). In a season pack, only the episodes that are no better are refused. They keep their files, and Bowerbird places the rest of the pack (4.5).
+  A refused release is not taken again for that film or those episodes, unless you clear the refusal with Forget and search (7.11). In a season pack, only the episodes that are no better are refused. They keep their files, and Bowerbird places the rest of the pack (4.5).
 
   HDR is measured from the file's headers, as a scan reads it (8.1). A release that claimed HDR is not refused just because its file has none. With no file held, Bowerbird places it. With a file held, it must still be better without the HDR points. So a release taken only for its HDR is refused.
   - Tests: `a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_it_does_not_better`, `a_release_claiming_hdr_whose_file_has_none_is_judged_as_measured`, `under_prefer_hdr_an_hdr_copy_replaces_a_file_whose_headers_state_no_color_by_score` (`crates/bowerbird-engine/tests/choosing.rs`); `a_file_is_held_at_the_level_it_measured_not_the_one_claimed`; `a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_again`; `a_replacement_that_measures_no_better_than_the_file_held_is_refused`; `a_replacement_is_judged_over_the_running_time_of_the_file_held` (`crates/bowerbird-engine/tests/choosing.rs`); `a_pack_places_only_the_episodes_it_betters_and_keeps_the_rest` (`crates/bowerbird-engine/tests/pack_against_held.rs`); `a_file_on_target_is_replaced_by_a_copy_scoring_100_more_and_kept_by_99`, `a_level_without_a_target_has_no_on_target_zone`, `a_file_outside_every_level_is_replaced_by_any_level` (`crates/bowerbird-profiles/src/compiled_profile.rs`); `a_target_cleared_while_collecting_an_upgrade_takes_nothing` (`crates/bowerbird-engine/tests/choosing.rs`); `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file` (`crates/bowerbird-engine/tests/flow.rs`); `a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched`; `a_canceled_wants_file_wants_no_better_and_is_never_upgraded`; `an_open_wants_file_off_target_is_never_searched_and_a_feed_replaces_it`; `no_timer_finds_a_held_episode_a_better_copy_and_an_ask_does`; `a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only` (`crates/bowerbird-engine/tests/better_copies.rs`)
@@ -1280,7 +1280,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - its download was already placed for another film or show (4.2)
   - its download is stuck.
 
-  There is no limit on how many releases it tries in a row. Bowerbird does not choose a release it gave up on again, unless you clear the refusal with Forget (7.11).
+  There is no limit on how many releases it tries in a row. Bowerbird does not choose a release it gave up on again, unless you clear the refusal with Forget and search (7.11).
 
   A download is stuck when it gains less than 1% of its size a day, for 7 days. One that never got any data counts the same. The settings are `downloads.least_daily_progress` and `downloads.stuck_after`. Only time that the download client calls it downloading counts. The 7 days start again after it was paused or queued. The count goes on after a restart.
 
@@ -1360,7 +1360,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `TagRuleSet::built_in` (`bowerbird-core/src/tag_rule.rs`), run at match and refresh (`bowerbird-wants/src/tag.rs`); `media_path_choice::choose` (`bowerbird-library`); `MediaPaths` (`ui/src/pages/SettingsBlocks.tsx`), `movedPast` (`ui/src/placement-rules.ts`); `Tag` (`bowerbird-core/src/tag.rs`); `hasTag`, `tagsOf` (`ui/src/placement-rules.ts`)
 - **5.8** Each tracker has a seeding rule, which says when Bowerbird removes a finished download from the download client. The library file always stays.
   - Unmanaged is the default. Bowerbird removes no finished download by itself, and the download client's own limits apply. A question mark beside the word says so.
-  - Under Managed, with `seeding.enabled` on, Bowerbird removes a finished download once it reaches the share ratio or the seed time you set. You choose whether one is enough or both are needed.
+  - Under Managed, with `seeding.enabled` on, Bowerbird removes a finished download once it reaches the share ratio or the seed time you set. On Downloads, a question mark beside the rule says so. You choose whether one is enough or both are needed.
 
   The rule also covers a finished download that did not end in the library:
   - one whose release was refused after it finished
@@ -1907,7 +1907,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 ## 7. When things go wrong
 
 - **7.1** Bad releases alone never stop Bowerbird.
-  - When a release is to blame, Bowerbird refuses it and does not take it again, unless you clear the refusal with Forget (7.11). It tries the next best one, with nothing for you to do.
+  - When a release is to blame, Bowerbird refuses it and does not take it again, unless you clear the refusal with Forget and search (7.11). It tries the next best one, with nothing for you to do.
   - When the release is not to blame, nothing is refused, and the job says what failed. Examples are a full disk and a file Bowerbird may not read. It says so in one plain line, with the system's own text behind the question mark. The film or episode stays missing, or keeps the file it has. A feed, or a search you ask for, tries it again. A file that did not fit is also placed again by itself once there is room (5.49).
   - The film or show page lists every release given up on, and why (7.11).
   - Tests: `ten_refusals_in_a_row_and_the_eleventh_is_taken`; `a_part_an_old_build_stopped_after_refusals_goes_back_to_work`; `a_film_it_could_not_place_waits_for_an_ask`; `a_download_bowerbird_cannot_see_refuses_nothing_and_is_placed_once_it_can`; `a_damaged_file_bowerbird_can_read_still_refuses_its_release`; `an_archive_bowerbird_cannot_read_is_not_refused`; `blame_table`
@@ -1966,8 +1966,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed` (`crates/bowerbird-engine/tests/too_short.rs`); `an_open_wants_deleted_episode_is_fetched_only_once_wanted_again` (`crates/bowerbird-engine/tests/gone_files.rs`)
   - Code: `WarningKind::links_title_want` (`bowerbird-core/src/warning.rs`); `useAnswers`, `nextStep` (`ui/src/pages/Warnings.tsx`); `warningWord` (`ui/src/words.ts`); `ScanButton`, `refusalWords` (`ui/src/scan.tsx`); `TitlePick` (`ui/src/title-pick.tsx`); `ABOUT_TITLE`, `warning::list_page` (`bowerbird-wants/src/warning.rs`); `Drafted` (`ui/src/pages/TitlePage.tsx`)
 - **7.11** A Refused list holds only the releases still refused. The page of a film or show has one, and a job has one for itself.
-  - On the page of a film or show, Forget on a row clears that release, and the request searches. Forget and search again, once you confirm, clears every row and searches.
-  - A release refused for several episodes is one row. The row names its episodes as a range, like S01E01–E09. Its Forget clears the release for each of them.
+  - On the page of a film or show, Forget and search on a row clears that release, and the request searches. Forget and search again, once you confirm, clears every row and searches.
+  - A release refused for several episodes is one row. The row names its episodes as a range, like S01E01–E09. Its Forget and search clears the release for each of them.
   - A release you forgot leaves the list. A release the job placed never reads refused.
   - A job that placed a release after refusals shows its try, like `try 3`, in Activity and in the film's or show's History. Forgotten refusals count as tries.
   - Tests: `a_refusal_forgotten_and_its_release_placed_reads_forgotten` (`crates/bowerbird-engine/tests/download_faults.rs`)
