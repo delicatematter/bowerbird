@@ -170,7 +170,7 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 
 | Answer | Then |
 | --- | --- |
-| 403 or 5xx with a body that is not JSON, or none | It came from an edge in front of the relay. The address, `/about` included, is not asked for 5 minutes. Each further page in a row adds 5 minutes, up to 60. An answer from the relay itself starts the count again, and so does a restart. The page is never shown. |
+| 403, 404 or 5xx with a body that is not JSON, or none | It came from an edge in front of the relay. The address, `/about` included, is not asked for 5 minutes. Each further page in a row adds 5 minutes, up to 60. An answer from the relay itself starts the count again, and so does a restart. The page is never shown. |
 | 503 with Retry-After | Only searches, or only lookups, wait, at most 5 minutes. |
 | Any other 5xx | The address pauses, as any source does. |
 
@@ -329,14 +329,14 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 - An ended show counts from its last air date, a film from its earliest date (`pacing::refresh_age`).
 - The age counts from `metadata_at`, which every match and every successful lookup set, whoever answered: the source, the relay or the File cache.
 - Each is a background `title.refresh` Task ([tasks.md](tasks.md#a-background-task-is-a-run-apart-that-no-page-shows)). `Engine::work_background_at` runs one a second at most, on [the budget first matches have](#adopted-titles-wants-with-an-id-and-background-refreshes-have-their-own-budget-counted-in-requests). The shortest-lived facts go first.
-- A failed lookup keeps the stored facts. Its Task is queued again with a later `not_before`. For a fault of the source (`unavailable` or `forbidden`), that is 5 minutes on, 5 more for each failure in a row, an hour at most (`pacing::source_down_wait`). Else it is a day on, then longer, up to a week.
+- A failed lookup keeps the stored facts. Its Task is queued again with a later `not_before`. When the source does not know the Title (`not_found`), that is a day on, then longer, up to a week. Any other failure is a fault that ends by itself: 5 minutes on, 5 more for each in a row, an hour at most (`pacing::fault_wait`), and past the File cache, which may hold a show's answer with no episodes. `task::Failures` counts the two apart.
 - A lookup the source never answered for (`OperationError::held_back`) is not a failed one, through the relay or with an own key: a call not sent, such as during a pause or with the quota spent, a wait the source asked for, or an edge's page. The Task's `not_before` is when the error's Retry-After ends, or an hour on when there is none. The source's own error counts as failed, though a 5xx pauses the source: without a growing wait, one Title it cannot answer would pause it for all again and again. So does the relay's own error when the own key was held back.
 - A removed film is looked up at 180 days, with no Event and no new id, so it never merges with a Title of the Library.
 - No Warning says that facts are old.
 - [A feed Release for an unlisted episode](searching.md#a-feed-release-for-an-unlisted-episode-looks-its-show-up-again) still looks its show up at once.
 
 **Over:** every Title at one age, five months, with a Warning past six; a second rule for wanted shows and films not out yet; asking as rarely as the relay does; a day's wait for every lookup that got no metadata, which held a Title back long after the relay was asked again.
-**Because:** a show that airs changes daily, and an old film hardly ever. The relay keeps its own cache with its own clock, so it is what spares the sources, and Bowerbird can ask often enough that its own facts are not stale. The budget bounds a run whatever is due: a 5,000-Title library whose facts are all too old after an upgrade takes about 1.4 hours through the relay. With 300 shows that air, 100 films new or to come, 1,600 Titles under 5 years and 3,000 older, it then sends about 16 an hour.
+**Because:** a show that airs changes daily, and an old film hardly ever. The relay keeps its own cache with its own clock, so it is what spares the sources, and Bowerbird can ask often enough that its own facts are not stale. The budget bounds a run whatever is due: a 5,000-Title library whose facts are all too old after an upgrade takes at least 1.4 hours through the relay. With 300 shows that air, 100 films new or to come, 1,600 Titles under 5 years and 3,000 older, it then sends about 16 an hour.
 **Revisit if:** a source's limit falls below 60 calls a minute.
 
 ### Text that nothing refreshes is dropped

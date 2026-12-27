@@ -240,7 +240,11 @@ async fn a_title_stored_with_no_genre_gains_one_at_its_refresh() {
 
     let start = now() + WEEK;
     assert_eq!(
-        h.engine.refresh_titles_since(start, false).await.unwrap(),
+        h.engine
+            .refresh_titles_since(start, false)
+            .await
+            .unwrap()
+            .titles,
         1
     );
     h.engine.work_background_at(start).await.unwrap();

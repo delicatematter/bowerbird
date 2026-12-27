@@ -7,7 +7,7 @@ use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, ErrorKind};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
-use bowerbird_engine::{Engine, OWN, Polls};
+use bowerbird_engine::{Engine, OWN, Polls, QueuedLookUps};
 use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
 use bowerbird_library::LibraryScanInput;
 use bowerbird_lists::{Followed, List, Lists};
@@ -319,16 +319,25 @@ fn metadata_refresh(e: Engine) -> Work {
     work(move |run: Run| {
         let engine = e.clone();
         async move {
-            let titles = engine
+            let queued = engine
                 .refresh_titles_since(run.started_at, run.asked)
                 .await
                 .map_err(|e| e.message)?;
-            // Due, not refreshed: the worker looks them up at its own pace. Background work logs
-            // no `schedule_ran`; what a look-up changes logs its own Events.
-            let said = format!("{} due", count(titles, "Title"));
-            Ok(Outcome::nothing_if(true, said))
+            // Background work logs no `schedule_ran`; what a look-up changes logs its own Events.
+            Ok(Outcome::nothing_if(true, look_ups_queued(queued)))
         }
     })
+}
+
+/// The Library's own count first, so it reads the same here as there.
+fn look_ups_queued(QueuedLookUps { titles, in_library }: QueuedLookUps) -> String {
+    let others = titles.saturating_sub(in_library);
+    let more = match others {
+        0 => String::new(),
+        others => format!(" and {others} more"),
+    };
+    let held = count(in_library, "Title");
+    format!("{held} in the Library{more} queued for a look-up")
 }
 
 fn prune(r: Retention) -> Work {
@@ -484,7 +493,10 @@ mod tests {
         assert_eq!(outcome("new_releases"), "no Feed");
         assert_eq!(outcome("library_scan"), "1 Media path queued");
         assert_eq!(outcome("stuck_downloads"), "no download client answered");
-        assert_eq!(outcome("metadata_refresh"), "0 Titles due");
+        assert_eq!(
+            outcome("metadata_refresh"),
+            "0 Titles in the Library queued for a look-up"
+        );
         assert_eq!(outcome("pruning"), "0 Events and 0 Jobs pruned");
         assert_eq!(outcome("watch_sync"), super::NO_WATCH_SYNC);
         let found = call(registry, "library_unmatched", json!({})).await;

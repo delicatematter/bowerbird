@@ -222,7 +222,11 @@ async fn refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went(
     let registry = refreshing(&rig);
 
     let background = engine.refresh_titles_since(now() + DAY, true).await;
-    assert_eq!(background.unwrap(), 2, "which count for nothing below");
+    assert_eq!(
+        background.unwrap().titles,
+        2,
+        "which count for nothing below"
+    );
     let started = call(&registry, "title_refresh", json!({})).await;
     assert_eq!(started, json!({"refreshed": [], "refreshing": 2}));
     let again = call(&registry, "title_refresh", json!({})).await;

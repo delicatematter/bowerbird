@@ -116,6 +116,7 @@ function MetadataCaches() {
         <AskDelete
           what="the metadata caches"
           onDelete={async () => {
+            setDeleted(false);
             await call<CacheClearOutput>("cache_clear", {});
             setDeleted(true);
           }}

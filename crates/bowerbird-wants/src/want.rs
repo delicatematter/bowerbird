@@ -3309,6 +3309,14 @@ pub(crate) fn matched_records(connection: &Connection) -> Result<Vec<TitleRecord
     )
 }
 
+/// The Titles the Library lists: those with a file on disk.
+pub fn library_titles(connection: &Connection) -> Result<HashSet<TitleId>, StoreError> {
+    let mut statement =
+        connection.prepare(concat!("SELECT title.id FROM title WHERE ", in_library!()))?;
+    let ids = statement.query_map([], |row| row.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
+}
+
 /// The matched Titles in the Library with no stored facts: what an older build filled, or one
 /// whose Kind changed.
 pub fn without_facts(connection: &Connection) -> Result<HashSet<TitleId>, StoreError> {

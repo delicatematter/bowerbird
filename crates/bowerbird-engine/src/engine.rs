@@ -1717,14 +1717,14 @@ impl Engine {
     /// The `metadata_refresh` run started at `since`: queues a background `title.refresh` Task
     /// for each filled Title whose facts are older than its [`pacing::refresh_age`] or lack what
     /// Tag rules read; with `every` (a Run now), for all that are not removed.
-    /// [`Engine::work_background_at`] runs them. Answers how many are due.
+    /// [`Engine::work_background_at`] runs them.
     pub async fn refresh_titles_since(
         &self,
         since: i64,
         every: bool,
-    ) -> Result<usize, OperationError> {
+    ) -> Result<QueuedLookUps, OperationError> {
         let kinds = self.kinds();
-        let (mut due, waiting) = (self.inner.store)
+        let (mut due, waiting, in_library) = (self.inner.store)
             .call(move |c| {
                 if every {
                     task::start_put_off(c, &kinds)?;
@@ -1740,10 +1740,16 @@ impl Engine {
                         due.push((age, due_at, filled_at, title.id));
                     }
                 }
-                Ok((due, task::background_titles(c, &kinds)?))
+                let waiting = task::background_titles(c, &kinds)?;
+                Ok((due, waiting, want::library_titles(c)?))
             })
             .await?;
-        let count = due.len();
+        let queued = QueuedLookUps {
+            titles: due.len(),
+            in_library: (due.iter())
+                .filter(|(.., id)| in_library.contains(id))
+                .count(),
+        };
         // What changes most often goes first.
         due.sort_by_key(|(age, due_at, ..)| (*age, *due_at));
         let tasks = (due.into_iter())
@@ -1752,7 +1758,7 @@ impl Engine {
             .map(|(.., id)| crate::task_handlers::background_refresh(id, since))
             .collect();
         self.queue_tasks(tasks).await?;
-        Ok(count)
+        Ok(queued)
     }
 
     /// Advances every running Job as far as it goes now, file work included. A failing Job
@@ -2731,15 +2737,10 @@ impl Engine {
         };
         let source = self.inner.plugins.metadata_source.as_ref();
         let before = source.requests_sent();
-        let tries = task.tries;
+        let mut failures = task.failures;
         let looked_up = self.refresh_in_background(&task, now).await;
         let calls = source.requests_sent().saturating_sub(before);
         (self.inner.adopted_budget.lock().await).spend(u32::try_from(calls).unwrap_or(u32::MAX));
-        let failures = tries.saturating_add(1);
-        let failed = |why| {
-            let wait = pacing::FAILED_BACKOFF.wait(failures);
-            (now.saturating_add(wait), Some(why))
-        };
         let again = match looked_up {
             Ok(LookedUp::Refreshed) => None,
             Ok(LookedUp::HeldBack(wait)) => {
@@ -2748,16 +2749,28 @@ impl Engine {
                 });
                 Some((now.saturating_add(wait), None))
             }
-            Ok(LookedUp::SourceDown(why)) => {
-                let wait = pacing::source_down_wait(failures);
+            Ok(LookedUp::NotKnown(why)) => {
+                failures = task::Failures {
+                    not_known: failures.not_known.saturating_add(1),
+                    faults: 0,
+                };
+                let wait = pacing::NOT_KNOWN_BACKOFF.wait(failures.not_known);
                 Some((now.saturating_add(wait), Some(why)))
             }
-            Ok(LookedUp::Failed(why)) => Some(failed(why)),
-            Err(error) => Some(failed(error.to_string())),
+            failed @ (Ok(LookedUp::Failed(_)) | Err(_)) => {
+                failures.faults = failures.faults.saturating_add(1);
+                let wait = pacing::fault_wait(failures.faults);
+                let why = match failed {
+                    Ok(LookedUp::Failed(why)) => why,
+                    Err(error) => error.to_string(),
+                    Ok(_) => String::new(),
+                };
+                Some((now.saturating_add(wait), Some(why)))
+            }
         };
         (self.inner.store)
             .call(move |c| match again {
-                Some((until, why)) => task::put_off(c, &task.id, until, why),
+                Some((until, why)) => task::put_off(c, &task.id, until, why, failures),
                 None => task::end(c, &task.id, Ok(None)).map(drop),
             })
             .await
@@ -2778,6 +2791,10 @@ impl Engine {
             .await?;
         let queued_at = date::seconds(&task.queued_at).unwrap_or(now);
         match title {
+            // The File cache keeps an answer that was no use, such as a show with no episodes.
+            Some((title, filled_at)) if filled_at < queued_at && task.failures.faults > 0 => {
+                past_the_cache(self.refresh_title(title, now)).await
+            }
             Some((title, filled_at)) if filled_at < queued_at => {
                 self.refresh_title(title, now).await
             }
@@ -2827,9 +2844,8 @@ impl Engine {
             }
             Err(error) => {
                 tracing::warn!(%title_id, %error, "refreshing a Title");
-                let down = matches!(error.kind, ErrorKind::Unavailable | ErrorKind::Forbidden);
-                return Ok(if down {
-                    LookedUp::SourceDown(error.message)
+                return Ok(if error.kind == ErrorKind::NotFound {
+                    LookedUp::NotKnown(error.message)
                 } else {
                     LookedUp::Failed(error.message)
                 });
@@ -10078,12 +10094,20 @@ async fn held_back(indexer: &dyn IndexerProtocol, error: &OperationError) -> Opt
     })
 }
 
+/// The Titles whose look-up a `metadata_refresh` run queued, or that wait for one already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueuedLookUps {
+    pub titles: usize,
+    /// Those with a file on disk, which the Library counts. The rest are Wants and removed films.
+    pub in_library: usize,
+}
+
 /// How the lookup of a stored Title ended.
 enum LookedUp {
     Refreshed,
-    /// The source gave no answer, an error of its own or a refusal, and which.
-    SourceDown(String),
-    /// Why, such as an id the source does not know.
+    /// The source answered that it does not know the Title, in these words.
+    NotKnown(String),
+    /// Why, for any other failure: no fault of the Title's.
     Failed(String),
     /// `OperationError::held_back`, and its `retry_after`.
     HeldBack(Option<Duration>),

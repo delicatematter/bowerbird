@@ -212,13 +212,25 @@ pub(crate) struct TaskRecord {
     /// never holds one ([`newest_run`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background: bool,
-    /// Its failed runs in a row, in the background only: such a Task is queued again.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub tries: u32,
+    /// In the background only: such a Task is queued again.
+    #[serde(default, skip_serializing_if = "Failures::none")]
+    pub failures: Failures,
 }
 
-fn is_zero(tries: &u32) -> bool {
-    *tries == 0
+/// The runs of a background Task that failed, by what its next wait grows with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Failures {
+    /// In a row, by a fault that ends without the Title changing.
+    pub faults: u32,
+    /// Answers that the source does not know the Title.
+    pub not_known: u32,
+}
+
+impl Failures {
+    fn none(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Why a queued Task waits, and until when.
@@ -326,7 +338,7 @@ impl TaskRecord {
             run_now: false,
             owed: Vec::new(),
             background: false,
-            tries: 0,
+            failures: Failures::default(),
         }
     }
 }
@@ -824,7 +836,8 @@ pub(crate) fn start_put_off(connection: &Connection, kinds: &Kinds) -> Result<()
 }
 
 /// The next background Task that may start at `now`, now running: one asked to run now, then in
-/// the order queued, then those put off. They hold no place and no Title.
+/// the order queued, then those put off. They hold no place and no Title. One runs at a time, so
+/// a running one is left over from an end that could not be stored, and runs again.
 pub(crate) fn take_background(
     connection: &mut Connection,
     kinds: &Kinds,
@@ -838,7 +851,7 @@ pub(crate) fn take_background(
     let next = transaction
         .query_row(
             "SELECT id, body FROM task WHERE run = ?1
-                 AND json_extract(body, '$.state') = 'queued'
+                 AND json_extract(body, '$.state') IN ('queued', 'running')
                  AND coalesce(json_extract(body, '$.not_before'), '') <= ?2
              ORDER BY coalesce(json_extract(body, '$.run_now'), 0) DESC,
                  coalesce(json_extract(body, '$.not_before'), ''), id LIMIT 1",
@@ -850,25 +863,27 @@ pub(crate) fn take_background(
         return Ok(None);
     };
     let mut task: TaskRecord = record::decode("task", &id, &body)?;
+    let from = task.state;
     task.state = TaskState::Running;
     task.last_alive_at = Some(at);
-    set_state(&transaction, &run, &task, TaskState::Queued)?;
+    set_state(&transaction, &run, &task, from)?;
     transaction.commit()?;
     Ok(Some(task))
 }
 
 /// The running background Task is queued again and starts no sooner than `until`, Unix seconds:
-/// it `failed`, or was held back.
+/// it `failed` with these `failures` so far, or was held back.
 pub(crate) fn put_off(
     connection: &mut Connection,
     id: &TaskId,
     until: i64,
     failed: Option<String>,
+    failures: Failures,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let (run, mut task) = read(&transaction, id)?;
+    task.failures = failures;
     if failed.is_some() {
-        task.tries = task.tries.saturating_add(1);
         task.reason = failed;
     }
     task.state = TaskState::Queued;
