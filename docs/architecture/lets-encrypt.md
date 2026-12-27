@@ -21,8 +21,8 @@ How Bowerbird gets and renews its own HTTPS certificate, for an install with a p
 **Because:** a password or Token sent over plain HTTP can be read on the way. Browsers keep a 308, which would shut people out after the switch goes off. Before the first certificate HTTPS answers nobody, so a redirect would hide why it failed. The check needs no plain HTTP.
 
 ### A failure waits longer each time, across restarts
-**Chose:** the last failure is a row, `lets_encrypt_failure`, until a request succeeds. The next timed run waits 1 hour, doubling up to 24. Only a person's Run now skips the wait.
-**Over:** the wait in memory; a restart or the switch skipping it.
+**Chose:** the last failure is a row, `lets_encrypt_failure`, until a request succeeds. No run asks again for 1 hour, doubling up to 24, however it started.
+**Over:** the wait in memory; a restart, the switch or Run now skipping it.
 **Because:** Let's Encrypt allows 5 failed checks of a name an hour. A restart loop that asked each time would lock the name out.
 
 ### The certificate is a Secret, its state is on `system_info`

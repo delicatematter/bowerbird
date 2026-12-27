@@ -6,7 +6,7 @@ import { ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPath
 import { FieldError, judged, UnitInput, useDraft } from "../fields";
 import { useRefusal } from "../form-hold";
 import { fittingUnit, spanUnit, unitWords, type Unit } from "../units";
-import type { LiveMessage } from "../live";
+import { useNow, type LiveMessage } from "../live";
 import { STATES } from "../states";
 import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun, SystemInfoOutput } from "../types";
 import {
@@ -18,10 +18,10 @@ import {
   everyError,
   feedError,
   CLIENT_STATE_WORDS,
-  capitalized,
   failedRunWords,
   countOf,
   pillClass,
+  runWords,
   shownError,
 } from "../words";
 import { Link } from "../router";
@@ -82,6 +82,9 @@ function Row({ schedule }: { schedule: Schedule }) {
   const [known, leave] = useRefusal(changed ? everyError(edit.when.trim()) : undefined, edit.when);
   const wrong = known ?? (failed && judged(failed) ? failed.message : undefined);
   const last = schedule.runs[0];
+  const refused = run.error ?? (failed && !judged(failed) ? failed : undefined);
+  // A newer run is the news, so it takes the place of an older press's error.
+  useEffect(run.clear, [last?.id]);
   // Run now answers before the list is read again; that read shows the run going, or its result. If the
   // worker has not started the run by then, the row shows the last run until the schedule nudge reads it again.
   const [answered, setAnswered] = useState(false);
@@ -130,8 +133,11 @@ function Row({ schedule }: { schedule: Schedule }) {
         )}
         {wrong && <FieldError>{wrong}</FieldError>}
       </td>
-      <td className="muted" data-label="Last run">
-        {running ? (
+      <td className={refused ? undefined : "muted"} data-label="Last run">
+        {/* Where there is room for the whole error, and in place of what is there, so the press moves nothing (rule 34). */}
+        {refused ? (
+          <ErrorBox error={refused} />
+        ) : running ? (
           RUNNING_LABEL
         ) : name === "library_scan" ? (
           <LastScan last={last} />
@@ -155,8 +161,6 @@ function Row({ schedule }: { schedule: Schedule }) {
         >
           Run now
         </button>
-        {run.error && <ErrorBox error={run.error} />}
-        {failed && !judged(failed) && <ErrorBox error={failed} />}
       </td>
     </TableRow>
   );
@@ -167,8 +171,9 @@ function Row({ schedule }: { schedule: Schedule }) {
  * `outcome` replaces what the run said; empty says nothing.
  */
 function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: string }) {
+  const now = useNow();
   if (!last) return null;
-  const said = capitalized(outcome ?? last.outcome ?? "");
+  const said = runWords(outcome ?? last.outcome ?? "", now);
   const waited = last.quota_resets_at && !last.failed ? [STATES.quota_spent.word] : [];
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
   return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [last.failed ? shownError(failedRunWords(said)) : said] : [])]} />;

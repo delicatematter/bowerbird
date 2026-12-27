@@ -64,18 +64,19 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Because:** every row then reads the same way. The cost: a daily job has no fixed hour.
 
 - It slips by up to a second a run, about six minutes a year.
-- A restart before it is due moves nothing. When it came due while Bowerbird was down, it runs at start or an hour later ([below](#no-overlap-one-catch-up-run-now-regardless)), and its hour moves to then.
+- A restart before it is due moves nothing. When it came due while Bowerbird was down, it runs at start or an hour later ([below](#no-overlap-one-catch-up-run-now-only-starts-early)), and its hour moves to then.
 - Run now, turning it on and retiming it all count the next run from then.
 
 **Revisit if:** something needs a fixed hour of the day.
 
-### No overlap, one catch-up, Run now regardless
+### No overlap, one catch-up, Run now only starts early
 **Chose:**
 
 - A Schedule that runs is not started again. `schedule_run` answers Conflict, and an on-time run waits.
 - A Schedule that could cancel, delete or pass over something only because a Tracker, the download client, a disk or Bowerbird was down starts no sooner than an hour after a launch (`ScheduleDefault::waits_at_launch`, `LAUNCH_WAIT`). That is `stuck_downloads` and `search_again`. The hour is fixed, whatever its `when`.
 - Any other Schedule due while Bowerbird was down, or new, runs once at start.
 - An off Schedule never runs by itself. `schedule_run` runs it and leaves it off.
+- Run now does what the run on time would do then. A `Run` does not say who asked for it, so no work can treat the two apart. One that has to wait gets `Run::waits_until`, or knows its own back-off, and ends as `waiting until <time>` (`Outcome::waiting`).
 
 **Over:** queuing a second run; running every missed slot; waiting at launch for every Schedule; waiting one `when`, where a scan put off 6 hours at each restart might never run.
 **Because:** each run covers everything due, so a second one does the same work twice. A download client that started with Bowerbird has an hour to go on before a Download is judged stuck. The scan queued at the start has the hour to find a disk that is back; `search_again` run before it would pass over that disk's Titles for another day. The others cancel no Download and delete no media file at a launch:

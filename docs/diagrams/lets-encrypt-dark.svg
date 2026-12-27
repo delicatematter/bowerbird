@@ -23,7 +23,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="125" y="113.5" class="t" text-anchor="middle">third of life left</text>
 <rect x="250" y="65" width="170" height="60" rx="2" class="b"/>
 <text x="335" y="90.5" class="n" text-anchor="middle">back-off over?</text>
-<text x="335" y="106.5" class="t" text-anchor="middle">Run now skips it</text>
+<text x="335" y="106.5" class="t" text-anchor="middle">for Run now too</text>
 <rect x="460" y="65" width="180" height="60" rx="2" class="b"/>
 <text x="550" y="90.5" class="n" text-anchor="middle">Let&#x27;s Encrypt</text>
 <text x="550" y="106.5" class="t" text-anchor="middle">checks the name</text>
