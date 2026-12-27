@@ -492,6 +492,8 @@ enum LeftAs {
     Shared,
     MaybeShared,
     Finished,
+    /// In error at 100%, as Deluge says it.
+    InError,
     /// Finished, and on its way into the Library.
     Placing,
     /// Its files are checked again, perhaps of a finished one.
@@ -517,6 +519,7 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
         (LeftAs::Shared, true, true, (1, 0, 0)),
         (LeftAs::MaybeShared, true, true, (1, 0, 0)),
         (LeftAs::Finished, false, false, (0, 0, 1)),
+        (LeftAs::InError, true, false, (1, 0, 0)),
         (LeftAs::Placing, false, false, (0, 0, 1)),
         (LeftAs::Checking, false, false, (0, 1, 0)),
         (LeftAs::NotOurs, false, false, (0, 1, 0)),
@@ -560,6 +563,10 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
                     old.set_shares_files(Err(failed));
                 }
                 LeftAs::Finished => offered.complete(1, 4 * GB),
+                LeftAs::InError => {
+                    let none = DownloadFigures::default();
+                    old.set_status(&id(1), DownloadState::Error, 1.0, none);
+                }
                 LeftAs::Placing => {
                     let sql = "UPDATE job SET body = json_set(body, '$.stage', 'process')";
                     let set = offered.store.call(|c| Ok(c.execute(sql, [])?));

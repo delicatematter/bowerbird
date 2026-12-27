@@ -312,7 +312,12 @@ async fn until_deleted(id: &ClientDownloadId, files: DownloadFiles) {
 }
 
 fn is_finished(download: &ClientDownload) -> bool {
-    download.state == DownloadState::Completed || download.progress >= 1.0
+    match download.state {
+        DownloadState::Completed => true,
+        // Deluge says 100% of one in error.
+        DownloadState::Error => false,
+        _ => download.progress >= 1.0,
+    }
 }
 
 fn has_nothing(download: &ClientDownload) -> bool {
