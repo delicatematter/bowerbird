@@ -204,6 +204,59 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
     assert_eq!(next, Some(week_later + 6 * 3600), "a week down");
 }
 
+/// Run now on a Schedule that may do nothing yet leaves its run at the time it says, not a
+/// `when` from the press. Off, it runs that once.
+#[tokio::test]
+async fn a_run_that_waits_until_a_time_runs_then() {
+    for on in [true, false] {
+        let (dir, now) = (TempDir::new().unwrap(), date::now_seconds());
+        let store = Store::open(
+            dir.path().join("bowerbird.db"),
+            &[bowerbird_engine::schedules::TABLES],
+        )
+        .unwrap();
+        let until = now + 1800;
+        let schedules = Schedules::new(
+            store,
+            EventBus::default(),
+            move |_| {
+                work(move |run: Run| async move {
+                    Ok(match run.started_at < until {
+                        true => Outcome::waiting(until),
+                        false => Outcome::nothing_if(false, "done"),
+                    })
+                })
+            },
+            Arc::new(std::collections::BTreeMap::new),
+            Arc::new(|_| None),
+        );
+        let name = ScheduleRef::Name(ScheduleName::SearchAgain);
+        let read = async || {
+            let all = schedules.list().await.unwrap();
+            let one = all
+                .into_iter()
+                .find(|s| s.name == ScheduleName::SearchAgain);
+            let one = one.unwrap();
+            let next = one.next_run_at.as_deref().and_then(date::seconds);
+            (next, one.runs[0].outcome.clone().unwrap())
+        };
+        if !on {
+            let off = schedules.set(&name, Some(false), None, "test".into());
+            off.await.unwrap();
+        }
+        let started = schedules.run(&name, "test".into()).await.unwrap();
+        schedules.ended(&started.id).await.unwrap();
+        let waiting = format!("waiting until {}", date::timestamp(until));
+        assert_eq!(read().await, (Some(until), waiting.clone()), "on: {on}");
+
+        schedules.run_due_at(until - 1).await.unwrap();
+        assert_eq!(read().await, (Some(until), waiting), "on: {on}, early");
+        schedules.run_due_at(until).await.unwrap();
+        let next = on.then_some(until + 86_400);
+        assert_eq!(read().await, (next, "done".into()), "on: {on}, then");
+    }
+}
+
 /// The hour is counted from the launch, whatever the Schedule's own length and however long
 /// Bowerbird was down. A run due later than that keeps its time.
 #[tokio::test]

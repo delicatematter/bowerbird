@@ -52,7 +52,8 @@ A copy stuck in the kernel cannot be stopped from user space. The move stops wai
 - no Task of its Title runs, and none of its Title comes before it in the order (`waits_behind`)
 - it changes files (`OnFiles::Changes`) and no other such Task and no scan runs
 - it is a scan (`OnFiles::Scans`), fewer than 8 run (`SCANS`), and no Task that changes files runs. While a scan runs or no place is free, a queued change that waits for nothing else holds back every new scan
-- it searches and fewer than 3 such Tasks run (`SEARCHING_PLACES`)
+- it searches and fewer than 3 searches and first look-ups run (`SEARCHING_PLACES`)
+- it is a first look-up and fewer than 3 of them run
 
 A Task whose stored plan counted no search does not count as searching. One stored with no count does. While three search, `next_queued` reads only Tasks planned with none, through index `task_searches`, so a long list of searching Tasks is never walked.
 **Over:** one at a time; one scan at a time; scans in the four places; one searching Task at a time; a lane per Tracker; ending a Task at its change and leaving its search to run apart; searching Tasks in every place.
@@ -140,7 +141,7 @@ A scan's quit rule counts that scan's own reads (`ReadCount`), as a scan called 
 2. It changes nothing a person owns: no file, Download or Want, and no search at a Tracker.
 3. Its failure needs nobody. It is queued again by itself (`put_off`), and what needs a person becomes a Warning.
 
-It is set only where items come in bulk: by `task_handlers::background_refresh`, for `metadata_refresh`, and by [first look-ups](#a-title-not-matched-yet-has-one-titlelookup-task) of what a scan or an Import brought. Work such a Task finds that fails the second test goes the ordinary, visible way. A new season's Parts turn `missing`, and [the first search of missing Parts](searching.md) takes them as Jobs, or as a `title.search` Task when Trackers' limits hold the search back.
+It is set only where items come in bulk: by `task_handlers::background_refresh`, for `metadata_refresh`, and by [first look-ups](#a-title-not-matched-yet-has-one-titlelookup-task) of what a scan or an Import brought, but for a folder a person matched on the Import tab. Work such a Task finds that fails the second test goes the ordinary, visible way. A new season's Parts turn `missing`, and [the first search of missing Parts](searching.md) takes them as Jobs, or as a `title.search` Task when Trackers' limits hold the search back.
 
 Background Tasks have runs of their own, so `newest_run` and all that reads it, such as the counts, Cancel all and the four places, never meet one. The Task worker runs none. `Engine::work_background_at` takes one a second, first look-ups first. `task_list` adds them after the others, and every page asks `without_background`. A run with a Title that keeps failing never ends, so its ended Tasks are deleted one by one after 30 days.
 **Over:** hiding them in the UI alone, where counts by state and pages of 200 would still hold them; a table of their own; a queue in memory.
@@ -150,7 +151,11 @@ Background Tasks have runs of their own, so `newest_run` and all that reads it, 
 ### A Title not matched yet has one `title.lookup` Task
 **Chose:** once a second `Engine::queue_lookups` compares the Titles still to match (`want::to_look_up`) with the open `title.lookup` Tasks. It queues what is missing and ends what is no longer needed. It is in the background when a scan or an Import brought the Title, and visible when a person, an agent or a List asked for it. Visible ones start a second apart.
 
-After a miss the Task is put off to the next try, which the match attempt says. When what it waits for changes, such as a new Want on an adopted Title, it is brought forward. After a cancel, the Title gets no other Task for a day.
+After a miss the Task is put off to the next try, which the match attempt says. When what it waits for changes, such as a new Want on an adopted Title, it is brought forward. After a cancel, the Title gets no other Task for a day, unless it is asked for again: `WantRecord::look_up_asked` holds that until the Task is queued.
+
+A miss doubles the wait. A source that did not answer has the wait of the metadata refresh (`pacing::fault_wait`), and an answer for any Title ends it for all (`attempt::source_answered`). A `task_run` that ends the same way restores the wait it cut short.
+
+Its Task goes before every other bulk kind and waits for no search. It counts among those that leave one of the four places free.
 **Over:** queuing at each place that makes, imports or unmatches a Title; a loop per kind of Title with a call budget; a new Task per try.
 **Because:** many paths leave a Title not matched, and one that forgot to queue would leave it so for good. A Task per try would fill the list with failures. The comparison is kept until a table it read changes, so an idle Library costs nothing.
 **Revisit if:** the comparison is slow on a first import of a very large library.

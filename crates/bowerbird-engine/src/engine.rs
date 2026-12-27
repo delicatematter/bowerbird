@@ -2689,7 +2689,12 @@ impl Engine {
         if !matches!(looked_up, Ok(LookedUp::HeldBack(_))) {
             let refreshed = matches!(looked_up, Ok(LookedUp::Refreshed));
             (self.inner.store)
-                .call(move |c| want::set_looked_up(c, &title_id, now, refreshed))
+                .call(move |c| {
+                    if refreshed {
+                        bowerbird_metadata::source_answered(c, now)?;
+                    }
+                    want::set_looked_up(c, &title_id, now, refreshed)
+                })
                 .await?;
         }
         looked_up

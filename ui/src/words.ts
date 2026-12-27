@@ -11,6 +11,7 @@ import type {
   SaveLooks,
   Seeks,
   TaskChange,
+  TasksWaiting,
   Finding,
   Audio,
   AudioTrack,
@@ -402,7 +403,7 @@ export function filesNotFoundLabel(n: number): string | undefined {
 }
 
 /** The Want states a person can clear, or that say why nothing is searched: named as they are, not by what is looked for. */
-const TROUBLED: WantState[] = ["needs_pick", "not_merged", "not_matched", "error", "client_down", "no_tracker", "not_loaded", "read_only", "no_place", "choosing", "queued", "processing", "paused", "not_started"];
+const TROUBLED: WantState[] = ["needs_pick", "not_merged", "error", "client_down", "no_tracker", "not_loaded", "read_only", "no_place", "choosing", "queued", "processing", "paused", "not_started"];
 
 export const troubled = (state: WantState): boolean => TROUBLED.includes(state);
 
@@ -434,6 +435,8 @@ export const seeksBetter = (title: Pick<TitleReadOutput["title"], "locked">, fil
 /** A Title page's Download line with no Download: what is wanted. `barred`: why nothing can be searched. */
 export function wantedWords(got: Pick<TitleReadOutput, "title" | "want" | "want_state" | "media_files" | "seasons">, parts: DatedPart[], now: number, barred?: NotSearched): string {
   const { title, want, want_state: state, media_files: files } = got;
+  // Its episodes and dates are not known yet; the Match line says how its look-up goes.
+  if (state === "not_matched" && files.length === 0) return isShow(title.kind) ? "Episodes wanted" : FILE_WANTED;
   const looking = !!want && want.state !== "canceled";
   const better = new Set(files.filter((file) => seeksBetter(title, file)).map((file) => file.part_id)).size;
   const missing = looking ? parts.filter((part) => part.state === "missing" || part.state === "searching").length : 0;
@@ -563,6 +566,18 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   unanswered: "No answer",
 };
 
+/** A Title not matched yet, by what its last look-up came to. */
+export const lookUpState = (outcome: AttemptOutcome): Said => {
+  if (outcome === "canceled") return { word: "Look-up canceled", tone: "off" };
+  return { word: ATTEMPT_OUTCOME_LABEL[outcome], tone: outcome === "not_found" ? STATES.needs_pick.tone : undefined };
+};
+
+/** Why a Title has no match yet, where its state does not say it all. */
+export const NO_MATCH_YET: Partial<Record<AttemptOutcome, string>> = {
+  not_found: "The metadata source has nothing for this name",
+  unanswered: "The metadata source did not answer",
+};
+
 /**
  * A Want's second line, the counts behind its word: `2 missing · 3 to upgrade · next 14 Jan
  * 2027`. `refused`, shown apart as a link, is 0 when the line leaves it out. A running Download's
@@ -683,7 +698,7 @@ export function changeWords(change: TaskChange): string {
     case "file.keep":
       return "Keep";
     case "title.lookup":
-      return "Look up";
+      return "Look up details";
     case "title.refresh":
       return "Refresh";
     case "title.search":
@@ -693,6 +708,32 @@ export function changeWords(change: TaskChange): string {
     case "media_path.scan":
       return "Scan";
   }
+}
+
+/** A Task's change as a noun, for what a Cancel ends. */
+const TASK_NOUN: Record<TaskChange["kind"], string> = {
+  "title.set_profile": "change",
+  "title.set_locked": "change",
+  "file.move": "move",
+  "title.remove": "removal",
+  "file.replace": "replacement",
+  "file.ignore": "change",
+  "file.keep": "change",
+  "title.lookup": "look-up",
+  "title.refresh": "refresh",
+  "title.search": "search",
+  "title.search_missing": "search",
+  "title.preview": "search",
+  "media_path.scan": "scan",
+};
+
+export const cancelTaskWords = (change: Pick<TaskChange, "kind">): string => `Cancel ${TASK_NOUN[change.kind]}`;
+
+/** `Cancel the look-ups and searches of 6 Titles?`; scans are of no Title. */
+export function cancelAllWords({ titles, kinds }: Pick<TasksWaiting, "titles" | "kinds">): string {
+  const nouns = new Set(kinds.map((kind) => TASK_NOUN[kind as TaskChange["kind"]]));
+  const many = [...nouns].map((noun) => (/(ch|sh)$/.test(noun) ? `${noun}es` : `${noun}s`));
+  return `Cancel the ${new Intl.ListFormat("en").format(many)}${titles > 0 ? ` of ${countOf(titles, "Title")}` : ""}?`;
 }
 
 export const hdrLabel = (hdr: Hdr | null | undefined) => (hdr ? HDR_WORDS[hdr] : undefined);
@@ -2292,6 +2333,7 @@ export function titleState(
     | "parts_available"
     | "parts_unreleased"
     | "want_state"
+    | "look_up"
     | "downloads"
     | "upgrading"
     | "unchecked"
@@ -2307,6 +2349,7 @@ export function titleState(
     const worded = summary.downloads.find((d) => !d.stopping && downloadWord(d) === downloading);
     return { word: downloading, tone: worded && STATES[downloadState(worded)].tone };
   }
+  if (summary.want_state === "not_matched" && summary.look_up) return lookUpState(summary.look_up);
   if (summary.want_state) return STATES[titleWantState(summary.want_state, available > 0)];
   if (out === 0) return STATES.unreleased;
   if (available >= out) {
@@ -2316,8 +2359,9 @@ export function titleState(
   return STATES.missing;
 }
 
-/** A Want's state on its card, the word its tab on Wants has; while it downloads, with how far. */
-export function wantCardState(state: WantState, downloads: DownloadProgress[]): Said {
+/** A Want's state on its card: the word its tab on Wants has; while it downloads, with how far; not matched yet, by its last look-up. */
+export function wantCardState(state: WantState, { downloads, look_up }: Pick<TitleSummary, "downloads" | "look_up">): Said {
+  if (state === "not_matched" && look_up) return lookUpState(look_up);
   const word = state === "downloading" ? downloadsLabel(downloads) : undefined;
   return word ? { word } : STATES[state];
 }

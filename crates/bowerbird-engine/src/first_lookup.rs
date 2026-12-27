@@ -20,7 +20,7 @@ use crate::task_handlers::TITLE_LOOKUP;
 /// Seconds between two look-ups Bowerbird starts by itself.
 const SPACING: i64 = 1;
 
-/// How long a Title whose look-up was canceled gets no other.
+/// How long a Title whose look-up was canceled gets no other, unless it is asked for again.
 const CANCELED_FOR: i64 = 24 * 60 * 60;
 
 /// A Task that is queued again rather than ended.
@@ -63,10 +63,11 @@ fn queue(
                 continue;
             }
             if task.background == title.in_bulk {
-                // What put it off is over, such as a name a person changed. A fault is no attempt.
+                // What put it off is over, such as a name a person changed. An error of the
+                // store is no attempt.
                 let put_off = (task.last_alive_at.as_ref()).and(task.not_before.as_deref());
                 let sooner = due.max(now);
-                if task.failures.faults == 0
+                if (title.asked || task.failures.faults == 0)
                     && put_off
                         .and_then(date::seconds)
                         .is_some_and(|at| at > sooner)
@@ -79,8 +80,9 @@ fn queue(
             }
             // A person asked for what a scan had found, or the other way around.
             task::settle(&transaction, task, now)?;
-        } else if task::canceled_at(&transaction, TITLE_LOOKUP, &title.title_id)?
-            .is_some_and(|at| at > now.saturating_sub(CANCELED_FOR))
+        } else if !title.asked
+            && task::canceled_at(&transaction, TITLE_LOOKUP, &title.title_id)?
+                .is_some_and(|at| at > now.saturating_sub(CANCELED_FOR))
         {
             continue;
         }
@@ -101,6 +103,7 @@ fn queue(
             changed = true;
         }
     }
+    want::look_ups_queued(&transaction)?;
     transaction.commit()?;
     Ok(changed)
 }
@@ -142,11 +145,15 @@ fn starts(
     let tried = match_attempt::tried_of(connection, &ids)?;
     let mut starts = HashMap::new();
     for ToLookUp {
-        title_id, want_id, ..
+        title_id,
+        want_id,
+        asked,
+        ..
     } in wanted
     {
         let Some(want_id) = want_id else { continue };
         let start = match at.get(&title_id) {
+            _ if asked => now,
             Some(at) => *at,
             None => {
                 let canceled = task::canceled_at(connection, TITLE_LOOKUP, &title_id)?;
@@ -210,24 +217,44 @@ impl Engine {
         let Some(id) = &task.change.title_id else {
             return Ok(None);
         };
-        self.match_title(id, now).await.map_err(failed)?;
+        let (backoff, title_id) = (self.inner.settings.get().match_backoff(), id.clone());
+        let before = (self.inner.store)
+            .read(move |c| match_attempt::last(c, &title_id))
+            .await
+            .map_err(failed)?;
+        // Run now only starts the try early: when it changes nothing, the next one keeps its time.
+        let due = before.and_then(|(tried, before)| {
+            let due = tried.due_at(backoff);
+            (task.run_now && due > now).then_some((before, due))
+        });
+        let asked = self.match_title(id, now).await.map_err(failed)?;
         let title_id = id.clone();
         let (waits, tried) = (self.inner.store)
-            .read(move |c| {
+            .call(move |c| {
                 let waits = !want::to_look_up(c, Some(&title_id))?.is_empty();
-                Ok((waits, match_attempt::last(c, &title_id)?))
+                if let Some((before, due)) = due.filter(|_| asked && waits) {
+                    match_attempt::keep_turn(c, &before, due)?;
+                }
+                let tried = match_attempt::last(c, &title_id)?;
+                if asked && tried.as_ref().is_none_or(|(tried, _)| tried.answered()) {
+                    bowerbird_metadata::source_answered(c, now)?;
+                }
+                Ok((waits, tried))
             })
             .await
             .map_err(failed)?;
         if !waits {
             // Matched, it may miss something to search for now.
             self.inner.wake.notify_one();
-            return Ok(tried.map(|(_, reason)| reason));
+            // With nothing to pick from it was matched, or let go, meanwhile.
+            return Ok(tried
+                .filter(|(_, attempt)| !attempt.candidates.is_empty())
+                .map(|(_, attempt)| attempt.reason));
         }
         let (until, why) = match tried {
-            Some((tried, reason)) => (
-                tried.due_at(self.inner.settings.get().match_backoff()),
-                tried.refused_until.is_none().then_some(reason),
+            Some((tried, attempt)) => (
+                tried.due_at(backoff),
+                tried.refused_until.is_none().then_some(attempt.reason),
             ),
             None => (now, None),
         };
@@ -238,8 +265,8 @@ impl Engine {
         })
     }
 
-    /// Matches the Title when it still waits for that.
-    async fn match_title(&self, id: &TitleId, now: i64) -> Result<(), StoreError> {
+    /// Matches the Title when it still waits for that; answers whether it did.
+    async fn match_title(&self, id: &TitleId, now: i64) -> Result<bool, StoreError> {
         let id = id.clone();
         let (want, title) = (self.inner.store)
             .read(move |c| match want::to_look_up(c, Some(&id))?.pop() {
@@ -252,10 +279,11 @@ impl Engine {
             })
             .await?;
         match (want, title) {
-            (Some(want), _) => self.match_want(want, now).await,
-            (None, Some(title)) => self.match_adopted(title, now).await,
-            (None, None) => Ok(()),
+            (Some(want), _) => self.match_want(want, now).await?,
+            (None, Some(title)) => self.match_adopted(title, now).await?,
+            (None, None) => return Ok(false),
         }
+        Ok(true)
     }
 
     /// Runs every look-up due at `now` in this call, whatever its turn: for tests, which run no

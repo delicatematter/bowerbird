@@ -24,7 +24,7 @@ import { useNames } from "./tracker-names";
 import { pickOff, searchOff } from "./want-actions";
 import { useClientName } from "./settings";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, DOWNLOAD_LINE, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, NO_MATCH_YET, REQUIRED, DOWNLOAD_LINE, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 export function TitleLines(props: {
@@ -114,7 +114,7 @@ export function TitleLines(props: {
           ) : matched ? (
             entry(title)
           ) : (
-            <span className="tone-info">{NO_MATCH_LABEL}</span>
+            <NoMatchYet got={got} />
           )}
         </div>
       </SettingLine>
@@ -129,6 +129,21 @@ export function TitleLines(props: {
         <Checkbox type="switch" label="Locked" on={edits.locked ?? title.locked} onChange={(locked) => onEdit({ locked })} />
       </SettingLine>
     </div>
+  );
+}
+
+/** Why it has no match, and when Bowerbird looks it up again. */
+function NoMatchYet({ got: { want, want_state: state, look_up } }: { got: TitleReadOutput }) {
+  if (state !== "not_matched") return <span className="tone-info">{NO_MATCH_LABEL}</span>;
+  return (
+    <span className="tone-info">
+      {(look_up && NO_MATCH_YET[look_up]) ?? "None yet"}
+      {look_up && want?.match_at && (
+        <>
+          . Next try <When at={want.match_at} due />
+        </>
+      )}
+    </span>
   );
 }
 
@@ -215,7 +230,7 @@ function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLo
   const names = useNames();
   const drafted = draftedWords(got, edits, looks);
   const words = wantedWords(got, parts, Date.now(), barred);
-  const missing = parts.some((part) => part.state === "missing");
+  const missing = state !== "not_matched" && parts.some((part) => part.state === "missing");
   const last = detail?.last_attempt?.at ?? detail?.searched_at;
   const missed = missing && detail ? missedLines(detail, parts) : [];
   const show = isShow(title.kind);

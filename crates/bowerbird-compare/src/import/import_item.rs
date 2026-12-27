@@ -454,7 +454,7 @@ pub fn import_item(
         Some(held) if held.state == WantState::Canceled => {}
         Some(held) => {
             let today = date::today();
-            let (widened, logged) = want::widen_in(connection, &held.id, &scope, &today, by)?;
+            let (widened, logged) = want::widen_imported(connection, &held.id, &scope, &today, by)?;
             let missing = (widened.unskipped.iter())
                 .filter(|change| change.to == PartState::Missing)
                 .map(|change| &change.part.id);

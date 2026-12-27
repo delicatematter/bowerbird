@@ -273,6 +273,11 @@ impl NoMatch {
         self.kind == ErrorKind::NotFound
     }
 
+    /// Whether the source answered; otherwise the call failed, or was refused for now.
+    pub fn answered(&self) -> bool {
+        self.retry_after.is_none() && (self.not_found() || self.refused || self.needs_pick)
+    }
+
     /// Unix seconds, on the clock of `now`, until which asking again is refused.
     pub fn refused_until(&self, now: i64) -> Option<i64> {
         self.retry_after.map(|wait| {

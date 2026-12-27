@@ -170,11 +170,12 @@ test("a Library card reads its Want's word, a film's too", () => {
 });
 
 test("a card on Wants reads its Want's own word, with the percent only while it downloads", () => {
-  const download = { state: "downloading", progress: 0.4, bytes: null } as Parameters<typeof wantCardState>[1][number];
-  assert.equal(wantCardState("may_return", []).word, STATES.may_return.word);
-  assert.equal(wantCardState("downloading", [download]).word, `${STATES.downloading.word} 40%`);
-  assert.equal(wantCardState("downloading", []).word, STATES.downloading.word, "the list is older than the Download's end");
-  assert.deepEqual(wantCardState("no_place", [download]), STATES.no_place, "trouble comes before a Download");
+  const download = { state: "downloading", progress: 0.4, bytes: null } as Parameters<typeof wantCardState>[1]["downloads"][number];
+  const card = (downloads: (typeof download)[] = []) => ({ downloads, look_up: null });
+  assert.equal(wantCardState("may_return", card()).word, STATES.may_return.word);
+  assert.equal(wantCardState("downloading", card([download])).word, `${STATES.downloading.word} 40%`);
+  assert.equal(wantCardState("downloading", card()).word, STATES.downloading.word, "the list is older than the Download's end");
+  assert.deepEqual(wantCardState("no_place", card([download])), STATES.no_place, "trouble comes before a Download");
 });
 
 test("a show's last search says its word only when it took nothing", () => {

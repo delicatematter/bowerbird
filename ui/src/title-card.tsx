@@ -57,7 +57,7 @@ function Card({ summary, want, to, noMatch, settled }: CardProps) {
   const state = noMatch
     ? { word: NO_MATCH_LABEL, tone: STATES.needs_pick.tone }
     : want
-      ? wantCardState(want.state, downloads)
+      ? wantCardState(want.state, summary)
       : titleState(summary);
   // Held goes unsaid in the Library.
   const pill = (want || state.word !== STATES.available.word) && !(settled && (state === STATES.no_tracker || state === STATES.not_matched));

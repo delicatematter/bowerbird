@@ -194,7 +194,7 @@ Rust `WantState`, field `state` of a Want, and `want_state` on a Title and on a 
 |---|---|---|
 | Needs a match | `needs_pick` | Several entries fit, or only a Near match its files contradict. A person picks. |
 | Not merged | `not_merged` | Not matched, and its match was kept apart from another Title, so a person decides (`WantFacts::not_merged`). |
-| Looking up | `not_matched` | No Metadata source has confirmed it yet. Never worded Not matched, which is too close to No match. |
+| Looking up | `not_matched` | No Metadata source has confirmed it yet. Once a look-up ended, `look_up` gives its outcome, which shows in its place. Never worded Not matched, which is too close to No match. |
 | Error | `error` | The client stopped a Part's Download, or a held file's upgrade, on its own error. Read before Client down. |
 | Client down | `client_down` | A Part or an upgrade is queued or downloading while the `client_unavailable` Warning is open, in any Client state but `error`. |
 | No Tracker | `no_tracker` | It has something to search, and no Tracker is on and used for it. |

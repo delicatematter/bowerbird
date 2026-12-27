@@ -5,11 +5,12 @@
 )]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
-use bowerbird_core::{ExternalIds, Kind, OperationError, Scope, date};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Scope, date};
 use bowerbird_wants::want::{self, NewWant};
 use futures::future::{self, BoxFuture};
 use serde_json::{Value, json};
@@ -24,6 +25,8 @@ enum From {
     /// None: a scan found the file.
     Scan,
     Import,
+    /// A folder a person matched on the Import tab.
+    Folder,
     Person,
 }
 
@@ -78,8 +81,10 @@ impl Lookups {
                     profile_id: ProfileId::new("hd"),
                 };
                 let want = want::add(c, &bus, new, "local")?;
-                if from == From::Import {
-                    want::set_imported(c, &want.id)?;
+                match from {
+                    From::Import => want::set_imported(c, &want.id)?,
+                    From::Folder => want::set_from_disk(c, &want.id)?,
+                    From::Scan | From::Person => {}
                 }
                 Ok(want.title.id)
             })
@@ -114,6 +119,25 @@ impl Lookups {
         queued
     }
 
+    /// What the one Want's last try came to.
+    async fn last_outcome(&self) -> Value {
+        let listed = self.rig.call("title_list_wanted", json!({})).await;
+        listed["items"][0]["last_attempt"]["outcome"].clone()
+    }
+
+    /// Run now on the one Task queued, then its run at `at`.
+    async fn run_now(&self, at: i64) {
+        let tasks = self.tasks().await;
+        let id = serde_json::from_value(tasks[0]["id"].clone()).unwrap();
+        let queued = self.rig.engine.run_task_now(id).await.unwrap();
+        assert!(queued, "its Task waits");
+        self.look_up(at).await;
+    }
+
+    async fn look_up(&self, at: i64) {
+        self.rig.engine.look_up_at(at).await.unwrap();
+    }
+
     async fn matched(&self, id: &TitleId) -> bool {
         let id = id.clone();
         let title = self.rig.store.call(move |c| want::title(c, &id)).await;
@@ -121,7 +145,7 @@ impl Lookups {
     }
 }
 
-/// What a person asks for is an ordinary Task, one starting each second. What a scan or an
+/// What a person asks for, or matches a folder to, is an ordinary Task, one starting each second. What a scan or an
 /// Import brought is in the background, until a person asks for it too.
 #[tokio::test]
 async fn only_what_came_in_bulk_is_looked_up_in_the_background() {
@@ -129,7 +153,7 @@ async fn only_what_came_in_bulk_is_looked_up_in_the_background() {
     l.film("Arrow Lake", From::Scan).await;
     l.film("Bright Harbor", From::Import).await;
     l.film("Copper Tide", From::Person).await;
-    l.film("Dry Dock", From::Person).await;
+    l.film("Dry Dock", From::Folder).await;
     let at = now();
     let is = |name: &str, background, wait| (name.to_owned(), background, wait);
     let expected = [
@@ -217,6 +241,146 @@ async fn a_canceled_look_up_comes_back_a_day_later() {
     assert_eq!(l.queued(at).await, [], "within the day");
     l.queue(at + DAY + HOUR).await;
     assert_eq!(l.queued(at).await.len(), 1, "a day later");
+}
+
+/// A cancel counts until the film is asked for again: then it is looked up at once, as is one
+/// that waits after a miss.
+#[tokio::test]
+async fn a_film_asked_for_again_is_looked_up_at_once() {
+    let l = Lookups::new(&[]);
+    let at = now();
+    for canceled in [true, false] {
+        l.film("Arrow Lake", From::Person).await;
+        l.look_up(at).await;
+        assert_eq!(l.queued(at).await[0].2, HOUR, "missed");
+        if canceled {
+            let tasks = l.tasks().await;
+            let id = serde_json::from_value(tasks[0]["id"].clone()).unwrap();
+            l.rig.engine.cancel_task(id).await.unwrap();
+            l.queue(at).await;
+            assert_eq!(l.queued(at).await, [], "canceled");
+            assert_eq!(l.last_outcome().await, "canceled");
+            assert_eq!(
+                l.tasks().await[0]["reason"],
+                Value::Null,
+                "it waits no more"
+            );
+        }
+        l.film("Arrow Lake", From::Person).await;
+        l.queue(at).await;
+        let queued = l.queued(at).await;
+        assert_eq!((queued.len(), queued[0].2), (1, 0), "canceled: {canceled}");
+        assert_eq!(l.last_outcome().await, Value::Null, "nothing found yet");
+    }
+}
+
+/// The import that runs every hour asks for no film anew: its look-up stays in the background.
+#[tokio::test]
+async fn an_import_that_runs_again_leaves_a_look_up_as_it_is() {
+    let l = Lookups::new(&[]);
+    let id = l.film("Arrow Lake", From::Import).await;
+    let at = now();
+    l.look_up(at).await;
+    (l.rig.store)
+        .call(move |c| {
+            let want = want::of_title(c, &id)?.unwrap();
+            let today = date::today();
+            want::widen_imported(c, &want.id, &Scope::default(), &today, None).map(drop)
+        })
+        .await
+        .unwrap();
+    l.queue(at).await;
+    assert_eq!(l.queued(at).await, [("Arrow Lake".into(), true, HOUR)]);
+}
+
+/// A source that can be down: it then refuses every call.
+struct Flaky {
+    source: FakeMetadataSource,
+    down: AtomicBool,
+}
+
+impl MetadataSource for Flaky {
+    fn search<'a>(
+        &'a self,
+        query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        if self.down.load(Ordering::Relaxed) {
+            let refused = OperationError::new(ErrorKind::Unavailable, "connection refused");
+            return Box::pin(future::ready(Err(refused)));
+        }
+        self.source.search(query)
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        kind: Kind,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        self.source.lookup(kind, ids)
+    }
+
+    fn requests_sent(&self) -> u64 {
+        0
+    }
+}
+
+fn flaky() -> (Lookups, Arc<Flaky>) {
+    let source = Arc::new(Flaky {
+        source: FakeMetadataSource { titles: Vec::new() },
+        down: true.into(),
+    });
+    (Lookups::over(source.clone()), source)
+}
+
+/// While the source does not answer, a look-up waits 5 minutes, then 10. Its first answer about
+/// any film makes the others due, once each.
+#[tokio::test]
+async fn a_source_that_is_back_ends_the_wait_of_every_look_up_that_failed() {
+    let (l, source) = flaky();
+    l.film("Arrow Lake", From::Person).await;
+    let mut at = now();
+    for wait in [5 * 60, 10 * 60] {
+        l.look_up(at).await;
+        assert_eq!(l.queued(at).await, [("Arrow Lake".into(), false, wait)]);
+        at += wait;
+    }
+    l.look_up(at).await;
+
+    source.down.store(false, Ordering::Relaxed);
+    l.film("Bright Harbor", From::Person).await;
+    l.look_up(at).await;
+    l.queue(at).await;
+    let waits = l.queued(at).await;
+    assert_eq!((waits[0].2, waits[1].2), (0, HOUR), "{waits:?}");
+
+    // It fails again, though the source answers for the other: it waits its turn.
+    source.down.store(true, Ordering::Relaxed);
+    l.look_up(at).await;
+    source.down.store(false, Ordering::Relaxed);
+    l.film("Bright Harbor", From::Person).await;
+    l.look_up(at).await;
+    l.queue(at).await;
+    assert_eq!(l.queued(at).await[0].2, 20 * 60);
+}
+
+/// Run now that finds nothing new leaves the next try at its time, after no answer as after a
+/// miss, however often it is pressed.
+#[tokio::test]
+async fn run_now_adds_nothing_to_the_wait() {
+    for (down, wait) in [(true, 5 * 60), (false, HOUR)] {
+        let (l, source) = flaky();
+        source.down.store(down, Ordering::Relaxed);
+        l.film("Arrow Lake", From::Person).await;
+        let at = now();
+        l.look_up(at).await;
+        for pressed in [30, 60] {
+            l.run_now(at + pressed).await;
+            assert_eq!(l.queued(at).await[0].2, wait, "down: {down}");
+        }
+        l.look_up(at + wait).await;
+        let next = l.queued(at + wait).await[0].2;
+        assert_eq!(next, 2 * wait, "down: {down}, the second in a row");
+    }
 }
 
 /// A film matched by other means, or let go, leaves no Task behind.

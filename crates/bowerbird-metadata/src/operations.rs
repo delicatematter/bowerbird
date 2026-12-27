@@ -7,6 +7,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::tag_rule::{evaluate, shown};
+use bowerbird_core::want::AttemptOutcome;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
     Registry, RegistryError, Scope, Tag, Title, ToolClass, Want, WantState,
@@ -136,6 +137,8 @@ pub struct Known {
     pub kept: u32,
     /// Its Want's `state`, by [`WantState::of_title`].
     pub want_state: Option<WantState>,
+    /// While that is `not_matched`, what its last look-up came to.
+    pub look_up: Option<AttemptOutcome>,
     /// A canceled Want's `ask_again`, as title_read serves it.
     pub ask_again: Option<Scope>,
 }
@@ -153,9 +156,16 @@ pub(crate) fn with_states(
         .map(|known| known.title_id.clone())
         .collect();
     let mut wants = want::wants_of_titles(connection, served, &ids)?;
+    let unmatched = ids.iter().filter(|id| {
+        (wants.get(*id)).is_some_and(|detail| detail.want.state == WantState::NotMatched)
+    });
+    let mut look_ups = want::last_look_ups(connection, unmatched)?;
     for known in found.iter_mut().filter_map(|found| found.known.as_mut()) {
         if let Some(detail) = wants.remove(&known.title_id) {
             known.want_state = detail.want.state.of_title(known.held);
+            if known.want_state == Some(WantState::NotMatched) {
+                known.look_up = look_ups.remove(&known.title_id).map(|last| last.outcome);
+            }
             // A held Title reads as never requested (1.29), so it offers no Ask again.
             known.ask_again = known.want_state.and(detail.ask_again);
         }
@@ -367,6 +377,7 @@ fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>
         gone: known.gone,
         kept: known.kept,
         want_state: None,
+        look_up: None,
         ask_again: None,
     }))
 }

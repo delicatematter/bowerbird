@@ -874,11 +874,7 @@ impl TaskHandler for TitleLookupTask {
         tagged::<TitleLookupChange>(generator, self.kind())
     }
 
-    /// A slow source leaves a place for a move or a removal too.
-    fn searches(&self) -> bool {
-        true
-    }
-
+    /// Before the other bulk kinds, and never in every place ([`Kinds::group`], [`Busy`]).
     fn bulk(&self) -> bool {
         true
     }

@@ -40,6 +40,7 @@ import type {
   TitleListOutput,
   TitleRefreshOutput,
   TitleUpdateOutput,
+  WantDetail,
   WarningListOutput,
 } from "../types";
 import { AttemptPick, picksChanged } from "../unmatched";
@@ -255,7 +256,7 @@ function Drafted({ got }: { got: TitleReadOutput }) {
           {/* None of these is part of the draft: a refused field here holds no Save. */}
           <FormHold>
             {want && <Refused title={title} parts={parts} want={want} />}
-            {(!want || !want.matched) && <Identify title={title} />}
+            {(!want || !want.matched) && <Identify title={title} want={want} />}
             {!show && files.length > 0 && <ExtraVideos files={files} />}
             <Unchecked files={files} />
             <History title={title} />
@@ -351,11 +352,12 @@ function LookupFailed({ attempt }: { attempt: MatchAttempt }) {
 }
 
 /** Search and pick the match of a Title that has none; a refused match names the Title it is kept apart from. */
-function Identify({ title }: { title: Title }) {
+function Identify({ title, want }: { title: Title; want: WantDetail | null }) {
   const loaded = useAttempt(title);
   const attempt = loaded.status === "ready" ? loaded.value.items[0] : undefined;
   // With no close match to pick from, the Match line's own Search… is all there is.
-  if (!attempt || (attempt.candidates.length === 0 && attempt.not_found)) return null;
+  const refused = !want || want.last_attempt?.outcome === "refused";
+  if (!attempt || (attempt.candidates.length === 0 && (attempt.not_found || !refused))) return null;
   return (
     <section className="panel">
       <AttemptPick attempt={attempt} head={<h2>Match</h2>} lead={<KeptApart title={title} attempt={attempt} />} />

@@ -75,8 +75,8 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 - A Schedule that runs is not started again. `schedule_run` answers Conflict, and an on-time run waits.
 - A Schedule that could cancel, delete or pass over something only because a Tracker, the download client, a disk or Bowerbird was down starts no sooner than an hour after a launch (`ScheduleDefault::waits_at_launch`, `LAUNCH_WAIT`). That is `stuck_downloads` and `search_again`. The hour is fixed, whatever its `when`.
 - Any other Schedule due while Bowerbird was down, or new, runs once at start.
-- An off Schedule never runs by itself. `schedule_run` runs it and leaves it off.
-- Run now does what the run on time would do then. A `Run` does not say who asked for it, so no work can treat the two apart. One that has to wait gets `Run::waits_until`, or knows its own back-off, and ends as `waiting until <time>` (`Outcome::waiting`).
+- An off Schedule never runs by itself, but for a run asked for by hand that waits. `schedule_run` runs it and leaves it off.
+- Run now does what the run on time would do then. A `Run` does not say who asked for it, so no work can treat the two apart. One that has to wait gets `Run::waits_until`, or knows its own back-off, and ends as `waiting until <time>` (`Outcome::waiting`). The Schedule then runs at that time, off or on.
 
 **Over:** queuing a second run; running every missed slot; waiting at launch for every Schedule; waiting one `when`, where a scan put off 6 hours at each restart might never run.
 **Because:** each run covers everything due, so a second one does the same work twice. A download client that started with Bowerbird has an hour to go on before a Download is judged stuck. The scan queued at the start has the hour to find a disk that is back; `search_again` run before it would pass over that disk's Titles for another day. The others cancel no Download and delete no media file at a launch:

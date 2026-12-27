@@ -26,8 +26,7 @@ pub struct MatchAttempt {
     pub year: Option<u16>,
     /// One of its files on disk; absent when it holds none.
     pub file: Option<AttemptFile>,
-    /// Tries in a row; the wait before the next grows with it. A try the Rate limit
-    /// refused does not count.
+    /// Tries in a row the metadata source answered; the wait before the next grows with it.
     pub attempts: u32,
     pub reason: String,
     /// The metadata source answered and nothing fits its name and year; otherwise the
@@ -63,35 +62,55 @@ pub(crate) struct Filter {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Tried {
     pub attempts: u32,
+    /// See `MatchAttemptRecord::faults`.
+    pub faults: u32,
     /// Unix seconds.
     pub attempted_at: i64,
     /// Unix seconds; see `MatchAttemptRecord::refused_until`.
     pub refused_until: Option<i64>,
+    /// Unix seconds; see `MatchAttemptRecord::next_at`.
+    pub next_at: Option<i64>,
 }
 
 impl Tried {
-    /// When the Title is due again: when the pause ends, else after the backoff.
+    fn of(attempt: &MatchAttemptRecord) -> Self {
+        Self {
+            attempts: attempt.attempts,
+            faults: attempt.faults,
+            attempted_at: date::seconds(&attempt.attempted_at).unwrap_or_default(),
+            refused_until: attempt.refused_until,
+            next_at: attempt.next_at,
+        }
+    }
+
+    /// When the Title is due again: when the pause ends, else after the wait its last try set.
     pub fn due_at(self, backoff: Backoff) -> i64 {
-        self.refused_until
-            .unwrap_or_else(|| pacing::match_due_at(self.attempted_at, self.attempts, backoff))
+        (self.refused_until.or(self.next_at)).unwrap_or_else(|| match self.faults {
+            0 => pacing::match_due_at(self.attempted_at, self.attempts, backoff),
+            faults => (self.attempted_at).saturating_add(pacing::fault_wait(faults)),
+        })
+    }
+
+    pub fn answered(self) -> bool {
+        self.faults == 0 && self.refused_until.is_none()
     }
 }
 
 const UNMATCHED: &str = want::UNMATCHED_TITLE;
 
-/// A Want added since the try, which [`sweep`] forgets it for.
-const WANT_SINCE: &str = "EXISTS (SELECT 1 FROM want WHERE want.title_id = match_attempt.title_id
-    AND json_extract(want.body, '$.added_at') >= json_extract(match_attempt.body, '$.attempted_at'))";
+/// Its Title was asked for since the try, which [`sweep`] forgets it for.
+const ASKED_SINCE: &str = "EXISTS (SELECT 1 FROM want WHERE want.title_id = match_attempt.title_id
+    AND json_extract(want.body, '$.look_up_asked') = 1)";
 
 /// Forgets the tries of Titles that are gone, removed or matched since. A Want can hold a
-/// Title matched long ago, so its own match decides. A Want added since the last try
-/// starts afresh rather than inheriting the backoff of the adopted Title it took over.
+/// Title matched long ago, so its own match decides. A Title asked for since its last try
+/// starts afresh.
 pub(crate) fn sweep(connection: &Connection) -> Result<(), StoreError> {
     connection.execute(
         &format!(
             "DELETE FROM match_attempt WHERE title_id NOT IN (SELECT title.id FROM title
                  LEFT JOIN want ON want.title_id = title.id WHERE {UNMATCHED})
-             OR {WANT_SINCE}"
+             OR {ASKED_SINCE}"
         ),
         [],
     )?;
@@ -109,7 +128,7 @@ pub(crate) fn tried_of(
 ) -> Result<HashMap<TitleId, Tried>, StoreError> {
     tried_where(
         connection,
-        &format!("WHERE title_id IN (SELECT value FROM json_each(?1)) AND NOT {WANT_SINCE}"),
+        &format!("WHERE title_id IN (SELECT value FROM json_each(?1)) AND NOT {ASKED_SINCE}"),
         [serde_json::to_string(title_ids)?],
     )
 }
@@ -123,17 +142,37 @@ pub(crate) fn due_of(tried: &HashMap<TitleId, Tried>, title: &TitleId, backoff: 
 pub(crate) fn last(
     connection: &Connection,
     title_id: &TitleId,
-) -> Result<Option<(Tried, String)>, StoreError> {
+) -> Result<Option<(Tried, MatchAttemptRecord)>, StoreError> {
     let attempt: Option<MatchAttemptRecord> =
         record::get(connection, "match_attempt", "title_id", title_id.as_str())?;
-    Ok(attempt.map(|attempt| {
-        let tried = Tried {
-            attempts: attempt.attempts,
-            attempted_at: date::seconds(&attempt.attempted_at).unwrap_or_default(),
-            refused_until: attempt.refused_until,
-        };
-        (tried, attempt.reason)
-    }))
+    Ok(attempt.map(|attempt| (Tried::of(&attempt), attempt)))
+}
+
+/// A try started early that came to what the one `before` it did adds nothing to the wait: the
+/// next is `due` as it was, Unix seconds.
+pub(crate) fn keep_turn(
+    connection: &Connection,
+    before: &MatchAttemptRecord,
+    due: i64,
+) -> Result<(), StoreError> {
+    let Some((tried, mut after)) = last(connection, &before.title_id)? else {
+        return Ok(());
+    };
+    let was = Tried::of(before);
+    if tried.refused_until.or(was.refused_until).is_some() || tried.answered() != was.answered() {
+        return Ok(());
+    }
+    after.attempts = before.attempts;
+    after.faults = before.faults;
+    after.not_found_in_row = before.not_found_in_row;
+    after.next_at = Some(due);
+    record::put(
+        connection,
+        "match_attempt",
+        "title_id",
+        before.title_id.as_str(),
+        &after,
+    )
 }
 
 fn tried_where(
@@ -144,13 +183,17 @@ fn tried_where(
     let mut statement = connection.prepare(&format!(
         "SELECT title_id, json_extract(body, '$.attempts'),
             unixepoch(json_extract(body, '$.attempted_at')),
-            unixepoch(json_extract(body, '$.refused_until')) FROM match_attempt {filter}"
+            unixepoch(json_extract(body, '$.refused_until')),
+            coalesce(json_extract(body, '$.faults'), 0),
+            unixepoch(json_extract(body, '$.next_at')) FROM match_attempt {filter}"
     ))?;
     let rows = statement.query_map(params, |row| {
         let tried = Tried {
             attempts: row.get(1)?,
             attempted_at: row.get(2)?,
             refused_until: row.get(3)?,
+            faults: row.get(4)?,
+            next_at: row.get(5)?,
         };
         Ok((row.get::<_, TitleId>(0)?, tried))
     })?;

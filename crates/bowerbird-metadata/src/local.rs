@@ -341,6 +341,7 @@ pub(crate) fn found_of(known: KnownTitle) -> Found {
             gone,
             kept,
             want_state: None,
+            look_up: None,
             ask_again: None,
         }),
         title: TitleMetadata {

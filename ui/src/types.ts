@@ -1787,6 +1787,8 @@ export type Known = {
   held: boolean;
   /** Files of a removed Title a scan found on disk. */
   kept: number;
+  /** While that is `not_matched`, what its last look-up came to. */
+  look_up: AttemptOutcome | null;
   /** Taken out of the Library; title_create brings it back with its kept files. */
   removed: boolean;
   title_id: TitleId;
@@ -2150,6 +2152,11 @@ export type ListedTitle = {
    * held yet is only a Want.
    */
   held: boolean;
+  /**
+   * While `want_state` is `not_matched`, what its last look-up came to; null while the first
+   * is under way.
+   */
+  look_up: AttemptOutcome | null;
   /** The Media path `media_paths` counts it under. */
   media_path_id: MediaPathId | null;
   /**
@@ -2805,10 +2812,7 @@ export type LoggedEvent = {
 export type MatchAttempt = {
   /** RFC 3339, UTC. */
   attempted_at: string;
-  /**
-   * Tries in a row; the wait before the next grows with it. A try the Rate limit
-   * refused does not count.
-   */
+  /** Tries in a row the metadata source answered; the wait before the next grows with it. */
   attempts: number;
   /** Best first. Pass one's id to title_update as match_ids. */
   candidates: TitleMetadata[];
@@ -3816,7 +3820,7 @@ export type Schedule = {
   follows: boolean;
   id: ScheduleId;
   name: ScheduleName;
-  /** RFC 3339, UTC. Absent while off. */
+  /** RFC 3339, UTC. Absent while off, unless a run asked for by hand waits until then. */
   next_run_at: string | null;
   /** RFC 3339, UTC: when the run going on now started. Absent when none is. */
   running_since: string | null;
@@ -4584,6 +4588,8 @@ export type Task = {
   id: TaskId;
   /** When its handler last worked on it. */
   last_alive_at: string | null;
+  /** Of a queued `title.lookup`: what its last run came to, which it waits out. */
+  look_up: AttemptOutcome | null;
   /** Its Title's name, or its Media path's. */
   name: string;
   /** RFC 3339, UTC: it starts no sooner. */
@@ -4682,9 +4688,10 @@ export type TaskWait = {
 
 /** The queued Tasks. */
 export type TasksWaiting = {
+  /** They are of these kinds, first by name. */
+  kinds: string[];
   /** When the last one starts; null when each may start now. */
   last: string | null;
-  only_searches: boolean;
   /** How many Titles they are of. */
   titles: number;
 };
@@ -4998,6 +5005,11 @@ export type TitleSummary = {
    * held yet is only a Want.
    */
   held: boolean;
+  /**
+   * While `want_state` is `not_matched`, what its last look-up came to; null while the first
+   * is under way.
+   */
+  look_up: AttemptOutcome | null;
   /**
    * How many of its files a refused scan found missing from their path, until a scan
    * finds them moved or marks them gone.
@@ -6431,7 +6443,7 @@ export type ScheduleSetOutput = {
   follows: boolean;
   id: ScheduleId;
   name: ScheduleName;
-  /** RFC 3339, UTC. Absent while off. */
+  /** RFC 3339, UTC. Absent while off, unless a run asked for by hand waits until then. */
   next_run_at: string | null;
   /** RFC 3339, UTC: when the run going on now started. Absent when none is. */
   running_since: string | null;
@@ -6856,6 +6868,11 @@ export type TitleReadOutput = {
   held: boolean;
   /** Its running Jobs, last changed first, an upgrade's among them. */
   jobs: Job[];
+  /**
+   * While `want_state` is `not_matched`, what its last look-up came to; null while the first
+   * is under way.
+   */
+  look_up: AttemptOutcome | null;
   /** Live media files of the Parts served, by Part. */
   media_files: TitleFile[];
   /**

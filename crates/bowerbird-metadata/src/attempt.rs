@@ -19,9 +19,23 @@ const MAX_CANDIDATES: usize = 5;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MatchAttemptRecord {
     pub title_id: TitleId,
-    /// In a row; the wait before the next try grows with it. A refused try does not count,
-    /// so a first one reads 0.
+    /// Tries the source answered, in a row; the wait before the next grows with it. One that
+    /// failed or was refused does not count, so a first one reads 0.
     pub attempts: u32,
+    /// Tries in a row that failed by no fault of the Title's: no answer, or an error. An
+    /// answer ends the row.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub faults: u32,
+    /// Tried again then, not after the backoff.
+    #[serde(
+        default,
+        with = "date::stored_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub next_at: Option<i64>,
+    /// In this row of `faults`, the source's answer about another Title set `next_at` already.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resumed: bool,
     pub reason: String,
     /// Best first, for an agent to pick from with title_update.
     pub candidates: Vec<TitleMetadata>,
@@ -45,6 +59,11 @@ pub struct MatchAttemptRecord {
     pub ids_tried: Vec<String>,
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes it so")]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 /// The one write of a match attempt at `now`, Unix seconds: one more try in a row, unless
 /// the Rate limit refused it ([`NoMatch::refused_until`]).
 pub fn record_attempt(
@@ -56,15 +75,21 @@ pub fn record_attempt(
     let candidates = &miss.candidates[..miss.candidates.len().min(MAX_CANDIDATES)];
     let before: Option<MatchAttemptRecord> =
         record::get(connection, "match_attempt", "title_id", title_id.as_str())?;
-    let (attempts, not_found_in_row) = before.map_or((0, 0), |b| (b.attempts, b.not_found_in_row));
+    let (attempts, not_found_in_row, faults, resumed) = before.map_or((0, 0, 0, false), |b| {
+        (b.attempts, b.not_found_in_row, b.faults, b.resumed)
+    });
     let refused_until = miss.refused_until(now);
+    let answered = miss.answered();
     let attempt = MatchAttemptRecord {
         title_id: title_id.clone(),
-        attempts: if refused_until.is_some() {
-            attempts
-        } else {
-            attempts.saturating_add(1)
+        attempts: attempts.saturating_add(answered.into()),
+        faults: match (answered, refused_until) {
+            (true, _) => 0,
+            (false, Some(_)) => faults,
+            (false, None) => faults.saturating_add(1),
         },
+        next_at: None,
+        resumed: resumed && !answered,
         reason: miss.reason.clone(),
         candidates: candidates.to_vec(),
         not_found: miss.not_found(),
@@ -88,6 +113,17 @@ pub fn record_attempt(
         &attempt,
     )?;
     Ok(attempt)
+}
+
+/// The source answers: each Title whose last try failed is due at `now`, Unix seconds, once in
+/// its row of failures, so one that always fails still waits.
+pub fn source_answered(connection: &Connection, now: i64) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE match_attempt SET body = json_set(body, '$.next_at', ?1, '$.resumed', json('true'))
+         WHERE json_extract(body, '$.faults') > 0 AND json_extract(body, '$.resumed') IS NULL",
+        [date::timestamp(now)],
+    )?;
+    Ok(())
 }
 
 /// Forgets the Title's last try, so the worker tries it again at once.
@@ -131,6 +167,7 @@ mod tests {
             "not_found":true,"attempted_at":"2026-12-14T00:00:00Z","refused_until":null}"#;
         let attempt: MatchAttemptRecord = record::decode("match_attempt", "t", body).unwrap();
         assert_eq!((attempt.not_found_in_row, attempt.ids_tried.len()), (0, 0));
+        assert_eq!((attempt.faults, attempt.next_at), (0, None));
         assert!(!attempt.match_refused);
     }
 }

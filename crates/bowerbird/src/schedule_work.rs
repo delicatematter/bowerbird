@@ -393,6 +393,7 @@ fn polled(polls: Polls) -> Result<Outcome, String> {
         // A match starts a Job, which logs its own Events.
         nothing: failed == 0,
         quota_resets_at,
+        waits_until: None,
     })
 }
 
@@ -564,6 +565,8 @@ mod tests {
         let started = call(&app.registry, "schedule_run", input).await;
         let asked = crate::ended(&app, &started).await;
         assert_eq!(asked["outcome"], waiting, "{name}: Run now");
+        let next = &listed().await["next_run_at"];
+        assert_eq!(*next, ends, "{name}: runs when it says");
 
         // Given a minute, it comes due within the hour.
         let minute = json!({"schedule_id": name, "when": "1m"});
