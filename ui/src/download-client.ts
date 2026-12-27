@@ -2,6 +2,7 @@
 import { at } from "./tree.ts";
 import type { SettingsDraft } from "./draft.ts";
 import type { ClientLeft, DownloadClientKind } from "./types";
+import type { SaveWords } from "./save-confirm";
 
 export const CLIENT_KEY = "downloads.client";
 
@@ -32,7 +33,7 @@ export const pickedOnly = (saved: unknown) => (settings: SettingsDraft, secrets:
 };
 
 /** What a save asks first when downloads are in progress in another client than the one it chooses, or at another address. */
-export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLeft[], shadow: boolean): { title: string; text: string; action: string; removes: boolean } {
+export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLeft[], shadow: boolean): SaveWords {
   const to = clientIn(saved, edits);
   const url = `${to}.url`;
   // The client saved now can be another again: one saved with no address left them where they were.
