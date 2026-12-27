@@ -345,7 +345,6 @@ code,
 code.cell-note,
 textarea,
 .section-title .muted,
-.search-key,
 .file,
 .field-key code,
 .field-group legend code,
@@ -1260,41 +1259,11 @@ main {
 .search input {
   width: 100%;
   padding-left: 38px;
-  padding-right: 36px;
+  padding-right: var(--space-6);
   border-color: var(--line);
   background: var(--sunken)
     var(--magnifier)
     12px center no-repeat;
-}
-
-/* The shortcut as a key cap, gone once the field is in use. */
-.search-key {
-  position: absolute;
-  top: 50%;
-  right: 10px;
-  display: grid;
-  place-items: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 var(--space-2);
-  transform: translateY(-50%);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-s);
-  color: var(--faint);
-  font-weight: 500;
-  line-height: 1;
-  pointer-events: none;
-}
-
-.search input:focus ~ .search-key,
-.search input:not(:placeholder-shown) ~ .search-key {
-  display: none;
-}
-
-/* The key cap's room goes to the clear mark, which keeps a gap from the text. */
-.search input:focus,
-.search input:not(:placeholder-shown) {
-  padding-right: var(--space-6);
 }
 
 .search input::-webkit-search-cancel-button {
@@ -6218,10 +6187,6 @@ li.skipped .setup-step-word {
     flex: none;
     width: min(var(--search-box), 100%);
     margin: 0 max(0px, calc(100% - var(--search-box))) 0 0;
-  }
-
-  .search-key {
-    display: none;
   }
 
   .search-panel {

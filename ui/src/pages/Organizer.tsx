@@ -1,7 +1,7 @@
 // The Library page's Organize mode: the Library's rows as one table, marked for a new Profile, Locked,
 // a move or a removal. Nothing changes until Apply, which queues every mark as one list of Tasks; the top menu's bar
 // shows them run.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { ActionList, type ActionGroup } from "../action-list";
 import { call } from "../api";
 import { Bin } from "../bin";
@@ -295,7 +295,6 @@ function Board(props: {
         : filesOf(shown[openAt]).reduce((sum, file) => sum + linesOf(file.findings) * FILE_LINE, 0) + OPEN_PAD;
   const topOf = (index: number) => index * ROW + (openAt >= 0 && index > openAt ? openHeight : 0);
   const [first, last] = useShownRows(box, shown.length);
-  useEffect(() => box.current?.focus({ preventScroll: true }), []);
 
   const at = Math.min(focus, Math.max(0, shown.length - 1));
   const chosen = (index: number): ListedTitle[] => {
@@ -320,12 +319,9 @@ function Board(props: {
     return next;
   };
 
-  // The keys work as soon as the page draws, wherever focus is but in a field or a dialog.
-  const keys = useRef<(event: KeyboardEvent) => void>(() => {});
-  keys.current = (event) => {
-    if (planning || searching) return;
-    const where = event.target as HTMLElement | null;
-    if (where?.closest?.("input, select, textarea, button, [role=dialog]")) return;
+  // A control inside the list keeps its own keys.
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    if ((event.target as HTMLElement).closest("input, select, textarea, button")) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") {
       event.preventDefault();
       setPicked(new Set(shown.map((row) => row.title.id)));
@@ -357,11 +353,6 @@ function Board(props: {
       return;
     }
   };
-  useEffect(() => {
-    const listen = (event: KeyboardEvent) => keys.current(event);
-    window.addEventListener("keydown", listen);
-    return () => window.removeEventListener("keydown", listen);
-  }, []);
 
   const rowAt = (event: ReactMouseEvent) => {
     const index = Number((event.target as HTMLElement).closest<HTMLElement>("[data-row]")?.dataset.row ?? -1);
@@ -477,7 +468,7 @@ function Board(props: {
             </ButtonPrimary>
           </div>
         </div>
-        <div className="organizer-scroll" ref={box} tabIndex={0} aria-label="Titles" onMouseDown={onMouseDown} onMouseMove={onMouseMove} onClick={onClick} onContextMenu={onContextMenu}>
+        <div className="organizer-scroll" ref={box} tabIndex={0} aria-label="Titles" onKeyDown={onKeyDown} onMouseDown={onMouseDown} onMouseMove={onMouseMove} onClick={onClick} onContextMenu={onContextMenu}>
           <div className="organizer-top" ref={heads} style={grid}>
             <div className="organizer-band" ref={band} style={{ height: bandHeight }}>
               {columns.map((column, index) => (
