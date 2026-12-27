@@ -140,7 +140,7 @@ async fn start_with(password: &str) -> (Shared, Transmission, tempfile::TempDir)
     let (dir, secrets) = bowerbird_secrets::testing::secrets_with(&[(name, password)]);
     let settings: TransmissionSettings = serde_json::from_value(json!({
         "url": url, "username": "tester", "password": name,
-        "path_mappings": [{"client": "/downloads", "local": DOWNLOADS}],
+        "path_mappings": [{"path_in_client": "/downloads", "path_in_bowerbird": DOWNLOADS}],
     }))
     .unwrap();
     let http = HttpClient::new().unwrap();

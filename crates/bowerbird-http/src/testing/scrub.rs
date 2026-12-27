@@ -23,6 +23,25 @@ pub struct ScrubRules {
     pub as_is: &'static [&'static str],
 }
 
+/// The states and Trackers recorded, and the commands the client asks of each.
+const RTORRENT: &[&str] = &[
+    "checked",
+    "d.*",
+    "downloading",
+    "errors",
+    "finished, stopped",
+    "magnet",
+    "message",
+    "no folder",
+    "no seeders",
+    "paused",
+    "refused",
+    "seeding",
+    "stopped",
+    "trackers",
+    "unreachable",
+];
+
 /// Every folder of recorded Fixtures, with what was kept when they were recorded.
 pub const SCRUB_RULES: &[ScrubRules] = &[
     ScrubRules {
@@ -138,6 +157,51 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
             "uploadedEver",
         ],
         as_is: &["hashString"],
+    },
+    ScrubRules {
+        folder: "crates/bowerbird-indexers/tests/fixtures/rtorrent/recorded-0.16.29",
+        keep: RTORRENT,
+        as_is: &["message", "errors", "d.name", "d.message"],
+    },
+    ScrubRules {
+        folder: "crates/bowerbird-indexers/tests/fixtures/rtorrent/recorded-0.9.8",
+        keep: RTORRENT,
+        as_is: &["message", "errors", "d.name", "d.message"],
+    },
+    ScrubRules {
+        folder: "crates/bowerbird-indexers/tests/fixtures/deluge/recorded-2.2.0",
+        keep: &[
+            // The torrents recorded: each answer names its torrents by id.
+            "62ede1d39467*",
+            "abababababab*",
+            "all_time_download",
+            "code",
+            "download_location",
+            "download_payload_rate",
+            "error",
+            "eta",
+            "files",
+            "is_finished",
+            "label",
+            "message",
+            "name",
+            "num_peers",
+            "num_seeds",
+            "path",
+            "progress",
+            "ratio",
+            "result",
+            "size",
+            "state",
+            "total_remaining",
+            "total_seeds",
+            "total_size",
+            "total_uploaded",
+            "total_wanted",
+            "tracker_status",
+            "upload_payload_rate",
+        ],
+        as_is: &["message"],
     },
 ];
 

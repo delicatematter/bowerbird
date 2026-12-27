@@ -49,7 +49,7 @@ import {
 import { ResetIconButton } from "./icons";
 import { TableRow } from "./table-row";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { capitalized, choiceWords, groupWords, NOT_SET, REQUIRED, type FieldMark } from "./words";
+import { capitalized, choiceWords, columnWords, groupWords, NOT_SET, REQUIRED, type FieldMark } from "./words";
 
 
 // ---- The Draft: every unsaved edit on a page.
@@ -80,6 +80,8 @@ type Draft = {
   failed?: OperationError;
   /** True once nothing refused it. With `stay`, a form's `onSaved` is not called: it stays open. */
   save: (stay?: boolean) => Promise<boolean>;
+  /** Asked before `save` where the page has a question. */
+  before?: Before;
   /** True when a save would refuse nothing, before a Connect tests what is typed: saves nothing, and what it refuses stands at its field. */
   check: () => Promise<boolean>;
   /** Every field back to what is saved. */
@@ -170,7 +172,7 @@ export function stopAt(): boolean {
  * `only` answers which edits count and are saved; the others stay typed, out of sight.
  * `keep` takes the edited Config items in place of a save, for a page that saves them later, and answers what it refused.
  */
-export function DraftProvider({ children, onSaved, inHead, edits, suggested, only, keep }: { children: ReactNode; only?: (settings: SettingsDraft, secrets: Record<string, string>) => { settings: SettingsDraft; secrets: Record<string, string> }; keep?: (items: ItemsDraft) => Promise<SaveFieldError[]>; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits; suggested?: Record<string, unknown> }) {
+export function DraftProvider({ children, onSaved, inHead, edits, suggested, only, keep, ask }: { children: ReactNode; /** What a save changes elsewhere, asked before it: unset when there is nothing to ask. */ ask?: (planned: SettingsSaveOutput, settings: SettingsDraft) => Promise<boolean> | undefined; only?: (settings: SettingsDraft, secrets: Record<string, string>) => { settings: SettingsDraft; secrets: Record<string, string> }; keep?: (items: ItemsDraft) => Promise<SaveFieldError[]>; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits; suggested?: Record<string, unknown> }) {
   const [typedSettings, setSettings] = useState<Record<string, unknown>>(suggested ?? {});
   const [read, setRead] = useState<SettingsDraft>({});
   const [items, setItems] = useState<ItemsDraft>({});
@@ -378,6 +380,21 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
     }
   };
   const pageSaving = useSaving();
+  const before: Before | undefined = ask && (async (shown) => {
+    if (settingsChanges === 0 || hold.held) return true;
+    let planned: SettingsSaveOutput;
+    try {
+      planned = await saveSettings({ ...saveInput(settings, items, secrets, read), plan: true });
+    } catch (thrown) {
+      // One refused is left to the save, which says why at its field.
+      if (refusedFields(thrown).length > 0) return true;
+      setFailed(toOperationError(thrown));
+      return "refused";
+    }
+    const asked = ask(planned, settings);
+    if (asked) shown();
+    return asked ?? true;
+  });
 
   const cancel = () => {
     setSettings({});
@@ -394,7 +411,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
     edits?.cancel();
   };
 
-  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} submit={edits?.submit} before={edits?.before} onSave={() => save()} onCancel={cancel} />;
+  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} submit={edits?.submit} before={edits?.before ?? before} onSave={() => save()} onCancel={cancel} />;
 
   return (
     <DraftContext.Provider
@@ -417,6 +434,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
         failed,
         save,
         check,
+        before,
         cancel,
         bar: inHead ? bar("head") : undefined,
         written,
@@ -1219,8 +1237,8 @@ function ListInput(props: {
                 <TableRow rowStyle="head">
                   {item.fields.map((column) => (
                     <th key={column.key}>
-                      {groupWords(column.key)}
-                      <HelpMark field={column} name={groupWords(column.key)} under={`${props.label}.`} />
+                      {columnWords(column.key, props.label)}
+                      <HelpMark field={column} name={columnWords(column.key, props.label)} under={`${props.label}.`} />
                     </th>
                   ))}
                   <th />

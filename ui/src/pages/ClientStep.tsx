@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import type { Asked } from "../button";
+import { useClientSwitch } from "../client-switch";
 import { Loading, announceChange, useLoad } from "../common";
 import { DraftProvider, useDraft, useLeaveGuard } from "../fields";
 import { Refusals } from "../form";
@@ -21,6 +22,8 @@ export function ClientStep(props: Props) {
   const settings = useSettings();
   const imported = useLoad("import_get", loadImport, importRunChanged);
   const next = useStepNext(props.onNext);
+  const values = settings.status === "ready" ? settings.value.values : undefined;
+  const switching = useClientSwitch(values);
   if (settings.status === "loading" || imported.status === "loading")
     return (
       <>
@@ -30,9 +33,12 @@ export function ClientStep(props: Props) {
     );
   const offers = imported.status === "ready" ? imported.value.offers : undefined;
   return (
-    <DraftProvider inHead onSaved={() => undefined} suggested={settings.status === "ready" ? clientFilled(offers, settings.value.values) : undefined} only={pickedOnly(settings.status === "ready" ? settings.value.values : undefined)}>
-      <Client {...props} />
-    </DraftProvider>
+    <>
+      <DraftProvider inHead onSaved={() => undefined} suggested={settings.status === "ready" ? clientFilled(offers, values) : undefined} only={pickedOnly(values)} ask={switching.ask}>
+        <Client {...props} />
+      </DraftProvider>
+      {switching.dialog}
+    </>
   );
 }
 
@@ -47,7 +53,10 @@ function Client({ shown, onNext, skip }: Props) {
   const url = `${client}.url`;
   useEffect(() => form.current?.querySelector("input")?.focus(), []);
   const apply = async () => {
-    if (draft.changes > 0 && !(await draft.save(true))) return false;
+    if (draft.changes > 0) {
+      if (draft.before && (await draft.before(() => undefined)) !== true) return false;
+      if (!(await draft.save(true))) return false;
+    }
     const { client } = await call<DownloadListOutput>("download_list", { limit: 1 });
     announceChange();
     return client === "ready";

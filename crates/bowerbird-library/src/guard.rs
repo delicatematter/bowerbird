@@ -594,7 +594,7 @@ pub fn inside_library<'a>(
 const UNFINISHED: [&str; 2] = [".part", ".!qB"];
 
 /// `file` where it is on disk, whole or unfinished.
-fn on_disk(file: &Path) -> io::Result<PathBuf> {
+pub fn on_disk(file: &Path) -> io::Result<PathBuf> {
     let whole = fs::canonicalize(file);
     match &whole {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}

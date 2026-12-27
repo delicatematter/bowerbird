@@ -249,6 +249,8 @@ fn not_one_sentence(tooltip: &str) -> Option<&'static str> {
 const LONGER: &[&str] = &[
     "settings: qbittorrent.path_mappings",
     "settings: transmission.path_mappings",
+    "settings: deluge.path_mappings",
+    "settings: rtorrent.path_mappings",
     "jellyfin_sink: path_mappings",
     "plex_server: path_mappings",
 ];

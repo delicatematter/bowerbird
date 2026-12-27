@@ -7,6 +7,7 @@ import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { DraftProvider, PlainRow } from "../fields";
 import { Link } from "../router";
 import type { InstallRotateOutput, SystemInfoOutput, User } from "../types";
+import { useClientSwitch } from "../client-switch";
 import { pickedOnly } from "../download-client";
 import { useSettings } from "../settings";
 import { Account } from "./Account";
@@ -130,12 +131,17 @@ function DownloadSettings() {
 /** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. Storage's Media paths save themselves. */
 export function SettingsSubpage(props: { page: SettingsPage; user: User; onChanged: () => void }) {
   const settings = useSettings();
+  const values = settings.status === "ready" ? settings.value.values : undefined;
+  const switching = useClientSwitch(values);
   // Warnings has no setting, the Tuner saves by its own Apply (rule 38), and Trackers saves each thing where it is edited.
   if (["warnings", "tuner", "trackers"].includes(props.page)) return <Blocks {...props} />;
   return (
-    <DraftProvider key={props.page} inHead={props.page === "storage"} only={pickedOnly(settings.status === "ready" ? settings.value.values : undefined)}>
-      <Blocks {...props} />
-    </DraftProvider>
+    <>
+      <DraftProvider key={props.page} inHead={props.page === "storage"} only={pickedOnly(values)} ask={props.page === "downloads" ? switching.ask : undefined}>
+        <Blocks {...props} />
+      </DraftProvider>
+      {switching.dialog}
+    </>
   );
 }
 

@@ -176,6 +176,9 @@ pub(crate) struct JobRecord {
     /// The client `client_download_id` is in. A record from before had only qBittorrent.
     #[serde(default)]
     pub client: DownloadClientKind,
+    /// And that client's address. None in a record from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_address: Option<String>,
     /// RFC 3339, UTC: when Fetch added `client_download_id`. None in a record from before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grabbed_at: Option<String>,
@@ -518,6 +521,7 @@ impl JobRecord {
             },
             release: self.release,
             client: self.client,
+            client_address: self.client_address,
             offered: self.offered,
             found_by: self.found_by,
             followed_only: self.followed_only,
@@ -783,8 +787,9 @@ impl NewStepResult {
 pub(crate) struct JobRow {
     pub job: Job,
     pub release: Option<Release>,
-    /// The client its Download is in.
+    /// The client its Download is in, and that one's address.
     pub client: DownloadClientKind,
+    pub client_address: Option<String>,
     /// What a Feed or `found_by` offered it; Search asks the Indexers when empty.
     pub offered: Vec<Release>,
     pub found_by: Option<JobId>,
@@ -800,6 +805,14 @@ pub(crate) struct JobRow {
     pub put_off: Option<ClientDownloadId>,
     pub listed: Option<ClientDownloadId>,
     pub profile_check: Option<ProfileCheck>,
+}
+
+impl JobRow {
+    /// Whether its Download is in the client `kind` at `address`. A record from before the
+    /// address was kept is at the one asked for.
+    pub(crate) fn is_in(&self, kind: DownloadClientKind, address: &str) -> bool {
+        self.client == kind && (self.client_address.as_deref()).is_none_or(|own| own == address)
+    }
 }
 
 /// A Release a choosing Job keeps for one of its Parts until it chooses.
@@ -885,6 +898,7 @@ pub(crate) struct Transition {
     pub client_download_id: Option<ClientDownloadId>,
     /// The client a new `client_download_id` is in.
     pub client: DownloadClientKind,
+    pub client_address: Option<String>,
     pub steps: Vec<NewStepResult>,
     pub events: Vec<Event>,
     /// The Job's Parts from here on; `None` keeps them. A Part let go goes back to
@@ -902,7 +916,7 @@ pub(crate) struct Transition {
     /// another.
     pub refused: Option<NewRefusal>,
     /// Forgets the Job's Download as `refused` does, with no Refusal: a better Release
-    /// takes its place, or another client is chosen.
+    /// takes its place, or it is in another client than the one chosen.
     pub let_go: bool,
     /// The Job collects rather than chooses. Any other transition forgets what its Parts
     /// collected: the choice is made, or the Job ends.
@@ -1092,6 +1106,7 @@ pub(crate) fn start_in(
                 picked: false,
                 client_download_id: None,
                 client: DownloadClientKind::default(),
+                client_address: None,
                 grabbed_at: None,
                 seeding_since: None,
                 placed: false,
@@ -1194,6 +1209,7 @@ pub(crate) fn start_picked(
         picked: true,
         client_download_id: None,
         client: DownloadClientKind::default(),
+        client_address: None,
         grabbed_at: None,
         seeding_since: None,
         placed: false,
@@ -1474,6 +1490,7 @@ pub(crate) fn apply(
         let grabbed = record.client_download_id.as_ref() != Some(id);
         if grabbed {
             record.client = transition.client;
+            record.client_address.clone_from(&transition.client_address);
             record.grabbed_at = Some(date::timestamp(now));
         }
         record.client_download_id = Some(id.clone());
@@ -2526,6 +2543,10 @@ pub(crate) struct DownloadHolder {
     pub hold: Hold,
     /// `Own` only: placed from it, and the client still has it.
     pub seeding: bool,
+    /// The client the Job's Download is in.
+    pub client: DownloadClientKind,
+    /// [`SeedingOut::removal_unanswered`].
+    pub removal_unanswered: bool,
 }
 
 impl DownloadHolder {
@@ -2560,13 +2581,14 @@ pub(crate) fn download_holders(
     // `seeding_since` covers a record stored before `placed`.
     let mut statement = connection.prepare(
         "SELECT id, title_id, json_extract(body, '$.state'), NULL,
-             json_extract(body, '$.seeding_since') IS NOT NULL
+             json_extract(body, '$.seeding_since') IS NOT NULL, json_extract(body, '$.client')
          FROM job WHERE json_extract(body, '$.client_download_id') = ?1
              AND (json_extract(body, '$.state') IN (?2, ?3)
                  OR json_extract(body, '$.placed') = 1
                  OR json_extract(body, '$.seeding_since') IS NOT NULL)
          UNION ALL
-         SELECT job.id, job.title_id, json_extract(job.body, '$.state'), out.value, 0
+         SELECT job.id, job.title_id, json_extract(job.body, '$.state'), out.value, 0,
+             json_extract(job.body, '$.client')
          FROM job, json_each(job.body, '$.seeding_out') AS out
          WHERE json_extract(out.value, '$.client_download_id') = ?1",
     )?;
@@ -2584,6 +2606,11 @@ pub(crate) fn download_holders(
                     state: record::parsed(row, 2)?,
                     hold: Hold::Own,
                     seeding: row.get(4)?,
+                    client: match row.get::<_, Option<String>>(5)? {
+                        Some(_) => record::parsed(row, 5)?,
+                        None => DownloadClientKind::default(),
+                    },
+                    removal_unanswered: false,
                 };
                 Ok((holder, row.get::<_, Option<String>>(3)?))
             },
@@ -2597,6 +2624,7 @@ pub(crate) fn download_holders(
             let out: SeedingOut = record::decode("job", holder.job_id.as_str(), &out)?;
             Ok(DownloadHolder {
                 hold: Hold::SeedingOut(out.since),
+                removal_unanswered: out.removal_unanswered,
                 ..holder
             })
         })
@@ -3575,6 +3603,7 @@ mod tests {
             release: None,
             client_download_id: None,
             client: DownloadClientKind::default(),
+            client_address: None,
             steps: Vec::new(),
             events: Vec::new(),
             parts: None,

@@ -57,8 +57,8 @@
       </p>
       <h3>Which apps does it work with?</h3>
       <p>
-        It needs qBittorrent or Transmission. It also connects to Jellyfin, Plex and Prowlarr if you have them. There is
-        no usenet.
+        It needs qBittorrent, Transmission, Deluge or rTorrent. It also connects to Jellyfin, Plex and Prowlarr if you have them.
+        There is no usenet.
       </p>
       <h3>Does it need root?</h3>
       <p>
@@ -73,13 +73,24 @@
       <p>
         No, there is no official API at present. Bowerbird is under active development, and its API changes very often.
       </p>
+      <h3>Can I change to another download client?</h3>
+      <p>
+        Yes, in Settings &gt; Downloads. If downloads are in progress, Bowerbird asks first and says how many are lost.
+        It removes those from the old client with their files and starts them again in the new one. Finished ones stay
+        in the old client and keep seeding, but Bowerbird no longer removes them. Your library is not touched.
+      </p>
+      <h3>What if my download client sees other paths than Bowerbird?</h3>
+      <p>
+        That happens when one runs in a container. Add an entry to <code>path_mappings</code> in Settings &gt;
+        Downloads. It holds the same folder twice: Path in Deluge, or whichever client you use, and Path in Bowerbird.
+      </p>
       <h2 id="move">Moving from Sonarr and Radarr</h2>
       <h3>What gets brought over during import?</h3>
       <p>
         Your films and shows with their files, their tags, the rules that add tags, how folders and files are named, and
         what you monitor. Files stay
         where they are, and each quality profile is matched to a Bowerbird profile that you can change. Setup also fills
-        in your folders and the addresses of qBittorrent or Transmission and your indexers. Custom formats, lists, blocklists
+        in your folders and the addresses of qBittorrent, Transmission, Deluge or rTorrent and your indexers. Custom formats, lists, blocklists
         and history do not come over, and nothing changes in Sonarr or Radarr.
       </p>
       <h3>Does the import start replacing my files?</h3>
@@ -117,6 +128,12 @@
       </p>
       <h3>Does it get subtitles?</h3>
       <p>No. It places only the video, with the subtitle tracks inside it.</p>
+      <h3>Can it cross-seed?</h3>
+      <p>
+        Yes, with all four download clients; qBittorrent must be 4.4 or later. Turn it on for a tracker on its page in
+        Settings &gt; Trackers. When that tracker has the same release, Bowerbird compares every byte and seeds it there
+        from the files you already have.
+      </p>
       <h2 id="releases">Releases and metadata</h2>
       <h3>How does it choose which release to take?</h3>
       <p>

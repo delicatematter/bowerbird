@@ -89,7 +89,7 @@ pub(crate) fn check_mappings<'a>(
     let mut errors = Vec::new();
     for (index, (local, server)) in mappings.enumerate() {
         for (path, key, example) in [
-            (local, "local", MediaPath::EXAMPLE),
+            (local, "path_in_bowerbird", MediaPath::EXAMPLE),
             (server, key, SERVER_PATH_EXAMPLE),
         ] {
             if !path.is_absolute() {

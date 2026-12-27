@@ -89,13 +89,13 @@ test("a size per hour in a new list row drafts the Profile whole", () => {
 });
 
 test("a list row added, filled in and removed again is no change", () => {
-  const mapping = field("", "group", { fields: [field("client", "text", { required: true }), field("local", "text", { required: true })] });
+  const mapping = field("", "group", { fields: [field("path_in_client", "text", { required: true }), field("path_in_bowerbird", "text", { required: true })] });
   const key = "qbittorrent.path_mappings";
   const added = rowAdded([], mapping);
-  assert.deepEqual(added, [{ client: "", local: "" }]);
-  const filled = rowSet(added, 0, { client: "/downloads", local: "/media/downloads" });
+  assert.deepEqual(added, [{ path_in_client: "", path_in_bowerbird: "" }]);
+  const filled = rowSet(added, 0, { path_in_client: "/downloads", path_in_bowerbird: "/media/downloads" });
   const draft = draftSetting({}, key, filled, []);
-  assert.deepEqual(settings(draft).values, { [key]: [{ client: "/downloads", local: "/media/downloads" }] });
+  assert.deepEqual(settings(draft).values, { [key]: [{ path_in_client: "/downloads", path_in_bowerbird: "/media/downloads" }] });
   assert.deepEqual(settings(draftSetting(draft, key, rowRemoved(filled, 0), [])).values, {});
 });
 

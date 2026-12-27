@@ -24,6 +24,7 @@ use tokio::time::Instant;
 use crate::client_download_id;
 use crate::client_now::REFUSED_FOR;
 use crate::client_paths::ClientPaths;
+use crate::client_text::client_address;
 use crate::qbittorrent::qbittorrent_settings::{QbittorrentSettings, SignInWith};
 use crate::qbittorrent::save_folder::{Category, Preferences};
 use crate::qbittorrent::torrent::{
@@ -696,6 +697,10 @@ impl DownloadClient for Qbittorrent {
         DownloadClientKind::Qbittorrent
     }
 
+    fn address(&self) -> String {
+        client_address(self.settings.url.as_deref())
+    }
+
     fn add<'a>(
         &'a self,
         _: &'a Release,
@@ -725,8 +730,12 @@ impl DownloadClient for Qbittorrent {
         self.begin(id).boxed()
     }
 
-    fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
-        self.paths().theirs(folder).map(|_| ())
+    fn ids_of(&self, _: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId> {
+        client_download_id::all_of(fetched)
+    }
+
+    fn takes_folder<'a>(&'a self, folder: &'a Path) -> BoxFuture<'a, Result<(), OperationError>> {
+        async move { self.paths().theirs(folder).map(|_| ()) }.boxed()
     }
 
     fn downloads<'a>(

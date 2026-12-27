@@ -138,7 +138,7 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 ## Settings
 
 ### One client at a time, each program in a settings section
-**Chose:** `downloads.client` names the program. `qbittorrent` and [`transmission`](transmission.md) are a settings section each, and only the chosen one's is used. Every other part of Bowerbird sees a `DownloadClient` and never asks which.
+**Chose:** `downloads.client` names the program. `qbittorrent`, [`transmission`](transmission.md), [`deluge`](deluge.md) and [`rtorrent`](rtorrent.md) are a settings section each, and only the chosen one's is used. Every other part of Bowerbird sees a `DownloadClient` and never asks which.
 **Over:** a Config kind for Download clients.
 **Because:** the engine needs only one client. A Config kind would need the engine to pick among several. A section each keeps every saved key as it was, and the other client's address and Secret are still there when a person goes back.
 **Revisit if:** two clients at once are wanted.

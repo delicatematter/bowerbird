@@ -7,6 +7,7 @@ mod arguments;
 mod asking;
 #[cfg(test)]
 mod caller_events;
+mod client_switch;
 mod client_test;
 #[cfg(test)]
 mod debug_budget;
@@ -102,8 +103,8 @@ use bowerbird_core::store::{Store, Tables};
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{
-    CrossSeeding, DownloadClientNow, Engine, HitAndRunThreshold, Indexers, MustFinish, Plugins,
-    SeedingRules,
+    CrossSeeding, DownloadClientNow, Engine, FormerClient, HitAndRunThreshold, Indexers,
+    MustFinish, Plugins, SeedingRules,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::ScriptHost;
@@ -182,12 +183,8 @@ fn app(
     // crates take a clone at registration.
     let http = HttpClient::new()?;
     let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;
-    let download_client: Arc<DownloadClientNow> = Arc::new(download_client::chosen(
-        &mut settings,
-        download_settings.clone(),
-        &http,
-        &secrets,
-    )?);
+    let (download_client, former_client) =
+        download_client::chosen(&mut settings, download_settings.clone(), &http, &secrets)?;
     let bus = EventBus::default();
     let store = Store::open(database, AREAS)?;
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
@@ -442,7 +439,7 @@ fn app(
             Arc::clone(&metadata_source),
             Arc::clone(&indexers),
             profiles.clone(),
-            download_client,
+            (download_client, former_client),
             seeding_rules,
             cross_seeding,
             hit_and_run_threshold,
@@ -643,6 +640,7 @@ fn app(
             schedule_work::prowlarr_saved(prowlarr, schedules.clone()),
             schedule_work::list_saved(lists, store.clone(), schedules.clone()),
             client_test::joint_check(http.clone(), secrets.clone()),
+            client_switch::joint_check(engine.clone(), http.clone(), secrets.clone()),
         ],
     )?;
     let config_pointers = config.config_schema_pointers();
@@ -859,7 +857,7 @@ fn plugins(
     metadata_source: Arc<dyn MetadataSource>,
     indexers: Arc<Indexers>,
     profiles: Profiles,
-    download_client: Arc<DownloadClientNow>,
+    (download_client, former_client): (Arc<DownloadClientNow>, Arc<FormerClient>),
     seeding_rules: Arc<SeedingRules>,
     cross_seeding: Arc<CrossSeeding>,
     hit_and_run_threshold: Arc<HitAndRunThreshold>,
@@ -869,6 +867,7 @@ fn plugins(
         indexers,
         profiles,
         download_client,
+        former_client,
         processor: Some(Arc::new(bowerbird_files::process::Unpack)),
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(bowerbird_files::placer::FilePlacer),

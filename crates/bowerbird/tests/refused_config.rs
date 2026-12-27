@@ -182,7 +182,7 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
             "jellyfin_sink",
             "s",
             sink(&format!(
-                "path_mappings: [{{local: {TYPED}, jellyfin: /m}}]"
+                "path_mappings: [{{path_in_bowerbird: {TYPED}, path_in_jellyfin: /m}}]"
             )),
         ),
         (

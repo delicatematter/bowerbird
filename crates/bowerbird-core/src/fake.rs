@@ -14,11 +14,11 @@ use crate::id::ReleaseId;
 use crate::library::PlacementRule;
 use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{
-    ClientDownload, ClientDownloadId, ClientState, Container, ContainerReader, DestinationPath,
-    DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles,
-    DownloadState, FeedPage, FetchedLink, IndexerProtocol, MetadataSource, PageToken, Placed,
-    PlacedAs, PlacementMethod, Placer, Processed, Processor, ReadFailure, RemoveFiles, SearchQuery,
-    SourcePath, TitleMetadata, TitleQuery, TorrentFile,
+    CHECKING, ClientDownload, ClientDownloadId, ClientState, Container, ContainerReader,
+    DestinationPath, DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile,
+    DownloadFiles, DownloadState, FeedPage, FetchedLink, IndexerProtocol, MetadataSource,
+    PageToken, Placed, PlacedAs, PlacementMethod, Placer, Processed, Processor, ReadFailure,
+    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, TorrentFile,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -367,8 +367,11 @@ pub struct FakeDownloadClient {
 #[derive(Debug, Default)]
 struct FakeDownloads {
     kind: DownloadClientKind,
+    address: String,
     added: Vec<Release>,
     statuses: HashMap<ClientDownloadId, FakeDownload>,
+    /// Those under another program's category.
+    not_ours: HashSet<ClientDownloadId>,
     removed: Vec<ClientDownloadId>,
     /// Those of `removed` whose files the client was told to keep.
     kept_files: Vec<ClientDownloadId>,
@@ -396,11 +399,17 @@ struct FakeDownloads {
     /// Added by `add_over_files`, in order.
     over_files: Vec<ClientDownloadId>,
     checked_again: Vec<ClientDownloadId>,
+    /// Those whose files it checks now.
+    checking: HashSet<ClientDownloadId>,
+    /// Removals of these fail, as of files it cannot delete.
+    stuck_removals: HashMap<ClientDownloadId, OperationError>,
     started: Vec<ClientDownloadId>,
     /// The folder each `add` named, in order.
     added_to: Vec<PathBuf>,
     /// Adds into it fail, as into one no path mapping gives the client.
     unmapped: Option<PathBuf>,
+    /// How often `takes_folder` was called.
+    folders_asked: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -430,6 +439,11 @@ impl FakeDownloadClient {
     /// Those `start` started, in order.
     pub fn started(&self) -> Vec<ClientDownloadId> {
         lock(&self.downloads).started.clone()
+    }
+
+    /// How often `takes_folder` was called.
+    pub fn folders_asked(&self) -> usize {
+        lock(&self.downloads).folders_asked
     }
 
     /// Every `add` from now on fails with `error`, or works again with `None`.
@@ -552,9 +566,37 @@ impl FakeDownloadClient {
         lock(&self.downloads).kept_files.clone()
     }
 
-    /// Which program it is from now on: with the Downloads forgotten, another client chosen.
+    /// The Download is under another program's category from now on: `list` leaves it out.
+    pub fn take_label(&self, id: &ClientDownloadId) {
+        lock(&self.downloads).not_ours.insert(id.clone());
+    }
+
+    /// Which program it is from now on.
     pub fn become_kind(&self, kind: DownloadClientKind) {
         lock(&self.downloads).kind = kind;
+    }
+
+    /// The client checks the Download's files from now on: `queued`, at this progress.
+    pub fn check(&self, id: &ClientDownloadId, progress: f32) {
+        self.set_status(
+            id,
+            DownloadState::Queued,
+            progress,
+            DownloadFigures::default(),
+        );
+        lock(&self.downloads).checking.insert(id.clone());
+    }
+
+    /// Every `remove` of the Download fails with `error`; the client answers all else.
+    pub fn fail_removals_of(&self, id: &ClientDownloadId, error: OperationError) {
+        lock(&self.downloads)
+            .stuck_removals
+            .insert(id.clone(), error);
+    }
+
+    /// Where it is from now on.
+    pub fn move_to(&self, address: &str) {
+        address.clone_into(&mut lock(&self.downloads).address);
     }
 
     /// How many `downloads` calls were made.
@@ -601,7 +643,7 @@ impl FakeDownloads {
             name: self.names.get(id).cloned().or_else(own)?,
             state: download.state,
             progress: download.progress,
-            message: None,
+            message: (self.checking.contains(id)).then(|| CHECKING.to_owned()),
             figures: download.figures.clone(),
         })
     }
@@ -618,6 +660,9 @@ fn common_folder(files: &[DownloadFile]) -> PathBuf {
 
 impl FakeDownloads {
     fn takes(&self, folder: &Path) -> Result<(), OperationError> {
+        if let Some(down) = &self.down {
+            return Err(down.clone());
+        }
         if self.unmapped.as_deref() != Some(folder) {
             return Ok(());
         }
@@ -631,8 +676,22 @@ impl DownloadClient for FakeDownloadClient {
         lock(&self.downloads).kind
     }
 
-    fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
-        lock(&self.downloads).takes(folder)
+    fn address(&self) -> String {
+        lock(&self.downloads).address.clone()
+    }
+
+    fn takes_folder<'a>(&'a self, folder: &'a Path) -> BoxFuture<'a, Result<(), OperationError>> {
+        let mut downloads = lock(&self.downloads);
+        downloads.folders_asked += 1;
+        future::ready(downloads.takes(folder)).boxed()
+    }
+
+    fn ids_of(&self, release: &Release, _: &FetchedLink) -> Vec<ClientDownloadId> {
+        let downloads = lock(&self.downloads);
+        (downloads.statuses.keys())
+            .filter(|id| (downloads.release_of(id)).is_some_and(|added| same(added, release)))
+            .cloned()
+            .collect()
     }
 
     /// Ids are `fake-1`, `fake-2`, … in order of adding; each starts `queued`. A Release
@@ -672,10 +731,7 @@ impl DownloadClient for FakeDownloadClient {
             return future::ready(Err(error.clone())).boxed();
         }
         let same = |id: &&ClientDownloadId| {
-            downloads.release_of(id).is_some_and(|added| {
-                added.id == release.id
-                    || (added.info_hash.is_some() && added.info_hash == release.info_hash)
-            })
+            (downloads.release_of(id)).is_some_and(|added| same(added, release))
         };
         if let Some(id) = downloads.statuses.keys().find(same) {
             return future::ready(Ok(id.clone())).boxed();
@@ -802,6 +858,9 @@ impl DownloadClient for FakeDownloadClient {
         if let Some(down) = &downloads.down {
             return future::ready(Err(down.clone())).boxed();
         }
+        if let Some(error) = downloads.stuck_removals.get(id) {
+            return future::ready(Err(error.clone())).boxed();
+        }
         let result = match downloads.statuses.remove(id) {
             Some(_) => {
                 downloads.removed.push(id.clone());
@@ -822,7 +881,9 @@ impl DownloadClient for FakeDownloadClient {
             return future::ready(Err(error.clone())).boxed();
         }
         let listed = (1..=downloads.added.len())
-            .filter_map(|index| downloads.listed(&ClientDownloadId::new(format!("fake-{index}"))))
+            .map(|index| ClientDownloadId::new(format!("fake-{index}")))
+            .filter(|id| !downloads.not_ours.contains(id))
+            .filter_map(|id| downloads.listed(&id))
             .collect();
         future::ready(Ok(listed)).boxed()
     }
@@ -838,6 +899,11 @@ impl DownloadClient for FakeDownloadClient {
         }
         future::ready(Ok(downloads.stuck_reasons.get(id).cloned())).boxed()
     }
+}
+
+/// Whether both are one torrent.
+fn same(added: &Release, release: &Release) -> bool {
+    added.id == release.id || (added.info_hash.is_some() && added.info_hash == release.info_hash)
 }
 
 fn not_found(id: &ClientDownloadId) -> OperationError {

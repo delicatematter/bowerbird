@@ -1526,6 +1526,12 @@ export function choiceWords(value: string, field?: Pick<Field, "choices" | "choi
 /** A settings group's key as a heading: `tmdb.rate_limit` reads "Rate limit". */
 export const groupWords = (key: string) => choiceWords(key.slice(key.lastIndexOf(".") + 1));
 
+/** The head of a list setting's column: `path_in_client` in `deluge.path_mappings` reads "Path in Deluge". */
+export function columnWords(key: string, setting: string): string {
+  const whose = /^path_in_(.+)$/.exec(key)?.[1];
+  return whose ? `Path in ${choiceWords(whose === "client" ? setting.split(".")[0] : whose)}` : groupWords(key);
+}
+
 /**
  * A Config kind's one name on a page. Its plural is the name and "s", so a list's heading and its Add never name
  * the thing two ways; the Library is one item.

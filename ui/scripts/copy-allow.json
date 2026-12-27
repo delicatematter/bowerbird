@@ -30,6 +30,56 @@
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
+    "file": "src/download-client.ts",
+    "text": "1 download in progress is lost: Bowerbird removes it and its files from x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "x downloads in progress are lost: Bowerbird removes them and their files from x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "Remove x there, unless it is the same x at a new address.",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "Remove x there.",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "x x , because Bowerbird cannot remove x . x",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "1 finished download not in the Library yet stays x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "x finished downloads not in the Library yet stay x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "Bowerbird no longer removes the finished downloads x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "In Shadow, Bowerbird does not queue x again.",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
+    "file": "src/download-client.ts",
+    "text": "Bowerbird queues x again x .",
+    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+  },
+  {
     "file": "src/cancel-download.tsx",
     "text": "Cancel and delete it? Nothing came from x yet.",
     "reason": "A destructive action's consequence, kept as a sentence: the Tracker counts what came down."
@@ -82,6 +132,16 @@
   {
     "file": "scripts/tooltips.json",
     "text": "Transmission tells Bowerbird where each download was saved. If Transmission runs in its own container, that folder can have another path there than in Bowerbird, and Bowerbird then cannot find the files. Each entry says: this path in Transmission is this path in Bowerbird. Leave it empty when both see the same paths.",
+    "reason": "A path mapping hint must say what it does and why it is needed."
+  },
+  {
+    "file": "scripts/tooltips.json",
+    "text": "Deluge tells Bowerbird where each download was saved. If Deluge runs in its own container, that folder can have another path there than in Bowerbird, and Bowerbird then cannot find the files. Each entry says: this path in Deluge is this path in Bowerbird. Leave it empty when both see the same paths.",
+    "reason": "A path mapping hint must say what it does and why it is needed."
+  },
+  {
+    "file": "scripts/tooltips.json",
+    "text": "rTorrent tells Bowerbird where each download was saved. If rTorrent runs in its own container, that folder can have another path there than in Bowerbird, and Bowerbird then cannot find the files. Each entry says: this path in rTorrent is this path in Bowerbird. Leave it empty when both see the same paths.",
     "reason": "A path mapping hint must say what it does and why it is needed."
   },
   {

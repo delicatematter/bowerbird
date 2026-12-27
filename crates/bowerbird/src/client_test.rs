@@ -90,7 +90,8 @@ fn known(last: &LastRefused, sign_in: &Plaintext) -> Option<ClientTest> {
 }
 
 /// The address, user name and password as one text; `None` for what bans nobody: an API key, or
-/// Transmission, whose limit is off by default and 100 wrong passwords when on.
+/// Transmission, whose limit is off by default and 100 wrong passwords when on, Deluge or
+/// rTorrent.
 fn password_sign_in(values: &Map<String, Value>, secrets: &Secrets) -> Option<Plaintext> {
     let settings: QbittorrentSettings = section(values);
     if kind(values) != DownloadClientKind::Qbittorrent || settings.api_key.is_some() {

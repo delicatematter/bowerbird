@@ -657,6 +657,19 @@ export type ChosenWhy = {
 /** The client's own id for a Download, e.g. a torrent's info hash. */
 export type ClientDownloadId = string;
 
+/** Downloads in progress in another client than the one a save chooses. */
+export type ClientLeft = {
+  address: string;
+  /** The client they are in, and its address, empty when unknown. */
+  client: DownloadClientKind;
+  /** Finished ones not in the Library yet: they stay too. */
+  finished: number;
+  /** Those Bowerbird removes there, with their files. */
+  removed: number;
+  /** Those it cannot remove: they stay until a person removes them there. */
+  stays: number;
+};
+
 export type ClientOffer = {
   from: ImportSource[];
   /** For `downloads.client`. */
@@ -929,7 +942,7 @@ export type Dismissal = {
 };
 
 /** The programs Bowerbird can hand a Release to. */
-export type DownloadClientKind = "qbittorrent" | "transmission";
+export type DownloadClientKind = "qbittorrent" | "transmission" | "deluge" | "rtorrent";
 
 export type DownloadFile = {
   bytes: number;
@@ -1831,8 +1844,8 @@ export type LastUse = {
   at: string;
   /**
    * A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
-   * `tvdb`, `qbittorrent`, `transmission`, `oidc`, `sonarr`, `radarr`). `settings` appears
-   * in `used_by` alone; no read records it as a last use.
+   * `tvdb`, `qbittorrent`, `transmission`, `deluge`, `rtorrent`, `oidc`, `sonarr`,
+   * `radarr`). `settings` appears in `used_by` alone; no read records it as a last use.
    */
   by: string;
   /** The item's dotted field, or the setting's key. */
@@ -4015,8 +4028,8 @@ export type SecretName = string;
 export type SecretUse = {
   /**
    * A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
-   * `tvdb`, `qbittorrent`, `transmission`, `oidc`, `sonarr`, `radarr`). `settings` appears
-   * in `used_by` alone; no read records it as a last use.
+   * `tvdb`, `qbittorrent`, `transmission`, `deluge`, `rtorrent`, `oidc`, `sonarr`,
+   * `radarr`). `settings` appears in `used_by` alone; no read records it as a last use.
    */
   by: string;
   /** The item's dotted field, or the setting's key. */
@@ -6483,6 +6496,11 @@ export type SettingsSaveOutput = {
   config: Written[];
   /** Nothing was written while any are here. */
   errors: SaveFieldError[];
+  /**
+   * With `plan`: Downloads in progress in another client than the one the save chooses, or at
+   * another address. Each is queued again in the chosen one.
+   */
+  left_behind?: ClientLeft[];
   /** It was a plan, so nothing was written; absent for a save. */
   plan?: boolean;
   /**

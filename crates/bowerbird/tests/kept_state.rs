@@ -1331,7 +1331,11 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
         ])),
         "{picks:?}"
     );
-    let waiting: Vec<&Value> = waiting.iter().map(|job| &job[0]).collect();
+    // The other running Job has a real Download, and waits for a client to be set.
+    let waiting: Vec<&Value> = (waiting.iter())
+        .filter(|job| !job[1].is_null())
+        .map(|job| &job[0])
+        .collect();
     assert_eq!(waiting, [lantern_harbor, quiet_meadow]);
 
     let bowerbird = started(dir.path(), &log).await;

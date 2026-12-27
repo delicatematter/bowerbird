@@ -60,7 +60,8 @@ impl Live {
         let (dir, secrets) = bowerbird_secrets::testing::secrets_with(&[secret]);
         settings["url"] = json!(self.url);
         settings["category"] = json!(category);
-        settings["path_mappings"] = json!([{"client": self.save_path, "local": self.here}]);
+        settings["path_mappings"] =
+            json!([{"path_in_client": self.save_path, "path_in_bowerbird": self.here}]);
         let settings: QbittorrentSettings = serde_json::from_value(settings).unwrap();
         let http = HttpClient::new().unwrap();
         (

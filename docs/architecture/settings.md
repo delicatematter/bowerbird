@@ -61,7 +61,7 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** the crate knows which of its keys could lock a person out.
 
 ### Relative paths start in the state folder
-**Chose:** a section that holds a path of Bowerbird's own joins a relative one onto the state folder in `SettingsSection::resolve_paths`. No section holds one now: the paths under `qbittorrent` and `transmission` are the client's own and stay as written.
+**Chose:** a section that holds a path of Bowerbird's own joins a relative one onto the state folder in `SettingsSection::resolve_paths`. No section holds one now: the paths under `qbittorrent`, `transmission`, `deluge` and `rtorrent` are the client's own and stay as written.
 **Over:** each crate resolving paths at startup.
 **Because:** the image starts Bowerbird in `/`.
 

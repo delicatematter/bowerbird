@@ -19,13 +19,44 @@ text_enum! {
         #[default]
         Qbittorrent = "qbittorrent",
         Transmission = "transmission",
+        Deluge = "deluge",
+        RTorrent = "rtorrent",
     }
+}
+
+impl DownloadClientKind {
+    /// As its makers write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Qbittorrent => "qBittorrent",
+            Self::Transmission => "Transmission",
+            Self::Deluge => "Deluge",
+            Self::RTorrent => "rTorrent",
+        }
+    }
+}
+
+/// Downloads in progress in another client than the one a save chooses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ClientLeft {
+    /// The client they are in, and its address, empty when unknown.
+    pub client: DownloadClientKind,
+    pub address: String,
+    /// Those Bowerbird removes there, with their files.
+    pub removed: u32,
+    /// Those it cannot remove: they stay until a person removes them there.
+    pub stays: u32,
+    /// Finished ones not in the Library yet: they stay too.
+    pub finished: u32,
 }
 
 /// Add, read, remove a Download. One value per configured client; category and save
 /// path are its own settings.
 pub trait DownloadClient: Send + Sync {
     fn kind(&self) -> DownloadClientKind;
+
+    /// Where it is: at another address stands another client, with none of its Downloads.
+    fn address(&self) -> String;
 
     /// Adds what the Release's Indexer fetched; the client never reaches an Indexer.
     /// `invalid_input` refuses the Release; `unavailable` retries: a fault on the client's
@@ -66,10 +97,12 @@ pub trait DownloadClient: Send + Sync {
     /// it.
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>>;
 
-    /// Why an `add` into `folder` cannot work, answered with no call to the client: as `add` does.
-    fn takes_folder(&self, _folder: &Path) -> Result<(), OperationError> {
-        Ok(())
-    }
+    /// Each id the client can know what `fetched` holds by.
+    fn ids_of(&self, release: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId>;
+
+    /// Asked before each `add`: why one into `folder` cannot work. Client state `error` is a fault
+    /// of that folder only, and other folders still get theirs.
+    fn takes_folder<'a>(&'a self, folder: &'a Path) -> BoxFuture<'a, Result<(), OperationError>>;
 
     /// Those of `ids` the client still has, in one call: one it no longer has is left out.
     fn downloads<'a>(
@@ -332,6 +365,9 @@ text_enum! {
         Error = "error",
     }
 }
+
+/// The `message` of a Download whose files the client checks, a finished one's included.
+pub const CHECKING: &str = "checking";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DownloadFile {

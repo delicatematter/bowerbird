@@ -187,6 +187,9 @@ pub(crate) struct Inner {
     /// The Downloads the last [`Engine::give_up_stuck`] found past their limit, and why. Not
     /// stored: the next run finds them again.
     given_up: Mutex<HashMap<ClientDownloadId, (RefusalCause, String)>>,
+    /// A client chosen before that did not answer, and when: not asked again for each Download
+    /// left in it.
+    pub(crate) former_silent: Mutex<Option<(DownloadClientKind, Option<String>, TokioInstant)>>,
     /// Whether the first round has put back to work the Parts `refusal::back_to_work` finds.
     put_back: AtomicBool,
     /// The round's list, which answers fine, must not close this Warning while a Job
@@ -291,6 +294,8 @@ enum FileWorkFor {
 /// watch.
 #[derive(Default)]
 struct Polled {
+    /// The client asked: its kind and address.
+    client: Option<(DownloadClientKind, String)>,
     asked: HashSet<ClientDownloadId>,
     answer: Option<Result<HashMap<ClientDownloadId, ClientDownload>, OperationError>>,
     /// [`DownloadClient::why_stuck`]'s answer for each Download shown Stuck at the last poll
@@ -776,6 +781,7 @@ impl Engine {
                 judged_from: Mutex::default(),
                 stuck: Mutex::default(),
                 given_up: Mutex::default(),
+                former_silent: Mutex::default(),
                 put_back: AtomicBool::new(false),
                 adds_turned_down: Mutex::default(),
                 folder_refused: Mutex::default(),
@@ -1911,9 +1917,12 @@ impl Engine {
         let Some(client) = (self.inner.plugins.download_client)() else {
             return Polled::default();
         };
+        let at = (client.kind(), client.address());
+        // One left in another client can have the same id here, for a Download this round takes
+        // out and adds anew.
         let fetching: Fetching = running
             .iter()
-            .filter(|row| row.job.stage == Stage::Fetch)
+            .filter(|row| row.job.stage == Stage::Fetch && row.is_in(at.0, &at.1))
             .filter_map(|row| {
                 let id = row.job.client_download_id.clone()?;
                 Some((id, row.job.part_ids.clone()))
@@ -1943,6 +1952,7 @@ impl Engine {
             Err(_) => HashMap::new(),
         };
         Polled {
+            client: Some(at),
             asked: ids.into_iter().collect(),
             answer: Some(answer),
             why_stuck,
@@ -2118,8 +2128,12 @@ impl Engine {
                     )
                 }),
                 Err(error) => {
-                    tracing::warn!(%error, "download client unavailable; retrying");
-                    return Ok(());
+                    tracing::warn!(%job_id, %error, "removing a Download; retrying");
+                    // With no list the client is down, and each call can take its whole timeout.
+                    if listed.is_none() {
+                        return Ok(());
+                    }
+                    continue;
                 }
             };
             self.stop_seeding(&job_id, &id, hold, step).await;
@@ -5870,6 +5884,7 @@ impl Engine {
             return Some(Transition {
                 client_download_id: Some(id),
                 client: client.kind(),
+                client_address: Some(client.address()),
                 ..ended(
                     Stage::Fetch,
                     JobState::Running,
@@ -5886,8 +5901,17 @@ impl Engine {
         if self.client_refusing_adds(now).await {
             return None;
         }
-        let taken = (self.download_folder(title).await)
-            .and_then(|folder| client.takes_folder(&folder).map_err(|error| error.message));
+        let taken = match self.download_folder(title).await {
+            Ok(folder) => match client.takes_folder(&folder).await {
+                // Not this folder's fault: the client did not answer.
+                Err(error) if ClientState::of(&error) != ClientState::Error => {
+                    self.client_said(&Err::<(), _>(error)).await;
+                    return None;
+                }
+                taken => taken.map_err(|error| error.message),
+            },
+            Err(why) => Err(why),
+        };
         if let Err(why) = taken {
             *self.inner.folder_refused.lock().await = Some(why);
             return None;
@@ -6027,7 +6051,13 @@ impl Engine {
                         return None;
                     }
                 };
-                let added = client.add(release, fetched, &folder).await;
+                let cleared = self
+                    .clear_given_up(client.as_ref(), release, &fetched)
+                    .await;
+                let added = match cleared {
+                    Ok(()) => client.add(release, fetched, &folder).await,
+                    Err(error) => Err(error),
+                };
                 self.client_added(&added, now).await;
                 added
             }
@@ -6097,6 +6127,7 @@ impl Engine {
                 Some(Transition {
                     client_download_id: Some(id),
                     client: client.kind(),
+                    client_address: Some(client.address()),
                     listed: read_at_fetch,
                     torrent_name,
                     events: vec![event],
@@ -6258,7 +6289,12 @@ impl Engine {
         now: i64,
     ) -> Option<Transition> {
         let job = &running.job;
-        let status = match self.download(id, polled).await {
+        // The client chosen now can hold the same torrent, of another program.
+        let status = match self.of_this_client(running) {
+            Ok(()) => self.download(id, polled).await,
+            Err(lost) => Err(lost),
+        };
+        let status = match status {
             Ok(status) => status?,
             Err(Lost::Gone(_))
                 if !self.client_switched(running) && self.still_unlisted(&job.id).await =>
@@ -7608,6 +7644,16 @@ impl Engine {
     ) -> Result<Option<String>, OperationError> {
         let files = client.files(id).await;
         self.client_said(&files).await;
+        Ok(match self.keeps(files).await? {
+            None => self.shared(client, id).await,
+            kept => kept,
+        })
+    }
+
+    pub(crate) async fn keeps(
+        &self,
+        files: Result<DownloadFiles, OperationError>,
+    ) -> Result<Option<String>, OperationError> {
         let files = match files {
             Ok(files) => files.files,
             Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
@@ -7625,18 +7671,24 @@ impl Engine {
             guard::keep_files(&library, files.iter().map(|file| file.path.as_path()))
         })
         .await;
-        if let Some(reason) = kept.unwrap_or_else(|error| Some(error.to_string())) {
-            return Ok(Some(reason));
-        }
-        // Asked last, right before the removal: another program can add a torrent at any time.
-        Ok(match client.shares_files(id).await {
+        Ok(kept.unwrap_or_else(|error| Some(error.to_string())))
+    }
+
+    /// Why the Download's files must stay for another torrent in the client, if they must. Asked
+    /// last, right before the removal: another program can add a torrent at any time.
+    pub(crate) async fn shared(
+        &self,
+        client: &dyn DownloadClient,
+        id: &ClientDownloadId,
+    ) -> Option<String> {
+        match client.shares_files(id).await {
             Ok(false) => None,
             Ok(true) => Some("another torrent in the download client uses them".into()),
             Err(error) => {
                 tracing::warn!(%id, %error, "whether another torrent uses its files is unknown");
                 Some("the download client did not say if another torrent uses them".into())
             }
-        })
+        }
     }
 
     async fn inside_library(&self, files: Vec<DownloadFile>) -> Option<String> {
@@ -7815,9 +7867,14 @@ impl Engine {
         id: &ClientDownloadId,
         polled: &Polled,
     ) -> Result<Option<ClientDownload>, Lost> {
-        let client = self.client(Stage::Fetch)?;
+        // Its address was emptied: the Download waits for the next one.
+        let Some(client) = (self.inner.plugins.download_client)() else {
+            return Ok(None);
+        };
         let asked_now;
-        let answer = match polled.answer.as_ref().filter(|_| polled.asked.contains(id)) {
+        let asked =
+            polled.asked.contains(id) && polled.client == Some((client.kind(), client.address()));
+        let answer = match polled.answer.as_ref().filter(|_| asked) {
             Some(answer @ Ok(_)) => answer,
             Some(answer @ Err(error)) if error.kind == ErrorKind::Unavailable => answer,
             // Added this tick, after the poll; or the poll failed, maybe for another
@@ -7845,7 +7902,10 @@ impl Engine {
         stage: Stage,
         id: &ClientDownloadId,
     ) -> Result<Option<DownloadFiles>, Lost> {
-        let files = self.client(stage)?.files(id).await;
+        let Some(client) = (self.inner.plugins.download_client)() else {
+            return Ok(None);
+        };
+        let files = client.files(id).await;
         self.client_said(&files).await;
         match files {
             Ok(files) => Ok(Some(files)),
@@ -7853,23 +7913,23 @@ impl Engine {
         }
     }
 
-    fn client(&self, stage: Stage) -> Result<Arc<dyn DownloadClient>, Lost> {
-        (self.inner.plugins.download_client)().ok_or_else(|| {
-            Lost::Stop(Stop {
-                part_state: PartState::Missing,
-                step: NewStepResult::new(stage, "download client", StepOutcome::Failed, NO_CLIENT),
-            })
-        })
+    /// Another client is chosen than the one the Job's Download is in, or it has another
+    /// address.
+    fn client_switched(&self, running: &JobRow) -> bool {
+        (self.inner.plugins.download_client)()
+            .is_some_and(|client| !running.is_in(client.kind(), &client.address()))
     }
 
-    /// Another client is chosen than the one the Job's Download is in.
-    fn client_switched(&self, running: &JobRow) -> bool {
-        (self.inner.plugins.download_client)().is_some_and(|client| client.kind() != running.client)
+    fn of_this_client(&self, running: &JobRow) -> Result<(), Lost> {
+        match self.client_switched(running) {
+            true => Err(Lost::Gone("the download client changed".to_owned())),
+            false => Ok(()),
+        }
     }
 
     /// A Download the client lost stops the Job, or refuses its Release when it is gone. One
-    /// left in the client chosen before refuses nothing: its Parts are searched for again, and
-    /// a picked Release is fetched again.
+    /// in the client chosen before refuses nothing: one in progress is removed there, and its
+    /// Release is fetched again.
     async fn lost(
         &self,
         running: &JobRow,
@@ -7883,22 +7943,22 @@ impl Engine {
         match lost {
             Lost::Gone(_) if self.client_switched(running) => {
                 self.inner.watches.lock().await.remove(&job.id);
+                let left = self.leave_client(running).await;
                 let mut step = NewStepResult::new(
                     stage,
                     "download client",
-                    StepOutcome::Ok,
-                    "left in the client chosen before",
+                    left.outcome(),
+                    left.words(running.client),
                 );
                 step.release_name = Some(release.name.clone());
-                let next = if job.picked {
-                    Stage::Fetch
-                } else {
-                    Stage::Search
-                };
                 Some(Transition {
                     let_go: true,
-                    alternatives: Alternatives::Set(Vec::new()),
-                    ..ended(next, JobState::Running, PartState::Searching, vec![step])
+                    ..ended(
+                        Stage::Fetch,
+                        JobState::Running,
+                        PartState::Searching,
+                        vec![step],
+                    )
                 })
             }
             Lost::Stop(stop) => {
@@ -8019,7 +8079,11 @@ impl Engine {
         stop: &AtomicBool,
     ) -> Option<Transition> {
         let job = &running.job;
-        let DownloadFiles { save_path, files } = match self.files(Stage::Process, id).await {
+        let found = match self.of_this_client(running) {
+            Ok(()) => self.files(Stage::Process, id).await,
+            Err(lost) => Err(lost),
+        };
+        let DownloadFiles { save_path, files } = match found {
             Ok(files) => files?,
             Err(lost) => {
                 return self
@@ -11821,6 +11885,7 @@ pub(crate) fn ended(
         release: None,
         client_download_id: None,
         client: DownloadClientKind::default(),
+        client_address: None,
         steps,
         events: Vec::new(),
         parts: None,
@@ -12293,7 +12358,13 @@ mod tests {
             keys: vec![key.into()],
             values: Vec::new(),
         };
-        for key in ["qbittorrent.url", "transmission.url", "downloads.client"] {
+        for key in [
+            "qbittorrent.url",
+            "transmission.url",
+            "deluge.url",
+            "rtorrent.url",
+            "downloads.client",
+        ] {
             assert!(wakes_worker(&saved(key)), "{key}");
         }
         assert!(!wakes_worker(&saved("engine.poll_interval_seconds")));

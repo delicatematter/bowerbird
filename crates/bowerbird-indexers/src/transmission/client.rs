@@ -21,6 +21,7 @@ use tokio::time::Instant;
 use crate::client_download_id;
 use crate::client_now::REFUSED_FOR;
 use crate::client_paths::ClientPaths;
+use crate::client_text::{base64, client_address};
 use crate::transmission::torrent::{
     CONTENTS_FIELDS, Contents, Labeled, TORRENT_FIELDS, Torrent, TrackerStats, why_stuck,
 };
@@ -451,11 +452,6 @@ fn gone(id: &ClientDownloadId) -> OperationError {
     )
 }
 
-fn base64(bytes: &[u8]) -> String {
-    use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
 /// Where Transmission at `url` answers calls. `url` is what a person opens: the address alone,
 /// or with the path of its web page, `/transmission/web/` unless a proxy or its `rpc-url` says
 /// another.
@@ -513,6 +509,10 @@ impl DownloadClient for Transmission {
         DownloadClientKind::Transmission
     }
 
+    fn address(&self) -> String {
+        client_address(self.settings.url.as_deref())
+    }
+
     fn add<'a>(
         &'a self,
         _: &'a Release,
@@ -542,8 +542,12 @@ impl DownloadClient for Transmission {
         self.begin(id).boxed()
     }
 
-    fn takes_folder(&self, folder: &Path) -> Result<(), OperationError> {
-        self.paths().theirs(folder).map(|_| ())
+    fn ids_of(&self, _: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId> {
+        client_download_id::all_of(fetched)
+    }
+
+    fn takes_folder<'a>(&'a self, folder: &'a Path) -> BoxFuture<'a, Result<(), OperationError>> {
+        async move { self.paths().theirs(folder).map(|_| ()) }.boxed()
     }
 
     fn downloads<'a>(

@@ -59,7 +59,7 @@ async fn a_folder_refresh_names_the_folder_as_jellyfin_sees_it() {
         JellyfinSink::KEY,
         json!({
             "url": url,
-            "path_mappings": [{"local": "/pool/films", "jellyfin": "/media/movies"}],
+            "path_mappings": [{"path_in_bowerbird": "/pool/films", "path_in_jellyfin": "/media/movies"}],
         }),
     )
     .await;

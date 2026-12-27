@@ -84,7 +84,7 @@ async fn told(url: &str) -> Told {
     let sinks: BTreeMap<JellyfinSinkId, JellyfinSink> = serde_json::from_value(json!({"home": {
         "url": url,
         "api_key": "jellyfin.home",
-        "path_mappings": [{"local": world.path("films"), "jellyfin": "/media/films"}],
+        "path_mappings": [{"path_in_bowerbird": world.path("films"), "path_in_jellyfin": "/media/films"}],
     }}))
     .unwrap();
     let (sinks_sender, sinks) = watch::channel(Arc::new(sinks));

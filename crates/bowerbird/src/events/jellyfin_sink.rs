@@ -51,19 +51,24 @@ pub struct JellyfinSink {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["local", "jellyfin"]))]
+#[schemars(extend("x-order" = ["path_in_bowerbird", "path_in_jellyfin"]))]
 pub struct PathMapping {
     /// A path as Bowerbird sees it, like a Media path's.
     #[schemars(example = MediaPath::EXAMPLE)]
-    pub local: PathBuf,
+    pub path_in_bowerbird: PathBuf,
     /// That path as Jellyfin sees it.
     #[schemars(example = SERVER_PATH_EXAMPLE)]
-    pub jellyfin: PathBuf,
+    pub path_in_jellyfin: PathBuf,
 }
 
 impl JellyfinSink {
     fn mappings(&self) -> impl Iterator<Item = (&Path, &Path)> {
-        (self.path_mappings.iter()).map(|one| (one.local.as_path(), one.jellyfin.as_path()))
+        (self.path_mappings.iter()).map(|one| {
+            (
+                one.path_in_bowerbird.as_path(),
+                one.path_in_jellyfin.as_path(),
+            )
+        })
     }
 }
 
@@ -75,7 +80,10 @@ impl ConfigKind for JellyfinSink {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         errors.extend(url_field::check("url", &self.url, Some("api_key")));
-        errors.extend(media_server::check_mappings(self.mappings(), "jellyfin"));
+        errors.extend(media_server::check_mappings(
+            self.mappings(),
+            "path_in_jellyfin",
+        ));
         errors
     }
 }
@@ -201,7 +209,7 @@ mod tests {
         let sink: JellyfinSink = serde_json::from_value(serde_json::json!({
             "url": "http://jellyfin:8096",
             "api_key": "jellyfin",
-            "path_mappings": [{"local": "films", "jellyfin": "films"}],
+            "path_mappings": [{"path_in_bowerbird": "films", "path_in_jellyfin": "films"}],
         }))
         .unwrap();
         let errors = sink.validate();

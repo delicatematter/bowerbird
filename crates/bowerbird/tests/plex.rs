@@ -87,7 +87,7 @@ async fn plex_rescans_the_changed_folders_in_the_sections_that_hold_them() {
     ];
     for (case, placed, expected) in cases {
         let (url, asked) = fake_plex().await;
-        let mappings = json!([{"local": "/pool", "plex": "/media"}]);
+        let mappings = json!([{"path_in_bowerbird": "/pool", "path_in_plex": "/media"}]);
         let rig = start(
             PlexServer::KEY,
             json!({"url": url, "path_mappings": mappings}),
@@ -106,8 +106,8 @@ async fn plex_rescans_the_changed_folders_in_the_sections_that_hold_them() {
 async fn a_folder_under_a_wrong_mapping_is_sent_once_the_mapping_is_corrected() {
     let (url, asked) = fake_plex().await;
     let server = |films: &str| {
-        let mappings = json!([{"local": "/pool/films", "plex": films},
-                              {"local": "/pool", "plex": "/media"}]);
+        let mappings = json!([{"path_in_bowerbird": "/pool/films", "path_in_plex": films},
+                              {"path_in_bowerbird": "/pool", "path_in_plex": "/media"}]);
         json!({"url": url, "path_mappings": mappings})
     };
     let rig = start(PlexServer::KEY, server("/data/wrong")).await;
@@ -173,7 +173,7 @@ async fn a_test_reads_each_plex_in_the_client_state_words() {
     let server = |url: String, token: &str| json!({ "url": url, "token": token });
     let mapped = |plex: &str| {
         let mut server = server(format!("{base}/plex"), "good");
-        server["path_mappings"] = json!([{"local": "/pool", "plex": plex}]);
+        server["path_mappings"] = json!([{"path_in_bowerbird": "/pool", "path_in_plex": plex}]);
         server
     };
     let servers: BTreeMap<PlexServerId, PlexServer> = serde_json::from_value(json!({

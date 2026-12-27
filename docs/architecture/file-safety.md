@@ -9,7 +9,7 @@ It is about touching the wrong path. Placing the wrong film or episode over a ri
   <img src="../diagrams/file-safety-light.svg" alt="A change to a file takes one of two routes. A media file goes through the Guard, which asks if the Media path is present and apart from other folders, if the path stays inside it, if it is a plain file, and if no other Title holds the same file. Any no keeps the file. Just before the change it checks that it is still the same file, then deletes or replaces it. Bowerbird's own files go through confined, which asks if the path is inside its root and if the name is exactly one Bowerbird gives.">
 </picture>
 
-There are two routes. A media file under a Media path goes through the `Guard` (`bowerbird_library::guard`). A file Bowerbird made for itself goes through `bowerbird_core::confined`. Nothing else may call the file system's own delete and rename functions.
+There are two routes. A media file under a Media path goes through the `Guard` (`bowerbird_library::guard`). A file Bowerbird made for itself, and one of a Download that rTorrent cannot delete, goes through `bowerbird_core::confined`. Nothing else may call the file system's own delete and rename functions.
 
 ## What holds for every path
 
@@ -113,16 +113,22 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 ### Downloads and unpacking
 
 **The download client deletes a Download with its data:** `Engine::remove_download` → `DownloadClient::remove`
-- **Starts from:** a cancel, a refused Release (a stalled or failed Download too), or a placed one that its Tracker's `seeding` removes.
+- **Starts from:** a cancel, a refused Release (a stalled or failed Download too), or a placed one that its Tracker's `seeding` removes. `Engine::leave_client` removes one in progress from the client left for another.
 - **Can touch:** the Download's files, wherever the client saved them.
-- **Held by:** Fetch claims only Downloads in Bowerbird's category. It asks for `Delete` only when `guard::keep_files` passes, else for `Keep`, and the step says why. Then it asks the client if another torrent, in any category, uses one of the files (`DownloadClient::shares_files`): a yes means `Keep`, and so does a failed call. The client's file names may not hold `..` or be absolute. Process places nothing from a Download inside a Media path.
-- **Tests:** `a_download_inside_the_library_out_of_sight_or_shared_keeps_its_files`; `cross_seeds.rs`: `files_stay_until_the_last_download_that_seeds_them_is_removed`; `another_torrent_over_the_same_file_is_found` in `qbittorrent_flow.rs` and `transmission_flow.rs`; unit tests of `guard` and `qbittorrent`
+- **Held by:** Fetch claims only Downloads in Bowerbird's category. It asks for `Delete` only when `guard::keep_files` passes, else for `Keep`, and the step says why. In a client left for another it then removes nothing. A finished Download there is never removed. On every route it then asks the client if another torrent, in any category, uses one of the files (`DownloadClient::shares_files`): a yes means `Keep`, and so does a failed call. The client's file names may not hold `..` or be absolute. Process places nothing from a Download inside a Media path.
+- **Tests:** `a_download_inside_the_library_out_of_sight_or_shared_keeps_its_files`, `a_download_in_progress_is_removed_from_the_client_left_and_queued_again_in_the_new_one`; `cross_seeds.rs`: `files_stay_until_the_last_download_that_seeds_them_is_removed`; `another_torrent_over_the_same_file_is_found` in each client's `*_flow.rs`; unit tests of `guard` and `qbittorrent`
 
 **The download client gets a torrent over files already there:** `Engine::cross_seed` → `DownloadClient::add_over_files`, `DownloadClient::start`
 - **Starts from:** a placed Download whose Release another Tracker has, with that Tracker's `cross_seeding.enabled` on.
 - **Can touch:** the Download's files, if the client wrote to them. A library file can be a hard link to one.
-- **Held by:** the torrent must list the same names and sizes, in a way no client reads otherwise (`unambiguous_torrent_files`), and its every piece is read from the files first. The client gets it stopped and is told to start only once its own check says 100%. Short of that twice, it is removed with `Keep`.
-- **Tests:** `cross_seeds.rs`: `a_release_with_other_files_is_never_added`, `a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept`, `a_cross_seed_whole_at_its_second_check_seeds`; `a_torrent_another_reader_could_read_otherwise_is_ambiguous`; `qbittorrent_live.rs`, `transmission_live.rs`
+- **Held by:** the torrent must list the same names and sizes, in a way no client reads otherwise (`unambiguous_torrent_files`), and its every piece is read from the files first. The client gets it stopped and is told to start only once its own check says 100%. Short of that twice, it is removed with `Keep`. Deluge starts it for the check, so there it may fetch one byte a second until then ([deluge.md](deluge.md)).
+- **Tests:** `cross_seeds.rs`: `a_release_with_other_files_is_never_added`, `a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept`, `a_cross_seed_whole_at_its_second_check_seeds`; `a_torrent_another_reader_could_read_otherwise_is_ambiguous`; `a_torrent_goes_over_files_paused_held_back_and_checked` in `deluge_flow.rs`; each client's `*_live.rs`
+
+**Bowerbird deletes a Download's files for rTorrent:** `RTorrent::remove` → `confined::remove_file`, `confined::remove_empty_dirs`
+- **Starts from:** the entry above, with `Delete`, when rTorrent is the client. It deletes no files itself ([rtorrent.md](rtorrent.md)).
+- **Can touch:** the files rTorrent names for that torrent, and the folders in the torrent's own folder that have nothing left in them.
+- **Held by:** all of the entry above. Then the torrent's label, asked again right before. A path that leaves the download folder, by its name or through a symlink, deletes nothing at all. `confined` checks each file again and removes a symlink as a link. A folder goes only by `remove_dir`, which fails while anything is in it, and never the download folder. Only names go: a hard link in the Library keeps the data.
+- **Tests:** `crates/bowerbird-indexers/tests/rtorrent_flow.rs`: `a_removal_with_files_deletes_what_the_torrent_names_and_nothing_else`, `a_removal_leaves_a_foreign_torrent_and_a_path_out_of_the_download`, `a_removal_that_cannot_delete_keeps_the_torrent`; `confined.rs`: `only_folders_with_nothing_in_them_go_and_never_the_root`
 
 **Remove a Job's Unpack folder:** `remove_unpack_folder`, `Engine::remove_unpack_folders` → `confined::remove_dir_all`
 - **Starts from:** before a Processor runs (what a cut-short run left), the end of Process and Place, and the Job worker's start.

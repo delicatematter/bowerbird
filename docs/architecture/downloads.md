@@ -2,7 +2,7 @@
 
 This doc exists so that a Download is never thrown away for the wrong reason. Read it before you change how a running Download is watched, when a Release is refused, what a cancel does, or when anything is removed from the download client. Without it, the likely mistakes are a hit-and-run on a private Tracker, good Releases refused for a full disk, and a Download removed while something else still needs it.
 
-How a Release is chosen is in [engine.md](engine.md) and [choosing.md](choosing.md). What qBittorrent itself does is in [qbittorrent.md](qbittorrent.md).
+How a Release is chosen is in [engine.md](engine.md) and [choosing.md](choosing.md). What each client itself does is in [qbittorrent.md](qbittorrent.md), [transmission.md](transmission.md), [deluge.md](deluge.md) and [rtorrent.md](rtorrent.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/downloads-dark.svg">
@@ -27,6 +27,16 @@ The Warning for turned-down adds stays open through those tries. It closes when 
 **Over:** fetching every round; waiting on any open `client_unavailable`; keeping the fetched file between rounds; closing the Warning after ten minutes; storing the turned-down add.
 **Because:** each fetch is a call to the Tracker for a file the client cannot take yet. Only an add tells whether adds work again. `error` means one torrent the client stopped, and that must not hold back every other Job. A Warning that closes between tries makes one fault look like many.
 **Revisit if:** a client turns down adds one torrent at a time, so that one must not hold back every Job.
+
+### A Download in progress is removed from the client left for another
+**Chose:** the Job removes its Download from the client it was added to, with its files, before it fetches the Release again (`Engine::leave_client`). It reaches that client by the kind and address stored on the Job and the sign-in in its settings. A finished Download stays. So does one the client does not answer for, one outside Bowerbird's category, and one whose files Bowerbird may not delete. When another torrent there uses its files, or the client does not say, only the Download goes and the files stay. The Release is fetched again 250 ms after the files are gone from the disk, or after 5 seconds: a client in a container on a Mac sees a deleted folder a moment longer, and Deluge then ends in error.
+**Over:** leaving every Download there; removing them inside the save.
+**Because:** both clients save to the same folder, and two programs writing one file spoil it. A Job's step survives a restart and also covers a save by an agent. Deluge answers a removal up to 22 ms before it deletes the files. Given the Release by then, rTorrent counted on the old file and ended in error.
+
+### A Download no Job holds is added anew
+**Chose:** before an add, a Download of the same torrent in Bowerbird's category that no Job holds is removed with its files kept, then added again (`Engine::clear_given_up`).
+**Over:** taking it over as it stands.
+**Because:** the client calls it finished from what it once wrote. Another client can have written over those files since. A fresh add makes the client check them, and keeps what is good.
 
 ## Progress
 
@@ -103,7 +113,7 @@ A Download missing from the answer is gone. The exception is one just added that
 | **The Release.** The client cannot read it, or holds it outside the category. It vanished. It came out under a quarter of its listed size. It held no video for a Part, or one named for another episode or show. A Processor or Verify refused the file. It was stuck. | The Release is refused and the next is tried. |
 | **The Title or the disk.** A naming, Placer, Guard or Processor error. | The Job ends and nothing is refused. The Part is `missing` again, or keeps its file, and waits for a Feed or an ask. |
 | **The client.** No answer, a refused login, an add it would not take though it read the file, or a Download it stopped on its own error: a full disk, a save path it cannot write, files gone. | The Job waits, the client's Warning says why, and work goes on once the client does. Nothing is refused. |
-| **Another client is chosen.** The Download is still in the one before. | The Job lets go of it and searches again, or fetches a picked Release again. Nothing is refused. |
+| **Another client is chosen, or it has another address.** The Download is still in the one before. | The Job removes it there if it is in progress, lets go of it and fetches the same Release again. Nothing is refused. With no client set, it waits for one. A plan of the save says what is removed, what stays and what is finished but not placed (`left_behind` of `settings_save`), and the page asks. |
 
 A Release placed for only some Parts ends the Job, and the rest waits for a Feed or an ask.
 **Over:** refusing on every failure after Fetch.
@@ -217,13 +227,13 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 ### Bowerbird reads the files before the client sees the torrent
 **Chose:** a Release of another Tracker with the same name is looked at once the Job's files are placed (`cross_seed.rs`). Its torrent file must list the same names and sizes, and every piece must be in the files, which Bowerbird reads itself. Only then does the client get it: stopped, checked by the client, and started at 100%.
 **Over:** the client's check alone.
-**Because:** some clients rename a file that a check finds short of a piece, `film.mkv` to `film.mkv.part`. The first torrent then has no file. Seen in both clients: their fixture READMEs say when. A library file is mostly a hard link to the same bytes, so a client that downloaded into it would damage the library. The cost is that the files are read twice.
+**Because:** some clients rename a file that a check finds short of a piece, `film.mkv` to `film.mkv.part`. The first torrent then has no file. Seen in qBittorrent and Transmission: their fixture READMEs say when. Deluge and rTorrent rename nothing. A library file is mostly a hard link to the same bytes, so a client that downloaded into it would damage the library. The cost is that the files are read twice.
 **Revisit if:** each client can check without a rename.
 
 ### A torrent file that can be read in two ways is refused
 **Chose:** `unambiguous_torrent_files` takes no torrent with a slash in a path part, a `path.utf-8` that differs from `path`, a file marked as padding or a link, or a v2 tree that differs from the v1 list.
 **Over:** the client's check alone.
-**Because:** the client then looks for a file Bowerbird did not compare, finds it missing, and renames the good ones. Seen in both clients.
+**Because:** the client then looks for a file Bowerbird did not compare, finds it missing, and renames the good ones. Seen in qBittorrent and Transmission.
 **Revisit if:** each client can check without a rename.
 
 ### A check that ends short is made once more

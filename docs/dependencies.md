@@ -70,6 +70,7 @@ The Risk column says who can publish it, and how many other crates or packages i
 | `unicode-normalization` | Turns `Amélie` into `amelie` to compare names | It is a large table from the Unicode standard | unicode-rs team. 1 |
 | `url` | Parses and builds URLs | Checks on where a Secret may go depend on parsing right | Servo project. 35 |
 | `webpki-root-certs` | Trusted certificate roots, built in | The container is empty, so the system has none | rustls team, from Mozilla's list. 7. An old build keeps an old list |
+| `xml5ever` | Reads rTorrent's XML-RPC answers | It comes with `markup5ever_rcdom`, so it adds no crate, and fills the same tree as `html5ever` | Servo project. None of its own |
 | `zeroize` | Wipes keys from memory | The compiler removes a plain overwrite | RustCrypto team. 5 |
 | `zip` | Unpacks zip archives | It reads files from the internet, and the format has many traps | Two maintainers. New major versions come often. 25, of which 3 are its own |
 

@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
-    ContainerReader, DownloadClient, IndexerProtocol, MetadataSource, Placer, Processor,
+    ContainerReader, DownloadClient, DownloadClientKind, IndexerProtocol, MetadataSource, Placer,
+    Processor,
 };
 use bowerbird_core::{Percent, SeedingRule};
 use bowerbird_profiles::Profiles;
@@ -18,6 +19,7 @@ pub struct Plugins {
     pub indexers: Arc<Indexers>,
     pub profiles: Profiles,
     pub download_client: Arc<DownloadClientNow>,
+    pub former_client: Arc<FormerClient>,
     /// Makes new files from the Download's before Place, in the Unpack folder.
     pub processor: Option<Arc<dyn Processor>>,
     /// Verify reads each matched video's container before Place.
@@ -52,6 +54,11 @@ pub type CrossSeeding = dyn Fn(&IndexerId) -> bool + Send + Sync;
 /// The download client the settings name now, `None` when there is none. Asked at each use,
 /// so a saved change reaches the next call; a call in flight finishes on the client it got.
 pub type DownloadClientNow = dyn Fn() -> Option<Arc<dyn DownloadClient>> + Send + Sync;
+
+/// A download client that was chosen before, to remove what is left in it: its kind, and its
+/// address, `None` for the one its settings hold. Signs in as its settings say now.
+pub type FormerClient =
+    dyn Fn(DownloadClientKind, Option<&str>) -> Option<Arc<dyn DownloadClient>> + Send + Sync;
 
 /// The Indexers in Config, built for their protocol. Asked at every Search, so an applied
 /// Indexer change reaches the next Job without a restart.
