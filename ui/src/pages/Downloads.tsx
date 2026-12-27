@@ -2,7 +2,7 @@
 import { type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { useCancelDownload } from "../cancel-download";
+import { CancelDownload } from "../cancel-download";
 import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, sameRelease, When, toOperationError } from "../common";
 import { saveInput } from "../draft";
 import { useDraft } from "../fields";
@@ -151,40 +151,11 @@ type RowProps = { download: DownloadSummary; seeding: boolean };
 
 function Row(props: RowProps) {
   const { title, job_id: jobId, seeding_since: since, stopping, moving, checking } = props.download;
-  return title && jobId && !since && !stopping && !moving && !checking ? (
-    <CancelableRow {...props} jobId={jobId} titleId={title.id} />
-  ) : (
-    <TableRow rowStyle="plain" opens={!!title}>
-      <Cells {...props} cancel={<td className="cancel-cell" />} />
-    </TableRow>
-  );
-}
-
-function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
-  const { opener, asking, error } = useCancelDownload(props);
-  // Hidden, not gone, while asked: its row keeps its height, and Keep gives it focus back.
-  const cancel = (
-    <td className="cancel-cell">
-      <div className={asking ? "cancel-download asking" : "cancel-download"}>
-        {opener}
-        {!asking && error}
-      </div>
-    </td>
-  );
+  const cancelable = title && jobId && !since && !stopping && !moving && !checking;
   return (
-    <>
-      <TableRow rowStyle="plain" opens>
-        <Cells {...props} cancel={cancel} />
-      </TableRow>
-      {asking && (
-        <TableRow rowStyle="plain">
-          <td colSpan={props.seeding ? 6 : 5}>
-            {asking}
-            {error}
-          </td>
-        </TableRow>
-      )}
-    </>
+    <TableRow rowStyle="plain" opens={!!title}>
+      <Cells {...props} cancel={<td className="cancel-cell">{cancelable && <CancelDownload jobId={jobId} titleId={title.id} download={props.download} />}</td>} />
+    </TableRow>
   );
 }
 

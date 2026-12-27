@@ -10,7 +10,7 @@ import { Checkbox } from "../checkbox";
 import { Progress } from "../progress";
 import { scanEnd } from "../scan";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
-import { Confirm } from "../confirm";
+import { ConfirmDialog } from "../confirm";
 import { Help } from "../help";
 import { HitAndRuns } from "../hit-and-runs";
 import { HINTS } from "../hints";
@@ -858,42 +858,53 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   // Until the plan says, and for one it refuses, the setting does.
   const deletesSome = planned ? planned.removals.some((one) => one.deletes_files ?? deleting) : deleting;
   const removalFiles = removalFilesWords(bytesWhere(true), bytesWhere(false));
+  const list = (
+    <div className="dialog-scroll">
+      {calculating ? (
+        <Progress style="film" label={PREVIEW_WORDS.calculating} />
+      ) : (
+        <ActionList
+          groups={[
+            ...groupOf(deletesSome ? "Deletions" : "Removals", [removalFiles], plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])),
+            ...groupOf("Keep", [], plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])),
+            ...groupOf("Replace", [], plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])),
+            ...groupOf("Moves", [sizeLabel(moved)], plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])),
+            ...groupOf("Profiles", [searchCount(planned?.profiles)], plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])),
+            ...groupOf("Locked", [searchCount(planned?.locks)], plan.locks.map(({ row, to }) => [row, to ? "Lock" : "Unlock"])),
+            ...groupOf("Ignore", [], plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])),
+          ]}
+        />
+      )}
+      <HitAndRuns lines={[...(planned?.locks ?? []), ...(planned?.removals ?? [])].flatMap((one) => one.hit_and_run ?? [])} />
+      {searches > 0 && <StartSearches on={search} count={countOf(searches, "search", "searches")} disabled={busy} onChange={setSearch} />}
+      {shown && <ErrorBox error={shown} />}
+    </div>
+  );
+  if (removals > 0)
+    return (
+      <ConfirmDialog
+        title="Apply"
+        className="organizer-dialog"
+        busy={calculating}
+        action={failed ? undefined : `Apply and ${deletesSome ? "delete" : "remove"} ${countOf(removals, "Title")}`}
+        doing={DOING_LABEL.Apply}
+        onConfirm={apply}
+        onClose={onClose}
+      >
+        {list}
+      </ConfirmDialog>
+    );
   return (
     <Modal label="Apply" className="organizer-dialog" busy={busy || calculating} onClose={onClose}>
       <div className="dialog-head">
         <h2>Apply</h2>
       </div>
-      <div className="dialog-scroll">
-        {calculating ? (
-          <Progress style="film" label={PREVIEW_WORDS.calculating} />
-        ) : (
-          <ActionList
-            groups={[
-              ...groupOf(deletesSome ? "Deletions" : "Removals", [removalFiles], plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])),
-              ...groupOf("Keep", [], plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])),
-              ...groupOf("Replace", [], plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])),
-              ...groupOf("Moves", [sizeLabel(moved)], plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])),
-              ...groupOf("Profiles", [searchCount(planned?.profiles)], plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])),
-              ...groupOf("Locked", [searchCount(planned?.locks)], plan.locks.map(({ row, to }) => [row, to ? "Lock" : "Unlock"])),
-              ...groupOf("Ignore", [], plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])),
-            ]}
-          />
-        )}
-        <HitAndRuns lines={[...(planned?.locks ?? []), ...(planned?.removals ?? [])].flatMap((one) => one.hit_and_run ?? [])} />
-        {searches > 0 && <StartSearches on={search} count={countOf(searches, "search", "searches")} disabled={busy} onChange={setSearch} />}
-        {shown && <ErrorBox error={shown} />}
-      </div>
-      <div className="apply-actions">
-        {removals > 0 ? (
-          <Confirm action={busy ? DOING_LABEL.Apply : `Apply and ${deletesSome ? "delete" : "remove"} ${countOf(removals, "Title")}`} back="Cancel" onConfirm={() => void saving.run(apply)} onBack={onClose} busy={busy} refused={!planned} as="div" />
-        ) : (
-          <>
-            <SaveButton submit="Apply" saving={saving} disabled={calculating} onSave={apply} />
-            <button type="button" disabled={busy} onClick={onClose}>
-              Cancel
-            </button>
-          </>
-        )}
+      {list}
+      <div className="actions">
+        <SaveButton submit="Apply" saving={saving} disabled={calculating} onSave={apply} />
+        <button type="button" disabled={busy} onClick={onClose}>
+          Cancel
+        </button>
       </div>
     </Modal>
   );
@@ -951,7 +962,7 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
         )}
         {error && <ErrorBox error={error} />}
       </div>
-      <div className="apply-actions">
+      <div className="actions">
         <SaveButton submit="Search" saving={saving} disabled={searched.length === 0} onSave={search} />
         <button type="button" disabled={busy} onClick={onClose}>
           Cancel

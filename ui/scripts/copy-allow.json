@@ -26,17 +26,17 @@
   },
   {
     "file": "src/scan.tsx",
-    "text": "Mark x gone? Each raises a File gone Warning.",
+    "text": "Each raises a File gone Warning",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
     "file": "src/download-client.ts",
-    "text": "1 download in progress is lost: Bowerbird removes it and its files from x .",
+    "text": "1 download in progress is lost: Bowerbird permanently removes it and its files from x .",
     "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
   },
   {
     "file": "src/download-client.ts",
-    "text": "x downloads in progress are lost: Bowerbird removes them and their files from x .",
+    "text": "x downloads in progress are lost: Bowerbird permanently removes them and their files from x .",
     "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
   },
   {
@@ -78,16 +78,6 @@
     "file": "src/download-client.ts",
     "text": "Bowerbird queues x again x .",
     "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
-  },
-  {
-    "file": "src/cancel-download.tsx",
-    "text": "Cancel and delete it? Nothing came from x yet.",
-    "reason": "A destructive action's consequence, kept as a sentence: the Tracker counts what came down."
-  },
-  {
-    "file": "src/cancel-download.tsx",
-    "text": "Cancel and delete it? x x came from x .",
-    "reason": "A destructive action's consequence, kept as a sentence: the Tracker counts what came down."
   },
   {
     "file": "src/pages/Warnings.tsx",

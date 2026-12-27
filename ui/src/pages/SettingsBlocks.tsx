@@ -5,7 +5,7 @@ import { CONNECTION_COLUMNS, ColumnTable, type Columns } from "../columns";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
-import { AskDelete } from "../delete";
+import { deleteOf } from "../confirm";
 import { useHold, useRefusal } from "../form-hold";
 import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useChoices, useMediaPaths, refusalWords, When, withCode } from "../common";
 import { SWITCH_PATH } from "../compare";
@@ -30,7 +30,7 @@ import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { ConnectButton } from "../connect-button";
 import { askRow, reachedAsked, useReachTest } from "../reach";
-import { ButtonPrimary, ButtonSecondary, CheckedMark, type Asked } from "../button";
+import { ButtonLink, ButtonPrimary, ButtonSecondary, CheckedMark, type Asked } from "../button";
 import { settingsSaved as saved, useSettings } from "../settings";
 import { clientIn, isClient } from "../download-client";
 import { LIST, hasKey, keyGiven, readsAnew, withKind } from "../lists";
@@ -844,25 +844,22 @@ export function RemoveItem({ kind, id, name, onDeleted }: { kind: string; id: st
   );
 }
 
-/** Delete at the foot of an item's own page: `to`, its list, follows. `children`: what else goes. */
-export function RemovePageItem({ kind, id, name, to, disabled, children }: { kind: string; id: string; name: string; to: string; disabled?: boolean; children?: ReactNode }) {
+/** Delete at the foot of an item's own page: `to`, its list, follows. `text`: what else goes. */
+export function RemovePageItem({ kind, id, name, to, disabled, text }: { kind: string; id: string; name: string; to: string; disabled?: boolean; text?: ReactNode }) {
   return (
     <div className="page-remove">
-      <AskDelete
-        what={`${configKindOne(kind) ?? kind} ${name}`}
-        onDelete={async () => {
+      <ButtonSecondary
+        label={`Delete ${name}`}
+        disabled={disabled}
+        confirm={{ ...deleteOf(`${configKindOne(kind) ?? kind} ${name}`), text }}
+        onClick={async () => {
           await saveSettings({ config: [{ kind, id, item: null }] });
           // Past the leave guard: unsaved edits to a deleted item have nothing to keep.
           redirect(to);
         }}
-        button={(ask) => (
-          <button type="button" aria-label={`Delete ${name}`} disabled={disabled} onClick={ask}>
-            Delete…
-          </button>
-        )}
       >
-        {children}
-      </AskDelete>
+        Delete…
+      </ButtonSecondary>
     </div>
   );
 }
@@ -1439,13 +1436,7 @@ function RemovePath({ entry, others, held, onRemove }: { entry: Placed; others: 
   const refused = held ? untaken.map((kind) => `no Media path takes ${kindsWord(kind)}`) : (status?.remove_refused ?? []);
   const has = status && status.held.files > 0 ? status.held : undefined;
   return (
-    <BinButton word="Remove" what={`Media path ${entry.id}`} refused={refused.length > 0 ? <p>{refusalWords(refused)}</p> : undefined} onDelete={onRemove}>
-      {has && (
-        <p>
-          {countOf(has.titles, "Title")} · on disk · in Library · not scanned
-        </p>
-      )}
-    </BinButton>
+    <BinButton word="Remove" what={`Media path ${entry.id}`} refused={refused.length > 0 ? refusalWords(refused) : undefined} text={has && `${countOf(has.titles, "Title")} · on disk · in Library · not scanned`} onDelete={onRemove} />
   );
 }
 
@@ -1694,16 +1685,9 @@ function PathTagsRow({ tags, known, needed, told, changed, error, onChange }: { 
             return (
               <li key={words} className="tag">
                 {words}
-                <AskDelete
-                  what={`Tag ${words}`}
-                  word="Remove"
-                  onDelete={() => onChange(tags.filter((other) => other !== entry))}
-                  button={(ask) => (
-                    <button type="button" className="link" aria-label={`Remove Tag ${words}`} onClick={ask}>
-                      ×
-                    </button>
-                  )}
-                />
+                <ButtonLink label={`Remove Tag ${words}`} confirm={deleteOf(`Tag ${words}`, "Remove")} onClick={() => onChange(tags.filter((other) => other !== entry))}>
+                  ×
+                </ButtonLink>
               </li>
             );
           })}

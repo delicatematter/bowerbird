@@ -1,7 +1,7 @@
 // The one dialog and the one form page: a list's Add and Edit open one of them, never a form on the list.
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useKeyColumn } from "./key-column";
-import { Confirm } from "./confirm";
+import { ConfirmDialog } from "./confirm";
 import { ErrorBox, Loading } from "./common";
 import { PageHead } from "./page-head";
 import { FormHold, useFormHold } from "./form-hold";
@@ -52,7 +52,7 @@ function Buttons(props: FormProps & { saving: Saving; changed?: boolean; onCance
 }
 
 /**
- * Over the page, in a `Modal`: Cancel, Escape, Back and a click beside it close it, asking first in place when `dirty`.
+ * Over the page, in a `Modal`: Cancel, Escape, Back and a click beside it close it, asking first when `dirty`.
  * `head` replaces the plain heading. While `loading` it shows only a Loading line, so it opens once, whole.
  */
 export function Dialog(
@@ -60,16 +60,8 @@ export function Dialog(
 ) {
   const saving = useSaving();
   const hold = useFormHold();
-  // While asking: what had focus, to go back to on Keep.
-  const [asking, setAsking] = useState<Element | null>();
-  const close = () => {
-    if (!props.dirty) props.onClose();
-    else if (asking === undefined) setAsking(document.activeElement);
-  };
-  const keep = () => {
-    setAsking(undefined);
-    if (asking instanceof HTMLElement && asking.isConnected) asking.focus();
-  };
+  const [asking, setAsking] = useState(false);
+  const close = () => (props.dirty ? setAsking(true) : props.onClose());
   return (
     <Modal
       label={props.label}
@@ -93,14 +85,9 @@ export function Dialog(
             </div>
           )}
           <DialogScroll>{props.children}</DialogScroll>
-          {asking === undefined ? (
-            // The dialog's own className is not the buttons'.
-            <Buttons {...props} saving={saving} className={undefined} onCancel={close} />
-          ) : (
-            <Confirm as="div" action="Close" onConfirm={props.onClose} onBack={keep}>
-              Close without saving?
-            </Confirm>
-          )}
+          {/* The dialog's own className is not the buttons'. */}
+          <Buttons {...props} saving={saving} className={undefined} onCancel={close} />
+          {asking && <ConfirmDialog title="Close without saving?" action="Close" onConfirm={props.onClose} onClose={() => setAsking(false)} />}
         </FormHold>
       )}
     </Modal>

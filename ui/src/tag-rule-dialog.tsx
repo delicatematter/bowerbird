@@ -1,10 +1,10 @@
 // One Tag rule in a dialog: its name, what it tests and the Tags it changes. Done puts it in the rule set's draft.
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { BinButton } from "./bin";
-import { ButtonSecondary } from "./button";
+import { ButtonLink, ButtonSecondary } from "./button";
 import { call } from "./api";
 import { ErrorBox, Spinner, toOperationError, useLoad, useMediaPaths } from "./common";
-import { AskDelete } from "./delete";
+import { deleteOf } from "./confirm";
 import { same } from "./draft";
 import { FieldError } from "./fields";
 import { Dialog } from "./form";
@@ -225,16 +225,9 @@ function Chips({ values, word, or, onRemove, children }: ChipsProps) {
           : []),
         <li key={value} className="tag type-small">
           {word(value)}
-          <AskDelete
-            what={word(value)}
-            word="Remove"
-            onDelete={() => onRemove(value)}
-            button={(ask) => (
-              <button type="button" className="link" aria-label={`Remove ${word(value)}`} onClick={ask}>
-                ×
-              </button>
-            )}
-          />
+          <ButtonLink label={`Remove ${word(value)}`} confirm={deleteOf(word(value), "Remove")} onClick={() => onRemove(value)}>
+            ×
+          </ButtonLink>
         </li>,
       ])}
       <li>{children}</li>

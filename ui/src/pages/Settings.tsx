@@ -4,7 +4,7 @@ import { PageHead, SettingsGroup } from "../page-head";
 import { AskedMark, ButtonSecondary } from "../button";
 import { MetadataCredits, MetadataInUse } from "../attribution";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
-import { AskDelete } from "../delete";
+import { deleteOf } from "../confirm";
 import { DraftProvider, PlainRow } from "../fields";
 import { Link } from "../router";
 import type { CacheClearOutput, InstallRotateOutput, SystemInfoOutput, User } from "../types";
@@ -115,21 +115,17 @@ function MetadataCaches() {
   return (
     <SettingsGroup title="Caches">
       <PlainRow name="Metadata caches" tip="metadata.caches">
-        <AskDelete
-          what="the metadata caches"
-          onDelete={async () => {
+        <ButtonSecondary
+          label="Delete the metadata caches"
+          confirm={{ ...deleteOf("the metadata caches"), text: "The next metadata refresh looks every Title up again" }}
+          onClick={async () => {
             setDeleted(false);
             await call<CacheClearOutput>("cache_clear", {});
             setDeleted(true);
           }}
-          button={(ask) => (
-            <button type="button" aria-label="Delete the metadata caches" onClick={ask}>
-              Delete…
-            </button>
-          )}
         >
-          <p>The next metadata refresh looks every Title up again</p>
-        </AskDelete>
+          Delete…
+        </ButtonSecondary>
         {deleted && <AskedMark asked={{ ok: true }} done={STEP_MARK_WORDS.done} />}
       </PlainRow>
     </SettingsGroup>

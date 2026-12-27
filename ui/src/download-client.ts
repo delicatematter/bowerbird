@@ -2,7 +2,7 @@
 import { at } from "./tree.ts";
 import type { SettingsDraft } from "./draft.ts";
 import type { ClientLeft, DownloadClientKind } from "./types";
-import type { SaveWords } from "./save-confirm";
+import type { Confirm } from "./confirm";
 
 export const CLIENT_KEY = "downloads.client";
 
@@ -33,7 +33,7 @@ export const pickedOnly = (saved: unknown) => (settings: SettingsDraft, secrets:
 };
 
 /** What a save asks first when downloads are in progress in another client than the one it chooses, or at another address. */
-export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLeft[], shadow: boolean): SaveWords {
+export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLeft[], shadow: boolean): Confirm {
   const to = clientIn(saved, edits);
   const url = `${to}.url`;
   // The client saved now can be another again: one saved with no address left them where they were.
@@ -43,7 +43,7 @@ export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLe
     const { client, address, removed, stays, finished } = one;
     const old = client === to ? address : CLIENT_NAMES[client];
     const where = placeOf(one);
-    const lost = removed === 1 ? `1 download in progress is lost: Bowerbird removes it and its files from ${old}.` : `${removed} downloads in progress are lost: Bowerbird removes them and their files from ${old}.`;
+    const lost = removed === 1 ? `1 download in progress is lost: Bowerbird permanently removes it and its files from ${old}.` : `${removed} downloads in progress are lost: Bowerbird permanently removes them and their files from ${old}.`;
     const same = moved ? `Remove ${them(stays)} there, unless it is the same ${CLIENT_NAMES[to]} at a new address.` : `Remove ${them(stays)} there.`;
     const stay = `${stays === 1 ? "1 download in progress stays" : `${stays} downloads in progress stay`} ${where}, because Bowerbird cannot remove ${them(stays)}. ${same}`;
     const unplaced = finished === 1 ? `1 finished download not in the Library yet stays ${where}.` : `${finished} finished downloads not in the Library yet stay ${where}.`;
@@ -54,7 +54,7 @@ export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLe
   const next = moved ? `at ${String(url in edits ? edits[url] : at(saved, url))}` : `in ${CLIENT_NAMES[to]}`;
   return {
     ...(moved ? { title: `Change ${CLIENT_NAMES[to]}'s address?`, action: "Change" } : { title: `Switch to ${CLIENT_NAMES[to]}?`, action: "Switch" }),
-    removes: left.some(({ removed }) => removed > 0),
+    harmless: left.every(({ removed }) => removed === 0),
     text: [...lines, shadow ? `In Shadow, Bowerbird does not queue ${them(count)} again.` : `Bowerbird queues ${them(count)} again ${next}.`, ...ends].join(" "),
   };
 }

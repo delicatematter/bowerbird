@@ -1,6 +1,7 @@
 // Buttons by role (docs/components.md, Buttons). The page's one main action is primary; every other is secondary.
 import { useState, type ReactNode, type Ref } from "react";
 import { Spinner } from "./common";
+import { useConfirm, type Confirm } from "./confirm";
 import { Help } from "./help";
 import type { Off } from "./want-actions";
 import { AttentionIcon, CheckIcon, CrossIcon } from "./icons";
@@ -12,15 +13,22 @@ type Props = {
   label?: string;
   disabled?: boolean;
   ref?: Ref<HTMLButtonElement>;
-  onClick?: () => void;
+  /** Asked first, in a dialog with these words: `onClick` runs once it is confirmed. */
+  confirm?: Confirm;
+  /** With `confirm`, a promise keeps the dialog open until it ends, and a throw shows in it. */
+  onClick?: () => unknown;
 };
 
 const button = (className: string | undefined) =>
   function Button(props: Props) {
+    const { press, dialog } = useConfirm(props.confirm, props.onClick);
     return (
-      <button ref={props.ref} type="button" className={className} aria-label={props.label} disabled={props.disabled} onClick={props.onClick}>
-        {props.children}
-      </button>
+      <>
+        <button ref={props.ref} type="button" className={className} aria-label={props.label} disabled={props.disabled} onClick={press}>
+          {props.children}
+        </button>
+        {dialog}
+      </>
     );
   };
 
@@ -66,7 +74,7 @@ export function CheckedMark({ asked }: { asked: Asked | "asking" | undefined }) 
 }
 
 /** A button that asks: a spinner covers its word while the answer comes, at the button's own size. */
-export function AskingButton(props: Props & { waits: boolean }) {
+export function AskingButton(props: Omit<Props, "confirm"> & { waits: boolean }) {
   // Busy, not disabled: a disabled button is drawn faded, which reads as unavailable.
   return (
     <button
@@ -92,12 +100,16 @@ export function ButtonSecondary(props: Props & { /** Never rejects; undefined le
   const [asking, setAsking] = useState(false);
   const [asked, setAsked] = useState<Asked>();
   const { ask } = props;
+  const { press, dialog } = useConfirm(props.confirm, props.onClick);
   if (props.off) return <Help {...props.off} about="" head={props.children} label={props.label} off />;
   if (!ask) {
     return (
-      <button ref={props.ref} type="button" className={props.pending ? "pending" : undefined} aria-label={props.label} aria-pressed={props.pending} disabled={props.disabled} onClick={props.onClick}>
-        {props.children}
-      </button>
+      <>
+        <button ref={props.ref} type="button" className={props.pending ? "pending" : undefined} aria-label={props.label} aria-pressed={props.pending} disabled={props.disabled} onClick={press}>
+          {props.children}
+        </button>
+        {dialog}
+      </>
     );
   }
   const run = () => {

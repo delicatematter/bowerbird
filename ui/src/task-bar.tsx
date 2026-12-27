@@ -4,8 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { ColumnTable, type Columns } from "./columns";
-import { Empty, ErrorBox, Joined, Loading, toOperationError, useAction, useLoad, When } from "./common";
-import { Confirm, useConfirm } from "./confirm";
+import { Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, When } from "./common";
 import { Help } from "./help";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import { type LiveMessage, useNow } from "./live";
@@ -18,7 +17,7 @@ import { STATES } from "./states";
 import { byDay, startsAt } from "./task-days";
 import { stripOf } from "./task-strip";
 import type { Task, TaskListOutput, TasksWaiting } from "./types";
-import { SEARCHING, TASK_WORDS, changeWords, clockLabel, countOf, shownError, taskRefusalWords } from "./words";
+import { CANCELING_LABEL, KEEP_LABEL, SEARCHING, TASK_WORDS, changeWords, clockLabel, countOf, shownError, taskRefusalWords } from "./words";
 
 const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.nudge.name === "task";
 
@@ -129,8 +128,6 @@ function Section({ title, tasks }: { title: string; tasks: Task[] }) {
 }
 
 function WaitingHead({ waiting }: { waiting: TasksWaiting }) {
-  const confirm = useConfirm();
-  const action = useAction();
   const { titles, last, only_searches } = waiting;
   // Scans are of no Title.
   const parts: ReactNode[] = [titles > 0 && countOf(titles, "Title"), last != null && <>last <When at={last} due /></>].filter(Boolean);
@@ -139,16 +136,14 @@ function WaitingHead({ waiting }: { waiting: TasksWaiting }) {
       <ListHead
         title={<>Waiting <span className="muted"><Joined parts={parts} /></span></>}
         add={
-          confirm.asking ? (
-            <Confirm as="div" action="Cancel all" busy={action.pending} onConfirm={() => void action.run(() => call("task_cancel", { all: true }), confirm.done)} onBack={confirm.back}>
-              {only_searches ? `Cancel the searches of ${countOf(titles, "Title")}?` : "Cancel every waiting Task?"}
-            </Confirm>
-          ) : (
-            <ButtonSecondary ref={confirm.opener} onClick={() => confirm.ask(true)}>Cancel all</ButtonSecondary>
-          )
+          <ButtonSecondary
+            confirm={{ title: only_searches ? `Cancel the searches of ${countOf(titles, "Title")}?` : "Cancel every waiting Task?", action: "Cancel all", doing: CANCELING_LABEL, cancel: KEEP_LABEL }}
+            onClick={() => call("task_cancel", { all: true })}
+          >
+            Cancel all
+          </ButtonSecondary>
         }
       />
-      {action.error && <ErrorBox error={action.error} />}
     </>
   );
 }

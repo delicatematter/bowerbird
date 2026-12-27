@@ -1,96 +1,114 @@
-// One way to ask before a destructive action, in the page.
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+// The one question before a dangerous action: a dialog with its own words and button names. A button asks it by its `confirm` (button.tsx).
+import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { ButtonDanger, ButtonPrimary } from "./button";
-import { KEEP_LABEL } from "./words";
+import { ErrorBox, announceChange, toOperationError } from "./common";
+import { Modal } from "./modal";
+import type { OperationError } from "./types";
+import { DELETING_LABEL, type DeleteWord } from "./words";
 
-/** Closes the one confirm open: opening another closes it. */
-let closeOpen: (() => void) | undefined;
-
-/**
- * Whether a confirm is open, and what it asks about. Put `opener` on the button that opens it:
- * backing out puts focus back there, since the confirm replaces it while open.
- */
-export function useConfirm<T = true>() {
-  const [asking, setAsking] = useState<T>();
-  const opener = useRef<HTMLButtonElement>(null);
-  const refocus = useRef(false);
-  const close = useRef(() => setAsking(undefined)).current;
-  const closed = () => {
-    if (closeOpen === close) closeOpen = undefined;
-  };
-  useEffect(() => closed, []);
-  useLayoutEffect(() => {
-    if (asking !== undefined || !refocus.current) return;
-    refocus.current = false;
-    opener.current?.focus();
-  }, [asking]);
-  return {
-    asking,
-    opener,
-    ask: (about: T) => {
-      if (closeOpen !== close) closeOpen?.();
-      closeOpen = close;
-      setAsking(about);
-    },
-    back: () => {
-      closed();
-      refocus.current = true;
-      setAsking(undefined);
-    },
-    /** After the action: the opener may be gone, so focus is left where it is. */
-    done: () => {
-      closed();
-      setAsking(undefined);
-    },
-  };
-}
-
-/**
- * The open confirm: the question in `children`, any `other` choice, the destructive `action`, then Keep (`back`). Focus starts on
- * it; Escape keeps.
- * The one place a destructive button is drawn (`button.danger`).
- */
-export function Confirm(props: {
-  /** Absent when it cannot be done: only Keep shows. */
-  action?: ReactNode;
-  /** The action deletes nothing: its button is not red. */
-  harmless?: boolean;
-  onConfirm: () => void;
-  onBack: () => void;
-  busy?: boolean;
-  /** The action shows disabled: it becomes possible once the confirm's own choice is made. */
-  refused?: boolean;
-  /** The way out's word, Cancel in a dialog; Keep without it. */
-  back?: string;
-  as?: "p" | "span" | "div";
+export type Confirm = {
+  /** The question, naming the thing: `Delete Profile 2160p-compressed?`. */
+  title: string;
+  /** What is lost. */
+  text?: ReactNode;
+  /** Anything more than a text: a list, a choice. */
   children?: ReactNode;
-  other?: ReactNode;
-}) {
-  const { action, harmless = false, onConfirm, onBack, busy = false, refused = false, back = KEEP_LABEL, as: Tag = "p", children, other } = props;
-  const Action = harmless ? ButtonPrimary : ButtonDanger;
+  /** The button that does it. Absent when it cannot be done: only the way out shows. */
+  action?: string;
+  /** What that button reads while it runs. */
+  doing?: string;
+  /** The way out's name. */
+  cancel?: string;
+  /** Nothing is deleted or destroyed: the button is not red. */
+  harmless?: boolean;
+  /** Still working out what it will do: it cannot be confirmed yet. */
+  busy?: boolean;
+  /** Another way to go, before the action. */
+  other?: { name: string; onPress: () => void };
+  /** The size and layout of `children` that need more room. */
+  className?: string;
+};
+
+/** The confirm of a delete. `Delete` when the thing is gone, `Remove` when it stays elsewhere. */
+export const deleteOf = (what: string, word: DeleteWord = "Delete") => ({ title: `${word} ${what}?`, action: word as string, doing: DELETING_LABEL[word] }) satisfies Confirm;
+
+const stop = (event: SyntheticEvent) => event.stopPropagation();
+
+/**
+ * The dialog itself, for a question no button can ask: one read from the server first, or one a save or a link asks.
+ * While `onConfirm`'s promise runs the dialog stays; false or a throw keeps it open, else `onClose` follows. Focus starts on
+ * the way out, so a second Enter does nothing.
+ */
+export function ConfirmDialog(props: Confirm & { onConfirm: () => unknown; onClose: () => void }) {
+  const { title, text, children, action, doing, cancel = "Cancel", harmless, busy = false, other, className = "confirm-dialog", onConfirm, onClose } = props;
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<OperationError>();
   const safe = useRef<HTMLButtonElement>(null);
   useEffect(() => safe.current?.focus(), []);
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || busy) return;
-    event.stopPropagation();
-    onBack();
+  const go = async () => {
+    setError(undefined);
+    try {
+      const work = onConfirm();
+      if (work instanceof Promise) {
+        setRunning(true);
+        if ((await work) === false) return;
+        announceChange();
+      }
+      onClose();
+    } catch (failed) {
+      setError(toOperationError(failed));
+    } finally {
+      setRunning(false);
+    }
   };
+  const close = () => !running && onClose();
+  const Action = harmless ? ButtonPrimary : ButtonDanger;
   return (
-    <Tag className="confirm" role="alert" onKeyDown={onKeyDown}>
-      {children}
-      {children != null && " "}
-      <span className="confirm-choices">
-        {other}
-        {other != null && " "}
-        {action != null && (
-          <>
-            <Action disabled={busy || refused} onClick={onConfirm}>{action}</Action>{" "}
-          </>
-        )}
-        <button ref={safe} type="button" disabled={busy} onClick={onBack}>
-          {back}
-        </button>
-      </span>
-    </Tag>
+    // React sends the dialog's events on to the row or form it was asked in, which must not act on them.
+    <span hidden onClick={stop} onSubmit={stop} onChange={stop} onPointerDown={stop}>
+      <Modal
+        label={title}
+        className={className}
+        busy={busy || running}
+        onClose={close}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          close();
+        }}
+      >
+        <div className="dialog-head">
+          <h2>{title}</h2>
+        </div>
+        {text && <p>{text}</p>}
+        {children}
+        {error && <ErrorBox error={error} />}
+        <div className="actions">
+          {other && (
+            <button type="button" disabled={running} onClick={other.onPress}>
+              {other.name}
+            </button>
+          )}
+          {action !== undefined && (
+            <Action disabled={busy || running} onClick={() => void go()}>
+              {running && doing ? doing : action}
+            </Action>
+          )}
+          <button ref={safe} type="button" disabled={running} onClick={close}>
+            {cancel}
+          </button>
+        </div>
+      </Modal>
+    </span>
   );
+}
+
+/** What a button does when pressed: `onClick`, asked first when it has a `confirm`. `dialog` is drawn beside the button. */
+export function useConfirm(confirm: Confirm | undefined, onClick: (() => unknown) | undefined): { press: () => void; dialog: ReactNode } {
+  const [asking, setAsking] = useState(false);
+  return {
+    press: () => (confirm ? setAsking(true) : void onClick?.()),
+    dialog: confirm && asking && <ConfirmDialog {...confirm} onConfirm={() => onClick?.()} onClose={() => setAsking(false)} />,
+  };
 }

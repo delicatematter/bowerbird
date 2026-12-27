@@ -768,7 +768,7 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Draft | `DraftProvider`, `useDraft`, `ui/src/draft.ts`, `OwnEdit` (UI) | | The unsaved edits of a Settings subpage or a list item's form. An `OwnEdit` is one the page saves by its own operation. |
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/trackers/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections. |
 | Modal | `Modal`, `ui/src/modal.tsx` (UI) | | The one shell every dialog opens in. It holds the keyboard until it closes. |
-| Confirm | `Confirm`, `useConfirm`, `KEEP_LABEL` (UI) | | The question a destructive action asks in place: the action, then Keep. |
+| Confirm | `Confirm`, `ConfirmDialog`, `useConfirm`, `KEEP_LABEL` (UI) | | The dialog a dangerous action asks first: what is lost, the action, then Cancel, or Keep where the action itself cancels. |
 | Panel | `useFocusBack`, `ui/src/panel.ts`, `MetadataSearch` (UI) | | What a button opens in the page, not over it. Closing it gives focus back to its opener. Not a Modal. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
 | Tables | `Tables`, `TABLES`, `Tables::at_open` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. `at_open` then rewrites what an older build stored. |

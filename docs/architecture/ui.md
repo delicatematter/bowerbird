@@ -288,17 +288,11 @@ The search is never narrower than its placeholder. A long account name gives way
 
 ## Asking and answering
 
-### Every delete asks in one dialog
-**Chose:** `DeleteDialog` (`ui/src/delete.tsx`) names the thing and what goes with it, with Delete and Cancel, and focus on Cancel. `BinButton` opens it by itself, so a bin that does not ask cannot be drawn. The dialog stays open while the delete runs, and shows a refusal inside.
-**Over:** asking in the row; an Undo.
-**Because:** a delete cannot be undone, and when each list asked in its own way, some did not ask.
+### Every dangerous action asks in one dialog
+**Chose:** a button is marked with `confirm`, its question and button names, and the dialog comes with it (`ui/src/confirm.tsx`). The action runs only once confirmed. Focus starts on the way out, so a second Enter by mistake loses nothing. The dialog stays open while the action runs, and shows a refusal inside. `BinButton` is always marked, so a bin that does not ask cannot be drawn. What a button cannot ask by itself, such as leaving a page, draws the same `ConfirmDialog`.
+**Over:** asking in the row; the browser's `confirm()`; an Undo; one dialog for deletes and a question in place for the rest.
+**Because:** most of these cannot be undone. When each place asked in its own way, some did not ask, and the safe word changed from page to page. A question in a row also needed room of its own in every table.
 **Revisit if:** people delete many things one by one in a visit.
-
-### Another destructive action asks in place
-**Chose:** one inline `Confirm` (`ui/src/confirm.tsx`): the question, the action, then Keep, with focus on Keep. One is open at a time in the whole app. When the action cannot be done, it says why and offers Keep alone. A dialog with unsaved edits asks through it before it closes.
-**Over:** a modal dialog; the browser's `confirm()`; a different safe word per page.
-**Because:** the question stays beside what it is about, and a second Enter by mistake loses nothing. The safe word used to change from page to page. Leaving a page has no row to ask beside, so it asks in a dialog.
-**Revisit if:** a question needs a choice of what to keep.
 
 ### A dialog holds the keyboard until it closes
 **Chose:** one `Modal` (`ui/src/modal.tsx`) under every dialog. The page behind is inert, Tab stays inside, and Escape and Back close it. Focus then returns to what opened it. When two are open, the top one takes the keys.

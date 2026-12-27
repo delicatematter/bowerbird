@@ -77,15 +77,41 @@ Paths are under `ui/src/`.
 | Secondary button | Any other action; with `ask`, a Check that spins while it runs, then leaves a check or a cross with its reason (`AskedMark`); with `off`, disabled in its place, its tooltip saying why | `ButtonSecondary` from `button.tsx` | `--raised` `--line` `--success` `--error` |
 | Connect button | Every test of a thing at an address, with the values in view and saving nothing: Connect, then the film reel, a check, or a cross with the reason beside it. The row's other buttons are its children | `ConnectButton` from `connect-button.tsx` | `--raised` `--line` `--success` `--error` |
 | Checked field's mark | What a field's check came to ([rule 76](design-language.md#words-hints-and-states)), after its button: the spinner, a check, an amber mark or a cross, each with its reason | `CheckedMark` from `button.tsx`; for a folder `FolderMark` from `folder-check.tsx` | `--beam` `--success` `--attention` `--error` |
-| Danger button | The one red delete | `ButtonDanger` from `button.tsx` | `--red` |
 | Link button | A quiet action that reads as a link | `ButtonLink` from `button.tsx` | `--dim` `--ink` |
 | Copy button | Copies a text, then says so | `ButtonCopy` from `button.tsx` | as Primary button |
-| Delete bin | Asks in the delete dialog, then deletes a row; gray, red on hover | `BinButton` from `bin.tsx` | `--dim` `--error` |
+| Delete bin | Deletes a row, asked first; gray, red on hover | `BinButton` from `bin.tsx`; `text` says what else goes, `refused` why it cannot | `--dim` `--error` |
 | Reset glyph | Puts a value back; the one wordless button | `ResetIconButton` from `icons.tsx` | `--dim` `--ink` |
 | Connect answer | What one Connect over several things came to for one of them, in its own place: a spinner, then a check, or a cross with the reason | `ConnectAnswer` from `connect-button.tsx` | `--success` `--error` |
 | Order arrows | A row's place in an order a person sets, and moving it | `MoveArrows` from `move-arrows.tsx` | `--dim` |
-| Delete dialog | Names the thing ("Delete Profile 4k-web?"), then Delete and Cancel; every delete that is not a bin opens it from its own button | `AskDelete` from `delete.tsx` | `--red` `--error` `--white` |
-| Destroy | Asks in place before a step that is not a delete, or whose plan needs the page; the red button, or the primary one when the step deletes nothing (`harmless`) | `useConfirm`, `Confirm` from `confirm.tsx` | `--red` `--error` `--white` |
+| Confirm | Asked by a button before a dangerous action ([below](#a-button-that-needs-confirmation)) | `confirm` on `ButtonSecondary`, `ButtonPrimary` or `ButtonLink`; `deleteOf` from `confirm.tsx` for a delete | `--red` `--error` `--white` |
+
+### A button that needs confirmation
+
+A button needs one when its action deletes, removes, cancels or destroys something, or when it can cost the person something they cannot take back, such as a sign-in at a Tracker. Dismiss, and closing with nothing changed, ask nothing. A big change shows a Preview instead ([rule 67](design-language.md#editing-and-saving)).
+
+Mark the button with `confirm`. The dialog comes with it, and `onClick` runs only once it is confirmed:
+
+```tsx
+<ButtonSecondary
+  confirm={{ title: "Cancel every waiting Task?", action: "Cancel all", cancel: KEEP_LABEL }}
+  onClick={() => call("task_cancel", { all: true })}
+>
+  Cancel all
+</ButtonSecondary>
+
+<ButtonSecondary confirm={{ ...deleteOf(`Tracker ${name}`), text: TRACKER_SECRETS_GO }} onClick={remove}>
+  Delete…
+</ButtonSecondary>
+```
+
+- **`title` is the question, and names the thing:** "Delete Profile 4k-web?", never "Are you sure?".
+- **`text` names what is lost,** in one line without a full stop. Leave it out when the title says it all. Where files are deleted from disk it says "permanently".
+- **`action` repeats the title's verb:** `Delete`, `Remove and delete`, `Cancel all`. `doing` is what it reads while it runs.
+- **`cancel` is Cancel,** unless the action itself cancels something: then it is `KEEP_LABEL`.
+- **`harmless` is for an action that deletes nothing.** Its button is not red (rule 13).
+- **`children` holds more than a text,** such as a list of files or a choice. `busy` holds the action while that is worked out, and leaving out `action` shows only the way out.
+
+`onClick` returns its promise: the dialog stays until it ends and shows what refused it.
 
 ## Hints and states
 
@@ -139,10 +165,11 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Dialog | A form over the page; asks before dropping edits | `Dialog`, `DraftDialog` from `form.tsx` | `--panel` `--radius` `--line-strong` `--shadow-dialog` `--scrim` `--layer-dialog` |
 | Agent Instructions | The text that tells an agent how to add or change an Adapter, selected, with Copy and Close | `AgentInstructions` from `agent-instructions.tsx` | as above |
+| Confirm dialog | The confirm for a question no button can ask by itself: one read from the server first (Cancel of a download), or one a save, a link or a closing dialog asks | `ConfirmDialog` from `confirm.tsx` | Confirm tokens |
 | Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` | as above |
 | Preview | What a save would change, estimated, asked before it is saved. Only the Tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
-| Save confirm | A small dialog a page asks before its Save. `wordsOf` says what the save does, or nothing to ask nothing: a changed name of new files on Storage (`namesWords`) | `useSaveConfirm` from `save-confirm.tsx` | `Confirm` tokens |
-| Client switch | The Save confirm asked before a save that chooses another download client, or gives it another address, while downloads are in progress in the one before | `useClientSwitch` from `client-switch.tsx` | `Confirm` tokens |
+| Save confirm | The confirm a page asks before its Save. `wordsOf` says what the save does, or nothing to ask nothing: a changed name of new files on Storage (`namesWords`) | `useSaveConfirm` from `save-confirm.tsx` | Confirm tokens |
+| Client switch | The Save confirm asked before a save that chooses another download client, or gives it another address, while downloads are in progress in the one before | `useClientSwitch` from `client-switch.tsx` | Confirm tokens |
 | Start searches switch | Whether a change of many Titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` | `Checkbox` tokens, `--dim` |
 | Rule conditions | What a rule tests, edited: All conditions or Any condition, then a fact, a test and values each; `only` holds it to one fact | `Conditions`, `Part` from `tag-rule-dialog.tsx` | `.rule-condition` |
 | Tag rule dialog | One Tag rule: its name, conditions, Tag changes and the Titles it matches | `TagRuleDialog` from `tag-rule-dialog.tsx` | `Dialog` tokens, `.tag` |

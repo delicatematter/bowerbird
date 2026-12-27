@@ -20,7 +20,7 @@ import {
 } from "../common";
 import { NotFound } from "../not-found";
 import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
-import { AskDelete } from "../delete";
+import { deleteOf } from "../confirm";
 import type { LiveMessage } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Help } from "../help";
@@ -544,19 +544,17 @@ function useAnswers(warning: WarningDetail) {
         {warning.answers.map((choice) => {
           const AnswerButton = choice === "cancel" ? ButtonSecondary : ButtonPrimary;
           return choice === "remove" ? (
-            <AskDelete
+            <ButtonSecondary
               key={choice}
-              word="Remove"
-              what={film ? nameAndYear(film.name, film.year) : episodes || "these episodes"}
-              onDelete={() => call("warning_answer", { warning_id: warning.id, answer: choice }).then(() => setSent(choice))}
-              button={(ask) => (
-                <button type="button" disabled={action.pending} onClick={ask}>
-                  {WARNING_ANSWER_LABEL.remove}…
-                </button>
-              )}
+              disabled={action.pending}
+              confirm={{
+                ...deleteOf(film ? nameAndYear(film.name, film.year) : episodes || "these episodes", "Remove"),
+                text: film ? want && "Its Want is canceled" : "If nothing else is on disk, the show is removed too.",
+              }}
+              onClick={() => call("warning_answer", { warning_id: warning.id, answer: choice }).then(() => setSent(choice))}
             >
-              {film ? want && <p>Its Want is canceled</p> : <p>If nothing else is on disk, the show is removed too.</p>}
-            </AskDelete>
+              {WARNING_ANSWER_LABEL.remove}…
+            </ButtonSecondary>
           ) : (
             <AnswerButton key={choice} disabled={action.pending} onClick={() => answer(choice)}>
               {warningAnswerLabel(warning.kind, choice)}

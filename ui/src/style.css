@@ -521,7 +521,7 @@ button.primary:disabled:hover {
   color: var(--ink);
 }
 
-/* Drawn only by Confirm. Filled, so it outweighs Keep with color off too. */
+/* Drawn only by ConfirmDialog. Filled, so it outweighs the way out with color off too. */
 button.danger {
   background: var(--red);
   border-color: var(--red);
@@ -1203,11 +1203,6 @@ main {
 /* The Import tab's head holds only Scan; out of the flow so no gap, yet still a live region. */
 .library-scan-state:empty {
   position: absolute;
-}
-
-.library-scan .confirm {
-  flex-basis: 100%;
-  justify-content: flex-end;
 }
 
 .page-head + .section-title {
@@ -3052,11 +3047,7 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   width: min(720px, 100%);
 }
 
-.dialog.leave-dialog {
-  width: min(560px, 100%);
-}
-
-.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog) {
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) {
   gap: var(--space-9);
   padding: var(--space-9);
 }
@@ -3066,15 +3057,15 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   padding: var(--space-9);
 }
 
-.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog, .title-preview) {
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .title-preview) {
   line-height: 22px;
 }
 
-.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog, .title-preview) .dialog-head > h2 {
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .title-preview) .dialog-head > h2 {
   line-height: 30px;
 }
 
-.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog) > .actions {
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) > .actions {
   margin-top: 0;
   padding-top: var(--space-8);
   border-top: 1px solid var(--line);
@@ -3283,32 +3274,6 @@ table:not(.rows) > tbody > tr.current .tag.edited {
 .tag button.link:hover {
   background: var(--raised);
   color: var(--ink);
-}
-
-.confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4) var(--space-6);
-  margin: 0;
-}
-
-/* The two choices never part across a wrap. */
-.confirm-choices {
-  display: inline-flex;
-  gap: var(--space-6);
-}
-
-/* An episode's cell is narrower than Cancel's three. */
-.seasons .confirm-choices {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  row-gap: var(--space-4);
-}
-
-.confirm ul {
-  flex-basis: 100%;
-  margin: 0;
 }
 
 /* Collapsible items: a season, an Activity Job. */
@@ -4131,11 +4096,6 @@ code.path {
 
 code.path > span {
   white-space: nowrap;
-}
-
-/* The buttons keep their room under the confirm row, so no column moves. */
-.cancel-download.asking > * {
-  visibility: hidden;
 }
 
 /* Cancel's own column, so no row is taller for it. */
@@ -5209,15 +5169,15 @@ table.account-list td[data-label="User"] {
   outline: none;
 }
 
-.dialog.delete-dialog {
+.dialog.confirm-dialog {
   width: min(30rem, 100%);
 }
 
-.delete-dialog h2 {
+.confirm-dialog h2 {
   overflow-wrap: anywhere;
 }
 
-.delete-dialog p {
+.confirm-dialog p {
   margin: 0;
 }
 
@@ -6129,11 +6089,6 @@ li.skipped .setup-step-word {
     top: 16px;
   }
 
-  /* Three choices pass 390 px: on one line they scrolled the table under them sideways. */
-  .confirm-choices {
-    flex-wrap: wrap;
-  }
-
   /* A dialog is the whole screen. */
   .dialog-backdrop {
     padding: 0;
@@ -6147,7 +6102,7 @@ li.skipped .setup-step-word {
     border-radius: 0;
   }
 
-  .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog, .title-preview) {
+  .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .title-preview) {
     padding: var(--space-7);
   }
 
@@ -6230,10 +6185,6 @@ li.skipped .setup-step-word {
 
   .page-head .library-scan-state:not(:only-child) {
     flex-basis: 100%;
-  }
-
-  .library-scan .confirm {
-    justify-content: flex-start;
   }
 
   .save-bar.top {
@@ -7775,9 +7726,8 @@ table.file-copies td {
   width: min(56rem, 100%);
 }
 
-.apply-actions {
-  display: flex;
-  gap: var(--space-4);
+.organizer-dialog > .actions {
+  margin-top: 0;
 }
 
 /* ---- Tuner: Settings sections on top, Fitting below; the page scrolls as every Settings page does. */
