@@ -13,7 +13,7 @@ import { Checkbox } from "./checkbox";
 import { restarted } from "./live";
 import { addLeaveGuard } from "./router";
 import { Help, HintScope, tipText } from "./help";
-import { ConfirmDialog, deleteOf } from "./confirm";
+import { ConfirmDialog } from "./confirm";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
 import { afterPress } from "./press";
@@ -555,7 +555,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const restarts: StateWord[] = marked.restarts ? [{ word: "Restarts", why: marked.restarts }] : [];
   if (field.shape === "group") {
     const pin: StateWord[] = marked.pinned ? [{ word: "Pinned", why: marked.pinned }] : [];
-    return <Group field={field} access={access} name={name} value={value} tip={tip} about={described} states={[...pin, ...restarts]} />;
+    return <Group field={field} access={access} name={name} tip={tip} about={described} states={[...pin, ...restarts]} />;
   }
   const error = off ? undefined : errors.errorOf(field.key);
   const origin = simple(field) || field.pinned ? originMark(field, changed, access.origin?.(field.key), above) : undefined;
@@ -749,60 +749,10 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; p
   );
 }
 
-function Group(props: { field: Field; access: Access; name: string; value: unknown; tip: string; about?: string; states: StateWord[] }) {
-  const { field, access, name, value, tip, about, states } = props;
-  const unset = value === null || value === undefined;
-  const disabled = access.disabled || field.pinned != null;
+function Group(props: { field: Field; access: Access; name: string; tip: string; about?: string; states: StateWord[] }) {
+  const { field, access, name, tip, about, states } = props;
   const error = access.errorOf(field.key);
   const refusal = error && <FieldError>{error}</FieldError>;
-  // Edit opens the keys without drafting anything: the first value typed drafts the group whole.
-  const [open, setOpen] = useState(false);
-  // Removed, or put back by Cancel: closed again.
-  useEffect(() => {
-    if (unset) setOpen(false);
-  }, [unset]);
-  // Unset: one row like any key.
-  if (unset && !open) {
-    return (
-      <div className="field" data-key={field.key}>
-        <FieldKey name={name} origin={states.length > 0 && <StateMarks tip={tip} name={name} id={about} states={states} />}>
-          {states.length === 0 && <Help tip={tip} about={name} id={about} />}
-        </FieldKey>
-        <div className="field-value">
-          {field.pinned ? <span className="pinned-value">{NOT_SET}</span> : <span className="pill pill-off">{NOT_SET}</span>}
-          {field.nullable && !field.pinned && (
-            <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => setOpen(true)}>
-              Edit
-            </button>
-          )}
-          {refusal}
-        </div>
-      </div>
-    );
-  }
-  const start = unset ? defaults(field) : undefined;
-  const under = (key: string) => (key.startsWith(`${field.key}.`) ? key.slice(field.key.length + 1) : undefined);
-  // Opened and not yet typed in: the keys read the start, unchanged.
-  const inner: Access =
-    start === undefined
-      ? access
-      : {
-          ...access,
-          read: (key) => {
-            const rest = under(key);
-            if (rest === undefined) return access.read(key);
-            const shown = at(start, rest);
-            return { value: shown, original: shown };
-          },
-          write: (key, next) => {
-            const rest = under(key);
-            access.write(rest === undefined ? key : field.key, rest === undefined ? next : withAt(start, rest, next));
-          },
-        };
-  const remove = () => {
-    setOpen(false);
-    if (!unset) access.write(field.key, null);
-  };
   return (
     <fieldset className="field-group" data-key={field.key}>
       <legend>
@@ -814,17 +764,9 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
         {refusal}
       </legend>
       {field.fields.map((child) => (
-        <FieldEditor key={child.key} field={child} access={inner} above={field} />
+        <FieldEditor key={child.key} field={child} access={access} above={field} />
       ))}
       {access.rows?.(field)}
-      {/* After the keys, never where Edit was: a second click there removes nothing. */}
-      {field.nullable && !field.pinned && (
-        <div className="group-end">
-          <ButtonSecondary label={`Remove ${name}`} disabled={disabled} confirm={deleteOf(name, "Remove")} onClick={remove}>
-            Remove
-          </ButtonSecondary>
-        </div>
-      )}
     </fieldset>
   );
 }

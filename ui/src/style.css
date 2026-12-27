@@ -5030,26 +5030,6 @@ table.rows td.row-end > .field-error {
   margin-left: var(--space-7);
 }
 
-/* OIDC's keys: one column on the key grid of the keys around it, so every value starts at the same left edge. */
-.field-group[data-key="auth.oidc"] {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.field-group[data-key="auth.oidc"] > .field {
-  padding-left: 0;
-  border-top: 1px solid var(--line-faint);
-  box-shadow: none;
-}
-
-.field-group[data-key="auth.oidc"] > .field::before {
-  left: -10px;
-}
-
-.field-group[data-key="auth.oidc"] > .group-end {
-  padding-left: 0;
-  box-shadow: none;
-}
-
 /* A Sign-in list leaves the gap other blocks leave before the next. */
 table.account-list {
   margin-bottom: var(--space-6);
@@ -5058,12 +5038,6 @@ table.account-list {
 /* An email is one long word: it breaks rather than widen the table past its page. */
 table.account-list td[data-label="User"] {
   overflow-wrap: anywhere;
-}
-
-.group-end {
-  grid-column: 1 / -1;
-  padding: var(--space-4) 0 var(--space-4) var(--space-7);
-  box-shadow: inset 1px 0 0 var(--line);
 }
 
 .field-group legend .group-name {

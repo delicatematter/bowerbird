@@ -88,11 +88,6 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Over:** one fixed column, or one for all pages; a break at `_`.
 **Because:** a key that wrapped in a fixed column read as two keys. One column for every page left short keys far from their values. A break at `_` cuts a name in two.
 
-### An unset group opens on Edit and drafts nothing
-**Chose:** an unset group's Edit opens its keys, and nothing is drafted until one is typed in. Its Remove follows its keys.
-**Over:** drafting the group as it opens; Remove in Edit's place.
-**Because:** a second click where Edit was would remove the group.
-
 ### A typed name is made valid as it is typed
 **Chose:** every field for a new name passes the text through `typedName`, so only a taken name is refused.
 **Over:** changing half of it and refusing the rest.
