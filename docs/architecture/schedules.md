@@ -52,7 +52,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Because:** a switch that can disagree with its feature only misleads. Once a day is enough for a certificate, which renews a third of its lifetime before the end (BEHAVIORS.md 9.44). A failed request backs off by its own rule.
 
 ### `metadata_refresh` is fixed
-**Chose:** it is always on, every hour. `ScheduleDefault::fixed` says so, `schedule_set` refuses a change to it, and what an older build stored is not read. Run now works.
+**Chose:** it is always on, every hour. `ScheduleDefault::fixed` says so, `schedule_set` refuses a change to it, and what an older build stored is not read. Run now starts the same run early.
 **Over:** a switch and a `when` like the others.
 **Because:** how often a Title is looked up is decided by [the age of its facts](metadata.md#every-filled-title-is-looked-up-again-by-its-release-date), not by how often the Schedule looks. A rarer look only makes facts stale, and TMDB's terms cap their age.
 

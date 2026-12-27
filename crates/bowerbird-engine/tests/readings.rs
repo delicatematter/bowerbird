@@ -1327,7 +1327,7 @@ async fn a_pack_is_read_with_its_season_as_it_is_when_its_files_are_first_known(
             ..parcel_planet(true)
         });
         lib.now += WEEK;
-        let refreshed = lib.engine.refresh_titles_since(lib.now, false).await;
+        let refreshed = lib.engine.refresh_titles_since(lib.now).await;
         refreshed.unwrap();
         lib.engine.work_background_at(lib.now).await.unwrap();
         lib.settle().await;

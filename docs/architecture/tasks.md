@@ -144,7 +144,7 @@ It is set only where items come in bulk: today by `task_handlers::background_ref
 
 Background Tasks have runs of their own, so `newest_run` and all that reads it, such as the counts, Cancel all and the four places, never meet one. The Task worker runs none. `Engine::work_background_at` takes one a second, on a call budget. `task_list` adds them after the others, and every page asks `without_background`. A run with a Title that keeps failing never ends, so its ended Tasks are deleted one by one after 30 days.
 **Over:** hiding them in the UI alone, where counts by state and pages of 200 would still hold them; a table of their own; a queue in memory.
-**Because:** a Run now on a large library is hundreds of lookups that change nothing a person would act on. In the list they would bury the Tasks a person queued, and in its four places they would hold them up. Stored, they go on after a restart. The cost: a page cannot cancel a Run now.
+**Because:** a run on a large library is hundreds of lookups that change nothing a person would act on. In the list they would bury the Tasks a person queued, and in its four places they would hold them up. Stored, they go on after a restart. The cost: a page cannot cancel a run.
 **Revisit if:** a second kind needs another pace than one call budget.
 
 ### One search per Title of many is a bulk Task

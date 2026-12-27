@@ -39,7 +39,7 @@ async fn episodes(world: &World, title_id: &TitleId) -> Vec<(u32, u32, String)> 
 
 /// The `metadata_refresh` run started at `at`, and the background Tasks at `at`.
 async fn run(engine: &Engine, at: i64) {
-    engine.refresh_titles_since(at, false).await.unwrap();
+    engine.refresh_titles_since(at).await.unwrap();
     engine.work_background_at(at).await.unwrap();
 }
 
@@ -221,12 +221,8 @@ async fn refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went(
     let engine = &rig.engine;
     let registry = refreshing(&rig);
 
-    let background = engine.refresh_titles_since(now() + DAY, true).await;
-    assert_eq!(
-        background.unwrap().titles,
-        2,
-        "which count for nothing below"
-    );
+    let background = engine.refresh_titles_since(now() + 200 * DAY).await;
+    assert_eq!(background.unwrap(), 2, "which count for nothing below");
     let started = call(&registry, "title_refresh", json!({})).await;
     assert_eq!(started, json!({"refreshed": [], "refreshing": 2}));
     let again = call(&registry, "title_refresh", json!({})).await;

@@ -7,7 +7,7 @@ use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, ErrorKind};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
-use bowerbird_engine::{Engine, OWN, Polls, QueuedLookUps};
+use bowerbird_engine::{Engine, OWN, Polls};
 use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
 use bowerbird_library::LibraryScanInput;
 use bowerbird_lists::{Followed, List, Lists};
@@ -319,25 +319,15 @@ fn metadata_refresh(e: Engine) -> Work {
     work(move |run: Run| {
         let engine = e.clone();
         async move {
-            let queued = engine
-                .refresh_titles_since(run.started_at, run.asked)
+            let due = engine
+                .refresh_titles_since(run.started_at)
                 .await
                 .map_err(|e| e.message)?;
             // Background work logs no `schedule_ran`; what a look-up changes logs its own Events.
-            Ok(Outcome::nothing_if(true, look_ups_queued(queued)))
+            let said = format!("{} queued for a look-up", count(due, "due Title"));
+            Ok(Outcome::nothing_if(true, said))
         }
     })
-}
-
-/// The Library's own count first, so it reads the same here as there.
-fn look_ups_queued(QueuedLookUps { titles, in_library }: QueuedLookUps) -> String {
-    let others = titles.saturating_sub(in_library);
-    let more = match others {
-        0 => String::new(),
-        others => format!(" and {others} more"),
-    };
-    let held = count(in_library, "Title");
-    format!("{held} in the Library{more} queued for a look-up")
 }
 
 fn prune(r: Retention) -> Work {
@@ -410,7 +400,11 @@ fn count(n: usize, what: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::id::ProfileId;
+    use bowerbird_core::plugin::{PartMetadata, TitleMetadata};
+    use bowerbird_core::{EventBus, ExternalIds, Kind, Scope, date};
     use bowerbird_engine::Polls;
+    use bowerbird_wants::want::{self, NewWant};
     use serde_json::{Value, json};
 
     use crate::testing::call_on as call;
@@ -495,7 +489,7 @@ mod tests {
         assert_eq!(outcome("stuck_downloads"), "no download client answered");
         assert_eq!(
             outcome("metadata_refresh"),
-            "0 Titles in the Library queued for a look-up"
+            "0 due Titles queued for a look-up"
         );
         assert_eq!(outcome("pruning"), "0 Events and 0 Jobs pruned");
         assert_eq!(outcome("watch_sync"), super::NO_WATCH_SYNC);
@@ -534,6 +528,53 @@ mod tests {
         let tasks = call(&app.registry, "task_list", json!({})).await;
         assert_eq!(tasks["queued"], 1, "{tasks}");
         assert_eq!(tasks["items"][0]["change"]["kind"], "media_path.scan");
+    }
+
+    /// Run now on `metadata_refresh` queues what the hourly run would: the film whose facts are
+    /// too old, not the one looked up just now, and none twice.
+    #[tokio::test]
+    async fn run_now_on_metadata_refresh_queues_only_the_titles_that_are_due() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = crate::app_offline(dir.path());
+        let matched = |name: &'static str, tmdb: u64, days: i64| {
+            app.store.call(move |c| {
+                let bus = EventBus::default();
+                let ids = ExternalIds {
+                    tmdb_id: Some(tmdb),
+                    ..ExternalIds::default()
+                };
+                let new = NewWant {
+                    kind: Kind::Film,
+                    name: name.into(),
+                    year: Some(2000),
+                    ids: ids.clone(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new("any"),
+                };
+                let id = want::add(c, &bus, new, "local")?.id;
+                let metadata = TitleMetadata {
+                    ids,
+                    parts: vec![PartMetadata::default()],
+                    ..TitleMetadata::new(Kind::Film, name, Some(2000))
+                };
+                let (today, now) = (date::today(), date::now_seconds());
+                let adopts = want::adopts_nothing();
+                let film =
+                    want::match_title(c, &bus, &id, &metadata, None, &today, now, &adopts, None)?;
+                want::set_looked_up(c, &film.title.id, now - days * 86_400, true)
+            })
+        };
+        matched("Harbor Film", 7001, 200).await.unwrap();
+        matched("Quay Film", 7002, 1).await.unwrap();
+        for _ in 0..2 {
+            let input = json!({"schedule_id": "metadata_refresh"});
+            let started = call(&app.registry, "schedule_run", input).await;
+            let run = crate::ended(&app, &started).await;
+            assert_eq!(run["outcome"], "1 due Title queued for a look-up");
+        }
+        let tasks = call(&app.registry, "task_list", json!({})).await;
+        assert_eq!(tasks["total"], 1, "{tasks}");
+        assert_eq!(tasks["items"][0]["name"], "Harbor Film");
     }
 
     /// Turning `sync_watch_data` on runs `watch_sync` at once, saved off it runs

@@ -132,7 +132,8 @@ pub(crate) fn refresh_age(title: &Title, parts: &[Part], now: i64) -> i64 {
         Some(FIVE_YEARS..) => 180 * DAY,
         Some(MONTH..) => 30 * DAY,
         _ if show => 30 * DAY,
-        _ => 7 * DAY,
+        Some(0..) => 7 * DAY,
+        _ => DAY,
     }
 }
 
@@ -482,10 +483,12 @@ mod tests {
         };
         let (running, ended) = (ShowStatus::Continuing, ShowStatus::Ended);
         for (case, (title, parts), days) in [
-            ("film with no date or year", film(None, None), 7),
-            ("film of this year, no date", film(None, Some(2024)), 7),
+            ("film with no date or year", film(None, None), 1),
+            ("film of this year, no date", film(None, Some(2024)), 1),
             ("film of an old year, no date", film(None, Some(2004)), 180),
-            ("film not out yet", film(Some(-90), None), 7),
+            ("film not out yet", film(Some(-90), None), 1),
+            ("film out tomorrow", film(Some(-1), None), 1),
+            ("film out today", film(Some(0), None), 7),
             ("film out 29 days", film(Some(29), None), 7),
             ("film out 30 days", film(Some(30), None), 30),
             ("film out just under 5 years", film(Some(1825), None), 30),

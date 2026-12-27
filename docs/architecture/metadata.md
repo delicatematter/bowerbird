@@ -317,12 +317,13 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Revisit if:** a caller needs to know which Parts each show gained.
 
 ### Every filled Title is looked up again by its release date
-**Chose:** one Schedule, `metadata_refresh`, hourly. A run queues each filled Title whose stored facts are too old:
+**Chose:** one Schedule, `metadata_refresh`, hourly. A run, on time or by Run now, queues each filled Title whose stored facts are too old:
 
 | The Title | Its facts are good for |
 |---|---|
 | a show that still airs: its status is not ended | 1 day |
-| a film released under a month ago, not released yet, or undated | 7 days |
+| a film not released yet, or undated | 1 day |
+| a film released under a month ago | 7 days |
 | a film released at least a month ago, or a show that has ended | 30 days |
 | a film released, or a show ended, at least 5 years ago | 180 days |
 
@@ -335,8 +336,8 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 - No Warning says that facts are old.
 - [A feed Release for an unlisted episode](searching.md#a-feed-release-for-an-unlisted-episode-looks-its-show-up-again) still looks its show up at once.
 
-**Over:** every Title at one age, five months, with a Warning past six; a second rule for wanted shows and films not out yet; asking as rarely as the relay does; a day's wait for every lookup that got no metadata, which held a Title back long after the relay was asked again.
-**Because:** a show that airs changes daily, and an old film hardly ever. The relay keeps its own cache with its own clock, so it is what spares the sources, and Bowerbird can ask often enough that its own facts are not stale. The budget bounds a run whatever is due: a 5,000-Title library whose facts are all too old after an upgrade takes at least 1.4 hours through the relay. With 300 shows that air, 100 films new or to come, 1,600 Titles under 5 years and 3,000 older, it then sends about 16 an hour.
+**Over:** a Run now that looks up every Title or skips a wait; every Title at one age, five months, with a Warning past six; a second rule for wanted shows and films not out yet; asking as rarely as the relay does; a day's wait for every lookup that got no metadata, which held a Title back long after the relay was asked again.
+**Because:** a show that airs and the date of a film to come change any day, and an old film hardly ever. The relay keeps its own cache with its own clock, so it is what spares the sources, and Bowerbird can ask often enough that its own facts are not stale. The budget bounds a run whatever is due: a 5,000-Title library whose facts are all too old after an upgrade takes at least 1.4 hours through the relay. With 300 shows that air, 100 films new or to come, 1,600 Titles under 5 years and 3,000 older, it then sends about 20 an hour.
 **Revisit if:** a source's limit falls below 60 calls a minute.
 
 ### Text that nothing refreshes is dropped
@@ -344,11 +345,6 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Over:** deleting those Events, which loses an open Want's history; dropping the text when the Title is removed; clearing `metadata_at`, after which nothing would refill a canceled Want's Title.
 **Because:** Activity names a Title by name and year, and the rest serves no history. A show's status and orders decide whether its Want is done and which episodes a pack holds, so dropping them would change what is downloaded. The log refuses updates and the store is frozen, so delete and insert is the only way.
 **Revisit if:** something that reads Events needs one of those fields.
-
-### Run now of `metadata_refresh` looks up every filled Title once
-**Chose:** a `schedule_run` of `metadata_refresh` queues a Task for every filled Title in the Library, whatever its age, and starts the ones put off. The File cache answers as for a run on time.
-**Over:** a second Schedule; going past the File cache, which Settings > Metadata can empty instead.
-**Because:** a fact a newer build stores, such as a rating, would take up to 180 days to reach an old film. Run now brings it in minutes.
 
 ## Code and tests
 

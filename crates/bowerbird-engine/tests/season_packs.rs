@@ -796,7 +796,7 @@ impl Run {
                     (self.metadata.parts).retain(|part| part.number != Some(number));
                     self.engine = self.restarted();
                     (self.engine)
-                        .refresh_titles_since(bowerbird_core::date::now_seconds(), false)
+                        .refresh_titles_since(bowerbird_core::date::now_seconds())
                         .await
                         .unwrap();
                     self.engine.work_background_at(self.now).await.unwrap();

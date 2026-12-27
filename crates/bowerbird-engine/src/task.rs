@@ -822,19 +822,6 @@ pub(crate) fn background_titles(
     Ok(queued)
 }
 
-/// The background Tasks put off to a later time may start now.
-pub(crate) fn start_put_off(connection: &Connection, kinds: &Kinds) -> Result<(), StoreError> {
-    if let Some(run) = waiting_run_of(connection, kinds, true)? {
-        connection.execute(
-            "UPDATE task SET body = json_remove(body, '$.not_before')
-             WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
-                 AND json_extract(body, '$.not_before') IS NOT NULL",
-            [&run],
-        )?;
-    }
-    Ok(())
-}
-
 /// The next background Task that may start at `now`, now running: one asked to run now, then in
 /// the order queued, then those put off. They hold no place and no Title. One runs at a time, so
 /// a running one is left over from an end that could not be stored, and runs again.

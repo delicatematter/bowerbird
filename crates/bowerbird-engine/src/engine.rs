@@ -1716,19 +1716,12 @@ impl Engine {
 
     /// The `metadata_refresh` run started at `since`: queues a background `title.refresh` Task
     /// for each filled Title whose facts are older than its [`pacing::refresh_age`] or lack what
-    /// Tag rules read; with `every` (a Run now), for all that are not removed.
+    /// Tag rules read, and answers how many are due, those with a Task that waits included.
     /// [`Engine::work_background_at`] runs them.
-    pub async fn refresh_titles_since(
-        &self,
-        since: i64,
-        every: bool,
-    ) -> Result<QueuedLookUps, OperationError> {
+    pub async fn refresh_titles_since(&self, since: i64) -> Result<usize, OperationError> {
         let kinds = self.kinds();
-        let (mut due, waiting, in_library) = (self.inner.store)
+        let (mut due, waiting) = (self.inner.store)
             .call(move |c| {
-                if every {
-                    task::start_put_off(c, &kinds)?;
-                }
                 let missing = want::without_facts(c)?;
                 let mut due = Vec::new();
                 for (title, filled_at) in want::filled_titles(c)? {
@@ -1736,20 +1729,14 @@ impl Engine {
                     let age = pacing::refresh_age(&title, &parts, since);
                     let good_for = if missing.contains(&title.id) { 0 } else { age };
                     let due_at = filled_at.saturating_add(good_for);
-                    if (every && !title.removed) || due_at <= since {
+                    if due_at <= since {
                         due.push((age, due_at, filled_at, title.id));
                     }
                 }
-                let waiting = task::background_titles(c, &kinds)?;
-                Ok((due, waiting, want::library_titles(c)?))
+                Ok((due, task::background_titles(c, &kinds)?))
             })
             .await?;
-        let queued = QueuedLookUps {
-            titles: due.len(),
-            in_library: (due.iter())
-                .filter(|(.., id)| in_library.contains(id))
-                .count(),
-        };
+        let titles = due.len();
         // What changes most often goes first.
         due.sort_by_key(|(age, due_at, ..)| (*age, *due_at));
         let tasks = (due.into_iter())
@@ -1758,7 +1745,7 @@ impl Engine {
             .map(|(.., id)| crate::task_handlers::background_refresh(id, since))
             .collect();
         self.queue_tasks(tasks).await?;
-        Ok(queued)
+        Ok(titles)
     }
 
     /// Advances every running Job as far as it goes now, file work included. A failing Job
@@ -10092,14 +10079,6 @@ async fn held_back(indexer: &dyn IndexerProtocol, error: &OperationError) -> Opt
         why: NotSearched::RateLimited,
         until: date::now_seconds().saturating_add(asked_to_wait(error)?),
     })
-}
-
-/// The Titles whose look-up a `metadata_refresh` run queued, or that wait for one already.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QueuedLookUps {
-    pub titles: usize,
-    /// Those with a file on disk, which the Library counts. The rest are Wants and removed films.
-    pub in_library: usize,
 }
 
 /// How the lookup of a stored Title ended.
