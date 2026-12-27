@@ -11,7 +11,7 @@ use crate::operation::{ErrorKind, OperationError};
 use crate::text_enum;
 use crate::title::Numbering;
 
-/// Lowercase letters and digits, words joined with `-`: `science-fiction`, `1990s`.
+/// Lowercase letters and digits, joined with `-`: `science-fiction`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub struct Tag(String);

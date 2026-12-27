@@ -7,17 +7,16 @@ use crate::span::Span;
 use crate::text_enum;
 
 text_enum! {
-    /// One of Bowerbird's timed jobs.
     #[derive(PartialOrd, Ord)]
     pub enum ScheduleName ("schedule") {
         NewReleases = "new_releases" (was "feed_poll"),
-        /// Only in what an older build stored: it is no Schedule now.
+        /// No Schedule now.
         MissingSearch = "missing_search",
         SearchAgain = "search_again" (was "needs_upgrading"),
         StuckDownloads = "stuck_downloads",
         LibraryScan = "library_scan",
         MetadataRefresh = "metadata_refresh",
-        /// Only in what an older build stored: `metadata_refresh` took its place.
+        /// Now `metadata_refresh`.
         TitleRefresh = "title_refresh",
         Pruning = "pruning",
         WatchSync = "watch_sync",

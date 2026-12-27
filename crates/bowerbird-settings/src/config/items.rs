@@ -117,7 +117,6 @@ impl std::fmt::Display for ItemError {
     }
 }
 
-/// One item.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Change {
@@ -125,8 +124,8 @@ pub struct Change {
     pub id: ConfigItemId,
     /// The whole item. Null deletes it.
     pub item: Option<Value>,
-    /// The item as you read it, before your edits: only they are saved, onto the item as it is
-    /// now, and one of a part changed since is refused. Without it, `item` replaces the whole.
+    /// The item as you read it: only your edits are saved, and one of a part changed since is
+    /// refused. Without it, `item` replaces the whole.
     #[serde(default)]
     pub was: Option<Value>,
     /// The Profile's id until now: its Titles move to `id`.

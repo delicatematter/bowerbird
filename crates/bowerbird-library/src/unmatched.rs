@@ -905,7 +905,7 @@ impl Operation for LibraryIgnore {
     const DESCRIPTION: &'static str = "Say a file or folder in a Media path is not media: no \
         library_scan lists or adopts it, or anything under it, again. Changes nothing on disk. \
         Refused for a path that is a media file. A path under an ignored folder comes back only \
-        with that folder. `change` is null when it already was as asked.";
+        with that folder.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = LibraryIgnoreInput;
     type Output = LibraryIgnoreOutput;

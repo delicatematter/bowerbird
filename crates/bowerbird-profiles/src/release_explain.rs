@@ -27,7 +27,7 @@ pub struct ReleaseExplainInput {
     /// Instead of `name`, `year`, `kind` and `own_languages`.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// The film's or show's name, when no `title_id`.
+    /// When no `title_id`.
     #[serde(default)]
     pub name: Option<String>,
     /// When no `title_id`: a Release name must match it.
@@ -49,29 +49,25 @@ pub struct ReleaseExplainInput {
     /// The size of `on_disk_name`.
     #[serde(default)]
     pub on_disk: Option<Size>,
-    /// When no `title_id`, e.g. `[korean]`: a Release in one is `original`, not a dub.
-    /// Absent is none, so a stated language is judged against no own language;
-    /// `profile_check` reads absent as not judged.
+    /// When no `title_id`, e.g. `[korean]`: a Release in one is `original`, not a dub. Absent: a
+    /// stated language is judged against none.
     #[serde(default)]
     pub own_languages: Vec<Language>,
 }
 
-/// What an Indexer would report.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseInput {
-    /// The Release's name.
     pub name: String,
     #[serde(default)]
     pub bytes: Option<u64>,
     #[serde(default)]
     pub seeders: Option<u32>,
-    /// Without `title_id`, how many episodes it holds, whose running time its size is
-    /// measured against. Absent: those the name lists, or 1, so give it for a season
-    /// pack.
+    /// Without `title_id`, how many episodes its size is for. Absent: those the name lists, or 1,
+    /// so give it for a season pack.
     #[serde(default)]
     pub part_count: Option<u32>,
-    /// The audio language its Tracker's Category states, held beside those the name states.
+    /// The language its Tracker's Category states, beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
     /// Its Adapter's `added_dub`.

@@ -31,7 +31,7 @@ pub struct AdapterContractInput {
     /// Trackers.
     #[serde(default)]
     pub adapter: Option<AdapterId>,
-    /// Answer this Adapter as Bowerbird ships it instead, one of the contract's `shipped`.
+    /// Answer this one of the contract's `shipped` instead.
     #[serde(default)]
     pub shipped: Option<AdapterId>,
     /// Answer only `text`: the contract, or `adapter`, as one Markdown document.
@@ -180,14 +180,13 @@ pub struct AdapterContract {
 
 impl Operation for AdapterContract {
     const NAME: &'static str = "adapter_contract";
-    const DESCRIPTION: &'static str = "How to write an Adapter for a site no \
-        Adapter serves: the functions it defines, with the JSON Schema of each input and answer, the host \
-        functions it can call, the failures it throws, its limits, and the JSON Schema of an \
-        `adapter` Config item (`header`). `guide` says how to add one, with a whole \
-        example; `shipped` lists the Adapters Bowerbird ships, and `adapter` with an id answers \
-        that one's source instead. Save one with settings_save as an `adapter` Config item; a \
-        Tracker names it in `adapter`. A Tracker's `proxy` carries its Site requests and link \
-        fetches; an Adapter never sees it.";
+    const DESCRIPTION: &'static str = "How to write an Adapter for a site none serves: the \
+        functions it defines, with the JSON Schema of each input and answer, the host functions \
+        it can call, the failures it throws, its limits, and the JSON Schema of an `adapter` \
+        Config item (`header`). `guide` says how to add one, with a whole example; `shipped` \
+        lists the Adapters Bowerbird ships. Save one with settings_save as an `adapter` Config \
+        item; a Tracker names it in `adapter`. A Tracker's `proxy` carries its Site requests and \
+        link fetches; an Adapter never sees it.";
     const READ_ONLY: bool = true;
     type Input = AdapterContractInput;
     type Output = AdapterContractOutput;

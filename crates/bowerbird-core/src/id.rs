@@ -400,7 +400,7 @@ config_id! {
     ProfileId,
     /// The Library's id: its Config item's name.
     LibraryId,
-    /// A Media path's id, as the Library's Config item names it.
+    /// As media_path_list names it.
     MediaPathId,
     /// Its Config item's name.
     TagRuleSetId,

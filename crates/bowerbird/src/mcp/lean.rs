@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bowerbird_core::page::Limit;
 use serde_json::{Map, Value, json};
 
 const DEFS: &str = "$defs";
@@ -22,6 +23,40 @@ pub fn lean(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
     drop_null_options(schema, pointers);
     drop_null_defaults(schema);
     drop_empty(schema);
+    drop_repeats(schema);
+}
+
+/// Descriptions the full schema carries, that say no more than the property's name or its `enum`.
+const REPEATS: [&str; 3] = [
+    Limit::DESCRIPTION,
+    "Its Config item's name.",
+    "`film` or `show`.",
+];
+
+/// Drops the [`REPEATS`], and "A `title_` id." from a property named `title_id`: the server's
+/// instructions say how an id is made. An id under any other name keeps its description.
+fn drop_repeats(schema: &mut Map<String, Value>) {
+    let said = schema.get("description").and_then(Value::as_str);
+    if said.is_some_and(|said| REPEATS.contains(&said)) {
+        schema.remove("description");
+    }
+    if let Some(Value::Object(properties)) = schema.get_mut("properties") {
+        for (name, property) in properties.iter_mut() {
+            let Some(entity) = name.strip_suffix("id") else {
+                continue;
+            };
+            let said = property.get("description").and_then(Value::as_str);
+            let repeats = ["A", "An"]
+                .iter()
+                .any(|article| said == Some(format!("{article} `{entity}` id.").as_str()));
+            if repeats && let Value::Object(property) = property {
+                property.remove("description");
+            }
+        }
+    }
+    for value in schema.values_mut() {
+        each_object(value, &mut drop_repeats);
+    }
 }
 
 /// A default object of nulls only (`ids`) says what leaving the property out does.
@@ -378,6 +413,31 @@ mod tests {
                     "on": {"type": "boolean", "default": true},
                     "offset": {"type": "integer"},
                     "limit": {"type": "integer", "default": 100, "minimum": 1},
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn a_description_that_repeats_the_name_goes_and_any_other_stays() {
+        let schema = json!({
+            "properties": {
+                "title_id": {"type": "string", "description": "A `title_` id."},
+                "after_id": {"type": "string", "description": "An `event_` id."},
+                "want_id": {"type": "string", "description": "Instead of `title_id`."},
+                "limit": {"type": "integer", "description": Limit::DESCRIPTION},
+                "length": {"type": "integer", "description": "At most this many."},
+            },
+        });
+        assert_eq!(
+            leaned(schema, &ConfigPointers::new()),
+            json!({
+                "properties": {
+                    "title_id": {"type": "string"},
+                    "after_id": {"type": "string", "description": "An `event_` id."},
+                    "want_id": {"type": "string", "description": "Instead of `title_id`."},
+                    "limit": {"type": "integer"},
+                    "length": {"type": "integer", "description": "At most this many."},
                 },
             })
         );

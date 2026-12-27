@@ -52,7 +52,7 @@ pub struct ProfileCheckInput {
     /// The film's or show's own languages.
     #[serde(default)]
     pub own_languages: Option<Vec<Language>>,
-    /// The audio language its Tracker's Category states, held beside those the name states.
+    /// The language its Tracker's Category states, beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
     /// Its Adapter's `added_dub`.

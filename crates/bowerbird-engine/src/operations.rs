@@ -294,7 +294,7 @@ impl Operation for TitleCancel {
         worker's next round: its Download leaves the client with its files and reads `stopping` \
         until then. Refused (a conflict) while a complete one is moving into the Library. Files \
         already in the Library stay; title_delete takes the Title out. title_create asks for it \
-        again. Call with plan: true first: tell the person its `hit_and_run`.";
+        again. Tell the person the plan's `hit_and_run`.";
     type Input = TitleCancelInput;
     type Output = TitleCancelOutput;
 
@@ -360,10 +360,13 @@ pub struct TitleCancelDownload {
 
 impl Operation for TitleCancelDownload {
     const NAME: &'static str = "title_cancel_download";
-    const DESCRIPTION: &'static str = "Cancel a running Job's Download, in the client or on its way there. The worker's next round \
-        removes it from the client with its files. Nothing in the Library changes. The Release is blocked for its Title: only a pick takes it \
-        again, or Bowerbird after title_clear_refusals. Refused (a conflict) for a complete one moving into the Library, \
-        and for a Job with none: one still searching, seeding after placing, or ended. `change` is null when this cancel was asked already. Call with plan: true first: tell the person its `hit_and_run`.";
+    const DESCRIPTION: &'static str = "Cancel a running Job's Download, in the client or on its \
+        way there. The worker's next round removes it from the client with its files. Nothing in \
+        the Library changes. The Release is blocked for its Title: only a pick takes it again, \
+        or Bowerbird after title_clear_refusals. Refused (a conflict) for a complete one moving \
+        into the Library, and for a Job with none: one still searching, seeding after placing, \
+        or ended. `change` is null when this cancel was asked already. Tell the person the \
+        plan's `hit_and_run`.";
     type Input = TitleCancelDownloadInput;
     type Output = TitleCancelDownloadOutput;
 
@@ -830,8 +833,7 @@ impl Operation for TitleSearch {
         held file goes only once the new one passes Verify. Follow it with job_get. With no \
         Tracker, a read-only Media path or none that takes it, it starts nothing and answers \
         `not_searched`. A canceled Want searches nothing and answers `canceled`: title_create \
-        asks for it again. To find a film or show by name, metadata_search; to take one \
-        Release, title_set_pick.";
+        asks for it again. To take one Release, title_set_pick.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleSearchInput;
     type Output = TitleSearchOutput;
@@ -930,13 +932,13 @@ impl Operation for TitleListReleases {
         season or episode, and list each Release found, best first, the one Best would take \
         marked `best`. Uses Tracker quota. Starts nothing. A row the Profile or a Rule rules out \
         says why and can still be picked; `pickable` is false only for another film or show, \
-        other episodes, a Release refused before, or a shared file. Give title_id, or for one not \
-        added yet kind, ids and profile_id. `held` marks the Release a held file came from. A \
-        Title with no Profile is judged under your New Want Profile. With nothing asked for out \
-        yet, it asks no Tracker and lists nothing, `out` false. The answers are kept for half an \
-        hour: title_create or title_set_pick with a release_name takes them with no second \
-        search. A running download of all that is asked is named in `running_release`; picking \
-        another replaces it.";
+        other episodes, a Release refused before, or a shared file. Give title_id, or for one \
+        not added yet kind, ids and profile_id. `held` marks the Release a held file came from. \
+        A Title with no Profile is judged under your New Want Profile. With nothing asked for \
+        out yet, it asks no Tracker and `out` is false. The answers are kept half an hour: \
+        title_create or title_set_pick with a release_name takes them with no second search. \
+        `running_release` names a running download of all that is asked; picking another \
+        replaces it.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = crate::pick::TitleListReleasesInput;
@@ -1136,8 +1138,7 @@ pub struct TitleListInput {
     /// Only Titles with every one of these.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// Only Titles under this Media path: the one their files are in, else the one picked at
-    /// title_create, else the one their Kind and Tags pick.
+    /// Only Titles whose files go to this Media path, as title_explain_placement says.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
     /// Only Titles whose every file on disk is at least this resolution; unknown is
@@ -1260,8 +1261,7 @@ impl Operation for TitleList {
     const DESCRIPTION: &'static str = "The Library's Titles with a file on disk (`held` asks for \
         others), each with its Part counts, Download progress, the `bytes` and lowest \
         `resolution` of its files on disk, and whether a running Job is `upgrading` one. Filters \
-        narrow together. Titles adopted by library_scan are here without a Want. The first \
-        page's `media_paths` counts the Titles under each Media path.";
+        narrow together. Titles adopted by library_scan are here without a Want.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
     type Output = TitleListOutput;
@@ -1592,13 +1592,11 @@ pub struct TitleRead {
 
 impl Operation for TitleRead {
     const NAME: &'static str = "title_read";
-    const DESCRIPTION: &'static str = "One Title with each season's counts, its Want and why \
-        its last search took nothing, its running Jobs and Downloads and its `file_gone` and \
+    const DESCRIPTION: &'static str = "One Title with each season's counts, its Want and why its \
+        last search took nothing, its running Jobs and Downloads and its `file_gone` and \
         `file_incomplete` Warnings. A season's Parts and media files are served only when \
         `seasons` or `held_or_wanted` asks; a film's always. Each media file has what its \
-        headers say, why it was not read, and how the Title's Profile judges it. A show read \
-        from TheTVDB has its other episode `orders`. When its name fits several Titles, \
-        match_attempt_list has them and title_update's match_ids picks one.";
+        headers say, why it was not read, and how the Title's Profile judges it.";
     const READ_ONLY: bool = true;
     type Input = TitleReadInput;
     type Output = TitleReadOutput;
@@ -1837,10 +1835,8 @@ fn judged(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JobListInput {
-    /// Only this Want's Jobs.
     #[serde(default)]
     pub want_id: Option<WantId>,
-    /// Only this Title's Jobs.
     #[serde(default)]
     pub title_id: Option<TitleId>,
     /// Only Jobs in this state.
@@ -2205,11 +2201,11 @@ impl Operation for TitleDelete {
     const NAME: &'static str = "title_delete";
     const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden from \
         lists, its Want is canceled, and a scan no longer takes its files in. Its files are \
-        deleted unless storage.delete_files_of_removed_titles is off (on by default). Call with \
-        plan: true first to tell the person which, then apply with the plan's deletes_files. When \
-        it has files to delete, it is refused in Shadow and while a Media path of its files is \
-        empty or unreadable, which may be a drive not mounted. title_create brings it back. On a \
-        Title removed already `change` is null.";
+        deleted unless storage.delete_files_of_removed_titles is off (on by default). The plan \
+        says which: tell the person, then apply with its `deletes_files`. When it has files to \
+        delete, it is refused in Shadow and while a Media path of its files is empty or \
+        unreadable, which may be a drive not mounted. title_create brings it back. On a Title \
+        removed already `change` is null.";
     type Input = TitleDeleteInput;
     type Output = TitleDeleteOutput;
 

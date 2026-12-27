@@ -39,9 +39,8 @@ pub struct TitleUpdateInput {
     /// Say what saving would do, change nothing. Asks no Tracker.
     #[serde(default)]
     pub plan: bool,
-    /// The entry to match it to, by one id from metadata_search or match_attempt_list. Its
-    /// files stay on the Parts of the same season and number. The entry it has already changes
-    /// nothing.
+    /// The entry to match it to, by one id from metadata_search or match_attempt_list. Its files
+    /// stay on the Parts of the same season and number.
     #[serde(default)]
     pub match_ids: Option<ExternalIds>,
     /// They stay through every refresh, and can change which Media path new files go to.
@@ -51,12 +50,11 @@ pub struct TitleUpdateInput {
     /// No Tag rule brings them back.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
-    /// As title_set_profile's.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// True: no Release replaces a held file but by file.replace. Missing Parts are still
-    /// fetched under its Profile, and no scan changes that Profile. False clears that, searches
-    /// for better files, and an Import then leaves it as set.
+    /// True: only file.replace replaces a held file, and no scan changes the Profile; missing
+    /// Parts are still fetched. False searches for better files, and an Import then leaves it as
+    /// set.
     #[serde(default)]
     pub locked: Option<bool>,
     /// A film's Want: on or off.
@@ -279,13 +277,12 @@ pub struct TitleUpdate {
 
 impl Operation for TitleUpdate {
     const NAME: &'static str = "title_update";
-    const DESCRIPTION: &'static str = "Change one Title, one thing or several at once, and search \
-        once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Media path, \
+    const DESCRIPTION: &'static str = "Change one Title, one thing or several at once, and \
+        search once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Media path, \
         picked Releases, and files of seasons no longer wanted to delete. What is left out \
         stays. A new Profile or match searches every season, a season turned on only that \
-        season, unlocking for better files; Tags, locking and a move search nothing. Call with \
-        plan: true first to tell the person what it will do. One refused part refuses the whole \
-        save. `change` is null when nothing changed.";
+        season, unlocking for better files; Tags, locking and a move search nothing. One refused \
+        part refuses the whole save.";
     type Input = TitleUpdateInput;
     type Output = TitleUpdateOutput;
 

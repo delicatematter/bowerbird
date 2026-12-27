@@ -275,11 +275,9 @@ pub struct SettingsSaveInput {
     /// Start what the plan counts, its searches and replacements: only a person may.
     #[serde(default)]
     pub search: bool,
-    /// Run the Tag rules over every Title once saved, also those saved before.
-    ///
-    /// Without it the Titles there are keep their Tags until a save with it: only new ones take
-    /// the change. With `plan` and nothing else, `tag_changes` lists the Titles that keep Tags
-    /// from older rules.
+    /// Run the Tag rules over every Title once saved, also those saved before. Without it only
+    /// new Titles take the change. With `plan` and nothing else, `tag_changes` lists the Titles
+    /// that keep Tags from older rules.
     #[serde(default)]
     pub retag: bool,
     /// With `retag`: move each Title in `tag_changes` with files to its new Media path.
@@ -478,20 +476,18 @@ fn config_item_words(config: &Config, key: &str, message: String) -> String {
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
     const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all \
-        or nothing: a refused save names every refused value by its key. `values` and `reset` \
-        change settings (settings_get describes each key; one an environment variable sets is \
-        pinned) at once, unless a changed key has `restarts`: then `serve` restarts itself, \
-        and calls are refused until it listens again (system_info `started_at` changes). \
-        `config` takes whole Config items (config_list holds them, config_schema describes \
-        them); a new or moved Media path's folder must exist and be readable. `secrets` sets \
-        Secrets, in force at once; a setting or Config field names a Secret, never its value: \
-        a Config item only one under `<kind>.<id>.`, a setting only one under its section \
-        (`qbittorrent.`). An address that moves to another scheme, host or port needs its \
-        Secrets given again. A Secret nothing names once saved is deleted; one named but not \
-        given stays. A changed `naming` is for new files: existing files keep their names. \
-        Only a person's Session changes who signs in or where: a Token is refused the keys and \
-        Secrets of `auth`, `server.public_url`, `server.lets_encrypt` and \
-        `server.lets_encrypt_email`.";
+        or nothing: a refusal names every refused value by its key. `values` and `reset` change \
+        settings (settings_get describes each key) at once, unless a changed key has `restarts`: \
+        then `serve` restarts itself, and calls are refused until it listens again (system_info \
+        `started_at` changes). `config` takes whole Config items (config_list holds them, \
+        config_schema describes them); a new or moved Media path's folder must exist and be \
+        readable. `secrets` sets Secrets, in force at once; a setting or Config field names a \
+        Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one \
+        under its section (`qbittorrent.`). An address that moves to another scheme, host or \
+        port needs its Secrets given again. A Secret nothing names once saved is deleted; one \
+        named but not given stays. A changed `naming` is for new files only. Only a person's \
+        Session changes the keys and Secrets of `auth`, `server.public_url`, \
+        `server.lets_encrypt` and `server.lets_encrypt_email`.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 

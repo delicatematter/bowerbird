@@ -264,13 +264,12 @@ pub struct ImportInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub radarr_api_key: Option<ApiKey>,
-    /// A root folder, as Radarr sees it, to the Media path that is the same folder here,
-    /// kept for later Imports. One not named takes what was kept, else the Media
-    /// path at its own path.
+    /// Radarr's root folder to the Media path that is the same folder here. Kept: one not named
+    /// takes the last given, else the Media path at its own path.
     #[serde(default)]
     pub radarr_root_folders: BTreeMap<String, MediaPathId>,
-    /// A Radarr quality profile, by name, to the Profile its films take, kept for
-    /// later Imports. One not named takes what was kept, else what its name says.
+    /// Radarr's quality profile, by name, to the Profile its films take. Kept: one not named
+    /// takes the last given, else what its name says.
     #[serde(default)]
     pub radarr_profiles: BTreeMap<String, ProfileId>,
     /// The lists import_run brings in, by name; with no address, the saved Radarr's.
@@ -1615,14 +1614,13 @@ impl Operation for ImportRun {
         tags, its files under a Media path are adopted where they lie (others are listed, never \
         moved), and each monitored one gets its Want, scoped to what the source monitors, under \
         the Profile its quality profile maps to. A held Title the source monitors nothing of \
-        takes that Profile too, set Locked. A Title with a \
-        Want widens it; a canceled one stays canceled. Under a Media path that may not be \
-        mounted, files count as held, nothing is wanted, and a scan_refused Warning says Media path not loaded. \
-        Answers at once; import_get shows how far it is and what it skipped. \
-        Running it again adds only what is new. The API key is not kept. In setup it brings nothing in while import_get \
+        takes that Profile too, set Locked. A Title with a Want widens it; a canceled one stays \
+        canceled. Under a Media path that may not be mounted, files count as held, nothing is \
+        wanted, and a scan_refused Warning opens. Answers at once; import_get follows it. \
+        Running it again adds only what is new. In setup it brings nothing in while import_get \
         lists `unseen` folders: import_rescan answers them. In setup with no Media path only the \
-        Titles come in; import_get's `found` then lists the root folders and `waits_for_path` is set, and with a \
-        Media path saved, import_run with no address goes on.";
+        Titles come in; import_get's `found` then lists the root folders and `waits_for_path` is \
+        set: save a Media path, then import_run with no address goes on.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = ImportInput;
     type Output = ImportState;

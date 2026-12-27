@@ -939,8 +939,7 @@ pub struct WantFacts {
 }
 
 text_enum! {
-    /// Where a Want stands: the first of these that holds, in this order; canceled is read
-    /// before every other.
+    /// A Want's state is the first of these that holds; canceled is read before every other.
     // Plain comments, not docs, on the variants: a doc splits the schema's one ordered
     // `enum`, and the agents' tool list has a size budget. vocabulary.md says each.
     pub enum WantState ("want state") {

@@ -484,10 +484,10 @@ pub struct MediaPathList {
 
 impl Operation for MediaPathList {
     const NAME: &'static str = "media_path_list";
-    const DESCRIPTION: &'static str = "The Library's Media paths in order, each with its \
-        Kinds and Tags (a new Title goes to the first that takes its Kind and whose Tags it has, \
-        else to the last that takes its Kind), what placing a file there can do, its last scan and \
-        why scans refuse it, what it holds and its free room. `tags` is every Tag a Title has.";
+    const DESCRIPTION: &'static str = "The Library's Media paths in order, each with its Kinds \
+        and Tags (title_explain_placement has the rule), what placing a file there can do, its \
+        last scan and why scans refuse it, what it holds and its free room. `tags` is every Tag \
+        a Title has.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = MediaPathListOutput;
