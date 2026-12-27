@@ -91,13 +91,16 @@ export function ConnectButton(props: {
   );
 }
 
+/** A cross's reason as text, wherever the same state shows. */
+export const whyWords = (why: ReactNode): ReactNode => (typeof why === "string" ? withCode(capitalized(shownError(why))) : why);
+
 /** The check, or the cross and its reason as text. */
 function Answer({ mark, held }: { mark?: Asked; /** Only its room. */ held?: boolean }) {
   const why = mark && !mark.ok ? mark.reason : undefined;
   return (
     <>
       {mark && <AskedMark asked={{ ok: mark.ok }} done={CONNECTED_LABEL} held={held} />}
-      {why && <span className={`connect-why tone-error${held ? " held-room" : ""}`}>{typeof why === "string" ? withCode(capitalized(shownError(why))) : why}</span>}
+      {why && <span className={`connect-why tone-error${held ? " held-room" : ""}`}>{whyWords(why)}</span>}
     </>
   );
 }

@@ -11,6 +11,7 @@ import type {
   ChangedValue,
   ConfigChange,
   EventListOutput,
+  Feed,
   FeedListOutput,
   JobGetOutput,
   JobListOutput,
@@ -1135,6 +1136,7 @@ function Feeds() {
   if (trackers.status === "failed") return <ErrorBox error={trackers.error} />;
   const feeds = loaded.value.feeds.filter((feed) => feed.has_feed);
   if (feeds.length === 0) return <Empty title="No Feeds" />;
+  const troubleOf = (feed: Feed) => (feed.error ? feedTroubleWord(trackers.value.trackers.find((one) => one.id === feed.indexer_id), feed) : undefined);
   return (
     <ColumnTable columns={FEED_COLUMNS} className="stack">
       <thead>
@@ -1154,7 +1156,7 @@ function Feeds() {
             <td className="muted" data-label="Last read">
               <div className="cell-lines">
                 <span>
-                  {feed.error && <span className="pill pill-trouble">{feedTroubleWord(trackers.value.trackers.find((one) => one.id === feed.indexer_id), feed)}</span>}{" "}
+                  {feed.error && <span className="pill pill-trouble">{troubleOf(feed)}</span>}{" "}
                   {feed.polled_at && feed.error ? (
                     <span>
                       Tried <When at={feed.polled_at} />
@@ -1180,7 +1182,7 @@ function Feeds() {
                     {capitalized(FEED_GAP_LABEL)}
                   </span>
                 )}
-                {feed.error && <span className="cell-note">{shownError(feed.error)}</span>}
+                {feed.error && shownError(feed.error) !== troubleOf(feed) && <span className="cell-note">{shownError(feed.error)}</span>}
                 {feed.failing && feed.failing !== feed.error && <span className="cell-note">{shownError(feed.failing)}</span>}
               </div>
             </td>

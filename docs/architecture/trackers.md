@@ -148,7 +148,7 @@ A Tracker that is removed and added back with the same id and Access is still he
 **Revisit if:** a site answers 403 for one Release that it holds back, not for a bad key.
 
 ### A 4xx page is an answer
-**Chose:** when `parse` throws nothing typed, or only `site_said`, the page's 4xx decides, as in the table. A 401 or 403 reads as `signed_out`: a form session signs in again once, and a key Tracker reads Refused. The Adapter's own `signed_out`, `challenge` and `changed` still win. A sign-in step on a page that is not 2xx reads the same way, and there a 401 or 403 is held.
+**Chose:** when `parse` throws nothing typed, or only `site_said`, the page's 4xx decides, as in the table. A 401 or 403 reads as `signed_out`: a form session signs in again once, and a key Tracker reads Unauthorized. The Adapter's own `signed_out`, `challenge` and `changed` still win. A sign-in step on a page that is not 2xx reads the same way, and there a 401 or 403 is held.
 **Over:** trusting `site_said` on any status; asking each Adapter to sort 4xx itself.
 **Because:** the shipped Adapters throw `site_said` on any status but 200. So a 404 after a site moved read as an outage, which nobody but a person can fix. 408 and 429 are the site asking for patience.
 **Revisit if:** a site answers a 4xx for an outage, such as 404 during maintenance.
@@ -156,7 +156,7 @@ A Tracker that is removed and added back with the same id and Access is still he
 ### A challenge page is no refused key
 **Chose:** a page with the header `cf-mitigated: challenge` is a challenge page, whatever its status (`bowerbird_http::is_challenge`). It comes before the status rule above.
 
-- A Feed or search page reads as `challenge`, unless the Adapter threw something typed. A form session is not signed in again, and a key Tracker does not read Refused.
+- A Feed or search page reads as `challenge`, unless the Adapter threw something typed. A form session is not signed in again, and a key Tracker does not read Unauthorized.
 - A sign-in step stops there. It is held only once the Access went out.
 - A Release link, a metadata source or Sonarr that answers one is down (`HttpError::Challenge`).
 

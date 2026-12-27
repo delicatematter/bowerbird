@@ -180,7 +180,7 @@ export function StateWord({ file, listed, feed, held }: { file: Pick<Item, "item
   const state = trackerState(listed, feed, switchedOn(file.item));
   if (state === "working" || state === "not_read") return null;
   const hold = state === "sign_in_held" ? listed?.sign_in_hold : null;
-  const why = hold ? hold.message : state === "failing" ? feed?.failing : state === "refused" ? UNAUTHORIZED : state === "down" ? feed?.error : null;
+  const why = hold ? hold.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
   return (
     <>
       <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>
