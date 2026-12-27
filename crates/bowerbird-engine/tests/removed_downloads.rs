@@ -1,11 +1,11 @@
-//! Invariant 12: a Library file outlives its Download in qBittorrent, however it was placed.
+//! Invariant 12: a Library file outlives its Download in the download client, however it was placed.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Download, remove it as qBittorrent does and read their own Library"
+    reason = "tests lay out their own Download, remove it as a download client does and read their own Library"
 )]
 
 use crate::common;
@@ -82,7 +82,7 @@ fn archives(download: &Path) -> Vec<DownloadFile> {
 }
 
 /// Places the film by `method` (`move`: out of archives), removes its Download with its files,
-/// by a `managed` rule or by a person in qBittorrent, and reads the Library file after.
+/// by a `managed` rule or by a person in the download client, and reads the Library file after.
 async fn removed_after_placing(method: PlacementMethod, managed: bool) {
     let case = format!("{method}, managed {managed}");
     let world = World::new();
