@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bowerbird::events::Outlets;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
-use bowerbird_core::{ConfigKind, ErrorKind, date};
+use bowerbird_core::{ConfigKind, ErrorKind};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_engine::{Engine, OWN, Polls};
 use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
@@ -319,32 +319,15 @@ fn metadata_refresh(e: Engine) -> Work {
     work(move |run: Run| {
         let engine = e.clone();
         async move {
-            let titles = engine
-                .refresh_titles_since(run.started_at, run.asked)
+            let due = engine
+                .refresh_titles_since(run.started_at)
                 .await
-                .map_err(|e| e.to_string())?;
-            // Due, not refreshed: the worker looks them up at its own pace.
-            let said = format!("{} due", count(titles, "Title"));
-            Ok(Outcome::nothing_if(titles == 0, said))
+                .map_err(|e| e.message)?;
+            // Background work logs no `schedule_ran`; what a look-up changes logs its own Events.
+            let said = format!("{} queued for a look-up", count(due, "due Title"));
+            Ok(Outcome::nothing_if(true, said))
         }
     })
-}
-
-/// At a start, the last Run now of `metadata_refresh` goes on where it stopped.
-pub async fn resume(engine: &Engine, schedules: &Schedules) {
-    let last = match schedules.last_run_now(ScheduleName::MetadataRefresh).await {
-        Ok(last) => last,
-        Err(error) => {
-            tracing::error!(%error, "reading the last Run now of metadata_refresh");
-            return;
-        }
-    };
-    let asked = last.and_then(|run| date::seconds(&run.started_at));
-    if let Some(since) = asked
-        && let Err(error) = engine.refresh_titles_since(since, true).await
-    {
-        tracing::error!(%error, "resuming the last Run now of metadata_refresh");
-    }
 }
 
 fn prune(r: Retention) -> Work {
@@ -417,7 +400,11 @@ fn count(n: usize, what: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::id::ProfileId;
+    use bowerbird_core::plugin::{PartMetadata, TitleMetadata};
+    use bowerbird_core::{EventBus, ExternalIds, Kind, Scope, date};
     use bowerbird_engine::Polls;
+    use bowerbird_wants::want::{self, NewWant};
     use serde_json::{Value, json};
 
     use crate::testing::call_on as call;
@@ -500,7 +487,10 @@ mod tests {
         assert_eq!(outcome("new_releases"), "no Feed");
         assert_eq!(outcome("library_scan"), "1 Media path queued");
         assert_eq!(outcome("stuck_downloads"), "no download client answered");
-        assert_eq!(outcome("metadata_refresh"), "0 Titles due");
+        assert_eq!(
+            outcome("metadata_refresh"),
+            "0 due Titles queued for a look-up"
+        );
         assert_eq!(outcome("pruning"), "0 Events and 0 Jobs pruned");
         assert_eq!(outcome("watch_sync"), super::NO_WATCH_SYNC);
         let found = call(registry, "library_unmatched", json!({})).await;
@@ -515,46 +505,6 @@ mod tests {
             refused["errors"][0]["field"], "media_paths.inside.path",
             "{refused}"
         );
-    }
-
-    /// A start resumes the last Run now of `metadata_refresh`. The film it left due is
-    /// still due after the restart, and an on-time run there counts it.
-    #[tokio::test]
-    async fn a_start_resumes_the_last_run_now_of_metadata_refresh() {
-        let dir = tempfile::tempdir().unwrap();
-        let now = bowerbird_core::date::now_seconds();
-        let app = crate::app_offline(dir.path());
-        let media = dir.path().join("media");
-        std::fs::create_dir_all(&media).unwrap();
-        let library = json!({"config": [{"kind": "library", "id": "library", "item": {
-            "media_paths": [{"id": "media", "path": media, "download_folder": crate::testing::DOWNLOADS}]}}]});
-        let saved = call(&app.registry, "settings_save", library).await;
-        assert_eq!(saved["errors"], json!([]), "{saved}");
-        let input = json!({"kind": "film", "name": "Harbor Film", "year": 2000,
-            "ids": {"tmdb_id": 7801}, "profile_id": "any"});
-        let added = call(&app.registry, "title_create", input).await;
-        let title_id = added["title"]["id"].as_str().unwrap().to_owned();
-        let day_ago = bowerbird_core::date::timestamp(now - 86_400);
-        app.store
-            .call(move |c| {
-                c.execute(
-                    "UPDATE title SET body = json_set(body, '$.metadata_at', ?2) WHERE id = ?1",
-                    (&title_id, &day_ago),
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let input = json!({"schedule_id": "metadata_refresh"});
-        let started = call(&app.registry, "schedule_run", input).await;
-        let run = crate::ended(&app, &started).await;
-        assert_eq!(run["outcome"], "1 Title due", "{run}");
-        drop(app);
-
-        let app = crate::app_offline(dir.path());
-        super::resume(&app.engine, &app.schedules).await;
-        let due = app.engine.refresh_titles_since(now + 60, false).await;
-        assert_eq!(due.unwrap(), 1, "the Run now goes on");
     }
 
     /// The library scan Schedule queues a scan Task per Media path, as `library_scan`
@@ -578,6 +528,59 @@ mod tests {
         let tasks = call(&app.registry, "task_list", json!({})).await;
         assert_eq!(tasks["queued"], 1, "{tasks}");
         assert_eq!(tasks["items"][0]["change"]["kind"], "media_path.scan");
+    }
+
+    /// Run now on `metadata_refresh` queues what the hourly run would: the film whose facts are
+    /// too old, not the one looked up just now, and none twice.
+    #[tokio::test]
+    async fn run_now_on_metadata_refresh_queues_only_the_titles_that_are_due() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = crate::app_offline(dir.path());
+        let matched = |name: &'static str, tmdb: u64, days: i64| {
+            app.store.call(move |c| {
+                let bus = EventBus::default();
+                let ids = ExternalIds {
+                    tmdb_id: Some(tmdb),
+                    ..ExternalIds::default()
+                };
+                let new = NewWant {
+                    kind: Kind::Film,
+                    name: name.into(),
+                    year: Some(2000),
+                    ids: ids.clone(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new("any"),
+                };
+                let id = want::add(c, &bus, new, "local")?.id;
+                let metadata = TitleMetadata {
+                    ids,
+                    parts: vec![PartMetadata::default()],
+                    ..TitleMetadata::new(Kind::Film, name, Some(2000))
+                };
+                let (today, now) = (date::today(), date::now_seconds());
+                let adopts = want::adopts_nothing();
+                let film =
+                    want::match_title(c, &bus, &id, &metadata, None, &today, now, &adopts, None)?;
+                want::set_looked_up(c, &film.title.id, now - days * 86_400, true)
+            })
+        };
+        matched("Harbor Film", 7001, 200).await.unwrap();
+        matched("Quay Film", 7002, 1).await.unwrap();
+        let queued = async |outcome: &str| {
+            let input = json!({"schedule_id": "metadata_refresh"});
+            let started = call(&app.registry, "schedule_run", input).await;
+            let run = crate::ended(&app, &started).await;
+            assert_eq!(run["outcome"], format!("{outcome} queued for a look-up"));
+        };
+        queued("1 due Title").await;
+        queued("0 due Titles").await;
+        let tasks = call(&app.registry, "task_list", json!({})).await;
+        assert_eq!(tasks["total"], 1, "{tasks}");
+        assert_eq!(tasks["items"][0]["name"], "Harbor Film");
+
+        // The other film is due once the caches are deleted.
+        call(&app.registry, "cache_clear", json!({})).await;
+        queued("1 due Title").await;
     }
 
     /// Turning `sync_watch_data` on runs `watch_sync` at once, saved off it runs

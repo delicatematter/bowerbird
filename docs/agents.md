@@ -91,7 +91,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `library_scan` | Download | Reads the disk and updates the records. Changes no media file. A Media path found loaded lets waiting Downloads be placed. `confirm_gone: true` marks every file of an empty Media path gone. | A file that comes back is found again | `media_path_list` |
 | `library_search` | Download | `start` searches for many Titles. `apply` starts Downloads for what was found, and is refused to an agent. `cancel` and `dismiss` end it. | `cancel` before `apply` | `library_search_get` |
 | `shadow_leave` | Download | Settles what waits before the switch to Active. `queue` searches in Active, `lock` locks the Titles, `skip` leaves them. Drops waiting choices. Does not switch the mode. | No | `shadow_plan` |
-| `schedule_set` | Download | Turns a Schedule on or off, or changes how often it runs. One turned on does its work at its next run. | Set the old value | `schedule_list` |
+| `schedule_set` | Download | Turns a Schedule on or off, or changes how often it runs. One turned on does its work at its next run. A `fixed` one is refused. | Set the old value | `schedule_list` |
 | `sign_in_hold_clear` | Download | Lets Bowerbird sign in once more at a Tracker. The site can lock the account. Its Feed then goes on. | No | `tracker_list`. A person checks the account in a browser first. |
 | `title_clear_refusals` | Download | Forgets the refused Releases of a Title and searches now. | No | `title_list_refusals` |
 | `title_create` | Download | Wants a film or show. Bowerbird matches it, searches and downloads. | `title_cancel` | `metadata_lookup` |
@@ -99,7 +99,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `title_search` | Download | Searches now and downloads missing and better files. Forgets the Title's picks. `season` also wants that season. | `title_cancel_download` until it is placed | Itself, `plan: true` |
 | `adapter_fixture_keep` | Settings | Stores a site response as a test for an Adapter. | `adapter_fixture_remove` | `adapter_fixture_list` |
 | `adapter_fixture_remove` | Settings | Deletes a stored test response. | No | `adapter_fixture_list` |
-| `cache_clear` | Settings | Empties one cache, or all. The next read asks the source. | Not needed | `cache_stats` |
+| `cache_clear` | Settings | Empties one cache, or all. The next read asks the source, and the next `metadata_refresh` looks every Title up again. | Not needed | `cache_stats` |
 | `feedback_add` | Settings | Sends a report about Bowerbird to its makers. Show your user the text and ask first. | No | None |
 | `indexer_test` | Settings | Calls a Tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
 | `install_rotate` | Settings | Gives this install a new id. The old id is lost. | No | None |
@@ -107,7 +107,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `new_want_profile_set` | Settings | Sets the Profile your new Wants start with. | Set the old one | `profile_list` |
 | `onboarding_skip` | Settings | Ends setup, or passes one step. | No | `onboarding_get` |
 | `secret_remove` | Settings | Deletes a Secret. Refused while something uses it. | No. A person must give it again. | `secret_list` |
-| `task_cancel` | Settings | Cancels queued Tasks. `all: true` cancels every one. | Queue them again | `task_list` |
+| `task_cancel` | Settings | Cancels queued Tasks. `all: true` cancels every one but the `background` ones. | Queue them again | `task_list` |
 | `user_set` | Settings | Changes a user. A Token can change only the display name. | Set the old name | `user_list` |
 | `warning_dismiss` | Settings | Sets a Warning aside. It stays open. | `undo: true` | `warning_get` |
 | `token_add` | Person | Makes a Token. Refused to an agent. | `token_remove` | `token_list` |
@@ -161,7 +161,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `shadow_plan` | Read | What a switch to Active would download or replace. | Nothing to undo | None |
 | `sink_list` | Read | Where Events are sent, and what fails. | Nothing to undo | None |
 | `system_info` | Read | Version, mode, start time and hard errors. | Nothing to undo | None |
-| `task_list` | Read | The Tasks of the newest run. | Nothing to undo | None |
+| `task_list` | Read | The Tasks of the newest run, then the `background` ones, Bowerbird's own upkeep, which no page shows. | Nothing to undo | None |
 | `title_explain_placement` | Read | Which Media path a Title goes to, and why. | Nothing to undo | None |
 | `title_list` | Read | Titles in the Library. | Nothing to undo | None |
 | `title_list_refusals` | Read | Releases refused for a Title, and why. | Nothing to undo | None |

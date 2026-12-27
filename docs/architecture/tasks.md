@@ -126,12 +126,26 @@ Tables `task_counts` and `task_title_counts` hold the counts of each run and Tit
 
 The Library scan is one `media_path.scan` Task per Media path, queued through `Engine::queue_scans` by `library_scan`, its Schedule and an added Media path. A refresh of every show is one `title.refresh` Task per show. A Task that nobody asked for has `OWN` as its `by`.
 
-These stay out of the queue: `title_refresh` of one Title, since it answers with what changed, and the paced lookups of found Titles and of the `metadata_refresh` Schedule.
+These stay out of the queue: `title_refresh` of one Title, since it answers with what changed, and the paced lookups of found Titles.
 **Over:** one Task for a whole scan; one per folder; a time limit for the whole queue.
 **Because:** a Task per Media path lets a refused path fail alone and a restart resume by path, without storing walk progress per folder. Each one walks every root to follow moved files, so a scan of N paths walks N times. With a few paths that is cheap next to reading headers. A move queued during scans waits for those that run, but not for the scans after them.
 
 A scan's quit rule counts that scan's own reads (`ReadCount`), as a scan called directly can run beside a Task's. A refresh has a limit per call and none on the whole lookup, which may make several calls and wait on the Rate limit. A paused test clock does not move while a blocking thread runs, so tests check these quit rules, not a stuck store.
 **Revisit if:** one Media path's scan often holds up work a person queued. That would need a scan split per folder.
+
+### A background Task is a run apart that no page shows
+**Chose:** `TaskRecord::background` marks a Task as Bowerbird's own upkeep. A Task may have it only when all three hold:
+
+1. Nobody asked for this one item. Run now on a Schedule asks for the run, not for each Title's Task. A Task a person or an agent starts for one Title is never background.
+2. It changes nothing a person owns: no file, Download or Want, and no search at a Tracker.
+3. Its failure needs nobody. It is queued again by itself (`put_off`), and what needs a person becomes a Warning.
+
+It is set only where items come in bulk: today by `task_handlers::background_refresh`, for `metadata_refresh`. Work such a Task finds that fails the second test goes the ordinary, visible way. A new season's Parts turn `missing`, and [the first search of missing Parts](searching.md) takes them as Jobs, or as a `title.search` Task when Trackers' limits hold the search back.
+
+Background Tasks have runs of their own, so `newest_run` and all that reads it, such as the counts, Cancel all and the four places, never meet one. The Task worker runs none. `Engine::work_background_at` takes one a second, on a call budget. `task_list` adds them after the others, and every page asks `without_background`. A run with a Title that keeps failing never ends, so its ended Tasks are deleted one by one after 30 days.
+**Over:** hiding them in the UI alone, where counts by state and pages of 200 would still hold them; a table of their own; a queue in memory.
+**Because:** a run on a large library is hundreds of lookups that change nothing a person would act on. In the list they would bury the Tasks a person queued, and in its four places they would hold them up. Stored, they go on after a restart. The cost: a page cannot cancel a run.
+**Revisit if:** a second kind needs another pace than one call budget.
 
 ### One search per Title of many is a bulk Task
 **Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does. A Tuner save with its searches on queues one for each Title it judges anew. Queue on [Switch to Active](compare.md#queue-spaces-its-searches-with-not_before) queues one for each Title listed, spaced out. Organize's Search queues one for each picked Title through `task_add`, whose plan refuses a Title with nothing to search, so its Preview says which are left out. `task_add` refuses it without `search`, as the search is all it does. A scan queues none. A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task).

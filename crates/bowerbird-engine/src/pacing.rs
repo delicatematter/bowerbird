@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bowerbird_core::id::{PartId, TitleId};
+use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::{ReleaseDates, ShowStatus};
 use bowerbird_core::{Frequency, Numbering, Part, Title};
 
@@ -132,48 +132,23 @@ pub(crate) fn refresh_age(title: &Title, parts: &[Part], now: i64) -> i64 {
         Some(FIVE_YEARS..) => 180 * DAY,
         Some(MONTH..) => 30 * DAY,
         _ if show => 30 * DAY,
-        _ => 7 * DAY,
+        Some(0..) => 7 * DAY,
+        _ => DAY,
     }
 }
 
-/// The wait before a Title whose lookup failed is tried again.
-const FAILED_BACKOFF: Backoff = Backoff {
+/// The wait after a Title's `failures`th lookup in a row that failed by no fault of the Title's:
+/// 5 minutes more each time, up to an hour, so it never outlasts the fault by long.
+pub(crate) fn fault_wait(failures: u32) -> i64 {
+    const STEP: i64 = 5 * 60;
+    STEP * i64::from(failures.clamp(1, 12))
+}
+
+/// The wait before a Title the source does not know is tried again.
+pub(crate) const NOT_KNOWN_BACKOFF: Backoff = Backoff {
     first: DAY,
     max: 7 * DAY,
 };
-
-/// This process's last lookup of each Title, Unix seconds, and how many failed in a row.
-#[derive(Debug, Default)]
-pub(crate) struct Lookups(HashMap<TitleId, (i64, u32)>);
-
-impl Lookups {
-    /// The lookup of `id` at `now` ended, `refreshed` or not.
-    pub fn ended(&mut self, id: &TitleId, now: i64, refreshed: bool) {
-        let failed = self.0.get(id).map_or(0, |(_, failed)| *failed);
-        let failed = if refreshed {
-            0
-        } else {
-            failed.saturating_add(1)
-        };
-        self.0.insert(id.clone(), (now, failed));
-    }
-
-    /// When `id` was last looked up, failed or not.
-    pub fn last(&self, id: &TitleId) -> Option<i64> {
-        self.0.get(id).map(|(at, _)| *at)
-    }
-
-    /// When `id`, last filled at `filled_at`, is due with facts good for `age`.
-    pub fn due_at(&self, id: &TitleId, filled_at: i64, age: i64) -> i64 {
-        match self.0.get(id) {
-            None => filled_at.saturating_add(age),
-            Some((at, 0)) => filled_at.max(*at).saturating_add(age),
-            Some((at, failed)) => {
-                (filled_at.saturating_add(age)).max(at.saturating_add(FAILED_BACKOFF.wait(*failed)))
-            }
-        }
-    }
-}
 
 /// The due items, most overdue first.
 pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>) -> Vec<T> {
@@ -508,10 +483,12 @@ mod tests {
         };
         let (running, ended) = (ShowStatus::Continuing, ShowStatus::Ended);
         for (case, (title, parts), days) in [
-            ("film with no date or year", film(None, None), 7),
-            ("film of this year, no date", film(None, Some(2024)), 7),
+            ("film with no date or year", film(None, None), 1),
+            ("film of this year, no date", film(None, Some(2024)), 1),
             ("film of an old year, no date", film(None, Some(2004)), 180),
-            ("film not out yet", film(Some(-90), None), 7),
+            ("film not out yet", film(Some(-90), None), 1),
+            ("film out tomorrow", film(Some(-1), None), 1),
+            ("film out today", film(Some(0), None), 7),
             ("film out 29 days", film(Some(29), None), 7),
             ("film out 30 days", film(Some(30), None), 30),
             ("film out just under 5 years", film(Some(1825), None), 30),

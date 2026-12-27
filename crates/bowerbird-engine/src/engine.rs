@@ -1,5 +1,5 @@
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
@@ -63,7 +63,7 @@ use crate::last_search;
 use crate::live_progress::{self, Fetching};
 use crate::match_attempt;
 use crate::matching_settings::MatchingSettings;
-use crate::pacing::{self, Asks, CallBudget, Lookups, Pacer, SearchClock};
+use crate::pacing::{self, Asks, CallBudget, Pacer, SearchClock};
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
@@ -73,7 +73,7 @@ use crate::scoring_settings::ScoringSettings;
 use crate::seeding;
 use crate::stall::{self, At, StuckFor, Watch};
 use crate::storage_settings::StorageSettings;
-use crate::task::{self, OWN, Owed, OwedSearch};
+use crate::task::{self, OWN, Owed, OwedSearch, TaskRecord};
 use crate::transfer::{self, Transfer};
 use crate::verify;
 
@@ -100,6 +100,9 @@ const REFUSED_FOR: i64 = 24 * 3600;
 /// most this often: Feeds poll every 15 minutes, and a source rarely lists a season
 /// minutes late.
 const REFRESHED_FOR: i64 = 3600;
+
+/// How long a background look-up held back with no known end waits.
+const HELD_BACK_FOR: i64 = 3600;
 
 /// Walks Jobs through the Stages. Cheap to clone.
 #[derive(Clone)]
@@ -160,17 +163,10 @@ pub(crate) struct Inner {
     /// Held only for a moment, as `match_pacer`: every Want read waits for both. Only the
     /// worker's round takes from them, so one it found ready stays ready while it reads.
     search_pacer: Mutex<Pacer>,
-    /// Matches and refreshes both ask the metadata source, so they share its spacing.
     match_pacer: Mutex<Pacer>,
-    /// Adopted Titles' matches, paced apart: a whole library waits behind no Want.
+    /// What adopted Titles' matches and background refreshes ask the metadata source, paced
+    /// apart: a whole library waits behind no Want.
     adopted_budget: Mutex<CallBudget>,
-    lookups: Mutex<Lookups>,
-    /// The start of the last `metadata_refresh` run, and what it found due and is not looked up
-    /// yet, first to go first, each no sooner than its Unix seconds.
-    refresh_queue: Mutex<(i64, VecDeque<(TitleId, i64)>)>,
-    /// The start of the Run now of `metadata_refresh` still going: every filled Title last looked
-    /// up before it is due. An on-time run leaves it; a start resumes it.
-    run_now_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
     pub(crate) judged_library: crate::judged_library::KeptLibrary,
@@ -769,14 +765,11 @@ impl Engine {
                 schedule_settings,
                 match_pacer: Mutex::new(settings.get().pacer()),
                 adopted_budget: Mutex::new(settings.get().adopted_budget()),
-                lookups: Mutex::default(),
                 judged_library: Default::default(),
                 stored_parts: Default::default(),
                 on_disk: Default::default(),
                 settled: Default::default(),
                 warned_no_media_path: Default::default(),
-                refresh_queue: Mutex::default(),
-                run_now_since: Mutex::default(),
                 watches: Mutex::default(),
                 judged_from: Mutex::default(),
                 stuck: Mutex::default(),
@@ -1060,7 +1053,10 @@ impl Engine {
         // batch per poll.
         let adopted = self.clone();
         tokio::spawn(async move {
+            let mut every_second = tokio::time::interval(Duration::from_secs(1));
+            every_second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
+                every_second.tick().await;
                 let now = bowerbird_core::date::now_seconds();
                 if let Err(error) = adopted.match_named_at(now).await {
                     tracing::error!(%error, "matching Wants by their ids");
@@ -1068,7 +1064,9 @@ impl Engine {
                 if let Err(error) = adopted.match_adopted_at(now).await {
                     tracing::error!(%error, "matching adopted Titles");
                 }
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                if let Err(error) = adopted.work_background_at(now).await {
+                    tracing::error!(%error, "running a background Task");
+                }
             }
         });
         // Subscribed before returning, so an Event right after `start` is not missed.
@@ -1716,58 +1714,55 @@ impl Engine {
         Ok(searching)
     }
 
-    /// The `metadata_refresh` run started at `since`: queues every filled Title whose facts are
-    /// older than its [`pacing::refresh_age`] or lack what Tag rules read; with `every` (a Run
-    /// now), all that are not removed. The worker looks them up, paced with matches. Answers how
-    /// many are due.
-    ///
-    /// At a start, the Run now that started at `since` goes on by the same call: a Title looked
-    /// up since is not due again.
-    pub async fn refresh_titles_since(&self, since: i64, every: bool) -> Result<usize, StoreError> {
-        let mut run_now = self.inner.run_now_since.lock().await;
-        if every {
-            *run_now = Some(since);
-        }
-        let titles = (self.inner.store)
-            .read(move |c| {
-                let missing = want::without_facts(c)?;
-                (want::filled_titles(c)?.into_iter())
-                    .map(|(title, filled_at)| {
-                        let parts = want::parts(c, &title.id)?;
-                        let age = pacing::refresh_age(&title, &parts, since);
-                        let missing = missing.contains(&title.id);
-                        Ok((title, filled_at, age, missing))
-                    })
-                    .collect::<Result<Vec<_>, StoreError>>()
+    /// The `metadata_refresh` run started at `since`: queues a background `title.refresh` Task
+    /// for each filled Title whose facts are older than its [`pacing::refresh_age`], or that is due
+    /// at any age, and answers how many it queued: a Title whose Task waits already is none.
+    /// [`Engine::work_background_at`] runs them.
+    pub async fn refresh_titles_since(&self, since: i64) -> Result<usize, OperationError> {
+        let kinds = self.kinds();
+        let (mut due, waiting) = (self.inner.store)
+            .call(move |c| {
+                let at_any_age = want::due_at_any_age(c)?;
+                let mut due = Vec::new();
+                for (title, filled_at) in want::filled_titles(c)? {
+                    let parts = want::parts(c, &title.id)?;
+                    let age = pacing::refresh_age(&title, &parts, since);
+                    let good_for = if at_any_age.contains(&title.id) {
+                        0
+                    } else {
+                        age
+                    };
+                    let due_at = filled_at.saturating_add(good_for);
+                    if due_at <= since {
+                        due.push((age, due_at, filled_at, title.id));
+                    }
+                }
+                Ok((due, task::background_titles(c, &kinds)?))
             })
             .await?;
-        let lookups = self.inner.lookups.lock().await;
-        let mut asked = 0;
-        let mut due = Vec::new();
-        for (title, filled_at, age, missing) in titles {
-            let last = lookups.last(&title.id).unwrap_or(filled_at).max(filled_at);
-            let by_run_now = !title.removed && run_now.is_some_and(|since| last < since);
-            asked += usize::from(by_run_now);
-            let due_at = lookups.due_at(&title.id, filled_at, if missing { 0 } else { age });
-            if by_run_now || due_at <= since {
-                due.push((age, due_at, title.id));
-            }
-        }
-        drop(lookups);
-        if asked == 0 {
-            // Every filled Title was looked up since: the Run now is over.
-            *run_now = None;
-        }
-        drop(run_now);
-        // What changes most often goes first, so a long queue holds back no airing show.
-        due.sort_by_key(|(age, due_at, _)| (*age, *due_at));
-        let count = due.len();
-        *self.inner.refresh_queue.lock().await = (
-            since,
-            due.into_iter().map(|(_, _, id)| (id, since)).collect(),
-        );
-        self.inner.wake.notify_one();
-        Ok(count)
+        // What changes most often goes first.
+        due.sort_by_key(|(age, due_at, ..)| (*age, *due_at));
+        let tasks = (due.into_iter())
+            // A Task the Title was looked up since ends without a look-up: it is none.
+            .filter(|(_, _, filled_at, id)| waiting.get(id).is_none_or(|at| at <= filled_at))
+            .map(|(.., id)| crate::task_handlers::background_refresh(id, since))
+            .collect();
+        Ok(self.queue_tasks(tasks).await?.len())
+    }
+
+    /// Makes every Title due, so the next `metadata_refresh` run looks each up again. One whose
+    /// Task waits after a failed look-up waits no longer: that Task is canceled.
+    pub async fn make_titles_due(&self) -> Result<(), OperationError> {
+        let kinds = self.kinds();
+        (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                want::make_refresh_due(&transaction)?;
+                task::cancel_put_off(&transaction, &kinds)?;
+                Ok(transaction.commit()?)
+            })
+            .await?;
+        Ok(())
     }
 
     /// Advances every running Job as far as it goes now, file work included. A failing Job
@@ -2298,9 +2293,6 @@ impl Engine {
         if let Err(error) = self.match_pending(now).await {
             tracing::error!(%error, "matching pending Wants");
         }
-        if let Err(error) = self.refresh_titles(now).await {
-            tracing::error!(%error, "refreshing Titles");
-        }
         // With no Indexer a search fails at once, and pacing reads that failed Job as a
         // search: no Part would get its real first search.
         if self.any_tracker()
@@ -2348,8 +2340,7 @@ impl Engine {
     }
 
     /// When each pending Want's match is due at `now`, Unix seconds: in `match_pending`'s
-    /// order, as the match pacer stands. Show refreshes share the pacer, so a Want can start
-    /// later than this.
+    /// order, as the match pacer stands.
     async fn match_due(&self, now: i64) -> Result<HashMap<WantId, i64>, StoreError> {
         let backoff = self.inner.settings.get().match_backoff();
         let (pending, tried) = self
@@ -2731,54 +2722,101 @@ impl Engine {
             .await
     }
 
-    /// Looks up what the last `metadata_refresh` run queued, as far as the match pacer allows.
-    /// One held back goes behind the rest, for when its source may be asked again.
-    async fn refresh_titles(&self, now: i64) -> Result<(), StoreError> {
-        let (since, queued) = {
-            let mut queue = self.inner.refresh_queue.lock().await;
-            let ready = queue.1.iter().filter(|(_, from)| *from <= now).count();
-            let mut left = (self.inner.match_pacer.lock().await).take(now, ready);
-            let (taken, rest) = queue.1.drain(..).partition::<VecDeque<_>, _>(|(_, from)| {
-                let take = left > 0 && *from <= now;
-                left -= usize::from(take);
-                take
-            });
-            queue.1 = rest;
-            (queue.0, taken)
-        };
-        for (id, _) in queued {
-            let read = id.clone();
-            let title = (self.inner.store)
-                .read(move |c| want::filled_title(c, &read))
-                .await?;
-            let last = self.inner.lookups.lock().await.last(&id);
-            // Left the Library or looked up since the run.
-            let Some((title, filled_at)) = title else {
-                continue;
-            };
-            if last.unwrap_or(filled_at).max(filled_at) < since {
-                let looked_up = self.refresh_title(title, now).await?;
-                if let LookedUp::HeldBack(Some(wait)) = looked_up {
-                    let wait = i64::try_from(wait.as_secs()).unwrap_or(i64::MAX).max(1);
-                    let mut queue = self.inner.refresh_queue.lock().await;
-                    // A run since then queued it itself.
-                    if queue.0 == since {
-                        queue.1.push_back((id, now.saturating_add(wait)));
-                    }
-                }
+    /// Runs the next background Task: the worker calls this once a second, after first matches,
+    /// whose call budget it shares. One look-up a second at most, also of cached answers.
+    pub async fn work_background_at(&self, now: i64) -> Result<(), StoreError> {
+        {
+            let mut budget = self.inner.adopted_budget.lock().await;
+            budget.set_calls(self.adopted_cap());
+            if !budget.has_room(now) {
+                return Ok(());
             }
         }
-        Ok(())
+        let kinds = self.kinds();
+        let next = (self.inner.store)
+            .call(move |c| task::take_background(c, &kinds, now))
+            .await?;
+        let Some(task) = next else {
+            return Ok(());
+        };
+        let source = self.inner.plugins.metadata_source.as_ref();
+        let before = source.requests_sent();
+        let mut failures = task.failures;
+        let looked_up = self.refresh_in_background(&task, now).await;
+        let calls = source.requests_sent().saturating_sub(before);
+        (self.inner.adopted_budget.lock().await).spend(u32::try_from(calls).unwrap_or(u32::MAX));
+        let again = match looked_up {
+            Ok(LookedUp::Refreshed) => None,
+            Ok(LookedUp::HeldBack(wait)) => {
+                let wait = wait.map_or(HELD_BACK_FOR, |wait| {
+                    i64::try_from(wait.as_secs()).unwrap_or(i64::MAX).max(1)
+                });
+                Some((now.saturating_add(wait), None))
+            }
+            Ok(LookedUp::NotKnown(why)) => {
+                failures = task::Failures {
+                    not_known: failures.not_known.saturating_add(1),
+                    faults: 0,
+                };
+                let wait = pacing::NOT_KNOWN_BACKOFF.wait(failures.not_known);
+                Some((now.saturating_add(wait), Some(why)))
+            }
+            failed @ (Ok(LookedUp::Failed(_)) | Err(_)) => {
+                failures.faults = failures.faults.saturating_add(1);
+                let wait = pacing::fault_wait(failures.faults);
+                let why = match failed {
+                    Ok(LookedUp::Failed(why)) => why,
+                    Err(error) => error.to_string(),
+                    Ok(_) => String::new(),
+                };
+                Some((now.saturating_add(wait), Some(why)))
+            }
+        };
+        (self.inner.store)
+            .call(move |c| match again {
+                Some((until, why)) => task::put_off(c, &task.id, until, why, failures),
+                None => task::end(c, &task.id, Ok(None)).map(drop),
+            })
+            .await
     }
 
-    /// Refreshes the show past the File cache, unless this process refreshed it in the last
-    /// hour; answers whether it did.
+    /// Looks up a background `title.refresh`'s Title, unless it left the Library or was looked up
+    /// since the Task was queued.
+    async fn refresh_in_background(
+        &self,
+        task: &TaskRecord,
+        now: i64,
+    ) -> Result<LookedUp, StoreError> {
+        let Some(id) = task.change.title_id.clone() else {
+            return Ok(LookedUp::Refreshed);
+        };
+        let title = (self.inner.store)
+            .read(move |c| want::filled_title(c, &id))
+            .await?;
+        let queued_at = date::seconds(&task.queued_at).unwrap_or(now);
+        match title {
+            // The File cache keeps an answer that was no use, such as a show with no episodes.
+            Some((title, filled_at)) if filled_at < queued_at && task.failures.faults > 0 => {
+                past_the_cache(self.refresh_title(title, now)).await
+            }
+            Some((title, filled_at)) if filled_at < queued_at => {
+                self.refresh_title(title, now).await
+            }
+            _ => Ok(LookedUp::Refreshed),
+        }
+    }
+
+    /// Refreshes the show past the File cache, unless it was looked up in the last hour; answers
+    /// whether it did.
     pub(crate) async fn refresh_past_the_cache(
         &self,
         title: Title,
         now: i64,
     ) -> Result<bool, StoreError> {
-        let last = self.inner.lookups.lock().await.last(&title.id);
+        let id = title.id.clone();
+        let last = (self.inner.store)
+            .read(move |c| want::looked_up_at(c, &id))
+            .await?;
         if last.is_some_and(|at| at > now.saturating_sub(REFRESHED_FOR)) {
             return Ok(false);
         }
@@ -2791,8 +2829,10 @@ impl Engine {
         let title_id = title.id.clone();
         let looked_up = self.look_up_again(title).await;
         if !matches!(looked_up, Ok(LookedUp::HeldBack(_))) {
-            let done = matches!(looked_up, Ok(LookedUp::Refreshed));
-            (self.inner.lookups.lock().await).ended(&title_id, now, done);
+            let refreshed = matches!(looked_up, Ok(LookedUp::Refreshed));
+            (self.inner.store)
+                .call(move |c| want::set_looked_up(c, &title_id, now, refreshed))
+                .await?;
         }
         looked_up
     }
@@ -2808,7 +2848,11 @@ impl Engine {
             }
             Err(error) => {
                 tracing::warn!(%title_id, %error, "refreshing a Title");
-                return Ok(LookedUp::Failed);
+                return Ok(if error.kind == ErrorKind::NotFound {
+                    LookedUp::NotKnown(error.message)
+                } else {
+                    LookedUp::Failed(error.message)
+                });
             }
         };
         let store = &self.inner.store;
@@ -2834,7 +2878,7 @@ impl Engine {
             // after one that listed some.
             Err(StoreError::Conflict(reason)) => {
                 tracing::info!(%title_id, %reason, "Title not refreshed");
-                Ok(LookedUp::Failed)
+                Ok(LookedUp::Failed(reason))
             }
             Err(error) => Err(error),
         }
@@ -10055,10 +10099,12 @@ async fn held_back(indexer: &dyn IndexerProtocol, error: &OperationError) -> Opt
 }
 
 /// How the lookup of a stored Title ended.
-#[derive(Clone, Copy)]
 enum LookedUp {
     Refreshed,
-    Failed,
+    /// The source answered that it does not know the Title, in these words.
+    NotKnown(String),
+    /// Why, for any other failure: no fault of the Title's.
+    Failed(String),
     /// `OperationError::held_back`, and its `retry_after`.
     HeldBack(Option<Duration>),
 }

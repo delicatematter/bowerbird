@@ -5,7 +5,7 @@ import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, Waiting, When } from "../common";
 import { FieldError, judged, UnitInput, useDraft } from "../fields";
 import { useRefusal } from "../form-hold";
-import { spanUnit, type Unit } from "../units";
+import { fittingUnit, spanUnit, unitWords, type Unit } from "../units";
 import type { LiveMessage } from "../live";
 import { STATES } from "../states";
 import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun, SystemInfoOutput } from "../types";
@@ -101,25 +101,33 @@ function Row({ schedule }: { schedule: Schedule }) {
         {changed && <span className="visually-hidden"> changed</span>}
       </td>
       <td data-label="Enabled">
-        {/* One that follows a setting is switched there, as its `?` says (rule 14). */}
-        <Checkbox
-          type="inside-table-row"
-          on={schedule.follows ? schedule.enabled : edit.enabled}
-          label={`${name} enabled`}
-          disabled={schedule.follows}
-          onChange={(enabled) => draft.setSchedule(schedule.id, { ...edit, enabled }, original)}
-        />
+        {/* One that follows a setting is switched there, as its `?` says (rule 14). A fixed one has no control, only its value. */}
+        {schedule.fixed ? (
+          "Always"
+        ) : (
+          <Checkbox
+            type="inside-table-row"
+            on={schedule.follows ? schedule.enabled : edit.enabled}
+            label={`${name} enabled`}
+            disabled={schedule.follows}
+            onChange={(enabled) => draft.setSchedule(schedule.id, { ...edit, enabled }, original)}
+          />
+        )}
       </td>
       <td className={`nowrap${wrong ? " invalid" : ""}`} data-label="Every" onBlur={leave}>
-        <span className="when-editor">
-          <EveryInput
-            schedule={name}
-            every={edit.when}
-            label={`${name} every`}
-            invalid={wrong !== undefined}
-            onEvery={(when) => draft.setSchedule(schedule.id, { ...edit, when }, original)}
-          />
-        </span>
+        {schedule.fixed ? (
+          unitWords(schedule.when, fittingUnit(schedule.when, EVERY_UNIT[name]))
+        ) : (
+          <span className="when-editor">
+            <EveryInput
+              schedule={name}
+              every={edit.when}
+              label={`${name} every`}
+              invalid={wrong !== undefined}
+              onEvery={(when) => draft.setSchedule(schedule.id, { ...edit, when }, original)}
+            />
+          </span>
+        )}
         {wrong && <FieldError>{wrong}</FieldError>}
       </td>
       <td className="muted" data-label="Last run">

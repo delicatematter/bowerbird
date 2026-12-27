@@ -156,6 +156,7 @@ const schedule = (name: ScheduleName, when: string, last: ScheduleRun | undefine
   description: "",
   enabled: true,
   follows: false,
+  fixed: name === "metadata_refresh",
   next_run_at: LATER,
   running_since: null,
   runs: last ? [last] : [],

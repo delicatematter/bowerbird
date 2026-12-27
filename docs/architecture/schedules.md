@@ -15,7 +15,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 | `search_again` | 1d | searches again for each Title flagged `search_again` whose Download is done and whose Media path is loaded |
 | `stuck_downloads` | 1h | cancels each [stuck](downloads.md#a-stuck-download-is-canceled-by-a-schedule) Download |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
-| `metadata_refresh` | 1h | looks up again each Title whose facts are too old |
+| `metadata_refresh` | 1h, fixed | queues a lookup of each Title whose facts are too old |
 | `pruning` | 1d | deletes old Events and finished Jobs |
 | `watch_sync` | 6h | reads what was watched; follows its feature |
 | `certificate` | 1d | gets and renews the certificate; follows its feature |
@@ -41,7 +41,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Revisit if:** people ask to run an Engine loop now. Then give it a Schedule rather than a setting.
 
 ### Kept in the store; defaults only seed it
-**Chose:** each Schedule's on or off, `when` and next run are a row in `schedule`, with its last 10 runs and its last Run now in `schedule_run`. A row missing at start is filled from `SCHEDULE_DEFAULTS`. `schedule_set` changes it at once, with no restart.
+**Chose:** each Schedule's on or off, `when` and next run are a row in `schedule`, with its last 10 runs in `schedule_run`. A row missing at start is filled from `SCHEDULE_DEFAULTS`. `schedule_set` changes it at once, with no restart.
 **Over:** Schedules as Config items; settings read at every start; a settings key per default.
 **Because:** people and agents change them while Bowerbird runs. A default only seeds the store, so saving a new default would change nothing.
 **Revisit if:** people want Schedules in Git. Then a Config kind, with `schedule_set` writing it.
@@ -50,6 +50,11 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Chose:** each is on exactly while its feature is set up: Let's Encrypt for `certificate`, a Jellyfin or Plex with Sync watch data for `watch_sync`, a Prowlarr connection for `prowlarr_sync`, an enabled List for `list_sync`. `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. `schedule_set` refuses the switch with a field error, while `when` stays editable. Turning the feature on runs the Schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept. Every save of the Prowlarr connection runs `prowlarr_sync`, and it stays on until no Tracker is Prowlarr's. Every save of an enabled List runs `list_sync`.
 **Over:** a stored switch a person sets; a Schedule that is on with nothing to do.
 **Because:** a switch that can disagree with its feature only misleads. Once a day is enough for a certificate, which renews a third of its lifetime before the end (BEHAVIORS.md 9.44). A failed request backs off by its own rule.
+
+### `metadata_refresh` is fixed
+**Chose:** it is always on, every hour. `ScheduleDefault::fixed` says so, `schedule_set` refuses a change to it, and what an older build stored is not read. Run now starts the same run early.
+**Over:** a switch and a `when` like the others.
+**Because:** how often a Title is looked up is decided by [the age of its facts](metadata.md#every-filled-title-is-looked-up-again-by-its-release-date), not by how often the Schedule looks. A rarer look only makes facts stale, and TMDB's terms cap their age.
 
 ## When a run starts
 
@@ -104,7 +109,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 ### `metadata_refresh` took the place of `title_refresh`
 **Chose:** the hourly Schedule has a name of its own. `ScheduleName::TitleRefresh` stays so that its stored rows and Events read, and `schedule_list` leaves it out. How old a Title's facts may get is in [metadata.md](metadata.md#every-filled-title-is-looked-up-again-by-its-release-date).
 **Over:** a new default under the old name; rewriting the stored row.
-**Because:** a default only seeds the store, so an installed Bowerbird would have gone on once a day. The cost: a person who switched `title_refresh` off or retimed it sets that again.
+**Because:** a default only seeds the store, so an installed Bowerbird would have gone on once a day.
 
 ## What a run records
 
@@ -120,7 +125,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Revisit if:** a second process opens the store.
 
 ### An Event only for a run that did something
-**Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`. One whose `Outcome` says `nothing` writes only its `schedule_run` row, and sends a `schedule` Nudge so an open page reads again. `pruning` logs `history_pruned` when it pruned, and nothing otherwise ([wants.md](wants.md)). A `new_releases` match starts a Job, which logs its own Events. `schedule_set` logs `schedule_changed`.
+**Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`. One whose `Outcome` says `nothing` writes only its `schedule_run` row, and sends a `schedule` Nudge so an open page reads again. `pruning` logs `history_pruned` when it pruned, and nothing otherwise ([wants.md](wants.md)). A `new_releases` match starts a Job, which logs its own Events. `metadata_refresh` logs none unless it fails: what a lookup changes logs its own. `schedule_set` logs `schedule_changed`.
 **Over:** an Event for every run.
 **Because:** `new_releases` alone runs 96 times a day, which buried Activity in runs that changed nothing. The cost: only the last 10 runs of such a Schedule can be seen.
 **Revisit if:** someone needs proof that such a Schedule ran on a given day.

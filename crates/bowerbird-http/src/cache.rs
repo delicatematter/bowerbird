@@ -9,5 +9,5 @@ pub use caches::{CacheError, CacheKind, CacheUsage, Caches};
 pub use file_cache::FileCache;
 pub use memory_cache::MemoryCache;
 pub use operations::{
-    CacheClear, CacheClearInput, CacheClearOutput, CacheStats, CacheStatsOutput, register,
+    CacheClear, CacheClearInput, CacheClearOutput, CacheStats, CacheStatsOutput, Cleared, register,
 };

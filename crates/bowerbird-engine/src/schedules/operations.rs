@@ -53,7 +53,7 @@ pub struct ScheduleSetInput {
     /// Off, only schedule_run runs it.
     #[serde(default)]
     pub enabled: Option<bool>,
-    /// From `1m` to `365d`: like `15m`, `6h` or `1d`.
+    /// `1m` to `365d`, like `6h`.
     #[serde(default)]
     pub when: Option<Span>,
 }
@@ -71,9 +71,9 @@ pub struct ScheduleSet(Schedules);
 
 impl Operation for ScheduleSet {
     const NAME: &'static str = "schedule_set";
-    const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it, without a \
-        restart: turned on or retimed, it next runs one `when` from now. Fields left out stay as \
-        they are. Given what it has, `change` is null and its next run stays.";
+    const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it: \
+        turned on or retimed, it next runs one `when` from now. A field left out stays. \
+        Given what it has, `change` is null. A `fixed` one is refused.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = ScheduleSetInput;
     type Output = ScheduleSetOutput;

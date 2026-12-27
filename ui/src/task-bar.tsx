@@ -25,7 +25,7 @@ const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.
 export const TASKS_PATH = "/activity?tab=tasks";
 
 /** The run's counts, with its first Task. */
-export const useTaskRun = () => useLoad("task_list:bar", () => call<TaskListOutput>("task_list", { limit: 1 }), tasksChanged);
+export const useTaskRun = () => useLoad("task_list:bar", () => call<TaskListOutput>("task_list", { limit: 1, without_background: true }), tasksChanged);
 
 export function TaskBar() {
   const run = useTaskRun();
@@ -77,7 +77,7 @@ const useTasks = (inProgress: boolean) =>
   usePagedList<Task, TaskListOutput>({
     key: inProgress ? "task_list:in_progress" : "task_list",
     page: PAGE,
-    read: (offset, limit) => call<TaskListOutput>("task_list", { offset, limit, in_progress: inProgress, waiting: !inProgress }),
+    read: (offset, limit) => call<TaskListOutput>("task_list", { offset, limit, in_progress: inProgress, waiting: !inProgress, without_background: true }),
     rereadOn: tasksChanged,
     idOf: (task) => task.id,
   });

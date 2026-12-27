@@ -286,7 +286,8 @@ impl Harness {
     /// The Refreshes due a week after the last lookup.
     async fn refresh(&self) {
         let at = common::now() + WEEK;
-        self.engine.refresh_titles_since(at, false).await.unwrap();
+        self.engine.refresh_titles_since(at).await.unwrap();
+        self.engine.work_background_at(at).await.unwrap();
         self.engine.pace_at(at).await;
     }
 
@@ -317,8 +318,8 @@ impl Harness {
         let mut seen = Vec::new();
         for day in days {
             let at = start + day * DAY;
-            self.engine.refresh_titles_since(at, false).await.unwrap();
-            self.engine.pace_at(at).await;
+            self.engine.refresh_titles_since(at).await.unwrap();
+            self.engine.work_background_at(at).await.unwrap();
             seen.push(counted.requests_sent());
         }
         seen

@@ -3241,6 +3241,34 @@ pub fn filled_titles(connection: &Connection) -> Result<Vec<(Title, i64)>, Store
     filled_where(connection, None)
 }
 
+/// The engine looked `id` up again at `now`, Unix seconds; `refreshed`, its facts are new.
+pub fn set_looked_up(
+    connection: &Connection,
+    id: &TitleId,
+    now: i64,
+    refreshed: bool,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE title SET body = json_set(body, '$.looked_up_at', ?2,
+             '$.metadata_at', CASE WHEN ?3 THEN ?2 ELSE json_extract(body, '$.metadata_at') END)
+         WHERE id = ?1",
+        params![id.as_str(), date::timestamp(now), refreshed],
+    )?;
+    Ok(())
+}
+
+/// When the engine last looked `id` up again, failed or not, Unix seconds.
+pub fn looked_up_at(connection: &Connection, id: &TitleId) -> Result<Option<i64>, StoreError> {
+    let at: Option<Option<String>> = connection
+        .query_row(
+            "SELECT json_extract(body, '$.looked_up_at') FROM title WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(at.flatten().as_deref().and_then(date::seconds))
+}
+
 /// `id`'s row of [`filled_titles`].
 pub fn filled_title(
     connection: &Connection,
@@ -3281,14 +3309,28 @@ pub(crate) fn matched_records(connection: &Connection) -> Result<Vec<TitleRecord
     )
 }
 
-/// The matched Titles in the Library with no stored facts: what an older build filled, or one
-/// whose Kind changed.
-pub fn without_facts(connection: &Connection) -> Result<HashSet<TitleId>, StoreError> {
+/// Makes every matched Title that is not removed due for a look-up, whatever its age.
+pub fn make_refresh_due(connection: &Connection) -> Result<(), StoreError> {
+    connection.execute(
+        concat!(
+            "UPDATE title SET body = json_set(body, '$.refresh_due', json('true')) WHERE ",
+            matched_title!(),
+            " AND json_extract(title.body, '$.removed_at') IS NULL"
+        ),
+        [],
+    )?;
+    Ok(())
+}
+
+/// The matched Titles due whatever their age: those of [`make_refresh_due`], and those with no
+/// stored facts, which an older build filled or whose Kind changed.
+pub fn due_at_any_age(connection: &Connection) -> Result<HashSet<TitleId>, StoreError> {
     let mut statement = connection.prepare(concat!(
         "SELECT title.id FROM title WHERE ",
         matched_title!(),
         " AND json_extract(title.body, '$.removed_at') IS NULL
-          AND json_type(title.body, '$.facts') IS NULL"
+          AND (json_type(title.body, '$.facts') IS NULL
+               OR json_extract(title.body, '$.refresh_due'))"
     ))?;
     let ids = statement.query_map([], |row| row.get(0))?;
     Ok(ids.collect::<Result<_, _>>()?)
@@ -6584,6 +6626,8 @@ pub(crate) fn insert_title(
         removed_at: None,
         needs_pick: false,
         metadata_at: None,
+        looked_up_at: None,
+        refresh_due: false,
         tags: BTreeMap::new(),
         namesakes: None,
         named_by_folder: false,
@@ -6648,6 +6692,7 @@ fn fill_in(
         title.orders.clone_from(&metadata.orders);
     }
     title.metadata_at = Some(date::timestamp(date::now_seconds()));
+    title.refresh_due = false;
     title.facts = Some(KeptFacts {
         year: metadata.year,
         said: metadata.facts.clone(),
@@ -7506,6 +7551,12 @@ pub(crate) struct TitleRecord {
     /// that has not been matched yet. Ids alone do not say so: a scan reads them from
     /// containers and .nfo files.
     pub metadata_at: Option<String>,
+    /// When the engine last looked it up again, failed or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looked_up_at: Option<String>,
+    /// Due for a look-up whatever its age, until a source next fills it in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refresh_due: bool,
     /// Every Tag with where it came from. A refresh replaces the rules'; `removed` keeps one they
     /// would give from coming back.
     pub tags: BTreeMap<Tag, TagOrigin>,
@@ -8268,6 +8319,8 @@ mod tests {
             removed_at: None,
             needs_pick: false,
             metadata_at: None,
+            looked_up_at: None,
+            refresh_due: false,
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,
@@ -11057,6 +11110,8 @@ mod tests {
             removed_at: None,
             needs_pick: false,
             metadata_at: None,
+            looked_up_at: None,
+            refresh_due: false,
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,

@@ -181,7 +181,7 @@ export function Organizer(props: {
   const settings = useSettings();
   const tasks = useLoad(
     "task_list:organizer",
-    () => call<TaskListOutput>("task_list", { limit: 1, titles: true }),
+    () => call<TaskListOutput>("task_list", { limit: 1, titles: true, without_background: true }),
     (change) => change.kind === "nudge" && change.nudge.name === "task",
   );
   const failed = [choices, mediaPaths].find((loaded) => loaded.status === "failed");

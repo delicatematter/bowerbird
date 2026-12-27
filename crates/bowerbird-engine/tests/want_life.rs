@@ -30,7 +30,7 @@ use bowerbird_core::{
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
 use bowerbird_wants::want;
-use common::{Rig, WEEK, World, levels, unsized_release};
+use common::{DAY, Rig, World, levels, unsized_release};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -197,10 +197,8 @@ impl Life {
     /// The source lists `title` now, and a `title_refresh` run reads it if due.
     async fn refresh(&mut self, title: TitleMetadata) {
         self.source.lists(title);
-        self.engine
-            .refresh_titles_since(self.now, false)
-            .await
-            .unwrap();
+        self.engine.refresh_titles_since(self.now).await.unwrap();
+        self.engine.work_background_at(self.now).await.unwrap();
         self.run().await;
     }
 
@@ -642,26 +640,26 @@ async fn a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once() {
     assert_eq!(life.feed.searches(), 1, "two days on");
 }
 
-/// BEHAVIORS.md 6.3: a film not out yet is looked up a week after its last lookup, the match
+/// BEHAVIORS.md 6.3: a film not out yet is looked up a day after its last lookup, the match
 /// included, and not before. A digital date in the past, learned at one, makes it Missing, and it
 /// is searched.
 #[tokio::test(start_paused = true)]
-async fn a_film_not_out_yet_is_looked_up_weekly_until_it_is_out() {
+async fn a_film_not_out_yet_is_looked_up_daily_until_it_is_out() {
     let mut life = Life::film("Saltmere").await;
     life.source.lists(undated("Saltmere"));
     life.run().await;
     assert_eq!(life.word().await, "unreleased", "matched");
     let matched = life.source.lookups();
-    for (weeks, lookups) in [("half a", 0), ("a", 1), ("one and a half", 1), ("two", 2)] {
-        life.now += WEEK / 2;
+    for (days, lookups) in [("half a", 0), ("a", 1), ("one and a half", 1), ("two", 2)] {
+        life.now += DAY / 2;
         life.refresh(undated("Saltmere")).await;
         let made = life.source.lookups() - matched;
-        assert_eq!(made, lookups, "{weeks} weeks after the match");
+        assert_eq!(made, lookups, "{days} days after the match");
     }
-    assert_eq!(life.word().await, "unreleased", "two weeks on");
-    assert_eq!(life.feed.searches(), 0, "two weeks on");
+    assert_eq!(life.word().await, "unreleased", "two days on");
+    assert_eq!(life.feed.searches(), 0, "two days on");
 
-    life.now += WEEK;
+    life.now += DAY;
     let yesterday = date::date(date::days(&date::today()).unwrap() - 1);
     let dated = TitleMetadata {
         parts: vec![PartMetadata {

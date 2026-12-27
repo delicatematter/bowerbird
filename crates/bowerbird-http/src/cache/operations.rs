@@ -1,18 +1,29 @@
+use std::sync::Arc;
+
 use bowerbird_core::{
     CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, ToolClass,
 };
+use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::cache::caches::{CacheUsage, Caches};
 
-pub fn register(registry: &mut Registry, caches: &Caches) -> Result<(), RegistryError> {
+/// What follows once `cache_clear` emptied a cache.
+pub type Cleared = Arc<dyn Fn() -> BoxFuture<'static, Result<(), OperationError>> + Send + Sync>;
+
+pub fn register(
+    registry: &mut Registry,
+    caches: &Caches,
+    cleared: Cleared,
+) -> Result<(), RegistryError> {
     registry
         .register(CacheStats {
             caches: caches.clone(),
         })?
         .register(CacheClear {
             caches: caches.clone(),
+            cleared,
         })?;
     Ok(())
 }
@@ -62,12 +73,13 @@ pub struct CacheClearOutput {
 
 pub struct CacheClear {
     caches: Caches,
+    cleared: Cleared,
 }
 
 impl Operation for CacheClear {
     const NAME: &'static str = "cache_clear";
     const DESCRIPTION: &'static str =
-        "Empty one cache, or every cache. Safe: the next read goes to the source.";
+        "Empty one cache, or all. The next metadata_refresh looks every Title up.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = CacheClearInput;
     type Output = CacheClearOutput;
@@ -101,6 +113,7 @@ impl Operation for CacheClear {
             )
             .with_hint(hint));
         }
+        (self.cleared)().await?;
         Ok(CacheClearOutput { cleared })
     }
 }

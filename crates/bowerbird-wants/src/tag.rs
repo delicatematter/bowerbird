@@ -350,6 +350,8 @@ mod tests {
             removed_at: None,
             needs_pick: false,
             metadata_at: None,
+            looked_up_at: None,
+            refresh_due: false,
             tags: BTreeMap::from([
                 (tag("show"), TagOrigin::Classifier),
                 (tag("us"), TagOrigin::Classifier),

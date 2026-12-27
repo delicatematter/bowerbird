@@ -105,10 +105,10 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Because:** a source that fails with a 5xx is rarely back a second later, and asking again adds load.
 **Revisit if:** TMDB's 5xx turn out to be single failures that a retry would fix.
 
-### Adopted Titles and Wants with an id have their own budget, counted in requests
-**Chose:** matching Titles a scan adopted, and Wants whose Title came with an id, spends a budget of its own: 100 requests a minute, 10 at once, and never more than the lowest Rate limit of the chosen sources. It counts the requests each match really sent (`MetadataSource::requests_sent`). Its own worker loop runs every second, Wants first. Wants known by name alone and show refreshes keep the slower pacer, one a minute.
+### Adopted Titles, Wants with an id and background refreshes have their own budget, counted in requests
+**Chose:** matching Titles a scan adopted, and Wants whose Title came with an id, and the refreshes of `metadata_refresh` spend a budget of their own: 100 requests a minute, 10 at once, and never more than the lowest Rate limit of the chosen sources. It counts the requests each really sent (`MetadataSource::requests_sent`). Its own worker loop runs every second: Wants first, then adopted Titles, then one refresh at most. Wants known by name alone keep the slower pacer, one a minute.
 **Over:** sharing the match pacer, which takes hours for a library of hundreds; one budget per Title; an estimate of TMDB's request count, which charges other sources for calls they never make.
-**Because:** an import brings a whole library as Wants, and what is missing of it is known only once each is matched: one a minute takes hours. A TMDB show costs one request plus one per 20 seasons, and a cached answer costs nothing. TMDB's own limit is 120 a minute, so a sixth stays free and a Want by name never waits behind a library. Requests others send during a match count too, which errs on the safe side.
+**Because:** an import brings a whole library as Wants, and what is missing of it is known only once each is matched: one a minute takes hours. A TMDB show costs one request plus one per 20 seasons, and a cached answer costs nothing. TMDB's own limit is 120 a minute, so a sixth stays free and a Want by name never waits behind a library. The relay's served pace is 120 a minute too, and one lookup there is one request. So a refresh a second, 60 a minute, fits below the budget through the relay, and with an own TheTVDB key the budget slows it. Requests others send during a match count too, which errs on the safe side.
 **Revisit if:** Wants by name wait on their match during a first import.
 
 ### Saved settings apply at the next call
@@ -170,7 +170,7 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 
 | Answer | Then |
 | --- | --- |
-| 403 or 5xx with a body that is not JSON, or none | It came from an edge in front of the relay. The address, `/about` included, is not asked for 5 minutes. Each further page in a row adds 5 minutes, up to 60. An answer from the relay itself starts the count again, and so does a restart. The page is never shown. |
+| 403, 404 or 5xx with a body that is not JSON, or none | It came from an edge in front of the relay. The address, `/about` included, is not asked for 5 minutes. Each further page in a row adds 5 minutes, up to 60. An answer from the relay itself starts the count again, and so does a restart. The page is never shown. |
 | 503 with Retry-After | Only searches, or only lookups, wait, at most 5 minutes. |
 | Any other 5xx | The address pauses, as any source does. |
 
@@ -317,44 +317,35 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Revisit if:** a caller needs to know which Parts each show gained.
 
 ### Every filled Title is looked up again by its release date
-**Chose:** one Schedule, `metadata_refresh`, hourly. A run queues each filled Title whose stored facts are too old:
+**Chose:** one Schedule, `metadata_refresh`, hourly. A run, on time or by Run now, queues each filled Title whose stored facts are too old:
 
 | The Title | Its facts are good for |
 |---|---|
 | a show that still airs: its status is not ended | 1 day |
-| a film released under a month ago, not released yet, or undated | 7 days |
+| a film not released yet, or undated | 1 day |
+| a film released under a month ago | 7 days |
 | a film released at least a month ago, or a show that has ended | 30 days |
 | a film released, or a show ended, at least 5 years ago | 180 days |
 
 - An ended show counts from its last air date, a film from its earliest date (`pacing::refresh_age`).
 - The age counts from `metadata_at`, which every match and every successful lookup set, whoever answered: the source, the relay or the File cache.
-- The worker takes one Title each start spacing, a minute by default, from the same pacer as matches. The shortest-lived facts go first. The next run queues what is left again.
-- A failed lookup keeps the stored facts and waits a day, then longer, up to a week. Those waits are in memory.
-- A lookup the source never answered for (`OperationError::held_back`) is not a failed one, through the relay or with an own key: a call not sent, such as during a pause or with the quota spent, a wait the source asked for, or an edge's page. The Title goes behind the rest of the queue until the error's Retry-After ends, or waits for the next run when there is none. The source's own error counts as failed, though a 5xx pauses the source: asked again each minute, one Title it cannot answer would pause it for all. So does the relay's own error when the own key was held back.
+- Each is a background `title.refresh` Task ([tasks.md](tasks.md#a-background-task-is-a-run-apart-that-no-page-shows)). `Engine::work_background_at` runs one a second at most, on [the budget first matches have](#adopted-titles-wants-with-an-id-and-background-refreshes-have-their-own-budget-counted-in-requests). The shortest-lived facts go first.
+- A failed lookup keeps the stored facts. Its Task is queued again with a later `not_before`. When the source does not know the Title (`not_found`), that is a day on, then longer, up to a week. Any other failure is a fault that ends by itself: 5 minutes on, 5 more for each in a row, an hour at most (`pacing::fault_wait`), and past the File cache, which may hold a show's answer with no episodes. `task::Failures` counts the two apart.
+- A lookup the source never answered for (`OperationError::held_back`) is not a failed one, through the relay or with an own key: a call not sent, such as during a pause or with the quota spent, a wait the source asked for, or an edge's page. The Task's `not_before` is when the error's Retry-After ends, or an hour on when there is none. The source's own error counts as failed, though a 5xx pauses the source: without a growing wait, one Title it cannot answer would pause it for all again and again. So does the relay's own error when the own key was held back.
+- `cache_clear` makes every Title due once (`Engine::make_titles_due`): it sets `refresh_due`, which the next answer clears, and cancels the Tasks put off. `metadata_at` stays, since the age of a Title's text is read from it.
 - A removed film is looked up at 180 days, with no Event and no new id, so it never merges with a Title of the Library.
 - No Warning says that facts are old.
 - [A feed Release for an unlisted episode](searching.md#a-feed-release-for-an-unlisted-episode-looks-its-show-up-again) still looks its show up at once.
 
-**Over:** every Title at one age, five months, with a Warning past six; a second rule for wanted shows and films not out yet; asking as rarely as the relay does; a day's wait for every lookup that got no metadata, which held a Title back long after the relay was asked again.
-**Because:** a show that airs changes daily, and an old film hardly ever. The relay keeps its own cache with its own clock, so it is what spares the sources, and Bowerbird can ask often enough that its own facts are not stale. One minute between lookups bounds a run whatever is due: a 5,000-Title library whose facts are all too old after an upgrade takes about 83 hours at 60 lookups an hour. With 300 shows that air, 100 films new or to come, 1,600 Titles under 5 years and 3,000 older, it then sends about 16 an hour.
-**Revisit if:** a library holds more than about 1,400 shows that air, which is all that 60 lookups an hour can renew in a day.
+**Over:** a Run now that looks up every Title or skips a wait; every Title at one age, five months, with a Warning past six; a second rule for wanted shows and films not out yet; asking as rarely as the relay does; a day's wait for every lookup that got no metadata, which held a Title back long after the relay was asked again.
+**Because:** a show that airs and the date of a film to come change any day, and an old film hardly ever. The relay keeps its own cache with its own clock, so it is what spares the sources, and Bowerbird can ask often enough that its own facts are not stale. The budget bounds a run whatever is due: a 5,000-Title library whose facts are all too old after an upgrade takes at least 1.4 hours through the relay. With 300 shows that air, 100 films new or to come, 1,600 Titles under 5 years and 3,000 older, it then sends about 20 an hour.
+**Revisit if:** a source's limit falls below 60 calls a minute.
 
 ### Text that nothing refreshes is dropped
 **Chose:** the text a source describes a Title with (`title::DESCRIBED`) goes once a Title is `METADATA_LIMIT` past its last refresh, or `METADATA_UNREFRESHED_LIMIT` for a removed show, which nothing refreshes. A show in the Library keeps its status and Episode orders. A new Event never stores the text. Retention removes it from Events older than `METADATA_UNREFRESHED_LIMIT`, by deleting each such Event and inserting it again with its id and `seq`. A Title keeps `metadata_at`, so asking for a removed one again refreshes it at the next run. `METADATA_LIMIT` is 181 days, the shortest six months: the oldest facts are due at 180, which leaves a day of runs to renew them.
 **Over:** deleting those Events, which loses an open Want's history; dropping the text when the Title is removed; clearing `metadata_at`, after which nothing would refill a canceled Want's Title.
 **Because:** Activity names a Title by name and year, and the rest serves no history. A show's status and orders decide whether its Want is done and which episodes a pack holds, so dropping them would change what is downloaded. The log refuses updates and the store is frozen, so delete and insert is the only way.
 **Revisit if:** something that reads Events needs one of those fields.
-
-### Run now of `metadata_refresh` looks up every filled Title once
-**Chose:** a `schedule_run` of `metadata_refresh` makes every filled Title due, whatever its age, one a minute by default. A run on time keeps the ages.
-**Over:** a second Schedule; `title_refresh` without an id taking films too, which would run them back to back.
-**Because:** a fact a newer build stores, such as a rating, would take up to 180 days to reach an old film. Run now brings it in hours.
-
-### A Run now goes on after a restart
-**Chose:** a start resumes the last Run now that `schedule_run` stored, which is kept past the ten runs a Schedule keeps. A filled Title is still due while its `metadata_at` is before that run's start.
-**Over:** a stored list of what is left; a new stored field.
-**Because:** the store is frozen, and the two times already say what is left. The cost: a Title whose lookup always fails is asked again at each start.
-**Revisit if:** many Titles fail every lookup.
 
 ## Code and tests
 

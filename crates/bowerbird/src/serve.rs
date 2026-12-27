@@ -37,7 +37,6 @@ pub struct Workers {
 
 impl Workers {
     pub async fn start(&self) {
-        crate::schedule_work::resume(&self.engine, &self.schedules).await;
         self.engine.start();
         self.schedules.start().await;
         // After the start, which ends every unfinished run as interrupted.

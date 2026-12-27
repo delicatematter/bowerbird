@@ -73,6 +73,8 @@ pub struct Schedule {
     pub enabled: bool,
     /// On exactly while its feature is set up: `schedule_set` cannot switch it.
     pub follows: bool,
+    /// Always on at its own `when`: `schedule_set` cannot change it.
+    pub fixed: bool,
     pub when: Span,
     /// RFC 3339, UTC. Absent while off.
     pub next_run_at: Option<String>,
@@ -490,10 +492,7 @@ impl Schedules {
                 transaction.execute(
                     "DELETE FROM schedule_run WHERE schedule_id = ?1 AND id NOT IN \
                      (SELECT id FROM schedule_run WHERE schedule_id = ?1 \
-                      ORDER BY json_extract(body, '$.started_at') DESC, id DESC LIMIT ?2) \
-                     AND id IS NOT (SELECT id FROM schedule_run WHERE schedule_id = ?1 \
-                      AND json_extract(body, '$.by') IS NOT NULL \
-                      ORDER BY json_extract(body, '$.started_at') DESC, id DESC LIMIT 1)",
+                      ORDER BY json_extract(body, '$.started_at') DESC, id DESC LIMIT ?2)",
                     params![schedule_id.as_str(), KEEP_RUNS],
                 )?;
                 let logged = event
@@ -557,22 +556,6 @@ impl Schedules {
             .await
     }
 
-    /// The last run of the Schedule that `schedule_run` started, kept past [`KEEP_RUNS`].
-    pub async fn last_run_now(
-        &self,
-        name: ScheduleName,
-    ) -> Result<Option<ScheduleRun>, StoreError> {
-        (self.inner.store)
-            .call(move |c| {
-                let Some(schedule) = read_schedule_named(c, name)? else {
-                    return Ok(None);
-                };
-                let runs = read_runs(c, &schedule.id)?;
-                Ok(runs.into_iter().find(|run| run.by.is_some()))
-            })
-            .await
-    }
-
     /// Every Schedule, seeded on first sight, in [`SCHEDULE_DEFAULTS`]'s order.
     pub async fn list(&self) -> Result<Vec<Schedule>, StoreError> {
         let rows = self.records(date::now_seconds()).await?;
@@ -608,6 +591,13 @@ impl Schedules {
         }
         let on = on.filter(|on| *on != schedule.enabled);
         let when = when.filter(|when| *when != schedule.when);
+        if default.fixed && (on.is_some() || when.is_some()) {
+            let field = if on.is_some() { "enabled" } else { "when" };
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("{field}: {} cannot be changed", schedule.name),
+            ));
+        }
         if on.is_none() && when.is_none() && (!schedule.enabled || schedule.next_run_at.is_some()) {
             return Ok((self.schedule(schedule, default).await?, None));
         }
@@ -737,6 +727,7 @@ impl Schedules {
             name: schedule.name,
             enabled: schedule.enabled,
             follows: default.follows.is_some(),
+            fixed: default.fixed,
             when: schedule.when,
             next_run_at: schedule
                 .next_run_at
@@ -782,10 +773,16 @@ impl Schedules {
                         Some(schedule) => schedule,
                         None => seed(c, default, *feature, now)?,
                     };
-                    // A feature switched on or off since the last look moves the Schedule with it.
-                    if let Some(on) = feature.filter(|on| *on != schedule.enabled) {
-                        schedule.enabled = on;
-                        schedule.next_run_at = on.then(|| schedule::next_after(schedule.when, now));
+                    // A feature switched on or off since the last look moves the Schedule with it,
+                    // and a fixed one drops what an older build stored.
+                    let (on, when) = if default.fixed {
+                        (default.enabled, default.when)
+                    } else {
+                        (feature.unwrap_or(schedule.enabled), schedule.when)
+                    };
+                    if (on, when) != (schedule.enabled, schedule.when) {
+                        (schedule.enabled, schedule.when) = (on, when);
+                        schedule.next_run_at = on.then(|| schedule::next_after(when, now));
                         write_schedule(c, &schedule)?;
                     }
                     stored.push(schedule);
@@ -895,8 +892,7 @@ fn read_run(c: &Connection, id: &ScheduleRunId) -> Result<Option<ScheduleRun>, S
     record::get(c, "schedule_run", "id", id.as_str())
 }
 
-/// Every run of the Schedule, newest first: at most [`KEEP_RUNS`], the last Run now and the one
-/// going on.
+/// Every run of the Schedule, newest first: at most [`KEEP_RUNS`] and the one going on.
 fn read_runs(c: &Connection, id: &ScheduleId) -> Result<Vec<ScheduleRun>, StoreError> {
     let mut statement = c.prepare(
         "SELECT id, body FROM schedule_run WHERE schedule_id = ?1 \

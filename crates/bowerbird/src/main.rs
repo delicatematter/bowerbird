@@ -178,7 +178,6 @@ fn app(
         .with("the key folder", folders.key.clone())
         .with("the database", database.clone());
     let caches = bowerbird_http::cache::Caches::new(folders.cache.clone());
-    bowerbird_http::cache::register(&mut registry, &caches)?;
     // Built once: clones share the connection pool and the Rate limits. Plugin
     // crates take a clone at registration.
     let http = HttpClient::new()?;
@@ -512,6 +511,13 @@ fn app(
     bowerbird::onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
     bowerbird_settings::config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store)?;
+    // Every cache holds metadata answers.
+    let titles = engine.clone();
+    let cleared = std::sync::Arc::new(move || -> futures::future::BoxFuture<'static, _> {
+        let titles = titles.clone();
+        Box::pin(async move { titles.make_titles_due().await })
+    });
+    bowerbird_http::cache::register(&mut registry, &caches, cleared)?;
     let syncing = (jellyfin_sinks.clone(), plex_servers.clone());
     // After every kind is claimed: its saves look over them all.
     let prowlarr = bowerbird_indexers::prowlarr::Prowlarr::new(

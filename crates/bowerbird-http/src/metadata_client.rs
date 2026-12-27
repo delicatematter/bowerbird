@@ -440,7 +440,8 @@ impl MetadataClient {
             .and_then(retry_after);
         let answer = relay_answer(response).await;
         if matches!(answer, RelayAnswer::Edge)
-            && (status == StatusCode::FORBIDDEN || status.is_server_error())
+            && (matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND)
+                || status.is_server_error())
         {
             tracing::warn!(address = address.address(), %status, "an edge page came from a relay address");
             return edge_page(&host, address.answered_as_an_edge());
@@ -902,6 +903,7 @@ mod tests {
             ),
             (true, 500, None, r#"{"error": "upstream"}"#, false, true),
             (true, 404, None, REFUSED, false, false),
+            (true, 404, None, "404 page not found", true, true),
             (
                 true,
                 403,
