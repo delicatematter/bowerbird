@@ -10,8 +10,6 @@ import { Link } from "../router";
 import type { CacheClearOutput, InstallRotateOutput, SystemInfoOutput, User } from "../types";
 import { useClientSwitch } from "../client-switch";
 import { pickedOnly } from "../download-client";
-import { namesWords } from "../naming";
-import { useSaveConfirm } from "../save-confirm";
 import { useSettings } from "../settings";
 import { Account } from "./Account";
 import { ClientConnect, useChosenClient, useClientState } from "./Downloads";
@@ -160,16 +158,14 @@ export function SettingsSubpage(props: { page: SettingsPage; user: User; onChang
   const settings = useSettings();
   const values = settings.status === "ready" ? settings.value.values : undefined;
   const switching = useClientSwitch(values);
-  const naming = useSaveConfirm(namesWords);
-  const asks = props.page === "downloads" ? switching : props.page === "storage" ? naming : undefined;
   // Warnings has no setting, the Tuner saves by its own Apply (rule 38), and Trackers saves each thing where it is edited.
   if (["warnings", "tuner", "trackers"].includes(props.page)) return <Blocks {...props} />;
   return (
     <>
-      <DraftProvider key={props.page} inHead={props.page === "storage"} only={pickedOnly(values)} ask={asks?.ask}>
+      <DraftProvider key={props.page} inHead={props.page === "storage"} only={pickedOnly(values)} ask={props.page === "downloads" ? switching.ask : undefined}>
         <Blocks {...props} />
       </DraftProvider>
-      {asks?.dialog}
+      {switching.dialog}
     </>
   );
 }
