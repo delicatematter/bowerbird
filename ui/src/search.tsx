@@ -24,7 +24,6 @@ import {
   Year,
   Spinner,
 } from "./common";
-import { searchDrawn, searchGone, typingIn } from "./search-early";
 import { numberingBox } from "./numbering-tag";
 import { mediaPathPick } from "./media-path-pick";
 import { hasTag } from "./placement-rules";
@@ -176,27 +175,12 @@ export function SearchBar() {
       input.current?.focus();
       input.current?.select();
     };
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (typingIn(event.target)) return;
-      event.preventDefault();
-      focus();
-    };
     const onPointer = (event: PointerEvent) => {
       if (!box.current?.contains(event.target as Node)) setOpen(false);
     };
-    const early = searchDrawn();
-    if (early !== undefined) {
-      setText(early);
-      setOpen(early !== "");
-      focus();
-    }
-    window.addEventListener("keydown", onKey);
     window.addEventListener(FOCUS, focus);
     document.addEventListener("pointerdown", onPointer);
     return () => {
-      searchGone();
-      window.removeEventListener("keydown", onKey);
       window.removeEventListener(FOCUS, focus);
       document.removeEventListener("pointerdown", onPointer);
     };
@@ -295,7 +279,6 @@ export function SearchBar() {
         aria-expanded={shown}
         aria-controls="search-panel"
         aria-activedescendant={activeRow ? optionId(activeRow) : undefined}
-        aria-keyshortcuts="/"
         placeholder="Search films and shows"
         value={text}
         onChange={(event) => {
@@ -305,9 +288,6 @@ export function SearchBar() {
         onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}
       />
-      <kbd className="search-key" aria-hidden="true">
-        /
-      </kbd>
       {shown && (
         <div className="search-panel" id="search-panel" role="listbox" aria-label="Search results">
           {local.error && <ErrorBox error={local.error} />}

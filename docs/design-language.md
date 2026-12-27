@@ -173,6 +173,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `SaveButton` and `useSaving` (`save-cancel.tsx`). Checked.
 - **62. Enter never saves a form; only its button does.** In a field, Enter does that field's own job: the next row, the option left, a new line.
   Code: `enterStays` (`modal.tsx`). Checked.
+- **80. The UI has no page-wide keyboard shortcuts.** A key works only in the control that has focus, and Escape closes an open dialog, menu or tip.
 - **38. In a view that collects changes (Organizer, Tuner), a click only marks.** `Apply` carries the marks out; on the Tuner it is `Preview`, then `Save`. Leaving the view drops them.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
 - **67. A big change says what it will do before it starts,** such as one that searches for many Titles. Its Preview lists what will happen and nothing that will not.

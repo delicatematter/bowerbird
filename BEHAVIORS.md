@@ -2478,7 +2478,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   You can mark many rows at once:
   - A click on a row picks it, and a click on a picked row unpicks it. The other rows stay as they are. Shift and a click picks a range.
   - A drag from an unpicked row picks every row it passes. A drag from a picked row unpicks them. A press on a column's control starts no drag.
-  - Arrow keys move, and Space picks or unpicks.
+  - While the list has focus, arrow keys move, and Space picks or unpicks.
   - All picks every row shown, and None unpicks every row. They stand over Kind and Title, with the count of rows picked and shown, such as `3/40`, Run Doctor and Search. Hovering the count lists the keys. Apply stands over Remove. In a narrow window they share a line over the names.
   - A click on a column then marks every picked row. A click on Locked makes them all the opposite of what the clicked row shows.
 
@@ -2727,7 +2727,6 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A Torznab tracker's API key must be given, unless No API key under it is on.
   - Add Tracker shows one Add and one Cancel.
   - Escape closes the dialogs Choose, Change match and Move to, wherever the cursor is.
-  - If you type `/` and some letters before the page has drawn the search bar, the letters are in the search box once it appears.
   - Tests: `a_save_with_the_unchanged_form_of_a_secret_keeps_it`; `errors_name_the_nested_key_in_the_fields_words`; `ui/scripts/cancel-off.test.ts`, `ui/scripts/settings-save.test.ts`
   - Waits on #14: a local run, by hand
   - Code: `withEdit` (`ui/src/draft.ts`); `AddBox`, `choicesMatching`, `ListInput` (`ui/src/fields.tsx`)
