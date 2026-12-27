@@ -759,8 +759,14 @@ pub fn ask_again(
             said.push(format!("tags {word}: {}", tags.join(", ")));
         }
     }
+    // A canceled Want is looked up once it is reopened ([`widen`]).
+    if !want.scope().is_empty() {
+        ask_look_up(&transaction, id)?;
+    }
     if said.is_empty() {
-        return Ok((get(&transaction, id)?, None));
+        let want = get(&transaction, id)?;
+        transaction.commit()?;
+        return Ok((want, None));
     }
     write_title(&transaction, &title)?;
     let changed = get(&transaction, id)?;
@@ -3521,7 +3527,8 @@ impl Rescoped {
 }
 
 /// Sets the Want's Scope to the union of what it has and `asked`, which reopens it when done or
-/// canceled. Parts only leave `skipped`, except on a canceled Want ([`set_scope`]).
+/// canceled. Parts only leave `skipped`, except on a canceled Want ([`set_scope`]). A person or
+/// an agent asks, so a Title not matched yet is looked up at once.
 pub fn widen(
     connection: &mut Connection,
     bus: &EventBus,
@@ -3532,6 +3539,7 @@ pub fn widen(
 ) -> Result<Rescoped, StoreError> {
     let transaction = connection.transaction()?;
     let (rescoped, logged) = widen_in(&transaction, id, asked, today, Some(by))?;
+    ask_look_up(&transaction, id)?;
     transaction.commit()?;
     publish(bus, logged);
     Ok(rescoped)
@@ -3545,7 +3553,7 @@ pub(crate) enum Moves {
     Unskip,
 }
 
-/// [`widen`] in the caller's transaction, answering what it did and the Events to publish
+/// [`widen`] in the caller's transaction, asking for no look-up, answering what it did and the Events to publish
 /// after commit: none when the Want already had that Scope and no Part moved.
 pub fn widen_in(
     transaction: &Connection,

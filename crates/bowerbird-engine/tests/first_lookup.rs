@@ -243,34 +243,56 @@ async fn a_canceled_look_up_comes_back_a_day_later() {
     assert_eq!(l.queued(at).await.len(), 1, "a day later");
 }
 
-/// A cancel counts until the film is asked for again: then it is looked up at once, as is one
-/// that waits after a miss.
+/// A cancel counts until the film is asked for again, by a person or a List: then it is looked
+/// up at once, as is one that waits after a miss. Asking names a Scope or none, of a film that
+/// is wanted or was canceled too.
 #[tokio::test]
 async fn a_film_asked_for_again_is_looked_up_at_once() {
-    let l = Lookups::new(&[]);
-    let at = now();
-    for canceled in [true, false] {
-        l.film("Arrow Lake", From::Person).await;
-        l.look_up(at).await;
-        assert_eq!(l.queued(at).await[0].2, HOUR, "missed");
-        if canceled {
-            let tasks = l.tasks().await;
-            let id = serde_json::from_value(tasks[0]["id"].clone()).unwrap();
-            l.rig.engine.cancel_task(id).await.unwrap();
-            l.queue(at).await;
-            assert_eq!(l.queued(at).await, [], "canceled");
-            assert_eq!(l.last_outcome().await, "canceled");
-            assert_eq!(
-                l.tasks().await[0]["reason"],
-                Value::Null,
-                "it waits no more"
-            );
+    let film = json!({ "kind": "film", "name": "Arrow Lake", "year": 2019, "profile_id": "hd" });
+    let mut scoped = film.clone();
+    scoped["scope"] = json!({});
+    for look_up_canceled in [true, false] {
+        for film_canceled in [true, false] {
+            for asked in [Some(&film), Some(&scoped), None] {
+                let case = format!("{look_up_canceled} {film_canceled} {asked:?}");
+                let l = Lookups::new(&[]);
+                let at = now();
+                let added = l.rig.call("title_create", film.clone()).await;
+                l.look_up(at).await;
+                assert_eq!(l.queued(at).await[0].2, HOUR, "missed: {case}");
+                if look_up_canceled {
+                    let tasks = l.tasks().await;
+                    let id = serde_json::from_value(tasks[0]["id"].clone()).unwrap();
+                    l.rig.engine.cancel_task(id).await.unwrap();
+                    l.queue(at).await;
+                    assert_eq!(l.queued(at).await, [], "canceled: {case}");
+                    assert_eq!(l.last_outcome().await, "canceled", "{case}");
+                    let reason = &l.tasks().await[0]["reason"];
+                    assert_eq!(*reason, Value::Null, "it waits no more: {case}");
+                }
+                if film_canceled {
+                    let title = json!({ "title_id": added["title"]["id"] });
+                    l.rig.call("title_cancel", title).await;
+                    l.queue(at).await;
+                }
+                match asked {
+                    Some(asked) => {
+                        let again = l.rig.call("title_create", asked.clone()).await;
+                        let due = again["match_at"].as_str().and_then(date::seconds).unwrap();
+                        assert!(due <= now(), "the answer says at once: {case}");
+                    }
+                    None => drop(l.film("Arrow Lake", From::Person).await),
+                }
+                l.queue(at).await;
+                let queued = l.queued(at).await;
+                assert_eq!((queued.len(), queued[0].2), (1, 0), "{case}");
+                assert_eq!(
+                    l.last_outcome().await,
+                    Value::Null,
+                    "none ended yet: {case}"
+                );
+            }
         }
-        l.film("Arrow Lake", From::Person).await;
-        l.queue(at).await;
-        let queued = l.queued(at).await;
-        assert_eq!((queued.len(), queued[0].2), (1, 0), "canceled: {canceled}");
-        assert_eq!(l.last_outcome().await, Value::Null, "nothing found yet");
     }
 }
 
