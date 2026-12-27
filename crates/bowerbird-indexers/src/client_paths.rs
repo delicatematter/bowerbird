@@ -14,14 +14,14 @@ pub const NOT_MAPPED: &str = "No path mapping gives this folder to the download 
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["client", "local"]))]
+#[schemars(extend("x-order" = ["path_in_client", "path_in_bowerbird"]))]
 pub struct PathMapping {
     /// A path as the download client shows it, like `/downloads`.
     #[schemars(example = "/downloads")]
-    pub client: PathBuf,
+    pub path_in_client: PathBuf,
     /// That path as Bowerbird sees it, like `/data/torrents`.
     #[schemars(example = "/data/downloads")]
-    pub local: PathBuf,
+    pub path_in_bowerbird: PathBuf,
 }
 
 /// `local`, a folder as Bowerbird sees it, as the client does; `None` when no path of the
@@ -29,7 +29,9 @@ pub struct PathMapping {
 pub fn theirs(mappings: &[PathMapping], local: &Path) -> Option<PathBuf> {
     local.is_absolute().then_some(())?;
     (mappings.iter())
-        .filter_map(|mapping| path_mapping::map_prefix(&mapping.local, &mapping.client, local))
+        .filter_map(|mapping| {
+            path_mapping::map_prefix(&mapping.path_in_bowerbird, &mapping.path_in_client, local)
+        })
         .chain([local.to_owned()])
         .find(|path| map_path(mappings, path) == local)
 }
@@ -38,7 +40,9 @@ pub fn theirs(mappings: &[PathMapping], local: &Path) -> Option<PathBuf> {
 fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
     mappings
         .iter()
-        .find_map(|mapping| path_mapping::map_prefix(&mapping.client, &mapping.local, path))
+        .find_map(|mapping| {
+            path_mapping::map_prefix(&mapping.path_in_client, &mapping.path_in_bowerbird, path)
+        })
         .unwrap_or_else(|| path.to_owned())
 }
 
@@ -152,8 +156,8 @@ mod tests {
 
     fn mapping(client: &str, local: &str) -> PathMapping {
         PathMapping {
-            client: client.into(),
-            local: local.into(),
+            path_in_client: client.into(),
+            path_in_bowerbird: local.into(),
         }
     }
 

@@ -2,7 +2,7 @@
 
 This doc exists so that a Download is never thrown away for the wrong reason. Read it before you change how a running Download is watched, when a Release is refused, what a cancel does, or when anything is removed from the download client. Without it, the likely mistakes are a hit-and-run on a private Tracker, good Releases refused for a full disk, and a Download removed while something else still needs it.
 
-How a Release is chosen is in [engine.md](engine.md) and [choosing.md](choosing.md). What qBittorrent itself does is in [qbittorrent.md](qbittorrent.md).
+How a Release is chosen is in [engine.md](engine.md) and [choosing.md](choosing.md). What each client itself does is in [qbittorrent.md](qbittorrent.md), [transmission.md](transmission.md), [deluge.md](deluge.md) and [rtorrent.md](rtorrent.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/downloads-dark.svg">

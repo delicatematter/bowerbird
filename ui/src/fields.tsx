@@ -49,7 +49,7 @@ import {
 import { ResetIconButton } from "./icons";
 import { TableRow } from "./table-row";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { capitalized, choiceWords, groupWords, NOT_SET, REQUIRED, type FieldMark } from "./words";
+import { capitalized, choiceWords, columnWords, groupWords, NOT_SET, REQUIRED, type FieldMark } from "./words";
 
 
 // ---- The Draft: every unsaved edit on a page.
@@ -1237,8 +1237,8 @@ function ListInput(props: {
                 <TableRow rowStyle="head">
                   {item.fields.map((column) => (
                     <th key={column.key}>
-                      {groupWords(column.key)}
-                      <HelpMark field={column} name={groupWords(column.key)} under={`${props.label}.`} />
+                      {columnWords(column.key, props.label)}
+                      <HelpMark field={column} name={columnWords(column.key, props.label)} under={`${props.label}.`} />
                     </th>
                   ))}
                   <th />

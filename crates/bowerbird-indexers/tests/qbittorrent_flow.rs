@@ -396,8 +396,8 @@ async fn start_as(
     let (dir, secrets) = bowerbird_secrets::testing::secrets_with(secrets);
     settings["url"] = json!(format!("{url}/"));
     settings["path_mappings"] = json!([
-        {"client": "/downloads", "local": "/data/torrents"},
-        {"client": "/library/downloads", "local": "/data/torrents/bowerbird"},
+        {"path_in_client": "/downloads", "path_in_bowerbird": "/data/torrents"},
+        {"path_in_client": "/library/downloads", "path_in_bowerbird": "/data/torrents/bowerbird"},
     ]);
     let settings: QbittorrentSettings = serde_json::from_value(settings).unwrap();
     let http = HttpClient::new().unwrap();

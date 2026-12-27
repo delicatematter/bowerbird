@@ -798,4 +798,4 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Fixture | `bowerbird_http::testing::scrub`, `SCRUB_RULES` | | A response from an outside service saved for tests: recorded, written by hand, or synthetic, as the README beside it says. A recorded one goes through the scrubber first. |
 | Key scan | `bowerbird_http::key_runs`, `KeyRun` | | Finds what looks like a key: runs of 16 or more letters and digits, with at least one of each. It says where and how long, never the value. |
 | Client category | | `qbittorrent.category`, `transmission.category`, `deluge.category`, `rtorrent.category` | What the download client files Bowerbird's Downloads under: a category in qBittorrent, a label in Transmission, Deluge and rTorrent. Not a Category. |
-| Path mapping | `PathMapping`, `map_prefix` | `path_mappings`, `local` | A prefix swap between Bowerbird's paths and an outside service's. |
+| Path mapping | `PathMapping`, `map_prefix` | `path_mappings`: `path_in_bowerbird` and `path_in_client`, `path_in_jellyfin` or `path_in_plex` | A prefix swap between Bowerbird's paths and an outside service's. |

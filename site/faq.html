@@ -73,6 +73,17 @@
       <p>
         No, there is no official API at present. Bowerbird is under active development, and its API changes very often.
       </p>
+      <h3>Can I change to another download client?</h3>
+      <p>
+        Yes, in Settings &gt; Downloads. If downloads are in progress, Bowerbird asks first and says how many are lost.
+        It removes those from the old client with their files and starts them again in the new one. Finished ones stay
+        in the old client and keep seeding, and your library is not touched.
+      </p>
+      <h3>What if my download client sees other paths than Bowerbird?</h3>
+      <p>
+        That happens when one runs in a container. Add an entry to <code>path_mappings</code> in Settings &gt;
+        Downloads. It holds the same folder twice: Path in Deluge, or whichever client you use, and Path in Bowerbird.
+      </p>
       <h2 id="move">Moving from Sonarr and Radarr</h2>
       <h3>What gets brought over during import?</h3>
       <p>
@@ -117,6 +128,11 @@
       </p>
       <h3>Does it get subtitles?</h3>
       <p>No. It places only the video, with the subtitle tracks inside it.</p>
+      <h3>Can it cross-seed?</h3>
+      <p>
+        Yes, with all four download clients. Turn it on for a tracker on its page in Settings &gt; Trackers. When that
+        tracker has the same release, Bowerbird compares every byte and seeds it there from the files you already have.
+      </p>
       <h2 id="releases">Releases and metadata</h2>
       <h3>How does it choose which release to take?</h3>
       <p>

@@ -59,7 +59,7 @@ pub struct PlexServer {
     ///
     /// The first entry that matches turns Bowerbird's path into Plex's. A path no entry matches
     /// is sent as Bowerbird sees it. A folder in none of Plex's libraries is not sent. While an
-    /// entry's `plex` path is in none of them, `plex_test` answers `wrong_path`, and a change
+    /// entry's `path_in_plex` is in none of them, `plex_test` answers `wrong_path`, and a change
     /// under that entry waits until it is corrected.
     #[serde(default)]
     pub path_mappings: Vec<PlexPathMapping>,
@@ -67,32 +67,35 @@ pub struct PlexServer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["local", "plex"]))]
+#[schemars(extend("x-order" = ["path_in_bowerbird", "path_in_plex"]))]
 pub struct PlexPathMapping {
     /// A path as Bowerbird sees it, like a Media path's.
     #[schemars(example = MediaPath::EXAMPLE)]
-    pub local: PathBuf,
+    pub path_in_bowerbird: PathBuf,
     /// That path as Plex sees it.
     #[schemars(example = SERVER_PATH_EXAMPLE)]
-    pub plex: PathBuf,
+    pub path_in_plex: PathBuf,
 }
 
 impl PlexPathMapping {
-    /// No section is at, above or below its `plex` path, so no folder it maps is ever held.
+    /// No section is at, above or below its `path_in_plex`, so no folder it maps is ever held.
     fn misses(&self, sections: &[Section]) -> bool {
-        !(sections.iter().flat_map(|section| &section.locations))
-            .any(|at| at.path.starts_with(&self.plex) || self.plex.starts_with(&at.path))
+        !(sections.iter().flat_map(|section| &section.locations)).any(|at| {
+            at.path.starts_with(&self.path_in_plex) || self.path_in_plex.starts_with(&at.path)
+        })
     }
 }
 
 impl PlexServer {
     fn mappings(&self) -> impl Iterator<Item = (&Path, &Path)> {
-        (self.path_mappings.iter()).map(|one| (one.local.as_path(), one.plex.as_path()))
+        (self.path_mappings.iter())
+            .map(|one| (one.path_in_bowerbird.as_path(), one.path_in_plex.as_path()))
     }
 
     /// The entry that turns `folder` into Plex's path: the first that matches, as `map_path`.
     fn mapping_of(&self, folder: &Path) -> Option<&PlexPathMapping> {
-        (self.path_mappings.iter()).find(|one| map_prefix(&one.local, &one.plex, folder).is_some())
+        (self.path_mappings.iter())
+            .find(|one| map_prefix(&one.path_in_bowerbird, &one.path_in_plex, folder).is_some())
     }
 }
 
@@ -104,7 +107,10 @@ impl ConfigKind for PlexServer {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         errors.extend(url_field::check("url", &self.url, Some("token")));
-        errors.extend(media_server::check_mappings(self.mappings(), "plex"));
+        errors.extend(media_server::check_mappings(
+            self.mappings(),
+            "path_in_plex",
+        ));
         errors
     }
 }

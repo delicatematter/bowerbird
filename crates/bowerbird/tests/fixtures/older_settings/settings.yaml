@@ -30,8 +30,8 @@ deluge:
   category: films
   password: deluge.password
   path_mappings:
-  - client: /downloads
-    local: /data
+  - path_in_client: /downloads
+    path_in_bowerbird: /data
   url: http://127.0.0.1:1/
 downloads:
   client: transmission
@@ -83,8 +83,8 @@ qbittorrent:
   category: films
   password: qbittorrent.password
   path_mappings:
-  - client: /downloads
-    local: /data
+  - path_in_client: /downloads
+    path_in_bowerbird: /data
   save_path: /downloads
   url: http://127.0.0.1:1/
   username: operator
@@ -92,8 +92,8 @@ rtorrent:
   category: films
   password: rtorrent.password
   path_mappings:
-  - client: /downloads
-    local: /data
+  - path_in_client: /downloads
+    path_in_bowerbird: /data
   url: http://127.0.0.1:1/
   username: operator
 schedules:
@@ -133,8 +133,8 @@ transmission:
   category: films
   password: transmission.password
   path_mappings:
-  - client: /downloads
-    local: /data
+  - path_in_client: /downloads
+    path_in_bowerbird: /data
   url: http://127.0.0.1:1/
   username: operator
 tvdb:

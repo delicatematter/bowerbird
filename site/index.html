@@ -123,7 +123,7 @@ sudo chown -R 1000:1000 state secrets cache key
           Bowerbird needs every library folder and every download folder, where qBittorrent, Transmission, Deluge or rTorrent saves. In
           these steps films are in <code>/mnt/films</code>, shows in <code>/mnt/shows</code> and downloads in <code>/mnt/downloads</code>,
           so one mount of <code>/mnt</code> gives it all three and lets it hardlink. From one mount to another it copies
-          each file. The client must see its download folder at the same path. In setup, each media path names its
+          each file. The client must see its download folder at the same path, or you set <code>path_mappings</code> in Settings &gt; Downloads. In setup, each media path names its
           download folder.
         </p>
         <h3>Docker Compose</h3>

@@ -327,7 +327,7 @@ mod tests {
         settings_file(
             &base,
             &format!(
-                "qbittorrent:\n  path_mappings:\n    - client: /torrents\n      local: {}\n",
+                "qbittorrent:\n  path_mappings:\n    - path_in_client: /torrents\n      path_in_bowerbird: {}\n",
                 mapped.display()
             ),
         );

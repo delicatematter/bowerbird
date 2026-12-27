@@ -53,7 +53,7 @@ impl Live {
         let (dir, secrets) = bowerbird_secrets::testing::secrets_with(&[(name, password)]);
         let settings: TransmissionSettings = serde_json::from_value(json!({
             "url": self.url, "username": self.username, "password": name, "category": category,
-            "path_mappings": [{"client": self.folder, "local": self.here}],
+            "path_mappings": [{"path_in_client": self.folder, "path_in_bowerbird": self.here}],
         }))
         .unwrap();
         let http = HttpClient::new().unwrap();

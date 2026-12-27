@@ -2659,7 +2659,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("qbittorrent.category", json!("films")),
         (
             "qbittorrent.path_mappings",
-            json!([{"client": "/downloads", "local": "/data"}]),
+            json!([{"path_in_client": "/downloads", "path_in_bowerbird": "/data"}]),
         ),
         ("qbittorrent.api_key", json!("qbittorrent.api_key")),
         ("downloads.client", json!("transmission")),
@@ -2669,14 +2669,14 @@ async fn a_live_key_saved_restarts_nothing() {
         ("transmission.category", json!("films")),
         (
             "transmission.path_mappings",
-            json!([{"client": "/downloads", "local": "/data"}]),
+            json!([{"path_in_client": "/downloads", "path_in_bowerbird": "/data"}]),
         ),
         ("deluge.url", json!("http://127.0.0.1:1/")),
         ("deluge.password", json!("deluge.password")),
         ("deluge.category", json!("films")),
         (
             "deluge.path_mappings",
-            json!([{"client": "/downloads", "local": "/data"}]),
+            json!([{"path_in_client": "/downloads", "path_in_bowerbird": "/data"}]),
         ),
         ("rtorrent.url", json!("http://127.0.0.1:1/RPC2")),
         ("rtorrent.username", json!("me")),
@@ -2684,7 +2684,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("rtorrent.category", json!("films")),
         (
             "rtorrent.path_mappings",
-            json!([{"client": "/downloads", "local": "/data"}]),
+            json!([{"path_in_client": "/downloads", "path_in_bowerbird": "/data"}]),
         ),
         ("storage.delete_files_of_removed_titles", json!(false)),
         ("storage.allow_unchecked_files", json!(true)),

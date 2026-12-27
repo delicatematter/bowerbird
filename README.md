@@ -39,7 +39,7 @@ mkdir state secrets cache key
 sudo chown -R 1000:1000 state secrets cache key
 ```
 
-Bowerbird needs every library folder and every download folder, where qBittorrent, Transmission, Deluge or rTorrent saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so one mount of `/mnt` gives it all three and lets it hardlink. From one mount to another it copies each file. The client must see its download folder at the same path. In setup, each media path names its download folder.
+Bowerbird needs every library folder and every download folder, where qBittorrent, Transmission, Deluge or rTorrent saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so one mount of `/mnt` gives it all three and lets it hardlink. From one mount to another it copies each file. The client must see its download folder at the same path, or you set `path_mappings` in Settings > Downloads. In setup, each media path names its download folder.
 
 #### Docker Compose
 

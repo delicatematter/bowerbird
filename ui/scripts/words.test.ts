@@ -11,6 +11,7 @@ import {
   comparisonWords,
   configItemWords,
   findingWords,
+  columnWords,
   configKindOne,
   daysAhead,
   differenceCell,
@@ -983,4 +984,11 @@ test("why Choose recommends nothing names the score a Release needs", () => {
   assert.ok(noneRecommendedWords(why("locked", 100)).endsWith(said("locked")));
   assert.equal(noneRecommendedWords("Few seeders"), "Nothing recommended: Few seeders");
   assert.equal(noneRecommendedWords(null), "Nothing recommended");
+});
+
+test("a path mapping's column names whose path it holds", () => {
+  assert.equal(columnWords("path_in_client", "rtorrent.path_mappings"), "Path in rTorrent");
+  assert.equal(columnWords("path_in_bowerbird", "rtorrent.path_mappings"), "Path in Bowerbird");
+  assert.equal(columnWords("path_in_plex", "path_mappings"), "Path in Plex");
+  assert.equal(columnWords("at_once", "tmdb.rate_limit"), "At once");
 });

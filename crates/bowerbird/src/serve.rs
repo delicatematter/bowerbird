@@ -1148,7 +1148,7 @@ pub(crate) mod tests {
                     edit: with(
                         &jellyfin,
                         "path_mappings",
-                        json!([{"local": "/media", "jellyfin": "/data"}]),
+                        json!([{"path_in_bowerbird": "/media", "path_in_jellyfin": "/data"}]),
                     ),
                     mistake: with(
                         &jellyfin,

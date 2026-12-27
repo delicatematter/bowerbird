@@ -217,7 +217,7 @@ async fn start_with(password: &str) -> Start {
     fs::create_dir_all(downloads.join("films")).unwrap();
     let settings: RTorrentSettings = serde_json::from_value(json!({
         "url": url, "username": "me", "password": name,
-        "path_mappings": [{"client": "/downloads", "local": downloads}],
+        "path_mappings": [{"path_in_client": "/downloads", "path_in_bowerbird": downloads}],
     }))
     .unwrap();
     let http = HttpClient::new().unwrap();

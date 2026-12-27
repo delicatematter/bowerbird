@@ -238,8 +238,8 @@ async fn start_with(password: &str) -> (Shared, Deluge, tempfile::TempDir) {
     let settings: DelugeSettings = serde_json::from_value(json!({
         "url": url, "password": name,
         "path_mappings": [
-            {"client": "/downloads", "local": DOWNLOADS},
-            {"client": "/made", "local": dir.path()},
+            {"path_in_client": "/downloads", "path_in_bowerbird": DOWNLOADS},
+            {"path_in_client": "/made", "path_in_bowerbird": dir.path()},
         ],
     }))
     .unwrap();
