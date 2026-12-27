@@ -4,9 +4,8 @@ import { Th } from "../columns";
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { When, Empty, ErrorBox, ItemTrouble, Loading, useAction, useLoad } from "../common";
-import { Confirm, useConfirm } from "../confirm";
-import { ButtonPrimary, type Asked } from "../button";
+import { When, Empty, ErrorBox, ItemTrouble, Loading, useLoad } from "../common";
+import { ButtonPrimary, ButtonSecondary, type Asked } from "../button";
 import { Help } from "../help";
 import { HINTS } from "../hints";
 import { configApplied } from "../live";
@@ -202,26 +201,9 @@ export function StateWord({ file, listed, feed, held }: { file: Pick<Item, "item
 
 /** Clears a Sign-in hold: the next poll or search signs in once. */
 export function ClearHold({ id, name }: { id: string; name: string }) {
-  const confirm = useConfirm();
-  const action = useAction();
   return (
-    <>
-      {confirm.asking ? (
-        <Confirm
-          as="span"
-          action="Retry sign-in"
-          busy={action.pending}
-          onConfirm={() => action.run(() => call("sign_in_hold_clear", { indexer_id: id }), confirm.done)}
-          onBack={confirm.back}
-        >
-          Retry sign-in?
-        </Confirm>
-      ) : (
-        <button ref={confirm.opener} type="button" aria-label={`Retry ${name}'s sign-in`} onClick={() => confirm.ask(true)}>
-          Retry sign-in…
-        </button>
-      )}
-      {action.error && <ErrorBox error={action.error} />}
-    </>
+    <ButtonSecondary label={`Retry ${name}'s sign-in`} confirm={{ title: `Retry ${name}'s sign-in?`, action: "Retry sign-in", harmless: true }} onClick={() => call("sign_in_hold_clear", { indexer_id: id })}>
+      Retry sign-in…
+    </ButtonSecondary>
   );
 }

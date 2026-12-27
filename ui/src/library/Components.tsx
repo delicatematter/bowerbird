@@ -3,7 +3,8 @@
 import { useState, Fragment } from "react";
 import { Banner } from "../banner";
 import { BinButton } from "../bin";
-import { AskedMark, ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
+import { deleteOf } from "../confirm";
+import { AskedMark, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
 import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
@@ -237,8 +238,15 @@ export function Components() {
             <SaveCancel onSave={slowSave} onCancel={() => undefined} />
           </div>
         </Part>
-        <Part name="ButtonDanger" from="button.tsx">
-          <ButtonDanger>Delete</ButtonDanger>
+        <Part name="confirm of a button" from="confirm.tsx">
+          <div className="part-line">
+            <ButtonSecondary confirm={{ ...deleteOf("Profile Example"), text: "Also deletes its Trackers" }} onClick={() => new Promise((done) => setTimeout(done, 1500))}>
+              Delete…
+            </ButtonSecondary>
+            <ButtonSecondary confirm={{ title: "Retry Example's sign-in?", action: "Retry sign-in", harmless: true }} onClick={() => undefined}>
+              Retry sign-in…
+            </ButtonSecondary>
+          </div>
         </Part>
         <Part name="ButtonLink" from="button.tsx">
           <ButtonLink>Clear filters</ButtonLink>

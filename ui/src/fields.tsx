@@ -2,7 +2,7 @@
 // edits wait in one Draft until its Save sends them all in one settings_save.
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { ButtonDanger, ButtonSecondary } from "./button";
+import { ButtonSecondary } from "./button";
 import { BinButton } from "./bin";
 import { ErrorBox, announceChange, readBack, toOperationError, useCopy, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
@@ -13,8 +13,7 @@ import { Checkbox } from "./checkbox";
 import { restarted } from "./live";
 import { addLeaveGuard } from "./router";
 import { Help, HintScope, tipText } from "./help";
-import { AskDelete } from "./delete";
-import { Modal } from "./modal";
+import { ConfirmDialog, deleteOf } from "./confirm";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
 import { afterPress } from "./press";
@@ -106,8 +105,6 @@ export function useDraft(): Draft {
   return draft;
 }
 
-const LEAVE = "Leave without saving?";
-
 /**
  * Holds the page while `held`: a link, Back or reload asks "Leave without saving?" first. The question is the returned
  * element, drawn by the page.
@@ -130,22 +127,7 @@ export function useLeaveGuard(held: boolean): ReactNode {
   }, [held]);
   if (!leave) return null;
   return (
-    <Modal label={LEAVE} className="leave-dialog" onClose={() => setLeave(undefined)}>
-      <div className="dialog-head">
-        <h2>{LEAVE}</h2>
-      </div>
-      <div className="actions">
-        <ButtonDanger
-          onClick={() => {
-            setLeave(undefined);
-            leave();
-          }}
-        >
-          Leave
-        </ButtonDanger>
-        <ButtonSecondary onClick={() => setLeave(undefined)}>Cancel</ButtonSecondary>
-      </div>
-    </Modal>
+    <ConfirmDialog title="Leave without saving?" action="Leave" onConfirm={leave} onClose={() => setLeave(undefined)} />
   );
 }
 
@@ -838,16 +820,9 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       {/* After the keys, never where Edit was: a second click there removes nothing. */}
       {field.nullable && !field.pinned && (
         <div className="group-end">
-          <AskDelete
-            what={name}
-            word="Remove"
-            onDelete={remove}
-            button={(ask) => (
-              <button type="button" aria-label={`Remove ${name}`} disabled={disabled} onClick={ask}>
-                Remove
-              </button>
-            )}
-          />
+          <ButtonSecondary label={`Remove ${name}`} disabled={disabled} confirm={deleteOf(name, "Remove")} onClick={remove}>
+            Remove
+          </ButtonSecondary>
         </div>
       )}
     </fieldset>

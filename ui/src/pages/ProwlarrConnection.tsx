@@ -35,9 +35,8 @@ export function ProwlarrBin() {
         await saveSettings(PROWLARR_REMOVED);
         announceChange();
       }}
-    >
-      <p>Also deletes its Trackers</p>
-    </BinButton>
+      text="Also deletes its Trackers"
+    />
   );
 }
 

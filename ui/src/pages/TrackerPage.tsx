@@ -170,9 +170,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       after={
         !adding && (
           // Prowlarr would bring its own back.
-          <RemovePageItem kind="tracker" id={id} name={title} to={TRACKERS} disabled={prowlarrs}>
-            <p>{TRACKER_SECRETS_GO}</p>
-          </RemovePageItem>
+          <RemovePageItem kind="tracker" id={id} name={title} to={TRACKERS} disabled={prowlarrs} text={TRACKER_SECRETS_GO} />
         )
       }
     >

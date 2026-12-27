@@ -1,7 +1,7 @@
 // The settings lines of a Title's page. Each edits the page's draft; Search and Cancel… act at once.
 import { type ReactNode } from "react";
 import { ButtonSecondary } from "./button";
-import { useCancelDownload } from "./cancel-download";
+import { CancelDownload } from "./cancel-download";
 import { PathName, ReleaseName, WantLine, WantPill, When } from "./common";
 import { useHold } from "./form-hold";
 import { Help } from "./help";
@@ -145,7 +145,6 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
   const running = show ? undefined : downloads[0];
   const moving = got.want_state === "processing" || (!!running && isMoving(liveDownload(running)));
   const job = show ? undefined : jobs.find((one) => (running ? one.client_download_id === running.client_download_id : unsent(one)));
-  const cancel = useCancelDownload({ jobId: job?.id, titleId: title.id, download: running && liveDownload(running) });
   const incomplete = show ? undefined : parts.flatMap((part) => again.get(part.id) ?? [])[0];
   return (
     <SettingLine
@@ -155,7 +154,7 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
       actions={
         <>
           {undo}
-          {cancel.opener}
+          <CancelDownload jobId={job?.id} titleId={title.id} download={running && liveDownload(running)} />
           <SearchNow title={title} state={want?.state} planned={at.planned.length > 0} off={searchOff(at, parts, wanted)} />
           {!show && (
             <ButtonSecondary off={pickOff(at, { out: !!parts[0]?.out, moving, replacing: !!running && files.length > 0 })} onClick={() => onPanel({ pick: {} })}>
@@ -180,8 +179,6 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
             <Looking got={got} edits={edits} looks={looks} barred={barredBy(plan?.not_searched)} parts={parts} />
           </>
         )}
-        {cancel.asking}
-        {cancel.error}
         {incomplete && <WantFileAgain warning={incomplete} />}
       </div>
     </SettingLine>

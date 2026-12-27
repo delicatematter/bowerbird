@@ -237,8 +237,9 @@ export const FOLDERS_TO_CONFIRM = "Folders to confirm";
 
 export const STEP_MARK_WORDS = { done: "Done", skipped: SKIPPED_LABEL } as const;
 
-/** Every confirm's safe choice. */
+/** The way out of a confirm that cancels something: there, Cancel would read as the action. */
 export const KEEP_LABEL = "Keep";
+export const CANCELING_LABEL = "Canceling…";
 
 /** What a delete's button reads while it runs, by its word at rest. */
 export const DELETING_LABEL = { Delete: "Deleting…", Remove: "Removing…", Revoke: "Revoking…" } as const;
@@ -336,7 +337,7 @@ export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n =
 export function removeWords(plan: { files: number; deletes_files: boolean }, wanted: boolean): string {
   const one = plan.files === 1;
   const its = one ? "its file" : `its ${plan.files} files`;
-  const files = plan.files > 0 && (plan.deletes_files ? `${its} ${one ? "is" : "are"} deleted` : `${its} ${one ? "stays" : "stay"} on disk, out of the Library`);
+  const files = plan.files > 0 && (plan.deletes_files ? `${its} ${one ? "is" : "are"} permanently deleted` : `${its} ${one ? "stays" : "stay"} on disk, out of the Library`);
   return capitalized([wanted && "its Want is canceled", files].filter(Boolean).join(" and ") || "it has no files on disk");
 }
 
@@ -352,10 +353,10 @@ export const MATCHED_NOW = "matched now";
 
 /**
  * What removals do to their files, as `removeWords` words it, from the bytes their plans delete
- * and keep: "Deletes 297 MB", "files stay on disk", or nothing with no bytes.
+ * and keep: "Permanently deletes 297 MB", "files stay on disk", or nothing with no bytes.
  */
 export const removalFilesWords = (deleted: number, kept: number): string | undefined =>
-  deleted > 0 ? `Deletes ${sizeLabel(deleted)}` : kept > 0 ? "files stay on disk" : undefined;
+  deleted > 0 ? `Permanently deletes ${sizeLabel(deleted)}` : kept > 0 ? "files stay on disk" : undefined;
 
 /** A filtered list's count, "0 of 17 titles"; with no `whole`, plain `countOf`. */
 export const countOfWhole = (n: number, whole: number | undefined, one: string) =>

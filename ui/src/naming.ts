@@ -3,7 +3,7 @@
 // node --test runs this file, and node needs the extension on a runtime import.
 import { same } from "./draft.ts";
 import { ruleChanges } from "./rule-changes.ts";
-import type { SaveWords } from "./save-confirm";
+import type { Confirm } from "./confirm";
 import type { Arr } from "./setup-arr";
 import type { TagCondition } from "./tag-rules";
 import type { ImportCheckOutput, Kind, SettingsGetOutput, SettingsSaveInput, SettingsSaveOutput, SourceName } from "./types";
@@ -135,9 +135,9 @@ export const nameChanges = (rules: NameRule[], from: NameRule[]) =>
   ruleChanges(rules, from, [same, (a, b) => same({ ...a, format: "" }, { ...b, format: "" }), (a, b) => a.kind === b.kind && a.format === b.format]);
 
 /** What is asked before a save that changes a name; undefined for one that changes none. */
-export const namesWords = ({ settings }: Pick<SettingsSaveOutput, "settings">): SaveWords | undefined =>
+export const namesWords = ({ settings }: Pick<SettingsSaveOutput, "settings">): Confirm | undefined =>
   settings.some((key) => key === "naming" || key.startsWith("naming."))
-    ? { title: "Save the new names?", text: "Existing files and folders keep their names", action: "Save", removes: false }
+    ? { title: "Save the new names?", text: "Existing files and folders keep their names", action: "Save", harmless: true }
     : undefined;
 
 /** What a rule needs before the server is asked. */

@@ -405,12 +405,15 @@ function sourceFaults(source: Source): Found[] {
     }
     for (const [drawn, { by, use }] of Object.entries(DRAWN)) if (given.has(drawn) && file !== by) add("drawn", line, `\`${drawn}\` is drawn by one component, ${use}`);
     if (name === "button") {
-      if ((given.has("primary") || given.has("danger")) && !OWN.button.includes(file)) add("button", line, "use ButtonPrimary or ButtonDanger (button.tsx), SubmitButton (form-hold.tsx) or SaveButton (save-cancel.tsx)");
+      if ((given.has("primary") || given.has("danger")) && !OWN.button.includes(file)) add("button", line, "use ButtonPrimary (button.tsx), SubmitButton (form-hold.tsx), SaveButton (save-cancel.tsx) or ConfirmDialog (confirm.tsx)");
+    }
+    if (/^(button|ButtonLink)$/.test(name)) {
       const said = saidIn(children);
       const known = children.every((child) => child.type === "JSXText" || (child.type === "JSXExpressionContainer" && (child.expression as Node).type === "Literal"));
       if (known && said && !/\p{L}/u.test(said)) add("word", line, `rule 36: a button is a word, not \`${said}\``);
       if (said === "Reset") add("word", line, "rule 46: a Reset is ResetIconButton (icons.tsx)");
     }
+    if (name === "ButtonDanger" && file !== "src/confirm.tsx") add("confirm", line, "rule 59: a red button stands only in ConfirmDialog; give the button that opens it a `confirm` (button.tsx)");
     if (/^(button|ButtonPrimary|ButtonSecondary)$/.test(name) && /^(Save|Apply)$/.test(saidIn(children))) add("save", line, "rule 57: use SaveButton (save-cancel.tsx), which says how the request goes");
     if (name === "details") add("fold", line, "rule 3: no section collapses");
     if (name === "h1" && !OWN.h1.includes(file)) add("heading", line, "rule 1: a page's name is PageHead's (page-head.tsx)");
@@ -541,13 +544,15 @@ test("design-check: rule 76, a checked field's result is a mark, never a word", 
   holds(["state"], SOURCES.filter(({ file }) => !file.startsWith("src/library/")).flatMap((source) => stateFaults(source, sourceOf("src/words.ts", read("src/words.ts")))));
 });
 
-const SOURCE_CHECKS = ["setup", "color", "drawn", "button", "word", "save", "fold", "heading", "enter", "input", "unit", "popover"];
+const SOURCE_CHECKS = ["setup", "color", "drawn", "button", "word", "confirm", "save", "fold", "heading", "enter", "input", "unit", "popover"];
 
 test("design-check: rules 1 to 75 a component's source shows", () => {
   const of = (jsx: string, file = "src/x.tsx") => sourceFaults(sourceOf(file, `const x = ${jsx};`)).map(({ check }) => check);
   assert.deepEqual(of(`<svg><path fill="tomato" /><path stroke="currentColor" /></svg>`), ["color"]);
   assert.deepEqual(of(`<button className="primary">Go</button>`), ["button"]);
   assert.deepEqual(of("<p><button>+</button><button>Reset</button></p>"), ["word", "word"]);
+  assert.deepEqual(of("<ButtonDanger>Delete</ButtonDanger>"), ["confirm"]);
+  assert.deepEqual(of("<ButtonDanger>Delete</ButtonDanger>", "src/confirm.tsx"), []);
   assert.deepEqual(of("<form onSubmit={save} />"), ["enter"]);
   assert.deepEqual(of("<form onSubmit={save} onKeyDown={enterStays} />"), []);
   assert.deepEqual(of(`<input type="checkbox" />`), ["input"]);

@@ -1,9 +1,8 @@
 // Preview on a Title's page: what Save will do by `title_update`'s plan, and nothing it will not.
 import type { ReactNode } from "react";
-import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
+import { ConfirmDialog } from "./confirm";
 import { PathName, ReleaseName } from "./common";
 import { HitAndRuns } from "./hit-and-runs";
-import { Modal } from "./modal";
 import { Progress } from "./progress";
 import { TableRow } from "./table-row";
 import { TagLine } from "./tag-preview";
@@ -36,12 +35,17 @@ type Props = {
 export function TitlePreviewDialog(props: Props) {
   const { plan, refused, onSave, onCancel } = props;
   const deletes = plan ? plan.deleted.length > 0 : !!props.deletes;
-  const Save = deletes ? ButtonDanger : ButtonPrimary;
   return (
-    <Modal label={PREVIEW_WORDS.title} className="title-preview" busy={!plan && !refused} onClose={onCancel}>
-      <div className="dialog-head">
-        <h2>{PREVIEW_WORDS.title}</h2>
-      </div>
+    <ConfirmDialog
+      title={PREVIEW_WORDS.title}
+      className="title-preview"
+      busy={!plan && !refused}
+      action={refused ? undefined : deletes ? "Save and delete" : "Save"}
+      harmless={!deletes}
+      cancel={refused && "Back to changes"}
+      onConfirm={onSave}
+      onClose={onCancel}
+    >
       <div className="dialog-scroll">
         {refused ? (
           <Section name="Not saved" deletes>
@@ -57,19 +61,7 @@ export function TitlePreviewDialog(props: Props) {
           <Progress style="film" label={PREVIEW_WORDS.calculating} />
         )}
       </div>
-      <div className="actions">
-        {refused ? (
-          <ButtonSecondary onClick={onCancel}>Back to changes</ButtonSecondary>
-        ) : (
-          <>
-            <Save disabled={!plan} onClick={onSave}>
-              {deletes ? "Save and delete" : "Save"}
-            </Save>
-            <ButtonSecondary onClick={onCancel}>Cancel</ButtonSecondary>
-          </>
-        )}
-      </div>
-    </Modal>
+    </ConfirmDialog>
   );
 }
 
@@ -105,7 +97,7 @@ function Planned({ plan, settings, looks, film, copies }: Props & { plan: Previe
       )}
       {deleted.length > 0 && (
         <Section
-          name="Deletes"
+          name="Permanently deletes"
           figure={filesOf({ files: deleted.reduce((sum, one) => sum + one.files, 0), bytes: deleted.reduce((sum, one) => sum + one.bytes, 0) })}
           deletes
         >

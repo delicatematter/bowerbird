@@ -40,8 +40,8 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="490" y="258.5" class="n" text-anchor="middle">BinButton</text>
 <text x="490" y="274.5" class="t" text-anchor="middle">deletes a row</text>
 <rect x="566.8" y="240" width="133.6" height="46" rx="2" class="b"/>
-<text x="633.6" y="258.5" class="n" text-anchor="middle">AskDelete</text>
-<text x="633.6" y="274.5" class="t" text-anchor="middle">other deletes</text>
+<text x="633.6" y="258.5" class="n" text-anchor="middle">confirm</text>
+<text x="633.6" y="274.5" class="t" text-anchor="middle">asks before it acts</text>
 <rect x="710.4" y="240" width="133.6" height="46" rx="2" class="b"/>
 <text x="777.2" y="258.5" class="n" text-anchor="middle">ButtonSecondary</text>
 <text x="777.2" y="274.5" class="t" text-anchor="middle">anything else</text>

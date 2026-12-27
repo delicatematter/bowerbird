@@ -1,14 +1,14 @@
 // The Releases refused for a Title's Want, and Forget, which lets one be taken again.
 import { useState } from "react";
 import { call } from "./api";
-import { ErrorBox, ReleaseName, StatePill, When, announceChange, toOperationError, useLoad } from "./common";
+import { ButtonSecondary } from "./button";
+import { ErrorBox, ReleaseName, StatePill, When, announceChange, useAction, useLoad } from "./common";
 import { FileCompared } from "./comparison";
-import { Confirm, useConfirm } from "./confirm";
 import { TableRow } from "./table-row";
 import { searchedNothing } from "./title-head";
-import type { OperationError, Part, Refusal, TitleClearRefusalsOutput, TitleListRefusalsOutput, Title, Want } from "./types";
+import type { Part, Refusal, TitleClearRefusalsOutput, TitleListRefusalsOutput, Title, Want } from "./types";
 import { offers } from "./want-actions";
-import { capitalized, episodesLabel, partNumbers, reasonWords } from "./words";
+import { DOING_LABEL, capitalized, countOf, episodesLabel, partNumbers, reasonWords } from "./words";
 
 /** Refusals by Release name, as Decide matches them, newest first. */
 function byRelease(refusals: Refusal[]): [Refusal, ...Refusal[]][] {
@@ -25,9 +25,7 @@ function byRelease(refusals: Refusal[]): [Refusal, ...Refusal[]][] {
 /** The Releases refused for the Want's Parts, whatever state the Parts are in. Forget lets them be taken again. */
 export function Refused({ title, parts, want }: { title: Title; parts: Part[]; want: Want }) {
   const titleId = title.id;
-  const [busy, setBusy] = useState(false);
-  const confirm = useConfirm();
-  const [error, setError] = useState<OperationError>();
+  const forgetting = useAction();
   /** Why the search after a Forget started nothing. */
   const [nothing, setNothing] = useState<string>();
   const ids = parts.map((part) => part.id).join(",");
@@ -62,19 +60,12 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
   const label = (row: Refusal[]) =>
     episodesLabel(partNumbers(parts.filter((part) => row.some((refusal) => refusal.part_id === part.id)))).replaceAll("–", "–\u2060");
 
-  const forget = async (row?: Refusal[]) => {
-    setBusy(true);
-    setError(undefined);
+  const forget = async (refused: Refusal[]) => {
     setNothing(undefined);
-    const refusal_ids = (row ?? mine).map((refusal) => refusal.id);
     try {
-      setNothing(searchedNothing(await call<TitleClearRefusalsOutput>("title_clear_refusals", { title_id: titleId, refusal_ids })));
-    } catch (e: unknown) {
-      setError(toOperationError(e));
+      setNothing(searchedNothing(await call<TitleClearRefusalsOutput>("title_clear_refusals", { title_id: titleId, refusal_ids: refused.map((refusal) => refusal.id) })));
     } finally {
       announceChange();
-      setBusy(false);
-      confirm.done();
     }
   };
 
@@ -109,7 +100,7 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
               </td>
               {forgets && (
                 <td>
-                  <button type="button" disabled={busy} onClick={() => void forget(row)}>
+                  <button type="button" disabled={forgetting.pending} onClick={() => void forgetting.run(() => forget(row))}>
                     Forget and search
                   </button>
                 </td>
@@ -120,17 +111,13 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
       </table>
       {forgets && (
         <div className="refused-foot">
-          {confirm.asking ? (
-            <Confirm as="span" action={`Forget ${rows.length} and search`} busy={busy} onConfirm={() => void forget()} onBack={confirm.back} />
-          ) : (
-            <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
-              Forget and search again…
-            </button>
-          )}
+          <ButtonSecondary disabled={forgetting.pending} confirm={{ title: `Forget ${countOf(rows.length, "refused Release")} and search?`, action: "Forget and search", doing: DOING_LABEL.Search }} onClick={() => forget(mine)}>
+            Forget and search again…
+          </ButtonSecondary>
           {unsearched}
         </div>
       )}
-      {error && <ErrorBox error={error} />}
+      {forgetting.error && <ErrorBox error={forgetting.error} />}
     </section>
   );
 }

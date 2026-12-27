@@ -1,8 +1,9 @@
 // The dialogs a Title's page and its Want's page open: Move to, Change match and Remove.
 import { useEffect, useState } from "react";
 import { call } from "./api";
-import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
+import { ButtonPrimary, ButtonSecondary } from "./button";
 import { ErrorBox, Loading, PathName, toOperationError, useAction, useMediaPaths } from "./common";
+import { ConfirmDialog } from "./confirm";
 import { HitAndRuns } from "./hit-and-runs";
 import { MatchList, useMatchSearch } from "./match-list";
 import { Modal } from "./modal";
@@ -11,7 +12,7 @@ import { navigate } from "./router";
 import { movedAs } from "./title-draft";
 import { placesOf } from "./title-places";
 import type { Found, OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleDeleteOutput } from "./types";
-import { countOf, filesMoved, isShow, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
+import { DELETING_LABEL, countOf, filesMoved, isShow, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
 
@@ -150,30 +151,25 @@ const TRANSIENT: OperationError["kind"][] = ["unavailable", "internal"];
 export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; files: TitleFile[]; wanted: boolean; onClose: () => void }) {
   const [plan, setPlan] = useState<TitleDeleteOutput>();
   const [refused, setRefused] = useState<OperationError>();
-  const removing = useAction();
   const roots = useRoots();
   const ask = () =>
     call<TitleDeleteOutput>("title_delete", { title_id: title.id, plan: true }).then(setPlan, (error: unknown) => setRefused(toOperationError(error)));
   useEffect(() => void ask(), []);
   // A refused removal plans again, so the button does only what is shown.
-  const remove = (shown: TitleDeleteOutput) =>
-    void removing
-      .run(
-        () => call<TitleDeleteOutput>("title_delete", { title_id: title.id, deletes_files: shown.deletes_files }),
-        () => navigate("/"),
-      )
-      .then((removed) => {
-        if (removed) return;
-        setPlan(undefined);
-        void ask();
-      });
+  const remove = async () => {
+    try {
+      await call<TitleDeleteOutput>("title_delete", { title_id: title.id, deletes_files: plan?.deletes_files });
+    } catch (error) {
+      setPlan(undefined);
+      void ask();
+      throw error;
+    }
+    navigate("/");
+  };
   const heading = `Remove ${withoutYear(title.name, title.year)}?`;
   const deletes = !!plan?.deletes_files && plan.files > 0;
   return (
-    <Modal label={heading} className="remove-dialog" busy={!plan && !refused} onClose={onClose}>
-      <div className="dialog-head">
-        <h2>{heading}</h2>
-      </div>
+    <ConfirmDialog title={heading} className="remove-dialog" busy={!plan && !refused} action={!plan && refused ? undefined : deletes ? "Remove and delete" : "Remove"} doing={DELETING_LABEL.Remove} onConfirm={remove} onClose={onClose}>
       {!plan && !refused && <Loading />}
             {refused && !TRANSIENT.includes(refused.kind) && (
         <p className="tone-error">
@@ -204,15 +200,6 @@ export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; 
       )}
       {plan && <HitAndRuns lines={plan.hit_and_run} />}
       {refused && TRANSIENT.includes(refused.kind) && <ErrorBox error={refused} />}
-      {removing.error && <ErrorBox error={removing.error} />}
-      <div className="actions">
-        <ButtonDanger disabled={!plan || removing.pending} onClick={() => plan && remove(plan)}>
-          {removing.pending ? "Removing…" : deletes ? "Remove and delete" : "Remove"}
-        </ButtonDanger>
-        <ButtonSecondary disabled={removing.pending} onClick={onClose}>
-          Cancel
-        </ButtonSecondary>
-      </div>
-    </Modal>
+    </ConfirmDialog>
   );
 }

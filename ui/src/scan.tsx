@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { call } from "./api";
 import { When, useAction, useMediaPaths } from "./common";
-import { Confirm, useConfirm } from "./confirm";
+import { ButtonSecondary } from "./button";
 import { onChange } from "./live";
 import { scansReached } from "./scan-progress";
 import type { LibraryScanOutput, MediaPathStatus, ScanProgress, ScanRefusal } from "./types";
@@ -61,27 +61,6 @@ export function scanEnd(started: LibraryScanOutput, listed: MediaPathStatus[]): 
   const covered = listed.filter((one) => started.media_paths.includes(one.media_path_id));
   if (covered.some((one) => one.scanning || !(since(one.last_scan?.at) || since(one.refused?.at)))) return undefined;
   return { scanned: covered.some((one) => since(one.last_scan?.at)), refused: refusalsLine(covered.filter((one) => since(one.refused?.at))) };
-}
-
-/** The files are really gone…, then the confirm that marks them gone. */
-function ReallyGone(props: { recorded: number; busy: boolean; onGone: () => void }) {
-  const { recorded, busy, onGone } = props;
-  const confirm = useConfirm();
-  return confirm.asking ? (
-    <Confirm
-      as="span"
-      action={busy ? RUNNING_LABEL : recorded === 1 ? "Mark it gone" : "Mark them gone"}
-      busy={busy}
-      onConfirm={onGone}
-      onBack={confirm.back}
-    >
-      Mark {countOf(recorded, "file")} gone? Each raises a File gone Warning.
-    </Confirm>
-  ) : (
-    <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
-      The files are really gone, mark them…
-    </button>
-  );
 }
 
 /**
@@ -180,7 +159,12 @@ export function ScanButton({ mediaPath, answers = false }: { mediaPath: string; 
         </span>
       )}
       {answers && refused?.cause === "none_found" ? (
-        <ReallyGone recorded={refused.recorded} busy={scan.pending} onGone={() => start(true)} />
+        <ButtonSecondary
+          confirm={{ title: `Mark ${countOf(refused.recorded, "file")} gone?`, text: "Each raises a File gone Warning", action: refused.recorded === 1 ? "Mark it gone" : "Mark them gone" }}
+          onClick={() => void start(true)}
+        >
+          The files are really gone, mark them…
+        </ButtonSecondary>
       ) : (
         <button type="button" disabled={scanning} onClick={() => start()}>
           {scanning ? RUNNING_LABEL : "Scan"}
