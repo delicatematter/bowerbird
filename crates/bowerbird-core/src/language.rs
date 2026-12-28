@@ -3,7 +3,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::plugin::AudioTrack;
-use crate::tag::Tag;
 use crate::title::Title;
 
 /// One entry of `engine.languages`: an audio language to take, and what it adds to a score.
@@ -59,11 +58,12 @@ fn chosen_language(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Languages {
     listed: Vec<LanguagePoints>,
-    /// The Title's own languages, from its Tags: a Release in one is `original`.
+    /// The Title's own languages: the one its source gives, and its language Tags. A Release in
+    /// one is `original`.
     own: Vec<Language>,
 }
 
-/// `[original]` for a Title with no language Tag.
+/// `[original]` for a Title of no known language.
 impl Default for Languages {
     fn default() -> Self {
         Self {
@@ -77,14 +77,15 @@ impl Languages {
     pub fn new(listed: &[LanguagePoints], title: &Title) -> Self {
         Self {
             listed: listed.to_vec(),
-            own: Self::own(&title.tags),
+            own: Self::own(title),
         }
     }
 
     /// An `original` Tag names no language; a regional Tag counts as its base.
-    pub fn own(tags: &[Tag]) -> Vec<Language> {
-        (tags.iter())
-            .filter_map(|tag| tag.as_str().parse::<Language>().ok())
+    pub fn own(title: &Title) -> Vec<Language> {
+        let tags = (title.tags.iter()).filter_map(|tag| tag.as_str().parse().ok());
+        (title.original_language.into_iter())
+            .chain(tags)
             .filter(|language| *language != Language::Original)
             .map(base)
             .collect()
@@ -93,7 +94,7 @@ impl Languages {
     /// Every audio language of `stated`, those a Release holds (`ReleaseLanguage::of`):
     /// `HUN.ENG` holds both. The Title's own is `original`, and so is a name stating none.
     /// `not_english` is a dub only of a Title whose own languages are all English, the
-    /// original of any other, an untagged Title included.
+    /// original of any other, one of no known language included.
     pub fn audio(&self, stated: &[Language]) -> Vec<Language> {
         let mut audio: Vec<Language> = Vec::new();
         for language in stated.iter().copied() {
@@ -287,7 +288,7 @@ pub fn language_words(language: Language) -> String {
 mod tests {
     use bowerbird_upstream::metadata_types::language::CODES;
 
-    use crate::tag_rule::{Known, TagRuleSet, evaluate, shown};
+    use crate::condition::Known;
 
     use super::*;
     use crate::tag::Tag;
@@ -326,10 +327,20 @@ mod tests {
                     status: None,
                     lists: None,
                     facts: Some(&facts),
+                    seasons: &[],
                 };
-                let given = evaluate(&title, &TagRuleSet::built_in_alone());
-                let tags: Vec<Tag> = shown(&given).cloned().collect();
-                assert_eq!(Languages::own(&tags), [language], "{code}");
+                let named = title.values("", Vec::new()).original_language;
+                let tags: Vec<Tag> = named.iter().filter_map(|name| Tag::new(name)).collect();
+                let tagged = Title {
+                    tags,
+                    ..Title::new(crate::Kind::Show, "Copper Street", None)
+                };
+                assert_eq!(Languages::own(&tagged), [language], "{code}");
+                let title = Title {
+                    original_language: Language::named(two),
+                    ..Title::new(crate::Kind::Show, "Copper Street", None)
+                };
+                assert_eq!(Languages::own(&title), [language], "{code}");
             }
         }
     }

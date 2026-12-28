@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 bowerbird-auth.workspace = true
+bowerbird-automations.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-profiles.workspace = true
 bowerbird-settings.workspace = true
@@ -17,12 +18,13 @@ rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde-saphyr = { workspace = true, optional = true }
 tokio.workspace = true
 tracing.workspace = true
 
 [features]
 # `testing::store`, for other crates' tests.
-testing = ["bowerbird-core/fake"]
+testing = ["bowerbird-core/fake", "dep:serde-saphyr"]
 
 [dev-dependencies]
 bowerbird-core = { workspace = true, features = ["fake"] }

@@ -386,6 +386,7 @@ pub(crate) fn explained_title(
         namesakes: None,
         genre: None,
         rating: None,
+        original_language: None,
         language_names: Vec::new(),
     }
 }

@@ -2,7 +2,6 @@
 import { hasTag } from "./placement-rules.ts";
 import { asks } from "./scope-adding.ts";
 import { STATES } from "./states.ts";
-import { tagsMarked } from "./tag-rules.ts";
 import type { SaveLooks, SavePart, Title, TitleReadOutput, TitleMetadata, TitleMoveOutput, TitleUpdateInput, TitleUpdateOutput, TitleSeason } from "./types.ts";
 import { barredBy, CANNOT_SEARCH, countOf, dotJoined, isShow, LOCKED_WORDS, nameAndYear, NOT_SET, NOTHING_MORE_WANTED, NOTHING_WANTED, seasonLabel, soughtWords } from "./words.ts";
 
@@ -263,6 +262,14 @@ export function editName(edits: TitleEdits, key: EditKey): string {
 }
 
 // ---- Preview: only what Save will do, by `title_update`'s plan.
+
+/** Which of a Title's Tags go, come and stay. */
+export function tagsMarked({ before, after }: { before: string[]; after: string[] }) {
+  const removed = before.filter((tag) => !hasTag(after, tag));
+  const added = after.filter((tag) => !hasTag(before, tag));
+  const kept = before.filter((tag) => hasTag(after, tag));
+  return { removed, added, kept };
+}
 
 export type SettingChange = { name: string } & ({ now: string; after: string } | { tags: ReturnType<typeof tagsMarked> });
 

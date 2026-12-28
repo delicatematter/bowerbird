@@ -4,6 +4,7 @@ import { useState } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
 import { sourceLine, type CheckResult } from "../adapter-check";
+import { SourceEditor } from "../source-editor";
 import { Empty, ErrorBox, Loading, When, toOperationError, useAction, useLoad, type Loaded } from "../common";
 import { NotFound } from "../not-found";
 import { same } from "../draft";
@@ -155,7 +156,7 @@ function AdapterForm({ id }: { id: string }) {
           ))}
           <div data-section="source">
             <ListHead title="Source" />
-            <SourceEditor
+            <Source
               text={sourceText}
               refused={access.errorOf("source")}
               problems={result}
@@ -191,9 +192,8 @@ function AdapterForm({ id }: { id: string }) {
   );
 }
 
-/** Rhai in a monospace textarea; the gutter numbers each line and marks those a problem names. */
-function SourceEditor(props: { text: string; refused?: string; problems: CheckResult; changed: boolean; onChange: (text: string) => void }) {
-  const lines = props.text.split("\n");
+/** An Adapter's code, the lines a problem names marked, and those problems under it. */
+function Source(props: { text: string; refused?: string; problems: CheckResult; changed: boolean; onChange: (text: string) => void }) {
   const marks = new Map<number, string[]>();
   for (const problem of props.problems.problems) {
     const line = sourceLine(problem);
@@ -202,26 +202,7 @@ function SourceEditor(props: { text: string; refused?: string; problems: CheckRe
   const unplaced = props.problems.problems.filter((problem) => sourceLine(problem) === undefined && problem.fixture == null);
   return (
     <>
-      <div className={`source-editor${props.changed ? " changed" : ""}`}>
-        <ol className="source-gutter" aria-hidden="true">
-          {lines.map((_, index) => {
-            const said = marks.get(index + 1);
-            return (
-              <li key={index} className={said ? "problem" : undefined} data-line={index + 1} title={said?.join("\n")}>
-                {index + 1}
-              </li>
-            );
-          })}
-        </ol>
-        <textarea
-          aria-label="source"
-          spellCheck={false}
-          wrap="off"
-          rows={lines.length}
-          value={props.text}
-          onChange={(event) => props.onChange(event.target.value)}
-        />
-      </div>
+      <SourceEditor text={props.text} marks={marks} changed={props.changed} onChange={props.onChange} />
       {props.refused && <FieldError>{props.refused}</FieldError>}
       {props.problems.problems.length > 0 && (
         <ul className="adapter-problems">

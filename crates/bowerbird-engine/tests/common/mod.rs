@@ -79,6 +79,18 @@ impl World {
         Self::with_media_paths(|dir| vec![("films", dir.join("films"))])
     }
 
+    /// Stores an Automation as a save does.
+    pub async fn automate(&self, id: &'static str, item: serde_json::Value) {
+        let one: bowerbird_automations::Automation = serde_json::from_value(item).unwrap();
+        self.store
+            .call(move |c| {
+                let id = bowerbird_core::id::AutomationId::new(id);
+                bowerbird_wants::automation::write(c, &id, &one)
+            })
+            .await
+            .unwrap();
+    }
+
     /// The Library's `media_paths` in the temp folder. Each folder is made unless something is
     /// there already (a symlink a test made): a Media path that is not there is a disk not
     /// mounted, where the Guard places nothing.
@@ -86,7 +98,7 @@ impl World {
         media_paths: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>,
     ) -> Self {
         let dir = TempDir::new().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_wants::testing::store_with_automations(&dir);
         let media_paths = media_paths(dir.path());
         for (_, path) in &media_paths {
             if !path.exists() {

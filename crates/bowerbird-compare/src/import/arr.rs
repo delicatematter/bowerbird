@@ -25,11 +25,11 @@ use crate::import::monitored::{
     EpisodeMonitoring, Grabbed, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem, Told,
 };
 use crate::import::offered::Offered;
+use crate::import::source_automation::{self, AutoTag, SourceAutomation};
 use crate::import::source_list::TheirLists;
 use crate::import::source_name::{self, Naming, SourceName};
 use crate::import::source_profile::{ProfileMapped, SourceProfile};
 use crate::import::source_quality::{self, FileQuality};
-use crate::import::source_tag_rule::{self, AutoTag, SourceTagRule};
 
 /// Shows read at once: a real Sonarr answers each call in tens of milliseconds.
 const AT_ONCE: usize = 4;
@@ -124,8 +124,8 @@ impl Listed {
     }
 
     /// The rules `source` gives its tags by.
-    pub(crate) fn tag_rules(&self, source: ImportSource) -> Vec<SourceTagRule> {
-        source_tag_rule::rules(source, self.auto_tags.clone(), &self.tags)
+    pub(crate) fn automations(&self, source: ImportSource) -> Vec<SourceAutomation> {
+        source_automation::rules(source, self.auto_tags.clone(), &self.tags)
     }
 
     /// The names `source` gives folders and files.

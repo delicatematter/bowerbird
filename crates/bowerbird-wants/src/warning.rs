@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::{
-    IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId, WarningId,
+    AutomationId, IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId, WarningId,
 };
 use bowerbird_core::part;
 use bowerbird_core::plugin::{ClientState, MetadataSourceName, ReleaseDates};
@@ -54,6 +54,8 @@ pub enum Subject {
     /// An `unknown_key`'s: its `reason` is where the key is set, and the key. A
     /// `setting_needed`'s: its `reason` is the key.
     Settings,
+    /// An `automation_failed`'s and a `webhook_failed`'s: its `reason` is the Automation's id.
+    Automation,
 }
 
 /// A Warning to raise.
@@ -211,7 +213,11 @@ fn insert_kept_apart(
         Subject::MediaPath(id) => warning.media_path_id = Some(id.clone()),
         Subject::MetadataSource(source) => warning.metadata_source = Some((*source).into()),
         Subject::Indexer(id) => warning.indexer_id = Some(id.clone()),
-        Subject::DownloadClient | Subject::Library | Subject::History | Subject::Settings => {}
+        Subject::DownloadClient
+        | Subject::Library
+        | Subject::History
+        | Subject::Settings
+        | Subject::Automation => {}
     }
     write(connection, &warning)?;
     let warning = get(connection, &warning.id)?;
@@ -679,9 +685,11 @@ fn open_ids(
         Subject::MediaPath(id) => (None, Some(id.as_str()), None, None),
         Subject::MetadataSource(source) => (None, None, Some(source.as_str()), None),
         Subject::Indexer(id) => (None, None, None, Some(id.as_str())),
-        Subject::DownloadClient | Subject::Library | Subject::History | Subject::Settings => {
-            (None, None, None, None)
-        }
+        Subject::DownloadClient
+        | Subject::Library
+        | Subject::History
+        | Subject::Settings
+        | Subject::Automation => (None, None, None, None),
     };
     let mut statement = connection.prepare(
         "SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1 AND title_id IS ?2
@@ -953,6 +961,43 @@ pub fn history_unreadable(
     write_raised(connection, &record).map(Some)
 }
 
+/// Raises an Automation's `kind`, `automation_failed` or `webhook_failed`, or rewords the open
+/// one when it failed another way.
+pub fn automation_failed(
+    connection: &Connection,
+    kind: WarningKind,
+    id: &AutomationId,
+    name: &str,
+    error: &str,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let message = format!("{name}: {error}");
+    let Some(open) = open_for(connection, &Subject::Automation, kind, id.as_str())? else {
+        let new = NewWarning {
+            reason: Some(id.as_str().to_owned()),
+            ..NewWarning::new(kind, Subject::Automation, message)
+        };
+        return insert(connection, &new, Vec::new()).map(Some);
+    };
+    let mut record = read(connection, &open)?;
+    if record.message == message {
+        return Ok(None);
+    }
+    record.message = message;
+    record.dismissed = None;
+    write_raised(connection, &record).map(Some)
+}
+
+/// Closes what [`automation_failed`] raised, if open.
+pub fn automation_fixed(
+    connection: &Connection,
+    kind: WarningKind,
+    id: &AutomationId,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    (open_for(connection, &Subject::Automation, kind, id.as_str())?)
+        .map(|open| close(connection, &open))
+        .transpose()
+}
+
 /// `source`'s history answered: closes its `history_unreadable`, if open, logging
 /// `warning.closed` in the caller's transaction.
 pub fn history_read(
@@ -965,12 +1010,19 @@ pub fn history_read(
 }
 
 fn open_history(connection: &Connection, source: &str) -> Result<Option<WarningId>, StoreError> {
-    for id in open_ids(
-        connection,
-        &Subject::History,
-        WarningKind::HistoryUnreadable,
-    )? {
-        if read(connection, &id)?.reason.as_deref() == Some(source) {
+    let kind = WarningKind::HistoryUnreadable;
+    open_for(connection, &Subject::History, kind, source)
+}
+
+/// The open Warning of `kind` whose reason is `reason`.
+fn open_for(
+    connection: &Connection,
+    subject: &Subject,
+    kind: WarningKind,
+    reason: &str,
+) -> Result<Option<WarningId>, StoreError> {
+    for id in open_ids(connection, subject, kind)? {
+        if read(connection, &id)?.reason.as_deref() == Some(reason) {
             return Ok(Some(id));
         }
     }

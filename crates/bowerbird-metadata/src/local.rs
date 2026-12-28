@@ -448,6 +448,7 @@ mod tests {
                 show_type: None,
                 status: None,
                 namesakes: None,
+                original_language: None,
                 genre: None,
                 rating: None,
                 language_names: Vec::new(),

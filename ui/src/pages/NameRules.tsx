@@ -19,8 +19,8 @@ import { ListHead } from "../page-head";
 import { Segment, Segmented } from "../segmented";
 import { refusedFields, saveSettings } from "../settings-save";
 import { TableRow } from "../table-row";
-import { Conditions, Part } from "../tag-rule-dialog";
-import { RuleIf } from "../tag-rule-words";
+import { Conditions, Part } from "../rule-fields";
+import { RuleIf } from "../rule-words";
 import type { Kind, OperationError, SaveFieldError } from "../types";
 import { fieldAt, nameTip, useSettings } from "./SettingsBlocks";
 
@@ -93,7 +93,7 @@ export function NameRules() {
             const whose = (rule: NameRule) => (
               <span className="rule-lines">
                 <KindTag kind={rule.kind} />
-                <RuleIf rule={{ name, ...rule }} />
+                <RuleIf rule={rule} />
               </span>
             );
             return (

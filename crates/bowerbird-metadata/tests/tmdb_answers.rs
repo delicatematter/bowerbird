@@ -1,4 +1,4 @@
-//! Bowerbird's TMDB client, `find` and `pick` and the built-in Tag rules over made-up answers in
+//! Bowerbird's TMDB client, `find` and `pick` and the shipped Automations over made-up answers in
 //! TMDB's format (`fixtures/tmdb/README.md`). What a missing or wrong field does is in
 //! `bowerbird-upstream`'s `tests/format.rs`.
 
@@ -10,12 +10,11 @@ use std::collections::BTreeSet;
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
+use bowerbird_automations::{Step, Trigger};
 use bowerbird_core::id::TitleId;
 use bowerbird_core::part::is_out;
 use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata};
-use bowerbird_core::tag::Tag;
-use bowerbird_core::tag_rule::{evaluate, shown};
-use bowerbird_core::{ExternalIds, Kind, TagRuleSet, Title};
+use bowerbird_core::{ExternalIds, Kind, Title};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_http::testing::Answer;
@@ -93,25 +92,12 @@ fn seasons(title: &TitleMetadata) -> BTreeSet<u32> {
 }
 
 fn tags(title: &TitleMetadata) -> Vec<String> {
-    let given = evaluate(&title.into(), &TagRuleSet::built_in_alone());
-    shown(&given).map(|tag| tag.to_string()).collect()
-}
-
-/// The source names countries and studios, and none of them is a Tag.
-fn tags_say_what_not_where_or_who(title: &TitleMetadata) {
-    let facts = &title.facts;
-    assert!(
-        !facts.countries.is_empty() && !facts.studios.is_empty(),
-        "the source names both"
+    let step = Step::new(
+        bowerbird_wants::testing::shipped_automations(),
+        Trigger::TitleChanged,
     );
-    let tags = tags(title);
-    for named in facts.countries.iter().chain(&facts.studios) {
-        let slug = Tag::new(named).map(|tag| tag.to_string());
-        assert!(
-            !tags.iter().any(|t| Some(t) == slug.as_ref()),
-            "{named} in {tags:?}"
-        );
-    }
+    let tags = step.tags_of_new(&title.name, &title.into());
+    tags.iter().map(ToString::to_string).collect()
 }
 
 /// Every Part is an episode, once, in order.
@@ -175,10 +161,7 @@ async fn an_anime_has_its_romaji_name_as_an_alias() {
         "Latin only: {:?}",
         comet.aliases
     );
-    let tags = tags(&comet);
-    for tag in ["animation", "japanese"] {
-        assert!(tags.iter().any(|t| t == tag), "{tag} in {tags:?}");
-    }
+    assert_eq!(comet.facts.original_language.as_deref(), Some("ja"));
 }
 
 #[tokio::test]
@@ -252,8 +235,7 @@ async fn a_show_asked_by_its_original_name_takes_the_first() {
     assert_eq!(clock.name, "The Clock House");
     assert_eq!(clock.original_name.as_deref(), Some("La casa del reloj"));
     assert!(clock.aliases.iter().any(|a| a == "La casa del reloj"));
-    let tags = tags(&clock);
-    assert!(tags.iter().any(|t| t == "spanish"), "{tags:?}");
+    assert_eq!(clock.facts.original_language.as_deref(), Some("es"));
 }
 
 #[tokio::test]
@@ -308,8 +290,7 @@ async fn a_name_without_its_accent_finds_the_film() {
     let zoe = found(Kind::Film, "Zoe", Some(2003)).await.unwrap();
     assert_eq!(zoe.ids.tmdb_id, Some(9_300_004));
     assert_eq!(zoe.name, "Zoé");
-    assert!(tags(&zoe).iter().any(|t| t == "french"));
-    tags_say_what_not_where_or_who(&zoe);
+    assert_eq!(zoe.facts.original_language.as_deref(), Some("fr"));
     let replay = replay().await;
     let ids = ExternalIds {
         imdb_id: Some("tt99300004".into()),

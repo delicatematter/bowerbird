@@ -10,8 +10,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::script::error::{ScriptError, ScriptErrorKind};
-use crate::script::script_limits::ScriptLimits;
+use crate::error::{ScriptError, ScriptErrorKind};
+use crate::script_limits::ScriptLimits;
 
 thread_local! {
     /// The running call's deadline. Rhai's progress callback gets only the operation count, so
@@ -36,7 +36,7 @@ impl Drop for DeadlineGuard {
 
 /// Ends the running call once it is past its deadline. For a host function that may work long:
 /// Rhai checks only between operations.
-pub(crate) fn check_deadline() -> Result<(), Box<EvalAltResult>> {
+pub fn check_deadline() -> Result<(), Box<EvalAltResult>> {
     match DEADLINE.get() {
         Some(deadline) if Instant::now() >= deadline => {
             Err(EvalAltResult::ErrorTerminated(Dynamic::UNIT, Position::NONE).into())
@@ -46,7 +46,7 @@ pub(crate) fn check_deadline() -> Result<(), Box<EvalAltResult>> {
 }
 
 /// A host function's text would pass the string limit. Rhai measures a value only once it is made.
-pub(crate) fn too_long() -> Box<EvalAltResult> {
+pub fn too_long() -> Box<EvalAltResult> {
     EvalAltResult::ErrorDataTooLarge("Length of string".to_owned(), Position::NONE).into()
 }
 
@@ -83,7 +83,7 @@ const STACK_BYTES: usize = 256 * 1024 * 1024;
 
 /// Levels of arrays and maps a Script may return or throw: as many as `parse_json` reads.
 /// The host handles the value on an ordinary stack.
-pub(super) const MAX_VALUE_DEPTH: usize = 128;
+pub(crate) const MAX_VALUE_DEPTH: usize = 128;
 
 /// Reading the clock on every operation would cost more than the script itself.
 const CLOCK_EVERY_OPERATIONS: u64 = 1024;
@@ -274,7 +274,7 @@ fn unavailable(name: &str) -> Result<(), Box<EvalAltResult>> {
 }
 
 /// Whether arrays and maps nest more than `levels` deep in `value`.
-pub(super) fn nests_deeper(value: &Dynamic, levels: usize) -> bool {
+pub(crate) fn nests_deeper(value: &Dynamic, levels: usize) -> bool {
     let deeper = |inner: &Dynamic| match levels.checked_sub(1) {
         Some(left) => nests_deeper(inner, left),
         None => true,

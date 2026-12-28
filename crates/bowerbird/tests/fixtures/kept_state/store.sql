@@ -548,6 +548,23 @@ CREATE TABLE comb (
 INSERT INTO comb VALUES(1,'{"last":"2026-12-15T07:00:00Z","after_season":[{"part_id":"part_0VdiXxLs7yxtqtXi2","at":"2026-12-15T07:00:00Z"},{"part_id":"part_0VdiXxLtHSS3VGN3m","at":"2026-12-15T07:00:00Z"}]}');
 INSERT INTO event VALUES('event_0VdulFOVFyIIjsPv1',99,'2026-12-15T22:53:38Z','warning_restored','{"name":"warning_restored","by":"user_0VdiXxBmOlyfS6ISf","warning":{"id":"warning_0VdiY5ZK77fsbCQLH","kind":"scan_refused","media_path_id":"standup","want_id":null,"parts":[],"paths":[],"reason":"the folder is not there","message":"standup: the folder is not there; mount it, or change the Media path","answers":[],"raised_at":"2026-12-13T20:46:06Z"}}');
 INSERT INTO event VALUES('event_0VdydslcM5axCbP2D',109,'2026-12-16T14:49:29Z','title_moved','{"name":"title_moved","by":"user_0VdiXxBmOlyfS6ISf","title":{"id":"title_0VdiXxKILCbPcajs5","kind":"film","name":"Paper Lanterns","year":2016,"ids":{"tmdb_id":517573,"imdb_id":"tt5569122","tvdb_id":null},"poster":"https://image.tmdb.org/t/p/w342/salt-meridian.jpg","profile_id":null,"never_upgrade":false,"removed":false,"needs_pick":false,"tags":["2010s","documentary","english","film"],"namesakes":{"place":1,"of":1},"genre":"Documentary"},"from":"movies","to":"standup","from_folder":"/tmp/bowerbird-kept-state/library/movies/Paper Lanterns (2016)","to_folder":"/tmp/bowerbird-kept-state/library/standup/Paper Lanterns (2016)","files":1,"copied":false,"kept":[]}');
+CREATE TABLE automation (
+    id TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO automation VALUES('old-films','{"name":"Old films","enabled":true,"priority":0,"trigger":"title.requested","form":{"match":"all","conditions":[{"fact":"year","test":"to","values":["1950"]}],"webhook":true},"webhook":{"url":"https://receiver.example/"}}');
+CREATE TABLE automation_run (
+    id TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO automation_run VALUES('old-films','{"at":"2026-12-26T10:00:00Z","error":"line 2, column 5: Function not found: oops ()"}');
+CREATE TABLE webhook (
+    id TEXT PRIMARY KEY,
+    automation_id TEXT NOT NULL,
+    queued INTEGER NOT NULL DEFAULT 0,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO webhook VALUES('webhook_0VdydslcM5axCbP2D','old-films',0,'{"headers":{"x-title":"Salt Meridian"},"content":"{}"}');
 CREATE TABLE tag_rule_set (
     id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))

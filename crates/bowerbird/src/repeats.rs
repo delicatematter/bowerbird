@@ -37,6 +37,7 @@ const EXEMPT: &[(&str, &[&str])] = &[
             "title_set_pick",
             "token_add",
             "title_search",
+            "webhook_key_rotate",
         ],
     ),
 ];

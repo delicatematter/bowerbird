@@ -315,7 +315,7 @@ pub fn written<'a>(pieces: impl IntoIterator<Item = Piece<'a>>) -> String {
             }
             Piece::Held(_) | Piece::Missing => {
                 let separator = take_back(&mut name, value_end);
-                taken = Some(taken.unwrap_or_default() + &separator);
+                taken = Some(taken.unwrap_or_default() + separator.as_str());
             }
             Piece::Text(text) => {
                 let mut text = text;

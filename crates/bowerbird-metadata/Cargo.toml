@@ -9,6 +9,7 @@ license.workspace = true
 autotests = false
 
 [dependencies]
+bowerbird-automations.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-http.workspace = true
 bowerbird-library.workspace = true

@@ -33,6 +33,7 @@ pub struct Workers {
     pub engine: Engine,
     pub schedules: Schedules,
     pub(crate) lets_encrypt: crate::lets_encrypt::LetsEncrypt,
+    pub(crate) webhooks: crate::webhooks::Webhooks,
 }
 
 impl Workers {
@@ -44,6 +45,7 @@ impl Workers {
             self.lets_encrypt.settings(),
             self.schedules.clone(),
         ));
+        tokio::spawn(self.webhooks.clone().run(self.engine.clone()));
     }
 }
 
@@ -1131,10 +1133,6 @@ pub(crate) mod tests {
             json!({"url": "http://jellyfin.test:8096", "api_key": "jellyfin_sink.made-up.api_key"});
         let plex = json!({"url": "http://plex.test:32400", "token": "plex_server.made-up.token"});
         let list = json!({"kind": "address", "url": "http://127.0.0.1:9/ours/json", "profile": "1080p-compressed"});
-        let rules = |genre: &str| {
-            json!({"name": "My rules", "rules": [{"name": "r", "add": ["x"],
-                "conditions": [{"fact": "genre", "test": "is", "values": [genre]}]}]})
-        };
         let with = |item: &serde_json::Value, key: &str, value: serde_json::Value| {
             let mut item = item.clone();
             item[key] = value;
@@ -1228,15 +1226,22 @@ pub(crate) mod tests {
                 },
             ),
             (
-                "tag_rule_set",
+                "automation",
                 KindCase {
-                    edit: rules("Reality"),
+                    edit: json!({"name": "No long shows", "trigger": "title.requested",
+                        "code": "fn run(event) { [webhook_send()] }",
+                        "webhook": {"url": "https://receiver.example/"}}),
                     // Text where a year goes.
-                    mistake: json!({"name": "My rules", "rules": [{"name": "r", "add": ["x"],
-                        "conditions": [{"fact": "year", "test": "is", "values": [TYPED]}]}]}),
-                    item: rules("News"),
+                    mistake: json!({"name": "Old films", "trigger": "title.requested",
+                        "webhook": {"url": "https://receiver.example/"},
+                        "form": {"webhook": true,
+                            "conditions": [{"fact": "year", "test": "to", "values": [TYPED]}]}}),
+                    item: json!({"name": "Old films", "trigger": "title.requested",
+                        "webhook": {"url": "https://receiver.example/"},
+                        "form": {"webhook": true,
+                            "conditions": [{"fact": "year", "test": "to", "values": ["1950"]}]}}),
                     secrets: json!({}),
-                    field: "rules.0.conditions.0.values.0",
+                    field: "form.conditions.0.values.0",
                     typed: TYPED.to_owned(),
                 },
             ),

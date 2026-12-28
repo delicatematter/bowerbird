@@ -47,7 +47,7 @@ pub struct TitleUpdateInput {
     /// Refused over 40 characters.
     #[serde(default)]
     pub tags_added: Vec<Tag>,
-    /// No Tag rule brings them back.
+    /// No Automation brings them back.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
     #[serde(default)]

@@ -3,16 +3,16 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use bowerbird_automations::Trigger;
 use bowerbird_core::id::{ListId, TitleId};
 use bowerbird_core::store::{StoreError, event_log};
-use bowerbird_core::tag_rule::evaluate;
 use bowerbird_core::{Event, EventBus, ExternalIds, Kind, LoggedEvent};
 use rusqlite::{Connection, OptionalExtension as _};
 
-use crate::tag;
+use crate::automation;
 use crate::want::{
     self, AdoptKeptOf, Named, NewWant, Picked, UnplaceableOf, add_in, canceled_want, in_library,
-    publish, refuse_unplaceable, snapshot,
+    publish, snapshot,
 };
 
 /// A Title Bowerbird has, as a List's reading sees it.
@@ -118,7 +118,7 @@ fn identity_of(connection: &Connection, list: &ListId) -> Result<Option<Identity
 }
 
 /// Keeps what List `list` reads from here on. When its id was another list's until now, no Title
-/// is on it any more, and each takes the Tags the Tag rules make of that.
+/// is on it any more, and `title.changed` fires for each.
 pub fn settle(
     connection: &mut Connection,
     bus: &EventBus,
@@ -192,7 +192,7 @@ pub fn ask(
         ids: &input.ids,
     };
     let title_id = want::insert_title(&transaction, &named, BTreeSet::from([list.clone()]))?;
-    let (id, logged) = add_in(
+    let (id, mut logged) = add_in(
         &transaction,
         input,
         Some(title_id),
@@ -201,7 +201,13 @@ pub fn ask(
         Some(by),
     )?;
     let want = snapshot(&transaction, &id, &logged)?;
-    refuse_unplaceable(&transaction, unplaceable_of, &want.title)?;
+    want::refuse_unplaceable_add(&transaction, unplaceable_of, &want.title, picked)?;
+    logged.extend(automation::fire(
+        &transaction,
+        Trigger::TitleRequested,
+        &want.title.id,
+        None,
+    )?);
     transaction.commit()?;
     publish(bus, logged);
     Ok(true)
@@ -225,15 +231,13 @@ pub fn note(
     Ok(())
 }
 
-/// Gives each of `titles` that `change` changes the Tags the Tag rules make of its Lists. Nothing
-/// else of it changes.
+/// Changes the Lists of each of `titles` and fires `title.changed` for those `change` changed.
 fn change_lists(
     transaction: &Connection,
     titles: &[TitleId],
     change: impl Fn(&mut BTreeSet<ListId>) -> bool,
     by: &str,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    let sets = tag::rule_sets(transaction)?;
     let mut logged = Vec::new();
     for title_id in titles {
         let mut title = want::read_title(transaction, title_id)?;
@@ -241,11 +245,10 @@ fn change_lists(
             continue;
         }
         let before = title.title();
-        // Held Tags take the rules at the next retag, and one never matched at its match.
-        if !title.tags_held
-            && let Some(given) = title.known().map(|known| evaluate(&known, &sets))
-        {
-            tag::replace_given(&mut title, given);
+        // One never matched fires at its match.
+        let stored = title.clone();
+        if let Some(known) = stored.known() {
+            automation::title_changed(transaction, &mut title, &known)?;
         }
         want::write_title(transaction, &title)?;
         let after = title.title();
@@ -373,20 +376,28 @@ mod tests {
             .unwrap();
     }
 
-    /// A rule on a List tags a Title asked for from it, one had before that is found on it, and
+    /// Saves an Automation on `title.changed` under `id`.
+    fn saved(connection: &Connection, id: &str, form: serde_json::Value) {
+        let item = serde_json::json!({"name": id, "trigger": "title.changed", "form": form});
+        let one = serde_json::from_value(item).unwrap();
+        automation::write(connection, &bowerbird_core::id::AutomationId::new(id), &one).unwrap();
+    }
+
+    fn tags_friends(connection: &Connection) {
+        let condition = serde_json::json!({"fact": "list", "test": "is", "values": ["friends"]});
+        let form = serde_json::json!({"add": ["friends"], "conditions": [condition]});
+        saved(connection, "friends", form);
+    }
+
+    /// An Automation on a List tags a Title asked for from it, one had before that is found on it, and
     /// one on several Lists; none on another List alone.
     #[test]
-    fn a_tag_rule_tags_every_title_a_list_holds() {
+    fn an_automation_tags_every_title_a_list_holds() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::testing::store(dir.path());
         store
             .call_at_start(|connection| {
-                let set = r#"{"name": "Mine", "rules": [{"name": "Friends", "add": ["friends"],
-                    "conditions": [{"fact": "list", "test": "is", "values": ["friends"]}]}]}"#;
-                connection.execute(
-                    "INSERT INTO tag_rule_set (id, body) VALUES ('mine', ?1)",
-                    [set],
-                )?;
+                tags_friends(connection);
                 let (friends, critics) = (ListId::new("friends"), ListId::new("critics"));
                 let (new, before) = (film("Harbor", 1), film("Quay", 2));
                 let (elsewhere, on_both) = (film("Pier", 3), film("Mole", 4));
@@ -423,7 +434,7 @@ mod tests {
             .unwrap();
     }
 
-    /// Each row is what the List reads next: a rule on it holds for the same list alone.
+    /// Each row is what the List reads next: its Titles stay on it for the same list alone.
     #[test]
     fn a_list_id_that_is_another_list_by_now_is_on_no_title() {
         for (was, now, same) in [
@@ -437,30 +448,400 @@ mod tests {
             let store = crate::testing::store(dir.path());
             store
                 .call_at_start(|connection| {
-                    let set = r#"{"name": "Mine", "rules": [{"name": "Friends", "add": ["friends"],
-                        "conditions": [{"fact": "list", "test": "is", "values": ["friends"]}]}]}"#;
-                    connection.execute(
-                        "INSERT INTO tag_rule_set (id, body) VALUES ('mine', ?1)",
-                        [set],
-                    )?;
                     let (list, film) = (ListId::new("friends"), film("Harbor", 1));
                     want::add(connection, &EventBus::default(), film.clone(), "test")?;
                     matched(connection, &film);
                     let had = HadByIds::read(connection)?;
                     let id = [had.get(film.kind, &film.ids).unwrap().title_id.clone()];
+                    let on = |connection: &Connection| {
+                        let title = want::read_title(connection, &id[0]).unwrap();
+                        title.lists.contains(&list)
+                    };
                     settled(connection, &list, &was);
                     note(connection, &EventBus::default(), (&list, &was), &id, "test")?;
-                    assert!(tagged(connection, &film));
+                    assert!(on(connection));
 
                     settled(connection, &list, &now);
 
-                    assert_eq!(tagged(connection, &film), same, "{was:?} {now:?}");
+                    assert_eq!(on(connection), same, "{was:?} {now:?}");
                     // A reading of the old list that ends only now says nothing of the new one.
                     note(connection, &EventBus::default(), (&list, &was), &id, "test")?;
-                    assert_eq!(tagged(connection, &film), same, "{was:?} {now:?}");
+                    assert_eq!(on(connection), same, "{was:?} {now:?}");
                     Ok(())
                 })
                 .unwrap();
         }
+    }
+
+    /// `title.requested` fires once for a Want a person or a List adds, and for a removed Title added
+    /// back, not when one is asked for twice. A script that fails there changes nothing.
+    #[test]
+    fn a_new_want_fires_title_requested_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::testing::store(dir.path());
+        store
+            .call_at_start(|connection| {
+                adds_fire(connection);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn adds_fire(c: &mut Connection) {
+        let bus = EventBus::default();
+        let (none, places, adopts) = (Picked::default(), all_placeable(), adopts_nothing());
+        tell(c, "title.requested", "fn run(event) { [webhook_send()] }");
+        let list = ListId::new("mine");
+        let identity = at("https://a.test", None);
+        settle(c, &bus, &list, &identity, "list").unwrap();
+
+        want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
+        assert_eq!(told(c), 1, "a person's");
+        want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
+        assert_eq!(told(c), 1, "asked for twice");
+        let whose = (&list, &identity);
+        let sand = film("Sand", 2);
+        assert!(ask(c, &bus, sand, whose, &none, &places, &adopts, "list").unwrap());
+        assert_eq!(told(c), 2, "a List's");
+
+        let remove = |c: &Connection| {
+            let sql = "UPDATE title SET body =
+                json_set(body, '$.removed_at', '2026-01-01T00:00:00Z')";
+            c.execute(sql, []).unwrap();
+        };
+        remove(c);
+        want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
+        assert_eq!(told(c), 3, "added back");
+        remove(c);
+        let held = want::want_of_named(c, Kind::Film, "Salt", None, &film("Salt", 1).ids)
+            .unwrap()
+            .unwrap();
+        let again = want::AskAgain {
+            kind: Kind::Film,
+            ids: film("Salt", 1).ids,
+            media_path_id: None,
+            tags: Vec::new(),
+        };
+        want::ask_again(c, &bus, &held, &again, &places, &adopts, "a").unwrap();
+        assert_eq!(told(c), 4, "asked for again");
+
+        tell(c, "title.requested", "fn run(event) { oops() }");
+        want::add_picked(c, &bus, film("Silt", 3), &none, &places, &adopts, "a").unwrap();
+        let failed = [bowerbird_core::WarningKind::AutomationFailed];
+        assert_eq!(crate::warning::open_of_kinds(c, &failed).unwrap().len(), 1);
+        assert_eq!(told(c), 4);
+    }
+
+    /// Stores the one Automation, with an address to send to.
+    fn tell(c: &Connection, trigger: &str, code: &str) {
+        let one = serde_json::from_value(serde_json::json!({
+            "name": "Tell", "trigger": trigger, "code": code,
+            "webhook": {"url": "https://one.example/"},
+        }));
+        let id = bowerbird_core::id::AutomationId::new("one");
+        automation::write(c, &id, &one.unwrap()).unwrap();
+    }
+
+    /// How many webhooks were asked for.
+    fn told(c: &Connection) -> u32 {
+        let sql = "SELECT count(*) FROM webhook";
+        c.query_row(sql, [], |row| row.get(0)).unwrap()
+    }
+
+    /// A webhook waits once its step is written. It is queued once, and goes when it is sent or its Automation does. One that failed waits on.
+    #[test]
+    fn a_webhook_waits_with_its_step_until_it_is_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::testing::store(dir.path());
+        store
+            .call_at_start(|connection| {
+                webhooks_wait(connection);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn webhooks_wait(c: &mut Connection) {
+        let bus = EventBus::default();
+        let (none, places, adopts) = (Picked::default(), all_placeable(), adopts_nothing());
+        let id = bowerbird_core::id::AutomationId::new("one");
+        let save = |c: &Connection, name: &str, webhook: serde_json::Value| {
+            let item = serde_json::json!({
+                "name": name, "trigger": "title.requested", "webhook": webhook,
+                "code": r#"fn run(event) { [webhook_send(#{"x-title": event.title.name})] }"#,
+            });
+            automation::write(c, &id, &serde_json::from_value(item).unwrap()).unwrap();
+        };
+        let first = serde_json::json!({"url": "https://one.example/"});
+        save(c, "Tell", first);
+        want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
+        want::add_picked(c, &bus, film("Sand", 2), &none, &places, &adopts, "a").unwrap();
+        let queued = |c: &Connection| -> Vec<_> {
+            (automation::queue_webhooks(c).unwrap().into_iter())
+                .map(|(webhook_id, _)| webhook_id)
+                .collect()
+        };
+        let ids = queued(c);
+        assert_eq!(queued(c), [], "each once");
+        let read = |c: &Connection, at: usize| automation::webhook(c, &ids[at]).unwrap();
+        for (at, name) in ["Salt", "Sand"].into_iter().enumerate() {
+            let body = read(c, at).unwrap().content;
+            let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(body["id"], ids[at].as_str());
+            assert_eq!(body["title"]["name"], name);
+        }
+        assert_eq!(read(c, 1).unwrap().headers["x-title"], "Sand");
+
+        // Where it goes is read as it is sent.
+        let second = serde_json::json!({"url": "https://two.example/"});
+        save(c, "Tell", second);
+        let (salt, sand) = (read(c, 0).unwrap(), read(c, 1).unwrap());
+        assert_eq!(salt.to.url, "https://two.example/");
+
+        let open = |c: &Connection| {
+            let kind = [bowerbird_core::WarningKind::WebhookFailed];
+            crate::warning::open_of_kinds(c, &kind).unwrap().len()
+        };
+        let error = |c: &Connection| automation::last_runs(c).unwrap()[&id].webhook_error.clone();
+        automation::webhook_tried(c, &salt, Some("500")).unwrap();
+        assert_eq!((error(c).as_deref(), open(c)), (Some("500"), 1));
+        assert!(read(c, 0).is_some(), "it is tried again");
+        // A run that goes well says nothing of a webhook.
+        want::add_picked(c, &bus, film("Silt", 3), &none, &places, &adopts, "a").unwrap();
+        assert_eq!((error(c).as_deref(), open(c)), (Some("500"), 1));
+        automation::webhook_tried(c, &sand, None).unwrap();
+        assert_eq!((error(c), open(c)), (None, 0), "a later one was sent");
+        assert!(read(c, 1).is_none());
+
+        want::add_picked(c, &bus, film("Reed", 4), &none, &places, &adopts, "a").unwrap();
+        let reed = queued(c).pop().unwrap();
+        let mut off = automation::all(c).unwrap().pop().unwrap().1;
+        off.enabled = false;
+        automation::write(c, &id, &off).unwrap();
+        assert!(automation::webhook(c, &reed).unwrap().is_none(), "off");
+        let third = serde_json::json!({"url": "https://two.example/"});
+        save(c, "Tell", third);
+        want::add_picked(c, &bus, film("Rush", 5), &none, &places, &adopts, "a").unwrap();
+        let rush = queued(c).pop().unwrap();
+        let rush = automation::webhook(c, &rush).unwrap().unwrap();
+        automation::webhook_tried(c, &rush, Some("500")).unwrap();
+        automation::delete(c, &id).unwrap();
+        assert!(automation::webhook(c, &rush.id).unwrap().is_none() && queued(c).is_empty());
+        let logged = automation::webhook_tried(c, &rush, Some("500")).unwrap();
+        assert!(logged.is_empty(), "nobody has it any more");
+        assert_eq!(open(c), 0);
+        assert!(automation::last_runs(c).unwrap().is_empty());
+    }
+
+    /// A script that fails on some Titles alone reads as failing for as long as its Warning is open:
+    /// until a save.
+    #[test]
+    fn a_failure_stands_with_its_warning_until_a_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::testing::store(dir.path());
+        store
+            .call_at_start(|c| {
+                let id = bowerbird_core::id::AutomationId::new("one");
+                let item = serde_json::json!({"name": "One", "trigger": "title.requested",
+                    "code": r#"fn run(event) { if event.title.name == "Salt" { throw "no" } [] }"#});
+                let one = serde_json::from_value(item).unwrap();
+                automation::write(c, &id, &one).unwrap();
+                let bus = EventBus::default();
+                for (name, tmdb_id) in [("Salt", 1), ("Sand", 2)] {
+                    want::add(c, &bus, film(name, tmdb_id), "a").unwrap();
+                }
+                let failed = |c: &Connection| automation::last_runs(c).unwrap()[&id].error.is_some();
+                let open = |c: &Connection| {
+                    let kind = [bowerbird_core::WarningKind::AutomationFailed];
+                    crate::warning::open_of_kinds(c, &kind).unwrap().len()
+                };
+                assert_eq!((failed(c), open(c)), (true, 1), "the last one went well");
+                automation::write(c, &id, &one).unwrap();
+                assert_eq!((failed(c), open(c)), (false, 0), "saved");
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// One add fires `title.changed` once: at its match, with its details and the Tags picked.
+    #[test]
+    fn an_add_fires_title_changed_once_with_its_details_and_picked_tags() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::testing::store(dir.path());
+        store
+            .call_at_start(|c| {
+                tell(c, "title.changed", r#"fn run(event) {
+                    let title = event.title;
+                    if title.genre.contains("Horror") && title.tags.contains("kids") { [webhook_send()] }
+                    else { throw "too early" }
+                }"#);
+                let input = film("Salt", 1);
+                let mut metadata = TitleMetadata {
+                    ids: input.ids.clone(),
+                    ..TitleMetadata::new(Kind::Film, "Salt", None)
+                };
+                metadata.facts.genres = vec!["Horror".to_owned()];
+                let picked = Picked {
+                    tags: vec![(bowerbird_core::Tag::new("kids").unwrap(), bowerbird_core::TagOrigin::Added)],
+                    described: Some(Box::new(metadata.clone())),
+                    ..Picked::default()
+                };
+                let (bus, places, adopts) = (EventBus::default(), all_placeable(), adopts_nothing());
+                let want = want::add_picked(c, &bus, input, &picked, &places, &adopts, "a").unwrap();
+                assert!(automation::last_runs(c).unwrap().is_empty(), "no details yet");
+                want::match_title(c, &bus, &want.id, &metadata, None, "2026-01-01", 1_767_225_600, &adopts, None)
+                    .unwrap();
+                assert_eq!(told(c), 1);
+                let runs = automation::last_runs(c).unwrap();
+                assert!(runs.values().all(|run| run.error.is_none()), "{runs:?}");
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// Only a save or a delete is known to mend a script.
+    #[test]
+    fn a_webhook_sent_closes_no_script_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::testing::store(dir.path());
+        store
+            .call_at_start(|c| {
+                use bowerbird_core::WarningKind::{AutomationFailed, WebhookFailed};
+                let id = bowerbird_core::id::AutomationId::new("one");
+                for kind in [AutomationFailed, WebhookFailed] {
+                    crate::warning::automation_failed(c, kind, &id, "Tell", "why").unwrap();
+                }
+                crate::warning::automation_fixed(c, WebhookFailed, &id).unwrap();
+                let open = |kind| crate::warning::open_of_kinds(c, &[kind]).unwrap().len();
+                assert_eq!([open(AutomationFailed), open(WebhookFailed)], [1, 0]);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// `title.requested`: a test on a Title of the Library, which has its facts and the rules'
+    /// Tags, says what the add of that Title does, which has neither yet.
+    #[test]
+    fn a_test_at_title_requested_says_what_the_add_does() {
+        for (condition, holds) in [
+            (r#"matches(title.genre, ["Horror"])"#, false),
+            (r#"no_match(title.genre, ["Drama"])"#, false),
+            (r#"matches(title.status, ["ended"])"#, false),
+            (r#"title.rating == ()"#, true),
+            (r#"has_tag(title.tags, ["horror"])"#, false),
+            (r#"has_tag(title.tags, ["picked"])"#, true),
+            (r#"title.kind == "film""#, true),
+            (r#"title.year <= 1999"#, true),
+        ] {
+            let source = format!(
+                "fn run(event) {{ let title = event.title; if {condition} {{ [webhook_send()] }} else {{ [] }} }}"
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let store = crate::testing::store(dir.path());
+            store
+                .call_at_start(|connection| {
+                    let (tested, added) = tested_and_added(connection, &source);
+                    assert_eq!((tested, added), (holds, holds), "{condition}");
+                    Ok(())
+                })
+                .unwrap();
+        }
+    }
+
+    /// Whether `source` sends in the test on a Title of the Library, and at its add.
+    fn tested_and_added(c: &mut Connection, source: &str) -> (bool, bool) {
+        use bowerbird_automations::Trigger;
+        use bowerbird_core::{Tag, TagOrigin};
+        let trigger = Trigger::TitleRequested;
+        let bus = EventBus::default();
+        saved(c, "genre", serde_json::json!({"add_facts": ["genre"]}));
+        let add = |c: &mut Connection, name: &str, tmdb_id| {
+            let input = NewWant {
+                year: Some(1999),
+                ..film(name, tmdb_id)
+            };
+            let mut metadata = TitleMetadata {
+                ids: input.ids.clone(),
+                ..TitleMetadata::new(Kind::Film, name, Some(1999))
+            };
+            metadata.facts.genres = vec!["Horror".to_owned()];
+            let picked = Picked {
+                tags: vec![(Tag::new("picked").unwrap(), TagOrigin::Added)],
+                described: Some(Box::new(metadata.clone())),
+                ..Picked::default()
+            };
+            let (places, adopts) = (all_placeable(), adopts_nothing());
+            let asked = want::add_picked(c, &bus, input, &picked, &places, &adopts, "a");
+            (asked, metadata)
+        };
+
+        let (asked, metadata) = add(c, "Salt", 1);
+        let want = asked.unwrap();
+        let day = "2026-01-01";
+        let adopts = adopts_nothing();
+        want::match_title(
+            c,
+            &bus,
+            &want.id,
+            &metadata,
+            None,
+            day,
+            1_767_225_600,
+            &adopts,
+            None,
+        )
+        .unwrap();
+        let event = |trigger| automation::event(c, trigger, &want.title.id, None).unwrap();
+        let known = event(Trigger::TitleIdentified).title;
+        assert_eq!(known.genre, Some(vec!["Horror".to_owned()]));
+        assert!(known.tags.contains(&"horror".to_owned()), "{known:?}");
+        let sample = automation::sample(c, trigger, &want.title.id).unwrap();
+        let item = serde_json::json!({"name": "One", "trigger": trigger, "code": source,
+            "webhook": {"url": "https://one.example/"}});
+        let one = serde_json::from_value(item).unwrap();
+        let outcomes = bowerbird_automations::test(&one, vec![sample]).unwrap();
+        assert_eq!(outcomes[0].error, None);
+
+        automation::write(c, &bowerbird_core::id::AutomationId::new("one"), &one).unwrap();
+        add(c, "Silt", 2).0.unwrap();
+        (outcomes[0].actions.len() == 1, told(c) == 1)
+    }
+
+    /// A Want that takes the match a scan gave its Title runs `title.identified` as it is asked for.
+    /// An Import's does not.
+    #[test]
+    fn a_want_for_a_title_a_scan_matched_runs_the_automations_at_want_matched() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::testing::store(dir.path());
+        store
+            .call_at_start(|connection| {
+                fires_matched(connection);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn fires_matched(c: &mut Connection) {
+        let bus = EventBus::default();
+        let (none, places, adopts) = (Picked::default(), all_placeable(), adopts_nothing());
+        tell(c, "title.identified", "fn run(event) { [webhook_send()] }");
+        for (name, tmdb_id) in [("Salt", 1), ("Silt", 2)] {
+            let ids = film(name, tmdb_id).ids;
+            let (id, _) = want::title_for(c, Kind::Film, name, None, &ids)
+                .unwrap()
+                .unwrap();
+            let metadata = TitleMetadata {
+                ids,
+                parts: vec![bowerbird_core::plugin::PartMetadata::default()],
+                ..TitleMetadata::new(Kind::Film, name, None)
+            };
+            want::match_adopted(c, &bus, &id, &metadata, None, "2026-01-01", None).unwrap();
+        }
+
+        want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
+        assert_eq!(told(c), 1);
+
+        add_in(c, film("Silt", 2), None, &none, &adopts, None).unwrap();
+        assert_eq!(told(c), 1, "an Import");
     }
 }

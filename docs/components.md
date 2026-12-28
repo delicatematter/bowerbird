@@ -42,7 +42,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Setting row | One config key, its control and its `?` | `FieldEditor`, `FieldKey` from `fields.tsx` | `--key-col` `--line-faint` `--mono` `--pending` |
 | Rate limit rows | `rate_limit` of a Tracker or Adapter: plain rows, emptied to remove it | `RateLimitRows` from `rate-limit-rows.tsx` | as Setting row |
-| Save and Cancel | A page or dialog that collects edits; `inHead` puts it on the first group's heading line (`Draft.bar`) | `DraftProvider`, `SaveBar` from `fields.tsx`; `SaveCancel` from `save-cancel.tsx` | `--pending` |
+| Save and Cancel | A page or dialog that collects edits; `inHead` puts it on the first group's heading line (`Draft.bar`). With `off`, Save is disabled and its tooltip says why | `DraftProvider`, `SaveBar` from `fields.tsx`; `SaveCancel` from `save-cancel.tsx` | `--pending` |
 | Save button | Every Save, Apply and add button of a form, such as `Add Tracker`: `Checking…` while a Preview is read, `Saving…` while its request runs, then a check for 2 seconds, or a cross once refused; `useSaving` holds its state, one for all bars of the same save | `SaveButton`, `useSaving` from `save-cancel.tsx` | `--success` `--error` |
 | Secret field | Any password, key or token: empty or dots | `SecretBox` from `secret-box.tsx` | input tokens |
 | Settings write | Every save of a setting, Config item or Secret; a refused one throws, and `atFields` or `refusedFields` say what to show at which field | `saveSettings` from `settings-save.ts` | |
@@ -120,6 +120,8 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Hint `?` | A tip or explanation, in one sentence ([first rule 3](design-language.md#the-first-rules)); text by id in `hints.ts` | `Help` from `help.tsx` | `--line-hover` `--radius-round` `--faint` `--type-xs` |
 | Hint on a key | The `?` beside a settings key | `HelpMark` from `fields.tsx` | as `Help` |
 | Hint on a column | The `?` beside a column head | `Th` (`tip`) from `columns.tsx` | as `Help` |
+| Script source | An Adapter's or an Automation's Rhai, with line numbers, the edited mark and lines marked red | `SourceEditor` from `source-editor.tsx` | `--panel` `--pending` `--error` |
+| Library Title search | A box that finds one Title of the Library and hands it over | `LibraryTitleSearch` from `library-title-search.tsx` | as Search |
 | Error box | A refusal, its whole message as text; `children` for lines that are not one error | `ErrorBox` from `common.tsx` | `--red-ground` `--red` `--red-dim` `--radius` |
 | State word | One capitalized state word | `StatePill`, `WantPill` from `common.tsx`; every state with its word and color in `states.ts` | `--type-s` `--ink` `--dim` `--error` |
 | Loading | Where a fetched result will be | `Loading` from `common.tsx` | `--faint` |
@@ -136,7 +138,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `ConnectionRow` from `connection-row.tsx`, with its Connect, Edit and bin; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
 | Media paths | The Media paths as a table in the order a Title is matched, with Add Media path, arrows, Edit and Remove; `page` for setup's step, `held` for a Library not saved yet | `MediaPaths` from `pages/SettingsBlocks.tsx` | table tokens, `.tag` |
 | Profile Levels | A Profile's Levels as values under its select | `ProfileLevels` from `profile-levels.tsx` | as Table |
-| Tag rule | What a Tag rule tests and the Tags it adds or removes, in a table | `RuleIf`, `RuleThen`, `RuleTags` from `tag-rule-words.tsx` | `--dim` `.tag` |
+| Rule in words | What a form tests and does, in a table | `RuleIf`, `RuleThen` from `rule-words.tsx` | `--dim` `.tag` |
 | Tracker answers | What a search came to at each Tracker, a row each: a check and its Releases, or a cross and the fixed reason, then what it was asked. `failedWords` (`words.ts`) where only a line fits | `TrackerAnswers` from `tracker-answers-table.tsx` | as Table; `--success` `--error` |
 | Tracker line | Choose's Trackers on one line, each with a spinner while it is asked, then a check or a cross; the mark's tip has the words | `TrackerLine` from `tracker-line.tsx` | `--beam` `--success` `--error` |
 | Release table | Releases to choose from: what is held as the first line, picked and recommended by look, and by `state`'s word where a row has one (`RELEASE_ROW_LABEL`); with scores, rows come sorted | `ReleaseTable` from `release-table.tsx` | as Table |
@@ -170,9 +172,8 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Preview | What a save would change, estimated, asked before it is saved. Only the Tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
 | Client switch | Asked before a save that chooses another download client, or gives it another address, while downloads are in progress in the one before | `useClientSwitch` from `client-switch.tsx` | Confirm tokens |
 | Start searches switch | Whether a change of many Titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` | `Checkbox` tokens, `--dim` |
-| Rule conditions | What a rule tests, edited: All conditions or Any condition, then a fact, a test and values each; `only` holds it to one fact | `Conditions`, `Part` from `tag-rule-dialog.tsx` | `.rule-condition` |
-| Tag rule dialog | One Tag rule: its name, conditions, actions and the Titles it matches | `TagRuleDialog` from `tag-rule-dialog.tsx` | `Dialog` tokens, `.tag` |
-| Tag Preview | Which Titles a save of Tag rules changes, for all Titles or new ones only, with a switch that moves files. `TagLine` is one Title's Tags as they change ([rule 78](design-language.md#lists-and-tables)) | `useTagPreview`, `saveOf`, `TagLine` from `tag-preview.tsx` | `Dialog` tokens, `--pending` `--selected` |
+| Rule conditions | What a rule tests, edited: All conditions or Any condition, then a fact, a test and values each; `only` holds it to one fact | `Conditions`, `Part` from `rule-fields.tsx` | `.rule-condition` |
+| Automation actions | What an Automation does, edited, a row each with its own fields beside its menu | `RuleChanges` from `rule-fields.tsx`, `WebhookFields` from `pages/AutomationWebhook.tsx` | `.tag` |
 | Why these Tags | What gave or removed each of a Title's Tags | `WhyTags` from `title-tags-why.tsx` | `Dialog` tokens |
 | List Preview | How many Titles a List would ask for, and why the rest are left | `useListPreview`, `ListPreviewDialog` from `list-preview.tsx` | `Dialog` tokens, `ActionList` tokens |
 | Title Preview | What a Title page's save will do, and nothing it will not; red Save and delete when files go | `TitlePreviewDialog` from `title-preview.tsx` | `Dialog` tokens, `--error` |

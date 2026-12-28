@@ -257,7 +257,7 @@ export function TagEditor({ of, listed, edits, onEdit }: { of: Pick<Title, "kind
 }
 
 /** The Add Tag box: known Tags offered as it is typed. Enter adds, and so does leaving the box, so no Save drops a typed Tag. */
-export function TagAdder({ has, onAdd }: { has: string[]; onAdd: (tag: string) => void }) {
+export function TagAdder({ has, word = "Add Tag", onAdd }: { has: string[]; /** Its label. */ word?: string; onAdd: (tag: string) => void }) {
   const [typed, setTyped] = useState("");
   // The box holds what a save will keep, as it is typed.
   const form = tagOf(typed);
@@ -273,8 +273,8 @@ export function TagAdder({ has, onAdd }: { has: string[]; onAdd: (tag: string) =
   return (
     <div className="toolbar" onBlur={() => afterPress(add)}>
       <TagsBox
-        label="Add Tag"
-        placeholder="Add Tag"
+        label={word}
+        placeholder={word}
         typed={typed}
         known={form ? knownTags : []}
         has={(tag) => hasTag(has, tag)}

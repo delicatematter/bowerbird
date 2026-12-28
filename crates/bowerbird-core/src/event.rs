@@ -84,7 +84,7 @@ pub enum Event {
         /// The Profiles and what the change did, e.g. `profile hd → 4k · searching 1 for better`.
         change: String,
     },
-    /// Tags came or went: by a person, by a List or by a save of the Tag rules. A refresh that
+    /// Tags came or went: by a person, by a List or by an Automation. A refresh that
     /// changes them logs `title.metadata_refreshed`.
     #[serde(rename = "title.tags_updated")]
     TitleTagsUpdated {

@@ -1,0 +1,11 @@
+name: Daily
+enabled: true
+priority: 2
+trigger: title.changed
+form:
+  match: all
+  conditions:
+    - fact: show_type
+      test: is
+      values: [talk_show, news]
+  add: [daily]

@@ -8,8 +8,8 @@ import { nameAndYear } from "./words";
 /** A Title as its field and suggestions read it. */
 export const titleWords = (title: Title) => nameAndYear(title.name, title.year);
 
-/** The Titles whose name holds `typed`, as the Library lists them; the newest typing's answer wins. `waiting`: the lookup for `typed` has not answered, so `offered` is the one for an earlier typing. */
-export function useTitlesLookup(typed: string, held: boolean) {
+/** The Titles whose name holds `typed`, as the Library lists them; the newest typing's answer wins. `waiting`: the lookup for `typed` has not answered, so `offered` is the one for an earlier typing. `held`: only Titles with a file. */
+export function useTitlesLookup(typed: string, held?: true) {
   const [offered, setOffered] = useState<Title[]>([]);
   const [answered, setAnswered] = useState("");
   // A picked or pasted label's "(2017)" is in no Title's name.
@@ -22,7 +22,7 @@ export function useTitlesLookup(typed: string, held: boolean) {
       setOffered(titles);
       setAnswered(name);
     };
-    call<TitleListOutput>("title_list", { name, held, limit: 20 }).then(
+    call<TitleListOutput>("title_list", { name, held: held ?? null, limit: 20 }).then(
       (page) => answer(page.items.map((item) => item.title)),
       () => answer([]),
     );

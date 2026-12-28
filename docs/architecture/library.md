@@ -367,47 +367,22 @@ A renamed file found under its new name shows the disk is there. So does a new f
 
 ## Tags
 
-### Every Tag Bowerbird gives comes from a Tag rule
-**Chose:** a Tag rule set is a Config item, `tag_rule_set`. `tag_rule::evaluate` is a pure function that runs the enabled sets in order. What Bowerbird tags by itself is the set `TagRuleSet::built_in`. The `TitleRecord` keeps the source's facts, so a save plans and applies its rules with no lookup.
-**Over:** a fixed Classifier in code, with rules after it; an Adapter over `TitleFacts`; asking the source again for each Title at a save.
-**Because:** a person can read each rule behind a Tag and turn the built-in ones off. A list of conditions can be drawn, checked by field and shared as a file. A save over a whole Library spends no metadata call.
-**Revisit if:** people need a rule the conditions cannot say.
-
-### The store holds a copy of the rule sets
-**Chose:** table `tag_rule_set`. A save writes it in the same transaction as the file, and each start replaces it from Config. A match or refresh reads it in its own transaction.
-**Over:** passing the sets through every function that matches, refreshes or merges a Title.
-**Because:** `fill_in` runs deep inside the wants crate, from a match, a refresh and a merge. A copy written with the file cannot differ from it.
-**Revisit if:** something else in Config has to reach `fill_in`.
-
-### The built-in rule set is not a seeded item
-**Chose:** each start writes this build's rules over its file and keeps `enabled`. `tag_rules_save` refuses a save of anything else.
-**Over:** a set placed once and then a person's own, as a shipped Adapter is; versions a person takes or ignores.
-**Because:** nobody watches for an update to take, and an edited set could take none. A person's own set runs after it and overrides it.
-**Revisit if:** people want to change one rule of it.
-
-### A save for new Titles only holds the Tags of the rest
-**Chose:** `tag::hold` marks each matched Title `tags_held`. A refresh then keeps its Tags and stores its new facts, and `tag::retag` ends the hold. The first start with rule sets holds too, since `anime` and `daily` change how a show is searched.
-**Over:** new rules at each Title's next refresh; a copy of the older rules for the Titles that keep them.
-**Because:** a person who chose new Titles only would see the others change one by one over the following months.
-**Revisit if:** held Titles are left behind for good by people who never open the rules.
-
-### Tags remember what gave them
-**Chose:** the `TitleRecord` maps each Tag to its origin, and in `tag_rules` to the rules that gave it and the one that took it away. A refresh replaces all but a person's. `removed` hides a Tag a rule would give.
-**Over:** a plain list of Tags; working the rules out again on each read.
-**Because:** a person's correction must outlast every refresh. A held Title's Tags come from rules that may be gone.
+### Every Tag comes from an Automation or a person
+**Chose:** `TitleRecord` maps each Tag to its origin, `automation`, `added` or `removed`. What gives them is in [automations.md](automations.md#what-a-run-leaves). The record keeps the source's facts, so a run needs no lookup. `removed` hides a Tag an Automation would give. `classifier` and `rule` are what older builds stored, and read as an Automation's.
+**Over:** a fixed Classifier in code; a plain list of Tags.
+**Because:** a person can read what gives a Tag and turn it off, and a person's correction must outlast every refresh.
 **Revisit if:** Tags need history.
 
-### Tags say what a Title is, not where it comes from or who made it
-**Chose:** no built-in rule tags a country, studio, network or Kind. A person's rule can.
-**Over:** showing them apart.
-**Because:** beside `documentary` or `standup`, `us` and a studio name read as noise. A Media path and a Tracker already tell films from shows by their Kind.
-**Revisit if:** many people write a Tag rule for the same network or country.
+### Few Tags are given from the start
+**Chose:** the shipped Automations give only `standup`, `daily` and `anime`. A person's can give the rest, such as each genre.
+**Over:** a Tag for each genre, language, decade and show type.
+**Because:** `daily` and `anime` change how a show is searched and named, and TMDB has no genre for `standup`. The rest repeats what the Title already shows.
 
 ### A field a Title gains from the source fills at its next refresh
 **Chose:** a new `TitleRecord` field the source serves, such as `genre`, is empty on stored Titles until their next match or refresh. A released film, or a show whose Want is done with `future` off, is refreshed only when a person asks.
 **Over:** filling it at open; a lookup per stored Title.
 **Because:** stored records only grow, and a read must take the old shape as it is. A lookup per Title would spend a metadata call on each.
-**Except:** `facts`, which Tag rules read. `refreshed_titles` makes each Title without them due once, at the pace of the other refreshes.
+**Except:** `facts`, which conditions read. `refreshed_titles` makes each Title without them due once, at the pace of the other refreshes.
 **Revisit if:** a field must be there for every Title at once.
 
 ### A Tag a person adds holds at most 40 characters, checked only where it is added

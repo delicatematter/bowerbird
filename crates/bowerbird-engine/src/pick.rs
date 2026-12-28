@@ -6,23 +6,25 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use bowerbird_automations::{ReleaseValues, Trigger};
+use bowerbird_core::condition::Known;
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::part;
 use bowerbird_core::plugin::{EpisodeOrder, NameChecks, PartMetadata, ReleaseDates};
 use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::store::Store;
 use bowerbird_core::store::StoreError;
-use bowerbird_core::tag_rule::{evaluate, shown};
 use bowerbird_core::{
     Caller, Comparison, ErrorKind, ExternalIds, Kind, Languages, Nudge, OperationError, Part,
-    PartNumber, PartState, Quality, Release, SearchTerms, Size, Tag, Title, date, languages_words,
+    PartNumber, PartState, Quality, Release, SearchTerms, Size, Tag, Title, blocking, date,
+    languages_words,
 };
 use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_profiles::{
     CompiledProfile, DecideOf, Decided, Profiles, REJECT_DISC, TITLE_MATCH, TrackerOrder, Unmet,
 };
 use bowerbird_settings::Live;
-use bowerbird_wants::want;
+use bowerbird_wants::{automation, want};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -263,7 +265,7 @@ pub struct TitleListReleasesInput {
     /// For one not added. `daily` searches by air date.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// For one not added: the Tag rules', taken off.
+    /// For one not added: what Automations would add, taken off.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
     /// Required for a show: it is listed one season, or one episode, at a time.
@@ -1441,6 +1443,10 @@ impl Engine {
                     return Err(StoreError::Conflict(format!("{other} is downloading it")));
                 }
                 let (widened, mut logged) = want::ask_pick(&transaction, &title_id, &picked, &by)?;
+                let chosen = || {
+                    let read = ReleaseValues::new(&release, parts.len());
+                    automation::fire(&transaction, Trigger::TitleMatched, &title_id, Some(read))
+                };
                 // A Shadow choice gives its Parts up in `start_picked`, as a Job still
                 // searching does.
                 if let Some(replacing) = &replacing {
@@ -1455,6 +1461,7 @@ impl Engine {
                             parts: parts.clone(),
                         };
                         let job = job::ask_pick_over(&transaction, replacing, pick, &steps, by)?;
+                        logged.extend(chosen()?);
                         transaction.commit()?;
                         return Ok((job, widened, logged));
                     }
@@ -1466,8 +1473,9 @@ impl Engine {
                 }
                 let (job, started) =
                     job::start_picked(&transaction, &title_id, &parts, &release, &steps, &by)?;
-                transaction.commit()?;
                 logged.push(started);
+                logged.extend(chosen()?);
+                transaction.commit()?;
                 Ok((job, widened, logged))
             })
             .await?;
@@ -1744,12 +1752,12 @@ impl Engine {
         asked: impl Fn(&PartMetadata) -> bool,
     ) -> Result<Subject, OperationError> {
         let known_ids = ids.clone();
-        let (known, rule_sets) = self
+        let (known, on_changed) = self
             .inner
             .store
             .call(move |c| {
                 let known = want::title_of_ids(c, kind, &known_ids)?;
-                Ok((known, bowerbird_wants::tag::rule_sets(c)?))
+                Ok((known, automation::step(c, Trigger::TitleChanged)?))
             })
             .await?;
         if let Some(title_id) = known {
@@ -1757,10 +1765,15 @@ impl Engine {
         }
         let source = self.inner.plugins.metadata_source.as_ref();
         let metadata = source.lookup(kind, ids).await?;
-        let mut all_tags: Vec<Tag> = shown(&evaluate(&(&metadata).into(), &rule_sets))
-            .filter(|tag| !tags_removed.contains(tag))
-            .cloned()
-            .collect();
+        let (metadata, mut all_tags) = blocking(move || {
+            let seasons = want::season_years(&metadata);
+            let mut known = Known::from(&metadata);
+            known.seasons = &seasons;
+            let tags = on_changed.tags_of_new(&metadata.name, &known);
+            (metadata, tags)
+        })
+        .await?;
+        all_tags.retain(|tag| !tags_removed.contains(tag));
         for tag in tags {
             if !all_tags.contains(tag) {
                 all_tags.push(tag.clone());
@@ -1784,6 +1797,7 @@ impl Engine {
             namesakes: None,
             genre: metadata.facts.genre(),
             rating: metadata.facts.rating,
+            original_language: metadata.facts.own_language(),
             language_names: metadata.language_names.clone(),
         };
         let mut running = HashMap::new();

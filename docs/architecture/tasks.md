@@ -19,6 +19,7 @@ The queue itself is simple. It knows the order, the limits and whether a Task is
 | `title.set_profile`, `title.set_locked`, `file.replace` | second, they search | no | an hour |
 | `media_path.scan` | last, bulk | reads them | 10 minutes with no folder or file header read |
 | `title.lookup`, `title.refresh` | last, bulk | no | 30 seconds per call to the source |
+| `webhook.send` | apart, by a worker of its own | no | 10 seconds |
 | `title.search`, `title.search_missing`, `title.preview` | last, bulk | no | an hour |
 
 A minute spent waiting for a Tracker's turn does not count toward the hour.
@@ -143,10 +144,16 @@ A scan's quit rule counts that scan's own reads (`ReadCount`), as a scan called 
 
 It is set only where items come in bulk: by `task_handlers::background_refresh`, for `metadata_refresh`, and by [first look-ups](#a-title-not-matched-yet-has-one-titlelookup-task) of what a scan or an Import brought, but for a folder a person matched on the Import tab and for one asked for by itself since (`WantRecord::import_asked`). Work such a Task finds that fails the second test goes the ordinary, visible way. A new season's Parts turn `missing`, and [the first search of missing Parts](searching.md) takes them as Jobs, or as a `title.search` Task when Trackers' limits hold the search back.
 
-Background Tasks have runs of their own, so `newest_run` and all that reads it, such as the counts, Cancel all and the four places, never meet one. The Task worker runs none. `Engine::work_background_at` takes one a second, first look-ups first. `task_list` adds them after the others, and every page asks `without_background`. A run with a Title that keeps failing never ends, so its ended Tasks are deleted one by one after 30 days.
+Background Tasks have runs of their own, so `newest_run` and all that reads it, such as the counts, Cancel all and the four places, never meet one. The Task worker runs none. `Engine::work_background_at` takes one look-up or refresh a second, first look-ups first. `task_list` adds them after the others, and every page asks `without_background`. A run with a Title that keeps failing never ends, so its ended Tasks are deleted one by one after 30 days.
 **Over:** hiding them in the UI alone, where counts by state and pages of 200 would still hold them; a table of their own; a queue in memory.
 **Because:** a run on a large library is hundreds of lookups that change nothing a person would act on. In the list they would bury the Tasks a person queued, and in its four places they would hold them up. Stored, they go on after a restart. The cost: a page cannot cancel a run.
-**Revisit if:** a kind needs another pace than one a second.
+**Revisit if:** a third kind needs a pace of its own.
+
+### A webhook is a Task the pages show, sent apart
+**Chose:** `webhook.send` is an ordinary Task in the run the pages show. `Engine::send_webhooks_at` takes up to 8 together (`take_apart`), and the Task worker takes none. They count toward none of the four places.
+**Over:** the background flag; the Task worker.
+**Because:** a person's own Automation asked for each one. In the four places, a slow receiver would hold up moves and searches, and a long move would hold up a webhook.
+**Given up:** a run ends only once every webhook is taken, so its ended Tasks go one by one after 30 days too.
 
 ### A Title not matched yet has one `title.lookup` Task
 **Chose:** once a second `Engine::queue_lookups` compares the Titles still to match (`want::to_look_up`) with the open `title.lookup` Tasks. It queues what is missing and ends what is no longer needed. It is in the background when a scan or an Import brought the Title, and visible when a person, an agent or a List asked for it. Visible ones start a second apart.

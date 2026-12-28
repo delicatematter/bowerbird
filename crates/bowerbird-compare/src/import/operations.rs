@@ -38,10 +38,10 @@ use crate::import::library_compared::{LibraryCompared, library_compared};
 use crate::import::monitored::SourceItem;
 use crate::import::offered::ImportOffers;
 use crate::import::root_folder::{self, RootFolderFound, RootFolders};
+use crate::import::source_automation::SourceAutomation;
 use crate::import::source_list::{BringLists, Chosen, SourceList, barred};
 use crate::import::source_name::SourceName;
 use crate::import::source_profile::{self, Confirmed, ProfileMapped, SourceProfile};
-use crate::import::source_tag_rule::SourceTagRule;
 use crate::import::unseen::{FolderLooked, Looked, Read, Tried, UnseenFolder};
 use crate::import::waiting::{self, Kept, KeptSource, Waiting, items_of};
 use crate::their_nothing::{self, TheirRead};
@@ -322,10 +322,10 @@ pub struct SourceFound {
     pub root_folders: Vec<RootFolderFound>,
     /// Its quality profiles in use, each with the Profile its items take.
     pub profiles: Vec<ProfileMapped>,
-    /// The rules it gives its tags by, as Tag rules to save in a `tag_rule_set`: none is brought
-    /// in by itself.
+    /// The rules it gives its tags by, as `automation` items to save: none is brought in by
+    /// itself.
     #[serde(default)]
-    pub tag_rules: Vec<SourceTagRule>,
+    pub automations: Vec<SourceAutomation>,
     /// Its names for folders and files, as formats to save under `naming`: none is brought in by
     /// itself.
     #[serde(default)]
@@ -764,7 +764,7 @@ impl Shared {
         let mut offered = BTreeMap::new();
         for (source, of) in self.found().await?.unwrap_or_default().each() {
             let of = std::mem::take(of);
-            offered.insert(source, (of.tag_rules, of.names, of.lists));
+            offered.insert(source, (of.automations, of.names, of.lists));
         }
         {
             let mut state = self.state.lock().await;
@@ -778,7 +778,7 @@ impl Shared {
                 Items::Listed(arr, listed) => {
                     let lists = self.their_lists(&arr).await?;
                     let of = (
-                        listed.tag_rules(one.source),
+                        listed.automations(one.source),
                         listed.names(one.source),
                         lists,
                     );
@@ -820,7 +820,7 @@ impl Shared {
         };
         let mut found = waiting.found();
         for (source, of) in found.each() {
-            (of.tag_rules, of.names, of.lists) = offered.remove(&source).unwrap_or_default();
+            (of.automations, of.names, of.lists) = offered.remove(&source).unwrap_or_default();
         }
         let keep = move |connection: &mut _| waiting::keep_found(connection, &found);
         self.store.call(keep).await?;
@@ -1588,13 +1588,13 @@ impl Operation for ImportCheck {
         for source in sources {
             let listed = source.arr.list().await?;
             let profiles = self.0.mapped(&source, &listed, &profile_id);
-            let tag_rules = listed.tag_rules(source.arr.source());
+            let automations = listed.automations(source.arr.source());
             let names = listed.names(source.arr.source());
             let lists = self.0.their_lists(&source.arr).await?;
             let counted = listed.counted();
             let items = counted.iter().map(|(item, files)| (item, *files));
             let counts = SourceFound {
-                tag_rules,
+                automations,
                 names,
                 lists,
                 ..SourceFound::of(items, &source.root_folders, profiles)

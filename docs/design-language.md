@@ -13,7 +13,7 @@ These thirteen come first. Cite one as "first rule 6"; "rule 6" alone is a numbe
 
 0. **Be consistent above all.** The same thing looks and reads the same on every page. Build from the components and CSS classes already there wherever you can.
 1. **Show only text a person needs in order to act.** Keep explanations short, and put none in a sub-label.
-2. **Use words anyone understands.** The UI has no jargon and shows nothing of how the code is built. One exception: a setting is labeled with its key (rule 5).
+2. **Use words anyone understands.** The UI has no jargon and shows nothing of how the code is built. One exception: a setting is labeled with its key (rule 5). An Automation's trigger is shown in words with its name, such as `title.changed`, since a script and an agent use it.
 3. **A tooltip holds the tip or the explanation,** when there is one worth giving.
 4. **Write plain, literal English.** Say what a thing is. Leave out the contrast with what it is not, and leave out prose.
 5. **Take a fact off the page when it says little and a person can do nothing with it.** The same goes for text that explains too much.
@@ -144,8 +144,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   | Kind | Width | Which inputs |
   |---|---|---|
   | Number | 7 digits, or `Not set` | A number, with its unit after it |
-  | Text | 15rem | A name, an email, a user name, a password, a key, a Tag, and every menu |
-  | Long | 24rem | An address, a path, or the format of a file's or folder's name |
+  | Text | 15rem | A name, an email, a user name, a password, a key, a Tag, and every menu but When |
+  | Long | 24rem | An address, a path, the format of a file's or folder's name, an Automation's Description, or its When, whose choices hold words and a name |
   | Search | 22rem | A search box, and a list's filter by name |
   | Filter | 10.75rem | A box or a menu in the row `Filters` opens, which holds six |
 
@@ -158,7 +158,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **60. A refused value says why under its own field,** as soon as the page can know, on every page. A refused row of a table has the red edge of a refused field (`invalid`) and its reason in the cell it is about. Nothing on the form can be saved until it is fixed. Only a refusal that belongs to no field stands in the form's error box.
   Code: `useRefusal` and `FormHold` (`form-hold.tsx`). A drawn `FieldError` turns off the form's `SaveButton` or `SubmitButton` by itself; `aside` is for words that refuse no value. The error under the field is checked.
 - **79. A control's label names what it holds** (`Fact`), never an action it does not do.
-  Code: `WordChips` (`tag-rule-dialog.tsx`).
+  Code: `WordChips` (`rule-fields.tsx`).
 
 ## Editing and saving
 
@@ -211,7 +211,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **73. A column head names what it measures.** Where a table shows what is held and what would replace it, the heads are Your file and New file, and what is held comes first. Where a row sums several files, they are Your files and New files. No head reads only Size when a row has two sizes.
   Code: `YOUR_FILE`, `NEW_FILE`, `YOUR_FILES`, `NEW_FILES` (`words.ts`).
 - **78. When one column's value changes, that one column shows the change.** What goes is crossed out, what comes is marked, both in `--pending`, and the rest is plain. In a Preview's list, what comes stands first, then what stays, then what goes. There is never a column for now and another for after. Where a whole row is replaced by another, as in Choose, where a held file stands against a chosen Release, each keeps its row.
-  Code: `Changed` (`changed.tsx`), `TagLine` (`tag-preview.tsx`), `TitlePreviewDialog` (`title-preview.tsx`), `TagEditor` (`title-head.tsx`).
+  Code: `Changed` (`changed.tsx`), `TitlePreviewDialog` (`title-preview.tsx`), `TagEditor` (`title-head.tsx`).
 - **74. A page counts one thing in one unit, and films and shows are counted in Titles.** A sentence, tile, button and table about the same films and shows all give the same number of Titles, never of files or episodes in one of them. A show in a list reads as a film does, with no count of its episodes or files: its card gives its state and its size. The bar or frames on the card show how much of it is held. Episodes are counted only on the show's own page and in what is about that one show, such as its dialogs. Files are counted only where the files themselves are the subject: what a scan reads, what waits to be imported, one Title's files.
   Code: `choicesOf`, `leadWords` (`switch-active.ts`), `broughtIn` (`setup-arr.ts`). Checked: in a component or its words, a number counted in files or episodes, or with no unit, such as 7 of 120 or 4 not out yet, fails unless Exceptions lists it (`count`). Not checked: a sentence the server writes, a number with its unit in a column head, a count whose words are passed through a variable. A reviewer reads those, and whether a listed count still stands beside Titles for the same thing.
 - **63. Every table row has exactly one style from [Row styles](#row-styles),** `plain` included.
@@ -415,18 +415,18 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-Three steps of setup, two pages, four tables, six dialogs and one cover break a rule by design, and nothing else may cite them:
+Three steps of setup, three pages, four tables, five dialogs and one cover break a rule by design, and nothing else may cite them:
 
 - **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
 - **A Title's page** (first rule 5) ends its left column with one line that credits TMDB and TheTVDB, since TheTVDB asks that its credit be shown to people viewing its data.
+- **An Automation's page** (first rule 0, rules 8, 56 and 58) opens with its form, which has no heading: the form is the Automation the title names. The first line of a webhook's Headers has a second `?`, on the signature a receiver has to read. Under code the public key stands beside the URL, where the line has room, and in the form under the Headers. Every row of Test Events names its event, such as `title.changed`, since a row is one event and a script and an agent know it by that name.
 - **Switch to Active** (first rule 12, rules 34 and 36) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. All three buttons switch, as the page's name says, so each names only what it does with the Titles listed: the third reads Do nothing. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
 - **The table of each Tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. Choose has `TrackerLine` instead, a mark and a name for each on one line, with the rest in the mark's tip. A row reads a check and `2 Releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the Tracker was asked is in the words sent, an id among them.
 - **The comparison table** (first rule 0) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
 - **The Media paths table** (first rule 0, rules 8, 10, 15, 30, 32, 36 and 60) shows only what decides something. Name, Path and Download folder are as wide as what they hold, and Tags takes the rest: as many Tags as fit on one line, then a count whose tip has the others. A first Tag too long for the line is cut, and its tip has the whole Tag; with no room for that, the count stands alone, such as 3 Tags. With one Media path there is no Tags column and no Remove, and with no two that share a kind there is no Order and no arrow. The `?` beside its name says in two sentences how the order works. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a Media path in need of a Tag opens its dialog, and Cancel there undoes the move. One that takes neither kind says Films, shows or both among its Tags, where there is room for it. On a phone the download folder is labeled Downloads, so its path stays on the same line.
 - **The waiting Tasks** (rule 73) stand in one table for each day, whose first head is the day, such as Tomorrow, in place of Name. Only the first table names the other columns, since all of them line up.
-- **The Preview of Tag rules** (rule 34) brings the Titles whose files move to the top and highlights them when Move is turned on, since a list of hundreds would hide which ones they are.
 - **The Preview of a List** (rule 67) also counts what the List will not ask for, by reason, over the count of what it will. Its counts then add up to the list a person knows, so a short count does not read as a fault.
 - **The Media path dialog** (rule 22) names the setting `tags` as Tags, the word the table has over the same Tags.
 - **The name dialog of every other show or film** (rule 15) holds a single field, so that every row of Names of newly added files is edited one way, beside the values a name can hold and its example.
@@ -438,7 +438,7 @@ What `design-check` lets through, each with its reason:
 
 | Check | Where | Why |
 |---|---|---|
-| `add` | `src/tag-rule-dialog.tsx` | The number box of a condition on year, rating or votes: seven digits wide (rule 44), too narrow for `Add Rating`; the row's first box names the fact |
+| `add` | `src/rule-fields.tsx` | The number box of a condition on year, rating or votes: seven digits wide (rule 44), too narrow for `Add Rating`; the row's first box names the fact |
 | `add` | `src/pages/Tuner.tsx` | The head over a Profile's Levels: its column is as wide as the bin under it, and the range beside it needs the room |
 | `fold` | `src/action-list.tsx` | What an action will do: a row per group, each opening to its lines |
 | `fold` | `src/comparison.tsx (3)` | A comparison, open until closed |
@@ -460,9 +460,10 @@ What `design-check` lets through, each with its reason:
 | `count` | `src/scan-progress.ts` `src/library-search.tsx` | How far a run is, in files read or in Titles |
 | `count` | `src/fields.tsx` `src/pages/ImportStep.tsx (3)` | Which row of which list, for a screen reader; it counts no Title |
 | `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
+| `switch` | `src/pages/AutomationPage.tsx` | An Automation's Enabled: Name comes first, and Enabled stands beside When |
 | `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused Media path |
 | `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |
-| `word` | `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` `src/tag-rule-dialog.tsx` | The × inside a tag; its label says the word |
+| `word` | `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` `src/rule-fields.tsx` | The × inside a tag; its label says the word |
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |
 | `row` | `.organizer-row[data-odd]` | The alternating gray: the list draws only the rows in view, so CSS cannot count them |
 | `row` | `.organizer-row[data-keyed]` | The keyboard's place, an outline over any row style |

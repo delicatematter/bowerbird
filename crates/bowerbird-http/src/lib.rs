@@ -10,6 +10,7 @@ mod relay;
 pub mod rest;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod webhook_client;
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -28,6 +29,7 @@ pub use relay::{
     INSTALL_HEADER, InstallId, RelayAddress, RelayConfig, ServedUpstream, TOO_OLD_HINT,
     VERSION_HEADER,
 };
+pub use webhook_client::{WebhookClient, WebhookError};
 
 /// Locks `mutex`, emptying it if a panic poisoned it. Only for state whose loss costs
 /// little: a limiter's timestamps let one burst through, a relay address's state is

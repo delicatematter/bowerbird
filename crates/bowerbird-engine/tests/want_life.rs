@@ -775,3 +775,143 @@ impl Life {
         self.rig.open_warnings(WarningKind::ClientUnavailable).await
     }
 }
+
+impl Life {
+    /// Stores an Automation as a save does.
+    async fn automate(&self, item: Value) {
+        self.automate_as("one", item).await;
+    }
+
+    async fn automate_as(&self, id: &'static str, item: Value) {
+        let automation: bowerbird_automations::Automation = serde_json::from_value(item).unwrap();
+        self.store
+            .call(move |c| {
+                let id = bowerbird_core::id::AutomationId::new(id);
+                bowerbird_wants::automation::write(c, &id, &automation)
+            })
+            .await
+            .unwrap();
+    }
+
+    /// How many webhooks were asked for: this rig sends none.
+    async fn webhooks(&self) -> u32 {
+        (self.store)
+            .call(|c| Ok(c.query_row("SELECT count(*) FROM webhook", [], |row| row.get(0))?))
+            .await
+            .unwrap()
+    }
+
+    async fn tags(&self) -> Vec<String> {
+        let read = self
+            .call("title_read", json!({"want_id": self.want_id}))
+            .await;
+        serde_json::from_value(read["want"]["title"]["tags"].clone()).unwrap()
+    }
+}
+
+/// Each step a film passes on its way fires its trigger once, whether the search chose the
+/// Release or a person did.
+#[tokio::test]
+async fn each_step_fires_its_trigger_once() {
+    let name = "Saltmere.2019.1080p.WEB-DL.H.264-GRP";
+    for by_hand in [false, true] {
+        for (trigger, times) in [
+            ("title.identified", 1),
+            ("title.matched", 1),
+            ("title.download_started", 1),
+            // Not reached: a Download that just started has not stalled.
+            ("title.download_stalled", 0),
+        ] {
+            let mut life = Life::film("Saltmere").await;
+            life.automate(json!({
+                "name": "Tell", "trigger": trigger,
+                "code": "fn run(event) { [webhook_send()] }",
+                "webhook": {"url": "https://one.example/"},
+            }))
+            .await;
+            life.source.lists(cinema_only("Saltmere", "2019-01-01"));
+            if by_hand {
+                life.run().await;
+            }
+            life.feed.find(vec![unsized_release(name)]);
+            if by_hand {
+                let pick = json!({"title_id": life.title_id, "release_name": name});
+                life.try_call("title_set_pick", pick).await.unwrap();
+            }
+            for _ in 0..3 {
+                life.run().await;
+            }
+            assert_eq!(life.word().await, "queued", "{trigger}, by hand {by_hand}");
+            let fired = life.webhooks().await;
+            assert_eq!(fired, times, "{trigger}, by hand {by_hand}");
+        }
+    }
+}
+
+/// `title.changed` fires once more when a file is placed, and the script reads the file. A
+/// script that fails there keeps the Tags and holds up nothing.
+#[tokio::test]
+async fn a_placed_file_runs_the_tags_again() {
+    for (code, tagged) in [
+        (
+            r#"fn run(event) { if event.title.files.len() > 0 { [tag_add("here")] } else { [] } }"#,
+            true,
+        ),
+        (
+            r#"fn run(event) { if event.title.files.len() > 0 { oops() } else { [] } }"#,
+            false,
+        ),
+    ] {
+        let mut life = Life::film("Saltmere").await;
+        life.automate(json!({"name": "Here", "trigger": "title.changed", "code": code}))
+            .await;
+        life.feed.find(vec![unsized_release(
+            "Saltmere.2019.1080p.WEB-DL.H.264-GRP",
+        )]);
+        life.source.lists(cinema_only("Saltmere", "2019-01-01"));
+        life.run().await;
+        assert!(!life.tags().await.contains(&"here".to_owned()));
+        life.complete().await;
+        life.run().await;
+        assert_eq!(life.word().await, "available");
+        assert_eq!(life.tags().await.contains(&"here".to_owned()), tagged);
+        let warned = life.rig.open_warnings(WarningKind::AutomationFailed).await;
+        assert_eq!(warned.len(), usize::from(!tagged), "{warned:?}");
+    }
+}
+
+/// A Tag an Automation changes never fires `title.changed` again: at a new file two that undo
+/// each other, the second reading what the first gave, run once each, however long the worker
+/// goes on. Each run asks for one webhook, so the webhooks count the runs.
+#[tokio::test]
+async fn a_tag_an_automation_changes_starts_no_run_again() {
+    let mut life = Life::film("Saltmere").await;
+    let hook = json!({"url": "https://one.example/"});
+    for (id, has, other) in [("a", "there", "here"), ("b", "here", "there")] {
+        let code = format!(
+            r#"fn run(event) {{
+                if event.title.files.len() == 0 {{ return []; }}
+                let does = if event.title.tags.contains("{has}") || "{id}" == "a" {{
+                    [tag_remove("{has}"), tag_add("{other}")]
+                }} else {{ [] }};
+                does + [webhook_send()]
+            }}"#
+        );
+        let item = json!({"name": id, "trigger": "title.changed", "code": code, "webhook": hook});
+        life.automate_as(id, item).await;
+    }
+    life.feed.find(vec![unsized_release(
+        "Saltmere.2019.1080p.WEB-DL.H.264-GRP",
+    )]);
+    life.source.lists(cinema_only("Saltmere", "2019-01-01"));
+    life.run().await;
+    assert_eq!(life.webhooks().await, 0, "no file yet");
+    life.complete().await;
+    for round in 0..4 {
+        life.run().await;
+        assert_eq!(life.webhooks().await, 2, "once each, round {round}");
+        let tags = life.tags().await;
+        assert!(tags.contains(&"there".to_owned()), "{tags:?}");
+        assert!(!tags.contains(&"here".to_owned()), "{tags:?}");
+    }
+}

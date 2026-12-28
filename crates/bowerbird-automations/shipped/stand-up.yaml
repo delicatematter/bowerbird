@@ -1,0 +1,11 @@
+name: Stand-up
+enabled: true
+priority: 1
+trigger: title.changed
+form:
+  match: all
+  conditions:
+    - fact: genre_or_keyword
+      test: is
+      values: [stand-up, stand-up comedy, stand-up special]
+  add: [standup]

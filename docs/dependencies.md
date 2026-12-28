@@ -26,7 +26,7 @@ The Risk column says who can publish it, and how many other crates or packages i
 |---|---|---|---|
 | `anyhow` | Errors with context when a binary starts | A hand-written error type for every startup step | One maintainer (dtolnay), who also writes `serde`. Used everywhere. Pulls in 0 |
 | `argon2` | Hashes passwords | Never write our own password hashing | RustCrypto team. 17 |
-| `aws-lc-rs` | TLS, OIDC signature checks, sealing Secrets | Never write our own cryptography | AWS. C and assembly inside, built from source. 16 |
+| `aws-lc-rs` | TLS, OIDC signature checks, sealing Secrets, signing webhooks | Never write our own cryptography | AWS. C and assembly inside, built from source. 16 |
 | `axum` | The HTTP server | REST, MCP and the UI all sit on it | Tokio team. 63, most shared with `reqwest` |
 | `base64` | Session keys, PKCE, tokens | Small, but its edge cases sit in sign-in code | Two maintainers. 0 |
 | `bytes` | The body type in `instant-acme`'s client trait | The trait names this type, so ours would not fit | Tokio team. 0. axum links it already, so it adds nothing |

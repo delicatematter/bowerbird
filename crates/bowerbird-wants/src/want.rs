@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use bowerbird_automations::Trigger;
+use bowerbird_core::condition::{Known, SeasonYear};
 use bowerbird_core::id::{
     IndexerId, JobId, ListId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId, WantId,
 };
@@ -15,7 +17,6 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadProgress, DownloadState, EpisodeOrder, PartMetadata, Rating,
     ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata, Unchecked,
 };
-use bowerbird_core::tag_rule::{Given, Known};
 use bowerbird_core::title::{
     LanguageName, METADATA_LIMIT, METADATA_UNREFRESHED_LIMIT, comparable, comparable_without_year,
     name_and_year,
@@ -35,6 +36,7 @@ use schemars::JsonSchema;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::automation;
 use crate::other_order;
 use crate::tag;
 use crate::warning;
@@ -83,7 +85,7 @@ pub struct Picked {
     pub media_path_id: Option<MediaPathId>,
     /// Tags `added` or `removed`, which the match keeps to.
     pub tags: Vec<(Tag, TagOrigin)>,
-    /// What [`PickOf::described`] knows of it: its Tags are given before the match.
+    /// What [`PickOf::described`] knows of it, to judge the add by the Tags its match will give.
     pub described: Described,
 }
 
@@ -383,12 +385,33 @@ pub fn add_picked(
     by: &str,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let (id, logged) = add_in(&transaction, input, None, picked, adopt_kept_of, Some(by))?;
+    let named = Named {
+        kind: input.kind,
+        name: &input.name,
+        year: input.year,
+        ids: &input.ids,
+    };
+    let back = match find_title(&transaction, &named, None, SameBy::IdOrName)? {
+        Some(id) => read_title(&transaction, &id)?.removed_at.is_some(),
+        None => false,
+    };
+    let (id, mut logged) = add_in(&transaction, input, None, picked, adopt_kept_of, Some(by))?;
     let want = snapshot(&transaction, &id, &logged)?;
+    let title_id = &want.title.id;
     if let Some(media_path_id) = &picked.media_path_id {
-        pick_media_path(&transaction, &want.title.id, media_path_id)?;
+        pick_media_path(&transaction, title_id, media_path_id)?;
     }
-    refuse_unplaceable(&transaction, unplaceable_of, &want.title)?;
+    refuse_unplaceable_add(&transaction, unplaceable_of, &want.title, picked)?;
+    let new_want = (logged.iter()).any(|one| matches!(one.event, Event::TitleRequested { .. }));
+    if back || new_want {
+        let ran = automation::fire(&transaction, Trigger::TitleRequested, title_id, None)?;
+        logged.extend(ran);
+    }
+    // It took its Title's match, so no match follows that would fire it.
+    if new_want && want.matched {
+        let ran = automation::fire(&transaction, Trigger::TitleIdentified, title_id, None)?;
+        logged.extend(ran);
+    }
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
@@ -452,6 +475,22 @@ pub fn refuse_unplaceable(
     }
 }
 
+/// [`refuse_unplaceable`] for an add: by the Tags its match will give, where its details are known.
+pub(crate) fn refuse_unplaceable_add(
+    connection: &Connection,
+    unplaceable_of: &UnplaceableOf,
+    title: &Title,
+    picked: &Picked,
+) -> Result<(), StoreError> {
+    match picked.described.as_deref() {
+        Some(metadata) => {
+            let title = automation::foreseen(connection, &title.id, metadata)?;
+            refuse_unplaceable(connection, unplaceable_of, &title)
+        }
+        None => refuse_unplaceable(connection, unplaceable_of, title),
+    }
+}
+
 /// The Profile a Want `caller` adds starts with: their New Want Profile while it exists,
 /// else the default.
 pub fn new_want_profile(
@@ -482,18 +521,6 @@ pub fn add_in(
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
     let asked = ask_in(transaction, input, title_id, adopt_kept_of)?;
     let title_id = read_want(transaction, &asked.want_id)?.title_id;
-    if let Some(metadata) = picked.described.as_deref() {
-        let mut title = read_title(transaction, &title_id)?;
-        if !title.tags_held {
-            let lists = title.lists.clone();
-            let known = Known {
-                lists: Some(&lists),
-                ..Known::from(metadata)
-            };
-            tag::run_rules(transaction, &mut title, &known)?;
-            write_title(transaction, &title)?;
-        }
-    }
     for (tag, origin) in &picked.tags {
         tag::set(transaction, &title_id, tag, *origin)?;
     }
@@ -700,7 +727,7 @@ pub struct AskAgain {
 /// on disk adopted; ids it lacked (an unmatched Want then tries a match again), a Kind, a
 /// Media path, Tags added or removed. Answers the Want and the change, none when
 /// nothing differed: then nothing is written or logged. A new Media path is refused while
-/// it is read-only.
+/// it is read-only. One back in the Library fires `title.requested`.
 pub fn ask_again(
     connection: &mut Connection,
     bus: &EventBus,
@@ -720,7 +747,7 @@ pub fn ask_again(
     let mut rematched = Vec::new();
     if title.kind != again.kind {
         rematched.push(format!("kind {} → {}", title.kind, again.kind));
-        tag::set_kind(&transaction, &mut title, again.kind)?;
+        set_kind(&mut title, again.kind);
     }
     let ids = title.ids.clone();
     let matched = want.matched(&title);
@@ -797,9 +824,13 @@ pub fn ask_again(
         said.push(change.clone());
         events.push(Event::TitleTagsUpdated { by, title, change });
     }
-    let logged = (events.iter())
+    let mut logged = (events.iter())
         .map(|event| event_log::append(&transaction, event))
         .collect::<Result<Vec<_>, _>>()?;
+    if back {
+        let ran = automation::fire(&transaction, Trigger::TitleRequested, &want.title_id, None)?;
+        logged.extend(ran);
+    }
     transaction.commit()?;
     publish(bus, logged);
     Ok((changed, Some(said.join(" · "))))
@@ -1051,6 +1082,8 @@ pub fn match_title_in(
     if !want.scope.is_empty() {
         settle_moved(transaction, &moved, &want.scope, metadata, today)?;
     }
+    // An import and a rematch start nothing by themselves.
+    let first_match = record.matched_at.is_none() && !record.imported;
     record.matched_at = Some(date::timestamp(now));
     let asked = std::mem::take(&mut record.import_asked);
     if std::mem::take(&mut record.imported) && by.is_none() && !asked {
@@ -1071,6 +1104,10 @@ pub fn match_title_in(
     logged.extend(unlisted);
     logged.extend(warning::close_no_match(transaction, id)?);
     logged.extend(fulfill(transaction, &want.title.id)?);
+    if first_match {
+        let ran = automation::fire(transaction, Trigger::TitleIdentified, &want.title.id, None)?;
+        logged.extend(ran);
+    }
     let want = snapshot(transaction, id, &logged)?;
     Ok((want, logged))
 }
@@ -2417,7 +2454,6 @@ pub fn rematch(
     record.ids = metadata.ids.clone();
     record.poster = None;
     record.orders.clear();
-    record.tags_held = false;
     // The old entry's: a List that has the new one notes it at its next reading.
     record.lists.clear();
     // What the old entry listed, or a person kept, says nothing of the new one.
@@ -3424,15 +3460,6 @@ fn filled_where(
             Some((record.title(), at))
         })
         .collect())
-}
-
-/// Every matched Title, removed ones too, by id.
-pub(crate) fn matched_records(connection: &Connection) -> Result<Vec<TitleRecord>, StoreError> {
-    title_records_where(
-        connection,
-        concat!(matched_title!(), " ORDER BY title.id"),
-        [],
-    )
 }
 
 /// Makes every matched Title that is not removed due for a look-up, whatever its age.
@@ -6620,12 +6647,21 @@ pub fn picked_title(
     Ok(found)
 }
 
+/// Gives the Title another Kind until its next match or refresh. Its facts are of the old Kind's
+/// entry, so they go.
+fn set_kind(title: &mut TitleRecord, kind: Kind) {
+    if title.kind != kind {
+        title.kind = kind;
+        title.facts = None;
+    }
+}
+
 /// A person picked `named` for an existing Title: fill the ids it lacks and take the Kind,
 /// since a scan only guessed the show Kind and the person knows it.
 fn take_pick(connection: &Connection, id: &TitleId, named: &Named<'_>) -> Result<(), StoreError> {
     let mut title = read_title(connection, id)?;
     set_missing_ids(&mut title, named.ids);
-    tag::set_kind(connection, &mut title, named.kind)?;
+    set_kind(&mut title, named.kind);
     write_title(connection, &title)
 }
 
@@ -6641,7 +6677,7 @@ pub fn take_import(
 ) -> Result<(), StoreError> {
     let mut title = read_title(connection, id)?;
     set_missing_ids(&mut title, ids);
-    tag::set_kind(connection, &mut title, kind)?;
+    set_kind(&mut title, kind);
     if title.metadata_at.is_none() {
         name.clone_into(&mut title.name);
         title.year = year.or(title.year);
@@ -6769,7 +6805,7 @@ pub(crate) fn insert_title(
     named: &Named<'_>,
     lists: BTreeSet<ListId>,
 ) -> Result<TitleId, StoreError> {
-    let mut title = TitleRecord {
+    let title = TitleRecord {
         id: TitleId::generate(),
         kind: named.kind,
         name: named.name.to_owned(),
@@ -6797,19 +6833,8 @@ pub(crate) fn insert_title(
         flags: BTreeMap::new(),
         language_names: Vec::new(),
         facts: None,
-        tag_rules: BTreeMap::new(),
-        tags_held: false,
-        lists: lists.clone(),
+        lists,
     };
-    // What Kind, year and List alone say, before any metadata.
-    let known = Known {
-        kind: named.kind,
-        year: named.year,
-        status: None,
-        lists: Some(&lists),
-        facts: None,
-    };
-    tag::run_rules(connection, &mut title, &known)?;
     write_title(connection, &title)?;
     Ok(title.id)
 }
@@ -6823,16 +6848,32 @@ fn set_missing_ids(title: &mut TitleRecord, ids: &ExternalIds) {
     title.ids.tvdb_id = title.ids.tvdb_id.or(ids.tvdb_id);
 }
 
+/// Each season's first year, by its number.
+pub fn season_years(metadata: &TitleMetadata) -> Vec<SeasonYear> {
+    let mut years = BTreeMap::<u32, Option<u16>>::new();
+    for part in &metadata.parts {
+        let Some(number) = part.season.filter(|number| *number > 0) else {
+            continue;
+        };
+        let aired: Option<u16> = (part.release_dates.air.as_deref())
+            .and_then(|date| date.get(..4))
+            .and_then(|year| year.parse().ok());
+        let year = years.entry(number).or_default();
+        *year = (*year).into_iter().chain(aired).min();
+    }
+    (years.into_iter())
+        .map(|(number, year)| SeasonYear { number, year })
+        .collect()
+}
+
 /// What a metadata source says of a matched Title, but its name and aliases, which a
 /// match and a refresh each set their own way. Ids it learns later, such as a new
-/// show's TVDB id, fill in; none is lost. The rules run again, unless its Tags are
-/// held ([`tag::hold`]) and it was matched before.
+/// show's TVDB id, fill in; none is lost. `title.changed` fires.
 fn fill_in(
     connection: &Connection,
     title: &mut TitleRecord,
     metadata: &TitleMetadata,
 ) -> Result<(), StoreError> {
-    let held = title.tags_held && title.metadata_at.is_some();
     let ids = &metadata.ids;
     title.ids.tmdb_id = ids.tmdb_id.or(title.ids.tmdb_id);
     if ids.imdb_id.is_some() {
@@ -6853,19 +6894,19 @@ fn fill_in(
     }
     title.metadata_at = Some(date::timestamp(date::now_seconds()));
     title.refresh_due = false;
+    let seasons = season_years(metadata);
     title.facts = Some(KeptFacts {
         year: metadata.year,
         said: metadata.facts.clone(),
+        seasons: seasons.clone(),
     });
-    if held {
-        return Ok(());
-    }
     let lists = title.lists.clone();
     let known = Known {
         lists: Some(&lists),
+        seasons: &seasons,
         ..Known::from(metadata)
     };
-    tag::run_rules(connection, title, &known)
+    automation::title_changed(connection, title, &known)
 }
 
 /// One Title per external id: each other Title holding one of `record`'s ids is merged
@@ -7127,7 +7168,7 @@ fn has_rows(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
     )?)
 }
 
-/// Adds a person's Tags of `other`, over the rules'.
+/// Adds a person's Tags of `other`, over those Automations added.
 fn take_tags(tags: &mut BTreeMap<Tag, TagOrigin>, other: &BTreeMap<Tag, TagOrigin>) {
     for (tag, origin) in other {
         if origin.is_by_hand() && !tags.get(tag).is_some_and(|own| own.is_by_hand()) {
@@ -7484,15 +7525,24 @@ pub fn forget_download(connection: &Connection, id: &PartId) -> Result<(), Store
     Ok(())
 }
 
+/// What [`set_download`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeptDownload {
+    /// Whether any figure changed.
+    pub changed: bool,
+    /// Whether it is stuck, and was not as stored before.
+    pub now_stuck: bool,
+}
+
 /// Keeps the progress on each of its Parts still `downloading`, or `available` or `missing`
 /// while an upgrade downloads; the next state set clears it. A held Part relies on its Job ending
 /// through `job::apply`, which settles it: any other way out leaves the progress showing.
-/// Writes only a Part whose figures changed, and says whether any did.
+/// Writes only a Part whose figures changed.
 pub fn set_download(
     connection: &Connection,
     progress: &DownloadProgress,
-) -> Result<bool, StoreError> {
-    let mut changed = false;
+) -> Result<KeptDownload, StoreError> {
+    let (mut changed, mut was_stuck) = (false, false);
     for id in &progress.part_ids {
         let Some(mut part) = read_part_if_any(connection, id)? else {
             continue;
@@ -7504,10 +7554,11 @@ pub fn set_download(
             PartState::Missing => running_job_holds(connection, id, &progress.client_download_id)?,
             _ => false,
         };
-        let same = part
-            .download
-            .as_ref()
-            .is_some_and(|known| known.same_as(progress));
+        let known = part.download.as_ref();
+        let same = known.is_some_and(|known| known.same_as(progress));
+        was_stuck |= known.is_some_and(|known| {
+            known.client_download_id == progress.client_download_id && known.stuck.is_some()
+        });
         if held && !same {
             // The client never says stopping: a canceled Want's upgrade keeps the mark.
             let stopping = part.download.as_ref().is_some_and(|known| {
@@ -7521,7 +7572,10 @@ pub fn set_download(
             changed = true;
         }
     }
-    Ok(changed)
+    Ok(KeptDownload {
+        changed,
+        now_stuck: changed && progress.stuck.is_some() && !was_stuck,
+    })
 }
 
 /// The Download progress of each Title's Parts, one per Download, by the first episode
@@ -7717,19 +7771,12 @@ pub(crate) struct TitleRecord {
     /// Due for a look-up whatever its age, until a source next fills it in.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub refresh_due: bool,
-    /// Every Tag with where it came from. A refresh replaces the rules'; `removed` keeps one they
-    /// would give from coming back.
+    /// Every Tag with where it came from. `removed` keeps an Automation from adding it again.
     pub tags: BTreeMap<Tag, TagOrigin>,
-    /// What the rules made of each Tag, also of one they took away or a person did.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub tag_rules: Given,
     /// The Lists it is or was on: one taken off a List keeps it.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub lists: BTreeSet<ListId>,
-    /// See [`tag::hold`].
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub tags_held: bool,
-    /// What Tag rules read. `None` until a match or refresh by a build that keeps it, and once
+    /// What `title.changed` reads. `None` until a match or refresh by a build that keeps it, and once
     /// [`forget_described`] dropped it. Not on [`Title`], as `orders`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts: Option<KeptFacts>,
@@ -7763,6 +7810,9 @@ pub(crate) struct KeptFacts {
     /// The source's: a Title keeps the year of its match.
     pub year: Option<u16>,
     pub said: TitleFacts,
+    /// Empty when an older build stored them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seasons: Vec<SeasonYear>,
 }
 
 /// An older build stored two flags that are one now: it is about the Parts of both.
@@ -7792,7 +7842,7 @@ impl TitleRecord {
         self.metadata_at.is_some() && !self.ids.is_empty()
     }
 
-    /// What Tag rules read of it; `None` without [`KeptFacts`].
+    /// What `title.changed` reads of it; `None` without [`KeptFacts`].
     pub(crate) fn known(&self) -> Option<Known<'_>> {
         let facts = self.facts.as_ref()?;
         Some(Known {
@@ -7801,6 +7851,7 @@ impl TitleRecord {
             status: self.status,
             lists: Some(&self.lists),
             facts: Some(&facts.said),
+            seasons: &facts.seasons,
         })
     }
 
@@ -7828,6 +7879,7 @@ impl TitleRecord {
             namesakes: self.namesakes,
             genre: self.genre.clone(),
             rating: self.rating,
+            original_language: (self.facts.as_ref()).and_then(|facts| facts.said.own_language()),
             language_names: self.language_names.clone(),
         }
     }
@@ -8402,9 +8454,9 @@ pub(crate) fn keep_unlisted(connection: &Connection, id: &PartId) -> Result<(), 
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::TagRuleSetId;
+    use bowerbird_core::id::AutomationId;
     use bowerbird_core::plugin::{EpisodeOrderName, OrderedEpisode};
-    use bowerbird_core::{PartNumber, TagRuleSet, WarningAnswer, WarningKind};
+    use bowerbird_core::{PartNumber, WarningAnswer, WarningKind};
 
     use super::*;
     use crate::{testing, warning};
@@ -8488,8 +8540,6 @@ mod tests {
             flags: BTreeMap::new(),
             language_names: Vec::new(),
             facts: None,
-            tag_rules: BTreeMap::new(),
-            tags_held: false,
             lists: BTreeSet::new(),
         }
     }
@@ -9411,7 +9461,7 @@ mod tests {
         .await;
     }
 
-    /// Each change a refresh or the Tag rules logged, oldest first.
+    /// Each change a refresh or an Automation logged, oldest first.
     fn title_changes(connection: &Connection) -> rusqlite::Result<Vec<String>> {
         connection
             .prepare(
@@ -9426,6 +9476,11 @@ mod tests {
     async fn a_refresh_logs_the_tags_and_poster_it_changed_but_keeps_a_persons_tags() {
         with_store(|connection| {
             let bus = EventBus::default();
+            let genres = serde_json::json!({
+                "name": "Genres", "trigger": "title.changed", "form": {"add_facts": ["genre"]}
+            });
+            let genres = serde_json::from_value(genres).unwrap();
+            automation::write(connection, &AutomationId::new("genres"), &genres)?;
             let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.facts.genres = vec!["drama".into(), "mystery".into()];
@@ -9452,7 +9507,7 @@ mod tests {
             refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
             assert_eq!(
                 title_changes(connection)?[logged..],
-                ["tagged comedy · untagged mystery · new poster"]
+                ["tagged comedy · new poster"]
             );
             let tags = title(connection, &title_id)?.tags;
             assert!(tags.contains(&added), "a person's Tag stays");
@@ -9465,71 +9520,51 @@ mod tests {
         .await;
     }
 
-    /// One Title through its rules: a match runs them, a person's word outlasts them, a refresh
-    /// runs those of now unless its Tags are held, and [`tag::retag`] runs them on the stored
-    /// facts alone.
+    /// The same at a match, a refresh and a new file: a person's word outlasts an Automation, and a
+    /// Tag one added stays once it is changed, and at another entry's match.
     #[tokio::test]
-    async fn tag_rules_run_at_a_match_a_refresh_and_a_retag_and_a_person_wins() {
+    async fn title_changed_fires_at_a_match_a_refresh_and_a_new_file_and_a_person_wins() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let set = |add: &str, remove: &str| -> TagRuleSet {
-                serde_json::from_value(serde_json::json!({"name": "Mine", "rules": [{
-                    "name": "Mystery",
-                    "conditions": [{"fact": "genre", "test": "is", "values": ["Mystery"]}],
-                    "add": [add, "cozy"],
-                    "remove": [remove],
-                }]}))
-                .unwrap()
+            let mine = |connection: &Connection, add: &str| {
+                let one = serde_json::from_value(serde_json::json!({
+                    "name": "Mine", "trigger": "title.changed", "form": {
+                        "conditions": [{"fact": "genre", "test": "is", "values": ["Mystery"]}],
+                        "add": [add, "cozy"],
+                        "remove": ["drama"],
+                    }
+                }))
+                .unwrap();
+                automation::write(connection, &AutomationId::new("mine"), &one)
             };
-            let id = TagRuleSetId::new("mine");
-            // `-` for one not shown, then its rules.
-            let read = |connection: &Connection, title_id: &TitleId, wanted: &[&str]| {
-                let tags = tag::list(connection, title_id).unwrap();
-                (wanted.iter())
-                    .map(|raw| {
-                        let Some(found) = tags.iter().find(|t| t.tag == Tag::new(raw).unwrap())
-                        else {
-                            return "none".to_owned();
-                        };
-                        let of = |by: &bowerbird_core::TagRuleRef| by.rule_set.to_string();
-                        let given: Vec<String> = found.ruled.given_by.iter().map(of).collect();
-                        let taken = found.ruled.taken_by.as_ref().map(of);
-                        format!(
-                            "{}{} {}{}",
-                            if found.shown { "" } else { "-" },
-                            found.origin,
-                            given.join("+"),
-                            taken.map(|by| format!("-{by}")).unwrap_or_default()
-                        )
-                    })
+            let read = |connection: &Connection, title_id: &TitleId| {
+                let tags = read_title(connection, title_id).unwrap().tags;
+                (tags.iter())
+                    .map(|(tag, origin)| format!("{tag} {origin}"))
                     .collect::<Vec<_>>()
             };
 
-            tag::write_rule_set(connection, &id, &set("anime", "drama"))?;
+            mine(connection, "anime")?;
             let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
-            metadata.facts.genres = vec!["Drama".into(), "Mystery".into()];
-            let want = match_title(
-                connection,
-                &bus,
-                &want.id,
-                &metadata,
-                None,
-                TODAY,
-                date::now_seconds(),
-                &adopts_nothing(),
-                None,
-            )?;
-            let title_id = want.title.id.clone();
-            let wanted = ["anime", "cozy", "mystery", "drama"];
+            metadata.facts.genres = vec!["Mystery".into()];
+            let match_to = |connection: &mut Connection, metadata: &TitleMetadata| {
+                match_title(
+                    connection,
+                    &bus,
+                    &want.id,
+                    metadata,
+                    None,
+                    TODAY,
+                    date::now_seconds(),
+                    &adopts_nothing(),
+                    None,
+                )
+            };
+            let title_id = match_to(connection, &metadata)?.title.id;
             assert_eq!(
-                read(connection, &title_id, &wanted),
-                [
-                    "rule mine",
-                    "rule mine",
-                    "rule built-in",
-                    "-rule built-in-mine"
-                ],
+                read(connection, &title_id),
+                ["anime automation", "cozy automation"],
                 "the match"
             );
             assert_eq!(
@@ -9541,100 +9576,85 @@ mod tests {
             tag::set(connection, &title_id, &cozy, TagOrigin::Removed)?;
             tag::set(connection, &title_id, &drama, TagOrigin::Added)?;
             refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
-            let by_hand = ["-removed mine", "added built-in-mine"];
-            assert_eq!(
-                read(connection, &title_id, &["cozy", "drama"]),
-                by_hand,
-                "a person wins at a refresh"
-            );
+            let by_hand = ["anime automation", "cozy removed", "drama added"];
+            assert_eq!(read(connection, &title_id), by_hand, "a refresh");
 
-            let next = set("noir", "mystery");
-            tag::write_rule_set(connection, &id, &next)?;
-            tag::hold(connection)?;
-            metadata.facts.genres.push("Heist".into());
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
-            let wanted = ["anime", "noir", "mystery", "heist"];
-            assert_eq!(
-                read(connection, &title_id, &wanted),
-                ["rule mine", "none", "rule built-in", "none"],
-                "held"
-            );
-            let plan = tag::plan_retag(connection, &tag::rule_sets(connection)?)?;
-            assert_eq!((plan.changed.len(), plan.without_facts), (1, 0));
-
+            mine(connection, "noir")?;
+            assert_eq!(read(connection, &title_id), by_hand, "a save runs nothing");
             let logged = title_changes(connection)?.len();
-            tag::retag(connection, "user_1")?;
+            for _ in 0..2 {
+                automation::titles_changed(connection, [&title_id])?;
+            }
+            let changed = [
+                "anime automation",
+                "cozy removed",
+                "drama added",
+                "noir automation",
+            ];
+            assert_eq!(read(connection, &title_id), changed, "a new file");
             assert_eq!(
                 title_changes(connection)?[logged..],
-                ["tagged heist, noir · untagged anime, mystery"]
+                ["tagged noir"],
+                "once"
             );
-            assert_eq!(
-                read(connection, &title_id, &wanted),
-                ["none", "rule mine", "-rule built-in-mine", "rule built-in"]
-            );
-            assert_eq!(
-                read(connection, &title_id, &["cozy", "drama"]),
-                ["-removed mine", "added built-in"],
-                "a person wins at a retag"
-            );
-            tag::retag(connection, "user_1")?;
-            assert_eq!(title_changes(connection)?.len(), logged + 1, "once");
-
-            tag::delete_rule_set(connection, &id)?;
+            automation::delete(connection, &AutomationId::new("mine"))?;
             refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
-            assert_eq!(
-                read(connection, &title_id, &["noir", "mystery"]),
-                ["none", "rule built-in"],
-                "a refresh after the hold ended"
-            );
-
-            let mut record = read_title(connection, &title_id)?;
-            record.facts = None;
-            write_title(connection, &record)?;
-            let plan = tag::plan_retag(connection, &BTreeMap::from([(id, next)]))?;
-            assert_eq!(
-                (plan.changed.len(), plan.without_facts),
-                (0, 1),
-                "no facts to read"
-            );
+            assert_eq!(read(connection, &title_id), changed, "deleted");
+            metadata.ids = ExternalIds {
+                tvdb_id: Some(990_001),
+                ..ExternalIds::default()
+            };
+            rematch(connection, &title_id, &metadata, TODAY, None)?;
+            assert_eq!(read(connection, &title_id), changed, "another entry");
             Ok(())
         })
         .await;
     }
 
-    /// The first start with rule sets holds each matched Title, and no later start does.
+    /// A Tag a person added is there in both, and one a person took away in neither.
     #[tokio::test]
-    async fn the_first_rule_sets_hold_what_an_older_build_tagged() {
+    async fn a_test_and_a_real_run_read_the_same_tags() {
         with_store(|connection| {
             let bus = EventBus::default();
             let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
-            let title_id = want.title.id.clone();
-            let held = |connection: &Connection| {
-                read_title(connection, &title_id).map(|title| title.tags_held)
-            };
-            let sets = TagRuleSet::built_in_alone();
-            tag::replace_rule_sets(connection, &sets)?;
-            assert!(!held(connection)?, "one not matched yet");
             let metadata = show_metadata();
-            match_title(
-                connection,
-                &bus,
-                &want.id,
-                &metadata,
-                None,
-                TODAY,
-                date::now_seconds(),
-                &adopts_nothing(),
-                None,
+            let adopts = adopts_nothing();
+            let now = date::now_seconds();
+            let want = match_title(
+                connection, &bus, &want.id, &metadata, None, TODAY, now, &adopts, None,
             )?;
-            tag::replace_rule_sets(connection, &sets)?;
-            assert!(!held(connection)?, "a later start");
-            connection.execute("DELETE FROM tag_rule_set", [])?;
-            tag::replace_rule_sets(connection, &sets)?;
-            assert!(held(connection)?, "an older build's store");
-            tag::retag(connection, "user_1")?;
-            assert!(!held(connection)?);
-            Ok::<_, StoreError>(())
+            let id = &want.title.id;
+            for (tag, origin) in [("mine", TagOrigin::Added), ("not", TagOrigin::Removed)] {
+                tag::set(connection, id, &Tag::new(tag).unwrap(), origin)?;
+            }
+            let one: bowerbird_automations::Automation =
+                serde_json::from_value(serde_json::json!({
+                    "name": "One", "trigger": "title.changed",
+                    "code": r#"fn run(event) {
+                        event.title.tags.filter(|tag| tag == "mine" || tag == "not")
+                            .map(|tag| tag_add("saw " + tag))
+                            + [tag_add("mine"), tag_add("not"), tag_remove("mine")]
+                    }"#,
+                }))
+                .unwrap();
+            let sample = automation::sample(connection, Trigger::TitleChanged, id)?;
+            let tested = bowerbird_automations::test(&one, vec![sample]).unwrap();
+            let saw = Tag::new("saw mine").unwrap();
+            assert_eq!(
+                tested[0].actions,
+                [bowerbird_automations::Action::TagAdd { tag: saw.clone() }],
+                "{tested:?}"
+            );
+
+            automation::write(connection, &AutomationId::new("one"), &one)?;
+            automation::titles_changed(connection, [id])?;
+            let tags = read_title(connection, id)?.tags;
+            let given: Vec<_> = (tags.into_iter())
+                .filter(|(_, origin)| *origin == TagOrigin::Automation)
+                .map(|(tag, _)| tag)
+                .collect();
+            assert_eq!(given, [saw]);
+            Ok(())
         })
         .await;
     }
@@ -9984,44 +10004,6 @@ mod tests {
                 "{refused:?}"
             );
             assert!(!get(connection, &typo.id)?.matched);
-            Ok(())
-        })
-        .await;
-    }
-
-    /// A person's rule adds the Kind as a Tag, which no built-in rule does. It changes in the
-    /// same write, before any refresh. A Tag a person added stays.
-    #[tokio::test]
-    async fn asking_again_with_another_kind_swaps_the_tag_a_rule_gave_for_it() {
-        with_store(|connection| {
-            let bus = EventBus::default();
-            let own: TagRuleSet = serde_json::from_value(serde_json::json!({
-                "name": "Mine", "rules": [{"name": "Kind", "add_facts": ["kind"]}]
-            }))?;
-            tag::write_rule_set(connection, &TagRuleSetId::new("mine"), &own)?;
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
-            let title_id = want.title.id.clone();
-            let kept = Tag::new("kids").unwrap();
-            tag::set(connection, &title_id, &kept, TagOrigin::Added)?;
-            let again = AskAgain {
-                kind: Kind::Film,
-                ids: ExternalIds::default(),
-                media_path_id: None,
-                tags: Vec::new(),
-            };
-            ask_again(
-                connection,
-                &bus,
-                &want.id,
-                &again,
-                &all_placeable(),
-                &adopts_nothing(),
-                "local",
-            )?;
-            let asked = title(connection, &title_id)?;
-            assert_eq!(asked.kind, Kind::Film);
-            let tags: Vec<&str> = asked.tags.iter().map(Tag::as_str).collect();
-            assert_eq!(tags, ["2020s", "film", "kids"]);
             Ok(())
         })
         .await;
@@ -11284,8 +11266,6 @@ mod tests {
             flags: BTreeMap::new(),
             language_names: Vec::new(),
             facts: None,
-            tag_rules: BTreeMap::new(),
-            tags_held: false,
             lists: BTreeSet::new(),
         };
         let named = |name, year, ids| Named {

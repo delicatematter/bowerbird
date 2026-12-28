@@ -1,0 +1,253 @@
+// Settings > Automations: each in the order they run.
+import { useEffect, useRef, useState } from "react";
+import { call } from "../api";
+import { ACTIONS, AUTOMATION, automationPage, filledAutomation, importedFrom, inRunOrder, movedAutomations, NEW, opensIn, outcomeOf, TRIGGER_WORDS, trimmedForm, type Automation, type AutomationOf } from "../automations";
+import { ButtonPrimary, ButtonSecondary } from "../button";
+import { ColumnTable, type Columns } from "../columns";
+import { Empty, ErrorBox, ItemTrouble, Loading, readBack, Spinner, toOperationError, useLoad, When, type Loaded } from "../common";
+import { Help } from "../help";
+import { configApplied } from "../live";
+import { MoveArrows, type Moved } from "../move-arrows";
+import { PageHead } from "../page-head";
+import { Link, navigate, useCarried } from "../router";
+import { RuleIf, RuleThen } from "../rule-words";
+import { SavedCheckbox } from "../saved-checkbox";
+import { saveSettings } from "../settings-save";
+import { TableRow } from "../table-row";
+import { useNames, type Names } from "../tracker-names";
+import type { AutomationListOutput, ConfigListOutput, Item, LastRun, OperationError, Trigger } from "../types";
+import { runErrors } from "../words";
+
+/** What Import read, for the add page it opens; the list drops it when it comes back. */
+let brought: Automation | undefined;
+export const broughtAutomation = () => brought;
+
+const NOT_EXPORTED: OperationError = { kind: "invalid_input", message: "Not an exported Automation" };
+
+/** Picks the file of an exported Automation and opens the add page for it. */
+function Import({ onFailed }: { onFailed: (error: OperationError | undefined) => void }) {
+  const file = useRef<HTMLInputElement>(null);
+  // The add page is opened once the carry holds, so a newer UI's reload does not drop what it holds.
+  const [bringing, setBringing] = useState(false);
+  useCarried(bringing);
+  useEffect(() => {
+    if (bringing) navigate(automationPage(NEW));
+    else brought = undefined;
+  }, [bringing]);
+  const read = async (picked: File | undefined) => {
+    onFailed(undefined);
+    const read = picked && importedFrom(await picked.text());
+    if (picked && !read) return onFailed(NOT_EXPORTED);
+    brought = read;
+    setBringing(read !== undefined);
+  };
+  return (
+    <>
+      <ButtonSecondary onClick={() => file.current?.click()}>Import</ButtonSecondary>
+      <input
+        ref={file}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(event) => {
+          void read(event.target.files?.[0]);
+          // The same file picked again is a change too.
+          event.target.value = "";
+        }}
+      />
+    </>
+  );
+}
+
+export const itemsOf = (list: ConfigListOutput): Item[] => list.kinds[0]?.items ?? [];
+
+export const useAutomationItems = () => useLoad(`config_list:${AUTOMATION}`, () => call<ConfigListOutput>("config_list", { kind: AUTOMATION }), configApplied);
+
+export const automationsOf = (items: Item[]): AutomationOf[] => items.flatMap(({ id, item }) => (item !== null && typeof item === "object" ? [{ id, automation: filledAutomation(item) }] : []));
+
+/** Every Automation that reads. */
+export function useAutomations(): Loaded<AutomationOf[]> {
+  const loaded = useAutomationItems();
+  return loaded.status === "ready" ? { ...loaded, value: automationsOf(itemsOf(loaded.value)) } : loaded;
+}
+
+/** A Config item's name, an Automation's too. */
+export function useItemName(): Names["item"] {
+  const names = useNames();
+  const automations = useAutomations();
+  return (kind, id) => {
+    if (kind === AUTOMATION && automations.status === "ready") return automations.value.find((one) => one.id === id)?.automation.name || id;
+    return names.item(kind, id);
+  };
+}
+
+/** Every Automation's last run. One that fails raises a Warning, and a webhook sent after it closes it; no other run says so. */
+export const useLastRuns = () =>
+  useLoad("automation_list", () => call<AutomationListOutput>("automation_list", {}), (change) => configApplied(change) || (change.kind === "event" && ["warning.raised", "warning.closed"].includes(change.event.name)));
+
+/** When it last ran; nothing before its first run. */
+export function LastRunAt({ loading, run }: { loading: boolean; run?: LastRun | null }) {
+  if (loading) return <Spinner label="Loading" />;
+  return run ? <When at={run.at} /> : null;
+}
+
+const COLUMNS: Columns = { name: "automations", widths: ["76px", "160px", "200px", null, "clamp(220px, 22.2vw - 116px, 272px)", "158px", "70px"], narrow: ["76px", "150px", "150px", null, "220px", "120px", "70px"] };
+
+export function Automations() {
+  const loaded = useAutomationItems();
+  const ran = useLastRuns();
+  const [failed, setFailed] = useState<OperationError>();
+  // A move shows at once; saves go one after another, so a quick second move builds on the first.
+  const [sent, setSent] = useState<Record<string, unknown>>({});
+  const queue = useRef<{ last: Promise<unknown>; waiting: number }>({ last: Promise.resolve(), waiting: 0 });
+  const [moving, setMoving] = useState<Moved & { id: string }>();
+
+  const items = loaded.status === "ready" ? itemsOf(loaded.value) : [];
+  const automations = inRunOrder(automationsOf(items.map((one) => ({ ...one, item: sent[one.id] ?? one.item }))));
+  const broken = items.filter(({ item }) => item === null || typeof item !== "object");
+  const runs = new Map(ran.status === "ready" ? ran.value.automations.map((one) => [one.id, one.last_run]) : []);
+
+  const move = (id: string, by: -1 | 1) => {
+    const changed = movedAutomations(automations, id, by);
+    if (changed.length === 0) return undefined;
+    return () => {
+      setFailed(undefined);
+      setSent((now) => ({ ...now, ...Object.fromEntries(changed.map((one) => [one.id, one.automation])) }));
+      setMoving((last) => ({ id, by, n: (last?.n ?? 0) + 1 }));
+      const config = changed.map((one) => ({ kind: AUTOMATION, id: one.id, item: one.automation, was: automations.find((other) => other.id === one.id)?.automation }));
+      queue.current.waiting++;
+      queue.current.last = queue.current.last
+        .then(() => saveSettings({ config }))
+        .then(readBack, (error: unknown) => setFailed(toOperationError(error)))
+        .finally(() => {
+          if (--queue.current.waiting === 0) setSent({});
+        });
+    };
+  };
+
+  return (
+    <section>
+      <PageHead
+        title={
+          <>
+            Automations <Help tip="automation.order" about="Automations" />
+          </>
+        }
+        actions={
+          <>
+            <Import onFailed={setFailed} />
+            <ButtonPrimary onClick={() => navigate(automationPage(NEW))}>Add Automation</ButtonPrimary>
+          </>
+        }
+      />
+      {failed && <ErrorBox error={failed} />}
+      {ran.status === "failed" && <ErrorBox error={ran.error} />}
+      {loaded.status === "failed" ? (
+        <ErrorBox error={loaded.error} />
+      ) : loaded.status !== "ready" ? (
+        <Loading />
+      ) : items.length === 0 ? (
+        <Empty title="No Automations" />
+      ) : (
+        <ColumnTable columns={COLUMNS} className="stack">
+          <thead>
+            <TableRow rowStyle="head">
+              <th>Enabled</th>
+              <th>Name</th>
+              <th>When</th>
+              <th>If</th>
+              <th>Then</th>
+              <th>Last run</th>
+              <th />
+            </TableRow>
+          </thead>
+          <tbody>
+            {automations.map(({ id, automation }) => {
+              const file = items.find((item) => item.id === id);
+              const run = runs.get(id);
+              const on = automation.enabled !== false;
+              return (
+                <TableRow key={id} rowStyle={file?.errors.length ? "invalid" : on ? "plain" : "off"} data-item={`${AUTOMATION}/${id}`} opens>
+                  <td data-label="Enabled">
+                    <SavedCheckbox on={on} label={`${automation.name} enabled`} onSet={(enabled) => saveSettings({ config: [{ kind: AUTOMATION, id, item: { ...automation, enabled }, was: automation }] })} />
+                  </td>
+                  <td>
+                    <Link to={automationPage(id)}>
+                      <span className="row-name">{automation.name}</span>
+                    </Link>
+                    {file && <ItemTrouble file={file} />}
+                  </td>
+                  <td data-label="When">
+                    <TriggerWords trigger={automation.trigger} />
+                  </td>
+                  <Does automation={automation} />
+                  <td data-label="Last run">
+                    {ran.status !== "failed" && <LastRunAt loading={ran.status === "loading"} run={run} />}
+                    {runErrors(run).length > 0 && <span className="tone-bad"> Failed</span>}
+                  </td>
+                  <td className="row-actions">
+                    <MoveArrows name={automation.name} up={move(id, -1)} down={move(id, 1)} moved={moving?.id === id ? moving : undefined} onFocused={() => setMoving(undefined)} />
+                  </td>
+                </TableRow>
+              );
+            })}
+            {broken.map((item) => (
+              <TableRow key={item.id} rowStyle="invalid">
+                <td />
+                <td className="row-name">{item.id}</td>
+                <td colSpan={5}>
+                  <ItemTrouble file={item} />
+                </td>
+              </TableRow>
+            ))}
+          </tbody>
+        </ColumnTable>
+      )}
+    </section>
+  );
+}
+
+/** A trigger in words, over its name. */
+const TriggerWords = ({ trigger }: { trigger: Trigger }) => (
+  <>
+    {TRIGGER_WORDS[trigger]}
+    <code className="cell-note">{trigger}</code>
+  </>
+);
+
+/** If and Then in words, or Code; with its description in If. */
+function Does({ automation }: { automation: Automation }) {
+  const { description, form } = automation;
+  if (!form || opensIn(automation) === "code") {
+    return (
+      <td colSpan={2} data-label="If">
+        <span className="media-line">
+          <span className="pill">Code</span>
+          {description && <span className="tone-info">{description}</span>}
+        </span>
+      </td>
+    );
+  }
+  const rule = trimmedForm(form);
+  return (
+    <>
+      <td data-label="If">
+        <RuleIf rule={rule} />
+        {description && <span className="cell-note">{description}</span>}
+      </td>
+      <td data-label="Then">
+        <RuleThen rule={rule} webhook={form.webhook && <span className="tone-info">{ACTIONS.webhook}</span>} />
+      </td>
+    </>
+  );
+}
+
+type Did = Omit<ReturnType<typeof outcomeOf>, "webhook">;
+
+export const isNothing = ({ add, remove }: Did) => add.length + remove.length === 0;
+
+/** What an event's actions come to: "Add Tag kids", "Nothing". */
+export function Outcome({ outcome }: { outcome: Did }) {
+  if (isNothing(outcome)) return <span className="tone-info">Nothing</span>;
+  return <RuleThen rule={outcome} />;
+}

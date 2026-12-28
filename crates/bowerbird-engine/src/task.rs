@@ -33,6 +33,7 @@ use crate::task_handlers::{
     HANDLERS, MEDIA_PATH_SCAN, OnFiles, TITLE_LOOKUP, TITLE_PREVIEW, TITLE_REFRESH, TITLE_SEARCH,
     TITLE_SEARCH_MISSING, TaskHandler, missing_change, search_change,
 };
+use crate::webhook_task::{self, WEBHOOK_SEND};
 
 /// Titles marked by [`Engine::queuing`], until dropped.
 pub(crate) struct Queuing {
@@ -95,7 +96,7 @@ text_enum! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskChange {
     pub kind: String,
-    /// None only for a kind of work on a Media path.
+    /// None for work on a Media path, and for a webhook.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_id: Option<TitleId>,
     #[serde(flatten)]
@@ -348,7 +349,7 @@ impl TaskRecord {
 pub struct Task {
     pub id: TaskId,
     pub change: TaskChange,
-    /// Its Title's name, or its Media path's.
+    /// Its Title's name, or the id of its Media path or Automation.
     pub name: String,
     /// A move's file.
     pub file: Option<LibraryPath>,
@@ -561,7 +562,10 @@ impl Busy {
             titles: (running.iter())
                 .filter_map(|task| task.change.title_id.clone())
                 .collect(),
-            full: running.iter().filter(|task| !kinds.is_scan(task)).count() >= PLACES,
+            full: (running.iter())
+                .filter(|task| !kinds.is_scan(task) && task.change.kind != WEBHOOK_SEND)
+                .count()
+                >= PLACES,
             changing: running.iter().any(|task| kinds.is_changing(task)),
             scans: running.iter().filter(|task| kinds.is_scan(task)).count(),
             searching: looking + searching >= SEARCHING_PLACES,
@@ -671,24 +675,34 @@ pub(crate) fn queue(
     tasks: &[TaskRecord],
 ) -> Result<Vec<TaskId>, StoreError> {
     let transaction = connection.transaction()?;
+    let queued = queue_in(&transaction, kinds, tasks)?;
+    transaction.commit()?;
+    Ok(queued)
+}
+
+/// [`queue`] in the caller's transaction.
+pub(crate) fn queue_in(
+    transaction: &Connection,
+    kinds: &Kinds,
+    tasks: &[TaskRecord],
+) -> Result<Vec<TaskId>, StoreError> {
     let mut queued = Vec::new();
     let background = tasks.first().is_some_and(|task| task.background);
-    let mut run = waiting_run_of(&transaction, kinds, background)?;
+    let mut run = waiting_run_of(transaction, kinds, background)?;
     for task in tasks {
         let change = &task.change;
         let waiting = match (&task.file, &change.title_id) {
-            (Some(file), Some(title_id)) => file_has_task(&transaction, kinds, title_id, file)?,
+            (Some(file), Some(title_id)) => file_has_task(transaction, kinds, title_id, file)?,
             _ if kinds.ahead.contains(&change.kind.as_str()) => false,
-            _ => kind_has_task(&transaction, change, background)?,
+            _ => kind_has_task(transaction, change, background)?,
         };
         if waiting {
             continue;
         }
         let run = run.get_or_insert_with(|| task.id.clone());
-        insert(&transaction, run, task)?;
+        insert(transaction, run, task)?;
         queued.push(task.id.clone());
     }
-    transaction.commit()?;
     Ok(queued)
 }
 
@@ -873,42 +887,45 @@ pub(crate) fn cancel_put_off(connection: &Connection, kinds: &Kinds) -> Result<(
     Ok(())
 }
 
-/// The next background Task that may start at `now`, now running: one asked to run now, then
-/// first look-ups, each in the order queued, then those put off. They hold no place and no
-/// Title. One runs at a time, so a running one is left over from an end that could not be stored,
-/// and runs again.
-pub(crate) fn take_background(
+/// The next Tasks of `takes`, `background` or not, that may start at `now`, at most `limit`, now
+/// running, for a worker other than the Task worker: one asked to run now, then first look-ups, each in the order queued, then those put off. They hold
+/// no place and no Title. One worker runs a kind and takes more once these ended, so a running one
+/// is left over from an end that could not be stored, and runs again.
+pub(crate) fn take_apart(
     connection: &mut Connection,
     kinds: &Kinds,
+    background: bool,
+    takes: &[&str],
+    limit: u32,
     now: i64,
-) -> Result<Option<TaskRecord>, StoreError> {
+) -> Result<Vec<TaskRecord>, StoreError> {
     let transaction = connection.transaction()?;
-    let Some(run) = waiting_run_of(&transaction, kinds, true)? else {
-        return Ok(None);
+    let Some(run) = waiting_run_of(&transaction, kinds, background)? else {
+        return Ok(Vec::new());
     };
     let at = date::timestamp(now);
-    let next = transaction
-        .query_row(
+    let mut tasks = {
+        let mut statement = transaction.prepare(
             "SELECT id, body FROM task WHERE run = ?1
                  AND json_extract(body, '$.state') IN ('queued', 'running')
-                 AND coalesce(json_extract(body, '$.not_before'), '') <= ?2
+                 AND json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?2))
+                 AND coalesce(json_extract(body, '$.not_before'), '') <= ?3
              ORDER BY coalesce(json_extract(body, '$.run_now'), 0) DESC,
-                 json_extract(body, '$.change.kind') = ?3 DESC,
-                 coalesce(json_extract(body, '$.not_before'), ''), id LIMIT 1",
-            params![run.as_str(), at, TITLE_LOOKUP],
-            pair,
-        )
-        .optional()?;
-    let Some((id, body)) = next else {
-        return Ok(None);
+                 json_extract(body, '$.change.kind') = ?4 DESC,
+                 coalesce(json_extract(body, '$.not_before'), ''), id LIMIT ?5",
+        )?;
+        let takes = serde_json::json!(takes).to_string();
+        let asked = params![run, takes, at, TITLE_LOOKUP, limit];
+        decoded(statement.query_map(asked, pair)?)?
     };
-    let mut task: TaskRecord = record::decode("task", &id, &body)?;
-    let from = task.state;
-    task.state = TaskState::Running;
-    task.last_alive_at = Some(at);
-    set_state(&transaction, &run, &task, from)?;
+    for task in &mut tasks {
+        let from = task.state;
+        task.state = TaskState::Running;
+        task.last_alive_at = Some(at.clone());
+        set_state(&transaction, &run, task, from)?;
+    }
     transaction.commit()?;
-    Ok(Some(task))
+    Ok(tasks)
 }
 
 /// The running Task is queued again and starts no sooner than `until`, Unix seconds:
@@ -922,6 +939,8 @@ pub(crate) fn put_off(
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let (run, mut task) = read(&transaction, id)?;
+    // Queued already when a start put it back meanwhile.
+    let from = task.state;
     task.failures = failures;
     if failed.is_some() {
         task.reason = failed;
@@ -929,7 +948,7 @@ pub(crate) fn put_off(
     task.state = TaskState::Queued;
     task.run_now = false;
     task.not_before = Some(date::timestamp(until));
-    set_state(&transaction, &run, &task, TaskState::Running)?;
+    set_state(&transaction, &run, &task, from)?;
     transaction.commit()?;
     Ok(())
 }
@@ -1062,7 +1081,7 @@ pub(crate) fn decoded(
 /// while a Task on files runs, a scan while one changes them or [`SCANS`] run. While a scan runs
 /// or every place is taken, a change that waits holds back every new scan, so scans never keep it
 /// waiting in turn. While every place
-/// is taken only scans are walked. While every searching place is taken, a searching kind's walk
+/// is taken only scans are walked. A `webhook.send` never is: its own worker takes it. While every searching place is taken, a searching kind's walk
 /// reads only Tasks planned with no search (index `task_searches`). A Task whose `not_before` is
 /// after `now` is not read, and holds nothing. A Task passed over holds its Title, and so does an
 /// earlier Task of the Title left unread, so a Title's Tasks start in the order taken. One
@@ -1081,7 +1100,9 @@ fn next_queued(
         || ((scans_run || busy.full) && change_waits(connection, kinds, run, busy, &now)?);
     let (held, walking): (Vec<&str>, Vec<&str>) = (kinds.ahead.iter().chain(&kinds.bulk))
         .partition(|kind| {
-            if kinds.scanning.contains(kind) {
+            if **kind == WEBHOOK_SEND {
+                true
+            } else if kinds.scanning.contains(kind) {
                 no_scan
             } else {
                 busy.full
@@ -1768,8 +1789,8 @@ pub(crate) fn set_placed(
 }
 
 /// Deletes the runs that ended more than [`KEPT_SECONDS`] before `now`, with their Tasks. A run in
-/// the background may never end, since a Title that keeps failing waits in it, so its Tasks go
-/// one by one.
+/// the background, or one with a webhook no receiver takes, may never end, so the Tasks of a run that
+/// waits go one by one.
 pub(crate) fn prune(
     connection: &mut Connection,
     kinds: &Kinds,
@@ -1794,7 +1815,10 @@ pub(crate) fn prune(
             transaction.execute(table, [run])?;
         }
     }
-    if let Some(run) = waiting_run_of(&transaction, kinds, true)? {
+    for background in [false, true] {
+        let Some(run) = waiting_run_of(&transaction, kinds, background)? else {
+            continue;
+        };
         // The first Task stays: its id is the run's.
         let gone = transaction.execute(
             "DELETE FROM task WHERE run = ?1 AND id <> ?1 AND json_extract(body, '$.ended_at') < ?2",
@@ -1968,6 +1992,7 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let (run, task) = read_queued(&transaction, &kinds, &id, "canceled")?;
+                webhook_task::canceled(&transaction, &task.change)?;
                 cancel(&transaction, &run, task, &now)?;
                 transaction.commit()?;
                 Ok(())
@@ -1989,6 +2014,7 @@ impl Engine {
                 let queued = in_state(&transaction, &kinds, &run, TaskState::Queued, i64::MAX)?;
                 let canceled = queued.len();
                 for task in queued {
+                    webhook_task::canceled(&transaction, &task.change)?;
                     cancel(&transaction, &run, task, &now)?;
                 }
                 transaction.commit()?;
@@ -2332,7 +2358,10 @@ fn counts(connection: &Connection, run: &TaskId) -> Result<[i64; 5], StoreError>
 fn served(connection: &Connection, kinds: &Kinds, task: TaskRecord) -> Result<Task, StoreError> {
     let name = match &task.change.title_id {
         Some(title_id) => want::title(connection, title_id)?.name,
-        None => task.change.media_path_id().unwrap_or_default().to_owned(),
+        None => match webhook_task::automation_name(connection, &task.change)? {
+            Some(name) => name,
+            None => task.change.media_path_id().unwrap_or_default().to_owned(),
+        },
     };
     let searching = task.state == TaskState::Running
         && kinds.searching.contains(&task.change.kind.as_str())
@@ -3179,6 +3208,38 @@ mod tests {
                 assert_eq!(taken(c)?, [TITLE_LOOKUP; 3], "before two searches");
                 add(c, "title.remove", 1)?;
                 assert_eq!(taken(c)?, ["title.remove"], "a place is free");
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// The Task worker takes no webhook, asked to run now or not, and eight that are sent hold none
+    /// of its places.
+    #[tokio::test]
+    async fn webhooks_are_sent_apart_and_hold_no_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_wants::testing::store(dir.path());
+        (store)
+            .call(|c| {
+                let kinds = Kinds::of(HANDLERS);
+                let task = |kind: &str| {
+                    let change = TaskChange {
+                        kind: kind.into(),
+                        title_id: (kind != WEBHOOK_SEND).then(TitleId::generate),
+                        fields: Map::new(),
+                    };
+                    TaskRecord::new(change, OWN)
+                };
+                let mut webhooks: Vec<_> = (0..9).map(|_| task(WEBHOOK_SEND)).collect();
+                webhooks[0].run_now = true;
+                queue(c, &kinds, &webhooks)?;
+                assert!(take_next(c, &kinds, 0)?.is_none());
+                let sent = take_apart(c, &kinds, false, &[WEBHOOK_SEND], 8, 0)?;
+                assert_eq!(sent.len(), 8);
+                queue(c, &kinds, &[task("title.remove")])?;
+                let next = take_next(c, &kinds, 0)?.unwrap();
+                assert_eq!(next.change.kind, "title.remove");
                 Ok(())
             })
             .await

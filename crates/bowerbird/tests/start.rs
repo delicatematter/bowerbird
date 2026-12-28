@@ -176,7 +176,7 @@ fn the_secret_command_sets_lists_and_removes() {
     let listed = secret(&["ls"], "");
     assert_eq!(
         String::from_utf8(listed.stdout).unwrap(),
-        "auth.session_signing_key\ntracker.x.api_key\n"
+        "auth.session_signing_key\ntracker.x.api_key\nwebhook.signing_key\n"
     );
     let secrets =
         bowerbird_secrets::Secrets::open(&folders.path("key"), &folders.path("secrets")).unwrap();

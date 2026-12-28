@@ -35,6 +35,7 @@ const WRITES: &[&str] = &[
     "import_rescan",
     "cache_clear",
     "install_rotate",
+    "webhook_key_rotate",
     "user_add",
     "user_set",
     "user_remove",

@@ -1,6 +1,18 @@
 // Generated from the operations' JSON Schemas by `cargo test -p bowerbird ui_types`.
 // Do not edit: change the Rust type and rerun the test.
 
+/** What a script answered that Bowerbird does. */
+export type Action = {
+  action: "tag_add";
+  tag: Tag;
+} | {
+  action: "tag_remove";
+  tag: Tag;
+} | {
+  action: "webhook_send";
+  request: WebhookRequest;
+};
+
 /**
  * An Adapter for a site's software or protocol, or for one site: a header of data and the
  * Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml`. The header is
@@ -388,6 +400,124 @@ export type AudioTrack = {
 };
 
 /**
+ * At a trigger, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
+ * the code runs, and the form is what it was made from.
+ */
+export type Automation = {
+  /** Rhai with `fn run(event)`, which answers a list of actions. */
+  code?: string | null;
+  /** What it does, for people. */
+  description?: string | null;
+  /** If it runs. */
+  enabled: boolean;
+  /** What its code is made from. */
+  form?: AutomationForm | null;
+  /** What people call it. */
+  name: string;
+  /** The lowest runs first of those on its trigger. */
+  priority: number;
+  /** When it runs. */
+  trigger: Trigger;
+  /** Where `webhook_send()` goes. */
+  webhook?: Webhook | null;
+};
+
+/** What a person fills in. Bowerbird makes the script from it. */
+export type AutomationForm = {
+  /** Tags to add, at `title.changed`. */
+  add?: Tag[];
+  /** Facts to add as Tags, at `title.changed`. */
+  add_facts?: TagFact[];
+  /**
+   * What to test.
+   * 
+   * With none, it always holds.
+   */
+  conditions: Condition[];
+  /** If all conditions must hold, or any one. */
+  match: Combine;
+  /** Tags to remove, at `title.changed`. */
+  remove?: Tag[];
+  /** Send the webhook, at any trigger. */
+  webhook?: boolean;
+};
+
+/** What a person fills in. Bowerbird makes the script from it. */
+export type AutomationFormInput = {
+  /** Tags to add, at `title.changed`. */
+  add?: Tag[];
+  /** Facts to add as Tags, at `title.changed`. */
+  add_facts?: TagFact[];
+  /**
+   * What to test.
+   * 
+   * With none, it always holds.
+   */
+  conditions?: Condition[];
+  /** If all conditions must hold, or any one. */
+  match?: Combine;
+  /** Tags to remove, at `title.changed`. */
+  remove?: Tag[];
+  /** Send the webhook, at any trigger. */
+  webhook?: boolean;
+};
+
+/**
+ * Its Config item's name.
+ * Its Config item's name.
+ */
+export type AutomationId = string;
+
+/**
+ * At a trigger, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
+ * the code runs, and the form is what it was made from.
+ */
+export type AutomationInput = {
+  /** Rhai with `fn run(event)`, which answers a list of actions. */
+  code?: string | null;
+  /** What it does, for people. */
+  description?: string | null;
+  /** If it runs. */
+  enabled?: boolean;
+  /** What its code is made from. */
+  form?: AutomationFormInput | null;
+  /** What people call it. */
+  name: string;
+  /** The lowest runs first of those on its trigger. */
+  priority?: number;
+  /** When it runs. */
+  trigger: Trigger;
+  /** Where `webhook_send()` goes. */
+  webhook?: Webhook | null;
+};
+
+/**
+ * At a trigger, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
+ * the code runs, and the form is what it was made from.
+ */
+export type AutomationRow = {
+  /** Rhai with `fn run(event)`, which answers a list of actions. */
+  code?: string | null;
+  /** What it does, for people. */
+  description?: string | null;
+  /** If it runs. */
+  enabled: boolean;
+  /** What its code is made from. */
+  form?: AutomationForm | null;
+  id: AutomationId;
+  /** `None` before its first run. */
+  last_run: LastRun | null;
+  /** What people call it. */
+  name: string;
+  /** The lowest runs first of those on its trigger. */
+  priority: number;
+  /** When it runs. */
+  trigger: Trigger;
+  /** Where `webhook_send()` goes. */
+  webhook?: Webhook | null;
+};
+
+/**
  * The Release that came closest, never one of another title: meeting the best Level, else
  * of the highest resolution, then the largest.
  */
@@ -709,6 +839,9 @@ export type CollectedRelease = {
   rate: Rate | null;
 };
 
+/** [`RuleMatch`], all unless said. */
+export type Combine = RuleMatch;
+
 /** Each source, true when its connection is stored. */
 export type CompareConnected = {
   radarr: boolean;
@@ -834,6 +967,35 @@ export type Comparison = {
 
 /** Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
 export type ComparisonReason = "level_up" | "level_down" | "held_pre_release" | "held_no_level" | "held_incomplete" | "language_unlisted" | "language_up" | "language_down" | "score_up" | "score_short" | "done" | "same_file" | "maybe_same_file" | "file_shared" | "picked" | "locked";
+
+/**
+ * One test of one fact. Text is compared by its letters and digits, whatever the case or
+ * accents.
+ */
+export type Condition = {
+  /**
+   * What to read of the Title.
+   * 
+   * `studio` is a film's, `network` a show's. `list` is a List the Title is or was on, by its
+   * id.
+   */
+  fact: RuleFact;
+  /**
+   * How the fact is compared with the values.
+   * 
+   * `is`: a value is the fact. `is_not`: none is, also when the source does not say.
+   * `contains`: a value is part of the fact, for text such as a genre or a studio. `from`
+   * and `to`: at least and at most the one value, for year, rating and votes.
+   */
+  test: RuleTest;
+  /**
+   * What to compare it with: any one is enough.
+   * 
+   * A kind, show_type or status takes its word, a country its two-letter code, a language its
+   * code or English name.
+   */
+  values: string[];
+};
 
 export type ConfigAction = "create" | "update" | "delete" | "reset";
 
@@ -1538,6 +1700,11 @@ export type HdrFrom = "name" | "source";
 /** A side's HDR: none read is `sdr`; a held file not read for it yet is `unread`. */
 export type HdrSeen = "sdr" | "unread" | Hdr;
 
+export type HeldFile = {
+  name: string;
+  size_gb: number;
+};
+
 export type HeldQuality = {
   /** A remux or a full disc, by its name; else none. */
   modifier: Modifier | null;
@@ -1780,6 +1947,17 @@ export type JobTakenOver = {
   picked: boolean;
 };
 
+/** The public key as RFC 7517 writes it. */
+export type Jwk = {
+  alg: string;
+  crv: string;
+  kid: string;
+  kty: string;
+  use: string;
+  x: string;
+  y: string;
+};
+
 /** Why two Titles for one film or show stay two (BEHAVIORS.md 8.17). */
 export type KeptApart = "ids_differ" | "has_profile" | "locked" | "picked_media_path" | "removed" | "has_want" | "has_download" | "has_warning" | "both_hold" | "held_twice" | "kept_apart";
 
@@ -1834,6 +2012,14 @@ export type LanguageFrom = "name" | "category" | "tracker";
 export type LanguageName = {
   language?: Language | null;
   name: string;
+};
+
+/** When an Automation last ran, and what failed. */
+export type LastRun = {
+  at: string;
+  error?: string | null;
+  /** Why its last webhook was not sent. It is tried again. */
+  webhook_error?: string | null;
 };
 
 /** A Media path's last scan, whether or not it changed anything. */
@@ -2904,18 +3090,6 @@ export type MediaPathProbe = {
 
 export type MediaPathReason = "already_there" | "picked" | "rule" | "default";
 
-/** Where a Title's files are, or its next would go, and where its new Tags send them. */
-export type MediaPathShift = {
-  /** Null when no Media path takes it. */
-  from: MediaPathId | null;
-  /** It has files in `from`: they move only with `move_titles`. */
-  has_files: boolean;
-  /** With `move_titles`: why its files stay in `from`. */
-  refused?: string | null;
-  /** The same as `from` when its new Tags change nothing. */
-  to: MediaPathId | null;
-};
-
 export type MediaPathStatus = {
   /**
    * Files are copied here from its download folder, so each takes its space twice. False also
@@ -3604,6 +3778,15 @@ export type ReleaseLanguage = {
   language: Language;
 };
 
+export type ReleaseValues = {
+  /** Episodes it holds that are wanted; 1 for a film. */
+  episodes: number;
+  name: string;
+  /** 0 when the Tracker does not say. */
+  size_gb: number;
+  tracker: string;
+};
+
 export type RemoveWhen = "any" | "all";
 
 /** A Library file a placement replaced, as it was before. */
@@ -3664,7 +3847,7 @@ export type RuleDecision = {
 
 export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "list" | "tag";
 
-/** What a source's rule tests that a Tag rule cannot. */
+/** What a source's rule tests that a form cannot. */
 export type RuleLeftOut = "quality_profile" | "root_folder" | "monitored" | "runtime" | "other";
 
 export type RuleMatch = "all" | "any";
@@ -3702,6 +3885,17 @@ export type Running = {
   assumed: boolean;
   /** Whole minutes, like `2h10m`. */
   length: Span;
+};
+
+/** What an Automation would do at one event. Nothing was done. */
+export type SampleOutcome = {
+  /** Empty when it would change and send nothing. */
+  actions: Action[];
+  detail: string;
+  error?: ScriptError | null;
+  kind: Kind;
+  name: string;
+  year: number | null;
 };
 
 /** Why one value was refused: a setting, a Config item's field or a Secret. */
@@ -3984,6 +4178,12 @@ export type SeasonOnDisk = {
   resolutions: Resolution[];
 };
 
+/** A season and the year its first episode aired. */
+export type SeasonYear = {
+  number: number;
+  year: number | null;
+};
+
 export type SecretEntry = {
   /** Its last read for use since start, and what read it. Absent: none since start. */
   last_use?: LastUse | null;
@@ -4181,8 +4381,20 @@ export type Slow = {
 
 export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv" | "web_dl" | "web_rip" | "blu_ray";
 
+/** One of a source's rules, and why it stays there when no form can say it. */
+export type SourceAutomation = {
+  /** Without conditions while `left_out` is set. */
+  automation: Automation;
+  left_out?: RuleLeftOut | null;
+};
+
 /** What one source holds. */
 export type SourceFound = {
+  /**
+   * The rules it gives its tags by, as `automation` items to save: none is brought in by
+   * itself.
+   */
+  automations: SourceAutomation[];
   files: number;
   /** The lists it adds Titles from: import_run brings in those it is told to. */
   lists: SourceList[];
@@ -4197,11 +4409,6 @@ export type SourceFound = {
   profiles: ProfileMapped[];
   /** Its root folders by path. */
   root_folders: RootFolderFound[];
-  /**
-   * The rules it gives its tags by, as Tag rules to save in a `tag_rule_set`: none is brought
-   * in by itself.
-   */
-  tag_rules: SourceTagRule[];
   /** Films or shows. */
   titles: number;
   /** Monitored: gets its one Want. */
@@ -4250,13 +4457,6 @@ export type SourceName = {
 
 /** What one of a source's name settings is about. */
 export type SourceNameKind = "film_folder" | "film_file" | "show_folder" | "season_folder" | "specials_folder" | "episode_file" | "daily_episode_file" | "anime_episode_file" | "colon" | "forbidden_character" | "several_episodes";
-
-/** One of a source's rules, and why it stays there when a Tag rule cannot say it. */
-export type SourceTagRule = {
-  left_out?: RuleLeftOut | null;
-  /** Without conditions while `left_out` is set. */
-  rule: TagRule;
-};
 
 export type Span = string;
 
@@ -4473,84 +4673,11 @@ export type Sure = "yes" | "no" | "several" | "none";
 /** Lowercase letters and digits, joined with `-`: `science-fiction`. */
 export type Tag = string;
 
-/** A Title whose Tags the Tag rules change. */
-export type TagChange = {
-  after: Tag[];
-  before: Tag[];
-  kind: Kind;
-  media_path: MediaPathShift;
-  name: string;
-  title_id: TitleId;
-  year: number | null;
-};
-
-/**
- * One test of one fact. Text is compared by its letters and digits, whatever the case or
- * accents.
- */
-export type TagCondition = {
-  /**
-   * What to read of the Title.
-   * 
-   * `studio` is a film's, `network` a show's. `tag` is a Tag an earlier rule gave and none
-   * took away. `list` is a List the Title is or was on, by its id.
-   */
-  fact: RuleFact;
-  /**
-   * How the fact is compared with the values.
-   * 
-   * `is`: a value is the fact. `is_not`: none is, also when the source does not say.
-   * `contains`: a value is part of the fact, for text such as a genre or a studio. `from`
-   * and `to`: at least and at most the one value, for year, rating and votes.
-   */
-  test: RuleTest;
-  /**
-   * What to compare it with: any one is enough.
-   * 
-   * A kind, show_type or status takes its word, a country its two-letter code, a language its
-   * code or English name.
-   */
-  values: string[];
-};
-
-/** A fact a rule can add as a Tag. */
+/** A fact an action can add as Tags. */
 export type TagFact = "kind" | "genre" | "keyword" | "studio" | "network" | "country" | "show_type" | "original_language" | "decade";
 
-/** Where a Title's Tag comes from. A refresh replaces all but a person's. */
-export type TagOrigin = "classifier" | "rule" | "added" | "removed";
-
-/** If its conditions hold for a Title, it adds and removes Tags. */
-export type TagRule = {
-  /**
-   * Tags to add.
-   * 
-   * `anime` and `daily` change how a show is searched and numbered.
-   */
-  add?: Tag[];
-  /** Facts to add as Tags, such as each genre. */
-  add_facts?: TagFact[];
-  /**
-   * What to test.
-   * 
-   * With none, the rule holds for every Title.
-   */
-  conditions: TagCondition[];
-  /** If all conditions must hold, or any one. */
-  match: RuleMatch;
-  /** Its own in the set: each Tag it gives names it. */
-  name: string;
-  /** Tags to remove that an earlier rule gave. */
-  remove?: Tag[];
-};
-
-/** A rule, by its set and name. */
-export type TagRuleRef = {
-  rule: string;
-  rule_set: TagRuleSetId;
-};
-
-/** Its Config item's name. */
-export type TagRuleSetId = string;
+/** Where a Title's Tag comes from. An Automation changes none of a person's. */
+export type TagOrigin = "classifier" | "rule" | "automation" | "added" | "removed";
 
 /** A Level's target and the band around it that counts as on target. */
 export type Target = {
@@ -4571,7 +4698,7 @@ export type Task = {
   last_alive_at: string | null;
   /** Of a queued `title.lookup`: what its last run came to, which it waits out. */
   look_up: AttemptOutcome | null;
-  /** Its Title's name, or its Media path's. */
+  /** Its Title's name, or the id of its Media path or Automation. */
   name: string;
   /** RFC 3339, UTC: it starts no sooner. */
   not_before: string | null;
@@ -4646,6 +4773,10 @@ export type TaskChange = {
   confirm_gone?: boolean;
   kind: "media_path.scan";
   media_path_id: MediaPathId;
+} | {
+  automation_id: AutomationId;
+  kind: "webhook.send";
+  webhook_id: WebhookId;
 };
 
 /** A `task_` id. */
@@ -4768,6 +4899,11 @@ export type Title = {
    * settle it: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
+  /**
+   * The language it was made in, as of the last match or refresh; absent when the source does
+   * not say, or names one Bowerbird does not know.
+   */
+  original_language?: Language | null;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
@@ -4783,13 +4919,13 @@ export type Title = {
   show_type?: ShowType | null;
   /** A show's, as of the last match or refresh; absent when the source does not say. */
   status?: ShowStatus | null;
-  /** The Tag rules', with what people added and without what they removed. */
+  /** What Automations and people added, without what people removed. */
   tags: Tag[];
   year: number | null;
 };
 
 /**
- * What the source says a Title is, as it words it. Tag rules read it; search ranks by
+ * What the source says a Title is, as it words it. Automations read it; search ranks by
  * `votes`.
  */
 export type TitleFacts = {
@@ -5034,16 +5170,11 @@ export type TitleSummary = {
   watched: WatchData | null;
 };
 
-/** What the rules made of one Tag. */
 export type TitleTag = {
-  /** The rules that gave it, in the order they ran. */
-  given_by: TagRuleRef[];
   origin: TagOrigin;
-  /** Whether the Title has it: not one a person or a rule took away. */
+  /** Whether the Title has it: not one a person took away. */
   shown: boolean;
   tag: Tag;
-  /** The rule that then took it away. */
-  taken_by?: TagRuleRef | null;
 };
 
 /**
@@ -5063,6 +5194,36 @@ export type TitleTasks = {
   reason: string | null;
   tasks: number;
   title_id: TitleId;
+};
+
+/**
+ * What an Automation's code reads of a Title. A fact the source does not give is an empty
+ * text or list; before a source was asked it is `null`, and only `kind`, `year`, `list`,
+ * `tags` and `name` can hold.
+ */
+export type TitleValues = {
+  /** Two-letter codes. */
+  country: string[] | null;
+  decade: string;
+  /** Its files in the Library. */
+  files: HeldFile[];
+  genre: string[] | null;
+  keyword: string[] | null;
+  kind: string;
+  /** The ids of the Lists it is or was on. */
+  list: string[];
+  name: string;
+  network: string[] | null;
+  /** Its English name. */
+  original_language: string | null;
+  rating: unknown;
+  seasons: SeasonYear[];
+  show_type: string | null;
+  status: string | null;
+  studio: string[] | null;
+  tags: string[];
+  votes: unknown;
+  year: unknown;
 };
 
 /** A Token as the list shows it. */
@@ -5205,6 +5366,9 @@ export type Tracks = {
   /** The first video track, the one `picture` and `color` describe. */
   video?: VideoTrack | null;
 };
+
+/** The step an Automation runs at. */
+export type Trigger = "title.changed" | "title.requested" | "title.identified" | "title.matched" | "title.download_started" | "title.download_stalled";
 
 /**
  * A Level's Rates as sizes for a two-hour film; absent for no limit or no target (a Level
@@ -5614,7 +5778,7 @@ export type WarningDetail = {
 /** A `warning_` id. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "setting_needed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "setting_needed" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
 
 /** A Title's watch data, stored and served alike. */
 export type WatchData = {
@@ -5625,6 +5789,46 @@ export type WatchData = {
   at: string | null;
   /** Its held Parts played: 1 for a watched film; for a show, of its `parts_available`. */
   parts: number;
+};
+
+/**
+ * Where an Automation's `webhook_send()` goes. A field of the item and not an argument of the
+ * function: a Secret stays with the address it was given for, and code can be anything.
+ */
+export type Webhook = {
+  /**
+   * More headers to send, each value a Secret.
+   * 
+   * Names are lower case.
+   */
+  headers?: Record<string, SecretName>;
+  /** Where it is sent. */
+  url: string;
+};
+
+/** The JSON a receiver gets, of the same shape at every trigger. */
+export type WebhookBody = {
+  /** When the step was reached. */
+  at: string;
+  /** Its name. */
+  automation: string;
+  /** The same if the request is ever sent twice. */
+  id: WebhookId;
+  /** `null` before a Release is chosen. */
+  release: ReleaseValues | null;
+  /** As the script read it. */
+  title: TitleValues;
+  trigger: Trigger;
+};
+
+/** A `webhook_` id: one request an Automation sends. */
+export type WebhookId = string;
+
+/** One request an Automation asked for. */
+export type WebhookRequest = {
+  body: WebhookBody;
+  /** Those the script set. */
+  headers: Record<string, string>;
 };
 
 /** An item a save wrote, or would with `plan`. */
@@ -5755,6 +5959,22 @@ export type AdapterListOutput = {
    * `adapter_contract` with `shipped` gives one to save again.
    */
   not_in_config: ShippedAdapter[];
+};
+
+export type AutomationCheckOutput = {
+  /** What runs: `code`, or what `form` makes. */
+  code: string;
+  /** Why it cannot run at all. */
+  error: ScriptError | null;
+  /** The test events, then `title_ids`: what it would do at each. */
+  events: SampleOutcome[];
+  /** What a script can call at this trigger. */
+  functions: string[];
+};
+
+export type AutomationListOutput = {
+  /** In the order they run. */
+  automations: AutomationRow[];
 };
 
 export type CacheClearOutput = {
@@ -6206,7 +6426,7 @@ export type MetadataLookupOutput = {
    */
   out_dates: Array<string | null>;
   /**
-   * Its Tags: the stored Title's when Bowerbird has it, else what the Tag rules make
+   * Its Tags: the stored Title's when Bowerbird has it, else what Automations make
    * of it, with the input's `tags` and without its `tags_removed`.
    */
   tags: Tag[];
@@ -6501,17 +6721,10 @@ export type SettingsSaveOutput = {
    * reset of one it lacks, is left out.
    */
   settings: string[];
-  /** The Titles whose Tags its Tag rules change: for a plan, and with `retag`. */
-  tag_changes?: TagChange[];
   /** With `plan`, those of `searches` never searched. */
   unknown?: number;
   /** `settings` with their values before and after. */
   values?: ChangedValue[];
-  /**
-   * Titles the Tag rules cannot read yet, and so not in `tag_changes`. Each is looked up by
-   * itself, within a day or so.
-   */
-  without_facts?: number;
 };
 
 export type ShadowLeaveOutput = {
@@ -7176,6 +7389,20 @@ export type WarningListOutput = {
   total: number;
 };
 
+export type WebhookKeyGetOutput = {
+  jwk: Jwk;
+  /** Its RFC 7638 thumbprint. Each signature names it. */
+  kid: string;
+  pem: string;
+};
+
+export type WebhookKeyRotateOutput = {
+  jwk: Jwk;
+  /** Its RFC 7638 thumbprint. Each signature names it. */
+  kid: string;
+  pem: string;
+};
+
 export type AdapterCheckInput = {
   /**
    * An unsaved Adapter, header and `source`. With `id`, it runs on that Adapter's
@@ -7228,6 +7455,14 @@ export type AdapterFixtureRemoveInput = {
 };
 
 export type AdapterListInput = Record<string, never>;
+
+export type AutomationCheckInput = {
+  draft: AutomationInput;
+  /** Titles to test too. */
+  title_ids?: TitleId[];
+};
+
+export type AutomationListInput = Record<string, never>;
 
 export type CacheClearInput = {
   /** As `cache_stats` names it. Omit for every cache. */
@@ -7748,18 +7983,10 @@ export type SettingsGetInput = Record<string, never>;
 export type SettingsSaveInput = {
   /** Config items to create, replace or delete. */
   config?: Change[];
-  /** With `retag`: move each Title in `tag_changes` with files to its new Media path. */
-  move_titles?: boolean;
   /** Check only: answers `errors`, or what the save would change, delete and start. */
   plan?: boolean;
   /** Dotted keys to return to their default. */
   reset?: string[];
-  /**
-   * Run the Tag rules over every Title once saved, also those saved before. Without it only
-   * new Titles take the change. With `plan` and nothing else, `tag_changes` lists the Titles
-   * that keep Tags from older rules.
-   */
-  retag?: boolean;
   /** Start what the plan counts, its searches and replacements: only a person may. */
   search?: boolean;
   /**
@@ -7889,7 +8116,7 @@ export type TitleCreateInput = {
    * air date, one tagged `anime` by its absolute number too.
    */
   tags?: Tag[];
-  /** Tags to take off, the Tag rules' too: its match does not bring them back. */
+  /** Tags to take off, those Automations add too: its match does not bring them back. */
   tags_removed?: Tag[];
   /** Tells remakes apart. */
   year?: number | null;
@@ -7984,7 +8211,7 @@ export type TitleListReleasesInput = {
   season?: number | null;
   /** For one not added. `daily` searches by air date. */
   tags?: Tag[];
-  /** For one not added: the Tag rules', taken off. */
+  /** For one not added: what Automations would add, taken off. */
   tags_removed?: Tag[];
   /** A Title in the Library, with or without a Want. */
   title_id?: TitleId | null;
@@ -8093,7 +8320,7 @@ export type TitleUpdateInput = {
    * Refused over 40 characters.
    */
   tags_added?: Tag[];
-  /** No Tag rule brings them back. */
+  /** No Automation brings them back. */
   tags_removed?: Tag[];
   title_id: TitleId;
   /** A film's Want: on or off. */
@@ -8173,6 +8400,10 @@ export type WarningListInput = {
   /** Only those about this Want or its Title. */
   want_id?: WantId | null;
 };
+
+export type WebhookKeyGetInput = Record<string, never>;
+
+export type WebhookKeyRotateInput = Record<string, never>;
 
 /** What the UI needs before it can show anything. */
 export type SessionState = {
@@ -8323,32 +8554,14 @@ export type AppearanceSettings = {
   theme: Theme;
 };
 
-/**
- * Rules that add and remove Tags by what the metadata source says of a Title, and the Lists it
- * is on. A Tag a person
- * added or removed on a Title stays whatever a rule says.
- */
-export type TagRuleSet = {
-  /** If its rules run. */
-  enabled: boolean;
-  /** What people call it. */
-  name: string;
-  /**
-   * The set with the highest number has the last word.
-   * 
-   * Sets run from the lowest number to the highest. Two of one number run by id. The built-in set always runs first.
-   */
-  priority: number;
-  /** Run top to bottom. */
-  rules: TagRule[];
-};
-
 /** The operations that change nothing. */
 export const READ_OPERATIONS: readonly string[] = [
   "adapter_check",
   "adapter_contract",
   "adapter_fixture_list",
   "adapter_list",
+  "automation_check",
+  "automation_list",
   "cache_stats",
   "compare_list",
   "compare_test",
@@ -8404,4 +8617,5 @@ export const READ_OPERATIONS: readonly string[] = [
   "user_list",
   "warning_get",
   "warning_list",
+  "webhook_key_get",
 ];

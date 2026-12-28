@@ -29,20 +29,20 @@ Crate `bowerbird-lists` reads and follows Lists. What a List does to a Title is 
 **Revisit if:** a source many people use gives names alone.
 
 ### Every List takes films and shows
-**Chose:** a List has no Kind. A Tag rule on the fact `list` sorts what came from it, and Media paths and Trackers go by Tag.
+**Chose:** a List has no Kind. An Automation with a condition on the fact `list` sorts what came from it, and Media paths and Trackers go by Tag.
 **Over:** a `kinds` field; filters by year, genre or date on the List.
-**Because:** a Tag rule says all of that already, and a second place to say it would differ from the first.
+**Because:** an Automation says all of that already, and a second place to say it would differ from the first.
 
 ### A Title remembers its Lists
-**Chose:** the `TitleRecord` holds the ids of the Lists it is or was on. A run notes a List on a Title found on it, and runs the Tag rules on that Title once.
-**Over:** a table of what each List held at its last reading; asking the List again for each rule.
-**Because:** the rules then read it as they read a genre, with no call. A Title taken off the list keeps its Tag, since a List only adds.
-**Revisit if:** a rule has to know what is on a list now.
+**Chose:** the `TitleRecord` holds the ids of the Lists it is or was on. A run notes a List on a Title found on it, and fires `title.changed` for that Title once.
+**Over:** a table of what each List held at its last reading; asking the List again for each condition.
+**Because:** a condition then reads it as it reads a genre, with no call. A Title taken off the list keeps its Tag, since a List only adds.
+**Revisit if:** a condition has to know what is on a list now.
 
 ### A List's id is not the list
-**Chose:** table `list_identity` holds what each id reads: the place, and for Plex the account behind the token. A save of a List and each run compare it (`listed::settle`). Another place or account takes the id off every Title and runs the Tag rules on those. A deleted List keeps its row, so its id given to another list is caught too. A reading that ends after such a change notes nothing.
+**Chose:** table `list_identity` holds what each id reads: the place, and for Plex the account behind the token. A save of a List and each run compare it (`listed::settle`). Another place or account takes the id off every Title and fires `title.changed` for those. A Tag it gave stays. A deleted List keeps its row, so its id given to another list is caught too. A reading that ends after such a change notes nothing.
 **Over:** the id alone; clearing at a delete; the token as the account.
-**Because:** a rule names the id, and a person uses a name again or edits an address. A delete changes no Title (above). A new token of one account opens the same watchlist, which drops what was watched, so its Titles would lose their Tag for nothing.
+**Because:** a condition names the id, and a person uses a name again or edits an address. A delete changes no Title (above). A new token of one account opens the same watchlist, which drops what was watched, so its Titles would leave the list for nothing.
 
 ## Reading
 
@@ -73,9 +73,9 @@ Crate `bowerbird-lists` reads and follows Lists. What a List does to a Title is 
 **Because:** a run asks for whole shows, so a list that took only pilots would ask for hundreds of seasons.
 
 ### The folder of a list stays behind
-**Chose:** the page names each list's root folder and says it is not brought in. The `?` beside it names the Tag rule.
+**Chose:** the page names each list's root folder and says it is not brought in. The `?` beside it names the Automation.
 **Over:** a folder on a List.
-**Because:** Tags pick the Media path, and a Tag rule on the fact `list` gives them.
+**Because:** Tags pick the Media path, and an Automation with a condition on `list` gives them.
 
 ### A list both follow is one List
 **Chose:** two that read the same become one, with the Tags of both. When their quality profiles took two Profiles, the Import refuses and names both. The person picks one Profile for the two, or takes one tick off.

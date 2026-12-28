@@ -36,7 +36,7 @@ async fn surface() -> Surface {
     };
     let caches = Caches::new(dir.path().join("cache"));
     let http = HttpClient::new().unwrap();
-    let store = bowerbird_wants::testing::store(&dir);
+    let store = bowerbird_wants::testing::store_with_automations(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
@@ -131,14 +131,9 @@ fn has_tag(tags: &Value, tag: &str) -> bool {
 }
 
 #[tokio::test]
-async fn a_talk_show_is_tagged_talk_show_and_daily() {
+async fn a_talk_show_is_tagged_daily() {
     let bowerbird = surface().await;
     let preview = bowerbird.lookup(9400004).await;
-    assert!(
-        has_tag(&preview["tags"], "talk-show"),
-        "{}",
-        preview["tags"]
-    );
     assert!(has_tag(&preview["tags"], "daily"), "{}", preview["tags"]);
     assert_eq!(preview["title"]["facts"]["show_type"], "talk_show");
 
@@ -146,7 +141,6 @@ async fn a_talk_show_is_tagged_talk_show_and_daily() {
     let title = json!(title);
     assert_eq!(title["kind"], "show", "the Kind asked for wins");
     assert_eq!(title["show_type"], "talk_show");
-    assert!(has_tag(&title["tags"], "talk-show"), "{}", title["tags"]);
     assert!(has_tag(&title["tags"], "daily"), "{}", title["tags"]);
 
     let refreshed = bowerbird
@@ -162,21 +156,9 @@ async fn a_talk_show_is_tagged_talk_show_and_daily() {
 }
 
 #[tokio::test]
-async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
+async fn a_miniseries_is_placed_in_a_season_folder() {
     let bowerbird = surface().await;
-    let preview = bowerbird.lookup(9400005).await;
-    assert!(
-        has_tag(&preview["tags"], "miniseries"),
-        "{}",
-        preview["tags"]
-    );
-
     let (title, parts) = bowerbird.matched("Cold Reactor", 9400005).await;
-    assert!(
-        title.tags.iter().any(|tag| tag.as_str() == "miniseries"),
-        "{:?}",
-        title.tags
-    );
     let parsed =
         bowerbird_profiles::parser::ShowParser.parse("Cold.Reactor.S01E01.1080p.WEB-DL-GROUP");
     let path = placed_path(

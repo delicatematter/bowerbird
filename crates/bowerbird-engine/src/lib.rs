@@ -1,6 +1,7 @@
 //! The engine: Jobs that walk their Parts through the Stages over the plugin points,
 //! recording a step result for every Step.
 
+mod automated;
 mod client_switch;
 mod cross_seed;
 mod decide;
@@ -45,6 +46,7 @@ mod tracker_line;
 mod transfer;
 mod tuning;
 mod verify;
+mod webhook_task;
 
 pub use decide::tracker_order_of;
 pub use download_settings::DownloadSettings;

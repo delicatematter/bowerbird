@@ -15,6 +15,7 @@ export function SecretBox(props: {
   typed: string;
   onType: (text: string) => void;
   disabled?: boolean;
+  refused?: boolean;
   describedBy?: string;
 }) {
   const [focused, setFocused] = useState(false);
@@ -28,6 +29,7 @@ export function SecretBox(props: {
       aria-describedby={props.describedBy}
       value={masked ? SECRET_MASK : props.typed}
       disabled={props.disabled}
+      aria-invalid={props.refused || undefined}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onChange={(event) => props.onType(event.target.value)}

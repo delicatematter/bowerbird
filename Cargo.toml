@@ -3,13 +3,14 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.19.0"
+version = "0.20.0"
 edition = "2024"
 rust-version = "1.101"
 publish = false
 license = "MIT"
 
 [workspace.dependencies]
+bowerbird-automations = { path = "crates/bowerbird-automations" }
 bowerbird-auth = { path = "crates/bowerbird-auth" }
 bowerbird-compare = { path = "crates/bowerbird-compare" }
 bowerbird-core = { path = "crates/bowerbird-core" }
@@ -22,6 +23,7 @@ bowerbird-metadata = { path = "crates/bowerbird-metadata" }
 bowerbird-files = { path = "crates/bowerbird-files" }
 bowerbird-relay = { path = "crates/bowerbird-relay" }
 bowerbird-profiles = { path = "crates/bowerbird-profiles" }
+bowerbird-script = { path = "crates/bowerbird-script" }
 bowerbird-secrets = { path = "crates/bowerbird-secrets" }
 bowerbird-settings = { path = "crates/bowerbird-settings" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }

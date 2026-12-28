@@ -933,7 +933,6 @@ async fn a_newer_build_reads_every_kept_row() {
             "profile/4k-web",
             "profile/any",
             "profile/kept-hd",
-            "tag_rule_set/built-in",
             "tracker/alpha",
             "tracker/example",
         ],
@@ -1429,7 +1428,12 @@ fn tracker_script_copy() -> tempfile::TempDir {
 
 /// Whether it is an Adapter this build ships, which a start adds beside those kept.
 fn placed_at_start(kind: &str, id: &str) -> bool {
-    kind == "adapter" && (bowerbird_indexers::SHIPPED.iter()).any(|(shipped, _)| *shipped == id)
+    let shipped = match kind {
+        "adapter" => bowerbird_indexers::SHIPPED,
+        "automation" => bowerbird_automations::SHIPPED,
+        _ => &[],
+    };
+    shipped.iter().any(|(shipped, _)| *shipped == id)
 }
 
 /// Each Config item of a kind, by id, with its refusals.

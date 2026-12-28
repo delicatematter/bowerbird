@@ -33,7 +33,7 @@ export function SettingsGroup({
   add,
   children,
   ...box
-}: { title: ReactNode; add?: ReactNode; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+}: { title?: ReactNode; add?: ReactNode; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
   const rows = useRef<HTMLDivElement>(null);
   useKeyColumn(rows);
   return (

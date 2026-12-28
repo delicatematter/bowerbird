@@ -1044,6 +1044,54 @@ async fn a_downloads_want_and_parts_read_its_word_as_download_list_serves_it() {
     }
 }
 
+/// `title.download_stalled` fires once, when a Download stalls, with no byte or part way, not while
+/// it is still downloading, and not again after a restart. The Download stays.
+#[tokio::test]
+async fn a_stall_fires_its_automations_once() {
+    for bytes in [0, GB] {
+        stalls_once(bytes).await;
+    }
+}
+
+async fn stalls_once(bytes: u64) {
+    let mut offered = offered(BOTH[0], World::new(), None).await;
+    let item = json!({
+        "name": "Stalls", "trigger": "title.download_stalled",
+        "code": "fn run(event) { [webhook_send()] }",
+        "webhook": {"url": "https://one.example/"},
+    });
+    let one: bowerbird_automations::Automation = serde_json::from_value(item).unwrap();
+    let id = bowerbird_core::id::AutomationId::new("one");
+    (offered.store)
+        .call(move |c| bowerbird_wants::automation::write(c, &id, &one))
+        .await
+        .unwrap();
+    let store = offered.store.clone();
+    let webhooks = async || -> u32 {
+        (store)
+            .call(|c| Ok(c.query_row("SELECT count(*) FROM webhook", [], |row| row.get(0))?))
+            .await
+            .unwrap()
+    };
+    tokio::time::pause();
+    offered.round().await;
+    offered.status(DownloadState::Downloading, bytes);
+    offered.round().await;
+    assert_eq!(webhooks().await, 0, "downloading");
+    tokio::time::advance(2 * HOUR).await;
+    for _ in 0..3 {
+        offered.round().await;
+    }
+    assert_eq!(webhooks().await, 1, "{bytes}: stalled");
+    offered.rig.restart();
+    for _ in 0..3 {
+        offered.round_after(2 * 60 * 60).await;
+    }
+    tokio::time::resume();
+    assert_eq!(webhooks().await, 1, "{bytes}: after a restart");
+    assert_eq!(offered.client.removed().len(), 0, "{bytes}: it stays");
+}
+
 /// A Download the client stopped on its own error opens the client's Warning, yet holds back no
 /// other Job, and only its own Want reads Error: the client answers, so another Want
 /// downloading reads Downloading, not Client down.

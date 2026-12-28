@@ -62,6 +62,7 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 - [events.md](events.md): what is logged, and what a page hears
 - [operations.md](operations.md): one definition for REST and MCP
 - [plugins.md](plugins.md): the traits outside services sit behind
+- [automations.md](automations.md): what runs at a trigger, and what it may do
 - [ui.md](ui.md): decisions behind every page
 - [ui-library.md](ui-library.md): the Library and a Title's page
 - [ui-settings.md](ui-settings.md): Settings and the Tuner

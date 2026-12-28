@@ -6,7 +6,7 @@ import { PageHead, SettingsGroup } from "../page-head";
 import { ConfigList, Feedback, LetsEncrypt, Server, MediaPaths, MetadataSources, fieldAt } from "../pages/SettingsBlocks";
 import { SettingsLayout, SettingsPane } from "../pages/Settings";
 import { Schedules } from "../pages/Schedules";
-import { TagRules } from "../pages/TagRules";
+import { Automations } from "../pages/Automations";
 import { Scoring } from "../pages/Tuner";
 import { WarningItem } from "../pages/Warnings";
 import { at } from "../tree";
@@ -136,8 +136,8 @@ export function SettingsSamples() {
             <LetsEncrypt />
           </DraftProvider>
         </View>
-        <View name="TagRules" from="pages/TagRules.tsx">
-          <TagRules />
+        <View name="Automations" from="pages/Automations.tsx">
+          <Automations />
         </View>
         <View name="MetadataSources, Feedback" from="pages/SettingsBlocks.tsx">
           <DraftProvider onSaved={nothing}>

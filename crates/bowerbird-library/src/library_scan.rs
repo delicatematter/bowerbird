@@ -16,8 +16,8 @@ use bowerbird_core::{
     ParsedRelease, PartState, ReplacedFile, Resolution, WarningKind,
 };
 use bowerbird_profiles::parser::ShowParser;
-use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning, Subject};
+use bowerbird_wants::{automation, want};
 use regex::Regex;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -1666,6 +1666,9 @@ fn record_scan(
     // Written above but not listed: see `unmatched::NOT_IGNORED`.
     let ignored = unmatched::ignored(&transaction, media_path_id)?;
     adoption.unmatched.retain(|u| !ignored.covers(&u.path));
+    // Once the gone files are marked, so a script reads those the Title has now.
+    let adopted = adoption.adopted.iter().map(|a| &a.title_id);
+    logged.extend(automation::titles_changed(&transaction, adopted)?);
     let titles: BTreeSet<_> = adoption
         .adopted
         .iter()
@@ -4118,6 +4121,59 @@ mod tests {
     fn new_episode(media_path: &Path, show: &str, episode: u32) {
         let file = format!("{show}/Season 01/{show}.S01E{episode:02}.720p.mkv");
         touch(media_path, &file, 900);
+    }
+
+    /// `title.changed` fires for a matched Title a scan adds a file to, and the script reads the
+    /// files it has now.
+    #[tokio::test]
+    async fn a_file_a_scan_adds_to_a_matched_title_runs_the_tags_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("shows");
+        let store = two_shows(&dir, &media_path).await;
+        let matched = |c: &Connection| {
+            let ids = ExternalIds::default();
+            want::title_named(c, Kind::Show, "Made Up Show", None, &ids)
+        };
+        store
+            .call(move |c| {
+                let id = matched(c)?.unwrap().id;
+                let metadata = TitleMetadata::new(Kind::Show, "Made Up Show", None);
+                let bus = EventBus::default();
+                want::match_adopted(c, &bus, &id, &metadata, None, "2026-01-01", None)?;
+                let item = serde_json::json!({
+                    "name": "Files", "trigger": "title.changed",
+                    "code": "fn run(event) {
+                        [tag_remove(event.title.tags), tag_add(`files-${event.title.files.len()}`)]
+                    }",
+                });
+                let one = serde_json::from_value(item)?;
+                let id = bowerbird_core::id::AutomationId::new("files");
+                bowerbird_wants::automation::write(c, &id, &one)
+            })
+            .await
+            .unwrap();
+        let files_tag = async || {
+            let title = store.call(move |c| matched(c)).await.unwrap().unwrap();
+            let mut tags = title.tags.iter().map(ToString::to_string);
+            tags.find(|tag| tag.starts_with("files-"))
+        };
+        let scan = scanner(
+            &store,
+            &[("shows", media_path.clone())],
+            Tagged(BTreeMap::new()),
+        );
+
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(files_tag().await, None, "no new file");
+        new_episode(&media_path, "Made Up Show", 1);
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(files_tag().await.as_deref(), Some("files-2"));
+        // Ten at once come in chunks.
+        ten_new_episodes(&media_path);
+        fs::remove_file(media_path.join("Made Up Show/Season 01/Made Up Show.S01E09.720p.mkv"))
+            .unwrap();
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(files_tag().await.as_deref(), Some("files-8"), "one went");
     }
 
     /// Ten new episodes of [`two_shows`]: four chunks of at most [`CHUNK`] (3).
@@ -6711,7 +6767,7 @@ mod tests {
                         None,
                     )?;
                     assert_eq!(want.title.kind, Kind::Show);
-                    // The scan's guess is added, so the match's Tag rules keep it.
+                    // The scan's guess is added, so an Automation at the match keeps it.
                     let numbering = want.title.numbering().tag();
                     assert_eq!(numbering.as_ref().map(Tag::as_str), guessed);
                     for part in want::parts(connection, &want.title.id)? {

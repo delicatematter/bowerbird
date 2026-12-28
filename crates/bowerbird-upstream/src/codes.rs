@@ -1,8 +1,8 @@
-//! TheTVDB's words, as its API passes them on, read into the Tag rules'.
+//! TheTVDB's words, as its API passes them on, read into Bowerbird's.
 
 use crate::metadata_types::metadata::ShowType;
 
-/// ISO 3166-1 alpha-3, lowercase as TheTVDB sends it, to alpha-2, which Tag rules read.
+/// ISO 3166-1 alpha-3, lowercase as TheTVDB sends it, to alpha-2, which Automations read.
 /// Only the countries most shows come from: any other is left out, never guessed.
 pub fn country(code: &str) -> Option<&'static str> {
     Some(match code {

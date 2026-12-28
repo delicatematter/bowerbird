@@ -8,6 +8,11 @@ use bowerbird_core::Limit;
 use serde_json::Value;
 
 const UNPAGED: &[(&str, &str)] = &[
+    ("automation_list", "Config, written by a person"),
+    (
+        "automation_check",
+        "a handful of test events, and one per Title named",
+    ),
     (
         "adapter_list",
         "Config: placed at setup or written by a person",

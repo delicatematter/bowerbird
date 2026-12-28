@@ -291,6 +291,7 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 - [FAQ](https://bowerbird.sh/faq)
 - [How it behaves](BEHAVIORS.md)
 - [Metrics and alerts](docs/metrics.md)
+- [Receive a webhook](docs/webhooks.md)
 - [The demo library](docs/demo-library.md)
 - [Ideas for later](IDEAS.md)
 - [Report a bug or ask for a feature](CONTRIBUTING.md)

@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  LastRun,
   Counts,
   SourceList,
   NameLeftOut,
@@ -159,13 +160,13 @@ export const ADDED_LABEL = "Added";
 /** The Tuner's Save, when only its last step failed. */
 export const DEFAULT_NOT_SAVED = "Saved. Default Profile unchanged";
 
-/** Why one of Radarr's or Sonarr's Tag rules is not brought in. */
+/** Why one of Radarr's or Sonarr's rules is not brought in. */
 export const RULE_LEFT_OUT: Record<RuleLeftOut, string> = {
   quality_profile: "Not imported: tests a quality profile",
   root_folder: "Not imported: tests a root folder",
   monitored: "Not imported: tests the monitored state",
   runtime: "Not imported: tests the length",
-  other: "Not imported: no Tag rule can say it",
+  other: "Not imported: no condition can say it",
 };
 
 /** What a List's Preview counts, in its order. */
@@ -249,6 +250,8 @@ export const CANCELING_LABEL = "Canceling…";
 /** What a delete's button reads while it runs, by its word at rest. */
 export const DELETING_LABEL = { Delete: "Deleting…", Remove: "Removing…", Revoke: "Revoking…" } as const;
 export type DeleteWord = keyof typeof DELETING_LABEL;
+
+export const ROTATING_LABEL = "Rotating…";
 
 /** In a Tracker's delete dialog. */
 export const TRACKER_SECRETS_GO = "Also deletes the Secrets only it uses";
@@ -699,6 +702,8 @@ export function changeWords(change: TaskChange): string {
       return "Keep";
     case "title.lookup":
       return "Look up details";
+    case "webhook.send":
+      return "Send webhook";
     case "title.refresh":
       return "Refresh";
     case "title.search":
@@ -725,6 +730,7 @@ const TASK_NOUN: Record<TaskChange["kind"], string> = {
   "title.search_missing": "search",
   "title.preview": "search",
   "media_path.scan": "scan",
+  "webhook.send": "webhook",
 };
 
 export const cancelTaskWords = (change: Pick<TaskChange, "kind">): string => `Cancel ${TASK_NOUN[change.kind]}`;
@@ -1619,7 +1625,7 @@ const CONFIG_KIND_WORDS: Record<string, string> = {
   adapter: "Adapter",
   profile: "Profile",
   library: "Library",
-  tag_rule_set: "Tag rule set",
+  automation: "Automation",
   jellyfin_sink: "Jellyfin server",
   plex_server: "Plex server",
   list: "List",
@@ -1851,6 +1857,8 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   media_path_full: "Full",
   files_copied: "Copied",
   hardlink_refused: "Refused",
+  automation_failed: "Failed",
+  webhook_failed: "Webhook failed",
 };
 
 /** What was found, for a Warning that names no reason, Title, Release or file. */
@@ -1914,6 +1922,8 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   media_path_full: "no longer full",
   files_copied: "no longer copied",
   hardlink_refused: "closed",
+  automation_failed: "closed",
+  webhook_failed: "sent",
 };
 
 /** A `setting_needed`'s subject: each key `SettingsSection::needs` names, in words. */
@@ -1950,15 +1960,35 @@ export function warningWord(warning: Pick<Warning, "kind" | "client" | "reason">
   return WARNING_KIND_LABEL[warning.kind];
 }
 
-/** A Warning's reason; a failing Tracker's goes on with the Adapter's own words, such as how to sign in again. */
+/** Whether a Warning is about an Automation: its reason is the Automation's id. */
+export const isAutomations = (kind: WarningKind) => kind === "automation_failed" || kind === "webhook_failed";
+
+/** An Automation's Warning's message as the Automation's name and its error. */
+export function failedAutomation(message: string): { name: string; error: string } {
+  const at = /: (line \d+|webhook: )/.exec(message)?.index ?? message.indexOf(": ");
+  if (at < 0) return { name: message, error: "" };
+  return { name: message.slice(0, at), error: runError(message.slice(at + 2)) };
+}
+
+/** An Automation's error, its place as its page writes it: "4:67 no such function". */
+const runError = (error: string) => shownError(error.replace(/^line (\d+)(?:, column (\d+))?: /, (_, line, column) => (column ? `${line}:${column} ` : `${line} `)));
+
+/** Why its last run failed, and its last webhook. */
+export const runErrors = (run: LastRun | null | undefined): string[] => [run?.error, run?.webhook_error].flatMap((error) => (error ? [runError(error)] : []));
+
+/** A Warning's reason, without the "webhook" its pill says; a failing Tracker's goes on with the Adapter's own words, such as how to sign in again. */
 export function warningReason(warning: Pick<Warning, "kind" | "indexer_id" | "reason" | "message">): string {
   const lead = `${warning.indexer_id}: `;
   const whole = warning.kind === "indexer_failing" && warning.message.startsWith(`${lead}${warning.reason}: `);
+  if (isAutomations(warning.kind)) return failedAutomation(warning.message).error.replace(/^webhook: /i, "");
   return shownError(whole ? warning.message.slice(lead.length) : (warning.reason ?? ""));
 }
 
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
+
+/** Who opens an Event's line, where no person's or Token's name is known. */
+export const unnamedCaller = (by: string) => (by === "automation" ? "An Automation" : by);
 
 export type TrackerState = "unset" | "ignored" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "working" | "not_read";
 

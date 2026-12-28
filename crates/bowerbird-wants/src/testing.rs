@@ -119,6 +119,41 @@ pub const AREAS: &[Tables] = &[
     area!("lists", "bowerbird-lists"),
 ];
 
+/// The Automations a new install starts with.
+#[cfg(feature = "testing")]
+#[allow(
+    clippy::expect_used,
+    reason = "for tests: a shipped file that does not read fails one"
+)]
+pub fn shipped_automations() -> Vec<(
+    bowerbird_core::id::AutomationId,
+    bowerbird_automations::Automation,
+)> {
+    (bowerbird_automations::SHIPPED.iter())
+        .map(|(id, yaml)| {
+            let one = serde_saphyr::from_str(yaml).expect("a shipped Automation reads");
+            (bowerbird_core::id::AutomationId::new(*id), one)
+        })
+        .collect()
+}
+
+/// [`store`] with [`shipped_automations`] in it.
+#[cfg(feature = "testing")]
+#[allow(
+    clippy::expect_used,
+    reason = "for tests: a store that does not take them fails one"
+)]
+pub fn store_with_automations(dir: impl AsRef<Path>) -> Store {
+    let store = store(dir);
+    store
+        .call_at_start(|connection| {
+            (shipped_automations().iter())
+                .try_for_each(|(id, one)| crate::automation::write(connection, id, one))
+        })
+        .expect("the store takes them");
+    store
+}
+
 /// `bowerbird.db` in `dir`.
 #[allow(
     clippy::expect_used,

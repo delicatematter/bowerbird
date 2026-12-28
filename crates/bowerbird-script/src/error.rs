@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::script::host::{MAX_VALUE_DEPTH, nests_deeper};
+use crate::host::{MAX_VALUE_DEPTH, nests_deeper};
 use bowerbird_core::{ErrorKind, OperationError, Span};
 use rhai::{EvalAltResult, ParseError, Position};
 use schemars::JsonSchema;
@@ -55,7 +55,7 @@ impl fmt::Display for ScriptError {
 }
 
 impl ScriptError {
-    pub(crate) fn new(kind: ScriptErrorKind, message: impl Into<String>) -> Self {
+    pub fn new(kind: ScriptErrorKind, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
@@ -77,11 +77,11 @@ impl ScriptError {
         self
     }
 
-    pub(crate) fn from_parse(error: &ParseError) -> Self {
+    pub fn from_parse(error: &ParseError) -> Self {
         Self::new(ScriptErrorKind::Syntax, error.err_type().to_string()).at(error.position())
     }
 
-    pub(crate) fn from_eval(error: EvalAltResult, wall_time: Span) -> Self {
+    pub fn from_eval(error: EvalAltResult, wall_time: Span) -> Self {
         // Errors inside a script function arrive wrapped once per call frame; the innermost
         // one carries the position that points at the faulty line.
         let mut inner = error;

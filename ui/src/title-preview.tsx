@@ -5,8 +5,7 @@ import { PathName, ReleaseName } from "./common";
 import { HitAndRuns } from "./hit-and-runs";
 import { Progress } from "./progress";
 import { TableRow } from "./table-row";
-import { TagLine } from "./tag-preview";
-import { searchLine, type SettingChange } from "./title-draft";
+import { searchLine, type SettingChange, type tagsMarked } from "./title-draft";
 import type { TitleUpdateOutput } from "./types";
 import { DOWNLOAD_LINE, OTHER_DISK, PREVIEW_WORDS, REMOVED_ONCE_REPLACED, RULED_OUT_LABEL, SAME_DISK, countOf, sizeLabel } from "./words";
 
@@ -167,3 +166,24 @@ function Settings({ rows }: { rows: SettingChange[] }) {
     </table>
   );
 }
+
+/** A Title's Tags as a save changes them: those that come marked, then those that stay, then those that go struck. */
+const TagLine = ({ removed, added, kept }: ReturnType<typeof tagsMarked>) => (
+  <span className="media-line">
+    {added.map((tag) => (
+      <span key={tag} className="tag type-small edited">
+        {tag}
+      </span>
+    ))}
+    {kept.map((tag) => (
+      <span key={tag} className="tag type-small">
+        {tag}
+      </span>
+    ))}
+    {removed.map((tag) => (
+      <span key={tag} className="tag type-small edited">
+        <s>{tag}</s>
+      </span>
+    ))}
+  </span>
+);

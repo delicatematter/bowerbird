@@ -54,7 +54,7 @@ pub const METADATA_UNREFRESHED_LIMIT: i64 = 150 * DAY;
 /// The fields of a [`Title`] by which a Metadata source describes it, as serialized. Its
 /// id, Kind, name, year and ids name it and stay; these go from an Event past
 /// [`METADATA_UNREFRESHED_LIMIT`] and from a Title as `want::forget_described` says.
-pub const DESCRIBED: [&str; 7] = [
+pub const DESCRIBED: [&str; 8] = [
     "poster",
     "aliases",
     "language_names",
@@ -62,6 +62,7 @@ pub const DESCRIBED: [&str; 7] = [
     "status",
     "genre",
     "rating",
+    "original_language",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -95,7 +96,7 @@ pub struct Title {
     /// Several of the metadata source's Titles fit its name and the source's first does not
     /// settle it: nothing matches it on its own until someone picks one.
     pub needs_pick: bool,
-    /// The Tag rules', with what people added and without what they removed.
+    /// What Automations and people added, without what people removed.
     pub tags: Vec<Tag>,
     /// See ShowType; as of the last match or refresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -112,6 +113,10 @@ pub struct Title {
     /// As of the last match or refresh; absent when the source gives none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<Rating>,
+    /// The language it was made in, as of the last match or refresh; absent when the source does
+    /// not say, or names one Bowerbird does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_language: Option<Language>,
 }
 
 /// Where the metadata source placed a Title among the results sharing its Kind, name and
@@ -152,6 +157,7 @@ impl Title {
             namesakes: None,
             genre: None,
             rating: None,
+            original_language: None,
         }
     }
 

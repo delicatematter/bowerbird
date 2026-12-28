@@ -342,6 +342,8 @@ entity_id! {
     TaskId = "task",
     /// A `feedback_` id: one report an agent sent about Bowerbird.
     FeedbackId = "feedback",
+    /// A `webhook_` id: one request an Automation sends.
+    WebhookId = "webhook",
 }
 
 generated_id! {
@@ -361,6 +363,7 @@ generated_id! {
     ScheduleRunId,
     TaskId,
     FeedbackId,
+    WebhookId,
 }
 
 impl ReleaseId {
@@ -403,7 +406,8 @@ config_id! {
     /// As media_path_list names it.
     MediaPathId,
     /// Its Config item's name.
-    TagRuleSetId,
+    /// Its Config item's name.
+    AutomationId,
     /// A Jellyfin sink's id: its Config item's name.
     JellyfinSinkId,
     /// A Plex server's id: its Config item's name.

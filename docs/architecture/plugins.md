@@ -38,7 +38,7 @@ The engine knows only the traits. Config and settings pick what stands behind ea
 ## Scripts
 
 ### Rhai for scripting
-**Chose:** Rhai for Adapters.
+**Chose:** Rhai for Adapters and Automations.
 **Over:** Luau, through `mlua`.
 **Because:** Rhai is pure Rust, so no C++ is compiled into the binary. It has no I/O of its own to lock away.
 **Revisit if:** agents write Rhai clearly worse than they would Lua.

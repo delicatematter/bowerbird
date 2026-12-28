@@ -3,6 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::metadata_types::date;
+use crate::metadata_types::language::Language;
 use crate::metadata_types::title::{ExternalIds, Kind, LanguageName};
 use crate::text_enum;
 
@@ -167,7 +168,7 @@ pub struct OrderedEpisode {
     pub number: u32,
 }
 
-/// What the source says a Title is, as it words it. Tag rules read it; search ranks by
+/// What the source says a Title is, as it words it. Automations read it; search ranks by
 /// `votes`.
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,6 +195,11 @@ pub struct TitleFacts {
 }
 
 impl TitleFacts {
+    /// `original_language` as a Language; none for one Bowerbird does not know.
+    pub fn own_language(&self) -> Option<Language> {
+        (self.original_language.as_deref()).and_then(Language::named)
+    }
+
     /// The Title's genre: the source's first.
     pub fn genre(&self) -> Option<String> {
         self.genres

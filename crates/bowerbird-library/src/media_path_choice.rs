@@ -251,7 +251,7 @@ pub fn by_rules(library: &Library, naming: &NamingSettings, title: &Title) -> By
 }
 
 /// Where [`by_rules`] ends.
-pub fn lands(library: &Library, title: &Title) -> Option<Landing> {
+fn lands(library: &Library, title: &Title) -> Option<Landing> {
     steps(library, title).lands
 }
 

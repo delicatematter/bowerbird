@@ -43,7 +43,7 @@ A Library file changes in five cases only:
 
 1. A better Release, or one that was picked, replaces it.
 2. A Title is removed while `storage.delete_files_of_removed_titles` is on. It is on by default. Tools: `title_delete`, or a `title.remove` Task.
-3. A move to another Media path. Tools: `title_move`, `title_update` with `media_path_id`, a `file.move` Task, or `settings_save` with `move_titles`.
+3. A move to another Media path. Tools: `title_move`, `title_update` with `media_path_id`, or a `file.move` Task.
 4. One of two files for the same film or episode is kept, and the other is deleted while the setting in case 2 is on. Tool: a `file.keep` Task.
 5. The files of a season no longer wanted are deleted. Tool: `title_update` with `seasons_deleted`. The setting does not matter here.
 
@@ -62,9 +62,9 @@ A Tracker can count that as a hit and run. A plan says so in `hit_and_run`. Tell
 
 | Class | Tools | Meaning |
 |---|---|---|
-| Read | 44 | Reads what Bowerbird has. Call it freely. |
+| Read | 47 | Reads what Bowerbird has. Call it freely. |
 | Live read | 15 | Changes no setting, Want or Library file. Calls another service or tests a folder. Call it when you need it, not in a loop. |
-| Settings | 13 | Changes settings or records. Starts no Download and touches no media file. |
+| Settings | 14 | Changes settings or records. Starts no Download and touches no media file. |
 | Download | 12 | Can start a Download, now or later. A better file then replaces the held one. |
 | Files | 12 | Can move or delete Library files, or delete a Download's files. Many also start Downloads. |
 | Person | 4 | Needs a signed-in person. An agent is refused. |
@@ -110,6 +110,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `task_cancel` | Settings | Cancels queued Tasks. `all: true` cancels every one but the `background` ones. | Queue them again | `task_list` |
 | `user_set` | Settings | Changes a user. A Token can change only the display name. | Set the old name | `user_list` |
 | `warning_dismiss` | Settings | Sets a Warning aside. It stays open. | `undo: true` | `warning_get` |
+| `webhook_key_rotate` | Settings | Signs webhooks with a new key from now on. Every receiver must take the new public key. The old key is lost. | No | `webhook_key_get` |
 | `token_add` | Person | Makes a Token. Refused to an agent. | `token_remove` | `token_list` |
 | `token_remove` | Person | Ends a Token. Refused to an agent. | No | `token_list` |
 | `user_add` | Person | Adds a user. Refused to an agent. | `user_remove` | `user_list` |
@@ -133,6 +134,8 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `adapter_contract` | Read | How to write an Adapter. | Nothing to undo | None |
 | `adapter_fixture_list` | Read | Stored test responses of an Adapter. | Nothing to undo | None |
 | `adapter_list` | Read | Adapters and the Trackers that use them. | Nothing to undo | None |
+| `automation_check` | Read | Tests an Automation on test events. Does nothing for real. | Nothing to undo | None |
+| `automation_list` | Read | Automations in the order they run, and when each last ran. | Nothing to undo | None |
 | `cache_stats` | Read | Size and use of each cache. | Nothing to undo | None |
 | `compare_list` | Read | Bowerbird's choices beside Radarr's and Sonarr's. | Nothing to undo | None |
 | `config_list` | Read | Config items and their errors. | Nothing to undo | None |
@@ -173,6 +176,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `user_list` | Read | Users. | Nothing to undo | None |
 | `warning_get` | Read | One open Warning. | Nothing to undo | None |
 | `warning_list` | Read | Open Warnings and the answers each takes. | Nothing to undo | None |
+| `webhook_key_get` | Read | The public key that checks this install's webhooks, as a JWK and as PEM. | Nothing to undo | None |
 
 ## Shadow and Active
 
@@ -283,6 +287,12 @@ To leave a missing file missing, do not answer. Nothing is downloaded for it unt
 
 A new Tracker with its Feed on starts one search of everything missing. A stored Secret stays when you save the Tracker without sending it, as long as the Tracker still names it. A Secret that nothing names after the save is deleted. A change of the Tracker's address needs its Secrets again.
 
+### Write an Automation
+
+1. `automation_list`, and `config_schema` for kind `automation`. `automation_check` lists the functions a Script has.
+2. `automation_check` with the item as `draft`. It runs every test event, and any `title_ids` you give, and does nothing for real.
+3. `settings_save`. It is refused while a test event fails.
+
 ## What a save can start
 
 `settings_save` is one tool with many effects:
@@ -292,7 +302,7 @@ A new Tracker with its Feed on starts one search of everything missing. A stored
 | `server.mode: active` | A restart. Then Downloads for everything missing. |
 | A new Tracker with its Feed on, or a Feed turned on for the first time | One search for everything missing, a Title a minute |
 | A List that is on | It is read at once. Each film and show that is new on it becomes wanted. Call `list_preview` first. |
-| Tag rules with `retag` and `move_titles` | File moves are queued |
+| An Automation | It runs from then on when its trigger fires. No Title changes at the save. Call `automation_check` first. |
 | A Media path taken out of the Library item | Its files stay on disk and in the Library, but are no longer scanned |
 | The Prowlarr connection deleted | Its Trackers and their keys are deleted |
 | A Config item set to null | The item is deleted, and so are Secrets only it named |

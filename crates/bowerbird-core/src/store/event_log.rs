@@ -535,6 +535,7 @@ mod tests {
             status: Some(ShowStatus::Ended),
             genre: Some("Science Fiction".into()),
             rating: Rating::out_of_ten(7.8, 100),
+            original_language: Some(crate::language::Language::English),
             ..title.clone()
         }
     }

@@ -155,12 +155,12 @@ async fn a_want_for_a_read_only_default_is_refused_with_its_name() {
     rig.call("title_create", lanterns).await;
 }
 
-/// `kids` takes the films tagged so, by a person or the rules; the default `films` the rest.
+/// `kids` takes the films tagged so, by a person or an Automation; the default `films` the rest.
 #[tokio::test]
 async fn a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_path() {
     let (none, kids) = (json!([]), json!(["kids"]));
     for (case, read_only, genre, tags, removed, goes_to) in [
-        ("the rules'", "films", "Family", &none, &none, "kids"),
+        ("an Automation's", "films", "Family", &none, &none, "kids"),
         ("a person's", "films", "Drama", &kids, &none, "kids"),
         ("no Tag", "films", "Drama", &none, &none, "films"),
         ("into it", "kids", "Family", &none, &none, "kids"),
@@ -172,6 +172,10 @@ async fn a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_pat
                 titles: vec![film(0, genre)],
             });
         });
+        let family = json!({"name": "Kids", "trigger": "title.changed", "form": {
+            "conditions": [{"fact": "genre", "test": "is", "values": ["Family"]}], "add": ["kids"],
+        }});
+        rig.automate("kids", family).await;
         probed(&rig, read_only, true).await;
         let (name, year) = FILMS[0];
         let ask = json!({
