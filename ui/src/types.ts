@@ -5828,7 +5828,7 @@ export type EventListOutput = {
   items: LoggedEvent[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
-  /** RFC 3339, UTC: when the oldest Event kept was logged. Absent while the log is empty. */
+  /** RFC 3339, UTC: when the oldest Event a list can show was logged. Absent when none. */
   oldest_at: string | null;
   /** Across every page. */
   total: number;

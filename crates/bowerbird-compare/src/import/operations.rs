@@ -1148,7 +1148,7 @@ impl Shared {
                 .await;
             match logged {
                 Ok(logged) => self.bus.publish(logged),
-                Err(failed) => tracing::warn!(error = %failed, "logging import_finished failed"),
+                Err(failed) => tracing::warn!(error = %failed, "logging import.finished failed"),
             }
         }
         self.bus.nudge(Nudge::Import { running: false });

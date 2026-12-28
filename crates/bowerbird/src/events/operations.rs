@@ -77,7 +77,7 @@ pub struct EventListOutput {
     /// their email; a Token's name, `removed` once it is revoked or expired. A removed User,
     /// and their Tokens, keep their names, `removed`.
     pub callers: BTreeMap<String, CallerName>,
-    /// RFC 3339, UTC: when the oldest Event kept was logged. Absent while the log is empty.
+    /// RFC 3339, UTC: when the oldest Event a list can show was logged. Absent when none.
     pub oldest_at: Option<String>,
 }
 
