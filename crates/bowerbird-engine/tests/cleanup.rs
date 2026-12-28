@@ -187,11 +187,14 @@ async fn deleted_seasons_end_their_marks_and_keep_stays() {
 async fn files_a_scan_finds_gone_end_their_marks() {
     let page = Page::new().await;
     page.mark_all().await;
-    assert_eq!(page.pending().await.len(), 3);
+    assert_eq!(page.stands().await.len(), 3);
     let season = page.path("shows/Marrow (2024)/Season 02");
     std::fs::remove_dir_all(season).unwrap();
     page.engine.scan_library().await.unwrap().unwrap();
-    assert_eq!(page.pending().await, [(None, false), (Some(1), false)]);
+    assert_eq!(
+        page.stands().await,
+        [(None, true, false, false), (Some(1), true, false, false)]
+    );
 }
 
 #[tokio::test(start_paused = true)]
