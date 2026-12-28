@@ -2319,9 +2319,9 @@ mod tests {
         }
     }
 
-    /// The default threshold of 500 points, 1080p near 3 GB/h: half way to an end of the range
-    /// is replaced. A Profile with no target replaces no file its Level takes, one over its max
-    /// among them.
+    /// The default threshold of 200 points, 1080p near 3 GB/h: a fifth of the way to an end of
+    /// the range is replaced. A Profile with no target replaces no file its Level takes, one
+    /// over its max among them.
     #[test]
     fn at_target_says_whether_quality_or_size_falls_short() {
         let near =
@@ -2333,14 +2333,14 @@ mod tests {
                 "near its target",
                 &near,
                 "Dune.2021.1080p.WEB-DL-A",
-                12,
+                9,
                 (false, true, gb(3)),
             ),
             (
-                "far over its target",
+                "over its target",
                 &near,
                 "Dune.2021.1080p.WEB-DL-A",
-                16,
+                10,
                 (true, true, gb(3)),
             ),
             (
