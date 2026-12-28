@@ -1,0 +1,11 @@
+name: Show type
+enabled: true
+priority: 4
+triggers: [title.identified, title.metadata_refreshed]
+form:
+  match: all
+  conditions:
+    - fact: show_type
+      test: is_not
+      values: [scripted]
+  add_facts: [show_type]

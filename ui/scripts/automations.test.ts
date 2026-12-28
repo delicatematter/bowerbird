@@ -29,13 +29,14 @@ import {
   withActions,
   withCode,
   withHeaders,
-  withTrigger,
+  withTriggers,
   type Automation,
 } from "../src/automations.ts";
+import type { Trigger } from "../src/types.ts";
 import { failedAutomation, unnamedCaller } from "../src/words.ts";
 
 const MADE = "fn run(event) { [] }";
-const family: Automation = { name: "Family", enabled: true, priority: 1, trigger: "title.changed", form: { conditions: [{ fact: "genre", test: "is", values: ["Family"] }], add: ["family"] } };
+const family: Automation = { name: "Family", enabled: true, priority: 1, triggers: ["title.metadata_refreshed"], form: { conditions: [{ fact: "genre", test: "is", values: ["Family"] }], add: ["family"] } };
 
 test("an unedited switch to code changes nothing", () => {
   assert.equal(codeState(family, "form"), "form");
@@ -65,38 +66,28 @@ test("code with no form is its own, whatever is typed", () => {
   assert.equal(withCode(own, MADE, MADE).code, MADE);
 });
 
-test("a When with other actions clears the actions it does not take, and only those", () => {
-  const sending = withTrigger(family, "title.identified");
-  assert.deepEqual(sending.form, { conditions: family.form?.conditions, webhook: true });
-  assert.ok(isWholeForm(sending.form, "title.identified"));
-  assert.deepEqual(withTrigger(sending, "title.matched").form, sending.form);
-  const none: Automation = { ...sending, form: { conditions: [] } };
-  assert.ok(makesCode(none.form) && !isWholeForm(none.form, "title.identified"));
-  // Nor does a Tag make one whole where none can be changed.
-  assert.ok(!isWholeForm({ conditions: [], add: ["a"] }, "title.identified"));
-});
-
 test("at an add, a condition on a fact not known then holds the save until it is set again", () => {
   const year = { fact: "year", test: "to", values: ["1980"] };
-  const matched: Automation = { ...family, trigger: "title.identified", form: { conditions: [...(family.form?.conditions ?? []), year], webhook: true } };
-  for (const from of [matched, { ...matched, trigger: "title.changed" as const }]) {
-    const moved = withTrigger(from, "title.requested");
-    assert.deepEqual(moved.form?.conditions, [{ fact: "", test: "is", values: [] }, year]);
-    assert.ok(!isWholeForm(moved.form, "title.requested"));
+  const from: Automation = { ...family, form: { conditions: [...(family.form?.conditions ?? []), year], add: ["old"] } };
+  for (const triggers of [["title.requested"], ["title.placed", "title.requested"]] as Trigger[][]) {
+    const moved = withTriggers(from, triggers);
+    assert.deepEqual(moved.form, { conditions: [{ fact: "", test: "is", values: [] }, year], add: ["old"] });
+    assert.ok(!isWholeForm(moved.form));
   }
-  assert.deepEqual(withTrigger(matched, "title.matched").form, matched.form);
+  const placed = withTriggers(from, ["title.placed", "title.matched"]);
+  assert.deepEqual(placed, { ...from, triggers: ["title.matched", "title.placed"] });
 });
 
 test("beside code a changed When leaves the form, and Reset fits it", () => {
-  const edited = withTrigger({ ...family, code: MADE }, "title.requested");
+  const edited = withTriggers({ ...family, code: MADE }, ["title.requested"]);
   assert.deepEqual(toSave(edited).form, family.form);
-  assert.deepEqual(resetCode(edited).form, { conditions: [{ fact: "", test: "is", values: [] }], webhook: true });
-  assert.deepEqual(resetCode(withTrigger(edited, family.trigger)), family);
+  assert.deepEqual(resetCode(edited).form, { conditions: [{ fact: "", test: "is", values: [] }], add: ["family"] });
+  assert.deepEqual(resetCode(withTriggers(edited, family.triggers)), family);
 });
 
 test("an exported automation reads back as the same one, and another file as none", () => {
   const described = { ...family, enabled: false, description: "Kids" };
-  const own: Automation = { name: "Own", enabled: true, priority: 7, trigger: "title.matched", code: MADE };
+  const own: Automation = { name: "Own", enabled: true, priority: 7, triggers: ["title.matched", "title.placed"], code: MADE };
   for (const one of [family, described, withCode(described, `${MADE}\n`, MADE), own]) {
     const { priority: _, ...kept } = one;
     assert.deepEqual(importedFrom(automationFile(one)), kept);
@@ -104,30 +95,24 @@ test("an exported automation reads back as the same one, and another file as non
   const none = [
     { name: "x", rules: [{ name: "a", add: ["a"] }] },
     { name: "x" },
-    { name: "x", trigger: "title.changed" },
-    { name: "x", trigger: "title.lost", code: "" },
-    { trigger: "title.changed", code: "" },
-    { name: "x", trigger: "title.changed", code: 1 },
-    { name: "x", trigger: "title.changed", form: { conditions: [1] } },
-    { name: "x", trigger: "title.changed", form: { conditions: [], add: "kids" } },
+    { name: "x", triggers: ["title.metadata_refreshed"] },
+    { name: "x", triggers: ["title.lost"], code: "" },
+    { name: "x", triggers: [], code: "" },
+    { name: "x", triggers: "title.placed", code: "" },
+    { triggers: ["title.metadata_refreshed"], code: "" },
+    { name: "x", triggers: ["title.metadata_refreshed"], code: 1 },
+    { name: "x", triggers: ["title.metadata_refreshed"], form: { conditions: [1] } },
+    { name: "x", triggers: ["title.metadata_refreshed"], form: { conditions: [], add: "kids" } },
   ];
   for (const text of ["", "{", "null", "[]", ...none.map((one) => JSON.stringify(one))]) assert.equal(importedFrom(text), undefined, text);
 });
 
 const SECRET = "automation.tell.webhook.headers.authorization";
-const tell: Automation = { name: "Tell", enabled: true, priority: 0, trigger: "title.identified", form: { conditions: [], webhook: true }, webhook: { url: "https://receiver.example/", headers: { authorization: SECRET } } };
-
-test("a webhook is an action at every trigger, and stays through another When", () => {
-  for (const trigger of ["title.requested", "title.changed"] as const) {
-    const moved = withTrigger(tell, trigger);
-    assert.deepEqual(moved.form, tell.form);
-    assert.ok(isWholeForm(moved.form, trigger));
-  }
-});
+const tell: Automation = { name: "Tell", enabled: true, priority: 0, triggers: ["title.identified"], form: { conditions: [], webhook: true }, webhook: { url: "https://receiver.example/", headers: { authorization: SECRET } } };
 
 test("a webhook filled in stays in the save beside code, and goes with its action in a form", () => {
   const { webhook: _, ...untold } = tell;
-  const tagging: Automation = { ...tell, trigger: "title.changed", form: { conditions: [], add: ["a"] } };
+  const tagging: Automation = { ...tell, triggers: ["title.metadata_refreshed"], form: { conditions: [], add: ["a"] } };
   for (const one of [tell, tagging, { ...tell, code: MADE }, { ...tell, form: undefined, code: MADE }]) {
     assert.deepEqual(withHeaders(toSave(one), headerRows(one.webhook), "tell").automation.webhook, tell.webhook);
     for (const state of ["unedited", "edited", "own"] as const) assert.ok(showsWebhook(one, state));
@@ -138,7 +123,7 @@ test("a webhook filled in stays in the save beside code, and goes with its actio
   const swapped = withActions(tell, { webhook: undefined, add: ["a"] });
   assert.equal(swapped.webhook, undefined);
   assert.deepEqual(toSave(swapped).form, { add: ["a"] });
-  const plain: Automation = { ...untold, trigger: tagging.trigger, form: tagging.form };
+  const plain: Automation = { ...untold, triggers: tagging.triggers, form: tagging.form };
   assert.ok(!showsWebhook(plain, "form"));
   for (const code of [MADE, "fn run(event) { [webhook_send()] }"]) assert.ok(showsWebhook({ ...plain, code }, "edited"));
   // Only a person who empties it drops it.
@@ -188,13 +173,13 @@ test("an exported webhook holds its header names, and an import asks for each va
 
 test("a form is whole with a value in each condition and an action", () => {
   const blank = blankAutomation(1);
-  assert.ok(!makesCode(blank.form) && !isWholeForm(blank.form, blank.trigger));
-  assert.ok(isWholeForm({ conditions: [], add_facts: ["decade"] }, "title.changed"));
-  assert.ok(!isWholeForm({ conditions: [], add: ["a"], remove: ["a"] }, "title.changed"));
+  assert.ok(!makesCode(blank.form) && !isWholeForm(blank.form));
+  assert.ok(isWholeForm({ conditions: [], add_facts: ["decade"] }));
+  assert.ok(!isWholeForm({ conditions: [], add: ["a"], remove: ["a"] }));
 });
 
 test("a file with a value the server left out still reads", () => {
-  assert.deepEqual(filledAutomation({ name: "a", trigger: "title.identified", form: null, code: MADE, priority: 2 }), { name: "a", trigger: "title.identified", code: MADE, priority: 2 });
+  assert.deepEqual(filledAutomation({ name: "a", triggers: ["title.identified"], form: null, code: MADE, priority: 2 }), { name: "a", triggers: ["title.identified"], code: MADE, priority: 2 });
   assert.deepEqual(filledAutomation({ form: { conditions: [null], webhook: true } }).form, { conditions: [{ fact: "", test: "is", values: [] }], webhook: true });
 });
 

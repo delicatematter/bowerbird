@@ -2,7 +2,6 @@
 import { useEffect, useState } from "react";
 import { call } from "../api";
 import {
-  actionsAt,
   areWholeHeaders,
   AUTOMATION,
   AUTOMATIONS_PATH,
@@ -29,14 +28,13 @@ import {
   resetCode,
   showsWebhook,
   toSave,
-  triggerChoice,
   UNFINISHED,
-  TRIGGERS,
+  TRIGGER_CHOICES,
   trimmedForm,
   withCode,
   withActions,
   withHeaders,
-  withTrigger,
+  withTriggers,
   type Automation,
   type HeaderRow,
   type View,
@@ -47,7 +45,6 @@ import { Checkbox } from "../checkbox";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, ItemTrouble, KindMark, Loading, readBack, toOperationError, useSettled } from "../common";
 import { download } from "../download";
-import { same } from "../draft";
 import { FieldError, stopAt, useLeaveGuard } from "../fields";
 import { FormHold, useFormHold, useRefusal } from "../form-hold";
 import { Help } from "../help";
@@ -56,7 +53,7 @@ import { LibraryTitleSearch } from "../library-title-search";
 import { NotFound } from "../not-found";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { Link, navigate, redirect } from "../router";
-import { Conditions, RuleChanges } from "../rule-fields";
+import { Conditions, RuleChanges, WordChips } from "../rule-fields";
 import { SaveCancel, useSaving } from "../save-cancel";
 import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
 import { SourceEditor } from "../source-editor";
@@ -131,14 +128,14 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   const [notSaved, setNotSaved] = useState<string>();
   const [titles, setTitles] = useState<string[]>([]);
   const [tested, setTested] = useState<Tested>();
-  // A canceled edit or a When with other actions draws the actions anew.
+  // A canceled edit draws the actions anew.
   const [drawn, setDrawn] = useState(0);
   const saving = useSaving();
   const hold = useFormHold();
 
   const from = draft?.from ?? saved ?? blank;
   const automation = draft?.automation ?? saved ?? blank;
-  const { trigger, form, description = "", webhook, code } = automation;
+  const { triggers, form, description = "", webhook, code } = automation;
   const rows = draft?.rows ?? headerRows(webhook);
   const changed = changedParts(automation, from, draft?.rows);
   const changes = countChanged(changed);
@@ -156,20 +153,20 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   }, [start, attempt]);
 
   // What the form makes: the unedited code, and what Reset goes back to.
-  const fitted = form && fittedForm(form, trigger);
-  const made = useCheck(view === "code" && makesCode(fitted) ? { draft: { name: "", trigger, form: trimmedForm(fitted) as DraftForm } } : undefined);
+  const fitted = form && fittedForm(form, triggers);
+  const made = useCheck(view === "code" && makesCode(fitted) ? { draft: { name: "", triggers, form: trimmedForm(fitted) as DraftForm } } : undefined);
   const generated = made.value?.code;
   const text = code ?? generated;
   // Typed code is asked about once typing rests.
-  const typed = useSettled(JSON.stringify(code === undefined ? null : { draft: { name: "", trigger, code } }));
+  const typed = useSettled(JSON.stringify(code === undefined ? null : { draft: { name: "", triggers, code } }));
   const judged = useCheck((JSON.parse(typed) as AutomationCheckInput | null) ?? undefined);
-  const cannotRun: ScriptError | undefined = (code !== undefined && judged.of === JSON.stringify({ draft: { name: "", trigger, code } }) && judged.value?.error) || undefined;
-  // The test events depend on When alone.
-  const events = useCheck({ draft: { name: "", trigger, form: {} }, title_ids: titles });
+  const cannotRun: ScriptError | undefined = (code !== undefined && judged.of === JSON.stringify({ draft: { name: "", triggers, code } }) && judged.value?.error) || undefined;
+  // The test events depend on When and the Titles picked.
+  const events = useCheck({ draft: { name: "", triggers, form: {} }, title_ids: titles });
 
   const url = webhook?.url ?? "";
   const testInput: AutomationCheckInput = {
-    draft: { name: automation.name.trim(), trigger, ...(code === undefined ? { form: trimmedForm(form ?? {}) as DraftForm } : { code }), ...(url.trim() !== "" && { webhook: { url: url.trim() } }) },
+    draft: { name: automation.name.trim(), triggers, ...(code === undefined ? { form: trimmedForm(form ?? {}) as DraftForm } : { code }), ...(url.trim() !== "" && { webhook: { url: url.trim() } }) },
     title_ids: titles,
   };
   const testKey = JSON.stringify(testInput);
@@ -186,10 +183,6 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   const edit = (next: Automation, rows = draft?.rows) => {
     setErrors([]);
     setDraft(countChanged(changedParts(next, from, rows)) === 0 ? undefined : { automation: next, from, rows });
-  };
-  const setTrigger = (next: Trigger) => {
-    if (!same(actionsAt(next), actionsAt(trigger))) setDrawn(drawn + 1);
-    edit(withTrigger(automation, next));
   };
   const reopen = (from: Automation) => {
     setDraft(undefined);
@@ -238,7 +231,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
 
   const refusals = [...(draft ? [] : (file?.errors ?? [])), ...errors];
   const errorsAt = (...fields: string[]) => refusals.filter((error) => fields.some((field) => error.field === field || error.field.startsWith(`${field}.`)));
-  const placed = errorsAt("name", "trigger", "description", "code", "form.add", "form.add_facts", "form.remove", "form.webhook", "form.conditions", ...(shows ? ["webhook"] : []));
+  const placed = errorsAt("name", "triggers", "description", "code", "form.add", "form.add_facts", "form.remove", "form.webhook", "form.conditions", ...(shows ? ["webhook"] : []));
   const setForm = (change: Partial<Automation["form"]>) => edit({ ...automation, form: { ...form, ...change } });
   const setActions = (change: Parameters<typeof withActions>[1]) => {
     const next = withActions(automation, change);
@@ -247,7 +240,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   const webhookFields = (inAction?: boolean) => (
     <WebhookFields inAction={inAction} url={url} needed={urlNeeded} rows={rows} changed={changed} errorsAt={errorsAt} onUrl={(url) => edit({ ...automation, webhook: { ...webhook, url } })} onRows={(rows) => edit({ ...automation, webhook: { ...webhook, url } }, rows)} />
   );
-  const ready = (code !== undefined ? !cannotRun : isWholeForm(form, trigger)) && (!urlNeeded || url.trim() !== "") && areWholeHeaders(rows);
+  const ready = (code !== undefined ? !cannotRun : isWholeForm(form)) && triggers.length > 0 && (!urlNeeded || url.trim() !== "") && areWholeHeaders(rows);
   const failing = (outcome?.events ?? []).flatMap((one) => (one.error ? [one.error] : []));
   const cannotSave = cannotRun || failing.length > 0 || errorsAt("code").length > 0 ? "automation.cannot_run" : !ready || hold.held ? "automation.finish_form" : undefined;
   return (
@@ -303,28 +296,22 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
         <SettingsGroup>
           <NameRow name={automation.name} changed={changed.name} errors={errorsAt("name")} onChange={(name) => edit({ ...automation, name })} />
           <DescriptionRow description={description} changed={changed.description} errors={errorsAt("description")} onChange={(description) => edit({ ...automation, description })} />
-          <Row word="When" tip={`automation.trigger.${trigger}`} changed={changed.trigger} errors={errorsAt("trigger")}>
-            <select className="text-long" aria-label="When" value={trigger} onChange={(event) => setTrigger(event.target.value as Trigger)}>
-              {TRIGGERS.map((one) => (
-                <option key={one} value={one}>
-                  {triggerChoice(one)}
-                </option>
-              ))}
-            </select>
-          </Row>
           <Row word="Enabled" changed={changed.enabled}>
             <Checkbox type="switch" on={automation.enabled !== false} label="Enabled" onChange={(enabled) => edit({ ...automation, enabled })} />
+          </Row>
+          <Row word="When" tip="automation.when" wide required changed={changed.triggers} errors={triggers.length === 0 ? [{ message: REQUIRED }] : errorsAt("triggers")}>
+            <WordChips values={triggers} isNew={saved && ((one) => !saved.triggers.includes(one as Trigger))} of="trigger" words={TRIGGER_CHOICES} add="Add trigger" or onChange={(next) => edit(withTriggers(automation, next as Trigger[]))} />
           </Row>
           {state === "form" && form && (
             <>
               <Row word="If" wide changed={changed.conditions}>
                 <div className="rule-body">
-                  <Conditions match={form.match} conditions={form.conditions ?? []} was={saved?.form?.conditions} facts={factsAt(trigger)} onChange={setForm} refusedAt={(at) => errorsAt(`form.conditions.${at}`)} />
+                  <Conditions match={form.match} conditions={form.conditions ?? []} was={saved?.form?.conditions} facts={factsAt(triggers)} onChange={setForm} refusedAt={(at) => errorsAt(`form.conditions.${at}`)} />
                 </div>
               </Row>
               <Row word="Then" wide changed={changed.actions || changed.url || changed.headers} errors={errorsAt("form.add", "form.add_facts", "form.remove", "form.webhook", "code")}>
                 <div className="rule-body">
-                  <RuleChanges key={drawn} rule={form} was={saved?.form} kinds={actionsAt(trigger)} webhook={webhookFields(true)} onChange={setActions} />
+                  <RuleChanges key={drawn} rule={form} was={saved?.form} webhook={webhookFields(true)} onChange={setActions} />
                 </div>
               </Row>
               {changed.code && (
@@ -341,9 +328,10 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
               title={
                 <>
                   Code
-                  {state === "edited" && (
+                  {state !== "own" && (
                     <span className="code-reset">
                       <ResetIconButton
+                        disabled={state === "unedited"}
                         onClick={() => {
                           setDrawn(drawn + 1);
                           edit(resetCode(automation));
@@ -386,9 +374,9 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
         />
         {(outcome?.error ?? events.error) && <ErrorBox error={(outcome?.error ?? events.error)!} />}
         {outcome && !outcome.error ? (
-          <TestEvents trigger={trigger} events={outcome.events} tested={{ url: url.trim(), rows }} />
+          <TestEvents events={outcome.events} tested={{ url: url.trim(), rows }} />
         ) : events.value ? (
-          <TestEvents trigger={trigger} events={events.value.events} />
+          <TestEvents events={events.value.events} />
         ) : (
           !events.error && <Loading />
         )}
@@ -415,10 +403,10 @@ function DescriptionRow({ description, changed, errors, onChange }: { descriptio
   );
 }
 
-const EVENT_COLUMNS: Columns = { name: "automation-events", widths: ["200px", "330px", null, "300px"], narrow: ["160px", "220px", null, "200px"] };
+const EVENT_COLUMNS: Columns = { name: "automation-events", widths: ["224px", "330px", null, "300px"], narrow: ["160px", "220px", null, "200px"] };
 
 /** `tested`: where a webhook would go; before a test, Would do is empty. */
-function TestEvents({ trigger, events, tested }: { trigger: Trigger; events: SampleOutcome[]; tested?: { url: string; rows: HeaderRow[] } }) {
+function TestEvents({ events, tested }: { events: SampleOutcome[]; tested?: { url: string; rows: HeaderRow[] } }) {
   return (
     <ColumnTable columns={EVENT_COLUMNS} className="stack">
       <thead>
@@ -433,7 +421,7 @@ function TestEvents({ trigger, events, tested }: { trigger: Trigger; events: Sam
         {events.map((one, at) => (
           <TableRow key={at} rowStyle={tested && one.error ? "invalid" : "plain"}>
             <td>
-              <code>{trigger}</code>
+              <code>{one.trigger}</code>
             </td>
             <td data-label="Title">
               <span className="event-title">

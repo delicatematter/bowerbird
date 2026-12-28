@@ -552,7 +552,7 @@ CREATE TABLE automation (
     id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
-INSERT INTO automation VALUES('old-films','{"name":"Old films","enabled":true,"priority":0,"trigger":"title.requested","form":{"match":"all","conditions":[{"fact":"year","test":"to","values":["1950"]}],"webhook":true},"webhook":{"url":"https://receiver.example/"}}');
+INSERT INTO automation VALUES('old-films','{"name":"Old films","enabled":true,"priority":0,"triggers":["title.requested"],"form":{"match":"all","conditions":[{"fact":"year","test":"to","values":["1950"]}],"webhook":true},"webhook":{"url":"https://receiver.example/"}}');
 CREATE TABLE automation_run (
     id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))

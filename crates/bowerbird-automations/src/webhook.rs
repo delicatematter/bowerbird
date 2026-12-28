@@ -113,7 +113,6 @@ pub struct WebhookRequest {
 impl WebhookRequest {
     pub(crate) fn new(
         automation: &str,
-        trigger: Trigger,
         event: &AutomationEvent,
         headers: BTreeMap<String, String>,
     ) -> Self {
@@ -122,7 +121,7 @@ impl WebhookRequest {
             body: WebhookBody {
                 id: WebhookId::generate(),
                 at: date::timestamp(date::now_seconds()),
-                trigger,
+                trigger: event.trigger,
                 automation: automation.to_owned(),
                 title: event.title.clone(),
                 release: event.release.clone(),

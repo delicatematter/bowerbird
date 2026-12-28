@@ -25,10 +25,10 @@ X-BB-Sig: eyJhbGciOiJFUzI1NiIsImtpZCI6...
 |---|---|
 | `id` | The webhook's own id |
 | `at` | When the step was reached, UTC |
-| `trigger` | The step: `title.changed`, `title.requested`, `title.identified`, `title.matched`, `title.download_started` or `title.download_stalled` |
+| `trigger` | The step: `title.requested`, `title.identified`, `title.metadata_refreshed`, `title.matched`, `title.download_started`, `title.download_stalled` or `title.placed` |
 | `automation` | The automation's name |
 | `title` | The film or show, as a script reads it. What is not known at the trigger is `null` or empty. |
-| `release` | The release, from `title.matched` on. `null` before. |
+| `release` | The release, at `title.matched`, `title.placed` and the two of a download. `null` at the others. |
 
 The body has these fields at every trigger. **Test** on the automation's page shows the whole body and sends nothing.
 

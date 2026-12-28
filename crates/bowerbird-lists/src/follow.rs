@@ -112,24 +112,18 @@ impl Lists {
 
     /// Keeps what each List reads, off ones too: one that reads another place than before is on no
     /// Title from here on.
-    pub async fn settle(&self, by: &str) -> Result<(), StoreError> {
+    pub async fn settle(&self) -> Result<(), StoreError> {
         let lists: BTreeMap<ListId, List> = (**self.lists.borrow()).clone();
         for (id, list) in lists {
-            self.settle_one(&id, &identity(&list, None), by).await?;
+            self.settle_one(&id, &identity(&list, None)).await?;
         }
         Ok(())
     }
 
-    async fn settle_one(
-        &self,
-        id: &ListId,
-        identity: &Identity,
-        by: &str,
-    ) -> Result<(), StoreError> {
-        let (bus, id) = (self.handles.bus.clone(), id.clone());
-        let (identity, by) = (identity.clone(), by.to_owned());
+    async fn settle_one(&self, id: &ListId, identity: &Identity) -> Result<(), StoreError> {
+        let (id, identity) = (id.clone(), identity.clone());
         (self.handles.store)
-            .call(move |connection| listed::settle(connection, &bus, &id, &identity, &by))
+            .call(move |connection| listed::settle(connection, &id, &identity))
             .await
     }
 
@@ -151,7 +145,7 @@ impl Lists {
     /// Reads each List that is on, and asks for what is new on it. One that does not answer changes
     /// nothing, and the others go on.
     pub async fn follow(&self, by: &str) -> Result<Followed, StoreError> {
-        self.settle(by).await?;
+        self.settle().await?;
         let lists: BTreeMap<ListId, List> = (**self.lists.borrow()).clone();
         let mut followed = Followed::default();
         for (id, list) in lists.into_iter().filter(|(_, list)| list.enabled) {
@@ -203,19 +197,17 @@ impl Lists {
         if self.lists.borrow().get(id) != Some(list) {
             return Ok(());
         }
-        self.settle_one(id, identity, by).await?;
+        self.settle_one(id, identity).await?;
         let Sorted { known, new, .. } = self.sort(entries).await?;
         let unnoted: Vec<_> = (known.into_iter())
             .filter(|had| !had.lists.contains(id))
             .map(|had| had.title_id)
             .collect();
         for titles in unnoted.chunks(NOTED_AT_ONCE) {
-            let (bus, id, by) = (self.handles.bus.clone(), id.clone(), by.to_owned());
-            let (titles, identity) = (titles.to_vec(), identity.clone());
+            let (id, identity) = (id.clone(), identity.clone());
+            let titles = titles.to_vec();
             (self.handles.store)
-                .call(move |connection| {
-                    listed::note(connection, &bus, (&id, &identity), &titles, &by)
-                })
+                .call(move |connection| listed::note(connection, (&id, &identity), &titles))
                 .await?;
         }
         for entry in new {

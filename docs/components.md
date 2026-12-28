@@ -173,6 +173,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Client switch | Asked before a save that chooses another download client, or gives it another address, while downloads are in progress in the one before | `useClientSwitch` from `client-switch.tsx` | Confirm tokens |
 | Start searches switch | Whether a change of many Titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` | `Checkbox` tokens, `--dim` |
 | Rule conditions | What a rule tests, edited: All conditions or Any condition, then a fact, a test and values each; `only` holds it to one fact | `Conditions`, `Part` from `rule-fields.tsx` | `.rule-condition` |
+| Values from a fixed list | Several picked from a fixed list, such as the triggers of When: a tag each, and a menu that adds one | `WordChips` from `rule-fields.tsx` | `.tag` |
 | Automation actions | What an Automation does, edited, a row each with its own fields beside its menu | `RuleChanges` from `rule-fields.tsx`, `WebhookFields` from `pages/AutomationWebhook.tsx` | `.tag` |
 | Why these Tags | What gave or removed each of a Title's Tags | `WhyTags` from `title-tags-why.tsx` | `Dialog` tokens |
 | List Preview | How many Titles a List would ask for, and why the rest are left | `useListPreview`, `ListPreviewDialog` from `list-preview.tsx` | `Dialog` tokens, `ActionList` tokens |

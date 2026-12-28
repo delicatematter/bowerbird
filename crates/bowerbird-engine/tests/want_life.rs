@@ -816,7 +816,9 @@ async fn each_step_fires_its_trigger_once() {
     let name = "Saltmere.2019.1080p.WEB-DL.H.264-GRP";
     for by_hand in [false, true] {
         for (trigger, times) in [
-            ("title.identified", 1),
+            // Nobody picked its match.
+            ("title.identified", 0),
+            ("title.metadata_refreshed", 1),
             ("title.matched", 1),
             ("title.download_started", 1),
             // Not reached: a Download that just started has not stalled.
@@ -824,7 +826,7 @@ async fn each_step_fires_its_trigger_once() {
         ] {
             let mut life = Life::film("Saltmere").await;
             life.automate(json!({
-                "name": "Tell", "trigger": trigger,
+                "name": "Tell", "triggers": [trigger],
                 "code": "fn run(event) { [webhook_send()] }",
                 "webhook": {"url": "https://one.example/"},
             }))
@@ -848,13 +850,13 @@ async fn each_step_fires_its_trigger_once() {
     }
 }
 
-/// `title.changed` fires once more when a file is placed, and the script reads the file. A
+/// `title.placed` fires once a file is placed, and the script reads the file and its Release. A
 /// script that fails there keeps the Tags and holds up nothing.
 #[tokio::test]
-async fn a_placed_file_runs_the_tags_again() {
+async fn a_placed_file_fires_title_placed() {
     for (code, tagged) in [
         (
-            r#"fn run(event) { if event.title.files.len() > 0 { [tag_add("here")] } else { [] } }"#,
+            r#"fn run(event) { if event.title.files.len() == 1 && event.release.size_gb >= 0.0 { [tag_add("here")] } else { [] } }"#,
             true,
         ),
         (
@@ -863,7 +865,7 @@ async fn a_placed_file_runs_the_tags_again() {
         ),
     ] {
         let mut life = Life::film("Saltmere").await;
-        life.automate(json!({"name": "Here", "trigger": "title.changed", "code": code}))
+        life.automate(json!({"name": "Here", "triggers": ["title.placed"], "code": code}))
             .await;
         life.feed.find(vec![unsized_release(
             "Saltmere.2019.1080p.WEB-DL.H.264-GRP",
@@ -880,7 +882,7 @@ async fn a_placed_file_runs_the_tags_again() {
     }
 }
 
-/// A Tag an Automation changes never fires `title.changed` again: at a new file two that undo
+/// A Tag an Automation changes fires nothing again: at a placed file two that undo
 /// each other, the second reading what the first gave, run once each, however long the worker
 /// goes on. Each run asks for one webhook, so the webhooks count the runs.
 #[tokio::test]
@@ -897,7 +899,7 @@ async fn a_tag_an_automation_changes_starts_no_run_again() {
                 does + [webhook_send()]
             }}"#
         );
-        let item = json!({"name": id, "trigger": "title.changed", "code": code, "webhook": hook});
+        let item = json!({"name": id, "triggers": ["title.metadata_refreshed", "title.placed"], "code": code, "webhook": hook});
         life.automate_as(id, item).await;
     }
     life.feed.find(vec![unsized_release(

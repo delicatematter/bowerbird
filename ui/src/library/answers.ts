@@ -102,8 +102,8 @@ const PATHS: (Pick<MediaPathStatus, "films" | "shows" | "tags"> & { id: string }
 
 const RATE = { calls: "10/m", at_once: 5 };
 
-const FAMILY: Omit<AutomationRow, "id" | "last_run"> = { name: "Family films", enabled: true, priority: 1, trigger: "title.changed", form: { match: "all", conditions: [{ fact: "genre", test: "is", values: ["Family"] }], add: ["family"] } };
-const LONG_SHOWS: Omit<AutomationRow, "id" | "last_run"> = { name: "Long shows", enabled: true, priority: 2, trigger: "title.requested", code: "// Sends each new show\nfn run(it) { [webhook_send()] }\n", webhook: { url: "https://receiver.example/" } };
+const FAMILY: Omit<AutomationRow, "id" | "last_run"> = { name: "Family films", enabled: true, priority: 1, triggers: ["title.identified", "title.metadata_refreshed"], form: { match: "all", conditions: [{ fact: "genre", test: "is", values: ["Family"] }], add: ["family"] } };
+const LONG_SHOWS: Omit<AutomationRow, "id" | "last_run"> = { name: "Long shows", enabled: true, priority: 2, triggers: ["title.requested"], code: "// Sends each new show\nfn run(it) { [webhook_send()] }\n", webhook: { url: "https://receiver.example/" } };
 
 const ITEMS: Record<string, Record<string, unknown>> = {
   automation: { "family-films": FAMILY, "long-shows": LONG_SHOWS },
@@ -223,8 +223,8 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; draft?: Au
     code: draft?.code ?? 'fn run(it) {\n    [tag_add("family")]\n}\n',
     error: null,
     events: [
-      { kind: "film", name: "Metropolis", year: 1927, detail: "Drama", actions: [] },
-      { kind: "show", name: "Copper Street", year: 2012, detail: "Family", actions: [{ action: "tag_add", tag: "family" }] },
+      { trigger: "title.identified", kind: "film", name: "Metropolis", year: 1927, detail: "Drama", actions: [] },
+      { trigger: "title.metadata_refreshed", kind: "show", name: "Copper Street", year: 2012, detail: "Family", actions: [{ action: "tag_add", tag: "family" }] },
     ],
     functions: [],
   }),

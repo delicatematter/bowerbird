@@ -172,7 +172,7 @@ async fn a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_pat
                 titles: vec![film(0, genre)],
             });
         });
-        let family = json!({"name": "Kids", "trigger": "title.changed", "form": {
+        let family = json!({"name": "Kids", "triggers": ["title.metadata_refreshed"], "form": {
             "conditions": [{"fact": "genre", "test": "is", "values": ["Family"]}], "add": ["kids"],
         }});
         rig.automate("kids", family).await;

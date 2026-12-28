@@ -33,22 +33,19 @@ struct Answered {
     headers: BTreeMap<String, String>,
 }
 
-/// What a script can call, by trigger.
-pub fn functions(trigger: Trigger) -> Vec<&'static str> {
-    let mut functions = vec![
-        "matches(fact, [values])",
-        "no_match(fact, [values])",
-        "has_part(fact, [values])",
-        "has_tag(title.tags, [tags])",
-        "tag_has(title.tags, [parts])",
-        "on_list(title.list, [ids])",
-    ];
-    if trigger.tags() {
-        functions.extend(["tag_add(tag or fact)", "tag_remove(tag or fact)"]);
-    }
-    functions.extend(["webhook_send()", "webhook_send(#{header: value})"]);
-    functions
-}
+/// What a script can call.
+pub const FUNCTIONS: [&str; 10] = [
+    "matches(fact, [values])",
+    "no_match(fact, [values])",
+    "has_part(fact, [values])",
+    "has_tag(title.tags, [tags])",
+    "tag_has(title.tags, [parts])",
+    "on_list(title.list, [ids])",
+    "tag_add(tag or fact)",
+    "tag_remove(tag or fact)",
+    "webhook_send()",
+    "webhook_send(#{header: value})",
+];
 
 static HOST: LazyLock<ScriptHost> = LazyLock::new(|| {
     let mut host = ScriptHost::new(ScriptLimits::default());
@@ -171,7 +168,6 @@ pub fn run(
     automation: &Automation,
     event: &AutomationEvent,
 ) -> Result<Vec<Action>, ScriptError> {
-    let trigger = automation.trigger;
     let answered: Vec<Answered> = HOST.call(script, "run", event)?;
     let wrong = |message: String| ScriptError::new(ScriptErrorKind::Output, message);
     let mut actions = Vec::new();
@@ -184,9 +180,6 @@ pub fn run(
         let name = answered.action.as_str();
         match name {
             "tag_add" | "tag_remove" => {
-                if !trigger.tags() {
-                    return Err(wrong(format!("{name} is not for {trigger}")));
-                }
                 for raw in &answered.tags {
                     let tag = tag(raw)?;
                     actions.push(match name {
@@ -207,8 +200,7 @@ pub fn run(
                         return Err(wrong(format!("header {name} {why}")));
                     }
                 }
-                let request =
-                    WebhookRequest::new(&automation.name, trigger, event, answered.headers);
+                let request = WebhookRequest::new(&automation.name, event, answered.headers);
                 let request = Box::new(request);
                 actions.push(Action::WebhookSend { request });
             }
@@ -253,32 +245,40 @@ pub struct Run {
 
 /// The enabled Automations of one trigger, in the order they run.
 #[derive(Debug)]
-pub struct Step(Vec<(AutomationId, Automation, Result<Script, ScriptError>)>);
+pub struct Step {
+    trigger: Trigger,
+    automations: Vec<(AutomationId, Automation, Result<Script, ScriptError>)>,
+}
 
 impl Step {
     /// `automations` in the order they run; those of other triggers are left out.
     pub fn new(automations: Vec<(AutomationId, Automation)>, trigger: Trigger) -> Self {
-        let on = |one: &Automation| one.enabled && one.trigger == trigger;
-        Self(
-            (automations.into_iter())
-                .filter(|(_, one)| on(one))
-                .map(|(id, one)| {
-                    let script = compile(&one.source());
-                    (id, one, script)
-                })
-                .collect(),
-        )
+        let automations = (automations.into_iter())
+            .filter(|(_, one)| one.enabled && one.triggers.contains(&trigger))
+            .map(|(id, one)| {
+                let script = compile(&one.source());
+                (id, one, script)
+            })
+            .collect();
+        Self {
+            trigger,
+            automations,
+        }
+    }
+
+    pub fn trigger(&self) -> Trigger {
+        self.trigger
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.automations.is_empty()
     }
 
     /// Runs each once, with `tags` as they stand then, and changes them by what it answers. One
     /// that fails does nothing, and the next one runs, with the whole time of a script to itself.
     pub fn run(&self, mut event: AutomationEvent, tags: &mut BTreeMap<Tag, TagOrigin>) -> Vec<Run> {
         let mut runs = Vec::new();
-        for (id, automation, script) in &self.0 {
+        for (id, automation, script) in &self.automations {
             event.title.tags = shown(tags);
             let done = (script.as_ref().map_err(Clone::clone))
                 .and_then(|script| run(script, automation, &event));
@@ -301,15 +301,27 @@ impl Step {
         }
         runs
     }
+}
+
+/// What runs for a Title that is added: as it is asked for, then once it has its details.
+#[derive(Debug)]
+pub struct AddSteps([Step; 2]);
+
+impl AddSteps {
+    pub fn new(automations: Vec<(AutomationId, Automation)>) -> Self {
+        Self([
+            Step::new(automations.clone(), Trigger::TitleRequested),
+            Step::new(automations, Trigger::TitleMetadataRefreshed),
+        ])
+    }
 
     /// The Tags a Title gets that Bowerbird does not have yet. Nothing else is done.
-    pub fn tags_of_new(&self, name: &str, known: &Known<'_>) -> Vec<Tag> {
+    pub fn tags(&self, name: &str, known: &Known<'_>) -> Vec<Tag> {
         let mut tags = BTreeMap::new();
-        let title = known.values(name, Vec::new());
-        self.run(
-            AutomationEvent::new(Trigger::TitleChanged, title, None),
-            &mut tags,
-        );
+        for step in &self.0 {
+            let title = known.values(name, Vec::new());
+            step.run(AutomationEvent::new(step.trigger, title, None), &mut tags);
+        }
         tags.into_keys().collect()
     }
 }

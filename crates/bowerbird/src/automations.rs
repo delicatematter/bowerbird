@@ -1,7 +1,7 @@
 //! Automations past Config itself: the stored copy the steps read, when each last ran, and the
 //! test of one.
 
-use bowerbird_automations::{Automation, SampleOutcome, Webhook, functions, samples, test};
+use bowerbird_automations::{Automation, FUNCTIONS, SampleOutcome, Webhook, samples, test};
 use bowerbird_core::id::{AutomationId, TitleId};
 use bowerbird_core::store::Store;
 use bowerbird_core::{
@@ -100,9 +100,9 @@ struct AutomationCheckOutput {
     code: String,
     /// Why it cannot run at all.
     error: Option<ScriptError>,
-    /// The test events, then `title_ids`: what it would do at each.
+    /// The test events of each trigger, then `title_ids` at each: what it would do.
     events: Vec<SampleOutcome>,
-    /// What a script can call at this trigger.
+    /// What a script can call.
     functions: Vec<String>,
 }
 
@@ -120,14 +120,13 @@ impl Operation for AutomationCheck {
         input: AutomationCheckInput,
     ) -> Result<AutomationCheckOutput, OperationError> {
         let automation = input.draft;
-        let trigger = automation.trigger;
         if automation.code.is_none() && automation.form.is_none() {
             let message = "form or code: one of them";
             return Err(OperationError::new(ErrorKind::InvalidInput, message));
         }
         let mut errors = (automation.webhook.as_ref()).map_or_else(Vec::new, Webhook::validate);
         if let (Some(form), None) = (&automation.form, &automation.code) {
-            errors.extend(form.refused_conditions(trigger));
+            errors.extend(form.refused_conditions(&automation.triggers));
         }
         if !errors.is_empty() {
             let errors: Vec<_> = (errors.iter())
@@ -139,11 +138,13 @@ impl Operation for AutomationCheck {
             ));
         }
         let ids = input.title_ids;
-        let mut events = samples(trigger);
+        let triggers = automation.triggers.clone();
+        let mut events = samples(&triggers);
         let from_library = (self.0)
             .read(move |connection| {
-                ids.iter()
-                    .map(|id| automation::sample(connection, trigger, id))
+                (triggers.iter())
+                    .flat_map(|trigger| ids.iter().map(|id| (*trigger, id)))
+                    .map(|(trigger, id)| automation::sample(connection, trigger, id))
                     .collect::<Result<Vec<_>, _>>()
             })
             .await?;
@@ -157,9 +158,7 @@ impl Operation for AutomationCheck {
             code,
             error,
             events,
-            functions: (functions(trigger).into_iter())
-                .map(str::to_owned)
-                .collect(),
+            functions: FUNCTIONS.map(str::to_owned).to_vec(),
         })
     }
 }

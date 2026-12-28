@@ -91,7 +91,7 @@ export function LastRunAt({ loading, run }: { loading: boolean; run?: LastRun | 
   return run ? <When at={run.at} /> : null;
 }
 
-const COLUMNS: Columns = { name: "automations", widths: ["76px", "160px", "200px", null, "clamp(220px, 22.2vw - 116px, 272px)", "158px", "70px"], narrow: ["76px", "150px", "150px", null, "220px", "120px", "70px"] };
+const COLUMNS: Columns = { name: "automations", widths: ["76px", "176px", "222px", null, "clamp(220px, 22.2vw - 116px, 272px)", "158px", "70px"], narrow: ["76px", "150px", "150px", null, "220px", "120px", "70px"] };
 
 export function Automations() {
   const loaded = useAutomationItems();
@@ -178,7 +178,9 @@ export function Automations() {
                     {file && <ItemTrouble file={file} />}
                   </td>
                   <td data-label="When">
-                    <TriggerWords trigger={automation.trigger} />
+                    {automation.triggers.map((one) => (
+                      <TriggerWords key={one} trigger={one} />
+                    ))}
                   </td>
                   <Does automation={automation} />
                   <td data-label="Last run">
@@ -209,10 +211,10 @@ export function Automations() {
 
 /** A trigger in words, over its name. */
 const TriggerWords = ({ trigger }: { trigger: Trigger }) => (
-  <>
+  <div>
     {TRIGGER_WORDS[trigger]}
     <code className="cell-note">{trigger}</code>
-  </>
+  </div>
 );
 
 /** If and Then in words, or Code; with its description in If. */

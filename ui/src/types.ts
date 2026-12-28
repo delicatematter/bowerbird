@@ -400,7 +400,7 @@ export type AudioTrack = {
 };
 
 /**
- * At a trigger, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
+ * At its triggers, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
  * the code runs, and the form is what it was made from.
  */
 export type Automation = {
@@ -414,19 +414,19 @@ export type Automation = {
   form?: AutomationForm | null;
   /** What people call it. */
   name: string;
-  /** The lowest runs first of those on its trigger. */
+  /** The lowest runs first of those on one trigger. */
   priority: number;
-  /** When it runs. */
-  trigger: Trigger;
+  /** When it runs: at each of these. */
+  triggers: Trigger[];
   /** Where `webhook_send()` goes. */
   webhook?: Webhook | null;
 };
 
 /** What a person fills in. Bowerbird makes the script from it. */
 export type AutomationForm = {
-  /** Tags to add, at `title.changed`. */
+  /** Tags to add. */
   add?: Tag[];
-  /** Facts to add as Tags, at `title.changed`. */
+  /** Facts to add as Tags. */
   add_facts?: TagFact[];
   /**
    * What to test.
@@ -436,17 +436,17 @@ export type AutomationForm = {
   conditions: Condition[];
   /** If all conditions must hold, or any one. */
   match: Combine;
-  /** Tags to remove, at `title.changed`. */
+  /** Tags to remove. */
   remove?: Tag[];
-  /** Send the webhook, at any trigger. */
+  /** Send the webhook. */
   webhook?: boolean;
 };
 
 /** What a person fills in. Bowerbird makes the script from it. */
 export type AutomationFormInput = {
-  /** Tags to add, at `title.changed`. */
+  /** Tags to add. */
   add?: Tag[];
-  /** Facts to add as Tags, at `title.changed`. */
+  /** Facts to add as Tags. */
   add_facts?: TagFact[];
   /**
    * What to test.
@@ -456,9 +456,9 @@ export type AutomationFormInput = {
   conditions?: Condition[];
   /** If all conditions must hold, or any one. */
   match?: Combine;
-  /** Tags to remove, at `title.changed`. */
+  /** Tags to remove. */
   remove?: Tag[];
-  /** Send the webhook, at any trigger. */
+  /** Send the webhook. */
   webhook?: boolean;
 };
 
@@ -469,7 +469,7 @@ export type AutomationFormInput = {
 export type AutomationId = string;
 
 /**
- * At a trigger, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
+ * At its triggers, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
  * the code runs, and the form is what it was made from.
  */
 export type AutomationInput = {
@@ -483,16 +483,16 @@ export type AutomationInput = {
   form?: AutomationFormInput | null;
   /** What people call it. */
   name: string;
-  /** The lowest runs first of those on its trigger. */
+  /** The lowest runs first of those on one trigger. */
   priority?: number;
-  /** When it runs. */
-  trigger: Trigger;
+  /** When it runs: at each of these. */
+  triggers: Trigger[];
   /** Where `webhook_send()` goes. */
   webhook?: Webhook | null;
 };
 
 /**
- * At a trigger, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
+ * At its triggers, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
  * the code runs, and the form is what it was made from.
  */
 export type AutomationRow = {
@@ -509,10 +509,10 @@ export type AutomationRow = {
   last_run: LastRun | null;
   /** What people call it. */
   name: string;
-  /** The lowest runs first of those on its trigger. */
+  /** The lowest runs first of those on one trigger. */
   priority: number;
-  /** When it runs. */
-  trigger: Trigger;
+  /** When it runs: at each of these. */
+  triggers: Trigger[];
   /** Where `webhook_send()` goes. */
   webhook?: Webhook | null;
 };
@@ -3895,6 +3895,7 @@ export type SampleOutcome = {
   error?: ScriptError | null;
   kind: Kind;
   name: string;
+  trigger: Trigger;
   year: number | null;
 };
 
@@ -5367,8 +5368,8 @@ export type Tracks = {
   video?: VideoTrack | null;
 };
 
-/** The step an Automation runs at. */
-export type Trigger = "title.changed" | "title.requested" | "title.identified" | "title.matched" | "title.download_started" | "title.download_stalled";
+/** A step an Automation runs at. */
+export type Trigger = "title.requested" | "title.identified" | "title.metadata_refreshed" | "title.matched" | "title.download_started" | "title.download_stalled" | "title.placed";
 
 /**
  * A Level's Rates as sizes for a two-hour film; absent for no limit or no target (a Level
@@ -5966,9 +5967,9 @@ export type AutomationCheckOutput = {
   code: string;
   /** Why it cannot run at all. */
   error: ScriptError | null;
-  /** The test events, then `title_ids`: what it would do at each. */
+  /** The test events of each trigger, then `title_ids` at each: what it would do. */
   events: SampleOutcome[];
-  /** What a script can call at this trigger. */
+  /** What a script can call. */
   functions: string[];
 };
 

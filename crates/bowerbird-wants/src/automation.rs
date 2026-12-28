@@ -1,17 +1,17 @@
 //! Automations at the steps of a Want: the stored copy of their Config items, what they read,
 //! and when each last ran.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use bowerbird_automations::{
-    Automation, AutomationEvent, ReleaseValues, Run, Sample, Step, Trigger, Webhook,
+    AddSteps, Automation, AutomationEvent, ReleaseValues, Run, Sample, Step, Trigger, Webhook,
     WebhookRequest, release_like, shown,
 };
 use bowerbird_core::condition::{HeldFile, Known};
 use bowerbird_core::id::{AutomationId, TitleId, WebhookId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::{Event, LoggedEvent, Tag, TagOrigin, Title, WarningKind, date};
+use bowerbird_core::{Event, LoggedEvent, Title, WarningKind, date};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -105,8 +105,13 @@ pub fn delete(connection: &Connection, id: &AutomationId) -> Result<(), StoreErr
 }
 
 /// What `trigger` runs now.
-pub fn step(connection: &Connection, trigger: Trigger) -> Result<Step, StoreError> {
+fn step(connection: &Connection, trigger: Trigger) -> Result<Step, StoreError> {
     Ok(Step::new(all(connection)?, trigger))
+}
+
+/// What an add runs.
+pub fn add_steps(connection: &Connection) -> Result<AddSteps, StoreError> {
+    Ok(AddSteps::new(all(connection)?))
 }
 
 pub fn last_runs(connection: &Connection) -> Result<BTreeMap<AutomationId, LastRun>, StoreError> {
@@ -331,33 +336,25 @@ pub(crate) fn files(
     .collect()
 }
 
-/// The Title as an Automation on `trigger` reads it.
-pub fn event(
-    connection: &Connection,
-    trigger: Trigger,
-    title_id: &TitleId,
-    release: Option<ReleaseValues>,
-) -> Result<AutomationEvent, StoreError> {
-    let title = want::read_title(connection, title_id)?;
-    let files = files(connection, title_id)?;
-    let known = title.known();
-    Ok(event_of(trigger, &title, known.as_ref(), files, release))
-}
-
 /// The Title as a test event of `trigger`.
 pub fn sample(
     connection: &Connection,
     trigger: Trigger,
     title_id: &TitleId,
 ) -> Result<Sample, StoreError> {
-    let title = want::read_title(connection, title_id)?;
+    let mut title = want::read_title(connection, title_id)?;
+    if trigger == Trigger::TitleRequested {
+        // An add has only the Tags picked for it.
+        title.tags.retain(|_, origin| origin.is_by_hand());
+    }
+    let files = files(connection, title_id)?;
     let (release, detail) = match release_like(trigger, title.kind, &title.name, title.year) {
         Some((release, detail)) => (Some(release), format!("From your Library, {detail}")),
         None => (None, "From your Library".to_owned()),
     };
     Ok(Sample {
         kind: title.kind,
-        event: event(connection, trigger, title_id, release)?,
+        event: event_of(trigger, &title, files, release),
         name: title.name,
         year: title.year,
         detail,
@@ -366,58 +363,41 @@ pub fn sample(
 }
 
 /// A Title just asked for as its match will leave it, for what is judged at the add. Nothing is
-/// stored and no webhook is kept: `title.changed` fires at the match.
+/// stored and no webhook is kept: `title.metadata_refreshed` fires at the match.
 pub(crate) fn foreseen(
     connection: &Connection,
     title_id: &TitleId,
     metadata: &TitleMetadata,
 ) -> Result<Title, StoreError> {
     let mut title = want::read_title(connection, title_id)?;
-    let lists = title.lists.clone();
-    let seasons = want::season_years(metadata);
-    let known = Known {
-        lists: Some(&lists),
-        seasons: &seasons,
-        ..Known::from(metadata)
-    };
-    let step = step(connection, Trigger::TitleChanged)?;
-    change(connection, &step, &mut title, &known)?;
+    want::fill_in(&mut title, metadata);
+    let step = step(connection, Trigger::TitleMetadataRefreshed)?;
+    run(connection, &step, &mut title, None)?;
     Ok(title.title())
 }
 
 fn event_of(
     trigger: Trigger,
     title: &TitleRecord,
-    known: Option<&Known<'_>>,
     files: Vec<HeldFile>,
     release: Option<ReleaseValues>,
 ) -> AutomationEvent {
-    let unasked = Known {
+    let known = title.known().unwrap_or(Known {
         kind: title.kind,
         year: title.year,
         status: None,
         lists: Some(&title.lists),
         facts: None,
         seasons: &[],
-    };
-    let known = known.unwrap_or(&unasked);
-    let mut values = known.values(&title.name, shown(&read_at(trigger, title)));
+    });
+    let mut values = known.values(&title.name, shown(&title.tags));
     values.files = files;
     AutomationEvent::new(trigger, values, release)
 }
 
-/// The Tags the first Automation on `trigger` reads.
-fn read_at(trigger: Trigger, title: &TitleRecord) -> BTreeMap<Tag, TagOrigin> {
-    let mut tags = title.tags.clone();
-    if trigger == Trigger::TitleRequested {
-        // Those picked for it.
-        tags.retain(|_, origin| *origin == TagOrigin::Added);
-    }
-    tags
-}
-
 /// Runs the Automations of `trigger` for a Title, in the transaction of the step it tells of, once
-/// that is written. Publish the Events after commit. `title.changed` has [`title_changed`].
+/// that is written, and logs the Tags that changed. A Tag this changes fires nothing again. Publish
+/// the Events after commit. `title.metadata_refreshed` has [`refreshed`].
 pub fn fire(
     connection: &Connection,
     trigger: Trigger,
@@ -428,75 +408,50 @@ pub fn fire(
     if step.is_empty() {
         return Ok(Vec::new());
     }
-    let title = want::read_title(connection, title_id)?;
-    let files = files(connection, title_id)?;
-    let event = event_of(trigger, &title, title.known().as_ref(), files, release);
-    // No action of these triggers changes a Tag.
-    let mut tags = read_at(trigger, &title);
-    note_runs(connection, step.run(event, &mut tags))
-}
-
-/// Fires `title.changed` for a Title about to be written: its Tags are changed on `title`.
-/// `known` is what is known of it now. A Tag this changes fires nothing again.
-pub(crate) fn title_changed(
-    connection: &Connection,
-    title: &mut TitleRecord,
-    known: &Known<'_>,
-) -> Result<(), StoreError> {
-    let step = step(connection, Trigger::TitleChanged)?;
-    let runs = change(connection, &step, title, known)?;
-    // Its Warning is in the log; a page reads it at its next load.
-    note_runs(connection, runs)?;
-    Ok(())
-}
-
-fn change(
-    connection: &Connection,
-    step: &Step,
-    title: &mut TitleRecord,
-    known: &Known<'_>,
-) -> Result<Vec<Run>, StoreError> {
-    if step.is_empty() {
-        return Ok(Vec::new());
-    }
-    let files = files(connection, &title.id)?;
-    let event = event_of(Trigger::TitleChanged, title, Some(known), files, None);
-    Ok(step.run(event, &mut title.tags))
-}
-
-/// Fires `title.changed` for each Title that got a file, from its stored facts, and logs the Tags
-/// that changed. One never matched waits for its match.
-pub fn titles_changed<'a>(
-    connection: &Connection,
-    title_ids: impl IntoIterator<Item = &'a TitleId>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let title_ids = BTreeSet::from_iter(title_ids);
-    if title_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let step = step(connection, Trigger::TitleChanged)?;
-    let (mut logged, mut ran) = (Vec::new(), Vec::new());
-    for title_id in title_ids {
-        let before = want::read_title(connection, title_id)?;
-        let Some(known) = before.known() else {
-            continue;
-        };
-        let mut after = before.clone();
-        ran.extend(change(connection, &step, &mut after, &known)?);
-        if before == after {
-            continue;
-        }
-        want::write_title(connection, &after)?;
-        let change = want::tags_changed(&before.title(), &after.title());
-        if before.removed_at.is_none() && !change.is_empty() {
+    let mut title = want::read_title(connection, title_id)?;
+    let before = title.title();
+    let runs = run(connection, &step, &mut title, release)?;
+    let after = title.title();
+    let change = want::tags_changed(&before, &after);
+    let mut logged = Vec::new();
+    if !change.is_empty() {
+        want::write_title(connection, &title)?;
+        if title.removed_at.is_none() {
             let event = Event::TitleTagsUpdated {
                 by: Some(BY.to_owned()),
-                title: after.title(),
+                title: after,
                 change: change.join(" · "),
             };
             logged.push(event_log::append(connection, &event)?);
         }
     }
-    logged.extend(note_runs(connection, ran)?);
+    logged.extend(note_runs(connection, runs)?);
     Ok(logged)
+}
+
+/// Fires `title.metadata_refreshed` for a Title about to be written with its new details. Its Tags
+/// change on `title`, and the caller logs them.
+pub(crate) fn refreshed(
+    connection: &Connection,
+    title: &mut TitleRecord,
+) -> Result<(), StoreError> {
+    let step = step(connection, Trigger::TitleMetadataRefreshed)?;
+    let runs = run(connection, &step, title, None)?;
+    // Its Warning is in the log; a page reads it at its next load.
+    note_runs(connection, runs)?;
+    Ok(())
+}
+
+fn run(
+    connection: &Connection,
+    step: &Step,
+    title: &mut TitleRecord,
+    release: Option<ReleaseValues>,
+) -> Result<Vec<Run>, StoreError> {
+    if step.is_empty() {
+        return Ok(Vec::new());
+    }
+    let files = files(connection, &title.id)?;
+    let event = event_of(step.trigger(), title, files, release);
+    Ok(step.run(event, &mut title.tags))
 }

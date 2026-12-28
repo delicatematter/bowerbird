@@ -1228,15 +1228,15 @@ pub(crate) mod tests {
             (
                 "automation",
                 KindCase {
-                    edit: json!({"name": "No long shows", "trigger": "title.requested",
+                    edit: json!({"name": "No long shows", "triggers": ["title.requested"],
                         "code": "fn run(event) { [webhook_send()] }",
                         "webhook": {"url": "https://receiver.example/"}}),
                     // Text where a year goes.
-                    mistake: json!({"name": "Old films", "trigger": "title.requested",
+                    mistake: json!({"name": "Old films", "triggers": ["title.requested"],
                         "webhook": {"url": "https://receiver.example/"},
                         "form": {"webhook": true,
                             "conditions": [{"fact": "year", "test": "to", "values": [TYPED]}]}}),
-                    item: json!({"name": "Old films", "trigger": "title.requested",
+                    item: json!({"name": "Old films", "triggers": ["title.requested"],
                         "webhook": {"url": "https://receiver.example/"},
                         "form": {"webhook": true,
                             "conditions": [{"fact": "year", "test": "to", "values": ["1950"]}]}}),

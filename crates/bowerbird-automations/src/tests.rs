@@ -8,8 +8,8 @@ use bowerbird_core::{Kind, Tag, TagOrigin};
 use serde_json::{Value, json};
 
 use crate::{
-    Action, Automation, AutomationEvent, Run, SHIPPED, Step, Trigger, WebhookKey, release_like,
-    samples, test,
+    Action, AddSteps, Automation, AutomationEvent, Run, SHIPPED, Step, Trigger, WebhookKey,
+    release_like, samples, test,
 };
 
 fn automation(item: Value) -> Automation {
@@ -17,7 +17,7 @@ fn automation(item: Value) -> Automation {
 }
 
 fn code(trigger: Trigger, code: &str) -> Automation {
-    automation(json!({"name": "one", "trigger": trigger, "code": code}))
+    automation(json!({"name": "one", "triggers": [trigger], "code": code}))
 }
 
 fn step(trigger: Trigger, all: impl IntoIterator<Item = (&'static str, Automation)>) -> Step {
@@ -25,13 +25,10 @@ fn step(trigger: Trigger, all: impl IntoIterator<Item = (&'static str, Automatio
     Step::new(all.collect(), trigger)
 }
 
-/// Runs `title.changed` for `known` with `tags`, which it changes.
+/// Runs `step` for `known` with `tags`, which it changes.
 fn changed(step: &Step, known: &Known<'_>, tags: &mut BTreeMap<Tag, TagOrigin>) -> Vec<Run> {
     let title = known.values("A", crate::shown(tags));
-    step.run(
-        AutomationEvent::new(Trigger::TitleChanged, title, None),
-        tags,
-    )
+    step.run(AutomationEvent::new(step.trigger(), title, None), tags)
 }
 
 fn names(tags: &BTreeMap<Tag, TagOrigin>) -> Vec<&str> {
@@ -71,11 +68,12 @@ const NOTHING: Known<'_> = Known {
 fn holds(form: &Value, known: &Known<'_>) -> bool {
     let mut form = form.clone();
     form["add"] = json!(["hit"]);
-    let one = automation(json!({"name": "one", "trigger": "title.changed", "form": form}));
+    let one =
+        automation(json!({"name": "one", "triggers": ["title.metadata_refreshed"], "form": form}));
     assert_eq!(one.validate(), [], "{}", one.source());
     let mut tags = tagged(&[("stand-up", TagOrigin::Added), ("kids", TagOrigin::Removed)]);
     let runs = changed(
-        &step(Trigger::TitleChanged, [("one", one)]),
+        &step(Trigger::TitleMetadataRefreshed, [("one", one)]),
         known,
         &mut tags,
     );
@@ -226,10 +224,12 @@ fn a_form_adds_a_fact_as_tags() {
         (&NOTHING, "decade", &[]),
         (&NOTHING, "genre", &[]),
     ] {
-        let one = automation(json!({"name": "one", "trigger": "title.changed",
-            "form": {"add_facts": [fact]}}));
+        let one = automation(
+            json!({"name": "one", "triggers": ["title.metadata_refreshed"],
+            "form": {"add_facts": [fact]}}),
+        );
         assert_eq!(one.validate(), []);
-        let given = step(Trigger::TitleChanged, [("one", one)]).tags_of_new("A", known);
+        let given = AddSteps::new(vec![(AutomationId::new("one"), one)]).tags("A", known);
         let given: Vec<&str> = given.iter().map(Tag::as_str).collect();
         assert_eq!(given, expected, "{fact}");
     }
@@ -284,7 +284,9 @@ fn a_form_is_refused_by_field() {
             &["form.conditions.0.values.0"],
         ),
     ] {
-        let one = automation(json!({"name": "one", "trigger": "title.changed", "form": form}));
+        let one = automation(
+            json!({"name": "one", "triggers": ["title.metadata_refreshed"], "form": form}),
+        );
         let errors = one.validate();
         let refused: Vec<&str> = errors.iter().map(|error| error.field.as_str()).collect();
         assert_eq!(refused, fields, "{form}");
@@ -292,21 +294,22 @@ fn a_form_is_refused_by_field() {
 }
 
 /// Read as a start places them, in the order they run.
-fn shipped() -> Step {
-    let all: Vec<_> = (SHIPPED.iter().enumerate())
+fn shipped() -> AddSteps {
+    let all = (SHIPPED.iter().enumerate())
         .map(|(at, (id, text))| {
             let item: Value = serde_saphyr::from_str(text).unwrap();
             let one = automation(item);
             assert_eq!(one.validate(), [], "{id}");
             assert_eq!(usize::try_from(one.priority).unwrap(), at + 1, "{id}");
-            (*id, one)
+            (AutomationId::new(*id), one)
         })
         .collect();
-    step(Trigger::TitleChanged, all)
+    AddSteps::new(all)
 }
 
+/// Each fact its own Tag, as the source says it, and no Tag of a country or a studio.
 #[test]
-fn the_shipped_automations_tag_stand_up_daily_and_anime() {
+fn the_shipped_automations_tag_what_a_title_is() {
     let of = |genres: &[&str], keywords: &[&str]| TitleFacts {
         genres: genres.iter().map(|&g| g.into()).collect(),
         keywords: keywords.iter().map(|&k| k.into()).collect(),
@@ -316,34 +319,102 @@ fn the_shipped_automations_tag_stand_up_daily_and_anime() {
         show_type: Some(show_type),
         ..TitleFacts::default()
     };
-    let from = |country: &str, genre: &str| TitleFacts {
+    let spoken = |language: &str| TitleFacts {
+        original_language: Some(language.into()),
+        ..TitleFacts::default()
+    };
+    let from = |country: &str, facts: TitleFacts| TitleFacts {
         countries: vec![country.into()],
-        ..of(&[genre], &["anime"])
+        ..facts
+    };
+    let drama = TitleFacts {
+        studios: vec!["Copper Gate".into()],
+        original_language: Some("en".into()),
+        ..from("US", of(&["Drama", "Music"], &["copper gate"]))
     };
     let (film, show) = (Kind::Film, Kind::Show);
     let shipped = shipped();
-    for (kind, facts, expected) in [
-        (film, None, &[][..]),
-        // Its genre is no Tag.
-        (film, Some(of(&["Drama"], &[])), &[]),
-        (film, Some(of(&[], &["stand-up comedy"])), &["standup"]),
-        (show, Some(from("JP", "Animation")), &["anime"]),
-        (show, Some(from("JP", "Anime")), &["anime"]),
-        (show, Some(from("US", "Animation")), &[]),
-        (show, Some(from("JP", "Drama")), &[]),
-        (film, Some(from("JP", "Animation")), &[]),
-        (show, Some(typed(ShowType::Scripted)), &[]),
-        (show, Some(typed(ShowType::TalkShow)), &["daily"]),
-        (show, Some(typed(ShowType::News)), &["daily"]),
+    for (kind, year, facts, expected) in [
+        (film, Some(1972), None, &["1970s"][..]),
+        (film, None, Some(TitleFacts::default()), &[]),
+        (
+            film,
+            Some(2004),
+            Some(drama),
+            &["2000s", "drama", "english", "music"],
+        ),
+        (show, None, Some(spoken("xx")), &["xx"]),
+        (
+            film,
+            None,
+            Some(of(&[], &["stand-up comedy"])),
+            &["standup"],
+        ),
+        (film, None, Some(of(&["Family"], &[])), &["family", "kids"]),
+        (show, None, Some(of(&[], &["children's"])), &["kids"]),
+        (show, None, Some(of(&[], &["docuseries"])), &["documentary"]),
+        (
+            film,
+            None,
+            Some(of(&["Documentary"], &[])),
+            &["documentary"],
+        ),
+        (film, None, Some(of(&[], &["anime"])), &["animation"]),
+        // A keyword alone makes no anime, whatever the country.
+        (
+            show,
+            None,
+            Some(from("JP", of(&[], &["anime"]))),
+            &["animation"],
+        ),
+        (
+            show,
+            None,
+            Some(from("JP", of(&["Animation"], &[]))),
+            &["animation", "anime"],
+        ),
+        (
+            show,
+            None,
+            Some(from("JP", of(&["Anime"], &[]))),
+            &["animation", "anime"],
+        ),
+        (
+            show,
+            None,
+            Some(from("US", of(&["Animation"], &[]))),
+            &["animation"],
+        ),
+        (
+            film,
+            None,
+            Some(from("JP", of(&["Animation"], &[]))),
+            &["animation"],
+        ),
+        (show, None, Some(typed(ShowType::Scripted)), &[]),
+        (
+            show,
+            None,
+            Some(typed(ShowType::Miniseries)),
+            &["miniseries"],
+        ),
+        (
+            show,
+            None,
+            Some(typed(ShowType::TalkShow)),
+            &["daily", "talk-show"],
+        ),
+        (show, None, Some(typed(ShowType::News)), &["daily", "news"]),
     ] {
         let known = Known {
             kind,
+            year,
             facts: facts.as_ref(),
             ..NOTHING
         };
-        let given = shipped.tags_of_new("A", &known);
+        let given = shipped.tags("A", &known);
         let given: Vec<&str> = given.iter().map(Tag::as_str).collect();
-        assert_eq!(given, expected, "{kind} {facts:?}");
+        assert_eq!(given, expected, "{kind} {year:?} {facts:?}");
     }
 }
 
@@ -353,7 +424,7 @@ fn the_shipped_automations_tag_stand_up_daily_and_anime() {
 fn a_tag_an_automation_added_stays_whatever_becomes_of_it() {
     let second = r#"fn run(event) { if has_tag(event.title.tags, ["one"]) { [tag_add("two")] } else { [] } }"#;
     let of = |first: &str| {
-        let on = Trigger::TitleChanged;
+        let on = Trigger::TitleMetadataRefreshed;
         step(on, [("a", code(on, first)), ("b", code(on, second))])
     };
     let mut tags = BTreeMap::new();
@@ -371,7 +442,11 @@ fn a_tag_an_automation_added_stays_whatever_becomes_of_it() {
     assert_eq!(names(&tags), ["one", "two"], "it fails");
     changed(&of("fn run(event) { [] }"), &NOTHING, &mut tags);
     assert_eq!(names(&tags), ["one", "two"], "no longer answered");
-    changed(&step(Trigger::TitleChanged, []), &NOTHING, &mut tags);
+    changed(
+        &step(Trigger::TitleMetadataRefreshed, []),
+        &NOTHING,
+        &mut tags,
+    );
     assert_eq!(names(&tags), ["one", "two"], "gone");
 }
 
@@ -383,7 +458,7 @@ fn a_persons_tags_outlast_an_automation() {
         let read = if has_tag(event.title.tags, ["mine"]) { "read" } else { "not-read" };
         [tag_add(["mine", "gone", read]), tag_remove(["mine", "old", "older"])]
     }"#;
-    let on = Trigger::TitleChanged;
+    let on = Trigger::TitleMetadataRefreshed;
     let one = step(on, [("a", code(on, source))]);
     let mut tags = tagged(&[
         ("mine", TagOrigin::Added),
@@ -411,7 +486,7 @@ fn automations_that_undo_each_other_run_once_each() {
             }}"#
         )
     };
-    let on = Trigger::TitleChanged;
+    let on = Trigger::TitleMetadataRefreshed;
     for (case, second) in [
         ("the same swap", swap("one", "two")),
         ("opposite swaps", swap("two", "one")),
@@ -431,7 +506,7 @@ fn automations_that_undo_each_other_run_once_each() {
 
 #[test]
 fn one_turned_off_or_on_another_trigger_does_not_run() {
-    let on = Trigger::TitleChanged;
+    let on = Trigger::TitleMetadataRefreshed;
     let mut off = code(on, "fn run(event) { [] }");
     off.enabled = false;
     let other = code(Trigger::TitleRequested, "fn run(event) { [] }");
@@ -442,7 +517,7 @@ fn one_turned_off_or_on_another_trigger_does_not_run() {
 #[test]
 fn a_failing_automation_holds_up_no_other() {
     let trigger = Trigger::TitleMatched;
-    let big = automation(json!({"name": "Big", "trigger": trigger,
+    let big = automation(json!({"name": "Big", "triggers": [trigger],
         "code": "fn run(event) { if event.release.size_gb > 100.0 { [webhook_send()] } else { [] } }",
         "webhook": {"url": "https://receiver.example/hook"}}));
     let all = [
@@ -455,7 +530,7 @@ fn a_failing_automation_holds_up_no_other() {
         ("d", big),
     ];
     let all = step(trigger, all);
-    for sample in samples(trigger) {
+    for sample in samples(&[trigger].into()) {
         let ran: Vec<_> = (all.run(sample.event, &mut BTreeMap::new()).into_iter())
             .map(|run| {
                 (
@@ -490,13 +565,13 @@ fn a_form_at_an_add_tests_only_what_is_known() {
         let conditions = json!([{"fact": fact, "test": "is", "values": [value]}]);
         for (trigger, passes) in [("title.requested", at_add), ("title.identified", true)] {
             let form = json!({"conditions": conditions, "webhook": true});
-            let errors = automation(json!({"name": "one", "trigger": trigger, "form": form,
+            let errors = automation(json!({"name": "one", "triggers": [trigger], "form": form,
                 "webhook": {"url": "https://receiver.example/hook"}}));
             let errors = errors.validate();
             assert_eq!(errors.is_empty(), passes, "{fact} at {trigger}: {errors:?}");
         }
     }
-    for sample in samples(Trigger::TitleRequested) {
+    for sample in samples(&[Trigger::TitleRequested].into()) {
         let title = sample.event.title;
         assert!(title.genre.is_none() && title.status.is_none(), "{title:?}");
         assert!(
@@ -510,11 +585,57 @@ fn a_form_at_an_add_tests_only_what_is_known() {
     }
 }
 
+/// With several triggers a condition is on what each of them knows, and a test has the events of
+/// each. One trigger at least.
+#[test]
+fn an_automation_takes_several_triggers() {
+    let of = |triggers: &[Trigger], fact: &str, value: &str| {
+        automation(json!({"name": "one", "triggers": triggers, "form": {
+            "conditions": [{"fact": fact, "test": "is", "values": [value]}], "add": ["a"],
+        }}))
+    };
+    let (added, refreshed) = (Trigger::TitleRequested, Trigger::TitleMetadataRefreshed);
+    let placed = Trigger::TitlePlaced;
+    for (triggers, fact, value, refused) in [
+        (&[refreshed, placed][..], "genre", "Drama", &[][..]),
+        (&[added, refreshed], "year", "1995", &[]),
+        (
+            &[added, refreshed],
+            "genre",
+            "Drama",
+            &["form.conditions.0.fact"],
+        ),
+        (&[], "genre", "Drama", &["triggers"]),
+    ] {
+        let errors = of(triggers, fact, value).validate();
+        let fields: Vec<_> = errors.iter().map(|error| error.field.as_str()).collect();
+        assert_eq!(fields, refused, "{triggers:?} {fact}");
+    }
+
+    let both = of(&[refreshed, added], "kind", "film");
+    for (at, runs) in [(added, true), (refreshed, true), (placed, false)] {
+        assert_eq!(!step(at, [("one", both.clone())]).is_empty(), runs, "{at}");
+    }
+    let outcomes = test(&both, samples(&both.triggers)).unwrap();
+    let events: Vec<_> = outcomes.iter().map(|one| one.trigger).collect();
+    assert_eq!(events, [[added; 4], [refreshed; 4]].concat());
+}
+
+/// Code that reads the first file runs at `title.placed`, where there always is one.
+#[test]
+fn a_test_event_of_placed_files_has_them() {
+    let first = "fn run(event) { let first = event.title.files[0]; [] }";
+    for (trigger, runs) in [(Trigger::TitlePlaced, true), (Trigger::TitleMatched, false)] {
+        let errors = code(trigger, first).validate();
+        assert_eq!(errors.is_empty(), runs, "{trigger}");
+    }
+}
+
 /// Beside code, only the code is checked: its form is what Reset goes back to.
 #[test]
 fn a_form_beside_code_is_not_checked() {
     let trigger = Trigger::TitleRequested;
-    let unfit = json!({"name": "one", "trigger": trigger,
+    let unfit = json!({"name": "one", "triggers": [trigger],
         "form": {"conditions": [{"fact": "genre", "test": "is", "values": ["Drama"]}],
             "webhook": true}});
     assert!(!automation(unfit.clone()).validate().is_empty());
@@ -555,7 +676,7 @@ fn a_description_is_one_short_line() {
         (json!("é".repeat(201)), false),
         (json!("one\ntwo"), false),
     ] {
-        let item = json!({"name": "one", "trigger": "title.changed",
+        let item = json!({"name": "one", "triggers": ["title.metadata_refreshed"],
             "code": "fn run(event) { [] }", "description": description});
         let errors = automation(item).validate();
         let fields: Vec<_> = errors.iter().map(|error| error.field.as_str()).collect();
@@ -568,7 +689,7 @@ fn a_description_is_one_short_line() {
 /// action its trigger does not take.
 #[test]
 fn a_save_refuses_what_a_test_event_fails() {
-    let changed = Trigger::TitleChanged;
+    let changed = Trigger::TitleMetadataRefreshed;
     for (name, trigger, source, passes) in [
         ("tags", changed, r#"fn run(event) { [tag_add("a")] }"#, true),
         ("no list", changed, "fn run(event) { 1 }", false),
@@ -576,7 +697,7 @@ fn a_save_refuses_what_a_test_event_fails() {
             "tag at an add",
             Trigger::TitleRequested,
             r#"fn run(event) { [tag_add("a")] }"#,
-            false,
+            true,
         ),
         (
             "not a Tag",
@@ -603,7 +724,7 @@ fn a_save_refuses_what_a_test_event_fails() {
         assert_eq!(errors.is_empty(), passes, "{name}: {errors:?}");
     }
     let fails = "fn run(event) {\n  if event.title.kind == \"show\" { oops() } else { [] }\n}";
-    let outcomes = test(&code(changed, fails), samples(changed)).unwrap();
+    let outcomes = test(&code(changed, fails), samples(&[changed].into())).unwrap();
     let lines: Vec<_> = outcomes
         .iter()
         .map(|one| one.error.as_ref().and_then(|e| e.line))
@@ -614,20 +735,11 @@ fn a_save_refuses_what_a_test_event_fails() {
 /// No Automation cancels: a script that calls for it fails as at any unknown function.
 #[test]
 fn a_script_that_cancels_is_refused() {
-    for trigger in TRIGGERS {
+    for trigger in Trigger::ALL.iter().copied() {
         let errors = code(trigger, "fn run(event) { [cancel()] }").validate();
         assert!(!errors.is_empty(), "{trigger}");
     }
 }
-
-const TRIGGERS: [Trigger; 6] = [
-    Trigger::TitleChanged,
-    Trigger::TitleRequested,
-    Trigger::TitleIdentified,
-    Trigger::TitleMatched,
-    Trigger::TitleDownloadStarted,
-    Trigger::TitleDownloadStalled,
-];
 
 /// The names in a JSON value's objects, down to the last.
 fn shape(value: &Value, at: &str, names: &mut BTreeSet<String>) {
@@ -646,17 +758,14 @@ fn shape(value: &Value, at: &str, names: &mut BTreeSet<String>) {
 #[test]
 fn a_form_sends_a_webhook_of_one_shape_at_every_trigger() {
     let mut shapes = BTreeSet::new();
-    for trigger in TRIGGERS {
+    for trigger in Trigger::ALL.iter().copied() {
         let mut both = json!({"webhook": true});
-        if trigger.tags() {
-            both["add"] = json!(["a"]);
-        }
-        let all = if trigger.tags() { 2 } else { 1 };
-        for (form, actions) in [(json!({"webhook": true}), 1), (both, all)] {
-            let made = automation(json!({"name": "Tell", "trigger": trigger, "form": form,
+        both["add"] = json!(["a"]);
+        for (form, actions) in [(json!({"webhook": true}), 1), (both, 2)] {
+            let made = automation(json!({"name": "Tell", "triggers": [trigger], "form": form,
                 "webhook": {"url": "https://receiver.example/hook"}}));
             assert_eq!(made.validate(), [], "{trigger}");
-            for outcome in test(&made, samples(trigger)).unwrap() {
+            for outcome in test(&made, samples(&[trigger].into())).unwrap() {
                 assert_eq!(outcome.actions.len(), actions, "{trigger}: {outcome:?}");
                 let request = (outcome.actions.iter())
                     .find_map(|action| match action {
@@ -759,13 +868,13 @@ fn a_save_refuses_a_webhook_that_could_not_be_sent() {
             Some("code"),
         ),
     ] {
-        let errors = automation(json!({"name": "one", "trigger": "title.identified",
+        let errors = automation(json!({"name": "one", "triggers": ["title.identified"],
             "webhook": webhook, "code": source}))
         .validate();
         let fields: Vec<_> = errors.iter().map(|error| error.field.as_str()).collect();
         assert_eq!(fields, Vec::from_iter(field), "{case}: {errors:?}");
     }
-    let form = automation(json!({"name": "one", "trigger": "title.identified",
+    let form = automation(json!({"name": "one", "triggers": ["title.identified"],
         "form": {"webhook": true}}));
     let fields: Vec<_> = form.validate().into_iter().map(|e| e.field).collect();
     assert_eq!(fields, ["webhook.url"], "a form that sends nowhere");

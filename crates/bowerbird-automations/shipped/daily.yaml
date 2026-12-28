@@ -1,7 +1,7 @@
 name: Daily
 enabled: true
-priority: 2
-trigger: title.changed
+priority: 9
+triggers: [title.identified, title.metadata_refreshed]
 form:
   match: all
   conditions:

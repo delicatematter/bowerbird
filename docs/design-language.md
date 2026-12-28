@@ -13,7 +13,7 @@ These thirteen come first. Cite one as "first rule 6"; "rule 6" alone is a numbe
 
 0. **Be consistent above all.** The same thing looks and reads the same on every page. Build from the components and CSS classes already there wherever you can.
 1. **Show only text a person needs in order to act.** Keep explanations short, and put none in a sub-label.
-2. **Use words anyone understands.** The UI has no jargon and shows nothing of how the code is built. One exception: a setting is labeled with its key (rule 5). An Automation's trigger is shown in words with its name, such as `title.changed`, since a script and an agent use it.
+2. **Use words anyone understands.** The UI has no jargon and shows nothing of how the code is built. One exception: a setting is labeled with its key (rule 5). An Automation's trigger is shown in words with its name, such as `title.placed`, since a script and an agent use it.
 3. **A tooltip holds the tip or the explanation,** when there is one worth giving.
 4. **Write plain, literal English.** Say what a thing is. Leave out the contrast with what it is not, and leave out prose.
 5. **Take a fact off the page when it says little and a person can do nothing with it.** The same goes for text that explains too much.
@@ -144,8 +144,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   | Kind | Width | Which inputs |
   |---|---|---|
   | Number | 7 digits, or `Not set` | A number, with its unit after it |
-  | Text | 15rem | A name, an email, a user name, a password, a key, a Tag, and every menu but When |
-  | Long | 24rem | An address, a path, the format of a file's or folder's name, an Automation's Description, or its When, whose choices hold words and a name |
+  | Text | 15rem | A name, an email, a user name, a password, a key, a Tag, and every menu |
+  | Long | 24rem | An address, a path, the format of a file's or folder's name, or an Automation's Description |
   | Search | 22rem | A search box, and a list's filter by name |
   | Filter | 10.75rem | A box or a menu in the row `Filters` opens, which holds six |
 
@@ -421,7 +421,7 @@ Three steps of setup, three pages, four tables, five dialogs and one cover break
 - **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
 - **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
 - **A Title's page** (first rule 5) ends its left column with one line that credits TMDB and TheTVDB, since TheTVDB asks that its credit be shown to people viewing its data.
-- **An Automation's page** (first rule 0, rules 8, 56 and 58) opens with its form, which has no heading: the form is the Automation the title names. The first line of a webhook's Headers has a second `?`, on the signature a receiver has to read. Under code the public key stands beside the URL, where the line has room, and in the form under the Headers. Every row of Test Events names its event, such as `title.changed`, since a row is one event and a script and an agent know it by that name.
+- **An Automation's page** (first rule 0, rules 8, 56 and 58) opens with its form, which has no heading: the form is the Automation the title names. The first line of a webhook's Headers has a second `?`, on the signature a receiver has to read. Under code the public key stands beside the URL, where the line has room, and in the form under the Headers. Every row of Test Events names its event, such as `title.placed`, since a row is one event and a script and an agent know it by that name.
 - **Switch to Active** (first rule 12, rules 34 and 36) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. All three buttons switch, as the page's name says, so each names only what it does with the Titles listed: the third reads Do nothing. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
 - **The table of each Tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. Choose has `TrackerLine` instead, a mark and a name for each on one line, with the rest in the mark's tip. A row reads a check and `2 Releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the Tracker was asked is in the words sent, an id among them.
 - **The comparison table** (first rule 0) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
@@ -460,7 +460,7 @@ What `design-check` lets through, each with its reason:
 | `count` | `src/scan-progress.ts` `src/library-search.tsx` | How far a run is, in files read or in Titles |
 | `count` | `src/fields.tsx` `src/pages/ImportStep.tsx (3)` | Which row of which list, for a screen reader; it counts no Title |
 | `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
-| `switch` | `src/pages/AutomationPage.tsx` | An Automation's Enabled: Name comes first, and Enabled stands beside When |
+| `switch` | `src/pages/AutomationPage.tsx` | An Automation's Enabled: Name and Description come first |
 | `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused Media path |
 | `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |
 | `word` | `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` `src/rule-fields.tsx` | The × inside a tag; its label says the word |

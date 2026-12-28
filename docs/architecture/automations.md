@@ -1,6 +1,6 @@
 # Automations
 
-An Automation is a trigger, and a form or a Script that says what to do there. Read this before you add a trigger or an action, or change what fires one. Without it, the likely mistakes are a run nobody asked for, a memory of what an action did, and a step that waits for a Script.
+An Automation is one or more triggers, and a form or a Script that says what to do at each. Read this before you add a trigger or an action, or change what fires one. Without it, the likely mistakes are a run nobody asked for, a memory of what an action did, and a step that waits for a Script.
 
 - `bowerbird-script` runs Rhai with limits. Adapters use it too ([plugins.md](plugins.md#scripts)).
 - `bowerbird-automations` holds the Config item, the form's code, what a Script reads and answers, and the test events. It knows no store.
@@ -8,26 +8,37 @@ An Automation is a trigger, and a form or a Script that says what to do there. R
 - `bowerbird-engine/src/automated.rs` fires the ones a Job reaches.
 - `bowerbird/src/webhooks.rs` sends the webhooks they ask for.
 
-| Trigger | Fires | Can |
-|---|---|---|
-| `title.changed` | once per Title that has its details: matched, looked up again, a new file placed or found by a scan, first found on a List | add and remove Tags |
-| `title.requested` | once a new Want is written, not in an Import | |
-| `title.identified` | at a Want's first match, or as it is added to a Title a scan matched | |
-| `title.matched` | once a choice is written, before the client gets the Release | |
-| `title.download_started` | once the client took it | |
-| `title.download_stalled` | when the stored progress first has a stall, with or without a byte | |
+| Trigger | Fires |
+|---|---|
+| `title.requested` | once a new Want is written, not in an Import |
+| `title.identified` | when a person or an agent picked the match |
+| `title.metadata_refreshed` | at a Title's first details, by any way, and at each later look-up |
+| `title.matched` | once a choice is written, before the client gets the Release |
+| `title.download_started` | once the client took it |
+| `title.download_stalled` | when the stored progress first has a stall, with or without a byte |
+| `title.placed` | once a Release's files are in the Library, with the Event of that name |
 
-Each can send a webhook. None fires before its step is written; `title.changed` fires as the Tags are. A trigger is added with the first action that needs it.
+Each can change Tags and send a webhook. None fires before its step is written. An Automation that tags by what a Title is runs at `title.identified` and `title.metadata_refreshed`.
+
+### An Automation has several triggers
+**Chose:** `triggers` is a set, and the Automation runs at each. A form tests what every one of them knows (`Trigger::knows`), and a test runs the events of each.
+**Over:** one trigger that stands for several steps, as "changed" would; a copy of the Automation for each step.
+**Because:** a person sees each step it runs at, and picks them. A first match a person picks fires two of them, and an Automation on both runs twice.
+
+### A List fires nothing for a Title already here
+**Chose:** a run that finds a Title on a List notes the List on it. An Automation with a condition on that List holds at the Title's next trigger.
+**Over:** a run for each Title a List is found to hold.
+**Because:** nothing happened to the Title, and a first reading of a long List would run every Automation for each Title on it.
 
 ### A test event carries what the trigger knows, and no more
 **Chose:** `AutomationEvent::new` keeps of a Title what is known at the trigger. At `title.requested` that is its name, kind, year, Lists and the Tags picked for it. `Trigger::knows` lets a form test only those.
 **Over:** a lookup as it is added; whatever facts happen to be there.
 **Because:** a condition on a genre passed its test and never matched a real add.
 
-### `title.changed` waits for a Title's details
-**Chose:** an add fires it at its match, with the facts and the picked Tags. The add is judged by the Tags that match will give (`automation::foreseen`), and nothing of that is kept.
-**Over:** a run as the Title is made, and another at the match.
-**Because:** a genre is unknown at the first run, so code that passed its test failed there. One add sent two webhooks.
+### An add is judged by the Tags its match will give
+**Chose:** an add fires `title.requested`, and then foresees the Tags of `title.metadata_refreshed` (`automation::foreseen`), of which nothing is kept. An add no Media path takes is rolled back.
+**Over:** judging it by the Tags it has as it is added.
+**Because:** a Tag from a genre comes only at the match, and it can pick the Media path.
 
 ## What a Script may do
 
@@ -109,12 +120,12 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 **Because:** a webhook cannot be taken back either, so one rule holds for every action. `tag_remove` says what a person wants gone.
 
 ### A Tag an Automation changes fires nothing
-**Chose:** `Step::run` goes through the Automations of a trigger once, and each sees the Tags the one before it left. The result is written with no further run.
+**Chose:** `Step::run` goes through the Automations of a step once, and each sees the Tags the one before it left. The result is written with no further run.
 **Over:** running again until the Tags stay the same.
 **Because:** two Automations that undo each other would never end.
 
 ### What Bowerbird tags by itself are ordinary Automations
-**Chose:** `SHIPPED` holds three, Stand-up, Daily and Anime, which a start places once, as it does the shipped Adapters. They are a person's own from then on.
+**Chose:** `SHIPPED` holds ten, which a start places once, as it does the shipped Adapters. They are a person's own from then on.
 **Over:** rules in code; items each version writes again.
 **Because:** a person can read, change and delete each one, and no page has to tell two kinds apart.
 **Given up:** an install that has them takes no later change to them.

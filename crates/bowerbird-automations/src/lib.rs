@@ -15,7 +15,7 @@ mod webhook_key;
 pub use automation::{Automation, AutomationForm, Trigger};
 pub use code::generate;
 pub use event::{AutomationEvent, ReleaseValues};
-pub use run::{Action, Run, Step, functions, run, shown};
+pub use run::{Action, AddSteps, FUNCTIONS, Run, Step, run, shown};
 pub use samples::{Sample, SampleOutcome, release_like, samples, test};
 pub use shipped::SHIPPED;
 pub use webhook::{Webhook, WebhookBody, WebhookRequest};

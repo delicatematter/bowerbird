@@ -206,7 +206,7 @@ mod tests {
             [webhook_send(#{"x-title": event.title.name, "x-team": "from code"})]
         }"#;
         json!({"kind": "automation", "id": "tell", "item": {
-            "name": "Tell", "trigger": "title.requested", "code": code,
+            "name": "Tell", "triggers": ["title.requested"], "code": code,
             "webhook": {"url": url, "headers": headers},
         }})
     }

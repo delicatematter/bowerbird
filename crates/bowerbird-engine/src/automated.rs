@@ -33,7 +33,6 @@ impl Reached {
         }
     }
 
-    /// `title.matched`, `title.download_started`, and `title.changed` once a file was placed.
     pub(crate) fn fire(
         self,
         transaction: &Connection,
@@ -45,15 +44,13 @@ impl Reached {
             let ran = automation::fire(transaction, trigger, &job.title_id, Some(release))?;
             logged.extend(ran);
         }
-        if self.grabbed {
-            logged.extend(download(
-                transaction,
-                Trigger::TitleDownloadStarted,
-                &job.id,
-            )?);
-        }
-        if self.placed {
-            logged.extend(automation::titles_changed(transaction, [&job.title_id])?);
+        for (reached, trigger) in [
+            (self.grabbed, Trigger::TitleDownloadStarted),
+            (self.placed, Trigger::TitlePlaced),
+        ] {
+            if reached {
+                logged.extend(download(transaction, trigger, &job.id)?);
+            }
         }
         Ok(logged)
     }

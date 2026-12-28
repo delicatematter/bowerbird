@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use bowerbird_automations::Trigger;
 use bowerbird_core::condition;
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::part::{is_out, out_day};
@@ -512,9 +511,9 @@ impl Operation for MetadataLookup {
                         let seasons = want::season_years(&found.title);
                         let mut read = condition::Known::from(&found.title);
                         read.seasons = &seasons;
-                        let step = automation::step(connection, Trigger::TitleChanged)?;
+                        let steps = automation::add_steps(connection)?;
                         let title = Title {
-                            tags: step.tags_of_new(&found.title.name, &read),
+                            tags: steps.tags(&found.title.name, &read),
                             ..unsaved
                         };
                         (title, TitleMediaPaths::default(), Vec::new())

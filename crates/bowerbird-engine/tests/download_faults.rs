@@ -1056,7 +1056,7 @@ async fn a_stall_fires_its_automations_once() {
 async fn stalls_once(bytes: u64) {
     let mut offered = offered(BOTH[0], World::new(), None).await;
     let item = json!({
-        "name": "Stalls", "trigger": "title.download_stalled",
+        "name": "Stalls", "triggers": ["title.download_stalled"],
         "code": "fn run(event) { [webhook_send()] }",
         "webhook": {"url": "https://one.example/"},
     });

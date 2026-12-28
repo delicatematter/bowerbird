@@ -16,7 +16,7 @@ use bowerbird_core::{
 };
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
-use bowerbird_wants::{automation, tag, warning};
+use bowerbird_wants::{tag, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -433,7 +433,6 @@ fn ask_for(
     adopted: &[Adopted],
     by: String,
 ) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
-    let ran = automation::titles_changed(connection, adopted.iter().map(|one| &one.title_id))?;
     let title = want::title(connection, title_id)?;
     let mut logged = vec![event_log::append(
         connection,
@@ -447,7 +446,6 @@ fn ask_for(
             change: None,
         },
     )?];
-    logged.extend(ran);
     let decided = title.profile_id.is_some();
     if title.locked || (decided && !title.kind.is_show()) {
         return Ok((title, logged));
@@ -797,20 +795,15 @@ pub async fn judge_again(
     .await?;
     for some in rows.chunks(JUDGED_AT_ONCE) {
         let some = some.to_vec();
-        let logged = store
+        store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                let mut logged = Vec::new();
                 for (media_path_id, path) in &some {
-                    logged.extend(judge(&transaction, media_path_id, path)?);
+                    judge(&transaction, media_path_id, path)?;
                 }
-                transaction.commit()?;
-                Ok(logged)
+                Ok(transaction.commit()?)
             })
             .await?;
-        for event in logged {
-            bus.publish(event);
-        }
     }
     settle_same_files(store, bus, &configured).await?;
     let logged = store
@@ -831,16 +824,16 @@ fn judge(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     // Read again: a scan or a person may have settled it since.
     let Some(stored) = stored_at(connection, media_path_id, path)? else {
-        return Ok(Vec::new());
+        return Ok(());
     };
     let (films, shows) = stored.into_found(path);
     let mut adoption =
         media_file::adopt(connection, media_path_id, films, shows, Joins::Named, &[])?;
     if !adoption.found.is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
     settle(connection, media_path_id, path)?;
     for left in adoption.unmatched {
@@ -848,7 +841,7 @@ fn judge(
         row.held_parts = adoption.held_parts.remove(&left.path).unwrap_or_default();
         write_unmatched(connection, &row)?;
     }
-    automation::titles_changed(connection, adoption.adopted.iter().map(|one| &one.title_id))
+    Ok(())
 }
 
 /// Takes `path` and all under it off the list, and out of the show listed over it.

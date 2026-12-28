@@ -29,7 +29,7 @@ test("another fact keeps the test and values it takes too, and no others", () =>
   assert.equal(testsOf("genre").includes("from"), false);
 });
 
-const theirs = (name: string): Automation => ({ name, enabled: true, priority: 0, trigger: "title.changed", form: { conditions: [{ fact: "genre", test: "is", values: [name] }], add: [name] } });
+const theirs = (name: string): Automation => ({ name, enabled: true, priority: 0, triggers: ["title.metadata_refreshed"], form: { conditions: [{ fact: "genre", test: "is", values: [name] }], add: [name] } });
 const held = (id: string, priority: number, automation = theirs(id)): AutomationOf => ({ id, automation: { ...automation, priority } });
 
 test("setup brings each ticked rule in as an Automation of its own after the others, never one left out, and keeps what a person changed since", () => {

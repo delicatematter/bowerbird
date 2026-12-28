@@ -373,10 +373,11 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Because:** a person can read what gives a Tag and turn it off, and a person's correction must outlast every refresh.
 **Revisit if:** Tags need history.
 
-### Few Tags are given from the start
-**Chose:** the shipped Automations give only `standup`, `daily` and `anime`. A person's can give the rest, such as each genre.
-**Over:** a Tag for each genre, language, decade and show type.
-**Because:** `daily` and `anime` change how a show is searched and named, and TMDB has no genre for `standup`. The rest repeats what the Title already shows.
+### Tags say what a Title is, not where it comes from or who made it
+**Chose:** no shipped Automation tags a country, studio, network or Kind. A person's can.
+**Over:** showing them apart.
+**Because:** beside `documentary` or `standup`, `us` and a studio name read as noise. A Media path and a Tracker already tell films from shows by their Kind.
+**Revisit if:** many people write an Automation for the same network or country.
 
 ### A field a Title gains from the source fills at its next refresh
 **Chose:** a new `TitleRecord` field the source serves, such as `genre`, is empty on stored Titles until their next match or refresh. A released film, or a show whose Want is done with `future` off, is refreshed only when a person asks.

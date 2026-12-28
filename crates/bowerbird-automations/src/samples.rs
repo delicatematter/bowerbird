@@ -1,9 +1,9 @@
 //! The test events that come with Bowerbird: a film and a show, and the named cases of each
 //! trigger.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use bowerbird_core::condition::{SeasonYear, TitleValues};
+use bowerbird_core::condition::{HeldFile, SeasonYear, TitleValues};
 use bowerbird_core::{Kind, Tag, TagOrigin};
 use bowerbird_script::ScriptError;
 use schemars::JsonSchema;
@@ -33,6 +33,7 @@ pub struct SampleOutcome {
     pub name: String,
     pub year: Option<u16>,
     pub detail: String,
+    pub trigger: Trigger,
     /// Empty when it would change and send nothing.
     pub actions: Vec<Action>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,7 +51,7 @@ struct Facts {
     votes: u32,
     seasons: &'static [u16],
     detail: &'static str,
-    release: (&'static str, f64, usize),
+    release: (&'static str, f64, u8),
 }
 
 const FACTS: [Facts; 4] = [
@@ -111,7 +112,10 @@ const FACTS: [Facts; 4] = [
 fn has_release(trigger: Trigger) -> bool {
     matches!(
         trigger,
-        Trigger::TitleMatched | Trigger::TitleDownloadStarted | Trigger::TitleDownloadStalled
+        Trigger::TitleMatched
+            | Trigger::TitleDownloadStarted
+            | Trigger::TitleDownloadStalled
+            | Trigger::TitlePlaced
     )
 }
 
@@ -144,8 +148,12 @@ pub fn release_like(
     has_release(trigger).then(|| (release, holds.to_owned()))
 }
 
-/// The test events of `trigger`.
-pub fn samples(trigger: Trigger) -> Vec<Sample> {
+/// The test events of each of `triggers`.
+pub fn samples(triggers: &BTreeSet<Trigger>) -> Vec<Sample> {
+    triggers.iter().flat_map(|one| samples_at(*one)).collect()
+}
+
+fn samples_at(trigger: Trigger) -> Vec<Sample> {
     let with_release = has_release(trigger);
     let made = FACTS.iter().map(|facts| {
         let (release_name, size_gb, episodes) = facts.release;
@@ -182,13 +190,23 @@ pub fn samples(trigger: Trigger) -> Vec<Sample> {
                     year: Some(*year),
                 })
                 .collect(),
-            files: Vec::new(),
+            // One an episode, as placed.
+            files: (1..=if trigger == Trigger::TitlePlaced {
+                episodes
+            } else {
+                0
+            })
+                .map(|n| HeldFile {
+                    name: release_name.replace(".S01.", &format!(".S01E{n:02}.")) + ".mkv",
+                    size_gb: size_gb / f64::from(episodes),
+                })
+                .collect(),
         };
         let release = with_release.then(|| ReleaseValues {
             name: release_name.into(),
             size_gb,
             tracker: "example".into(),
-            episodes,
+            episodes: episodes.into(),
         });
         let holds = match (show, episodes) {
             (false, _) => facts.detail,
@@ -229,6 +247,7 @@ pub fn test(
             name: sample.name,
             year: sample.year,
             detail: sample.detail,
+            trigger: sample.event.trigger,
             error: done.as_ref().err().cloned(),
             actions: done.unwrap_or_default(),
         }

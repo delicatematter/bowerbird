@@ -96,7 +96,7 @@ pub(crate) fn rules(
                 name: own_name(&mut names, one.name.trim()),
                 enabled: true,
                 priority: 0,
-                trigger: Trigger::TitleChanged,
+                triggers: [Trigger::TitleIdentified, Trigger::TitleMetadataRefreshed].into(),
                 form: Some(form),
                 description: None,
                 webhook: None,

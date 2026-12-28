@@ -308,8 +308,7 @@ async fn an_empty_tracker_field_is_refused_as_required() {
 
 /// Saves an Automation that makes each genre a Tag.
 async fn tag_genres(app: &crate::App) {
-    let item =
-        json!({"name": "Genres", "trigger": "title.changed", "form": {"add_facts": ["genre"]}});
+    let item = json!({"name": "Genres", "triggers": ["title.metadata_refreshed"], "form": {"add_facts": ["genre"]}});
     let save = json!({"config": [{"kind": "automation", "id": "genres", "item": item}]});
     let saved = call(app, "settings_save", save).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");

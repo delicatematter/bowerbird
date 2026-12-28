@@ -172,7 +172,7 @@ pub fn list_saved(lists: Lists, store: Store, schedules: Schedules) -> JointChec
             if save.changes.iter().any(|change| change.kind == List::KEY) {
                 let lists = lists.clone();
                 joint.then.push(Box::pin(async move {
-                    if let Err(error) = lists.settle(OWN).await {
+                    if let Err(error) = lists.settle().await {
                         tracing::warn!(%error, "settling the Lists after a save");
                     }
                 }));

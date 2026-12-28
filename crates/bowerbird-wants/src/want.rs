@@ -396,22 +396,18 @@ pub fn add_picked(
         None => false,
     };
     let (id, mut logged) = add_in(&transaction, input, None, picked, adopt_kept_of, Some(by))?;
-    let want = snapshot(&transaction, &id, &logged)?;
-    let title_id = &want.title.id;
+    let title_id = read_want(&transaction, &id)?.title_id;
     if let Some(media_path_id) = &picked.media_path_id {
-        pick_media_path(&transaction, title_id, media_path_id)?;
+        pick_media_path(&transaction, &title_id, media_path_id)?;
     }
-    refuse_unplaceable_add(&transaction, unplaceable_of, &want.title, picked)?;
     let new_want = (logged.iter()).any(|one| matches!(one.event, Event::TitleRequested { .. }));
     if back || new_want {
-        let ran = automation::fire(&transaction, Trigger::TitleRequested, title_id, None)?;
+        let ran = automation::fire(&transaction, Trigger::TitleRequested, &title_id, None)?;
         logged.extend(ran);
     }
-    // It took its Title's match, so no match follows that would fire it.
-    if new_want && want.matched {
-        let ran = automation::fire(&transaction, Trigger::TitleIdentified, title_id, None)?;
-        logged.extend(ran);
-    }
+    // With the Tags the Automations just gave.
+    refuse_unplaceable_add(&transaction, unplaceable_of, &title_id, picked)?;
+    let want = snapshot(&transaction, &id, &logged)?;
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
@@ -479,16 +475,14 @@ pub fn refuse_unplaceable(
 pub(crate) fn refuse_unplaceable_add(
     connection: &Connection,
     unplaceable_of: &UnplaceableOf,
-    title: &Title,
+    title_id: &TitleId,
     picked: &Picked,
 ) -> Result<(), StoreError> {
-    match picked.described.as_deref() {
-        Some(metadata) => {
-            let title = automation::foreseen(connection, &title.id, metadata)?;
-            refuse_unplaceable(connection, unplaceable_of, &title)
-        }
-        None => refuse_unplaceable(connection, unplaceable_of, title),
-    }
+    let judged = match picked.described.as_deref() {
+        Some(metadata) => automation::foreseen(connection, title_id, metadata)?,
+        None => title(connection, title_id)?,
+    };
+    refuse_unplaceable(connection, unplaceable_of, &judged)
 }
 
 /// The Profile a Want `caller` adds starts with: their New Want Profile while it exists,
@@ -827,10 +821,13 @@ pub fn ask_again(
     let mut logged = (events.iter())
         .map(|event| event_log::append(&transaction, event))
         .collect::<Result<Vec<_>, _>>()?;
-    if back {
+    let changed = if back {
         let ran = automation::fire(&transaction, Trigger::TitleRequested, &want.title_id, None)?;
         logged.extend(ran);
-    }
+        get(&transaction, id)?
+    } else {
+        changed
+    };
     transaction.commit()?;
     publish(bus, logged);
     Ok((changed, Some(said.join(" · "))))
@@ -1041,7 +1038,7 @@ pub fn match_title_in(
     title.language_names.clone_from(&metadata.language_names);
     title.namesakes = namesakes;
     let before = title.ids.clone();
-    fill_in(transaction, &mut title, metadata)?;
+    take_details(transaction, &mut title, metadata, by.is_some())?;
     let (merged_titles, moved) = merge_holders(transaction, &mut title, &before)?;
     // Read before the match gives their Parts a season.
     let loose = seasonless_files(transaction, &want.title.id)?;
@@ -1082,8 +1079,6 @@ pub fn match_title_in(
     if !want.scope.is_empty() {
         settle_moved(transaction, &moved, &want.scope, metadata, today)?;
     }
-    // An import and a rematch start nothing by themselves.
-    let first_match = record.matched_at.is_none() && !record.imported;
     record.matched_at = Some(date::timestamp(now));
     let asked = std::mem::take(&mut record.import_asked);
     if std::mem::take(&mut record.imported) && by.is_none() && !asked {
@@ -1104,7 +1099,7 @@ pub fn match_title_in(
     logged.extend(unlisted);
     logged.extend(warning::close_no_match(transaction, id)?);
     logged.extend(fulfill(transaction, &want.title.id)?);
-    if first_match {
+    if by.is_some() {
         let ran = automation::fire(transaction, Trigger::TitleIdentified, &want.title.id, None)?;
         logged.extend(ran);
     }
@@ -2141,6 +2136,7 @@ pub fn refresh_title(
         Announced::Later,
         Says::All,
         today,
+        false,
     )?;
     logged.extend(fulfill(&transaction, title_id)?);
     transaction.commit()?;
@@ -2150,7 +2146,8 @@ pub fn refresh_title(
 
 /// [`refresh_title`] in the caller's transaction; publish the Events after commit.
 /// `announced` is when Parts the Title lacks became known: [`Announced::Before`] at a first
-/// match, so `future` never takes a show's back catalog.
+/// match, so `future` never takes a show's back catalog. `picked` is whether a person or agent
+/// picked the match it is for.
 fn refresh_in(
     transaction: &Connection,
     title_id: &TitleId,
@@ -2158,6 +2155,7 @@ fn refresh_in(
     announced: Announced,
     says: Says,
     today: &str,
+    picked: bool,
 ) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
     let want = match held_by(transaction, title_id, None)? {
         Some(id) => Some(get(transaction, &id)?),
@@ -2175,8 +2173,8 @@ fn refresh_in(
         .chain(record.aliases.iter().cloned())
         .collect();
     let before = record.ids.clone();
-    fill_in(transaction, &mut record, metadata)?;
     record.name.clone_from(&metadata.name);
+    take_details(transaction, &mut record, metadata, picked)?;
     record.aliases = bowerbird_core::title::aliases(
         &record.name,
         metadata.aliases.iter().cloned().chain(earlier),
@@ -2326,9 +2324,16 @@ pub fn match_adopted_in(
     }
     refuse_match(transaction, &record, metadata, SameBy::placed(namesakes))?;
     record.year = metadata.year.or(record.year);
-    let (_, mut logged) = take_match(transaction, record, metadata, namesakes, today)?;
+    let (_, mut logged) = take_match(
+        transaction,
+        record,
+        metadata,
+        namesakes,
+        today,
+        by.is_some(),
+    )?;
     let (title, changed) = log_matched(transaction, title_id, by, matched_change(namesakes))?;
-    logged.push(changed);
+    logged.extend(changed);
     Ok((Ok((title, None)), logged))
 }
 
@@ -2362,7 +2367,7 @@ fn joins(
         None => false,
     };
     let mut matched = adopted.clone();
-    fill_in(transaction, &mut matched, metadata)?;
+    fill_in(&mut matched, metadata);
     // A removed Title's files are left alone; joining would hide these too. No Warning
     // names a removed Title.
     if unmatched || held.removed_at.is_some() {
@@ -2392,6 +2397,7 @@ fn join(
         Announced::Later,
         Says::Rename,
         today,
+        by.is_some(),
     )?;
     logged.extend(refresh_logged);
     if let Some(want_id) = held_by(transaction, &held.id, None)? {
@@ -2403,7 +2409,7 @@ fn join(
     logged.extend(fulfill(transaction, &held.id)?);
     let change = format!("merged {}", name_and_year(&adopted.name, adopted.year));
     let (title, changed) = log_matched(transaction, &held.id, by, change)?;
-    logged.push(changed);
+    logged.extend(changed);
     Ok((title, refreshed.added, logged))
 }
 
@@ -2471,7 +2477,8 @@ pub fn rematch(
         .map(|open| warning::close(transaction, &open.id))
         .collect::<Result<Vec<_>, _>>()?;
     // No namesakes: those placed the old entry; the folder keeps its name either way.
-    let (refreshed, refresh_logged) = take_match(transaction, record, metadata, None, today)?;
+    let (refreshed, refresh_logged) =
+        take_match(transaction, record, metadata, None, today, by.is_some())?;
     logged.extend(refresh_logged);
     for part in parts(transaction, title_id)? {
         let stale = part.season.is_some()
@@ -2504,7 +2511,7 @@ pub fn rematch(
         by,
         format!("matched again, was {was}"),
     )?;
-    logged.push(changed);
+    logged.extend(changed);
     Ok((refreshed, logged))
 }
 
@@ -2568,6 +2575,7 @@ fn take_match(
     metadata: &TitleMetadata,
     namesakes: Option<Namesakes>,
     today: &str,
+    picked: bool,
 ) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
     let title_id = record.id.clone();
     record.name.clone_from(&metadata.name);
@@ -2585,26 +2593,31 @@ fn take_match(
         Announced::Before,
         Says::Rename,
         today,
+        picked,
     )
 }
 
-/// The Title as matched, and its `title.match_updated` to publish after commit.
+/// The Title as matched, and its `title.match_updated` to publish after commit. A match a person or
+/// agent picked fires `title.identified`.
 fn log_matched(
     transaction: &Connection,
     title_id: &TitleId,
     by: Option<&str>,
     change: String,
-) -> Result<(Title, LoggedEvent), StoreError> {
-    let title = title(transaction, title_id)?;
-    let logged = event_log::append(
+) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
+    let mut logged = vec![event_log::append(
         transaction,
         &Event::TitleMatchUpdated {
             by: by.map(str::to_owned),
-            title: title.clone(),
+            title: title(transaction, title_id)?,
             change,
         },
-    )?;
-    Ok((title, logged))
+    )?];
+    if by.is_some() {
+        let ran = automation::fire(transaction, Trigger::TitleIdentified, title_id, None)?;
+        logged.extend(ran);
+    }
+    Ok((title(transaction, title_id)?, logged))
 }
 
 fn matched_change(namesakes: Option<Namesakes>) -> String {
@@ -6868,12 +6881,8 @@ pub fn season_years(metadata: &TitleMetadata) -> Vec<SeasonYear> {
 
 /// What a metadata source says of a matched Title, but its name and aliases, which a
 /// match and a refresh each set their own way. Ids it learns later, such as a new
-/// show's TVDB id, fill in; none is lost. `title.changed` fires.
-fn fill_in(
-    connection: &Connection,
-    title: &mut TitleRecord,
-    metadata: &TitleMetadata,
-) -> Result<(), StoreError> {
+/// show's TVDB id, fill in; none is lost.
+pub(crate) fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
     let ids = &metadata.ids;
     title.ids.tmdb_id = ids.tmdb_id.or(title.ids.tmdb_id);
     if ids.imdb_id.is_some() {
@@ -6894,25 +6903,33 @@ fn fill_in(
     }
     title.metadata_at = Some(date::timestamp(date::now_seconds()));
     title.refresh_due = false;
-    let seasons = season_years(metadata);
     title.facts = Some(KeptFacts {
         year: metadata.year,
         said: metadata.facts.clone(),
-        seasons: seasons.clone(),
+        seasons: season_years(metadata),
     });
-    let lists = title.lists.clone();
-    let known = Known {
-        lists: Some(&lists),
-        seasons: &seasons,
-        ..Known::from(metadata)
-    };
-    automation::title_changed(connection, title, &known)
+}
+
+/// [`fill_in`], and fires `title.metadata_refreshed`: not for another match a person or agent
+/// `picked` for a Title that had details, which fires `title.identified` alone.
+fn take_details(
+    connection: &Connection,
+    title: &mut TitleRecord,
+    metadata: &TitleMetadata,
+    picked: bool,
+) -> Result<(), StoreError> {
+    let first = title.facts.is_none();
+    fill_in(title, metadata);
+    if first || !picked {
+        automation::refreshed(connection, title)?;
+    }
+    Ok(())
 }
 
 /// One Title per external id: each other Title holding one of `record`'s ids is merged
 /// into it when nothing would be lost. Otherwise `record` goes back to `before` for each id
 /// they share, so the other keeps it alone, and `record` gets a `not_merged` Warning naming
-/// the other, unless that one was removed. Call after [`fill_in`]; writes `record`, and logs
+/// the other, unless that one was removed. Call after [`take_details`]; writes `record`, and logs
 /// one `title.match_updated` per Title merged, to publish after commit. Returns those Events and
 /// the Parts [`merge`] returned, for [`settle_moved`].
 fn merge_holders(
@@ -7776,7 +7793,7 @@ pub(crate) struct TitleRecord {
     /// The Lists it is or was on: one taken off a List keeps it.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub lists: BTreeSet<ListId>,
-    /// What `title.changed` reads. `None` until a match or refresh by a build that keeps it, and once
+    /// What Automations read. `None` until a match or refresh by a build that keeps it, and once
     /// [`forget_described`] dropped it. Not on [`Title`], as `orders`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts: Option<KeptFacts>,
@@ -7842,7 +7859,7 @@ impl TitleRecord {
         self.metadata_at.is_some() && !self.ids.is_empty()
     }
 
-    /// What `title.changed` reads of it; `None` without [`KeptFacts`].
+    /// What Automations read of it; `None` without [`KeptFacts`].
     pub(crate) fn known(&self) -> Option<Known<'_>> {
         let facts = self.facts.as_ref()?;
         Some(Known {
@@ -9477,7 +9494,7 @@ mod tests {
         with_store(|connection| {
             let bus = EventBus::default();
             let genres = serde_json::json!({
-                "name": "Genres", "trigger": "title.changed", "form": {"add_facts": ["genre"]}
+                "name": "Genres", "triggers": ["title.metadata_refreshed"], "form": {"add_facts": ["genre"]}
             });
             let genres = serde_json::from_value(genres).unwrap();
             automation::write(connection, &AutomationId::new("genres"), &genres)?;
@@ -9523,12 +9540,13 @@ mod tests {
     /// The same at a match, a refresh and a new file: a person's word outlasts an Automation, and a
     /// Tag one added stays once it is changed, and at another entry's match.
     #[tokio::test]
-    async fn title_changed_fires_at_a_match_a_refresh_and_a_new_file_and_a_person_wins() {
+    async fn a_persons_tags_outlast_a_match_a_refresh_and_a_new_file() {
         with_store(|connection| {
             let bus = EventBus::default();
             let mine = |connection: &Connection, add: &str| {
                 let one = serde_json::from_value(serde_json::json!({
-                    "name": "Mine", "trigger": "title.changed", "form": {
+                    "name": "Mine", "triggers": ["title.metadata_refreshed", "title.placed"],
+                    "form": {
                         "conditions": [{"fact": "genre", "test": "is", "values": ["Mystery"]}],
                         "add": [add, "cozy"],
                         "remove": ["drama"],
@@ -9583,7 +9601,7 @@ mod tests {
             assert_eq!(read(connection, &title_id), by_hand, "a save runs nothing");
             let logged = title_changes(connection)?.len();
             for _ in 0..2 {
-                automation::titles_changed(connection, [&title_id])?;
+                automation::fire(connection, Trigger::TitlePlaced, &title_id, None)?;
             }
             let changed = [
                 "anime automation",
@@ -9629,7 +9647,7 @@ mod tests {
             }
             let one: bowerbird_automations::Automation =
                 serde_json::from_value(serde_json::json!({
-                    "name": "One", "trigger": "title.changed",
+                    "name": "One", "triggers": ["title.placed"],
                     "code": r#"fn run(event) {
                         event.title.tags.filter(|tag| tag == "mine" || tag == "not")
                             .map(|tag| tag_add("saw " + tag))
@@ -9637,7 +9655,7 @@ mod tests {
                     }"#,
                 }))
                 .unwrap();
-            let sample = automation::sample(connection, Trigger::TitleChanged, id)?;
+            let sample = automation::sample(connection, Trigger::TitlePlaced, id)?;
             let tested = bowerbird_automations::test(&one, vec![sample]).unwrap();
             let saw = Tag::new("saw mine").unwrap();
             assert_eq!(
@@ -9647,7 +9665,7 @@ mod tests {
             );
 
             automation::write(connection, &AutomationId::new("one"), &one)?;
-            automation::titles_changed(connection, [id])?;
+            automation::fire(connection, Trigger::TitlePlaced, id, None)?;
             let tags = read_title(connection, id)?.tags;
             let given: Vec<_> = (tags.into_iter())
                 .filter(|(_, origin)| *origin == TagOrigin::Automation)

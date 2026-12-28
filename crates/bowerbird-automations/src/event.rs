@@ -8,6 +8,8 @@ use crate::automation::Trigger;
 /// What `run` is given. `release` is there from `title.matched` on.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct AutomationEvent {
+    #[serde(skip)]
+    pub trigger: Trigger,
     pub title: TitleValues,
     pub release: Option<ReleaseValues>,
 }
@@ -28,7 +30,11 @@ impl AutomationEvent {
         } else {
             title
         };
-        Self { title, release }
+        Self {
+            trigger,
+            title,
+            release,
+        }
     }
 }
 

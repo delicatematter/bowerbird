@@ -1752,12 +1752,12 @@ impl Engine {
         asked: impl Fn(&PartMetadata) -> bool,
     ) -> Result<Subject, OperationError> {
         let known_ids = ids.clone();
-        let (known, on_changed) = self
+        let (known, steps) = self
             .inner
             .store
             .call(move |c| {
                 let known = want::title_of_ids(c, kind, &known_ids)?;
-                Ok((known, automation::step(c, Trigger::TitleChanged)?))
+                Ok((known, automation::add_steps(c)?))
             })
             .await?;
         if let Some(title_id) = known {
@@ -1769,7 +1769,7 @@ impl Engine {
             let seasons = want::season_years(&metadata);
             let mut known = Known::from(&metadata);
             known.seasons = &seasons;
-            let tags = on_changed.tags_of_new(&metadata.name, &known);
+            let tags = steps.tags(&metadata.name, &known);
             (metadata, tags)
         })
         .await?;

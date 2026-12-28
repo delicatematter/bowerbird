@@ -14,7 +14,7 @@ use bowerbird_core::{
     PartState, Scope, Tag, TagOrigin, Title, WantState, date,
 };
 use bowerbird_library::{FileRead, adopt_known, media_file};
-use bowerbird_wants::{automation, tag, want};
+use bowerbird_wants::{tag, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -421,9 +421,6 @@ pub fn import_item(
                 change: Some(change),
             },
         )?);
-    }
-    if brought.counts.files_adopted > 0 {
-        (brought.logged).extend(automation::titles_changed(connection, [&title_id])?);
     }
     let counts = &brought.counts;
     if counts.files_adopted + counts.files_moved > 0 {

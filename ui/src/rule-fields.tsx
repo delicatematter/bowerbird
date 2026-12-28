@@ -5,7 +5,7 @@ import { ButtonLink, ButtonSecondary } from "./button";
 import { call } from "./api";
 import { ErrorBox, Spinner, useLoad, useMediaPaths } from "./common";
 import { deleteOf } from "./confirm";
-import { ACTIONS, type ActionName, type AutomationForm } from "./automations";
+import { ACTION_NAMES, ACTIONS, type ActionName, type AutomationForm } from "./automations";
 import { addedAndRemoved, FACTS, factInfo, offered, TAG_FACTS, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
 import { FieldError } from "./fields";
 import { LIST } from "./lists";
@@ -20,15 +20,15 @@ export const FACT_CHOICES = FACTS.map(({ fact, word, sample, of }) => ({ value: 
 
 type Changes = Pick<AutomationForm, ActionName>;
 
-/** What an Automation does, edited. `kinds`: what it can do, the likeliest first. `webhook`: the fields of Send webhook. */
-export function RuleChanges(props: { rule: Changes; /** What is saved, to mark what is not; unset where nothing is. */ was?: Changes; kinds: ActionName[]; webhook: ReactNode; onChange: (change: Changes) => void }) {
-  const { rule, was, kinds, onChange } = props;
+/** What an Automation does, edited. `webhook`: the fields of Send webhook. */
+export function RuleChanges(props: { rule: Changes; /** What is saved, to mark what is not; unset where nothing is. */ was?: Changes; webhook: ReactNode; onChange: (change: Changes) => void }) {
+  const { rule, was, onChange } = props;
   // The kinds of change shown: one just added holds nothing yet.
   const [shown, setShown] = useState<ActionName[]>(() => {
-    const held = kinds.filter((change) => (change === "webhook" ? rule[change] : (rule[change] ?? []).length > 0));
-    return held.length > 0 || kinds[0] === "webhook" ? held : [kinds[0]];
+    const held = ACTION_NAMES.filter((change) => (change === "webhook" ? rule[change] : (rule[change] ?? []).length > 0));
+    return held.length > 0 ? held : ["add"];
   });
-  const left = kinds.filter((change) => !shown.includes(change));
+  const left = ACTION_NAMES.filter((change) => !shown.includes(change));
   const swap = (from: ActionName, to: ActionName) => {
     const tags = from === "webhook" || from === "add_facts" || to === "add_facts" ? [] : rule[from];
     onChange({ [from]: from === "webhook" ? undefined : [], [to]: to === "webhook" ? true : tags });
@@ -163,7 +163,8 @@ function Chips({ values, isNew, word, of, or, onRemove, children }: ChipsProps) 
 
 const without = (values: string[], value: string) => values.filter((one) => one !== value);
 
-function WordChips({ values, isNew, of, words, add, or, onChange }: { values: string[]; isNew?: IsNew; of: string; words: Record<string, string>; add: string; or?: boolean; onChange: (values: string[]) => void }) {
+/** Values picked from a fixed list. */
+export function WordChips({ values, isNew, of, words, add, or, onChange }: { values: string[]; isNew?: IsNew; of: string; words: Record<string, string>; add: string; or?: boolean; onChange: (values: string[]) => void }) {
   const left = Object.keys(words).filter((word) => !values.includes(word));
   return (
     <Chips values={values} isNew={isNew} of={of} word={(value) => words[value] ?? value} or={or} onRemove={(value) => onChange(without(values, value))}>

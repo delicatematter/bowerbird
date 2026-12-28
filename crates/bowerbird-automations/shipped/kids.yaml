@@ -1,0 +1,11 @@
+name: Kids
+enabled: true
+priority: 8
+triggers: [title.identified, title.metadata_refreshed]
+form:
+  match: all
+  conditions:
+    - fact: genre_or_keyword
+      test: is
+      values: [kids, family, children, children's]
+  add: [kids]

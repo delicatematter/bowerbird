@@ -19,7 +19,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     ErrorKind, Event, ExternalIds, FileNumbering, Kind, Namesakes, OperationError, Part,
-    PartNumber, PartState, Registry, Scope, Title, Want, WarningKind,
+    PartNumber, PartState, Registry, Scope, Tag, Title, Want, WarningKind,
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_library::media_file;
@@ -295,7 +295,7 @@ fn episode(parts: &[Part], season: u32, number: u32) -> &Part {
 }
 
 /// One film fits by name and year; an id read from a file is looked up whatever its name. Each
-/// gets the source's ids and poster, and a genre and rating `title_read` and `title_list`
+/// gets the source's ids, poster and Tags, and a genre and rating `title_read` and `title_list`
 /// serve; a source with no score gives none.
 #[tokio::test]
 async fn an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it() {
@@ -318,7 +318,8 @@ async fn an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it() 
     assert_eq!(title.ids.tmdb_id, Some(438_631), "{title:?}");
     assert_eq!(title.ids.imdb_id.as_deref(), Some("tt1160419"));
     assert!(title.poster.is_some(), "{title:?}");
-    assert_eq!(title.genre.as_deref(), Some("Science Fiction"));
+    let tag = Tag::new("science fiction").unwrap();
+    assert!(title.tags.contains(&tag), "{title:?}");
     assert_eq!(
         events.recv().await.unwrap().event.name(),
         "title.match_updated"
