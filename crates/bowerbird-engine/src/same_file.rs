@@ -19,14 +19,14 @@ use crate::decide::{Held, Judged, Wanted};
 use crate::engine::{Engine, ended, judged_step, unskipped};
 use crate::job::{Alternatives, Job, JobState, NewStepResult, Stage, StepOutcome, Transition};
 
-/// The Release a Job placed a file from, as recorded then.
+/// The Release a file is from: the one a Job placed, or the one an adopted file was recognized as.
 #[derive(Debug, Clone)]
 pub(crate) struct PlacedFrom {
     pub name: String,
     pub indexer_id: Option<IndexerId>,
     pub site_id: Option<String>,
     pub info_hash: Option<InfoHash>,
-    /// `None` for a file placed before it was kept.
+    /// `None` for an adopted file, and one placed before it was kept.
     pub bytes: Option<u64>,
 }
 
@@ -38,6 +38,18 @@ impl PlacedFrom {
             site_id: file.site_id.clone(),
             info_hash: file.info_hash.clone(),
             bytes: file.release_bytes,
+        })
+    }
+
+    /// The Release an adopted file was recognized as.
+    pub fn recognized(file: &MediaFile) -> Option<Self> {
+        let known = file.recognized.as_ref()?;
+        Some(Self {
+            name: known.release_name.clone(),
+            indexer_id: known.indexer_id.clone(),
+            site_id: known.site_id.clone(),
+            info_hash: known.info_hash.clone(),
+            bytes: None,
         })
     }
 
@@ -153,21 +165,28 @@ pub(crate) fn parts(
                 || videos.iter().copied().fold(0, u64::saturating_add) == file.bytes
         })
     };
+    let same_name = |from: &PlacedFrom| {
+        let bytes = from.bytes.or(on_disk_bytes);
+        // A second upload of one name on one Tracker may be a new encode.
+        let elsewhere = (from.indexer_id.as_ref()).is_some_and(|id| *id != release.indexer_id);
+        (near(bytes, ROUNDED_PER_MILLE) && same_release(&parse(&from.name), &parse(&release.name)))
+            || (elsewhere
+                && near(bytes, REPACKED_PER_MILLE)
+                && plain(&from.name) == plain(&release.name))
+    };
     let held_as = |file: &Held| match &file.placed_from {
         Some(from) => {
-            let bytes = from.bytes.or(on_disk_bytes);
-            // A second upload of one name on one Tracker may be a new encode.
-            let elsewhere = (from.indexer_id.as_ref()).is_some_and(|id| *id != release.indexer_id);
-            (from.is(release)
-                || listed_in(file)
-                || (near(bytes, ROUNDED_PER_MILLE)
-                    && same_release(&parse(&from.name), &parse(&release.name)))
-                || (elsewhere
-                    && near(bytes, REPACKED_PER_MILLE)
-                    && plain(&from.name) == plain(&release.name)))
-            .then_some(HeldAs::Kept)
+            (from.is(release) || listed_in(file) || same_name(from)).then_some(HeldAs::Kept)
         }
         None if listed_in(file) => Some(HeldAs::Recognized(RecognizedBy::FileList)),
+        // A magnet or archives: the list was read and has no video to measure by.
+        None if videos.as_ref().is_some_and(Vec::is_empty)
+            && (file.recognized_as.as_ref()).is_some_and(|from| {
+                same_name(from) || (release.bytes.is_none() && from.is(release))
+            }) =>
+        {
+            Some(HeldAs::Kept)
+        }
         None if videos.as_ref().is_some_and(|videos| !videos.is_empty())
             || !near(on_disk_bytes, NEAR_PER_MILLE)
             || !agrees(file, named, wanted.languages) =>

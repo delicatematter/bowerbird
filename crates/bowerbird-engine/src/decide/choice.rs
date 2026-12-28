@@ -117,6 +117,7 @@ impl Ask {
             several_tracks: parsed.several_tracks,
             indexer_id: Some(release.indexer_id.clone()),
             placed_from: None,
+            recognized_as: None,
             bytes,
         }
     }

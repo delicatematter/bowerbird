@@ -374,6 +374,45 @@ async fn a_release_chosen_by_its_size_is_not_taken_for_the_files_its_torrent_hol
     }
 }
 
+/// The torrent has only archives: the name an import stored tells the held file, and a Release
+/// of another name is taken for the same points.
+#[tokio::test(start_paused = true)]
+async fn an_imported_files_release_in_archives_is_not_taken_again() {
+    let another = "Glass.Orchard.2019.1080p.BluRay.x264-ELSE";
+    for (offered, takes) in [(NAME, vec![]), (another, vec![vec![0]])] {
+        let tracker = Arc::new(FakeFeed {
+            has_feed: true,
+            film_points: 500,
+            ..FakeFeed::default()
+        });
+        (tracker.torrents.lock().unwrap()).insert(offered.into(), torrent(&[]));
+        tracker.find(vec![sized(offered, HELD + HELD / 50)]);
+        let rig = rig(&tracker);
+        let (want, part_id) = adopted_film(&rig).await;
+        (rig.store)
+            .call(move |c| {
+                let from = IndexerId::new("other");
+                let path = LibraryPath::new(PATH);
+                let films = MediaPathId::new("films");
+                media_file::fill_grabbed(c, &films, &path, NAME, Some(&from), 1_600_000_000)?;
+                assert!(media_file::live(c, &part_id)?[0].recognized.is_some());
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let start = now();
+        for at in (0..2 * DAY).step_by(common::LOOK) {
+            if at % DAY == 0 {
+                let ask = json!({ "title_id": want.title.id });
+                rig.call("title_search", ask).await;
+            }
+            rig.pace(start + at).await;
+        }
+        assert_eq!(chosen(&rig).await, takes, "{offered}");
+        assert_eq!(rig.taken().len(), takes.len(), "{offered}");
+    }
+}
+
 /// A Shadow choice waits for a better Release; the file held, packed with extras, is none.
 #[tokio::test(start_paused = true)]
 async fn a_waiting_choice_does_not_give_way_to_the_file_held() {
