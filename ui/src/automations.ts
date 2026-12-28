@@ -1,7 +1,7 @@
 // Automations as their pages edit, order and test them.
 // node --test runs this file, and node needs the extension on a runtime import.
 import { same } from "./draft.ts";
-import { addedAndRemoved, conditionsWhole, filledRule, renumbered, trimmed, type Rule } from "./conditions.ts";
+import { addedAndRemoved, conditionsWhole, factInfo, FACTS, filledRule, renumbered, trimmed, type Rule } from "./conditions.ts";
 import { REQUIRED } from "./words.ts";
 import type { Action, ScriptError, Trigger, WebhookRequest } from "./types";
 
@@ -12,7 +12,7 @@ export const AUTOMATIONS_PATH = "/settings/automations";
 export const NEW = "new";
 export const automationPage = (id: string) => `${AUTOMATIONS_PATH}/${encodeURIComponent(id)}`;
 
-export type AutomationForm = Rule & { webhook?: boolean };
+export type AutomationForm = Rule & { cleanup_mark?: boolean; webhook?: boolean };
 /** `headers`: the Secret each value is kept as, by the header's name. */
 export type Webhook = { url: string; headers?: Record<string, string> };
 export type Automation = { name: string; enabled?: boolean; priority?: number; triggers: Trigger[]; form?: AutomationForm; description?: string; webhook?: Webhook; code?: string };
@@ -20,7 +20,7 @@ export type Automation = { name: string; enabled?: boolean; priority?: number; t
 export type AutomationOf = { id: string; automation: Automation };
 
 /** In the order a Title meets them. */
-export const TRIGGERS: Trigger[] = ["title.requested", "title.identified", "title.metadata_refreshed", "title.matched", "title.download_started", "title.download_stalled", "title.placed"];
+export const TRIGGERS: Trigger[] = ["title.requested", "title.identified", "title.metadata_refreshed", "title.matched", "title.download_started", "title.download_stalled", "title.placed", "title.enumerated", "season.enumerated"];
 
 /** A trigger in words. Its name stands beside them wherever they are shown. */
 export const TRIGGER_WORDS: Record<Trigger, string> = {
@@ -31,19 +31,41 @@ export const TRIGGER_WORDS: Record<Trigger, string> = {
   "title.download_started": "Download started",
   "title.download_stalled": "Download stalled",
   "title.placed": "Files placed",
+  "title.enumerated": "Each film and show in turn",
+  "season.enumerated": "Each season in turn",
 };
 
 /** Each trigger as a select offers it. */
 export const TRIGGER_CHOICES = Object.fromEntries(TRIGGERS.map((one) => [one, `${TRIGGER_WORDS[one]} · ${one}`]));
 
 /** What a form can do, by the name every page gives it, the likeliest first. */
-export const ACTIONS = { add: "Add Tag", remove: "Remove Tag", add_facts: "Add fact", webhook: "Send webhook" };
+export const ACTIONS = { add: "Add Tag", remove: "Remove Tag", add_facts: "Add fact", cleanup_mark: "Mark for cleanup", webhook: "Send webhook" };
 export type ActionName = keyof typeof ACTIONS;
 
 export const ACTION_NAMES = Object.keys(ACTIONS) as ActionName[];
 
-/** The facts a form can test at every one of `triggers`, as `Trigger::knows`; undefined for each there is. */
-export const factsAt = (triggers: Trigger[]): string[] | undefined => (triggers.includes("title.requested") ? ["kind", "year", "tag", "list"] : undefined);
+/** An action that is done or not, with no values of its own. */
+export const isSwitch = (action: ActionName): action is "cleanup_mark" | "webhook" => action === "cleanup_mark" || action === "webhook";
+
+/** What `action` of `form` is with nothing in it. */
+export const isEmpty = (form: Pick<AutomationForm, ActionName>, action: ActionName): boolean => (isSwitch(action) ? !form[action] : (form[action] ?? []).length === 0);
+
+/** Whether a trigger is of one thing held, as `Trigger::is_enumerated`. */
+const isEnumerated = (trigger: Trigger) => trigger === "title.enumerated" || trigger === "season.enumerated";
+
+/** As `Trigger::knows`. */
+function knows(trigger: Trigger, fact: string): boolean {
+  if (trigger === "title.requested") return ["kind", "year", "tag", "list"].includes(fact);
+  if (fact === "finished_airing") return trigger === "season.enumerated";
+  if (fact === "new_episodes") return trigger === "title.enumerated";
+  return isEnumerated(trigger) || factInfo(fact)?.holds !== "held";
+}
+
+/** The facts a form can test at every one of `triggers`. */
+export const factsAt = (triggers: Trigger[]): string[] => FACTS.flatMap(({ fact }) => (triggers.every((one) => knows(one, fact)) ? [fact] : []));
+
+/** What a form can do at every one of `triggers`. */
+export const actionsAt = (triggers: Trigger[]): ActionName[] => ACTION_NAMES.filter((action) => action !== "cleanup_mark" || triggers.every(isEnumerated));
 
 /** An Automation as its file holds it. The server leaves a refused value out, so each one a page reads gets a blank. */
 export function filledAutomation(item: object): Automation {
@@ -90,19 +112,21 @@ export function withTriggers(automation: Automation, triggers: Trigger[]): Autom
 /** `form` as `triggers` take it. Beside edited code a form stays as it was, so Reset fits it to a When changed since. */
 export function fittedForm(form: AutomationForm, triggers: Trigger[]): AutomationForm {
   const known = factsAt(triggers);
-  if (!known || !form.conditions) return form;
-  return { ...form, conditions: form.conditions.map((one) => (known.includes(one.fact) ? one : { fact: "", test: "is", values: [] })) };
+  const { cleanup_mark, ...rest } = form;
+  const fitted: AutomationForm = cleanup_mark && !actionsAt(triggers).includes("cleanup_mark") ? rest : form;
+  if (!form.conditions) return fitted;
+  return { ...fitted, conditions: form.conditions.map((one) => (known.includes(one.fact) ? one : { fact: "", test: "is", values: [] })) };
 }
 
 /** `form` as it is sent: nothing empty is written. */
-export const trimmedForm = (form: AutomationForm): AutomationForm => ({ ...trimmed(form), ...(form.webhook && { webhook: true }) });
+export const trimmedForm = (form: AutomationForm): AutomationForm => ({ ...trimmed(form), ...(form.cleanup_mark && { cleanup_mark: true }), ...(form.webhook && { webhook: true }) });
 
 /** Whether the server can make code of `form`. */
 export const makesCode = (form: AutomationForm | undefined): form is AutomationForm => form !== undefined && conditionsWhole(form);
 
 /** What a form needs before it is saved. */
 export const isWholeForm = (form: AutomationForm | undefined): boolean =>
-  makesCode(form) && addedAndRemoved(form).length === 0 && ACTION_NAMES.some((action) => (action === "webhook" ? form.webhook === true : (form[action] ?? []).length > 0));
+  makesCode(form) && addedAndRemoved(form).length === 0 && ACTION_NAMES.some((action) => !isEmpty(form, action));
 
 // ---- The webhook
 
@@ -247,7 +271,7 @@ export function changedParts(now: Automation, from: Automation, rows?: HeaderRow
     enabled: (now.enabled ?? true) !== (from.enabled ?? true),
     triggers: !same(now.triggers, from.triggers),
     conditions: !same([a.match, a.conditions], [b.match, b.conditions]),
-    actions: !same([a.add, a.add_facts, a.remove, a.webhook], [b.add, b.add_facts, b.remove, b.webhook]),
+    actions: !same([a.add, a.add_facts, a.remove, a.cleanup_mark, a.webhook], [b.add, b.add_facts, b.remove, b.cleanup_mark, b.webhook]),
     description: (now.description ?? "") !== (from.description ?? ""),
     url: (now.webhook?.url ?? "") !== (from.webhook?.url ?? ""),
     headers: !same(rows ?? headerRows(now.webhook), headerRows(from.webhook)),
@@ -263,6 +287,7 @@ export const countChanged = (changed: ChangedParts) => Object.values(changed).fi
 export const outcomeOf = (actions: Action[]) => ({
   add: actions.flatMap((one) => (one.action === "tag_add" ? [one.tag] : [])),
   remove: actions.flatMap((one) => (one.action === "tag_remove" ? [one.tag] : [])),
+  cleanup_mark: actions.some((one) => one.action === "cleanup_mark"),
   webhook: actions.flatMap((one): WebhookRequest[] => (one.action === "webhook_send" ? [one.request] : [])).at(0),
 });
 

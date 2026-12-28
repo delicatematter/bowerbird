@@ -31,8 +31,8 @@ use bowerbird_core::{
     PartState, Profile, Registry, Release, Scope, Span, Want, Warning, WarningKind,
 };
 use bowerbird_engine::{
-    DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, MatchingSettings,
-    Plugins, ScheduleSettings, ScoringSettings, StepResult, StorageSettings,
+    CleanupSettings, DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job,
+    MatchingSettings, Plugins, ScheduleSettings, ScoringSettings, StepResult, StorageSettings,
 };
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::media_file::{self, NewMediaFile};
@@ -59,6 +59,7 @@ pub struct World {
     pub placer: Arc<FakePlacer>,
     pub library_config: LibraryConfig,
     pub schedule_settings: ScheduleSettings,
+    pub cleanup: CleanupSettings,
     /// Unchecked videos placed.
     pub storage: StorageSettings,
     /// What every Engine and registry of this World runs in.
@@ -115,6 +116,7 @@ impl World {
             placer: Arc::new(FakePlacer::default()),
             library_config,
             schedule_settings: ScheduleSettings::default(),
+            cleanup: CleanupSettings::default(),
             storage: StorageSettings {
                 allow_unchecked_files: true,
                 ..StorageSettings::default()
@@ -250,6 +252,7 @@ impl World {
             Live::fixed(self.storage.clone()),
             Live::fixed(DownloadSettings::default()),
             Live::fixed(self.schedule_settings.clone()),
+            Live::fixed(self.cleanup.clone()),
             self.store.clone(),
             self.bus.clone(),
             plugins,
@@ -279,6 +282,7 @@ impl World {
         let engine = Engine::new(
             engine_settings,
             scoring,
+            settings.section().unwrap(),
             settings.section().unwrap(),
             settings.section().unwrap(),
             settings.section().unwrap(),

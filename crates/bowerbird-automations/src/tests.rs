@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use bowerbird_core::condition::Known;
+use bowerbird_core::condition::{HeldValues, Known, SeasonValues};
 use bowerbird_core::config::ConfigKind;
 use bowerbird_core::id::{AutomationId, ListId};
 use bowerbird_core::plugin::{Rating, ShowStatus, ShowType, TitleFacts};
@@ -732,6 +732,164 @@ fn a_save_refuses_what_a_test_event_fails() {
     assert_eq!(lines, [None, None, Some(2), Some(2)]);
 }
 
+/// What a mark needs is known where each film, show and season has its turn.
+#[test]
+fn cleanup_mark_is_refused_at_other_triggers() {
+    let hidden = r#"fn run(event) { if event.title.name == "x" { [cleanup_mark()] } else { [] } }"#;
+    let bound = r#"fn run(event) { let mark = [cleanup_mark()]; mark }"#;
+    for (triggers, passes) in [
+        (&["title.enumerated"][..], true),
+        (&["season.enumerated"], true),
+        (&["title.enumerated", "season.enumerated"], true),
+        (&["title.placed"], false),
+        (&["season.enumerated", "title.placed"], false),
+    ] {
+        for source in [hidden, bound] {
+            let one = json!({"name": "one", "triggers": triggers, "code": source});
+            let errors = automation(one).validate();
+            let fields: Vec<_> = errors.iter().map(|error| error.field.as_str()).collect();
+            let expected: &[&str] = if passes { &[] } else { &["code"] };
+            assert_eq!(fields, expected, "{triggers:?} {source}: {errors:?}");
+        }
+        let one = json!({"name": "one", "triggers": triggers, "form": {"cleanup_mark": true}});
+        let errors = automation(one).validate();
+        assert_eq!(errors.is_empty(), passes, "{triggers:?}: {errors:?}");
+        assert!(
+            errors
+                .iter()
+                .all(|error| error.field == "form.cleanup_mark")
+        );
+    }
+}
+
+/// Whether a form of `condition` marks at `event`.
+fn marks(condition: &Value, event: AutomationEvent) -> bool {
+    let trigger = event.trigger;
+    let one = automation(json!({"name": "one", "triggers": [trigger],
+        "form": {"cleanup_mark": true, "conditions": [condition]}}));
+    assert_eq!(one.validate(), [], "{}", one.source());
+    let runs = step(trigger, [("one", one)]).run(event, &mut BTreeMap::new());
+    assert_eq!(runs[0].error, None);
+    runs[0].cleanup_mark
+}
+
+/// A season is judged by its own facts, a film or show by its own, and a fact not known fails
+/// every test.
+#[test]
+fn a_form_tests_what_is_held() {
+    let held = HeldValues {
+        wanted: Some(false),
+        episodes_played: Some(8),
+        episodes_unplayed: Some(0),
+        days_since_played: Some(30),
+        days_since_added: Some(200),
+        size_gb: Some(42.5),
+    };
+    let known = Known {
+        kind: Kind::Show,
+        ..NOTHING
+    };
+    let title = |held: &HeldValues, new_episodes| {
+        let mut title = known.values("A", Vec::new());
+        title.held = held.clone();
+        title.new_episodes = new_episodes;
+        title
+    };
+    let unknown = HeldValues::default();
+    let whole = AutomationEvent::new(Trigger::TitleEnumerated, title(&held, Some(false)), None);
+    let empty = AutomationEvent::new(Trigger::TitleEnumerated, title(&unknown, None), None);
+    // The show's own facts say otherwise.
+    let season = |held: &HeldValues, finished_airing| {
+        let other = HeldValues {
+            wanted: Some(true),
+            size_gb: Some(900.0),
+            ..HeldValues::default()
+        };
+        AutomationEvent::new(Trigger::SeasonEnumerated, title(&other, Some(true)), None).of_season(
+            SeasonValues {
+                number: 2,
+                finished_airing,
+                held: held.clone(),
+            },
+        )
+    };
+    for (fact, test, value, expected) in [
+        ("wanted", "is", "no", true),
+        ("wanted", "is", "yes", false),
+        ("episodes_played", "from", "8", true),
+        ("episodes_played", "from", "9", false),
+        ("episodes_unplayed", "is", "0", true),
+        ("episodes_unplayed", "to", "0", true),
+        ("days_since_played", "from", "30", true),
+        ("days_since_played", "from", "31", false),
+        ("days_since_added", "to", "200", true),
+        ("days_since_added", "to", "199", false),
+        ("size_gb", "from", "42.5", true),
+        ("size_gb", "from", "43", false),
+        ("size_gb", "to", "43", true),
+    ] {
+        let condition = json!({"fact": fact, "test": test, "values": [value]});
+        assert_eq!(marks(&condition, whole.clone()), expected, "{condition}");
+        assert_eq!(
+            marks(&condition, season(&held, true)),
+            expected,
+            "season {condition}"
+        );
+        assert!(!marks(&condition, empty.clone()), "not known: {condition}");
+        assert!(
+            !marks(&condition, season(&unknown, true)),
+            "not known: season {condition}"
+        );
+    }
+    let says = |fact: &str, value: &str| json!({"fact": fact, "test": "is", "values": [value]});
+    assert!(marks(&says("new_episodes", "no"), whole.clone()));
+    assert!(!marks(&says("new_episodes", "yes"), whole.clone()));
+    assert!(!marks(&says("new_episodes", "no"), empty));
+    for finished in [true, false] {
+        let event = season(&held, finished);
+        assert_eq!(
+            marks(&says("finished_airing", "yes"), event.clone()),
+            finished
+        );
+        assert_eq!(marks(&says("finished_airing", "no"), event), !finished);
+    }
+}
+
+/// No `is_not`: it would hold where nothing is known. No fact where its trigger has none.
+#[test]
+fn a_form_is_refused_a_test_that_says_nothing() {
+    for (trigger, fact, test, value, passes) in [
+        ("title.enumerated", "wanted", "is", "no", true),
+        ("title.enumerated", "wanted", "is", "false", false),
+        ("title.enumerated", "wanted", "is_not", "yes", false),
+        ("title.enumerated", "size_gb", "from", "2.5", true),
+        ("title.enumerated", "size_gb", "from", "2.", false),
+        ("title.enumerated", "size_gb", "from", "-1", false),
+        (
+            "title.enumerated",
+            "days_since_played",
+            "from",
+            "2.5",
+            false,
+        ),
+        ("title.enumerated", "finished_airing", "is", "yes", false),
+        ("season.enumerated", "finished_airing", "is", "yes", true),
+        ("season.enumerated", "size_gb", "contains", "4", false),
+        ("title.placed", "wanted", "is", "no", false),
+        ("title.placed", "size_gb", "from", "2", false),
+    ] {
+        let condition = json!({"fact": fact, "test": test, "values": [value]});
+        let one = automation(json!({"name": "one", "triggers": [trigger],
+            "form": {"add": ["a"], "conditions": [condition]}}));
+        let errors = one.validate();
+        assert_eq!(
+            errors.is_empty(),
+            passes,
+            "{trigger} {condition}: {errors:?}"
+        );
+    }
+}
+
 /// No Automation cancels: a script that calls for it fails as at any unknown function.
 #[test]
 fn a_script_that_cancels_is_refused() {
@@ -746,7 +904,8 @@ fn shape(value: &Value, at: &str, names: &mut BTreeSet<String>) {
     if let Value::Object(object) = value {
         for (name, inner) in object {
             names.insert(format!("{at}{name}"));
-            if name != "release" {
+            // Null, or whole: at some triggers alone.
+            if name != "release" && name != "season" {
                 shape(inner, &format!("{at}{name}."), names);
             }
         }

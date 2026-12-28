@@ -9,6 +9,8 @@ export type Action = {
   action: "tag_remove";
   tag: Tag;
 } | {
+  action: "cleanup_mark";
+} | {
   action: "webhook_send";
   request: WebhookRequest;
 };
@@ -429,6 +431,12 @@ export type AutomationForm = {
   /** Facts to add as Tags. */
   add_facts?: TagFact[];
   /**
+   * Mark the film, show or season for cleanup.
+   * 
+   * Only at `title.enumerated` and `season.enumerated`.
+   */
+  cleanup_mark?: boolean;
+  /**
    * What to test.
    * 
    * With none, it always holds.
@@ -448,6 +456,12 @@ export type AutomationFormInput = {
   add?: Tag[];
   /** Facts to add as Tags. */
   add_facts?: TagFact[];
+  /**
+   * Mark the film, show or season for cleanup.
+   * 
+   * Only at `title.enumerated` and `season.enumerated`.
+   */
+  cleanup_mark?: boolean;
   /**
    * What to test.
    * 
@@ -783,6 +797,16 @@ export type ChosenWhy = {
   decided_by: DecidedBy;
 };
 
+/** What `title_read` says of one mark or Keep. */
+export type CleanupState = {
+  approved_at: string | null;
+  keep: boolean;
+  /** RFC 3339, UTC. */
+  marked_at: string | null;
+  /** Null for the film or the whole show. */
+  season: number | null;
+};
+
 /** The client's own id for a Download, e.g. a torrent's info hash. */
 export type ClientDownloadId = string;
 
@@ -985,14 +1009,15 @@ export type Condition = {
    * 
    * `is`: a value is the fact. `is_not`: none is, also when the source does not say.
    * `contains`: a value is part of the fact, for text such as a genre or a studio. `from`
-   * and `to`: at least and at most the one value, for year, rating and votes.
+   * and `to`: at least and at most the one value, for a number. No test holds on a fact of
+   * the `enumerated` triggers that is not known.
    */
   test: RuleTest;
   /**
    * What to compare it with: any one is enough.
    * 
    * A kind, show_type or status takes its word, a country its two-letter code, a language its
-   * code or English name.
+   * code or English name, `finished_airing`, `wanted` and `new_episodes` `yes` or `no`.
    */
   values: string[];
 };
@@ -2688,6 +2713,54 @@ export type LoggedEvent = {
   seasons: number[];
   title: Title;
 } | {
+  /** The name of the Automation. */
+  automation: string;
+  /** `automation`. */
+  by: string;
+  name: "title.cleanup_marked";
+  title: Title;
+} | {
+  /** The name of the Automation. */
+  automation: string;
+  /** `automation`. */
+  by: string;
+  name: "season.cleanup_marked";
+  season: number;
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
+  name: "title.cleanup_approved";
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
+  name: "season.cleanup_approved";
+  season: number;
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "title.kept";
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "season.kept";
+  season: number;
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "title.keep_removed";
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "season.keep_removed";
+  season: number;
+  title: Title;
+} | {
   /** The Caller, as `Caller` displays. */
   by: string;
   /** Copied to another file system, then the old files deleted; else one rename. */
@@ -3385,6 +3458,22 @@ export type PartUpgrade = {
   part_id: PartId;
 };
 
+/** A film, show or season that is marked, has files and is not kept. */
+export type Pending = {
+  /** RFC 3339, UTC: when its newest file came. */
+  added_at: string;
+  /** Null until a person or the timer approves it. */
+  approved_at: string | null;
+  /** When the timer approves it; null once approved and while the timer is off. */
+  approves_at: string | null;
+  /** Of its files, without a show's kept seasons. */
+  bytes: number;
+  marked_at: string;
+  /** Null for the film or the whole show. */
+  season: number | null;
+  title: Title;
+};
+
 export type Percent = string;
 
 /** What became of the files a succeeded Job placed. */
@@ -3845,7 +3934,7 @@ export type RuleDecision = {
   verdict: Verdict;
 };
 
-export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "list" | "tag";
+export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "list" | "tag" | "episodes_unplayed" | "size_gb" | "finished_airing" | "wanted" | "new_episodes" | "episodes_played" | "days_since_played" | "days_since_added";
 
 /** What a source's rule tests that a form cannot. */
 export type RuleLeftOut = "quality_profile" | "root_folder" | "monitored" | "runtime" | "other";
@@ -3895,6 +3984,8 @@ export type SampleOutcome = {
   error?: ScriptError | null;
   kind: Kind;
   name: string;
+  /** The one the event is about; null for the film or the whole show. */
+  season: number | null;
   trigger: Trigger;
   year: number | null;
 };
@@ -3937,7 +4028,7 @@ export type SaveMove = {
 };
 
 /** Which change of a save a refusal is about. */
-export type SavePart = "match" | "tags" | "wanted" | "delete" | "profile" | "locked" | "move" | "release";
+export type SavePart = "match" | "tags" | "wanted" | "delete" | "keep" | "profile" | "locked" | "move" | "release";
 
 export type SaveRefusal = {
   cause: SaveRefused;
@@ -4008,7 +4099,7 @@ export type Schedule = {
 /** A `schedule_` id. */
 export type ScheduleId = string;
 
-export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "list_sync" | "missing_search" | "title_refresh";
+export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "list_sync" | "enumerate" | "missing_search" | "title_refresh";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -4177,6 +4268,24 @@ export type SeasonOnDisk = {
   numbers: number[];
   /** Those of its files, highest first. */
   resolutions: Resolution[];
+};
+
+/** One season, as an Automation's code reads it. */
+export type SeasonValues = {
+  /** Whole days since its newest file came; `null` with no file. */
+  days_since_added: number | null;
+  /** Whole days; `null` when no play has a date. */
+  days_since_played: number | null;
+  /** Held ones; 1 for a film played. `null` unless a player lists it. */
+  episodes_played: number | null;
+  /** Held ones; 1 for a film not played. `null` unless a player lists it. */
+  episodes_unplayed: number | null;
+  /** None of its episodes is still to come. */
+  finished_airing: boolean;
+  number: number;
+  size_gb: number | null;
+  /** Any of it is. */
+  wanted: boolean | null;
 };
 
 /** A season and the year its first episode aired. */
@@ -5205,7 +5314,15 @@ export type TitleTasks = {
 export type TitleValues = {
   /** Two-letter codes. */
   country: string[] | null;
+  /** Whole days since its newest file came; `null` with no file. */
+  days_since_added: number | null;
+  /** Whole days; `null` when no play has a date. */
+  days_since_played: number | null;
   decade: string;
+  /** Held ones; 1 for a film played. `null` unless a player lists it. */
+  episodes_played: number | null;
+  /** Held ones; 1 for a film not played. `null` unless a player lists it. */
+  episodes_unplayed: number | null;
   /** Its files in the Library. */
   files: HeldFile[];
   genre: string[] | null;
@@ -5215,15 +5332,20 @@ export type TitleValues = {
   list: string[];
   name: string;
   network: string[] | null;
+  /** A show's: episodes announced later are wanted. `null` but at the `enumerated` triggers. */
+  new_episodes: boolean | null;
   /** Its English name. */
   original_language: string | null;
   rating: unknown;
   seasons: SeasonYear[];
   show_type: string | null;
+  size_gb: number | null;
   status: string | null;
   studio: string[] | null;
   tags: string[];
   votes: unknown;
+  /** Any of it is. */
+  wanted: boolean | null;
   year: unknown;
 };
 
@@ -5369,7 +5491,7 @@ export type Tracks = {
 };
 
 /** A step an Automation runs at. */
-export type Trigger = "title.requested" | "title.identified" | "title.metadata_refreshed" | "title.matched" | "title.download_started" | "title.download_stalled" | "title.placed";
+export type Trigger = "title.requested" | "title.identified" | "title.metadata_refreshed" | "title.matched" | "title.download_started" | "title.download_stalled" | "title.placed" | "title.enumerated" | "season.enumerated";
 
 /**
  * A Level's Rates as sizes for a two-hour film; absent for no limit or no target (a Level
@@ -5781,7 +5903,7 @@ export type WarningId = string;
 
 export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "setting_needed" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
 
-/** A Title's watch data, stored and served alike. */
+/** A Title's plays, as pages read them. */
 export type WatchData = {
   /**
    * RFC 3339, UTC: the latest play by any user; null when it was marked played with no
@@ -5817,6 +5939,8 @@ export type WebhookBody = {
   id: WebhookId;
   /** `null` before a Release is chosen. */
   release: ReleaseValues | null;
+  /** `null` but at `season.enumerated`. */
+  season: SeasonValues | null;
   /** As the script read it. */
   title: TitleValues;
   trigger: Trigger;
@@ -5984,6 +6108,21 @@ export type CacheClearOutput = {
 
 export type CacheStatsOutput = {
   caches: CacheUsage[];
+};
+
+export type CleanupApproveOutput = {
+  /** `approved`; null when it was already. */
+  change: string | null;
+};
+
+export type CleanupListOutput = {
+  items: Pending[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
+  total: number;
+  /** How many are not approved yet, across every page. */
+  waiting: number;
 };
 
 export type CompareListOutput = {
@@ -7038,6 +7177,8 @@ export type TitleMoveOutput = {
 export type TitleReadOutput = {
   /** Bytes of its files on disk, a multi-episode file once. */
   bytes: number;
+  /** What of it is marked for cleanup, approved or kept. */
+  cleanup?: CleanupState[];
   /** Its running Downloads, one each, by the first episode each covers. */
   downloads: DownloadProgress[];
   /** Its open `file_gone` Warnings: the Parts whose file went, until someone answers. */
@@ -7471,6 +7612,20 @@ export type CacheClearInput = {
 };
 
 export type CacheStatsInput = Record<string, never>;
+
+export type CleanupApproveInput = {
+  /** The row's; none for a film or a whole show. */
+  season?: number | null;
+  /** From cleanup_list. */
+  title_id: TitleId;
+};
+
+export type CleanupListInput = {
+  /** The page's size. */
+  limit?: number;
+  /** The previous page's `next_offset`. */
+  offset?: number;
+};
 
 export type CompareListInput = {
   /** The page's size. */
@@ -8291,6 +8446,11 @@ export type TitleSetProfileInput = {
 
 export type TitleUpdateInput = {
   /**
+   * Keep the film, or every season of the show, one marked for cleanup later too. False keeps it
+   * no more: its marks start over, not approved.
+   */
+  keep?: boolean | null;
+  /**
    * True: only file.replace replaces a held file, and no scan changes the Profile; missing
    * Parts are still fetched. False searches for better files, and an Import then leaves it as
    * set.
@@ -8312,6 +8472,10 @@ export type TitleUpdateInput = {
   release_names?: string[];
   /** Of the seasons not wanted once saved: delete their files. */
   seasons_deleted?: number[];
+  /** Seasons to keep: neither the timer nor a person approves their marks. */
+  seasons_kept?: number[];
+  /** Seasons to keep no more: their marks start over, and the show's. */
+  seasons_not_kept?: number[];
   /** Seasons to want no more. Their files stay. One still airing stops new episodes too. */
   seasons_unwanted?: number[];
   /** Seasons to want whole; those named in no list stay as they are. */
@@ -8564,6 +8728,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "automation_check",
   "automation_list",
   "cache_stats",
+  "cleanup_list",
   "compare_list",
   "compare_test",
   "config_list",

@@ -6,6 +6,7 @@ import { NotFound } from "./not-found";
 import { keepFor } from "./kept-for";
 import { startLive, useRestartLine } from "./live";
 import { Activity } from "./pages/Activity";
+import { useCleanupWaiting } from "./pages/Cleanup";
 import { Compare } from "./pages/Compare";
 import { DOWNLOADS_PATH, Downloads } from "./pages/Downloads";
 import { COMPARE_PATH, SWITCH_PATH } from "./compare";
@@ -154,9 +155,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
                     <span className="nav-word">Compare</span>
                   </Link>
                 ) : (
-                  <Link to="/activity" current={on("/activity")}>
-                    <span className="nav-word">Activity</span>
-                  </Link>
+                  <ActivityLink current={on("/activity")} />
                 ))}
               <SettingsLink open={warnings} current={on("/settings")} />
             </nav>
@@ -208,16 +207,31 @@ function SkipLink() {
 
 /** Opens Warnings while one is open and not dismissed, else the first Settings page; the badge counts them. */
 function SettingsLink({ open, current }: { open: number; current: boolean }) {
-  const words = countOf(open, "open Warning");
   return (
     <Link to={open > 0 ? WARNINGS_PATH : FIRST_SETTINGS} current={current}>
       <span className="nav-word">Settings</span>
-      {open > 0 && (
-        <span className="nav-count alert" title={words} aria-label={words}>
-          {open}
-        </span>
-      )}
+      <NavCount count={open} words={countOf(open, "open Warning")} />
     </Link>
+  );
+}
+
+/** The badge counts the marks for cleanup nobody approved. */
+function ActivityLink({ current }: { current: boolean }) {
+  const waiting = useCleanupWaiting();
+  return (
+    <Link to="/activity" current={current}>
+      <span className="nav-word">Activity</span>
+      <NavCount count={waiting} words={`${waiting} pending cleanup`} />
+    </Link>
+  );
+}
+
+function NavCount({ count, words }: { count: number; words: string }) {
+  if (count === 0) return null;
+  return (
+    <span className="nav-count alert" title={words} aria-label={words}>
+      {count}
+    </span>
   );
 }
 

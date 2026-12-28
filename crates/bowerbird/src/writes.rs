@@ -9,6 +9,7 @@ const WRITES: &[&str] = &[
     "title_cancel",
     "title_search",
     "title_update",
+    "cleanup_approve",
     "title_delete",
     "title_move",
     "shadow_leave",

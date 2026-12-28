@@ -162,6 +162,7 @@ const SCHEDULES: Schedule[] = [
   schedule("new_releases", "15m", run("2 new")),
   schedule("metadata_refresh", "1h", run("the site answered 503", { failed: true })),
   schedule("library_scan", "6h", run("0 new"), { running_since: AGO }),
+  schedule("enumerate", "4h", run("3 Titles marked")),
   schedule("pruning", "1d", undefined, { enabled: false, next_run_at: null }),
 ];
 
@@ -223,8 +224,8 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; draft?: Au
     code: draft?.code ?? 'fn run(it) {\n    [tag_add("family")]\n}\n',
     error: null,
     events: [
-      { trigger: "title.identified", kind: "film", name: "Metropolis", year: 1927, detail: "Drama", actions: [] },
-      { trigger: "title.metadata_refreshed", kind: "show", name: "Copper Street", year: 2012, detail: "Family", actions: [{ action: "tag_add", tag: "family" }] },
+      { trigger: "title.identified", kind: "film", name: "Metropolis", year: 1927, season: null, detail: "Drama", actions: [] },
+      { trigger: "title.metadata_refreshed", kind: "show", name: "Copper Street", year: 2012, season: null, detail: "Family", actions: [{ action: "tag_add", tag: "family" }] },
     ],
     functions: [],
   }),

@@ -37,6 +37,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::automation;
+use crate::cleanup;
 use crate::other_order;
 use crate::tag;
 use crate::warning;
@@ -1037,6 +1038,7 @@ pub fn match_title_in(
         taken.kind = metadata.kind;
         write_title(transaction, &taken)?;
         let mut record = read_want(transaction, id)?;
+        cleanup::join(transaction, &same, &own.id)?;
         record.title_id = same;
         write_want(transaction, &record)?;
         transaction.execute(
@@ -1055,6 +1057,7 @@ pub fn match_title_in(
     title.language_names.clone_from(&metadata.language_names);
     title.namesakes = namesakes;
     let before = title.ids.clone();
+    cleanup::unmark_all(transaction, &title.id)?;
     take_details(transaction, &mut title, metadata, by.is_some())?;
     let (merged_titles, moved) = merge_holders(transaction, &mut title, &before)?;
     // Read before the match gives their Parts a season.
@@ -2230,7 +2233,9 @@ fn refresh_in(
     // No Want: no Scope takes the new Parts.
     let unwanted = Scope::nothing();
     let scope = want.as_ref().map_or(&unwanted, |want| &want.scope);
+    let files = cleanup::seasons_of_files(transaction, title_id)?;
     let refreshed = merge_parts(transaction, title_id, scope, metadata, announced, today)?;
+    cleanup::moved(transaction, title_id, &files)?;
     // A canceled Want leaves moved Parts as they are.
     if let Some(want) = want.as_ref().filter(|want| !want.scope.is_empty()) {
         settle_moved(transaction, &moved, &want.scope, metadata, today)?;
@@ -2603,6 +2608,7 @@ fn take_match(
     record.language_names.clear();
     record.namesakes = namesakes;
     write_title(transaction, &record)?;
+    cleanup::unmark_all(transaction, &title_id)?;
     refresh_in(
         transaction,
         &title_id,
@@ -4488,6 +4494,7 @@ pub fn remove_title(
         }
     }
     logged.extend(warning::close_not_merged_of(connection, id)?);
+    cleanup::forget(connection, id)?;
     if let Some(want_id) = held_by(connection, id, None)? {
         logged.extend(cancel_in(connection, &want_id, by)?.1);
     }
@@ -5193,7 +5200,8 @@ const RELEASED: &str = "(SELECT MIN(day.value) FROM part, json_each(json_array(
 
 /// When the Title was last watched; `''` when watched with no date, null when never.
 const WATCHED: &str = "(SELECT coalesce(json_extract(watched.body, '$.at'), '')
-    FROM watched WHERE watched.title_id = title.id)";
+    FROM watched WHERE watched.title_id = title.id
+        AND json_extract(watched.body, '$.never_played') IS NULL)";
 
 /// When the Title's newest file arrived, RFC 3339; null when it holds none. An upgrade keeps the
 /// arrival of the file it replaced (`MediaFile::arrived`). From `media_file_live_arrived` alone.
@@ -5477,7 +5485,8 @@ const TITLE_FILTER: &str = concat!(
          AND (:min_rating IS NULL OR json_extract(title.body, '$.rating') >= :min_rating)
          AND (NOT :locked OR json_extract(title.body, '$.never_upgrade'))
          AND (NOT :warned OR EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id))
-         AND (NOT :unwatched OR NOT EXISTS (SELECT 1 FROM watched WHERE watched.title_id = title.id))
+         AND (NOT :unwatched OR NOT EXISTS (SELECT 1 FROM watched WHERE watched.title_id = title.id
+             AND json_extract(watched.body, '$.never_played') IS NULL))
          AND (:complete IS NULL
              OR :complete = (title.id NOT IN (SELECT value FROM json_each(:incomplete))))"
 );
@@ -7267,6 +7276,7 @@ fn merge(
     if ids.imdb_id.is_none() {
         ids.imdb_id.clone_from(&other.ids.imdb_id);
     }
+    cleanup::join(transaction, &record.id, &other.id)?;
     record::delete(transaction, "title", "id", other.id.as_str())?;
     Ok(moved)
 }
@@ -9677,8 +9687,8 @@ mod tests {
                     }"#,
                 }))
                 .unwrap();
-            let sample = automation::sample(connection, Trigger::TitlePlaced, id)?;
-            let tested = bowerbird_automations::test(&one, vec![sample]).unwrap();
+            let samples = automation::samples_of(connection, Trigger::TitlePlaced, id)?;
+            let tested = bowerbird_automations::test(&one, samples).unwrap();
             let saw = Tag::new("saw mine").unwrap();
             assert_eq!(
                 tested[0].actions,

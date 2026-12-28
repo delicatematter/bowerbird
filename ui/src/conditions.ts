@@ -25,7 +25,7 @@ export function newItemId(name: string, taken: string[], unnamed: string): strin
   return id;
 }
 
-export type FactInfo = { fact: string; word: string; sample: string; of: "Films and shows" | "Films" | "Shows"; holds: "text" | "word" | "language" | "country" | "number" | "tag" | "list"; words?: string[] };
+export type FactInfo = { fact: string; word: string; sample: string; of: "Films and shows" | "Films" | "Shows"; /** `held`: known only of what is held, one film, show or season at a time. */ holds: "text" | "word" | "language" | "country" | "number" | "held" | "tag" | "list"; words?: string[] };
 
 export const FACTS: FactInfo[] = [
   { fact: "kind", word: "Kind", sample: "film, show", of: "Films and shows", holds: "word", words: ["film", "show"] },
@@ -43,6 +43,14 @@ export const FACTS: FactInfo[] = [
   { fact: "network", word: "Network", sample: "BBC One, HBO", of: "Shows", holds: "text" },
   { fact: "show_type", word: "Show type", sample: "Miniseries, Talk show, News", of: "Shows", holds: "word", words: ["scripted", "miniseries", "talk_show", "news", "reality", "documentary"] },
   { fact: "status", word: "Status", sample: "Continuing, Ended", of: "Shows", holds: "word", words: ["continuing", "ended"] },
+  { fact: "finished_airing", word: "Finished airing", sample: "Yes, No", of: "Shows", holds: "held", words: ["yes", "no"] },
+  { fact: "new_episodes", word: "New episodes wanted", sample: "Yes, No", of: "Shows", holds: "held", words: ["yes", "no"] },
+  { fact: "wanted", word: "Wanted", sample: "Yes, No", of: "Films and shows", holds: "held", words: ["yes", "no"] },
+  { fact: "days_since_played", word: "Days since last play", sample: "365", of: "Films and shows", holds: "held" },
+  { fact: "days_since_added", word: "Days since added", sample: "90", of: "Films and shows", holds: "held" },
+  { fact: "episodes_played", word: "Episodes played", sample: "12", of: "Films and shows", holds: "held" },
+  { fact: "episodes_unplayed", word: "Episodes not played", sample: "3", of: "Films and shows", holds: "held" },
+  { fact: "size_gb", word: "Size in GB", sample: "40", of: "Films and shows", holds: "held" },
 ];
 
 /** A fact that is added as Tags, by its word. */
@@ -65,7 +73,8 @@ export const testWord = (test: string) => TESTS[test] ?? test;
 
 /** The tests a fact takes, as `RuleFact::takes` in condition.rs. */
 export function testsOf(fact: string): string[] {
-  const holds = factInfo(fact)?.holds;
+  const { holds, words } = factInfo(fact) ?? {};
+  if (holds === "held") return words ? ["is"] : ["is", "from", "to"];
   if (holds === "number") return ["is", "is_not", "from", "to"];
   return holds === "text" || holds === "tag" ? ["is", "is_not", "contains"] : ["is", "is_not"];
 }
@@ -87,8 +96,8 @@ function named(kind: "language" | "country", code: string): string {
 
 /** A condition's value as a person reads it: `ja` is Japanese, `talk_show` is Talk show. */
 export function valueWord(fact: string, value: string): string {
-  const holds = factInfo(fact)?.holds;
-  if (holds === "word") return capital(value);
+  const { holds, words } = factInfo(fact) ?? {};
+  if (words) return capital(value);
   if (holds !== "language" && holds !== "country") return value;
   const name = named(holds, value);
   return name === value && value.length > 3 ? capital(value) : name;
@@ -120,8 +129,8 @@ export function valueOf(fact: string, typed: string): string {
 
 /** A condition with another fact: a test and values it does not take go. */
 export function withFact(condition: Condition, fact: string): Condition {
-  const holds = (one: string) => factInfo(one)?.holds;
-  return { fact, test: testsOf(fact).includes(condition.test) ? condition.test : "is", values: holds(fact) === holds(condition.fact) && holds(fact) !== "word" ? condition.values : [] };
+  const [now, was] = [factInfo(fact), factInfo(condition.fact)];
+  return { fact, test: testsOf(fact).includes(condition.test) ? condition.test : "is", values: now?.holds === was?.holds && !now?.words && !was?.words ? condition.values : [] };
 }
 
 export const withTest = (condition: Condition, test: string): Condition => ({ ...condition, test, values: takesOne(test) ? condition.values.slice(0, 1) : condition.values });

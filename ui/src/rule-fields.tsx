@@ -5,7 +5,7 @@ import { ButtonLink, ButtonSecondary } from "./button";
 import { call } from "./api";
 import { ErrorBox, Spinner, useLoad, useMediaPaths } from "./common";
 import { deleteOf } from "./confirm";
-import { ACTION_NAMES, ACTIONS, type ActionName, type AutomationForm } from "./automations";
+import { ACTION_NAMES, ACTIONS, isEmpty, isSwitch, type ActionName, type AutomationForm } from "./automations";
 import { addedAndRemoved, FACTS, factInfo, offered, TAG_FACTS, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
 import { FieldError } from "./fields";
 import { LIST } from "./lists";
@@ -20,18 +20,20 @@ export const FACT_CHOICES = FACTS.map(({ fact, word, sample, of }) => ({ value: 
 
 type Changes = Pick<AutomationForm, ActionName>;
 
-/** What an Automation does, edited. `webhook`: the fields of Send webhook. */
-export function RuleChanges(props: { rule: Changes; /** What is saved, to mark what is not; unset where nothing is. */ was?: Changes; webhook: ReactNode; onChange: (change: Changes) => void }) {
-  const { rule, was, onChange } = props;
+/** What an Automation does, edited. `actions`: those to pick from. `webhook`: the fields of Send webhook. */
+export function RuleChanges(props: { rule: Changes; actions: ActionName[]; /** What is saved, to mark what is not; unset where nothing is. */ was?: Changes; webhook: ReactNode; onChange: (change: Changes) => void }) {
+  const { rule, actions, was, onChange } = props;
   // The kinds of change shown: one just added holds nothing yet.
-  const [shown, setShown] = useState<ActionName[]>(() => {
-    const held = ACTION_NAMES.filter((change) => (change === "webhook" ? rule[change] : (rule[change] ?? []).length > 0));
+  const [opened, setShown] = useState<ActionName[]>(() => {
+    const held = ACTION_NAMES.filter((change) => !isEmpty(rule, change));
     return held.length > 0 ? held : ["add"];
   });
-  const left = ACTION_NAMES.filter((change) => !shown.includes(change));
+  // A trigger picked since may not take one of them.
+  const shown = opened.filter((change) => actions.includes(change));
+  const left = actions.filter((change) => !shown.includes(change));
   const swap = (from: ActionName, to: ActionName) => {
-    const tags = from === "webhook" || from === "add_facts" || to === "add_facts" ? [] : rule[from];
-    onChange({ [from]: from === "webhook" ? undefined : [], [to]: to === "webhook" ? true : tags });
+    const tags = isSwitch(from) || from === "add_facts" || to === "add_facts" ? [] : rule[from];
+    onChange({ [from]: isSwitch(from) ? undefined : [], [to]: isSwitch(to) ? true : tags });
     setShown(shown.map((one) => (one === from ? to : one)));
   };
   return (
@@ -47,6 +49,8 @@ export function RuleChanges(props: { rule: Changes; /** What is saved, to mark w
           </select>
           {change === "webhook" ? (
             <div className="action-fields">{props.webhook}</div>
+          ) : change === "cleanup_mark" ? (
+            <span />
           ) : change === "add_facts" ? (
             <WordChips values={rule.add_facts ?? []} isNew={was && ((fact) => !was.add_facts?.includes(fact))} of="fact" words={TAG_FACTS} add="Add fact" onChange={(add_facts) => onChange({ add_facts })} />
           ) : (
@@ -57,7 +61,7 @@ export function RuleChanges(props: { rule: Changes; /** What is saved, to mark w
             word="Remove"
             what={`action: ${ACTIONS[change]}`}
             onDelete={() => {
-              onChange({ [change]: change === "webhook" ? undefined : [] });
+              onChange({ [change]: isSwitch(change) ? undefined : [] });
               setShown(shown.filter((one) => one !== change));
             }}
           />
@@ -67,7 +71,7 @@ export function RuleChanges(props: { rule: Changes; /** What is saved, to mark w
       <ButtonSecondary
         off={left.length === 0 ? { tip: "automation.all_added" } : undefined}
         onClick={() => {
-          if (left[0] === "webhook") onChange({ webhook: true });
+          if (isSwitch(left[0])) onChange({ [left[0]]: true });
           setShown([...shown, left[0]]);
         }}
       >

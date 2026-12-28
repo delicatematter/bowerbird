@@ -28,14 +28,28 @@ text_enum! {
         TitleDownloadStalled = "title.download_stalled",
         /// Bowerbird placed the Release's files in the Library.
         TitlePlaced = "title.placed",
+        /// The `enumerate` Schedule came to the Title: each film and show in turn.
+        TitleEnumerated = "title.enumerated",
+        /// The `enumerate` Schedule came to one season of a show: each in turn.
+        SeasonEnumerated = "season.enumerated",
     }
 }
 
 impl Trigger {
     /// Whether its event carries `fact`. `factsAt` in `ui/src/automations.ts` is the same.
     pub fn knows(self, fact: RuleFact) -> bool {
-        use RuleFact::{Kind, List, Tag, Year};
-        self != Self::TitleRequested || matches!(fact, Kind | Year | List | Tag)
+        use RuleFact::{FinishedAiring, Kind, List, NewEpisodes, Tag, Year};
+        match (self, fact) {
+            (Self::TitleRequested, _) => matches!(fact, Kind | Year | List | Tag),
+            (_, FinishedAiring) => self == Self::SeasonEnumerated,
+            (_, NewEpisodes) => self == Self::TitleEnumerated,
+            _ => self.is_enumerated() || !fact.is_of_what_is_held(),
+        }
+    }
+
+    /// Whether its event is of one film, show or season that is held, which `cleanup_mark()` marks.
+    pub fn is_enumerated(self) -> bool {
+        matches!(self, Self::TitleEnumerated | Self::SeasonEnumerated)
     }
 }
 
@@ -75,7 +89,7 @@ pub struct Automation {
 /// What a person fills in. Bowerbird makes the script from it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["match", "conditions", "add", "add_facts", "remove", "webhook"]))]
+#[schemars(extend("x-order" = ["match", "conditions", "add", "add_facts", "remove", "cleanup_mark", "webhook"]))]
 pub struct AutomationForm {
     /// If all conditions must hold, or any one.
     #[serde(rename = "match", default)]
@@ -96,6 +110,11 @@ pub struct AutomationForm {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(example = ["animation"])]
     pub remove: Vec<Tag>,
+    /// Mark the film, show or season for cleanup.
+    ///
+    /// Only at `title.enumerated` and `season.enumerated`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cleanup_mark: bool,
     /// Send the webhook.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub webhook: bool,
@@ -137,8 +156,11 @@ impl AutomationForm {
             errors.push(ValidationError::new(format!("form.{field}"), message));
         };
         let tags = !(self.add.is_empty() && self.add_facts.is_empty() && self.remove.is_empty());
-        if !tags && !self.webhook {
+        if !tags && !self.webhook && !self.cleanup_mark {
             refuse("add", "an action");
+        }
+        if self.cleanup_mark && !triggers.iter().all(|one| one.is_enumerated()) {
+            refuse("cleanup_mark", run::MARKS_AT);
         }
         if self.add.iter().any(|tag| self.remove.contains(tag)) {
             refuse("remove", "a Tag it does not add");
@@ -208,7 +230,7 @@ impl ConfigKind for Automation {
         if !errors.is_empty() {
             return errors;
         }
-        let failed = match run::compile(&self.source()) {
+        let failed = match run::compile(self) {
             Err(error) => Some(error),
             Ok(script) => (samples::samples(&self.triggers).iter())
                 .find_map(|sample| run::run(&script, self, &sample.event).err()),

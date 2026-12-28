@@ -181,6 +181,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         Live::fixed(world.storage.clone()),
         Live::fixed(downloads),
         Live::fixed(world.schedule_settings.clone()),
+        Live::fixed(Default::default()),
         world.store.clone(),
         world.bus.clone(),
         plugins,

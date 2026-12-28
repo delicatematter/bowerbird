@@ -18,9 +18,17 @@ use crate::webhook::{WebhookRequest, refused_in_code};
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
-    TagAdd { tag: Tag },
-    TagRemove { tag: Tag },
-    WebhookSend { request: Box<WebhookRequest> },
+    TagAdd {
+        tag: Tag,
+    },
+    TagRemove {
+        tag: Tag,
+    },
+    /// The film, show or season of the event.
+    CleanupMark,
+    WebhookSend {
+        request: Box<WebhookRequest>,
+    },
 }
 
 /// An action as a script hands it over, not checked yet.
@@ -34,7 +42,7 @@ struct Answered {
 }
 
 /// What a script can call.
-pub const FUNCTIONS: [&str; 10] = [
+pub const FUNCTIONS: [&str; 11] = [
     "matches(fact, [values])",
     "no_match(fact, [values])",
     "has_part(fact, [values])",
@@ -43,9 +51,23 @@ pub const FUNCTIONS: [&str; 10] = [
     "on_list(title.list, [ids])",
     "tag_add(tag or fact)",
     "tag_remove(tag or fact)",
+    "cleanup_mark()",
     "webhook_send()",
     "webhook_send(#{header: value})",
 ];
+
+/// Which triggers an Automation that marks may have.
+pub(crate) const MARKS_AT: &str = "only at title.enumerated and season.enumerated";
+
+/// Compiles only code with no `cleanup_mark()`: there it is an operator, so a call is no syntax.
+static NO_MARK: LazyLock<ScriptHost> = LazyLock::new(|| {
+    let mut host = ScriptHost::new(ScriptLimits::default());
+    // Refused only for a word of the language.
+    (host.engine_mut())
+        .register_custom_operator("cleanup_mark", 1)
+        .ok();
+    host
+});
 
 static HOST: LazyLock<ScriptHost> = LazyLock::new(|| {
     let mut host = ScriptHost::new(ScriptLimits::default());
@@ -61,6 +83,11 @@ static HOST: LazyLock<ScriptHost> = LazyLock::new(|| {
         map.insert("tags".into(), tags.into());
         Dynamic::from_map(map)
     };
+    let bare = |action: &str| {
+        let mut map = Map::new();
+        map.insert("action".into(), action.to_owned().into());
+        Dynamic::from_map(map)
+    };
     let any = |facts: &Dynamic, values: &Array, test: fn(&str, &str) -> bool| {
         let values = texts(&values.clone().into());
         (texts(facts).iter()).any(|fact| values.iter().any(|value| test(fact, value)))
@@ -73,11 +100,8 @@ static HOST: LazyLock<ScriptHost> = LazyLock::new(|| {
         .register_fn("tag_remove", move |tags: Dynamic| {
             on_tags("tag_remove", &tags)
         })
-        .register_fn("webhook_send", || {
-            let mut map = Map::new();
-            map.insert("action".into(), "webhook_send".into());
-            Dynamic::from_map(map)
-        })
+        .register_fn("cleanup_mark", move || bare("cleanup_mark"))
+        .register_fn("webhook_send", move || bare("webhook_send"))
         .register_fn("webhook_send", |headers: Map| {
             let headers: Map = (headers.into_iter())
                 .map(|(name, value)| {
@@ -148,9 +172,15 @@ fn texts(facts: &Dynamic) -> Vec<String> {
         .collect()
 }
 
-/// Compiles `source`, which must have `fn run(event)`.
-pub(crate) fn compile(source: &str) -> Result<Script, ScriptError> {
-    let script = HOST.compile(source)?;
+/// Compiles its code, which must have `fn run(event)`.
+pub(crate) fn compile(automation: &Automation) -> Result<Script, ScriptError> {
+    let source = automation.source();
+    let script = HOST.compile(&source)?;
+    if !automation.triggers.iter().all(|one| one.is_enumerated())
+        && NO_MARK.compile(&source).is_err()
+    {
+        return Err(marks_elsewhere());
+    }
     let has_run = (script.functions().iter())
         .any(|function| function.name == "run" && function.params.len() == 1);
     if !has_run {
@@ -160,6 +190,13 @@ pub(crate) fn compile(source: &str) -> Result<Script, ScriptError> {
         ));
     }
     Ok(script)
+}
+
+fn marks_elsewhere() -> ScriptError {
+    ScriptError::new(
+        ScriptErrorKind::Output,
+        format!("cleanup_mark() {MARKS_AT}"),
+    )
 }
 
 /// Runs a script for `event` and checks what it answers. Nothing is done.
@@ -188,6 +225,9 @@ pub fn run(
                     });
                 }
             }
+            // A call by its name in a text compiles anywhere.
+            "cleanup_mark" if !event.trigger.is_enumerated() => return Err(marks_elsewhere()),
+            "cleanup_mark" => actions.push(Action::CleanupMark),
             "webhook_send" => {
                 if automation.webhook.is_none() {
                     return Err(wrong("webhook_send() has no URL".to_owned()));
@@ -211,9 +251,11 @@ pub fn run(
 }
 
 /// Does to `tags` what `actions` say, and leaves out those that change nothing: a Tag that is there
-/// already, one that is not, or one a person added or removed.
+/// already, one that is not, or one a person added or removed. `can_mark`: a mark would change
+/// something, once.
 pub(crate) fn done_to(
     tags: &mut BTreeMap<Tag, TagOrigin>,
+    mut can_mark: bool,
     mut actions: Vec<Action>,
 ) -> Vec<Action> {
     actions.retain(|action| match action {
@@ -228,6 +270,7 @@ pub(crate) fn done_to(
             let own = tags.get(tag).is_some_and(|origin| !origin.is_by_hand());
             own && tags.remove(tag).is_some()
         }
+        Action::CleanupMark => std::mem::take(&mut can_mark),
         Action::WebhookSend { .. } => true,
     });
     actions
@@ -239,6 +282,8 @@ pub struct Run {
     pub id: AutomationId,
     pub name: String,
     pub error: Option<ScriptError>,
+    /// It marks the film, show or season of the event.
+    pub cleanup_mark: bool,
     /// Asked for, and sent by nobody yet.
     pub webhook: Option<WebhookRequest>,
 }
@@ -256,7 +301,7 @@ impl Step {
         let automations = (automations.into_iter())
             .filter(|(_, one)| one.enabled && one.triggers.contains(&trigger))
             .map(|(id, one)| {
-                let script = compile(&one.source());
+                let script = compile(&one);
                 (id, one, script)
             })
             .collect();
@@ -286,16 +331,19 @@ impl Step {
                 Ok(actions) => (actions, None),
                 Err(error) => (Vec::new(), Some(error)),
             };
-            let mut webhook = None;
-            for action in done_to(tags, actions) {
-                if let Action::WebhookSend { request } = action {
-                    webhook = Some(*request);
+            let (mut webhook, mut cleanup_mark) = (None, false);
+            for action in done_to(tags, true, actions) {
+                match action {
+                    Action::WebhookSend { request } => webhook = Some(*request),
+                    Action::CleanupMark => cleanup_mark = true,
+                    Action::TagAdd { .. } | Action::TagRemove { .. } => {}
                 }
             }
             runs.push(Run {
                 id: id.clone(),
                 name: automation.name.clone(),
                 error,
+                cleanup_mark,
                 webhook,
             });
         }

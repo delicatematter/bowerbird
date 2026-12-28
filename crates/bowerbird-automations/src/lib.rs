@@ -16,7 +16,7 @@ pub use automation::{Automation, AutomationForm, Trigger};
 pub use code::generate;
 pub use event::{AutomationEvent, ReleaseValues};
 pub use run::{Action, AddSteps, FUNCTIONS, Run, Step, run, shown};
-pub use samples::{Sample, SampleOutcome, release_like, samples, test};
+pub use samples::{Sample, SampleOutcome, held_words, release_like, samples, test};
 pub use shipped::SHIPPED;
 pub use webhook::{Webhook, WebhookBody, WebhookRequest};
 pub use webhook_key::{Jwk, KeyError, PublicKey, SIGNATURE_HEADER, WebhookKey};

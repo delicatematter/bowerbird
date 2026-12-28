@@ -163,6 +163,9 @@ const WARNINGS: &[Walk] = &[
     walk_of("warning", "SELECT id FROM warning WHERE (?1"),
 ];
 
+/// What is marked or kept, read whole: a page, its count and its order.
+const CLEANUP: &[Walk] = &[walk_of("cleanup", "season, body FROM cleanup")];
+
 /// Titles have no index by external id, so the Titles both sides name are found in one walk;
 /// the Warnings not dismissed are counted whole, as for a scrape.
 const COMPARE: &[Walk] = &[
@@ -310,6 +313,11 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             name: "Warnings",
             run: Run::Operation("warning_list", json!({"dismissed": false})),
             walks: WARNINGS,
+        },
+        Screen {
+            name: "Cleanup",
+            run: Run::Operation("cleanup_list", json!({})),
+            walks: CLEANUP,
         },
         Screen {
             name: "Media paths",

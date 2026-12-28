@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bowerbird_core::condition::{HeldFile, SeasonYear, TitleValues};
+use bowerbird_core::condition::{HeldFile, HeldValues, SeasonValues, SeasonYear, TitleValues};
 use bowerbird_core::{Kind, Tag, TagOrigin};
 use bowerbird_script::ScriptError;
 use schemars::JsonSchema;
@@ -19,11 +19,13 @@ pub struct Sample {
     pub kind: Kind,
     pub name: String,
     pub year: Option<u16>,
-    /// What sets it apart, as `Ended` or `Season pack, 140 GB`.
+    /// What sets it apart, as `Ended`, `Season pack, 140 GB` or [`held_words`].
     pub detail: String,
     pub event: AutomationEvent,
     /// The Title's, which a run changes.
     pub tags: BTreeMap<Tag, TagOrigin>,
+    /// It has a file and no mark yet.
+    pub can_mark: bool,
 }
 
 /// What an Automation would do at one event. Nothing was done.
@@ -32,6 +34,8 @@ pub struct SampleOutcome {
     pub kind: Kind,
     pub name: String,
     pub year: Option<u16>,
+    /// The one the event is about; null for the film or the whole show.
+    pub season: Option<u32>,
     pub detail: String,
     pub trigger: Trigger,
     /// Empty when it would change and send nothing.
@@ -52,6 +56,8 @@ struct Facts {
     seasons: &'static [u16],
     detail: &'static str,
     release: (&'static str, f64, u8),
+    /// Wanted, played, days since the last play and since it was added.
+    held: (bool, bool, Option<u32>, u32),
 }
 
 const FACTS: [Facts; 4] = [
@@ -67,6 +73,7 @@ const FACTS: [Facts; 4] = [
         seasons: &[],
         detail: "",
         release: ("Toy.Story.1995.1080p.BluRay.x264-GROUP", 9.0, 1),
+        held: (false, true, Some(200), 700),
     },
     Facts {
         kind: Kind::Film,
@@ -80,6 +87,7 @@ const FACTS: [Facts; 4] = [
         seasons: &[],
         detail: "2160p",
         release: ("Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX-GROUP", 62.0, 1),
+        held: (true, false, None, 30),
     },
     Facts {
         kind: Kind::Show,
@@ -93,6 +101,7 @@ const FACTS: [Facts; 4] = [
         seasons: &[1994, 1995, 1996, 1997, 1998, 1999, 2000, 2001, 2002, 2003],
         detail: "Ended",
         release: ("Friends.S01.1080p.BluRay.x264-GROUP", 140.0, 24),
+        held: (false, true, Some(20), 900),
     },
     Facts {
         kind: Kind::Show,
@@ -106,8 +115,68 @@ const FACTS: [Facts; 4] = [
         seasons: &[2022, 2025],
         detail: "Continuing",
         release: ("Severance.S02E01.2160p.WEB-DL.H.265-GROUP", 5.0, 1),
+        held: (true, true, Some(2), 5),
     },
 ];
+
+/// A season of one of [`FACTS`]'s shows: its show, number, whether it finished airing, its episodes
+/// and GB, and as `Facts::held`.
+type SeasonFacts = (
+    &'static str,
+    u32,
+    bool,
+    u32,
+    f64,
+    (bool, bool, Option<u32>, u32),
+);
+
+const SEASONS: [SeasonFacts; 4] = [
+    ("Friends", 1, true, 24, 140.0, (false, true, Some(412), 900)),
+    ("Friends", 10, true, 18, 105.0, (false, true, Some(20), 900)),
+    ("Severance", 1, true, 9, 45.0, (false, false, None, 400)),
+    ("Severance", 2, false, 1, 5.0, (true, true, Some(2), 5)),
+];
+
+fn held(of: (bool, bool, Option<u32>, u32), episodes: u32, size_gb: f64) -> HeldValues {
+    let (wanted, played, days_since_played, days_since_added) = of;
+    let count = |here: bool| Some(if here { episodes } else { 0 });
+    HeldValues {
+        wanted: Some(wanted),
+        episodes_played: count(played),
+        episodes_unplayed: count(!played),
+        days_since_played,
+        days_since_added: Some(days_since_added),
+        size_gb: Some(size_gb),
+    }
+}
+
+/// How far what `event` is about came, and its last play: `Finished airing, never played`. Nothing
+/// of the plays where no player lists it.
+pub fn held_words(event: &AutomationEvent) -> String {
+    let (came, held) = match &event.season {
+        Some(season) if season.finished_airing => ("finished airing", &season.held),
+        Some(season) => ("airing", &season.held),
+        None => (
+            event.title.status.as_deref().unwrap_or_default(),
+            &event.title.held,
+        ),
+    };
+    let play = match (held.episodes_played, held.days_since_played) {
+        (None, _) => String::new(),
+        (Some(0), _) => "never played".to_owned(),
+        (Some(_), None) => "played".to_owned(),
+        (Some(_), Some(0)) => "last play today".to_owned(),
+        (Some(_), Some(1)) => "last play 1 day ago".to_owned(),
+        (Some(_), Some(days)) => format!("last play {days} days ago"),
+    };
+    let said = [came, &play].map(str::to_owned);
+    let said = said.into_iter().filter(|one| !one.is_empty());
+    let said = said.collect::<Vec<_>>().join(", ");
+    let mut letters = said.chars();
+    (letters.next()).map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
 
 fn has_release(trigger: Trigger) -> bool {
     matches!(
@@ -191,7 +260,7 @@ fn samples_at(trigger: Trigger) -> Vec<Sample> {
                 })
                 .collect(),
             // One an episode, as placed.
-            files: (1..=if trigger == Trigger::TitlePlaced {
+            files: (1..=if trigger == Trigger::TitlePlaced || trigger.is_enumerated() {
                 episodes
             } else {
                 0
@@ -201,6 +270,12 @@ fn samples_at(trigger: Trigger) -> Vec<Sample> {
                     size_gb: size_gb / f64::from(episodes),
                 })
                 .collect(),
+            new_episodes: (trigger.is_enumerated() && show).then_some(facts.status != "ended"),
+            held: if trigger.is_enumerated() {
+                held(facts.held, episodes.into(), size_gb)
+            } else {
+                HeldValues::default()
+            },
         };
         let release = with_release.then(|| ReleaseValues {
             name: release_name.into(),
@@ -220,16 +295,43 @@ fn samples_at(trigger: Trigger) -> Vec<Sample> {
             (true, "") => format!("{size_gb} GB"),
             (true, holds) => format!("{holds}, {size_gb} GB"),
         };
+        let event = AutomationEvent::new(trigger, title, release);
         Sample {
             kind: facts.kind,
             name: facts.name.into(),
             year: Some(facts.year),
-            detail,
-            event: AutomationEvent::new(trigger, title, release),
+            detail: if trigger.is_enumerated() {
+                held_words(&event)
+            } else {
+                detail
+            },
+            event,
             tags: BTreeMap::new(),
+            can_mark: true,
         }
     });
-    made.collect()
+    if trigger != Trigger::SeasonEnumerated {
+        return made.collect();
+    }
+    let seasons = made.flat_map(|sample| {
+        let of_it = SEASONS.iter().filter(|season| season.0 == sample.name);
+        let of_it: Vec<_> = of_it
+            .map(|&(_, number, finished_airing, episodes, size_gb, of)| {
+                let event = sample.event.clone().of_season(SeasonValues {
+                    number,
+                    finished_airing,
+                    held: held(of, episodes, size_gb),
+                });
+                Sample {
+                    detail: held_words(&event),
+                    event,
+                    ..sample.clone()
+                }
+            })
+            .collect();
+        of_it
+    });
+    seasons.collect()
 }
 
 /// Runs it for each of `events`; the error is code that cannot run at all.
@@ -237,15 +339,16 @@ pub fn test(
     automation: &Automation,
     events: Vec<Sample>,
 ) -> Result<Vec<SampleOutcome>, ScriptError> {
-    let script = compile(&automation.source())?;
+    let script = compile(automation)?;
     let outcomes = events.into_iter().map(|sample| {
         let mut tags = sample.tags;
-        let done =
-            run(&script, automation, &sample.event).map(|actions| done_to(&mut tags, actions));
+        let done = run(&script, automation, &sample.event)
+            .map(|actions| done_to(&mut tags, sample.can_mark, actions));
         SampleOutcome {
             kind: sample.kind,
             name: sample.name,
             year: sample.year,
+            season: sample.event.season.map(|season| season.number),
             detail: sample.detail,
             trigger: sample.event.trigger,
             error: done.as_ref().err().cloned(),

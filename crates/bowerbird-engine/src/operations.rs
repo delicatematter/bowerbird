@@ -25,12 +25,14 @@ use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_profiles::Profiles;
+use bowerbird_wants::cleanup::{self, CleanupState};
 use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
 use bowerbird_wants::{DatedPart, PartGroup, by_season, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::cleanup::{CleanupApprove, CleanupList};
 use crate::cross_seed::{self, CrossSeed};
 use crate::engine::{
     Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, SeasonAsk, TitleFiles,
@@ -68,6 +70,12 @@ pub fn register(
             engine: engine.clone(),
         })?
         .register(crate::title_update::TitleUpdate {
+            engine: engine.clone(),
+        })?
+        .register(CleanupList {
+            engine: engine.clone(),
+        })?
+        .register(CleanupApprove {
             engine: engine.clone(),
         })?
         .register(WarningAnswerOp {
@@ -1546,6 +1554,9 @@ pub struct TitleReadOutput {
     /// to be loaded. The Schedule of that name searches for it once it can be.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub flags: Vec<TitleFlag>,
+    /// What of it is marked for cleanup, approved or kept.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cleanup: Vec<CleanupState>,
 }
 
 /// One season as `title_read` serves it: its counts and bytes, and its Parts when asked.
@@ -1816,6 +1827,7 @@ impl Operation for TitleRead {
                     )?,
                     orders: want::orders(connection, &id)?,
                     flags: want::flags(connection, &id)?,
+                    cleanup: cleanup::of_title(connection, &id)?,
                     file_lists,
                 })
             })

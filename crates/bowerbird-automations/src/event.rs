@@ -1,5 +1,5 @@
 use bowerbird_core::Release;
-use bowerbird_core::condition::{TitleValues, gigabytes};
+use bowerbird_core::condition::{SeasonValues, TitleValues, gigabytes};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -11,6 +11,8 @@ pub struct AutomationEvent {
     #[serde(skip)]
     pub trigger: Trigger,
     pub title: TitleValues,
+    /// The one `season.enumerated` is about.
+    pub season: Option<SeasonValues>,
     pub release: Option<ReleaseValues>,
 }
 
@@ -33,7 +35,15 @@ impl AutomationEvent {
         Self {
             trigger,
             title,
+            season: None,
             release,
+        }
+    }
+
+    pub fn of_season(self, season: SeasonValues) -> Self {
+        Self {
+            season: Some(season),
+            ..self
         }
     }
 }

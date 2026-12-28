@@ -204,9 +204,10 @@ impl Item {
         ids
     }
 
-    /// `None` when not played; else when, if Plex knows.
-    fn played(&self) -> Option<Option<i64>> {
-        (self.view_count > 0).then_some(self.last_viewed_at)
+    /// Whether it was played, and when, if Plex knows.
+    fn played(&self) -> (bool, Option<i64>) {
+        let played = self.view_count > 0;
+        (played, self.last_viewed_at.filter(|_| played))
     }
 }
 
@@ -284,10 +285,11 @@ impl Plex {
                 let items: Items = self.get(&path, &query).await?;
                 let read = items.items.len();
                 for item in items.items {
-                    let Some(at) = item.played() else { continue };
+                    let (played, at) = item.played();
                     match (kind, &item.grandparent_rating_key) {
                         ("1", _) => into.films.push(WatchedFilm {
                             ids: item.ids(),
+                            played,
                             at,
                         }),
                         (_, Some(show)) => {
@@ -296,6 +298,7 @@ impl Plex {
                                 season: item.parent_index,
                                 number: item.index,
                                 last_number: None,
+                                played,
                                 at,
                             });
                         }

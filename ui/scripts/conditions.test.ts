@@ -32,6 +32,13 @@ test("another fact keeps the test and values it takes too, and no others", () =>
 const theirs = (name: string): Automation => ({ name, enabled: true, priority: 0, triggers: ["title.metadata_refreshed"], form: { conditions: [{ fact: "genre", test: "is", values: [name] }], add: [name] } });
 const held = (id: string, priority: number, automation = theirs(id)): AutomationOf => ({ id, automation: { ...automation, priority } });
 
+test("a fact of what is held takes no test that would hold where it is not known", () => {
+  assert.deepEqual(testsOf("wanted"), ["is"]);
+  assert.deepEqual(testsOf("days_since_played"), ["is", "from", "to"]);
+  assert.deepEqual(withFact({ fact: "wanted", test: "is", values: ["yes"] }, "size_gb").values, []);
+  assert.deepEqual(withFact({ fact: "days_since_played", test: "from", values: ["365"] }, "days_since_added"), { fact: "days_since_added", test: "from", values: ["365"] });
+});
+
 test("setup brings each ticked rule in as an Automation of its own after the others, never one left out, and keeps what a person changed since", () => {
   const found = {
     radarr: { automations: [{ automation: theirs("a") }, { automation: theirs("b") }, { automation: theirs("big"), left_out: "quality_profile" }] } as unknown as SourceFound,

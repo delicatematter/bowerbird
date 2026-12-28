@@ -15,7 +15,7 @@ use bowerbird_core::{
     Resolution, text_enum,
 };
 use bowerbird_profiles::parser::{FilmParser, ShowParser};
-use bowerbird_wants::{want, warning};
+use bowerbird_wants::{cleanup, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -576,6 +576,7 @@ pub fn keep(
     let mut losers: Vec<TitleId> = Vec::new();
     for row in &dropped_rows {
         let part = want::part(connection, &row.part_id)?;
+        cleanup::settle(connection, &part.title_id)?;
         if part.title_id == title_id {
             continue;
         }

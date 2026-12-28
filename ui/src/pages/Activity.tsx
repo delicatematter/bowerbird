@@ -33,6 +33,7 @@ import { ColumnTable, type Columns } from "../columns";
 import { TableRow } from "../table-row";
 import { Tasks, useTaskRun } from "../task-bar";
 import { useItemName } from "./Automations";
+import { Cleanup, useCleanupWaiting } from "./Cleanup";
 import { Replaced } from "./TitleHistory";
 import { WarningPill, WarningSubject } from "./Warnings";
 import {
@@ -62,6 +63,7 @@ import {
   SCANNED_LABEL,
   partNumbers,
   scopeLabel,
+  seasonLabel,
   scanWords,
   momentLabel,
   takenOverLabel,
@@ -84,6 +86,7 @@ export function Activity() {
   const tab = query.get("tab") ?? "jobs";
   const names = namesOf(filter);
   const tasks = useTaskRun();
+  const cleanupWaiting = useCleanupWaiting();
   const jobsKey = `activity:jobs:${titleId ?? ""}`;
   const jobs = useLoad(
     jobsKey,
@@ -266,6 +269,7 @@ export function Activity() {
     ...(titleId ? [] : ([
           ["tasks", "Tasks", tasks.status === "ready" ? tasks.value.total : undefined],
           ["feeds", "Feeds", undefined],
+          ["cleanup", "Cleanup", cleanupWaiting],
         ] as [string, string, number | undefined][])),
   ];
   return (
@@ -299,6 +303,7 @@ export function Activity() {
       )}
       {tab === "tasks" && <Tasks />}
       {tab === "feeds" && <Feeds />}
+      {tab === "cleanup" && <Cleanup />}
     </section>
   );
 }
@@ -362,6 +367,14 @@ const EVENTS: Record<EventName, Described> = {
   "library.unignored": { label: "Restored", group: "library" },
   "title.deduplicated": { label: "Kept", group: "library" },
   "season.deleted": { label: "Season deleted", group: "library" },
+  "title.cleanup_marked": { label: "Marked for cleanup", group: "library" },
+  "season.cleanup_marked": { label: "Season marked for cleanup", group: "library" },
+  "title.cleanup_approved": { label: "Approved for cleanup", group: "library" },
+  "season.cleanup_approved": { label: "Season approved for cleanup", group: "library" },
+  "title.kept": { label: "Kept from cleanup", group: "library" },
+  "season.kept": { label: "Season kept from cleanup", group: "library" },
+  "title.keep_removed": { label: "Keep taken off", group: "library" },
+  "season.keep_removed": { label: "Keep taken off a season", group: "library" },
   "tracker.auth_hold_cleared": { label: "Sign-in hold cleared", group: "trackers" },
   "sink.failed": { label: "Connection failing", group: "settings" },
   "history.pruned": { label: "Pruned history", group: "settings" },
@@ -448,6 +461,10 @@ const FOLDS: Partial<Record<EventName, string>> = {
   "title.requested": "Wanted",
   "title.identified": "Matched",
   "title.request_canceled": "Canceled",
+  "title.cleanup_marked": "marked",
+  "season.cleanup_marked": "marked",
+  "title.cleanup_approved": "approved",
+  "season.cleanup_approved": "approved",
 };
 
 function titleChange(event: LoggedEvent): { id: string; change: string }[] {
@@ -455,7 +472,7 @@ function titleChange(event: LoggedEvent): { id: string; change: string }[] {
 }
 
 function runKey(event: LoggedEvent): string | undefined {
-  return FOLDS[event.name] ? `${event.name} ${byOf(event) ?? ""}` : undefined;
+  return FOLDS[event.name] ? `${event.name} ${"automation" in event ? event.automation : (byOf(event) ?? "")}` : undefined;
 }
 
 /** "Updated 17 Titles" at the newest one's time, opening to each; one Title reads as its line and a count. */
@@ -475,7 +492,9 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
             <span className="caret" aria-hidden="true" />
             {/* One item beside the caret: loose words would each take its gap. */}
             <span>
-              {titles.size === 1 ? (
+              {/\.cleanup_/.test(newest.name) ? (
+                <CleanupRun newest={newest} titles={titles.size} who={who} />
+              ) : titles.size === 1 ? (
                 <>
                   {describe(newest, who)} · {countOf(run.length, "time")}
                 </>
@@ -748,6 +767,22 @@ function describe(event: LoggedEvent, who: Who) {
           <TitleName title={event.title} />
         </>
       );
+    case "title.cleanup_marked":
+    case "season.cleanup_marked":
+      return (
+        <>
+          <b>{event.automation}</b> marked <CleanupOf event={event} /> for cleanup
+        </>
+      );
+    case "title.cleanup_approved":
+    case "season.cleanup_approved":
+      return <>{lead(event.by, "Approved", who)} <CleanupOf event={event} /> for cleanup</>;
+    case "title.kept":
+    case "season.kept":
+      return <>{lead(event.by, "Kept", who)} <CleanupOf event={event} /> from cleanup</>;
+    case "title.keep_removed":
+    case "season.keep_removed":
+      return <>{who(event.by)} took Keep off <CleanupOf event={event} /></>;
     case "title.moved":
       return (
         <>
@@ -992,6 +1027,27 @@ function describe(event: LoggedEvent, who: Who) {
       return <code>{(unknown as { name: string }).name}</code>;
     }
   }
+}
+
+/** "Old seasons marked seasons of 4 Titles for cleanup". */
+function CleanupRun({ newest, titles, who }: { newest: LoggedEvent; titles: number; who: Who }) {
+  if (!("title" in newest)) return null;
+  return (
+    <>
+      {"automation" in newest ? <b>{newest.automation}</b> : who(byOf(newest))} {FOLDS[newest.name]} {newest.name.startsWith("season.") && "seasons of "}
+      {titles === 1 ? <TitleName title={newest.title} /> : countOf(titles, "Title")} for cleanup
+    </>
+  );
+}
+
+/** The film, show or season a cleanup Event is about. */
+function CleanupOf({ event }: { event: { title: Title; season?: number } }) {
+  return (
+    <>
+      <TitleName title={event.title} />
+      {event.season !== undefined && ` ${seasonLabel(event.season)}`}
+    </>
+  );
 }
 
 /** "added Tracker Juniper Bay · changed Tracker Juniper Bay: `film_points` 100 → 200". */

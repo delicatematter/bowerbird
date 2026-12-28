@@ -62,9 +62,9 @@ A Tracker can count that as a hit and run. A plan says so in `hit_and_run`. Tell
 
 | Class | Tools | Meaning |
 |---|---|---|
-| Read | 47 | Reads what Bowerbird has. Call it freely. |
+| Read | 48 | Reads what Bowerbird has. Call it freely. |
 | Live read | 15 | Changes no setting, Want or Library file. Calls another service or tests a folder. Call it when you need it, not in a loop. |
-| Settings | 14 | Changes settings or records. Starts no Download and touches no media file. |
+| Settings | 15 | Changes settings or records. Starts no Download and touches no media file. |
 | Download | 12 | Can start a Download, now or later. A better file then replaces the held one. |
 | Files | 12 | Can move or delete Library files, or delete a Download's files. Many also start Downloads. |
 | Person | 4 | Needs a signed-in person. An agent is refused. |
@@ -83,7 +83,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `title_move` | Files | Moves the Title's files to another Media path, one Task per file. | Move it back | Itself, `plan: true` |
 | `title_set_pick` | Files | Downloads one Release now. It replaces the held file even when the Profile rules it out. It can stop a running Download. | `title_cancel_download` until it is placed. The replaced file is lost. | `title_list_releases` |
 | `title_set_profile` | Files | Changes the Profile and searches now. Better files replace held ones. A running Download the new Profile rules out can be replaced. | Set the old Profile. Replaced files are lost. | `title_update`, `plan: true`, `profile_id` |
-| `title_update` | Files | Changes the match, Tags, Profile, Locked, wanted seasons, Media path. `seasons_deleted` deletes files. `media_path_id` moves files. Can start Downloads. | Save the old values. Deleted files are lost. | Itself, `plan: true` |
+| `title_update` | Files | Changes the match, Tags, Profile, Locked, wanted seasons, Keep, Media path. `seasons_deleted` deletes files. `media_path_id` moves files. Can start Downloads. | Save the old values. Deleted files are lost. | Itself, `plan: true` |
 | `warning_answer` | Files | `want` searches and downloads. `cancel` stops the Want and its Download. `remove` takes the Title out when no other file of it is on disk. `keep` leaves everything as it is. See "Answer a Warning". | No | `warning_get`: its `answers` |
 | `import_rescan` | Download | In setup only: looks again for folders the import could not see. The import then goes on by itself. | No | `import_get` |
 | `import_run` | Download | Brings in Titles, files and Wants from Radarr and Sonarr, and the lists you name. Writes nothing to them. Starts no search. Feeds and later searches then download what is missing. | No bulk undo | `import_check` |
@@ -100,6 +100,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `adapter_fixture_keep` | Settings | Stores a site response as a test for an Adapter. | `adapter_fixture_remove` | `adapter_fixture_list` |
 | `adapter_fixture_remove` | Settings | Deletes a stored test response. | No | `adapter_fixture_list` |
 | `cache_clear` | Settings | Empties one cache, or all. The next read asks the source, and the next `metadata_refresh` looks every Title up again. | Not needed | `cache_stats` |
+| `cleanup_approve` | Settings | Approves one film, show or season that an Automation marked for cleanup. Deletes nothing. | `title_update` with `keep` or `seasons_kept` | `cleanup_list` |
 | `feedback_add` | Settings | Sends a report about Bowerbird to its makers. Show your user the text and ask first. | No | None |
 | `indexer_test` | Settings | Calls a Tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
 | `install_rotate` | Settings | Gives this install a new id. The old id is lost. | No | None |
@@ -137,6 +138,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `automation_check` | Read | Tests an Automation on test events. Does nothing for real. | Nothing to undo | None |
 | `automation_list` | Read | Automations in the order they run, and when each last ran. | Nothing to undo | None |
 | `cache_stats` | Read | Size and use of each cache. | Nothing to undo | None |
+| `cleanup_list` | Read | What Automations marked for cleanup, and what is approved. | Nothing to undo | None |
 | `compare_list` | Read | Bowerbird's choices beside Radarr's and Sonarr's. | Nothing to undo | None |
 | `config_list` | Read | Config items and their errors. | Nothing to undo | None |
 | `config_schema` | Read | The fields of each Config kind. | Nothing to undo | None |

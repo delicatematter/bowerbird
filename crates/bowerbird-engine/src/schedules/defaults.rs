@@ -25,7 +25,7 @@ pub struct ScheduleDefault {
     pub waits_at_launch: bool,
 }
 
-pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
+pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 11] = [
     ScheduleDefault {
         name: ScheduleName::NewReleases,
         description: "Reads each Tracker's newest Releases for what is wanted.",
@@ -61,6 +61,15 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
         follows: None,
         fixed: false,
         waits_at_launch: false,
+    },
+    ScheduleDefault {
+        name: ScheduleName::Enumerate,
+        description: "Runs Automations on each film, show and season.",
+        enabled: true,
+        when: Span::hours(4),
+        follows: None,
+        fixed: false,
+        waits_at_launch: true,
     },
     ScheduleDefault {
         name: ScheduleName::MetadataRefresh,

@@ -37,6 +37,7 @@ import {
   lastSearchWord,
   missedLead,
   momentLabel,
+  daysLabel,
   nameAndYear,
   newestFirst,
   NOT_FOUND,
@@ -992,4 +993,12 @@ test("a path mapping's column names whose path it holds", () => {
   assert.equal(columnWords("path_in_bowerbird", "rtorrent.path_mappings"), "Path in Bowerbird");
   assert.equal(columnWords("path_in_plex", "path_mappings"), "Path in Plex");
   assert.equal(columnWords("at_once", "tmdb.rate_limit"), "At once");
+});
+
+test("a wait of days reads in days, then in weeks, and nearer than a day in hours", () => {
+  const now = Date.UTC(2026, 5, 15, 12);
+  const away = (hours: number) => daysLabel(new Date(now + hours * 3_600_000).toISOString(), now);
+  assert.deepEqual([-30, -9 * 24 - 5, -14 * 24, -36 * 24].map(away), ["1 day ago", "9 days ago", "2 weeks ago", "5 weeks ago"]);
+  assert.deepEqual([24, 4 * 24 + 19, 20.5, -3].map(away), ["in 1 day", "in 5 days", "in 21 hrs", "3 hrs ago"]);
+  assert.equal(daysLabel(new Date(now - 60_000).toISOString(), now, true), "now");
 });

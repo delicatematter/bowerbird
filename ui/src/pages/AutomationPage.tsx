@@ -14,6 +14,7 @@ import {
   descriptionRefusal,
   errorLine,
   errorMarks,
+  actionsAt,
   factsAt,
   fittedForm,
   headerRows,
@@ -59,7 +60,7 @@ import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
 import { SourceEditor } from "../source-editor";
 import { TableRow } from "../table-row";
 import type { AutomationCheckInput, AutomationCheckOutput, Item, OperationError, SampleOutcome, SaveFieldError, ScriptError, SettingsSaveInput, Trigger } from "../types";
-import { REQUIRED, runErrors } from "../words";
+import { REQUIRED, runErrors, seasonLabel } from "../words";
 import { automationsOf, broughtAutomation, isNothing, itemsOf, LastRunAt, Outcome, useAutomationItems, useLastRuns } from "./Automations";
 import { RemovePageItem } from "./SettingsBlocks";
 import { Row } from "./automation-row";
@@ -231,7 +232,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
 
   const refusals = [...(draft ? [] : (file?.errors ?? [])), ...errors];
   const errorsAt = (...fields: string[]) => refusals.filter((error) => fields.some((field) => error.field === field || error.field.startsWith(`${field}.`)));
-  const placed = errorsAt("name", "triggers", "description", "code", "form.add", "form.add_facts", "form.remove", "form.webhook", "form.conditions", ...(shows ? ["webhook"] : []));
+  const placed = errorsAt("name", "triggers", "description", "code", "form.add", "form.add_facts", "form.remove", "form.cleanup_mark", "form.webhook", "form.conditions", ...(shows ? ["webhook"] : []));
   const setForm = (change: Partial<Automation["form"]>) => edit({ ...automation, form: { ...form, ...change } });
   const setActions = (change: Parameters<typeof withActions>[1]) => {
     const next = withActions(automation, change);
@@ -309,9 +310,9 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                   <Conditions match={form.match} conditions={form.conditions ?? []} was={saved?.form?.conditions} facts={factsAt(triggers)} onChange={setForm} refusedAt={(at) => errorsAt(`form.conditions.${at}`)} />
                 </div>
               </Row>
-              <Row word="Then" wide changed={changed.actions || changed.url || changed.headers} errors={errorsAt("form.add", "form.add_facts", "form.remove", "form.webhook", "code")}>
+              <Row word="Then" wide changed={changed.actions || changed.url || changed.headers} errors={errorsAt("form.add", "form.add_facts", "form.remove", "form.cleanup_mark", "form.webhook", "code")}>
                 <div className="rule-body">
-                  <RuleChanges key={drawn} rule={form} was={saved?.form} webhook={webhookFields(true)} onChange={setActions} />
+                  <RuleChanges key={drawn} rule={form} actions={actionsAt(triggers)} was={saved?.form} webhook={webhookFields(true)} onChange={setActions} />
                 </div>
               </Row>
               {changed.code && (
@@ -429,6 +430,7 @@ function TestEvents({ events, tested }: { events: SampleOutcome[]; tested?: { ur
                 <span>
                   {one.name}
                   {one.year != null && <span className="tone-info"> ({one.year})</span>}
+                  {one.season != null && ` ${seasonLabel(one.season)}`}
                 </span>
               </span>
             </td>

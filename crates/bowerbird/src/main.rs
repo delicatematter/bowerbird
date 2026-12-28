@@ -226,6 +226,7 @@ fn app(
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
     let scoring_settings = settings.section::<bowerbird_engine::ScoringSettings>()?;
     let matching = settings.section::<bowerbird_engine::MatchingSettings>()?;
+    let cleanup_settings = settings.section::<bowerbird_engine::CleanupSettings>()?;
     let storage_settings = settings.section::<bowerbird_engine::StorageSettings>()?;
     let own_folders = own_folders.with("the Config folder", config_dir.clone());
     if bowerbird_settings::config::rewrite_before_load::<bowerbird_core::Library>(
@@ -449,6 +450,7 @@ fn app(
         storage_settings,
         download_settings,
         schedule_settings,
+        cleanup_settings,
         store.clone(),
         bus.clone(),
         plugins(

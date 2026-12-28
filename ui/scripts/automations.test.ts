@@ -22,6 +22,8 @@ import {
   nextPriority,
   opensIn,
   outcomeOf,
+  actionsAt,
+  factsAt,
   refusedWords,
   resetCode,
   showsWebhook,
@@ -76,6 +78,34 @@ test("at an add, a condition on a fact not known then holds the save until it is
   }
   const placed = withTriggers(from, ["title.placed", "title.matched"]);
   assert.deepEqual(placed, { ...from, triggers: ["title.matched", "title.placed"] });
+});
+
+test("what is held is tested, and marked, only where every trigger is of one thing held", () => {
+  const at = (...triggers: Trigger[]) => factsAt(triggers);
+  assert.ok(at("title.enumerated").includes("days_since_played") && at("season.enumerated").includes("size_gb"));
+  assert.ok(!at("title.enumerated", "title.placed").includes("days_since_played"));
+  assert.ok(at("season.enumerated").includes("finished_airing") && !at("season.enumerated").includes("new_episodes"));
+  assert.ok(at("title.enumerated").includes("new_episodes") && !at("title.enumerated").includes("finished_airing"));
+  assert.ok(!at("title.enumerated", "season.enumerated").some((fact) => fact === "finished_airing" || fact === "new_episodes"));
+  assert.deepEqual(at("title.requested", "title.enumerated"), at("title.requested"));
+  assert.ok(actionsAt(["title.enumerated", "season.enumerated"]).includes("cleanup_mark"));
+  assert.ok(!actionsAt(["title.enumerated", "title.placed"]).includes("cleanup_mark"));
+});
+
+test("a trigger that cannot mark takes Mark for cleanup out of the form, and nothing else", () => {
+  const form = { conditions: [{ fact: "size_gb", test: "from", values: ["40"] }], add: ["big"], cleanup_mark: true };
+  const automation: Automation = { name: "Big", triggers: ["title.enumerated"], form };
+  assert.deepEqual(withTriggers(automation, ["title.enumerated", "season.enumerated"]).form, form);
+  assert.deepEqual(withTriggers(automation, ["title.enumerated", "title.placed"]).form, { conditions: [{ fact: "", test: "is", values: [] }], add: ["big"] });
+});
+
+test("Mark for cleanup alone makes a form whole, is saved, read back, and counts as a change", () => {
+  const automation: Automation = { name: "Old", triggers: ["title.enumerated"], form: { cleanup_mark: true } };
+  assert.ok(isWholeForm(automation.form));
+  assert.equal(toSave(automation).form?.cleanup_mark, true);
+  assert.deepEqual(importedFrom(automationFile(automation)), { ...automation, enabled: true });
+  assert.ok(changedParts(automation, { ...automation, form: {} }).actions);
+  assert.ok(outcomeOf([{ action: "cleanup_mark" }]).cleanup_mark);
 });
 
 test("beside code a changed When leaves the form, and Reset fits it", () => {
@@ -215,7 +245,7 @@ test("a description is refused past the length the server takes", () => {
 });
 
 test("a test's answers read as Tags and marked lines", () => {
-  assert.deepEqual(outcomeOf([{ action: "tag_add", tag: "a" }, { action: "tag_remove", tag: "b" }]), { add: ["a"], remove: ["b"], webhook: undefined });
+  assert.deepEqual(outcomeOf([{ action: "tag_add", tag: "a" }, { action: "tag_remove", tag: "b" }]), { add: ["a"], remove: ["b"], cleanup_mark: false, webhook: undefined });
   const error = { line: 3, column: 7, message: "no" };
   assert.deepEqual([...errorMarks([error, error, null, { message: "nowhere" }])], [[3, ["3:7 no"]]]);
 });

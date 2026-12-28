@@ -50,6 +50,7 @@ use tokio::sync::{Mutex, Notify, watch};
 use tokio::time::Instant as TokioInstant;
 
 use crate::automated;
+use crate::cleanup_settings::CleanupSettings;
 use crate::cross_seed::CrossSeed;
 use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
@@ -149,6 +150,7 @@ pub(crate) struct Inner {
     pub(crate) settings: Live<EngineSettings>,
     pub(crate) scoring: Live<ScoringSettings>,
     pub(crate) matching: Live<MatchingSettings>,
+    pub(crate) cleanup: Live<CleanupSettings>,
     pub(crate) storage: Live<StorageSettings>,
     pub(crate) downloads: Live<DownloadSettings>,
     pub(crate) schedule_settings: Live<ScheduleSettings>,
@@ -748,6 +750,7 @@ impl Engine {
         storage: Live<StorageSettings>,
         downloads: Live<DownloadSettings>,
         schedule_settings: Live<ScheduleSettings>,
+        cleanup: Live<CleanupSettings>,
         store: Store,
         bus: EventBus,
         plugins: Plugins,
@@ -766,6 +769,7 @@ impl Engine {
                 scan,
                 search_pacer: Mutex::new(settings.get().pacer()),
                 schedule_settings,
+                cleanup,
                 lookups_queued: Default::default(),
                 judged_library: Default::default(),
                 stored_parts: Default::default(),
@@ -1043,6 +1047,9 @@ impl Engine {
                 }
                 if let Err(error) = library.follow_room().await {
                     tracing::error!(%error, "following the room on Media paths");
+                }
+                if let Err(error) = library.approve_marks().await {
+                    tracing::error!(%error, "approving what is marked for cleanup");
                 }
                 tokio::select! {
                     Ok(()) = changes.changed() => {}

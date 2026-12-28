@@ -368,5 +368,10 @@
     "file": "src/words.ts",
     "text": "Not imported: tests a quality profile",
     "reason": "Names Radarr's and Sonarr's own quality profile, which is no Profile here."
+  },
+  {
+    "file": "src/pages/Cleanup.tsx",
+    "text": "Its files, x , are deleted permanently when room is needed",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   }
 ]

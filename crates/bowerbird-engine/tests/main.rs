@@ -9,6 +9,7 @@ mod bystanders;
 mod change_of_match;
 mod choice_readers;
 mod choosing;
+mod cleanup;
 mod client;
 mod common;
 mod copy_checks;

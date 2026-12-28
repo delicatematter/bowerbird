@@ -207,6 +207,9 @@ export function refusedKeys(edits: TitleEdits, part: SavePart): EditKey[] {
       return seasons((edit) => edit.delete);
     case "release":
       return [...keys.filter((key) => key === "release"), ...seasons(({ release }) => release)];
+    // No page of a Title edits it.
+    case "keep":
+      return [];
     default:
       return [part];
   }

@@ -1,6 +1,6 @@
 // What a form tests and does in words, the same on every page that lists it.
 import { Fragment, type ReactNode } from "react";
-import { ACTIONS } from "./automations";
+import { ACTIONS, type AutomationForm } from "./automations";
 import { factInfo, TAG_FACTS, testWord, valueWord, type Rule } from "./conditions";
 
 const Quiet = ({ children }: { children: string }) => <span className="tone-info">{children}</span>;
@@ -34,8 +34,8 @@ export function RuleIf({ rule }: { rule: Rule }) {
 }
 
 /** Each action by the name its menu gives it. */
-export function RuleThen({ rule, webhook }: { rule: Rule; webhook?: ReactNode }) {
-  const { add = [], add_facts = [], remove = [] } = rule;
+export function RuleThen({ rule, webhook }: { rule: Pick<AutomationForm, "add" | "add_facts" | "remove" | "cleanup_mark">; webhook?: ReactNode }) {
+  const { add = [], add_facts = [], remove = [], cleanup_mark } = rule;
   const tags = (word: string, tags: string[]) =>
     tags.length > 0 && (
       <span className="media-line">
@@ -53,6 +53,7 @@ export function RuleThen({ rule, webhook }: { rule: Rule; webhook?: ReactNode })
       )}
       {tags(ACTIONS.add, add)}
       {tags(ACTIONS.remove, remove)}
+      {cleanup_mark && <Quiet>{ACTIONS.cleanup_mark}</Quiet>}
       {webhook}
     </span>
   );

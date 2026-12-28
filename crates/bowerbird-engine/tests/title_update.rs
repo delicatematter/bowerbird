@@ -45,10 +45,10 @@ fn marrow() -> TitleMetadata {
     )
 }
 
-struct Page {
+pub(crate) struct Page {
     rig: Rig,
     tracker: Arc<FakeFeed>,
-    title: TitleId,
+    pub(crate) title: TitleId,
 }
 
 impl Deref for Page {
@@ -60,11 +60,11 @@ impl Deref for Page {
 }
 
 impl Page {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         Self::in_mode(Mode::Active).await
     }
 
-    async fn in_mode(mode: Mode) -> Self {
+    pub(crate) async fn in_mode(mode: Mode) -> Self {
         Self::with(mode, &["tracker"]).await
     }
 
@@ -151,13 +151,19 @@ impl Page {
             .unwrap();
     }
 
-    async fn save(&self, mut input: Value) -> Result<Value, OperationError> {
+    /// A restart with `cleanup` saved.
+    pub(crate) fn restart_with(&mut self, cleanup: bowerbird_engine::CleanupSettings) {
+        self.rig.world.cleanup = cleanup;
+        self.rig.restart();
+    }
+
+    pub(crate) async fn save(&self, mut input: Value) -> Result<Value, OperationError> {
         input["title_id"] = json!(self.title);
         self.try_call("title_update", input).await
     }
 
     /// `title_read`'s answer.
-    async fn got(&self) -> Value {
+    pub(crate) async fn got(&self) -> Value {
         let input = json!({"title_id": self.title, "held_or_wanted": true});
         self.call("title_read", input).await
     }
@@ -180,6 +186,7 @@ impl Page {
                     "job",
                     "event",
                     "task",
+                    "cleanup",
                 ] {
                     let mut rows = c.prepare(&format!("SELECT * FROM {table}"))?;
                     let columns = rows.column_count();

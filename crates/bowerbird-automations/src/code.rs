@@ -8,11 +8,14 @@ use crate::automation::AutomationForm;
 pub fn generate(form: &AutomationForm) -> String {
     let actions = actions(form);
     let tests: Vec<String> = form.conditions.iter().map(condition).collect();
-    let title = if tests.is_empty() && form.add_facts.is_empty() {
-        ""
-    } else {
-        "    let title = event.title;\n"
-    };
+    let of_held = |one: &Condition| one.fact.is_of_what_is_held();
+    let mut title = String::new();
+    if !form.add_facts.is_empty() || !form.conditions.iter().all(of_held) {
+        title.push_str("    let title = event.title;\n");
+    }
+    if form.conditions.iter().any(of_held) {
+        title.push_str("    let item = event.season ?? event.title;\n");
+    }
     if tests.is_empty() {
         return format!("fn run(event) {{\n{title}    {actions}\n}}\n");
     }
@@ -36,17 +39,21 @@ fn actions(form: &AutomationForm) -> String {
     let mut listed = named("tag_remove", &form.remove);
     listed.extend(named("tag_add", &form.add));
     listed.extend((form.add_facts.iter()).map(|fact| format!("tag_add(title.{fact})")));
+    listed.extend(form.cleanup_mark.then(|| "cleanup_mark()".to_owned()));
     listed.extend(form.webhook.then(|| "webhook_send()".to_owned()));
     format!("[{}]", listed.join(", "))
 }
 
 fn condition(condition: &Condition) -> String {
     let fact = condition.fact;
-    let numeric = matches!(fact, RuleFact::Year | RuleFact::Votes | RuleFact::Rating);
+    let of_held = fact.is_of_what_is_held();
+    let numeric = of_held || matches!(fact, RuleFact::Year | RuleFact::Votes | RuleFact::Rating);
+    let of = if of_held { "item" } else { "title" };
     let values: Vec<String> = (condition.canonical().iter())
         .map(|value| match fact {
             // Rhai compares a decimal fact with a decimal.
-            RuleFact::Rating if !value.contains('.') => format!("{value}.0"),
+            RuleFact::Rating | RuleFact::SizeGb if !value.contains('.') => format!("{value}.0"),
+            _ if fact.is_yes_or_no() => (value == "yes").to_string(),
             _ if numeric => value.trim_start_matches('+').to_owned(),
             _ => text(value),
         })
@@ -73,11 +80,11 @@ fn condition(condition: &Condition) -> String {
             };
             format!("({function}(title.genre, {list}) || {function}(title.keyword, {list}))")
         }
-        (_, RuleTest::Is) => format!("matches(title.{fact}, {list})"),
-        (_, RuleTest::IsNot) => format!("no_match(title.{fact}, {list})"),
-        (_, RuleTest::Contains) => format!("has_part(title.{fact}, {list})"),
-        (_, RuleTest::From) => format!("title.{fact} >= {first}"),
-        (_, RuleTest::To) => format!("title.{fact} <= {first}"),
+        (_, RuleTest::Is) => format!("matches({of}.{fact}, {list})"),
+        (_, RuleTest::IsNot) => format!("no_match({of}.{fact}, {list})"),
+        (_, RuleTest::Contains) => format!("has_part({of}.{fact}, {list})"),
+        (_, RuleTest::From) => format!("{of}.{fact} >= {first}"),
+        (_, RuleTest::To) => format!("{of}.{fact} <= {first}"),
     }
 }
 

@@ -23,6 +23,7 @@ text_enum! {
         Certificate = "certificate",
         ProwlarrSync = "prowlarr_sync",
         ListSync = "list_sync",
+        Enumerate = "enumerate",
     }
 }
 

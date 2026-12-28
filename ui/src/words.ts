@@ -1469,6 +1469,22 @@ export function momentLabel(rfc3339: string, now: number, due = false): string {
   return dayTimeLabel(rfc3339, now);
 }
 
+/**
+ * How far off a moment is in days, for a wait counted in days: "9 days ago", "3 weeks ago" from two weeks on, "in 5 days";
+ * nearer than a day in hours or minutes. `due` as `momentLabel`'s.
+ */
+export function daysLabel(rfc3339: string, now: number, due = false): string {
+  const seconds = (new Date(rfc3339).getTime() - now) / 1000;
+  if (seconds >= 86_400) return `in ${timeAmount(Math.ceil(seconds / 86_400), "d")}`;
+  if (seconds >= 3_600) return `in ${timeAmount(Math.ceil(seconds / 3_600), "h")}`;
+  if (due || seconds > -86_400) return momentLabel(rfc3339, now, due);
+  const days = Math.floor(-seconds / 86_400);
+  return `${days < 14 ? timeAmount(days, "d") : timeAmount(Math.floor(days / 7), "w")} ago`;
+}
+
+/** A marked film, show or season in a sentence: "Heroes Season 3". */
+export const cleanupName = (name: string, season: number | null): string => (season === null ? name : `${name} ${seasonLabel(season)}`);
+
 /** "today 17:33", "13 Dec 16:31" this year, else "10 Apr 2038, 00:01". */
 function dayTimeLabel(rfc3339: string, now: number): string {
   const date = new Date(rfc3339);

@@ -2,6 +2,8 @@
 //! recording a step result for every Step.
 
 mod automated;
+mod cleanup;
+mod cleanup_settings;
 mod client_switch;
 mod cross_seed;
 mod decide;
@@ -48,6 +50,7 @@ mod tuning;
 mod verify;
 mod webhook_task;
 
+pub use cleanup_settings::CleanupSettings;
 pub use decide::tracker_order_of;
 pub use download_settings::DownloadSettings;
 pub use engine::{Engine, held_facts, held_measured, judged_of, looks_for_better};

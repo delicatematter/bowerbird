@@ -18,8 +18,8 @@ use bowerbird_library::media_file;
 use bowerbird_library::media_path_choice::suggested;
 use bowerbird_metadata::Matched;
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::tag;
 use bowerbird_wants::want::{self, TitleChange};
+use bowerbird_wants::{cleanup, tag};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -72,6 +72,16 @@ pub struct TitleUpdateInput {
     /// Whether seasons announced later are wanted.
     #[serde(default)]
     pub new_episodes: Option<bool>,
+    /// Keep the film, or every season of the show, one marked for cleanup later too. False keeps it
+    /// no more: its marks start over, not approved.
+    #[serde(default)]
+    pub keep: Option<bool>,
+    /// Seasons to keep: neither the timer nor a person approves their marks.
+    #[serde(default)]
+    pub seasons_kept: BTreeSet<u32>,
+    /// Seasons to keep no more: their marks start over, and the show's.
+    #[serde(default)]
+    pub seasons_not_kept: BTreeSet<u32>,
     /// Move its files there. With none, its next file goes there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
@@ -99,6 +109,9 @@ impl TitleUpdateInput {
         }
         if !self.seasons_wanted.is_disjoint(&self.seasons_unwanted) {
             return invalid("a season is in both seasons_wanted and seasons_unwanted");
+        }
+        if !self.seasons_kept.is_disjoint(&self.seasons_not_kept) {
+            return invalid("a season is in both seasons_kept and seasons_not_kept");
         }
         Ok(())
     }
@@ -128,6 +141,7 @@ bowerbird_core::text_enum! {
         Tags = "tags",
         Wanted = "wanted",
         Delete = "delete",
+        Keep = "keep",
         Profile = "profile",
         Locked = "locked",
         Move = "move",
@@ -278,8 +292,8 @@ pub struct TitleUpdate {
 impl Operation for TitleUpdate {
     const NAME: &'static str = "title_update";
     const DESCRIPTION: &'static str = "Change one Title, one thing or several at once, and \
-        search once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Media path, \
-        picked Releases, and files of seasons no longer wanted to delete. What is left out \
+        search once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Keep, Media \
+        path, picked Releases, and files of seasons no longer wanted to delete. What is left out \
         stays. A new Profile or match searches every season, a season turned on only that \
         season, unlocking for better files; Tags, locking and a move search nothing. One refused \
         part refuses the whole save.";
@@ -922,7 +936,43 @@ fn write(
     if !input.seasons_deleted.is_empty() {
         delete_seasons(transaction, input, engine, &title_id, by, &mut written)?;
     }
+    let kept = part(transaction, &mut written, SavePart::Keep, |c| {
+        keep(c, input, &title_id, by)
+    })?;
+    for (said, logged) in kept.into_iter().flatten() {
+        written.said.push(said);
+        written.logged.push(logged);
+    }
     Ok((title_id, written))
+}
+
+/// Keep, of the Title and of its seasons: what each change did, in words and as its Event.
+fn keep(
+    transaction: &Connection,
+    input: &TitleUpdateInput,
+    title_id: &TitleId,
+    by: &str,
+) -> Result<Vec<(String, LoggedEvent)>, StoreError> {
+    let seasons = |of: &BTreeSet<u32>, keep| {
+        of.iter()
+            .map(move |season| (Some(*season), keep))
+            .collect::<Vec<_>>()
+    };
+    let changes = (input.keep.iter().map(|keep| (None, *keep)))
+        .chain(seasons(&input.seasons_not_kept, false))
+        .chain(seasons(&input.seasons_kept, true));
+    let now = date::now_seconds();
+    let mut done = Vec::new();
+    for (season, keep) in changes {
+        let logged = cleanup::set_keep(transaction, title_id, season, keep, now, by)?;
+        let word = if keep { "kept" } else { "not kept" };
+        let said = match season {
+            Some(season) => format!("season {season} {word}"),
+            None => word.to_owned(),
+        };
+        done.extend(logged.map(|logged| (said, logged)));
+    }
+    Ok(done)
 }
 
 /// The match step, by where the Title stands; none when it is that entry already, as when the
@@ -1067,6 +1117,7 @@ fn delete_seasons(
             want::set_part_state(transaction, &part.id, PartState::Skipped)?;
         }
     }
+    cleanup::settle(transaction, title_id)?;
     let library = engine.inner.library_config.library();
     for season in seasons {
         let of_season: Vec<PathBuf> = (files.iter())
