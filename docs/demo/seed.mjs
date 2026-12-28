@@ -121,7 +121,7 @@ export function seed(database, library, lacking = {}) {
     seeded.push({ ...title, at, id: titleId, wantId, parts: saved, arrived });
   });
   for (const path of MEDIA_PATHS) insert("library_last_scan", path.id, { at: iso(now - 7_200_000), adopted: 0, known: 0, unmatched: 0, gone: 0, seconds: 2.4, path: join(library, path.id) });
-  // The first Event kept: Activity says since when.
+  // The first Event.
   db.prepare("INSERT INTO event VALUES (?, 0, ?, 'user.added', ?)").run(id("event", now - 120 * DAY), iso(now - 120 * DAY), JSON.stringify({ name: "user.added", by: "setup", user_id: id("user", now - 120 * DAY), user: "Robin", user_name: "Robin" }));
   // Compared since before the stand-ins' grabs: an earlier grab is no row in Compare.
   for (const source of ["radarr", "sonarr"]) insert("compare_from", source, iso(now - DAY));
