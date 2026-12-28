@@ -450,14 +450,13 @@ impl Harness {
             .unwrap()
     }
 
-    /// What the last `title_changed`, or `want_changed` of a Title with a Want, says the
-    /// change did.
+    /// What the last `title.profile_updated` says the change did.
     async fn last_title_change(&self) -> Option<String> {
         self.store
             .call(|c| {
                 Ok(c.query_row(
                     "SELECT json_extract(payload, '$.change') FROM event
-                     WHERE name IN ('title_changed', 'want_changed') ORDER BY seq DESC LIMIT 1",
+                     WHERE name = 'title.profile_updated' ORDER BY seq DESC LIMIT 1",
                     [],
                     |r| r.get(0),
                 )?)
@@ -513,13 +512,13 @@ impl Harness {
         want.map(|want| want.state)
     }
 
-    /// What the last `want_changed` says the change did.
+    /// What the last `title.profile_updated` says the change did.
     async fn last_change(&self) -> String {
         self.store
             .call(|c| {
                 Ok(c.query_row(
                     "SELECT json_extract(payload, '$.change') FROM event
-                     WHERE name = 'want_changed' ORDER BY seq DESC LIMIT 1",
+                     WHERE name = 'title.profile_updated' ORDER BY seq DESC LIMIT 1",
                     [],
                     |r| r.get(0),
                 )?)
@@ -1585,29 +1584,17 @@ async fn reopening_a_done_want_searches_its_file_at_once() {
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
-/// Every `title_changed` says what changed, so its Activity row is never a bare "Updated".
+/// Locking logs `title.locked` once: a repeat changes nothing.
 #[tokio::test]
-async fn title_update_says_what_changed_and_a_repeat_logs_nothing() {
+async fn locking_twice_logs_once() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
     h.held_720p(4).await;
     h.cancel_want().await;
-    let set = |input: Value| async {
-        let mut input = input;
-        input["title_id"] = json!(h.title_id);
-        h.call("title_update", input).await.unwrap();
-        h.last_title_change().await
-    };
-    assert_eq!(
-        set(json!({ "locked": true })).await.as_deref(),
-        Some("locked on")
-    );
-    let logged = h.events("title_changed").await;
-    set(json!({ "locked": true })).await;
-    assert_eq!(
-        h.events("title_changed").await,
-        logged,
-        "nothing changed, nothing logged"
-    );
+    for _ in 0..2 {
+        let lock = json!({ "title_id": h.title_id, "locked": true });
+        h.call("title_update", lock).await.unwrap();
+    }
+    assert_eq!(h.events("title.locked").await, 1);
 }
 
 /// With an open Want, a new Profile is the Want's and it searches at once.
@@ -1831,7 +1818,7 @@ async fn a_profile_changed_mid_feed_poll_takes_what_was_collected() {
 
 /// A 21 GB Release meets `uhd` (10.5 GB/h); its 19 GB film, a 2 GB sample left out,
 /// is measured as the Release was, so it holds the Level that took it. An on-target Release
-/// still replaces it, and the upgrade's `release_placed` names the file it replaced.
+/// still replaces it, and the upgrade's `title.placed` names the file it replaced.
 #[tokio::test]
 async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
     let mut h = Harness::new(Way::Search, profile(json!([uhd()]))).await;
@@ -1869,7 +1856,7 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
         .call(|c| {
             Ok(c.query_row(
                 "SELECT json_extract(payload, '$.replaced') FROM event
-                 WHERE name = 'release_placed' ORDER BY seq DESC LIMIT 1",
+                 WHERE name = 'title.placed' ORDER BY seq DESC LIMIT 1",
                 [],
                 |r| r.get(0),
             )?)
@@ -2170,7 +2157,7 @@ async fn an_upgrade_at_a_new_path_and_at_the_same_path_both_read_replaced() {
         .call(|c| {
             let mut statement = c.prepare(
                 "SELECT json_extract(payload, '$.replaced') FROM event
-                 WHERE name = 'release_placed' ORDER BY seq DESC",
+                 WHERE name = 'title.placed' ORDER BY seq DESC",
             )?;
             let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)

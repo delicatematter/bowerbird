@@ -28,7 +28,7 @@ const LOGO: Partial<Record<MetadataSourceName, string>> = {
 type Sources = Record<SourceKind, MetadataSourceName>;
 
 // A save of `metadata` or of `tvdb.api_key` changes which source is asked.
-const saved = (change: LiveMessage) => change.kind === "event" && change.event.name === "settings_saved";
+const saved = (change: LiveMessage) => change.kind === "event" && change.event.name === "config.updated";
 
 /** The source each kind is asked now, as the server routes it: no credit is better than a wrong one. */
 function useSources(): Sources | undefined {

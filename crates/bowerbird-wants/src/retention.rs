@@ -215,7 +215,7 @@ impl Retention {
 
     /// Deletes what `pruning.keep_activity` and `pruning.keep_jobs` let go and Feed rejects past
     /// [`feed_reject::KEPT_FOR`], drops Described text kept too long, and
-    /// logs `history_pruned` when an Event or a Job went.
+    /// logs `history.pruned` when an Event or a Job went.
     pub async fn prune(&self, now: i64) -> Result<Pruned, StoreError> {
         let pruned = self.prune_batches(now).await?;
         if pruned.events + pruned.jobs > 0 {
@@ -734,7 +734,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(names, ["feed_gap", "history_pruned"]);
+        assert_eq!(names, ["history.pruned", "history.pruned"]);
         assert_eq!(oldest, Some(date::timestamp(now - 2 * DAY)));
     }
 
@@ -787,7 +787,7 @@ mod tests {
 
     /// An Event as an older build logged it, `title` whole, at `at`.
     fn logged_whole(c: &Connection, title: &bowerbird_core::Title, at: i64) -> String {
-        let event = Event::TitleChanged {
+        let event = Event::TitleMatchUpdated {
             by: None,
             title: title.clone(),
             change: "matched".into(),
@@ -795,7 +795,7 @@ mod tests {
         let id = bowerbird_core::id::EventId::generate();
         c.execute(
             "INSERT INTO event (id, seq, happened_at, name, payload)
-             VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), ?2, 'title_changed', ?3)",
+             VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), ?2, 'title.match_updated', ?3)",
             (
                 &id,
                 date::timestamp(at),

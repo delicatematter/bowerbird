@@ -24,7 +24,7 @@ use bowerbird_core::want::whole_seasons;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
     CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, Judged, KeptApart,
-    Kind, LanguagePoints, Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part,
+    Kind, LanguagePoints, Languages, LoggedEvent, Missed, Namesakes, NotSearched, Nudge, Part,
     PartActivity, PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope,
     SeasonChange, Selection, Size, Tag, TagOrigin, Title, TitleFlag, Want, WantDetail, WantFacts,
     WantProgress, WantState, Warning, WarningKind, counts_toward_done, date,
@@ -54,11 +54,11 @@ pub struct NewWant {
     pub profile_id: ProfileId,
 }
 
-/// Adds a Want, unmatched until a metadata source matches it, and publishes `want_added`.
+/// Adds a Want, unmatched until a metadata source matches it, and publishes `title.requested`.
 /// It reuses a Title that is the same as the one named, such as one `library_scan` adopted
 /// or a Want before it held, so files on disk are not fetched again; a removed Title comes
 /// back. When the Title already has a Want, that Want widens to this Scope and takes this
-/// Profile (`want_changed`): one Want per Title.
+/// Profile: one Want per Title.
 pub fn add(
     connection: &mut Connection,
     bus: &EventBus,
@@ -501,11 +501,11 @@ pub fn add_in(
     let (title_id, matched) = (want.title.id.clone(), want.matched);
     let by = by.map(str::to_owned);
     let event = if asked.created {
-        Event::WantAdded { by, want }
+        Event::TitleRequested { by, want }
     } else {
-        Event::WantChanged {
+        Event::TitleReopened {
             by,
-            want,
+            title: want.title,
             change: "asked again".into(),
         }
     };
@@ -695,8 +695,8 @@ pub struct AskAgain {
     pub tags: Vec<(Tag, TagOrigin)>,
 }
 
-/// Gives the Want's Title what `again` names that differs, and logs it as one
-/// `want_changed`: back in the Library if removed, as [`ask_in`] does, with its files still
+/// Gives the Want's Title what `again` names that differs, and logs one Event for each thing
+/// changed: back in the Library if removed, as [`ask_in`] does, with its files still
 /// on disk adopted; ids it lacked (an unmatched Want then tries a match again), a Kind, a
 /// Media path, Tags added or removed. Answers the Want and the change, none when
 /// nothing differed: then nothing is written or logged. A new Media path is refused while
@@ -713,57 +713,48 @@ pub fn ask_again(
     let transaction = connection.transaction()?;
     let want = read_want(&transaction, id)?;
     let mut title = read_title(&transaction, &want.title_id)?;
-    let mut said = Vec::new();
-    if bring_back(&transaction, adopt_kept_of, &mut title)? {
+    let back = bring_back(&transaction, adopt_kept_of, &mut title)?;
+    if back {
         title.needs_pick = false;
-        said.push("back in the Library".to_owned());
     }
+    let mut rematched = Vec::new();
     if title.kind != again.kind {
-        said.push(format!("kind {} → {}", title.kind, again.kind));
+        rematched.push(format!("kind {} → {}", title.kind, again.kind));
         tag::set_kind(&transaction, &mut title, again.kind)?;
     }
     let ids = title.ids.clone();
     let matched = want.matched(&title);
     set_missing_ids(&mut title, &again.ids);
     if title.ids != ids {
-        said.push("ids added".to_owned());
+        rematched.push("ids added".to_owned());
         if !matched && title.needs_pick {
             title.needs_pick = false;
-            said.push("matching again".to_owned());
+            rematched.push("matching again".to_owned());
         }
     }
     let new_media_path = again
         .media_path_id
         .as_ref()
         .filter(|to| title.picked_media_path_id.as_ref() != Some(*to));
-    if let Some(to) = new_media_path {
+    let moved = new_media_path.map(|to| {
         let from = title
             .picked_media_path_id
             .as_ref()
             .map_or("none", MediaPathId::as_str);
-        said.push(format!("media path {from} → {to}"));
+        let change = format!("media path {from} → {to}");
         title.picked_media_path_id = Some(to.clone());
-    }
-    let (mut added, mut removed) = (Vec::new(), Vec::new());
+        change
+    });
+    let untagged = title.title();
     for (tag, origin) in &again.tags {
-        let before = title.tags.insert(tag.clone(), *origin);
-        let had = !matches!(before, None | Some(TagOrigin::Removed));
-        match (had, *origin == TagOrigin::Removed) {
-            (false, false) => added.push(tag.as_str()),
-            (true, true) => removed.push(tag.as_str()),
-            _ => {}
-        }
+        title.tags.insert(tag.clone(), *origin);
     }
-    for (word, tags) in [("added", added), ("removed", removed)] {
-        if !tags.is_empty() {
-            said.push(format!("tags {word}: {}", tags.join(", ")));
-        }
-    }
+    let tagged = tags_changed(&untagged, &title.title());
     // A canceled Want is looked up once it is reopened ([`widen`]).
     if !want.scope().is_empty() {
         ask_look_up(&transaction, id)?;
     }
-    if said.is_empty() {
+    if !back && rematched.is_empty() && moved.is_none() && tagged.is_empty() {
         let want = get(&transaction, id)?;
         transaction.commit()?;
         return Ok((want, None));
@@ -773,23 +764,50 @@ pub fn ask_again(
     if new_media_path.is_some() {
         refuse_unplaceable(&transaction, unplaceable_of, &changed.title)?;
     }
-    let change = said.join(" · ");
-    let logged = event_log::append(
-        &transaction,
-        &Event::WantChanged {
-            by: Some(by.to_owned()),
-            want: changed.clone(),
-            change: change.clone(),
-        },
-    )?;
+    let (by, title) = (Some(by.to_owned()), changed.title.clone());
+    let mut said = Vec::new();
+    let mut events = Vec::new();
+    if back {
+        said.push("back in the Library".to_owned());
+        events.push(Event::TitleReopened {
+            by: by.clone(),
+            title: title.clone(),
+            change: "back in the Library".into(),
+        });
+    }
+    if !rematched.is_empty() {
+        let change = rematched.join(" · ");
+        said.push(change.clone());
+        events.push(Event::TitleMatchUpdated {
+            by: by.clone(),
+            title: title.clone(),
+            change,
+        });
+    }
+    if let Some(change) = moved {
+        said.push(change.clone());
+        events.push(Event::TitleMediaPathUpdated {
+            by: by.clone(),
+            title: title.clone(),
+            change,
+        });
+    }
+    if !tagged.is_empty() {
+        let change = tagged.join(" · ");
+        said.push(change.clone());
+        events.push(Event::TitleTagsUpdated { by, title, change });
+    }
+    let logged = (events.iter())
+        .map(|event| event_log::append(&transaction, event))
+        .collect::<Result<Vec<_>, _>>()?;
     transaction.commit()?;
-    bus.publish(logged);
-    Ok((changed, Some(change)))
+    publish(bus, logged);
+    Ok((changed, Some(said.join(" · "))))
 }
 
 /// What a repeated title_create does that only the engine can: with a Profile, gives the Want
 /// that Profile as `title_set_profile` does; with none, searches what the Want takes now, as
-/// `title_search` does. Answers the Want and what it did, as `want_changed` says it.
+/// `title_search` does. Answers the Want and what it did, in words.
 pub type AskAgainOf = Arc<
     dyn Fn(
             WantId,
@@ -854,14 +872,14 @@ pub struct PickCheck {
     pub name: String,
 }
 
-/// The Want as it is, or as its `want_fulfilled` left it when that is among `logged`.
+/// The Want as it is, or as its `title.completed` left it when that is among `logged`.
 pub(crate) fn snapshot(
     connection: &Connection,
     id: &WantId,
     logged: &[LoggedEvent],
 ) -> Result<Want, StoreError> {
     for logged in logged {
-        if let Event::WantFulfilled { want, .. } = &logged.event
+        if let Event::TitleCompleted { want, .. } = &logged.event
             && want.id == *id
         {
             return Ok(want.clone());
@@ -879,7 +897,7 @@ pub(crate) fn publish(bus: &EventBus, logged: Vec<LoggedEvent>) {
 /// Fills an unmatched Want's Title from a metadata source and adds the Parts it lacks,
 /// each `missing` or `unreleased` by its release dates on `today`. When the metadata names
 /// another Title that is the same, the Want moves to that one and its own empty Title is
-/// dropped. Publishes `want_matched`, and `want_fulfilled` when everything is already on
+/// dropped. Publishes `title.identified`, and `title.completed` when everything is already on
 /// disk; the Want returned is then the one that went. A removed Title it moves to is
 /// brought back with its kept files. `now` is its `matched_at`: a search in the same round,
 /// at the same `now`, is not from before the match. Take `now` no later than that search.
@@ -911,6 +929,12 @@ pub fn match_title(
     )?;
     transaction.commit()?;
     publish(bus, logged);
+    // The worker's own match logs nothing, so open pages hear of it here.
+    if by.is_none() {
+        bus.nudge(Nudge::Title {
+            title_id: want.title.id.clone(),
+        });
+    }
     Ok(want)
 }
 
@@ -1035,13 +1059,15 @@ pub fn match_title_in(
     write_want(transaction, &record)?;
     let matched = get(transaction, id)?;
     let mut logged = merged_titles;
-    logged.push(event_log::append(
-        transaction,
-        &Event::WantMatched {
-            by: by.map(str::to_owned),
-            want: matched,
-        },
-    )?);
+    if let Some(by) = by {
+        logged.push(event_log::append(
+            transaction,
+            &Event::TitleIdentified {
+                by: by.to_owned(),
+                want: matched,
+            },
+        )?);
+    }
     logged.extend(unlisted);
     logged.extend(warning::close_no_match(transaction, id)?);
     logged.extend(fulfill(transaction, &want.title.id)?);
@@ -1049,7 +1075,7 @@ pub fn match_title_in(
     Ok((want, logged))
 }
 
-/// Marks an unmatched Want as needing a match and publishes `want_changed`, unless it
+/// Marks an unmatched Want as needing a match and publishes `title.match_updated`, unless it
 /// already was, or is gone or matched by now.
 pub fn mark_needs_pick(
     connection: &mut Connection,
@@ -1070,9 +1096,9 @@ pub fn mark_needs_pick(
     let want = get(&transaction, id)?;
     let logged = event_log::append(
         &transaction,
-        &Event::WantChanged {
+        &Event::TitleMatchUpdated {
             by: by.map(str::to_owned),
-            want,
+            title: want.title,
             change: "needs a match".into(),
         },
     )?;
@@ -2035,7 +2061,7 @@ pub struct Refreshed {
 }
 
 /// Brings a matched Title's name and Parts up to date with its metadata. A renamed Title
-/// keeps its old name as an alias and publishes `title_changed`. A Part the metadata has
+/// keeps its old name as an alias and publishes `title.metadata_refreshed`. A Part the metadata has
 /// and the Title lacks (by season and number) is added as [`Announced::Later`], or
 /// [`Announced::First`] while the Title lists none: its Want's
 /// Scope decides, and without a Want it is `skipped`. A Part merged in from another Title,
@@ -2142,7 +2168,7 @@ fn refresh_in(
     if let Some(change) = change {
         logged.push(event_log::append(
             transaction,
-            &Event::TitleChanged {
+            &Event::TitleMetadataRefreshed {
                 by: None,
                 title: record.title(),
                 change,
@@ -2162,7 +2188,7 @@ fn refresh_in(
     Ok((refreshed, logged))
 }
 
-/// What a refresh's `title_changed` names.
+/// What a refresh's `title.metadata_refreshed` names.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Says {
     /// Name, Tags and poster.
@@ -2171,7 +2197,7 @@ enum Says {
     Rename,
 }
 
-/// What a refresh changed that a person sees, as `title_changed` says it: `renamed from
+/// What a refresh changed that a person sees, as `title.metadata_refreshed` says it: `renamed from
 /// <old> · tagged <new> · untagged <gone> · new poster`; `None` when nothing.
 fn refresh_change(before: &Title, after: &Title, says: Says) -> Option<String> {
     let mut said = Vec::new();
@@ -2208,7 +2234,7 @@ pub(crate) fn tags_changed(before: &Title, after: &Title) -> Vec<String> {
 
 /// Fills a Title a scan adopted, which has no Want, from the metadata source: its name,
 /// year, ids, poster, aliases and Tags, and its Parts as a refresh adds them, so what is not
-/// on disk is `skipped`. Publishes `title_changed`. When the entry is another Title's, the
+/// on disk is `skipped`. Publishes `title.match_updated`. When the entry is another Title's, the
 /// adopted one is merged into it, and that Title comes back with the Parts the refresh added;
 /// when merging could lose something, the match is refused and the adopted one gets a
 /// `not_merged` naming that Title.
@@ -2526,7 +2552,7 @@ fn take_match(
     )
 }
 
-/// The Title as matched, and its `title_changed` to publish after commit.
+/// The Title as matched, and its `title.match_updated` to publish after commit.
 fn log_matched(
     transaction: &Connection,
     title_id: &TitleId,
@@ -2536,7 +2562,7 @@ fn log_matched(
     let title = title(transaction, title_id)?;
     let logged = event_log::append(
         transaction,
-        &Event::TitleChanged {
+        &Event::TitleMatchUpdated {
             by: by.map(str::to_owned),
             title: title.clone(),
             change,
@@ -2555,7 +2581,7 @@ fn matched_change(namesakes: Option<Namesakes>) -> String {
 }
 
 /// Marks a Title a scan adopted as needing a match, in the caller's transaction, and logs
-/// `title_changed` to publish after commit; nothing when it already was or has a Want by
+/// `title.match_updated` to publish after commit; nothing when it already was or has a Want by
 /// now.
 pub fn mark_adopted_needs_pick_in(
     transaction: &Connection,
@@ -2573,7 +2599,7 @@ pub fn mark_adopted_needs_pick_in(
     let title = record.title();
     Ok(Some(event_log::append(
         transaction,
-        &Event::TitleChanged {
+        &Event::TitleMatchUpdated {
             by: by.map(str::to_owned),
             title,
             change: "needs a match".into(),
@@ -2684,7 +2710,7 @@ const ADOPTED_UNMATCHED: &str = concat!("NOT ", matched_title!(), " AND ", in_li
 
 /// Gives a Title with no Want, or a canceled one, its Want over what it holds whole, under
 /// `profile_id`; a show's `future` is `follow`. A canceled Want is asked again, not made anew:
-/// it is the Title's one for life (1.4). A new one's `want_added` is to publish after commit.
+/// it is the Title's one for life (1.4). A new one's `title.requested` is to publish after commit.
 /// `None` when that is nothing: an empty Scope would read Canceled.
 pub fn ask_held_in(
     transaction: &Connection,
@@ -2743,7 +2769,7 @@ pub fn ask_held_in(
     if canceled.is_some() {
         return Ok(Some((record.id, Vec::new())));
     }
-    let logged = event_log::append(transaction, &Event::WantAdded { by, want })?;
+    let logged = event_log::append(transaction, &Event::TitleRequested { by, want })?;
     Ok(Some((record.id, vec![logged])))
 }
 
@@ -3686,7 +3712,7 @@ fn ask_scope_but(
 }
 
 /// The first Want of a matched Title, over `scope` and no other held Part. Done at once
-/// when it holds them all, without `want_fulfilled`: nothing was fetched.
+/// when it holds them all, without `title.completed`: nothing was fetched.
 fn new_want_of(
     transaction: &Connection,
     title_id: &TitleId,
@@ -3704,7 +3730,7 @@ fn new_want_of(
         write_want(transaction, &record)?;
         want = get(transaction, &record.id)?;
     }
-    let event = Event::WantAdded {
+    let event = Event::TitleRequested {
         by: Some(by.to_owned()),
         want,
     };
@@ -3735,7 +3761,7 @@ fn change_scope_in(
     let want = get(transaction, id)?;
     let mut logged = vec![event_log::append(
         transaction,
-        &Event::WantRescoped {
+        &Event::TitleScopeUpdated {
             by: by.map(str::to_owned),
             want,
             unskipped: unskipped.clone(),
@@ -4144,8 +4170,8 @@ fn give_way(
     )))
 }
 
-/// Marks the Title's Want done when it is `available`, logging `want_fulfilled` with the Parts
-/// it got, or open again when it no longer does, logging `want_changed` `reopened`. Either
+/// Marks the Title's Want done when it is `available`, logging `title.completed` with the Parts
+/// it got, or open again when it no longer does, logging `title.reopened`. Either
 /// way a `still_wanted` Warning none of whose Parts is still waiting closes, and so does a
 /// `file_gone` whose Parts all have a file again. Every caller that can complete a Want,
 /// move a Part off waiting, or add a Part calls this in its own transaction.
@@ -4176,11 +4202,11 @@ pub fn fulfill(
             .into_iter()
             .filter(|part| part.state == PartState::Available)
             .collect();
-        Event::WantFulfilled { want, parts: got }
+        Event::TitleCompleted { want, parts: got }
     } else {
-        Event::WantChanged {
+        Event::TitleReopened {
             by: None,
-            want,
+            title: want.title,
             change: "reopened".into(),
         }
     };
@@ -4191,7 +4217,7 @@ pub fn fulfill(
 fn count_fulfilled(logged: &[LoggedEvent]) -> usize {
     logged
         .iter()
-        .filter(|logged| matches!(logged.event, Event::WantFulfilled { .. }))
+        .filter(|logged| matches!(logged.event, Event::TitleCompleted { .. }))
         .count()
 }
 
@@ -4296,7 +4322,7 @@ pub(crate) fn cancel_in(
     let want = get(connection, id)?;
     logged.push(event_log::append(
         connection,
-        &Event::WantCanceled {
+        &Event::TitleRequestCanceled {
             by: by.to_owned(),
             want: want.clone(),
         },
@@ -4314,7 +4340,7 @@ pub struct TitleChange {
 }
 
 /// Changes a Title's Profile or Locked, each apart, in the caller's transaction,
-/// logging nothing: the caller logs `title_changed`. Its Want, if any, looks with that
+/// logging nothing: the caller logs `title.match_updated`. Its Want, if any, looks with that
 /// Profile. A Locked set here is a person's, which an Import leaves alone.
 pub fn set_title_in(
     transaction: &Connection,
@@ -4442,12 +4468,12 @@ pub fn get(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
 }
 
 /// A Want deleted when fulfilled or canceled, before Wants stayed, as its last
-/// `want_fulfilled` or `want_canceled` left it: Events, Jobs and Warnings still name it.
+/// `title.completed` or `title.request_canceled` left it: Events, Jobs and Warnings still name it.
 fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
     let not_found = || StoreError::NotFound(format!("want {id}"));
     let payload: String = connection
         .query_row(
-            "SELECT payload FROM event WHERE name IN ('want_fulfilled', 'want_canceled')
+            "SELECT payload FROM event WHERE name IN ('title.completed', 'title.request_canceled')
                  AND json_extract(payload, '$.want.id') = ?1
              ORDER BY seq DESC LIMIT 1",
             [id],
@@ -4455,8 +4481,8 @@ fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreError>
         )
         .optional()?
         .ok_or_else(not_found)?;
-    match bowerbird_core::store::old_kinds::event(&payload)? {
-        Event::WantFulfilled { want, .. } | Event::WantCanceled { want, .. } => Ok(want),
+    match serde_json::from_str(&payload)? {
+        Event::TitleCompleted { want, .. } | Event::TitleRequestCanceled { want, .. } => Ok(want),
         _ => Err(not_found()),
     }
 }
@@ -6846,7 +6872,7 @@ fn fill_in(
 /// into it when nothing would be lost. Otherwise `record` goes back to `before` for each id
 /// they share, so the other keeps it alone, and `record` gets a `not_merged` Warning naming
 /// the other, unless that one was removed. Call after [`fill_in`]; writes `record`, and logs
-/// one `title_changed` per Title merged, to publish after commit. Returns those Events and
+/// one `title.match_updated` per Title merged, to publish after commit. Returns those Events and
 /// the Parts [`merge`] returned, for [`settle_moved`].
 fn merge_holders(
     transaction: &Connection,
@@ -6876,7 +6902,7 @@ fn merge_holders(
         moved.extend(merge(transaction, record, &other)?);
         logged.push(event_log::append(
             transaction,
-            &Event::TitleChanged {
+            &Event::TitleMatchUpdated {
                 by: None,
                 title: record.title(),
                 change: format!("merged {}", name_and_year(&other.name, other.year)),
@@ -8071,7 +8097,7 @@ pub(crate) struct WantRecord {
     /// When a person last said it is still wanted; the next ask waits from here.
     pub kept_at: Option<String>,
     pub added_at: String,
-    /// When it last became done; `None` while open. `want_fulfilled` is logged once each
+    /// When it last became done; `None` while open. `title.completed` is logged once each
     /// time this is set.
     #[serde(default)]
     pub done_at: Option<String>,
@@ -9041,11 +9067,12 @@ mod tests {
                 ]
             );
             let payload: String = connection.query_row(
-                "SELECT payload FROM event WHERE name = 'want_fulfilled'",
+                "SELECT payload FROM event WHERE name = 'title.completed'",
                 [],
                 |row| row.get(0),
             )?;
-            let Event::WantFulfilled { want: gone, parts } = serde_json::from_str(&payload)? else {
+            let Event::TitleCompleted { want: gone, parts } = serde_json::from_str(&payload)?
+            else {
                 panic!("{payload}");
             };
             assert_eq!(gone.id, want.id);
@@ -9274,7 +9301,7 @@ mod tests {
             assert!(missing(connection)?.is_empty(), "not searched");
             assert_eq!(get(connection, &want.id)?.state, WantState::Available);
             let fulfilled: i64 = connection.query_row(
-                "SELECT count(*) FROM event WHERE name = 'want_fulfilled'",
+                "SELECT count(*) FROM event WHERE name = 'title.completed'",
                 [],
                 |row| row.get(0),
             )?;
@@ -9287,7 +9314,7 @@ mod tests {
             assert_eq!(read_want(connection, &want.id)?.done_at, None);
             let change: String = connection.query_row(
                 "SELECT json_extract(payload, '$.change') FROM event
-                 WHERE name = 'want_changed' ORDER BY seq DESC LIMIT 1",
+                 WHERE name = 'title.reopened' ORDER BY seq DESC LIMIT 1",
                 [],
                 |row| row.get(0),
             )?;
@@ -9384,12 +9411,12 @@ mod tests {
         .await;
     }
 
-    /// Each `title_changed` change, oldest first.
+    /// Each change a refresh or the Tag rules logged, oldest first.
     fn title_changes(connection: &Connection) -> rusqlite::Result<Vec<String>> {
         connection
             .prepare(
                 "SELECT json_extract(payload, '$.change') FROM event
-                 WHERE name = 'title_changed' ORDER BY id",
+                 WHERE name IN ('title.metadata_refreshed', 'title.tags_updated') ORDER BY id",
             )?
             .query_map([], |row| row.get(0))?
             .collect()
@@ -9928,7 +9955,7 @@ mod tests {
             );
             assert_eq!(again.progress.missing, 3);
             assert_eq!(listed(connection, WantSort::State, 0)?.len(), 1);
-            assert!(event_names(connection).contains(&"want_changed".to_owned()));
+            assert!(event_names(connection).contains(&"title.reopened".to_owned()));
 
             // Same show, named so only the match can tell.
             let typo = add(
@@ -10155,8 +10182,8 @@ mod tests {
             assert_eq!(
                 events_by(connection, before),
                 [
-                    ("warning_answered".to_owned(), ada.clone()),
-                    ("want_added".to_owned(), ada.clone()),
+                    ("warning.answered".to_owned(), ada.clone()),
+                    ("title.requested".to_owned(), ada.clone()),
                 ]
             );
             assert_eq!(super::part(connection, &part)?.state, PartState::Missing);
@@ -10180,8 +10207,8 @@ mod tests {
             assert_eq!(
                 events_by(connection, before),
                 [
-                    ("warning_answered".to_owned(), ada.clone()),
-                    ("title_removed".to_owned(), ada),
+                    ("warning.answered".to_owned(), ada.clone()),
+                    ("title.removed".to_owned(), ada),
                 ]
             );
             assert!(title(connection, &heat)?.removed);
@@ -10331,7 +10358,11 @@ mod tests {
                 "a canceled Want is not asked about"
             );
             let names = event_names(connection);
-            for name in ["warning_raised", "warning_answered", "want_canceled"] {
+            for name in [
+                "warning.raised",
+                "warning.answered",
+                "title.request_canceled",
+            ] {
                 assert!(names.contains(&name.to_owned()), "{name}: {names:?}");
             }
             Ok(())
@@ -10425,7 +10456,7 @@ mod tests {
                 let open = warning::list(connection)?;
                 assert_eq!(open.is_empty(), closes, "{case}: {open:?}");
                 let names = event_names(connection);
-                let closed = names.iter().any(|name| name == "warning_closed");
+                let closed = names.iter().any(|name| name == "warning.closed");
                 assert_eq!(closed, closes, "{case}: {names:?}");
                 Ok(())
             })
@@ -11016,11 +11047,11 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(name, "want_added");
+        assert_eq!(name, "title.requested");
         let event: Event = serde_json::from_str(&payload).unwrap();
         assert_eq!(
             event,
-            Event::WantAdded {
+            Event::TitleRequested {
                 by: Some("local".into()),
                 want: added
             }

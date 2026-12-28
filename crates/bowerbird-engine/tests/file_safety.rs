@@ -609,7 +609,7 @@ async fn newest_job(lib: &Lib) -> (i64, String) {
     lib.store
         .call(|c| {
             let choices = c.query_row(
-                "SELECT count(*) FROM event WHERE name = 'release_shadowed'",
+                "SELECT count(*) FROM event WHERE name = 'title.shadow_matched'",
                 [],
                 |r| r.get(0),
             )?;

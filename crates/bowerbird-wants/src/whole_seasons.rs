@@ -128,19 +128,11 @@ fn round_one(connection: &Connection, id: &WantId, old: Stored) -> Result<(), St
             write_want(connection, &want)?;
         }
     }
-    let left: Vec<String> = left.iter().map(u32::to_string).collect();
-    let change = if left.is_empty() {
-        "whole seasons only".to_owned()
-    } else {
-        format!(
-            "whole seasons only · not wanted: season {}",
-            left.join(", ")
-        )
-    };
-    let event = Event::WantChanged {
+    let event = Event::TitleScopeUpdated {
         by: None,
         want: get(connection, id)?,
-        change,
+        unskipped: Vec::new(),
+        skipped: Vec::new(),
     };
     event_log::append(connection, &event)?;
     Ok(())

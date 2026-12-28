@@ -320,7 +320,10 @@ async fn an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it() 
     assert!(title.poster.is_some(), "{title:?}");
     let tag = Tag::new("science fiction").unwrap();
     assert!(title.tags.contains(&tag), "{title:?}");
-    assert_eq!(events.recv().await.unwrap().event.name(), "title_changed");
+    assert_eq!(
+        events.recv().await.unwrap().event.name(),
+        "title.match_updated"
+    );
     let part = h.parts(&id).await.remove(0);
     assert_eq!(part.state, PartState::Available, "a file on disk stays so");
     assert_eq!(part.release_dates.cinema.as_deref(), Some("2021-06-01"));
@@ -425,7 +428,7 @@ async fn an_exact_tie_takes_the_sources_first_and_a_want_for_the_second_is_its_o
     };
     assert_eq!(
         logged.event,
-        Event::TitleChanged {
+        Event::TitleMatchUpdated {
             by: None,
             title: named,
             change: "matched: 1 of 2 with this name and year".into(),
@@ -787,7 +790,7 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
     assert_eq!(same["search"], Value::Null, "the entry it has: {same}");
     let changes: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
         .filter_map(|logged| match logged.event {
-            Event::TitleChanged { change, .. } => Some(change),
+            Event::TitleMatchUpdated { change, .. } => Some(change),
             _ => None,
         })
         .collect();

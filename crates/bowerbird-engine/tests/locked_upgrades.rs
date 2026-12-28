@@ -248,13 +248,14 @@ impl Harness {
             .unwrap()
     }
 
-    /// What each `want_changed` in Activity says, oldest first.
+    /// What each changed Profile and each unlock in Activity says, oldest first.
     async fn changes(&self) -> Vec<String> {
         self.store
             .call(|c| {
                 let mut statement = c.prepare(
                     "SELECT json_extract(payload, '$.change') FROM event
-                     WHERE name = 'want_changed' ORDER BY seq",
+                     WHERE name IN ('title.profile_updated', 'title.unlocked')
+                       AND json_extract(payload, '$.change') IS NOT NULL ORDER BY seq",
                 )?;
                 let rows = statement.query_map([], |r| r.get(0))?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -456,7 +457,8 @@ async fn upgrades_turned_on_with_a_profile_search_once_with_a_want_or_none() {
         let attempt = &got["want"]["last_attempt"]["outcome"];
         assert_eq!(attempt, "searching", "{case}, turned on: {got:#}");
         let said = answer["change"].as_str().unwrap();
-        assert_eq!(h.changes().await, [said], "{case}, turned on");
+        let searched = said.replacen("locked off · ", "", 1);
+        assert_eq!(h.changes().await, [searched], "{case}, turned on");
 
         h.pace(now()).await;
         let queries = h.tracker.queries();

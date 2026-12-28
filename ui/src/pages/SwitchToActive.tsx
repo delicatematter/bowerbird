@@ -36,7 +36,7 @@ export function SwitchToActive() {
       const began = Date.now();
       return { began, plan: await leastWait(askPlan({})) };
     },
-    (change) => change.kind === "event" && change.event.name === "release_shadowed",
+    (change) => change.kind === "event" && change.event.name === "title.shadow_matched",
   );
   const fromSetup = useLocation().query.has(FROM_SETUP);
   const settings = useSettings();

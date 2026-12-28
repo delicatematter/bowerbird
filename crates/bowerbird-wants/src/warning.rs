@@ -150,7 +150,7 @@ fn read(connection: &Connection, id: &WarningId) -> Result<WarningRecord, StoreE
         .ok_or_else(|| StoreError::NotFound(format!("warning {id}")))
 }
 
-/// Logs `warning_raised` in the caller's transaction; publish the Event after commit.
+/// Logs `warning.raised` in the caller's transaction; publish the Event after commit.
 /// Open Warnings of the same kind about the same subject are raised again with it.
 pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, StoreError> {
     for id in open_ids(connection, &new.subject, new.kind)? {
@@ -419,8 +419,8 @@ fn offered(
 }
 
 /// Sets a Warning aside, or every open one when `id` is `None`, recording who and when; they
-/// stay open. With `undo`, restores dismissed ones. Logs `warning_dismissed` or
-/// `warning_restored` for each that changed, and answers those; one already as asked changes
+/// stay open. With `undo`, restores dismissed ones. Logs `warning.dismissed` or
+/// `warning.restored` for each that changed, and answers those; one already as asked changes
 /// nothing.
 pub fn dismiss(
     connection: &mut Connection,
@@ -468,7 +468,7 @@ pub fn dismiss(
     Ok(changed)
 }
 
-/// Stores a changed open Warning and logs `warning_raised` in the caller's transaction.
+/// Stores a changed open Warning and logs `warning.raised` in the caller's transaction.
 fn write_raised(
     connection: &Connection,
     warning: &WarningRecord,
@@ -479,7 +479,7 @@ fn write_raised(
 }
 
 /// The condition an open Warning is about came back: a dismissed one shows again, logging
-/// `warning_raised` in the caller's transaction. `None` when it was not dismissed.
+/// `warning.raised` in the caller's transaction. `None` when it was not dismissed.
 pub fn again(connection: &Connection, id: &WarningId) -> Result<Option<LoggedEvent>, StoreError> {
     let mut record = read(connection, id)?;
     if record.dismissed.take().is_none() {
@@ -502,7 +502,7 @@ pub(crate) fn narrow(
 }
 
 /// Closes a Warning nobody answered because what it asked about settled itself; logs
-/// `warning_closed` in the caller's transaction.
+/// `warning.closed` in the caller's transaction.
 pub fn close(connection: &Connection, id: &WarningId) -> Result<LoggedEvent, StoreError> {
     let warning = get(connection, id)?;
     record::delete(connection, "warning", "id", id.as_str())?;
@@ -817,7 +817,7 @@ fn close_about_source(
 
 /// Raises the Indexer's `indexer_failing`, or rewords the open one to `error`, its
 /// latest failure: one per Indexer, raised when it started failing. Logs
-/// `warning_raised` in the caller's transaction; `None` when the open one already says
+/// `warning.raised` in the caller's transaction; `None` when the open one already says
 /// so. A refusal's `error` already leads with `reason`, so it is not said twice, and
 /// [`UNAUTHORIZED`] is the whole reason.
 pub fn indexer_failing(
@@ -890,7 +890,7 @@ fn raise_or_reword_kept_apart(
     let same_problem = record.reason.as_deref() == Some(reason)
         && record.client == client
         && record.kept_apart == kept_apart;
-    // Words that change every poll (a `MostlyDropped` count) log a `warning_raised` each poll:
+    // Words that change every poll (a `MostlyDropped` count) log a `warning.raised` each poll:
     // the open Warning has to say the latest failure.
     if same_problem && record.message == message {
         return Ok(None);
@@ -905,7 +905,7 @@ fn raise_or_reword_kept_apart(
     write_raised(connection, &record).map(Some)
 }
 
-/// Raises the Tracker's `tracker_unavailable` unless one is open, logging `warning_raised`
+/// Raises the Tracker's `tracker_unavailable` unless one is open, logging `warning.raised`
 /// in the caller's transaction. `error` is the failure that raised it.
 pub fn tracker_unavailable(
     connection: &Connection,
@@ -931,7 +931,7 @@ pub fn tracker_unavailable(
 }
 
 /// Raises `source`'s `history_unreadable`, or rewords the open one when its cause changed.
-/// Logs `warning_raised` in the caller's transaction; `None` when the open one already says so.
+/// Logs `warning.raised` in the caller's transaction; `None` when the open one already says so.
 pub fn history_unreadable(
     connection: &Connection,
     source: &str,
@@ -954,7 +954,7 @@ pub fn history_unreadable(
 }
 
 /// `source`'s history answered: closes its `history_unreadable`, if open, logging
-/// `warning_closed` in the caller's transaction.
+/// `warning.closed` in the caller's transaction.
 pub fn history_read(
     connection: &Connection,
     source: &str,
@@ -1104,7 +1104,7 @@ pub fn save_path_overlaps(
 /// Raises the Media path's `media_path_full`: a file of `bytes` did not fit, or a Download that
 /// needs them is `waiting`. An open one stays
 /// as it is, dismissed or not, unless this file is larger: then it is reworded and shows
-/// again. Logs `warning_raised` in the caller's transaction.
+/// again. Logs `warning.raised` in the caller's transaction.
 pub fn media_path_full(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -1163,7 +1163,7 @@ pub fn full_media_paths(connection: &Connection) -> Result<Vec<FullMediaPath>, S
 
 /// Raises the download client's `client_unavailable`, or rewords the open one when its
 /// `state` or `reason` changed. A reworded one keeps its `raised_at`: it has been
-/// unavailable since then. Logs `warning_raised` in the caller's transaction; `None` when
+/// unavailable since then. Logs `warning.raised` in the caller's transaction; `None` when
 /// the open one already says so.
 pub fn client_unavailable(
     connection: &Connection,
@@ -1178,7 +1178,7 @@ pub fn client_unavailable(
 }
 
 /// The download client answered: closes its open `client_unavailable`, logging
-/// `warning_closed` in the caller's transaction, except one marked `error`, which a call that
+/// `warning.closed` in the caller's transaction, except one marked `error`, which a call that
 /// worked says nothing about.
 pub fn client_available(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
     let kind = WarningKind::ClientUnavailable;
@@ -1499,7 +1499,7 @@ fn indexers_warned(
 pub type KeepReadOnly =
     Arc<dyn Fn(&Connection, &MediaPathId) -> Result<(), StoreError> + Send + Sync>;
 
-/// Acts on the answer and closes the Warning, logging `warning_answered`; a `file_incomplete`
+/// Acts on the answer and closes the Warning, logging `warning.answered`; a `file_incomplete`
 /// answered `want` stays open until its new file is placed. `want` looks with `profile_id`,
 /// else the Title's Profile, else `fallback`, the asker's New Want Profile.
 #[expect(

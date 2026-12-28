@@ -214,10 +214,13 @@ async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
     let mut logged = lib.logged();
     let profile = logged
         .iter()
-        .position(|name| name == "want_changed")
+        .position(|name| name == "title.profile_updated")
         .unwrap();
     logged.remove(profile);
-    assert_eq!(logged, ["title_moved", "want_canceled", "title_removed"]);
+    assert_eq!(
+        logged,
+        ["title.moved", "title.request_canceled", "title.removed"]
+    );
     assert_eq!(lib.profile_of(&a).await, "uhd");
     assert!(lib.in_place("archive", &b) && !lib.in_place("films", &b));
     assert!(lib.in_place("films", &d) && !lib.in_place("archive", &d));
@@ -511,7 +514,7 @@ async fn a_restart_during_the_third_files_copy_leaves_it_whole_and_the_queue_fin
     assert_eq!(lib.listed_under(&title).await, "archive", "finished");
     assert_eq!(lib.profile_of(&a).await, "uhd", "finished");
     let logged = lib.logged();
-    for name in ["want_changed", "title_moved", "title_removed"] {
+    for name in ["title.profile_updated", "title.moved", "title.removed"] {
         let times = logged.iter().filter(|logged| *logged == name).count();
         assert_eq!(times, 1, "finished: {name}: {logged:?}");
     }
@@ -619,7 +622,7 @@ async fn a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the
     assert_eq!(lib.listed_under(&title).await, "archive", "again");
     let expected: Vec<String> = FIVES.iter().map(|file| format!("archive:{file}")).collect();
     assert_eq!(lib.files_of(&title).await, expected, "again");
-    assert_eq!(lib.logged(), ["title_moved"], "again");
+    assert_eq!(lib.logged(), ["title.moved"], "again");
 }
 
 /// A run of 600 Tasks (a move of 600 files) lists in pages of at most 500.

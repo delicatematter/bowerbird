@@ -653,7 +653,7 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
 /// A done film whose file a person deleted: its Part goes `skipped`, the Want reads Missing
 /// everywhere it is served, and nothing is fetched, not even a higher Level from a Feed. Put
 /// back, the next scan closes its `file_gone` and the Want is `available` again,
-/// `want_fulfilled` logged once more. Deleted again, only `want`, answering its `file_gone`,
+/// `title.completed` logged once more. Deleted again, only `want`, answering its `file_gone`,
 /// fetches it.
 #[tokio::test(start_paused = true)]
 async fn a_done_films_deleted_file_is_done_once_put_back_and_fetched_once_wanted_again() {
@@ -678,7 +678,7 @@ async fn a_done_films_deleted_file_is_done_once_put_back_and_fetched_once_wanted
     );
     assert_eq!(h.state(title_id).await, Some(WantState::Missing), "deleted");
     assert_eq!(
-        h.events("want_fulfilled").await,
+        h.events("title.completed").await,
         1,
         "deleted: only at first"
     );
@@ -692,9 +692,13 @@ async fn a_done_films_deleted_file_is_done_once_put_back_and_fetched_once_wanted
         Some(WantState::Available),
         "put back"
     );
-    assert_eq!(h.events("want_fulfilled").await, 2, "put back");
+    assert_eq!(h.events("title.completed").await, 2, "put back");
     h.scan().await;
-    assert_eq!(h.events("want_fulfilled").await, 2, "put back: logged once");
+    assert_eq!(
+        h.events("title.completed").await,
+        2,
+        "put back: logged once"
+    );
     h.rounds_for_a_day(start + DAY).await;
     assert_eq!(h.indexer.searches(), 0, "put back");
 

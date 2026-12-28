@@ -377,13 +377,13 @@ impl Show {
             .collect()
     }
 
-    /// The `cause` of each `release_refused` Event, oldest first.
+    /// The `cause` of each `title.refused` Event, oldest first.
     async fn refused_causes(&self) -> Vec<String> {
         self.store
             .call(|c| {
                 let mut statement = c.prepare(
                     "SELECT json_extract(payload, '$.cause') FROM event
-                     WHERE name = 'release_refused' ORDER BY id",
+                     WHERE name = 'title.refused' ORDER BY id",
                 )?;
                 let rows = statement.query_map([], |r| r.get(0))?;
                 Ok(rows.collect::<Result<_, _>>()?)

@@ -38,7 +38,7 @@ pub struct Run {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     pub said: String,
-    /// Log no `schedule_ran`, only the `schedule_run` row.
+    /// Log no `schedule.ran`, only the `schedule_run` row.
     pub nothing: bool,
     /// Unix seconds: when the first spent daily quota the run met resets.
     pub quota_resets_at: Option<i64>,

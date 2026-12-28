@@ -11,8 +11,8 @@ use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     Announced, CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, Library,
-    LibraryPath, LoggedEvent, Operation, OperationError, PartNumber, PartState, Scope, TagOrigin,
-    Title, ToolClass,
+    LibraryPath, LoggedEvent, MatchedFile, Operation, OperationError, PartNumber, PartState, Scope,
+    TagOrigin, Title, ToolClass,
 };
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
@@ -436,11 +436,14 @@ fn ask_for(
     let title = want::title(connection, title_id)?;
     let mut logged = vec![event_log::append(
         connection,
-        &Event::LibraryAdopted {
-            by: by.clone(),
-            media_path_id: input.media_path_id.clone(),
-            path: input.path.to_string(),
+        &Event::TitleFileMatched {
+            by: Some(by.clone()),
             title: title.clone(),
+            file: Some(MatchedFile {
+                media_path_id: input.media_path_id.clone(),
+                path: input.path.to_string(),
+            }),
+            change: None,
         },
     )?];
     let decided = title.profile_id.is_some();

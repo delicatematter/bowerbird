@@ -257,13 +257,13 @@ impl Harness {
         })
     }
 
-    /// Every `release_shadowed`'s Release name.
+    /// Every `title.shadow_matched`'s Release name.
     async fn shadowed(&self) -> Vec<String> {
         self.store
             .call(|c| {
                 let mut statement = c.prepare(
                     "SELECT json_extract(payload, '$.release_name') FROM event
-                     WHERE name = 'release_shadowed' ORDER BY seq",
+                     WHERE name = 'title.shadow_matched' ORDER BY seq",
                 )?;
                 let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)

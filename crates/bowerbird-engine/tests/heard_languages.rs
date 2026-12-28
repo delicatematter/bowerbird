@@ -76,7 +76,7 @@ fn added_dub(name: &str, seeders: u32) -> Release {
 struct Ran {
     /// The Releases sent to the client, in order.
     added: Vec<String>,
-    /// `(cause, reason)` of each `release_refused`.
+    /// `(cause, reason)` of each `title.refused`.
     refused: Vec<(String, String)>,
     placed: Vec<String>,
 }
@@ -163,7 +163,7 @@ impl Library {
                 };
                 let refused = rows(
                     "SELECT json_extract(payload, '$.cause'), json_extract(payload, '$.reason')
-                     FROM event WHERE name = 'release_refused' ORDER BY seq",
+                     FROM event WHERE name = 'title.refused' ORDER BY seq",
                 )?;
                 let placed = rows("SELECT path, '' FROM media_file ORDER BY path")?;
                 Ok((refused, placed))

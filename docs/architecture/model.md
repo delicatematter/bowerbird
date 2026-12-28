@@ -69,7 +69,7 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 ### New episodes join the one Want
 **Chose:** `future` is stored on the Want. A Want whose Scope may still grow (`Scope::closed`) stays while everything is held, and a refresh adds the new Parts to it. A Title with no Want takes no new Part.
 - A done Want stays, and so does a canceled one. A canceled one's Scope is empty (`Scope::nothing`), its held Parts stay `available` and the rest go `skipped`.
-- `title_read` finds the Title of a Want deleted before Wants stayed by that Want's id, from its last `want_fulfilled` or `want_canceled`.
+- `title_read` finds the Title of a Want deleted before Wants stayed by that Want's id, from its last `title.completed` or `title.request_canceled`.
 - The Profile stays on the Title. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
 
 **Over:** `follow` on the Title, with a new Want for each batch of new episodes.
@@ -98,7 +98,7 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 ## The end of a Want
 
 ### Done is read; `done_at` marks it for SQL
-**Chose:** a Want reads In Library from its Scope, Parts and the Title's `status` at read (`WantState::of`). `fulfill` sets `WantRecord.done_at`, logging `want_fulfilled`, and clears it, logging `want_changed` `reopened`. SQL reads open Wants by it (`open_want!`: no `done_at`, and a Scope that is not empty): `title_list_wanted`, the `bowerbird_wants` gauges, Retention, `still_wanted` and the match loop. So done ones lag until the next `fulfill`. A Part the source dropped is a flag on the Part (`dropped`), set and cleared by each refresh.
+**Chose:** a Want reads In Library from its Scope, Parts and the Title's `status` at read (`WantState::of`). `fulfill` sets `WantRecord.done_at`, logging `title.completed`, and clears it, logging `title.reopened`. SQL reads open Wants by it (`open_want!`: no `done_at`, and a Scope that is not empty): `title_list_wanted`, the `bowerbird_wants` gauges, Retention, `still_wanted` and the match loop. So done ones lag until the next `fulfill`. A Part the source dropped is a flag on the Part (`dropped`), set and cleared by each refresh.
 **Over:** a stored state; marking a dropped Part `skipped`.
 **Because:** a stored state goes stale whenever a Part, the status or the Scope moves. A stale `done_at` only delays an Event and a list. `skipped` means outside the Scope, and the next `apply_scope` would move it back.
 **Revisit if:** something must act the moment a Want becomes done, outside the callers of `fulfill`.

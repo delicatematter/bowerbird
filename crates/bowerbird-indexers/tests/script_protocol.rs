@@ -20,7 +20,7 @@ use bowerbird_core::store::Store;
 use bowerbird_core::want::NotSearched;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
-    Access, CallContext, Caller, DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind,
+    Access, CallContext, Caller, DownloadLink, ErrorKind, EventBus, ExternalIds, Kind,
     OperationError, Registry, SecretMarker,
 };
 use bowerbird_http::HttpClient;
@@ -2249,7 +2249,6 @@ async fn an_unsaved_adapter_whose_hosts_omit_the_site_fails_before_sending() {
 #[tokio::test]
 async fn an_unsaved_indexer_is_sent_only_the_values_given_with_it() {
     let run = Run::new(&[]).await;
-    let mut events = run.bus.subscribe();
     let keyed = |secret: &str, secrets: Value| {
         json!({
             "indexer_id": "draft",
@@ -2287,7 +2286,6 @@ async fn an_unsaved_indexer_is_sent_only_the_values_given_with_it() {
         assert_eq!(refused["errors"], json!([error]));
     }
     assert_eq!(run.arrived.load(Ordering::SeqCst), 0);
-    assert!(events.try_recv().is_err(), "nothing ran, so no Event");
 
     let page = run
         .call("indexer_test", keyed(own, json!({ own: KEY })))
@@ -2303,30 +2301,14 @@ async fn an_unsaved_indexer_is_sent_only_the_values_given_with_it() {
     let request = kept["responses"][0]["request"].to_string();
     assert!(request.contains("⟦access:api_key⟧"), "{request}");
     assert!(!request.contains(KEY), "{request}");
-    let logged = events.try_recv().unwrap();
-    let Event::IndexerTested { hosts, unsaved, .. } = &logged.event else {
-        panic!("{logged:?}");
-    };
-    assert_eq!(
-        (hosts.as_slice(), *unsaved),
-        (&["127.0.0.1".to_owned()][..], true)
-    );
 }
 
 /// The saved `keyed` names Secret `key` and reaches 127.0.0.1 alone.
 #[tokio::test]
 async fn a_saved_secret_goes_only_where_its_saved_tracker_does() {
     let run = Run::new(&[("keyed", KEYED)]).await;
-    let mut events = run.bus.subscribe();
     let saved = json!({ "indexer_id": "keyed", "feed": true });
     run.call("indexer_test", saved).await.unwrap();
-    assert!(
-        matches!(
-            &events.try_recv().unwrap().event,
-            Event::IndexerTested { unsaved: false, .. }
-        ),
-        "a test that sends a Secret is logged"
-    );
     let same = json!({ "indexer_id": "keyed", "feed": true, "adapter": adapter(KEYED) });
     run.call("indexer_test", same).await.unwrap();
     assert_eq!(run.arrived.load(Ordering::SeqCst), 2);

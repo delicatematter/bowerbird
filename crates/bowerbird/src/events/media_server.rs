@@ -44,10 +44,10 @@ impl Update {
 /// A file replaced in place is covered by its folder's refresh.
 pub(crate) fn changes(event: &Event) -> Vec<(PathBuf, Update)> {
     let (files, update) = match event {
-        Event::ReleasePlaced { files, .. } => (files, Update::Created),
+        Event::TitlePlaced { files, .. } => (files, Update::Created),
         Event::TitleRemoved { files, .. }
-        | Event::SeasonsDeleted { files, .. }
-        | Event::FileKept { files, .. } => (files, Update::Deleted),
+        | Event::SeasonDeleted { files, .. }
+        | Event::TitleDeduplicated { files, .. } => (files, Update::Deleted),
         Event::TitleMoved {
             from_folder,
             to_folder,
@@ -293,7 +293,7 @@ mod tests {
         LoggedEvent {
             id: EventId::generate(),
             happened_at: "2026-12-12T00:00:00Z".into(),
-            event: Event::ReleasePlaced {
+            event: Event::TitlePlaced {
                 job_id: JobId::generate(),
                 title: title(),
                 want_id: None,
@@ -304,7 +304,7 @@ mod tests {
                 ),
                 release_name: "Dune.2021".into(),
                 files: files.iter().map(PathBuf::from).collect(),
-                replaced: Some(Vec::new()),
+                replaced: Vec::new(),
             },
         }
     }

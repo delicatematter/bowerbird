@@ -407,13 +407,13 @@ async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_runnin
     let mut changes = Vec::new();
     while let Ok(logged) = events.try_recv() {
         let name = logged.event.name();
-        if ["want_changed", "title_moved", "title_removed"].contains(&name) {
+        if ["title.profile_updated", "title.moved", "title.removed"].contains(&name) {
             changes.push(name);
         }
     }
-    let mut expected = vec!["want_changed"; 3];
-    expected.extend(["title_moved", "title_removed"]);
-    expected.extend(["want_changed"; 17]);
+    let mut expected = vec!["title.profile_updated"; 3];
+    expected.extend(["title.moved", "title.removed"]);
+    expected.extend(["title.profile_updated"; 17]);
     assert_eq!(changes, expected);
     assert_eq!(lib.states().await, vec!["done"; 22]);
     for n in 0..20 {

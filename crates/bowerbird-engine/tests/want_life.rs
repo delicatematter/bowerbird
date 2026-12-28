@@ -93,7 +93,7 @@ struct Life {
     now: i64,
     /// Downloads completed so far, by client id.
     completed: BTreeSet<String>,
-    /// `warning_raised` Events when the client last went down.
+    /// `warning.raised` Events when the client last went down.
     raised: i64,
 }
 
@@ -249,15 +249,18 @@ impl Life {
     }
 
     /// The Want's Events, oldest first: each name, with its `change` where it has one. Each
-    /// names this Want.
+    /// names this Want or its Title.
     async fn want_events(&self) -> Vec<String> {
         let logged: Vec<(String, Option<String>, Option<String>)> = self
             .store
             .call(|c| {
                 let mut statement = c.prepare(
-                    "SELECT name, json_extract(payload, '$.want.id'),
+                    "SELECT name, coalesce(json_extract(payload, '$.want.id'), (SELECT want.id FROM want
+                         WHERE want.title_id = json_extract(payload, '$.title.id'))),
                          json_extract(payload, '$.change')
-                     FROM event WHERE name LIKE 'want_%' ORDER BY seq",
+                     FROM event WHERE name IN ('title.requested', 'title.identified',
+                         'title.completed', 'title.scope_updated', 'title.reopened',
+                         'title.profile_updated', 'title.request_canceled') ORDER BY seq",
                 )?;
                 let rows =
                     statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
@@ -383,7 +386,7 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
         [episode("S01E01", "1080p"), episode("S01E02", "1080p")]
     );
     assert_eq!(life.word().await, "available", "season 2 is listed");
-    assert_eq!(life.logged("want_fulfilled").await, 1);
+    assert_eq!(life.logged("title.completed").await, 1);
 
     // A click on season 2 on the show's page: no Profile, the same Want.
     life.feed
@@ -417,7 +420,7 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     life.now += 7 * 86_400;
     life.refresh(lantern_bay(ShowStatus::Ended, &grown)).await;
     assert_eq!(life.word().await, "available", "ended");
-    assert_eq!(life.logged("want_fulfilled").await, 2);
+    assert_eq!(life.logged("title.completed").await, 2);
 
     // A new Profile keeps it Done; a Feed may still move a file up a Level.
     let uhd = json!({"kind": "show", "name": SHOW, "year": 2022, "profile_id": "uhd"});
@@ -449,17 +452,16 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
         added.len(),
         "each Release added once: {added:?}"
     );
-    assert_eq!(life.logged("release_placed").await, 5);
+    assert_eq!(life.logged("title.placed").await, 5);
     assert_eq!(
         life.want_events().await,
         [
-            "want_added",
-            "want_matched",
-            "want_fulfilled",
-            "want_rescoped",
-            "want_changed: reopened",
-            "want_fulfilled",
-            "want_changed: profile hd → uhd · searching 4 for better",
+            "title.requested",
+            "title.completed",
+            "title.scope_updated",
+            "title.reopened: reopened",
+            "title.completed",
+            "title.profile_updated: profile hd → uhd · searching 4 for better",
         ],
     );
 }
@@ -531,7 +533,7 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     ] {
         life.client_reads(state).await;
         assert_eq!(life.word().await, word, "the upgrade's word");
-        let done = life.logged("want_fulfilled").await;
+        let done = life.logged("title.completed").await;
         assert_eq!(done, 1, "{word}: still done");
     }
     life.complete().await;
@@ -546,17 +548,16 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     assert_eq!(life.word().await, "available", "its file is still held");
     assert_eq!(life.media(), [film("2160p")], "canceling kept the file");
 
-    assert_eq!(life.logged("release_placed").await, 2);
+    assert_eq!(life.logged("title.placed").await, 2);
     assert_eq!(
         life.want_events().await,
         [
-            "want_added",
-            "want_matched",
-            "want_fulfilled",
-            "want_changed: profile hd → uhd · searching 1 for better",
-            "want_canceled",
-            "want_rescoped",
-            "want_fulfilled",
+            "title.requested",
+            "title.completed",
+            "title.profile_updated: profile hd → uhd · searching 1 for better",
+            "title.request_canceled",
+            "title.scope_updated",
+            "title.completed",
         ],
     );
 }
@@ -736,15 +737,15 @@ async fn a_client_down_at_each_call_is_waited_out_and_loses_nothing() {
     assert_eq!(life.media(), [film("1080p")]);
 
     assert!(life.open_warnings().await.is_empty(), "closed");
-    assert_eq!(life.logged("warning_raised").await, 4, "one per outage");
-    assert_eq!(life.logged("release_refused").await, 0);
+    assert_eq!(life.logged("warning.raised").await, 4, "one per outage");
+    assert_eq!(life.logged("title.refused").await, 0);
     assert_eq!(life.taken(), [heron_at("1080p")]);
 }
 
 impl Life {
     /// The client stops answering.
     async fn go_down(&mut self) {
-        self.raised = self.logged("warning_raised").await;
+        self.raised = self.logged("warning.raised").await;
         self.client.set_down(Some(down()));
     }
 
@@ -764,7 +765,7 @@ impl Life {
             let reason = open[0].reason.as_deref();
             assert_eq!(reason, Some("connection refused"), "{open:?}");
         }
-        let raised = self.logged("warning_raised").await;
+        let raised = self.logged("warning.raised").await;
         assert_eq!(raised, self.raised + 1, "warned once");
         assert_eq!(self.client.removed(), [], "nothing removed");
         assert_eq!(self.media(), media, "nothing placed or lost");

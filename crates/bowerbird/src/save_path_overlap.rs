@@ -199,9 +199,7 @@ impl SavePathOverlap {
                     Ok(logged)
                         if !matches!(
                             logged.event,
-                            Event::SettingsSaved { .. }
-                                | Event::ConfigApplied { .. }
-                                | Event::LibraryScanned { .. }
+                            Event::ConfigUpdated { .. } | Event::MediaPathScanned { .. }
                         ) => {}
                     Ok(_) | Err(RecvError::Lagged(_)) => self.check_logged().await,
                     Err(RecvError::Closed) => break,

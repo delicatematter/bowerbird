@@ -140,7 +140,7 @@ pub(crate) async fn save(
     }
 }
 
-/// Marks the Sink failing. `sink_failing` is logged only for a new reason, so a receiver
+/// Marks the Sink failing. `sink.failed` is logged only for a new reason, so a receiver
 /// down for a day is one Event, not one per try.
 pub(crate) async fn failing(store: &Store, bus: &EventBus, sink: &SinkName, reason: String) {
     let name = sink.clone();
@@ -157,7 +157,7 @@ pub(crate) async fn failing(store: &Store, bus: &EventBus, sink: &SinkName, reas
                     .get_or_insert_with(|| date::timestamp(date::now_seconds()));
                 write(&transaction, &status)?;
             }
-            let event = Event::SinkFailing {
+            let event = Event::SinkFailed {
                 kind: name.kind.to_owned(),
                 sink_id: name.id,
                 reason,

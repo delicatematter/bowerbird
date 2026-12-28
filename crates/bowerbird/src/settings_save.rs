@@ -107,7 +107,7 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
         .iter()
         .filter_map(|e| e["event"]["name"].as_str().or(e["name"].as_str()))
         .collect();
-    assert!(names.contains(&"settings_saved"), "{events}");
+    assert!(names.contains(&"config.updated"), "{events}");
 
     drop(app);
     let restarted = start(dir.path());
@@ -1621,7 +1621,7 @@ async fn a_tracker_turned_on_or_switched_over_a_failing_adapter_is_refused() {
     assert_eq!(answer["errors"], json!([]), "{answer}");
 }
 
-/// A save that adds a host to an Adapter answers `hosts_added`; its `config_applied`
+/// A save that adds a host to an Adapter answers `hosts_added`; its `config.updated`
 /// names the Caller and the hosts before and after, which Activity reads.
 #[tokio::test]
 async fn a_save_that_adds_a_host_names_it_and_activity_shows_it() {
@@ -1653,7 +1653,7 @@ async fn a_save_that_adds_a_host_names_it_and_activity_shows_it() {
         "none added"
     );
 
-    let events = call(&app, "event_list", json!({"names": ["config_applied"]})).await;
+    let events = call(&app, "event_list", json!({"names": ["config.updated"]})).await;
     let applied = &events["items"][1];
     assert_eq!(applied["by"], caller.to_string(), "{applied}");
     assert_eq!(

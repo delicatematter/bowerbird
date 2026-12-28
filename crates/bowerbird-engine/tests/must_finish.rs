@@ -162,7 +162,7 @@ async fn a_feeds_better_release_replaces_only_a_download_its_tracker_lets_go() {
             let cause =
                 std::iter::from_fn(|| events.try_recv().ok()).find_map(|logged| {
                     match logged.event {
-                        Event::DownloadReplaced { cause, .. } => Some(cause),
+                        Event::TitleDownloadReplaced { cause, .. } => Some(cause),
                         _ => None,
                     }
                 });

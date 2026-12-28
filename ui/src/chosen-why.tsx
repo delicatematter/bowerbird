@@ -2,7 +2,7 @@
 import type { ChosenWhy } from "./types";
 import { chosenWords } from "./words";
 
-/** The line a `release_chosen` event carries; an event logged by an older build has none. */
+/** The line a `title.matched` event carries; an event logged by an older build has none. */
 export function ChosenReason({ why }: { why: ChosenWhy }) {
   return <span className="muted">{chosenWords(why)}</span>;
 }

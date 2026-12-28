@@ -76,7 +76,7 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 | Table | `tables.sql` only adds: an index, or a table whose reader copes with it being empty on an older store. |
 | Anything else: a rename, a new shape, a change to a fixed column or an id's format | Ask on the radio ([AGENTS.md](../../AGENTS.md)) and wait for a yes. |
 
-**A stored field keeps its default forever.** Installed stores still hold rows written before the field. `crates/bowerbird/tests/kept_state.rs` reads a row of every table and Event kind an older build wrote ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)). A new table or Event kind adds its row there.
+**A stored field keeps its default forever.** Installed stores still hold rows written before the field. `crates/bowerbird/tests/kept_state.rs` reads a row of every table an older build wrote ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)). A new table adds its row there. Before v1 an Event kind may be renamed or removed: its older rows are not shown.
 
 **A missing field must not read as permission.** For a pause or a spent quota, refuse the record instead: `date::stored_option` for a time, as `RateLimitState.paused_until` does, else `deserialize_with = "Option::deserialize"`.
 

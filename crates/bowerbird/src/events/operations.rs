@@ -47,7 +47,7 @@ pub fn register(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EventListInput {
-    /// Only Events with one of these names, e.g. `["want_added"]`.
+    /// Only Events with one of these names, e.g. `["title.requested"]`.
     #[serde(default)]
     pub names: Vec<String>,
     /// Only Events about this Title: its Wants, Jobs, Warnings, Tags and changes.

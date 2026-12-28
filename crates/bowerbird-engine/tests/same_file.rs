@@ -243,7 +243,7 @@ async fn chosen(rig: &Rig) -> Vec<Vec<u64>> {
         .call(|c| {
             let mut statement = c.prepare(
                 "SELECT payload FROM event
-                 WHERE name IN ('release_shadowed', 'release_grabbed') ORDER BY seq",
+                 WHERE name IN ('title.shadow_matched', 'title.download_started') ORDER BY seq",
             )?;
             let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)

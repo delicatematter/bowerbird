@@ -87,12 +87,12 @@ impl Library {
         self.path("films").join(relative).exists()
     }
 
-    /// The files the one `file_kept` Event says were deleted.
+    /// The files the one `title.deduplicated` Event says were deleted.
     async fn deleted_files(&self) -> Value {
         let files: String = (self.store)
             .call(|c| {
                 let sql =
-                    "SELECT json_extract(payload, '$.files') FROM event WHERE name = 'file_kept'";
+                    "SELECT json_extract(payload, '$.files') FROM event WHERE name = 'title.deduplicated'";
                 Ok(c.query_row(sql, [], |row| row.get(0))?)
             })
             .await

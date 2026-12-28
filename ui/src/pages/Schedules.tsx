@@ -32,7 +32,7 @@ import { TableRow } from "../table-row";
 import { TrackerName } from "../tracker-names";
 
 export const schedulesChanged = (change: LiveMessage) =>
-  (change.kind === "event" && ["schedule_ran", "schedule_changed"].includes(change.event.name)) ||
+  (change.kind === "event" && ["schedule.ran", "schedule.changed"].includes(change.event.name)) ||
   (change.kind === "nudge" && change.nudge.name === "schedule");
 
 export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");

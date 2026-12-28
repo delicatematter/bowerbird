@@ -61,13 +61,13 @@ import {
 } from "../words";
 
 const warningsChanged = (change: LiveMessage) =>
-  change.kind === "event" && change.event.name.startsWith("warning_");
+  change.kind === "event" && change.event.name.startsWith("warning.");
 
 /** Also what moves a linked `title_want`'s state, while one is shown. */
 const shownChanged = (change: LiveMessage, warnings: WarningDetail[]) =>
   warningsChanged(change) ||
   (warnings.some((warning) => warning.title_want) &&
-    (change.kind === "event" ? change.event.name !== "feed_gap" : change.kind === "nudge" && change.nudge.name === "job"));
+    (change.kind === "event" || (change.kind === "nudge" && change.nudge.name === "job")));
 
 export const WARNINGS_PATH = "/settings/warnings";
 

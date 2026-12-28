@@ -311,7 +311,7 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Revisit if:** a page refreshes a Title without a click.
 
 ### A refresh of every show is a Task per show
-**Chose:** `title_refresh` with no `title_id` queues one `title.refresh` Task per show, skips a show whose Task already waits, and answers how many it queued. An old `shows_refreshed` Event still reads; nothing logs a new one.
+**Chose:** `title_refresh` with no `title_id` queues one `title.refresh` Task per show, skips a show whose Task already waits, and answers how many it queued.
 **Over:** one background loop that ends in one Event.
 **Because:** a Task is counted in the bar, resumes after a restart and keeps its own failure. The Schedule's refresh covers only shows that are due and may run beside the Tasks, so a show can be looked up twice.
 **Revisit if:** a caller needs to know which Parts each show gained.

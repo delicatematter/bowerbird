@@ -36,7 +36,7 @@ pub enum Nudge {
     Feed { indexer_id: IndexerId },
     /// A Title's metadata was read again: its Parts, dates, Tags or poster may differ.
     Title { title_id: TitleId },
-    /// A Library scan of the Media path started, or ended (`library_scanned` follows unless it
+    /// A Library scan of the Media path started, or ended (`media_path.scanned` follows unless it
     /// refused the Media path).
     Scan {
         media_path_id: MediaPathId,
@@ -51,15 +51,15 @@ pub enum Nudge {
         files: u32,
         done: Option<u32>,
     },
-    /// An import from Radarr or Sonarr started, moved on, or ended (`import_finished`
+    /// An import from Radarr or Sonarr started, moved on, or ended (`import.finished`
     /// follows when it changed something).
     Import { running: bool },
     /// Shadow's poller kept new records from Sonarr's or Radarr's history.
     Compare,
-    /// A Sink's state in `sink_list` changed without a `sink_failing`: it sent again, or
+    /// A Sink's state in `sink_list` changed without a `sink.failed`: it sent again, or
     /// fell back to a full refresh.
     Sink { kind: String, id: ConfigItemId },
-    /// A Schedule's run started, or ended without a `schedule_ran` (it did nothing).
+    /// A Schedule's run started, or ended without a `schedule.ran` (it did nothing).
     Schedule {
         schedule_id: ScheduleId,
         running: bool,
@@ -153,14 +153,14 @@ fn count(logged: &LoggedEvent) {
     metrics::counter!("bowerbird_events_total", "event" => event.name()).increment(1);
     match event {
         // Replaced by a better one, its Release is not refused.
-        Event::DownloadReplaced {
+        Event::TitleDownloadReplaced {
             cause: RefusalCause::Bettered,
             ..
         } => {}
-        Event::ReleaseRefused { cause, .. } | Event::DownloadReplaced { cause, .. } => {
+        Event::TitleRefused { cause, .. } | Event::TitleDownloadReplaced { cause, .. } => {
             metrics::counter!("bowerbird_refusals_total", "cause" => cause.as_str()).increment(1);
         }
-        Event::WantFulfilled { want, .. } => {
+        Event::TitleCompleted { want, .. } => {
             if let (Some(added), Some(placed)) = (
                 crate::date::seconds(&want.added_at),
                 crate::date::seconds(&logged.happened_at),

@@ -77,7 +77,7 @@ fn prowlarr_sync(p: Prowlarr) -> Work {
             for (n, what) in steps.into_iter().filter(|(n, _)| *n > 0) {
                 said.push_str(&format!(", {n} {what}"));
             }
-            // Each change logged its own `config_applied`.
+            // Each change logged its own `config.updated`.
             Ok(Outcome::nothing_if(true, said))
         }
     })
@@ -153,7 +153,7 @@ fn followed(done: Followed) -> Result<Outcome, String> {
     if !failed.is_empty() {
         said.push_str(&format!(", {} failed: {named}", failed.len()));
     }
-    // Each new Title logged its own `want_added`.
+    // Each new Title logged its own `title.requested`.
     Ok(Outcome::nothing_if(failed.is_empty(), said))
 }
 
@@ -201,7 +201,7 @@ async fn read_now(lists: Lists, store: Store, schedules: Schedules) {
     }
 }
 
-/// One pass over every syncing player's watch history, stored whole. Logs `schedule_ran`
+/// One pass over every syncing player's watch history, stored whole. Logs `schedule.ran`
 /// only when the watch data changed, so a page re-reads it then and Activity stays quiet.
 fn watch_sync(o: Outlets, s: Store) -> Work {
     work(move |_: Run| {
@@ -329,7 +329,7 @@ fn metadata_refresh(e: Engine) -> Work {
                 .refresh_titles_since(run.started_at)
                 .await
                 .map_err(|e| e.message)?;
-            // Background work logs no `schedule_ran`; what a look-up changes logs its own Events.
+            // Background work logs no `schedule.ran`; what a look-up changes logs its own Events.
             let said = format!("{} queued for a look-up", count(due, "due Title"));
             Ok(Outcome::nothing_if(true, said))
         }
@@ -356,7 +356,7 @@ fn prune(r: Retention) -> Work {
             if !pruned.held_by.is_empty() {
                 said.push_str(&format!(", held by {}", pruned.held_by.join(", ")));
             }
-            // `history_pruned` is its record: a `schedule_ran` beside it would say it twice.
+            // `history.pruned` is its record: a `schedule.ran` beside it would say it twice.
             Ok(Outcome::nothing_if(true, said))
         }
     })

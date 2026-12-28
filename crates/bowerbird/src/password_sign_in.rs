@@ -160,7 +160,7 @@ impl PasswordSignIn {
         tokio::spawn(async move {
             loop {
                 match events.recv().await {
-                    Ok(logged) if !matches!(logged.event, Event::SettingsSaved { .. }) => {}
+                    Ok(logged) if !matches!(logged.event, Event::ConfigUpdated { .. }) => {}
                     Ok(_) | Err(RecvError::Lagged(_)) => {
                         if let Err(error) = self.check().await {
                             tracing::warn!(%error, "checking password sign-in");

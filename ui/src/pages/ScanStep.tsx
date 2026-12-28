@@ -144,7 +144,7 @@ async function loadScans() {
 }
 
 const scansChanged = (change: LiveMessage) =>
-  importRunChanged(change) || importChanged(change) || (change.kind === "nudge" && change.nudge.name === "scan") || (change.kind === "event" && change.event.name === "config_applied");
+  importRunChanged(change) || importChanged(change) || (change.kind === "nudge" && change.nudge.name === "scan") || (change.kind === "event" && change.event.name === "config.updated");
 
 /** How often a running scan or import is asked whether it ended. */
 const ASK_MS = 1000;

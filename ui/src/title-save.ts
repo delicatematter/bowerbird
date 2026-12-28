@@ -29,7 +29,7 @@ export function useLooks({ title }: TitleReadOutput, edits: TitleEdits): SaveLoo
     (change) =>
       !!input &&
       ((change.kind === "nudge" && change.nudge.name === "job") ||
-        (change.kind === "event" && (named(change.event).titles.includes(title.id) || change.event.name === "config_applied"))),
+        (change.kind === "event" && (named(change.event).titles.includes(title.id) || change.event.name === "config.updated"))),
   );
   return input && loaded.status === "ready" ? loaded.value : undefined;
 }

@@ -452,8 +452,8 @@ async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
     );
     let mut published = None;
     while let Ok(logged) = events.try_recv() {
-        if let Event::PartAvailable { part, .. } = logged.event {
-            published = Some(part.state);
+        if let Event::TitlePlaced { parts, .. } = logged.event {
+            published = Some(parts[0].state);
         }
     }
     assert_eq!(published, Some(PartState::Available), "placed: its Event");
@@ -1087,17 +1087,17 @@ async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
     );
     let state = h.want(&want.id).await.state;
     assert_eq!(state, WantState::MayReturn, "running");
-    assert_eq!(h.events("want_fulfilled").await, 0, "running");
+    assert_eq!(h.events("title.completed").await, 0, "running");
 
     h.answers(source(NIGHT_FERRY, Some(ShowStatus::Ended), &two));
     h.refresh().await;
     let state = h.want(&want.id).await.state;
     assert_eq!(state, WantState::Available, "ended");
-    assert_eq!(h.events("want_fulfilled").await, 1, "ended");
+    assert_eq!(h.events("title.completed").await, 1, "ended");
     assert_eq!(h.lookups(&[0, 1, 7]).await, [0, 0, 0], "ended: looked up");
     // Out and ended, it is looked up only by age: these are asked for.
     h.refresh_asked(&want.title.id).await;
-    assert_eq!(h.events("want_fulfilled").await, 1, "ended: logged once");
+    assert_eq!(h.events("title.completed").await, 1, "ended: logged once");
 
     let three = [two[0], two[1], (3, 1, AIRED)];
     h.answers(source(NIGHT_FERRY, Some(ShowStatus::Continuing), &three));
@@ -1160,7 +1160,7 @@ async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
     );
     let state = h.want(&want.id).await.state;
     assert_eq!(state, WantState::Canceled, "canceled");
-    assert_eq!(h.events("want_canceled").await, 1, "canceled");
+    assert_eq!(h.events("title.request_canceled").await, 1, "canceled");
     let four = [three[0], three[1], three[2], (3, 2, AIRED)];
     h.answers(source(NIGHT_FERRY, Some(ShowStatus::Continuing), &four));
     assert_eq!(h.lookups(&[0, 1]).await, [0, 1], "looked up after");
@@ -1244,14 +1244,14 @@ async fn an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_emp
     h.refresh().await;
     let state = h.want(&want.id).await.state;
     assert_ne!(state, WantState::Available, "ended: not Done");
-    assert_eq!(h.events("want_fulfilled").await, 0, "ended");
+    assert_eq!(h.events("title.completed").await, 0, "ended");
     h.engine.tick().await.unwrap();
 
     h.answers(ended(&[(2, 4, AIRED), (2, 6, None)]));
     h.refresh_asked(&want.title.id).await;
     let state = h.want(&want.id).await.state;
     assert_eq!(state, WantState::Available, "S02E05 dropped");
-    assert_eq!(h.events("want_fulfilled").await, 1, "S02E05 dropped");
+    assert_eq!(h.events("title.completed").await, 1, "S02E05 dropped");
     let searched = h.store.call(|c| want::missing(c)).await.unwrap();
     assert!(searched.is_empty(), "S02E05 dropped: searched");
     h.engine.tick().await.unwrap();
@@ -1569,7 +1569,7 @@ async fn read_and_place(
             let cause = c
                 .query_row(
                     "SELECT json_extract(payload, '$.cause') FROM event
-                     WHERE name = 'release_refused'",
+                     WHERE name = 'title.refused'",
                     [],
                     |row| row.get(0),
                 )

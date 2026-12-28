@@ -95,14 +95,14 @@ async fn each_write_names_its_caller_by_session_and_by_token() {
         assert_eq!(
             names,
             [
-                "want_added",
-                "want_rescoped",
-                "want_changed",
-                "want_canceled",
-                "want_changed",
-                "title_removed",
-                "secret_saved",
-                "secret_removed",
+                "title.requested",
+                "title.scope_updated",
+                "title.profile_updated",
+                "title.request_canceled",
+                "title.profile_updated",
+                "title.removed",
+                "secret.saved",
+                "secret.removed",
             ],
             "{show}"
         );

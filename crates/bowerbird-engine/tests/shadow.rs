@@ -96,12 +96,12 @@ impl Harness {
         self.tracker.fetched.lock().unwrap().clone()
     }
 
-    /// Every `release_shadowed` payload, oldest first.
+    /// Every `title.shadow_matched` payload, oldest first.
     async fn shadowed(&self) -> Vec<Value> {
         self.store
             .call(|c| {
                 let mut statement = c.prepare(
-                    "SELECT payload FROM event WHERE name = 'release_shadowed' ORDER BY seq",
+                    "SELECT payload FROM event WHERE name = 'title.shadow_matched' ORDER BY seq",
                 )?;
                 let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)

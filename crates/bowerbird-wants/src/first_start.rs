@@ -74,7 +74,10 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
         if title.profile_id.is_none() || title.removed_at.is_some() {
             continue;
         }
-        let scope = if last.get(&title_id).map(String::as_str) == Some("want_canceled") {
+        let scope = if matches!(
+            last.get(&title_id).map(String::as_str),
+            Some("want_canceled" | "want_cancelled")
+        ) {
             Scope::nothing()
         } else {
             let held = held(connection, &title_id)?;
@@ -105,11 +108,11 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
             )?;
         }
         if reads_done(connection, &get(connection, &want.id)?)? {
-            // No `want_fulfilled`: nothing just came in.
+            // No `title.completed`: nothing just came in.
             want.done_at = Some(date::timestamp(date::now_seconds()));
             write_want(connection, &want)?;
         }
-        let event = Event::WantAdded {
+        let event = Event::TitleRequested {
             by: None,
             want: get(connection, &want.id)?,
         };
@@ -141,7 +144,7 @@ fn held(connection: &Connection, title_id: &TitleId) -> Result<HashSet<PartId>, 
     Ok(held)
 }
 
-/// Each Title's last `want_*` Event name.
+/// Each Title's last `want_*` Event name, as the older build stored it.
 fn last_want_event(connection: &Connection) -> Result<HashMap<TitleId, String>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT json_extract(payload, '$.want.title.id'), name FROM event

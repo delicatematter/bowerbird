@@ -253,7 +253,7 @@ pub struct CompareFirst {
     pub by: Span,
 }
 
-/// One Shadow choice of Bowerbird's, from its `release_shadowed`, or what Compare's own
+/// One Shadow choice of Bowerbird's, from its `title.shadow_matched`, or what Compare's own
 /// search for their grab would have taken.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct BowerbirdLine {
@@ -872,7 +872,7 @@ fn compare(
     let choices = shadow_choices(connection, &from)?;
     let chose: Vec<(&JobId, &str)> = (choices.iter())
         .filter_map(|(_, event)| match event {
-            Event::ReleaseShadowed {
+            Event::TitleShadowMatched {
                 job_id,
                 release_name,
                 ..
@@ -889,7 +889,7 @@ fn compare(
     // A kept search that took a Release one of our Jobs chose follows that Job instead.
     let mut chosen_by_us: HashSet<(Key, String)> = HashSet::new();
     for (at, event) in choices {
-        let Event::ReleaseShadowed {
+        let Event::TitleShadowMatched {
             job_id,
             title,
             parts,
@@ -1439,14 +1439,14 @@ pub(crate) fn held_parts(
     Ok(held)
 }
 
-/// Every `release_shadowed` from `from` on, with its time.
+/// Every `title.shadow_matched` from `from` on, with its time.
 pub(crate) fn shadow_choices(
     connection: &Connection,
     from: &str,
 ) -> Result<Vec<(i64, Event)>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, happened_at, payload FROM event
-         WHERE name = 'release_shadowed' AND happened_at >= ?1 ORDER BY seq",
+         WHERE name = 'title.shadow_matched' AND happened_at >= ?1 ORDER BY seq",
     )?;
     let rows = statement
         .query_map([from], |row| {

@@ -112,7 +112,7 @@ async fn run(
         .call(|c| {
             let mut statement = c.prepare(
                 "SELECT json_extract(payload, '$.cause'), json_extract(payload, '$.reason')
-                 FROM event WHERE name = 'release_refused' ORDER BY seq",
+                 FROM event WHERE name = 'title.refused' ORDER BY seq",
             )?;
             let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)

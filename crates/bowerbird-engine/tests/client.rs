@@ -120,8 +120,8 @@ async fn warning_events(world: &World, from: Option<EventId>) -> Vec<&'static st
     logged
         .into_iter()
         .filter_map(|logged| match logged.event {
-            Event::WarningRaised { .. } => Some("warning_raised"),
-            Event::WarningClosed { .. } => Some("warning_closed"),
+            Event::WarningRaised { .. } => Some("warning.raised"),
+            Event::WarningClosed { .. } => Some("warning.closed"),
             _ => None,
         })
         .collect()
@@ -180,7 +180,7 @@ async fn a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back(
     rig.engine.tick().await.unwrap();
     assert_eq!(open(&rig).await, [], "answered");
     let events = warning_events(&rig, before).await;
-    assert_eq!(events, ["warning_closed"], "answered: closed once");
+    assert_eq!(events, ["warning.closed"], "answered: closed once");
 
     rig.client.fail_lists(Some(no_answer()));
     rig.engine.tick().await.unwrap();
@@ -237,7 +237,7 @@ async fn all_open_warnings_are_dismissed_at_once_and_one_is_restored() {
     let names: Vec<_> = logged.iter().map(|logged| logged.event.name()).collect();
     assert_eq!(
         names,
-        ["warning_dismissed", "warning_dismissed", "warning_restored"]
+        ["warning.dismissed", "warning.dismissed", "warning.restored"]
     );
 
     let undo_all = rig.call("warning_dismiss", json!({ "undo": true })).await;

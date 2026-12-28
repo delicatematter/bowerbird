@@ -102,7 +102,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Revisit if:** browsers left signed in become a real risk.
 
 ### A new password ends every other way in
-**Chose:** a password change ends all of the user's Sessions and revokes all of their agents' Tokens, each logged as `token_revoked`. The agents log in again. Metrics Tokens stay, because they sign nobody in.
+**Chose:** a password change ends all of the user's Sessions and revokes all of their agents' Tokens, each logged as `token.removed`. The agents log in again. Metrics Tokens stay, because they sign nobody in.
 **Over:** keeping Tokens until someone revokes them by hand.
 **Because:** a person who changes a password after a leak expects the leaked one to open nothing. A Token made with it is one more way in.
 

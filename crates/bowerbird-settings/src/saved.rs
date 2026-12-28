@@ -70,7 +70,7 @@ pub struct Prepared {
     next: Effective,
     /// Only those whose value in the file changes.
     keys: Vec<String>,
-    /// `keys` with their values before and after, as the `settings_saved` Event tells them.
+    /// `keys` with their values before and after, as the `config.updated` Event tells them.
     changed: Vec<ChangedValue>,
 }
 

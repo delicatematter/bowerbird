@@ -170,9 +170,9 @@ async fn asking_for_a_held_season_of_a_matched_show_is_done_at_once() {
     let logged = h.store.call(|c| event_log::after(c, None, 1000));
     let names: Vec<_> = (logged.await.unwrap().into_iter())
         .map(|logged| logged.event.name())
-        .filter(|name| name.starts_with("want_"))
+        .filter(|name| ["title.requested", "title.identified", "title.completed"].contains(name))
         .collect();
-    assert_eq!(names, ["want_added", "want_fulfilled"]);
+    assert_eq!(names, ["title.requested", "title.completed"]);
 }
 
 /// A show never matched, and a season aired since the scan's match that the stored list lacks:

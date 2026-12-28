@@ -139,7 +139,7 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
             let title = want::find(connection, Kind::Show, "-", None, &ids)?.unwrap();
             let held = want::of_title(connection, &title.id)?;
             let mut statement = connection
-                .prepare("SELECT name FROM event WHERE name LIKE 'want_%' ORDER BY seq")?;
+                .prepare("SELECT name FROM event WHERE json_extract(payload, '$.want') IS NOT NULL ORDER BY seq")?;
             let events: Vec<String> = statement
                 .query_map([], |row| row.get(0))?
                 .collect::<Result<_, _>>()?;
@@ -150,6 +150,6 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
     let held = wants.expect("the Want stays");
     assert!(held.matched);
     assert_eq!(held.state, WantState::Available, "{held:?}");
-    assert_eq!(events, ["want_added", "want_matched", "want_fulfilled"]);
+    assert_eq!(events, ["title.requested", "title.completed"]);
     assert!(rig.taken().is_empty(), "nothing searched");
 }

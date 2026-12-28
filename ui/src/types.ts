@@ -454,7 +454,7 @@ export type BowerbirdCell = {
 };
 
 /**
- * One Shadow choice of Bowerbird's, from its `release_shadowed`, or what Compare's own
+ * One Shadow choice of Bowerbird's, from its `title.shadow_matched`, or what Compare's own
  * search for their grab would have taken.
  */
 export type BowerbirdLine = {
@@ -2048,7 +2048,7 @@ export type ListSource = "plex_watchlist" | "trakt" | "address";
 /** What a new Tracker using the Adapter starts from. */
 export type ListedAdapter = {
   /**
-   * Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
+   * Who saved the Config item: the Caller of the newest `config.updated` that wrote it.
    * Absent for one placed at setup and not saved since, and once Retention pruned that Event.
    */
   by?: CallerName | null;
@@ -2388,59 +2388,83 @@ export type LoggedEvent = {
 } & ({
   /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
-  name: "want_added";
+  name: "title.requested";
+  want: Want;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "title.identified";
   want: Want;
 } | {
   /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
-  name: "want_matched";
-  want: Want;
-} | {
-  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
-  by: string | null;
-  name: "want_rescoped";
+  name: "title.scope_updated";
   skipped: PartChange[];
   unskipped: PartChange[];
   want: Want;
 } | {
   /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
-  /** What changed and what it did, e.g. `profile hd → 4k · searching 1 for better`. */
+  /** The Profiles and what the change did, e.g. `profile hd → 4k · searching 1 for better`. */
   change: string;
-  name: "want_changed";
-  want: Want;
+  name: "title.profile_updated";
+  title: Title;
 } | {
-  name: "want_fulfilled";
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
+  /** `tagged <new> · untagged <gone>`, each only when some are. */
+  change: string;
+  name: "title.tags_updated";
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
+  /** `renamed from <old> · tagged <new> · untagged <gone> · new poster`, only what changed. */
+  change: string;
+  name: "title.metadata_refreshed";
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
+  /** In words, e.g. `matched`, `needs a match`, `merged Dune (2021)`. */
+  change: string;
+  name: "title.match_updated";
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
+  /** `media path <old> → <new>`. */
+  change: string;
+  name: "title.media_path_updated";
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
+  name: "title.locked";
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
+  /** What it did besides, e.g. `searching 4 for better`. */
+  change: string | null;
+  name: "title.unlocked";
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
+  /** Which: `asked again`, `back in the Library` or `reopened`. */
+  change: string;
+  name: "title.reopened";
+  title: Title;
+} | {
+  name: "title.completed";
   parts: Part[];
   want: Want;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "want_canceled";
+  name: "title.request_canceled";
   want: Want;
-} | {
-  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
-  by: string | null;
-  /**
-   * What changed, in words: a new Profile and what it did, as `want_changed` says it
-   * (`profile hd → 4k · searching 1 for better`), `locked on`, `matched`,
-   * `renamed from <old> · tagged <new> · untagged <gone> · new poster`.
-   */
-  change: string;
-  name: "title_changed";
-  title: Title;
-} | {
-  /** The Caller, as `Caller` displays. */
-  by: string;
-  name: "tag_added";
-  tag: Tag;
-  title: Title;
-} | {
-  /** The Caller, as `Caller` displays. */
-  by: string;
-  name: "tag_removed";
-  tag: Tag;
-  title: Title;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
@@ -2450,19 +2474,19 @@ export type LoggedEvent = {
   files_deleted: boolean;
   /** Files the Guard refused to delete, each with why; they stay on disk. */
   kept: string[];
-  name: "title_removed";
+  name: "title.removed";
   title: Title;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
   /** The files taken out, relative to their Media paths. */
   dropped: string[];
-  /** The files deleted, absolute; empty when none were, or when logged by an older build. */
+  /** The files deleted, absolute; empty when none were. */
   files: string[];
   /** They were deleted from disk; otherwise they stay and are ignored. */
   files_deleted: boolean;
   media_path_id: MediaPathId;
-  name: "file_kept";
+  name: "title.deduplicated";
   /** The kept file, relative to its Media path. */
   path: string;
   /** The kept file's Title. */
@@ -2474,7 +2498,7 @@ export type LoggedEvent = {
   files: string[];
   /** Files the Guard refused to delete, each with why; they stay on disk. */
   kept: string[];
-  name: "seasons_deleted";
+  name: "season.deleted";
   seasons: number[];
   title: Title;
 } | {
@@ -2490,62 +2514,55 @@ export type LoggedEvent = {
    * had no file.
    */
   from_folder: string;
-  name: "title_moved";
+  name: "title.moved";
   title: Title;
   to: MediaPathId;
   to_folder: string;
 } | {
-  name: "warning_raised";
+  name: "warning.raised";
   warning: Warning;
 } | {
   answer: WarningAnswer;
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "warning_answered";
+  name: "warning.answered";
   warning: Warning;
 } | {
-  name: "warning_closed";
-  warning: Warning;
-} | {
-  /** The Caller, as `Caller` displays. */
-  by: string;
-  name: "warning_dismissed";
+  name: "warning.closed";
   warning: Warning;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "warning_restored";
+  name: "warning.dismissed";
   warning: Warning;
 } | {
-  /** The Caller who saved it, as `Caller` displays. */
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "warning.restored";
+  warning: Warning;
+} | {
+  /** The Caller, as `Caller` displays. */
   by: string;
   changes: ConfigChange[];
-  name: "config_applied";
-} | {
-  /** The Caller, as `Caller` displays. */
-  by: string;
   /** Dotted keys as the save named them. */
   keys: string[];
-  name: "settings_saved";
-  /**
-   * Each setting under `keys` with its value before and after. Empty in Events logged
-   * by an older build.
-   */
+  name: "config.updated";
+  /** Each setting under `keys` with its value before and after. */
   values: ChangedValue[];
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "secret_saved";
+  name: "secret.saved";
   secret: string;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "secret_removed";
+  name: "secret.removed";
   secret: string;
 } | {
   /** The User who allowed or made it, as `Caller` displays. */
   by: string;
-  name: "token_added";
+  name: "token.added";
   /** The Token's name: the agent's, or as typed. */
   token: string;
   token_id: TokenId;
@@ -2554,7 +2571,7 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "token_revoked";
+  name: "token.removed";
   /** The Token's name: the agent's. */
   token: string;
   token_id: TokenId;
@@ -2563,40 +2580,37 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "user_removed";
+  name: "user.removed";
   user_id: UserId;
   /** What Activity called them: their display name, else their email. */
   user_name: string;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "user_added";
+  name: "user.added";
   /** The User's email. */
   user: string;
   user_id: UserId;
-  /** What Activity called them when added, as `user_removed`'s. None: logged before */
-  user_name?: string | null;
+  /** What Activity called them when added, as `user.removed`'s. */
+  user_name: string;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
   /** The new display name, when it changed. */
   display_name: string | null;
-  name: "user_changed";
+  name: "user.changed";
   /** The password changed. */
   password: boolean;
   /** The User's email. */
   user: string;
   user_id: UserId;
-  /**
-   * What Activity called them before the change, as `user_removed`'s. None: logged
-   * by an older build.
-   */
-  user_name?: string | null;
+  /** What Activity called them before the change, as `user.removed`'s. */
+  user_name: string;
 } | {
   /** The Caller who picked it, as `Caller` displays; none when Decide chose it. */
   by: string | null;
   job_id: JobId;
-  name: "release_chosen";
+  name: "title.matched";
   /** Every Part the Release holds that the Job takes. */
   parts: Part[];
   release_id: ReleaseId;
@@ -2604,17 +2618,14 @@ export type LoggedEvent = {
   title: Title;
   /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
-  /**
-   * Why Decide chose it, from the Job's `chosen` step. None: a person's pick, or
-   * logged by an older build.
-   */
+  /** Why Decide chose it, from the Job's `chosen` step. None: a person's pick. */
   why?: ChosenWhy | null;
 } | {
   indexer_id: IndexerId;
   job_id: JobId;
   /** `Level 1, 2160p`, from Decide's step; none when no step of the Job judged it. */
   level_name: string | null;
-  name: "release_shadowed";
+  name: "title.shadow_matched";
   parts: Part[];
   /** Read from the name; `size` is bytes per Part. */
   quality: Quality;
@@ -2630,7 +2641,7 @@ export type LoggedEvent = {
 } | {
   client_download_id: ClientDownloadId;
   job_id: JobId;
-  name: "release_grabbed";
+  name: "title.download_started";
   parts: Part[];
   release_id: ReleaseId;
   release_name: string;
@@ -2641,15 +2652,12 @@ export type LoggedEvent = {
   /** The files placed, absolute, as Bowerbird sees them. */
   files: string[];
   job_id: JobId;
-  name: "release_placed";
+  name: "title.placed";
   parts: Part[];
   release_id: ReleaseId;
   release_name: string;
-  /**
-   * The Library files an upgrade's placement replaced. None: logged by an older build,
-   * when a placement did not name them.
-   */
-  replaced: ReplacedFile[] | null;
+  /** The Library files an upgrade's placement replaced. */
+  replaced: ReplacedFile[];
   title: Title;
   /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
@@ -2661,7 +2669,7 @@ export type LoggedEvent = {
   by: string | null;
   cause: RefusalCause;
   job_id: JobId;
-  name: "release_refused";
+  name: "title.refused";
   parts: Part[];
   reason: string;
   release_id: ReleaseId;
@@ -2672,7 +2680,7 @@ export type LoggedEvent = {
 } | {
   cause: RefusalCause;
   job_id: JobId;
-  name: "download_replaced";
+  name: "title.download_replaced";
   parts: Part[];
   reason: string;
   release_id: ReleaseId;
@@ -2682,24 +2690,10 @@ export type LoggedEvent = {
   /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
 } | {
-  job_id: JobId;
-  name: "part_needs_help";
-  part: Part;
-  reason: string;
-  /** The Releases refused in a row, newest first. */
-  release_names: string[];
-  title: Title;
-  /** The Want the Job is for; none for an upgrade of a Title with no Want. */
-  want_id: WantId | null;
-} | {
   /** The Caller, as `Caller` displays. */
   by: string;
   cleared: number;
-  name: "refusal_cleared";
-  part: Part;
-  title: Title;
-} | {
-  name: "part_available";
+  name: "title.refusal_cleared";
   part: Part;
   title: Title;
 } | {
@@ -2711,9 +2705,7 @@ export type LoggedEvent = {
   /** Files already recorded by an earlier scan or placement. */
   known: number;
   media_path_id: MediaPathId;
-  name: "library_scanned";
-  /** Titles an earlier version's scan gave a Profile; 0 since. */
-  profiled: number;
+  name: "media_path.scanned";
   /**
    * Files found replaced at their own path, as they were recorded; what is there now
    * counts in `adopted`.
@@ -2723,63 +2715,49 @@ export type LoggedEvent = {
   titles: number;
   unmatched: number;
 } | {
-  /** The Caller, as `Caller` displays. */
-  by: string;
-  media_path_id: MediaPathId;
-  name: "library_adopted";
-  /** Relative to the Media path. */
-  path: string;
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
+  /** What an Import moved, e.g. `2 files moved here from Dune (1984)`. */
+  change: string | null;
+  /** The one file a person matched; none for an Import's. */
+  file: MatchedFile | null;
+  name: "title.file_matched";
   title: Title;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
   media_path_id: MediaPathId;
-  name: "library_ignored";
+  name: "library.ignored";
   path: string;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
   media_path_id: MediaPathId;
-  name: "library_unignored";
+  name: "library.unignored";
   path: string;
 } | {
-  indexer_id: IndexerId;
-  name: "feed_gap";
-  /** Pages read without reaching the Cursor. */
-  pages: number;
-  /** RFC 3339, UTC: the last poll that read the Feed up to its Cursor. */
-  since: string | null;
-} | {
-  /** The Caller, as `Caller` displays. */
-  by: string;
-  hosts: string[];
-  indexer_id: IndexerId;
-  name: "indexer_tested";
-  /** The Tracker or its Adapter as given in the call, not as saved. */
-  unsaved: boolean;
-} | {
   /** The Caller, as `Caller` displays. */
   by: string;
   indexer_id: IndexerId;
-  name: "sign_in_hold_cleared";
+  name: "tracker.auth_hold_cleared";
 } | {
   /** The Sink's Config kind, e.g. `jellyfin_sink`. */
   kind: string;
-  name: "sink_failing";
+  name: "sink.failed";
   reason: string;
   /** Not `id`, which is the Event's own beside it in a [`crate::LoggedEvent`]. */
   sink_id: ConfigItemId;
 } | {
   events: number;
   jobs: number;
-  name: "history_pruned";
+  name: "history.pruned";
 } | {
   /** The Caller of `schedule_run`; none when it ran on time. */
   by: string | null;
   /** What started it, when neither its time nor a Caller did. */
   cause: RunCause | null;
   failed: boolean;
-  name: "schedule_ran";
+  name: "schedule.ran";
   /** What the run did, or why it failed, in a few words. */
   outcome: string;
   run_id: ScheduleRunId;
@@ -2791,7 +2769,7 @@ export type LoggedEvent = {
 } | {
   by: string;
   enabled: boolean;
-  name: "schedule_changed";
+  name: "schedule.changed";
   /** RFC 3339, UTC; absent while off. */
   next_run_at: string | null;
   schedule: ScheduleName;
@@ -2799,30 +2777,20 @@ export type LoggedEvent = {
   when: Span;
 } | {
   by: string;
-  name: "onboarding_skipped";
+  name: "onboarding.skipped";
 } | {
   /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   files_adopted: number;
   files_outside: number;
   films: number;
-  name: "import_finished";
+  name: "import.finished";
   shows: number;
   tags_added: number;
   titles_added: number;
   /** Set Locked. */
   titles_set: number;
   wants_added: number;
-} | {
-  /** Parts added to them. */
-  added: number;
-  /** The Caller, as `Caller` displays. */
-  by: string;
-  failed: RefreshFailure[];
-  name: "shows_refreshed";
-  /** Parts whose release dates changed. */
-  redated: number;
-  refreshed: number;
 });
 
 export type MatchAttempt = {
@@ -2849,6 +2817,13 @@ export type MatchAttempt = {
   /** The pending Want; absent for a Title a scan adopted, which has none. */
   want_id: WantId | null;
   year: number | null;
+};
+
+/** The file a `title.file_matched` names. */
+export type MatchedFile = {
+  media_path_id: MediaPathId;
+  /** Relative to the Media path. */
+  path: string;
 };
 
 /** A `media_file_` id. */
@@ -3496,16 +3471,6 @@ export type RecordKind = "grabbed" | "imported" | "failed" | "deleted";
 export type RecordedResponse = {
   function: RequestFunction;
   response: SiteResponseInput;
-};
-
-/**
- * A show a refresh of every show could not refresh: the source did not answer for it, or
- * the store refused its answer.
- */
-export type RefreshFailure = {
-  error: string;
-  name: string;
-  title_id: TitleId;
 };
 
 export type RefreshedTitle = {
@@ -6982,7 +6947,7 @@ export type TitleSetPickOutput = {
 
 export type TitleSetProfileOutput = {
   /**
-   * What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
+   * What its Events say, e.g. `profile none → hd ·
    * not searched: no Tracker`; null when the call changed nothing.
    */
   change: string | null;
@@ -7313,7 +7278,7 @@ export type EventListInput = {
   before?: EventId | null;
   /** The page's size. */
   limit?: number;
-  /** Only Events with one of these names, e.g. `["want_added"]`. */
+  /** Only Events with one of these names, e.g. `["title.requested"]`. */
   names?: string[];
   /** The previous page's `next_offset`. */
   offset?: number;

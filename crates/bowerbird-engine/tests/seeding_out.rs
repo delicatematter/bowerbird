@@ -165,7 +165,7 @@ async fn refusal_cause(world: &World) -> Option<String> {
         .call(|c| {
             Ok(c.query_row(
                 "SELECT json_extract(payload, '$.cause') FROM event
-                 WHERE name IN ('release_refused', 'download_replaced')",
+                 WHERE name IN ('title.refused', 'title.download_replaced')",
                 [],
                 |row| row.get(0),
             )

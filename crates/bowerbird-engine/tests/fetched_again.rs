@@ -228,7 +228,7 @@ impl Library {
 
     /// Answers the open `file_incomplete` with `want`, which adds the Title's Want.
     async fn want_it_again(&self) -> Value {
-        self.answer_want("want_added").await
+        self.answer_want("title.requested").await
     }
 
     /// Answers the open `file_incomplete` with `want`, logging `want_event` for the Want.
@@ -239,9 +239,9 @@ impl Library {
         let input = json!({ "warning_id": warning["id"], "answer": "want" });
         let answered = self.call("warning_answer", input).await;
         let logged = self.event_names().await.split_off(before);
-        assert_eq!(logged[..2], ["warning_answered", want_event], "{logged:?}");
+        assert_eq!(logged[..2], ["warning.answered", want_event], "{logged:?}");
         assert!(
-            !logged.iter().any(|name| name == "want_fulfilled"),
+            !logged.iter().any(|name| name == "title.completed"),
             "nothing is fulfilled yet: {logged:?}"
         );
         answered
@@ -498,7 +498,7 @@ async fn a_canceled_want_leaves_the_broken_files_warning_until_fetched_gone_or_w
                 let offered = library.offered().await.0;
                 assert_eq!(offered, json!(["want"]), "scanned: raised once");
                 // The canceled Want reopens.
-                library.answer_want("want_changed").await;
+                library.answer_want("title.reopened").await;
                 library.film_arrives().await;
                 continue;
             }

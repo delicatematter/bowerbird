@@ -420,14 +420,14 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
         "one cadence from the change"
     );
 
-    let logged = h.events("schedule_changed").await;
+    let logged = h.events("schedule.changed").await;
     let at = ScheduleRef::Id(scan.id.clone());
     let set = |on, when| h.schedules.set(&at, on, Some(when), "test".into());
     let (again, change) = set(Some(true), half_hour).await.unwrap();
     assert_eq!(change, None, "set again");
     let kept = again.next_run_at.as_deref().and_then(date::seconds);
     assert_eq!(kept, Some(next), "set again");
-    assert_eq!(h.events("schedule_changed").await, logged, "set again");
+    assert_eq!(h.events("schedule.changed").await, logged, "set again");
     let refused = set(None, Span::ZERO).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::InvalidInput, "a bad time");
 
@@ -509,12 +509,12 @@ async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
         "the last run is the one that did nothing"
     );
     assert!(retention.runs[0].finished_at.is_some());
-    assert_eq!(h.events("schedule_ran").await, 0);
+    assert_eq!(h.events("schedule.ran").await, 0);
 
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     h.run_to_end(&scan.id).await;
     assert_eq!(
-        h.events("schedule_ran").await,
+        h.events("schedule.ran").await,
         1,
         "a run that did something logs one"
     );
@@ -555,7 +555,7 @@ async fn an_unknown_key_in_a_stored_schedule_is_ignored_and_gone_after_its_next_
 
 /// A long run answers at once, as started. While it runs, a second call is refused and a
 /// due run is not started beside it. Its end is read from `schedule_list` and its
-/// `schedule_ran`, and the next run counts from it.
+/// `schedule.ran`, and the next run counts from it.
 #[tokio::test(start_paused = true)]
 async fn run_now_answers_at_once_and_its_end_is_read_later() {
     let h = harness();
@@ -595,7 +595,7 @@ async fn run_now_answers_at_once_and_its_end_is_read_later() {
         others.all(|run| run.outcome.is_some()),
         "others ran: {due:?}"
     );
-    let logged = h.events("schedule_ran").await;
+    let logged = h.events("schedule.ran").await;
 
     drop(held);
     let ended = h.schedules.ended(&started.id).await.unwrap();
@@ -603,7 +603,7 @@ async fn run_now_answers_at_once_and_its_end_is_read_later() {
     let listed = h.schedule(ScheduleName::LibraryScan).await;
     assert_eq!(listed.running_since, None, "ended");
     assert_eq!(listed.runs[0].outcome.as_deref(), Some("done"), "ended");
-    assert_eq!(h.events("schedule_ran").await, logged + 1, "ended");
+    assert_eq!(h.events("schedule.ran").await, logged + 1, "ended");
     let runs = h.runs_of(ScheduleName::LibraryScan);
     assert_eq!(runs, 1, "the due run was not started beside it");
     let next = h.next_run(ScheduleName::LibraryScan).await.unwrap();

@@ -347,7 +347,7 @@ The search is never narrower than its placeholder. A long account name gives way
 ## Warnings
 
 ### Dismissing a Warning is stored and logged
-**Chose:** `warning_dismiss` records who and when on the Warning, and logs `warning_dismissed`. Raising the Warning again clears it.
+**Chose:** `warning_dismiss` records who and when on the Warning, and logs `warning.dismissed`. Raising the Warning again clears it.
 **Over:** a Nudge; hiding it in one browser.
 **Because:** every other change of a Warning is an Event, and pages already re-read on those. A dismissal kept in one browser would show the Warning again on the next device.
 **Revisit if:** dismissals crowd Activity.

@@ -312,7 +312,7 @@ async fn a_deleted_file_is_upgraded_as_none_and_a_removal_names_it_files_not_fou
         let open = lib.open_warnings(WarningKind::FileGone).await;
         assert_eq!(open, [], "{at}");
         let closed = lib.count(
-            "SELECT count(*) FROM event WHERE name = 'warning_closed'
+            "SELECT count(*) FROM event WHERE name = 'warning.closed'
                  AND json_extract(payload, '$.warning.kind') = 'file_gone'",
         );
         assert_eq!(closed.await, which as i64 + 1, "raised and closed for {at}");
