@@ -1,5 +1,5 @@
 //! Marks, Keep and approval through the operations, the timer, the `enumerate` pass, and each way
-//! files go (BEHAVIORS.md 5.53, 5.54, 5.55).
+//! files go (BEHAVIORS.md 5.54, 5.55).
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"

@@ -442,7 +442,7 @@ mod tests {
             );
             assert_eq!(pass(c).0, 1);
             let two = ("Marrow".to_owned(), Some(2));
-            assert_eq!(marks(c), [two.clone()]);
+            assert_eq!(marks(c), std::slice::from_ref(&two));
             save(
                 c,
                 "titles",

@@ -122,10 +122,12 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 ### Watch data is one whole pass, matched by ids
 **Chose:** the `watch_sync` Schedule runs every 6 hours, and at once when a server's `sync_watch_data` turns on. It replaces the `watched` table whole, and only when every call worked.
 
-- For Jellyfin it calls `GET /Users`, then per user `GET /Items?Filters=IsPlayed`, 500 a page, then `GET /Items?Ids=` for the shows those episodes belong to.
+- For Jellyfin it calls `GET /Users`, then per user `GET /Items` for films and episodes, played or not, 500 a page, then `GET /Items?Ids=` for the shows those episodes belong to.
 - A Title matches an item by the ids both hold, none differing.
 - An episode matches by TheTVDB's id when both hold one, else by season and number.
-- A pass that goes past 200 pages for one user stops as failed.
+- A pass that goes past 1,000 pages for one user stops as failed.
+- A Title a player lists and nobody played has a row that says so. Automations read it; pages count it as not watched.
+- Plex gives the plays of one account, the token's.
 
 **Over:** reading each Title's item on its own; merging a pass into the rows before; keeping the rows a failed pass did not reach.
 **Because:** one paged read per user is a few calls for any Library. Only a whole pass removes a play someone took back in the player, and a half-read pass would read as never watched. Names collide; ids do not.
