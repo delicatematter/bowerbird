@@ -59,7 +59,7 @@ pub enum Event {
         want: Want,
     },
     /// A person or agent picked the Want's match, and the metadata source filled in the Title
-    /// and its Parts. The worker's own look-up logs nothing.
+    /// and its Parts. A match nobody picked logs nothing.
     #[serde(rename = "title.identified")]
     TitleIdentified {
         /// The Caller, as `Caller` displays.

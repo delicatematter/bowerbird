@@ -882,8 +882,16 @@ mod tests {
         };
 
         let first = [refreshed, identified];
-        for (tmdb_id, by, expected) in [(1, None, &[refreshed][..]), (2, Some("a"), &first)] {
-            let input = film(&format!("Salt {tmdb_id}"), tmdb_id);
+        for (tmdb_id, by_ids, by, expected) in [
+            (1, false, None, &[refreshed][..]),
+            (2, false, Some("a"), &first),
+            (5, true, None, &first),
+            (6, true, Some("a"), &first),
+        ] {
+            let mut input = film(&format!("Salt {tmdb_id}"), tmdb_id);
+            if !by_ids {
+                input.ids = ExternalIds::default();
+            }
             let want = want::add_picked(c, &bus, input, &none, &places, &adopts, "a").unwrap();
             let entry = entry(tmdb_id);
             want::match_title(
@@ -898,7 +906,11 @@ mod tests {
                 by,
             )
             .unwrap();
-            assert_eq!(fired(c), expected, "a Want's match by {by:?}");
+            assert_eq!(
+                fired(c),
+                expected,
+                "a Want's match by {by:?}, added by ids: {by_ids}"
+            );
         }
         for (tmdb_id, by, expected) in [(3, None, &[refreshed][..]), (4, Some("a"), &first)] {
             let input = film(&format!("Salt {tmdb_id}"), tmdb_id);

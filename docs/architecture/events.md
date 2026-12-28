@@ -108,7 +108,7 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Because:** a Job's steps are not in the Event, so Activity would need one more read per line.
 
 ### The Add dialog's match folds into the add
-**Chose:** `title.identified` keeps the Caller of the `title_update` that matched it. The worker's own match logs nothing and sends a Nudge. Activity hides that line only when the Title's next older Event in the list is the same Caller's `title.requested`. A later match, as from the Title's page, keeps its line.
+**Chose:** `title.identified` keeps the Caller of the `title_update` that matched it. The worker's match logs it too, for the Caller who added the Want by its ids, as it can come before that `title_update`; any other match of the worker logs nothing and sends a Nudge. Activity hides that line only when the Title's next older Event in the list is the same Caller's `title.requested`. A later match, as from the Title's page, keeps its line.
 **Over:** logging that match with no `by`; matching inside `title_create`.
 **Because:** the person asked for both, so the log stays true for agents, and the page shows one line for one click. Matching inside `title_create` would make the add wait for the metadata source.
 

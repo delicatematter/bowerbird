@@ -191,6 +191,62 @@ async fn a_match_after_the_workers_to_the_same_entry_changes_nothing() {
     assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
 }
 
+/// An add by an entry's ids fires `title.identified` once and logs one Event of that name, whether
+/// the worker or the add's own match comes first, and also when only the worker matches.
+#[tokio::test(start_paused = true)]
+async fn an_add_by_its_ids_fires_title_identified_once() {
+    for steps in [&["worker", "match"][..], &["match", "worker"], &["worker"]] {
+        for (picked, times) in [(true, 1), (false, 0)] {
+            if !picked && steps.contains(&"match") {
+                continue;
+            }
+            let source = dune();
+            let rig = Rig::with(World::new(), hd(), |plugins| {
+                plugins.metadata_source = source.clone();
+            });
+            let tell = serde_json::from_value(json!({
+                "name": "Tell", "triggers": ["title.identified"],
+                "form": {"webhook": true}, "webhook": {"url": "https://one.example/"},
+            }));
+            let tell: bowerbird_automations::Automation = tell.unwrap();
+            let id = bowerbird_core::id::AutomationId::new("one");
+            (rig.store)
+                .call(move |c| bowerbird_wants::automation::write(c, &id, &tell))
+                .await
+                .unwrap();
+            let mut input = json!({"kind": "film", "name": "Dune", "year": 2021,
+                "profile_id": "hd"});
+            if picked {
+                input["ids"] = json!({"tmdb_id": 438_631});
+            }
+            let added = rig.call("title_create", input).await;
+            for step in steps {
+                if *step == "worker" {
+                    let now = bowerbird_core::date::now_seconds();
+                    rig.engine.pace_at(now).await;
+                } else {
+                    let ids = json!({"tmdb_id": 438_631});
+                    let asked = json!({"title_id": added["title"]["id"], "match_ids": ids});
+                    rig.call("title_update", asked).await;
+                }
+            }
+            let got = rig
+                .call("title_read", json!({"want_id": added["id"]}))
+                .await;
+            assert_eq!(got["want"]["matched"], true, "{steps:?}");
+            let counted = (rig.store).call(|c| {
+                let count = |sql| c.query_row(sql, [], |row| row.get::<_, u32>(0));
+                Ok((
+                    count("SELECT count(*) FROM webhook")?,
+                    count("SELECT count(*) FROM event WHERE name = 'title.identified'")?,
+                ))
+            });
+            let counted = counted.await.unwrap();
+            assert_eq!(counted, (times, times), "{steps:?}, picked {picked}");
+        }
+    }
+}
+
 /// A canceled Want's running Download leaves the client at the round its cancel
 /// wakes, not at the poll an hour on.
 #[tokio::test(start_paused = true)]

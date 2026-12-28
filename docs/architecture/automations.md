@@ -11,7 +11,7 @@ An Automation is one or more triggers, and a form or a Script that says what to 
 | Trigger | Fires |
 |---|---|
 | `title.requested` | once a new Want is written, not in an Import |
-| `title.identified` | when a person or an agent picked the match |
+| `title.identified` | when a person or an agent picked the match, by `title_update` or by the ids of `title_create` (`WantRecord::picked_by`), whichever match comes first |
 | `title.metadata_refreshed` | at a Title's first details, by any way, and at each later look-up |
 | `title.matched` | once a choice is written, before the client gets the Release |
 | `title.download_started` | once the client took it |

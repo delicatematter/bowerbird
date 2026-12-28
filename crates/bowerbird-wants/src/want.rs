@@ -395,7 +395,11 @@ pub fn add_picked(
         Some(id) => read_title(&transaction, &id)?.removed_at.is_some(),
         None => false,
     };
+    let by_ids = !input.ids.is_empty();
     let (id, mut logged) = add_in(&transaction, input, None, picked, adopt_kept_of, Some(by))?;
+    if by_ids {
+        note_picked(&transaction, &id, by)?;
+    }
     let title_id = read_want(&transaction, &id)?.title_id;
     if let Some(media_path_id) = &picked.media_path_id {
         pick_media_path(&transaction, &title_id, media_path_id)?;
@@ -411,6 +415,16 @@ pub fn add_picked(
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
+}
+
+/// Notes on a Want not matched yet that `by` picked its entry.
+fn note_picked(connection: &Connection, id: &WantId, by: &str) -> Result<(), StoreError> {
+    let mut want = read_want(connection, id)?;
+    if !want.matched(&read_title(connection, &want.title_id)?) {
+        want.picked_by = Some(by.to_owned());
+        write_want(connection, &want)?;
+    }
+    Ok(())
 }
 
 /// The Media path `title_id`'s files go to unless its live files are elsewhere.
@@ -771,6 +785,9 @@ pub fn ask_again(
         title.tags.insert(tag.clone(), *origin);
     }
     let tagged = tags_changed(&untagged, &title.title());
+    if !again.ids.is_empty() {
+        note_picked(&transaction, id, by)?;
+    }
     // A canceled Want is looked up once it is reopened ([`widen`]).
     if !want.scope().is_empty() {
         ask_look_up(&transaction, id)?;
@@ -925,9 +942,9 @@ pub(crate) fn publish(bus: &EventBus, logged: Vec<LoggedEvent>) {
 /// Fills an unmatched Want's Title from a metadata source and adds the Parts it lacks,
 /// each `missing` or `unreleased` by its release dates on `today`. When the metadata names
 /// another Title that is the same, the Want moves to that one and its own empty Title is
-/// dropped. Publishes `title.identified`, and `title.completed` when everything is already on
-/// disk; the Want returned is then the one that went. A removed Title it moves to is
-/// brought back with its kept files. `now` is its `matched_at`: a search in the same round,
+/// dropped. Publishes `title.identified` where a Caller picked the entry, and
+/// `title.completed` when everything is already on disk; the Want returned is then the one
+/// that went. A removed Title it moves to is brought back with its kept files. `now` is its `matched_at`: a search in the same round,
 /// at the same `now`, is not from before the match. Take `now` no later than that search.
 #[expect(
     clippy::too_many_arguments,
@@ -957,7 +974,7 @@ pub fn match_title(
     )?;
     transaction.commit()?;
     publish(bus, logged);
-    // The worker's own match logs nothing, so open pages hear of it here.
+    // A match nobody picked logs nothing, so open pages hear of it here.
     if by.is_none() {
         bus.nudge(Nudge::Title {
             title_id: want.title.id.clone(),
@@ -1084,22 +1101,22 @@ pub fn match_title_in(
     if std::mem::take(&mut record.imported) && by.is_none() && !asked {
         found_missing(transaction, &missing_of(transaction, &want.title.id)?)?;
     }
+    let asker = record.picked_by.take();
     write_want(transaction, &record)?;
     let matched = get(transaction, id)?;
     let mut logged = merged_titles;
-    if let Some(by) = by {
+    let picked_by = by.map(str::to_owned).or(asker);
+    let picked = picked_by.is_some();
+    if let Some(by) = picked_by {
         logged.push(event_log::append(
             transaction,
-            &Event::TitleIdentified {
-                by: by.to_owned(),
-                want: matched,
-            },
+            &Event::TitleIdentified { by, want: matched },
         )?);
     }
     logged.extend(unlisted);
     logged.extend(warning::close_no_match(transaction, id)?);
     logged.extend(fulfill(transaction, &want.title.id)?);
-    if by.is_some() {
+    if picked {
         let ran = automation::fire(transaction, Trigger::TitleIdentified, &want.title.id, None)?;
         logged.extend(ran);
     }
@@ -8196,6 +8213,10 @@ pub(crate) struct WantRecord {
     /// look-up is then no background Task, and what the match finds missing is asked for.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub import_asked: bool,
+    /// Who asked for it by an entry's ids, until its match. The worker's match can come before the
+    /// asker's own, so the first of them fires `title.identified` for this Caller.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked_by: Option<String>,
 }
 
 impl WantRecord {
@@ -8224,6 +8245,7 @@ impl WantRecord {
             imported: false,
             from_disk: false,
             import_asked: false,
+            picked_by: None,
         }
     }
 
