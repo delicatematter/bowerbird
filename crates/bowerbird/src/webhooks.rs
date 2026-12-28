@@ -324,6 +324,39 @@ mod tests {
         assert!(got.iter().all(|(_, body)| *body == got[0].1), "one id");
     }
 
+    /// The receiver is back: the older webhooks of that Automation go out with no more wait, and
+    /// those of another go on waiting.
+    #[tokio::test]
+    async fn a_webhook_taken_makes_the_waiting_ones_due() {
+        let (_dir, app) = installed().await;
+        let (url, got) = receiver(&[500, 500, 204]).await;
+        let (down, _) = receiver(&[500]).await;
+        let mut other = automation_to(&down, &json!({}));
+        other["id"] = json!("other");
+        let both = json!({"config": [automation_to(&url, &json!({})), other]});
+        let saved = call(&app, "settings_save", both).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+        let film = async |name: &str| {
+            call(&app, "title_create", json!({"kind": "film", "name": name})).await;
+        };
+        film("Salt").await;
+        film("Sand").await;
+        let now = date::now_seconds();
+        assert_eq!(due(&app, now).await, 4, "two films, two Automations");
+        assert_eq!(due(&app, now).await, 0, "each waits");
+        film("Silt").await;
+        assert_eq!(due(&app, now).await, 2, "the new one of each");
+        assert_eq!(due(&app, now).await, 2, "the two that waited for `url`");
+        assert_eq!(due(&app, now).await, 0, "the other's still wait");
+        let mut titles: Vec<_> = (got.lock().unwrap().iter())
+            .map(|(headers, _)| headers["x-title"].to_str().unwrap().to_owned())
+            .collect();
+        // Those due together are sent together.
+        titles[..2].sort();
+        titles[3..].sort();
+        assert_eq!(titles, ["Salt", "Sand", "Silt", "Salt", "Sand"]);
+    }
+
     /// Each webhook is a Task the pages show. It leaves with its Automation, or once it is canceled,
     /// alone or with all.
     #[tokio::test]

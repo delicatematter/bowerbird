@@ -125,7 +125,8 @@ impl Engine {
         Ok(ran)
     }
 
-    /// Not taken, it is queued again, and waits as a look-up that failed does.
+    /// Not taken, it is queued again, and waits as a look-up that failed does. Taken, those of its
+    /// Automation that wait are due at once: the receiver is back.
     async fn send_webhook<F>(
         &self,
         task: TaskRecord,
@@ -146,6 +147,7 @@ impl Engine {
             }
         };
         let mut error = None;
+        let known = webhook.is_some();
         if let Some(webhook) = webhook {
             error = send(webhook.clone()).await.err();
             if let Some(error) = &error {
@@ -160,7 +162,14 @@ impl Engine {
             }
         }
         let Some(error) = error else {
-            return (store.call(move |c| task::end(c, &task.id, Ok(None)).map(drop))).await;
+            return store
+                .call(move |c| {
+                    if known {
+                        task::wake_put_off(c, &task.id)?;
+                    }
+                    task::end(c, &task.id, Ok(None)).map(drop)
+                })
+                .await;
         };
         let failures = Failures {
             faults: task.failures.faults.saturating_add(1),

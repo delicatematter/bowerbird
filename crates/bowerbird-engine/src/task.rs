@@ -953,6 +953,21 @@ pub(crate) fn put_off(
     Ok(())
 }
 
+/// The put-off Tasks of `id`'s run, kind and Automation may start at once, in the order queued.
+pub(crate) fn wake_put_off(connection: &Connection, id: &TaskId) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE task SET body = json_remove(task.body, '$.not_before')
+         FROM (SELECT run, body FROM task WHERE id = ?1) AS ended
+         WHERE task.run = ended.run AND json_extract(task.body, '$.state') = 'queued'
+             AND json_extract(task.body, '$.change.kind') = json_extract(ended.body, '$.change.kind')
+             AND json_extract(task.body, '$.change.automation_id')
+                 = json_extract(ended.body, '$.change.automation_id')
+             AND json_extract(task.body, '$.not_before') IS NOT NULL",
+        [id],
+    )?;
+    Ok(())
+}
+
 /// The queued and running Tasks of `kind`, in the background or not.
 pub(crate) fn open_tasks(
     connection: &Connection,

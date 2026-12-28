@@ -74,7 +74,7 @@ Rotate in Settings > Advanced makes a new key. Bowerbird signs with it from then
 
 ## What to answer
 
-Answer with a 2xx status within 10 seconds. Anything else counts as failed, a redirect too. The automation then shows Failed, and a Warning says why. Bowerbird sends the same webhook again after 5 minutes, then after 10, and so on up to an hour apart, until your receiver takes it. The Warning closes when a later webhook is taken.
+Answer with a 2xx status within 10 seconds. Anything else counts as failed, a redirect too. The automation then shows Failed, and a Warning says why. Bowerbird sends the same webhook again after 5 minutes, then after 10, and so on up to an hour apart, until your receiver takes it. When it takes one, the others of that automation that wait are sent at once, oldest first. The Warning closes when a later webhook is taken.
 
 The body stays the same at each try, with its `id` and `at`. The signature is new, so its `iat` is the time of that try. Webhooks can arrive out of order.
 
