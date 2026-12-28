@@ -25,7 +25,7 @@ A Profile is a short list of Levels, best first. Each Level is a resolution with
    - `level`: 5000 for each Level above the lowest.
    - `on_target`: 1000 at the target, falling in a straight line to 0 at the Level's min and max.
    - One row each for HDR, Dolby Vision, a TV recording, an upscale, the language's points on `engine.languages`, a whole season, and the Tracker's number for the Kind.
-4. **Better.** A Release is better than the held file when it scores higher from a higher Level, or when it scores at least the Kind's upgrade threshold more (`scoring.films_upgrade_threshold`, `scoring.shows_upgrade_threshold`, 500 unless set). Nothing else counts: on target or off, target or none, HDR or not.
+4. **Better.** A Release is better than the held file when it scores higher from a higher Level, or when it scores at least the Kind's upgrade threshold more (`scoring.films_upgrade_threshold`, `scoring.shows_upgrade_threshold`, 200 unless set). Nothing else counts: on target or off, target or none, HDR or not.
    - The held file is scored from what it measures. Its HDR comes from its headers once read, else from its name. It keeps the Tracker it came from.
    - `full_season` never counts in replacing.
    - A Feed and a search judge every held file alike.
@@ -122,9 +122,9 @@ A Want added after release chooses at once, since its publish time is long past.
 **Because:** an ordered list lets one line outweigh every line below it, however small its gain. A sum weighs them on one scale. `level` is worth 5000, so a higher Level wins on points. `on_target` is graded, so 35 GB and 45 GB around a 40 GB target score 750 each and the larger wins, while 36 GB scores 800 and beats both. A hidden "71.3 against 70.9" explains nothing; named rows do.
 
 ### A replacement must score the upgrade threshold more
-**Chose:** one threshold per Kind, 500 by default, inside a Level, on target or off, HDR or not.
+**Chose:** one threshold per Kind, 200 by default, inside a Level, on target or off, HDR or not.
 **Over:** any higher score; keeping every on-target file; an exception for HDR; an upgrade window inside a Level.
-**Because:** a 23 GB copy is no reason to replace a 22 GB one of the same Level. Closeness to the target is already points, so a rule that keeps on-target files would count it twice. 500 is half of what `on_target` gives. Replacing freely for 48 hours cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept. The cost: an on-target file can be replaced by a copy that scores enough more.
+**Because:** a 23 GB copy is no reason to replace a 22 GB one of the same Level. Closeness to the target is already points, so a rule that keeps on-target files would count it twice. 200 is a fifth of what `on_target` gives. Modeled over two years of Releases, it replaces a file about 0.4 times per Title, and 1 Title in 9 ends off target though a closer Release came out. 500 replaces 0.15 times and leaves 1 in 5 there; 100 replaces 0.6 times and leaves 1 in 14. Replacing freely for 48 hours cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept. The cost: an on-target file can be replaced by a copy that scores enough more.
 
 ### HDR is points, never required
 **Chose:** `hdr`, 200 points, on a Level with `prefer_hdr`.

@@ -135,9 +135,9 @@ const COMPARED: Comparison[] = [
     decided: "score",
     parts: "S05E03",
     reason: "score_up",
-    min_increase: 100,
+    min_increase: 200,
     held: { ...SIDE, score: { total: 541, parts: [] } },
-    release: { ...SIDE, source: "blu_ray", bytes_per_hour: 3_200_000_000, score: { total: 712, parts: [] } },
+    release: { ...SIDE, source: "blu_ray", bytes_per_hour: 3_200_000_000, score: { total: 812, parts: [] } },
   },
 ];
 
