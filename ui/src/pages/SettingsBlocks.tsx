@@ -854,28 +854,26 @@ export function RemoveItem({ kind, id, name, onDeleted }: { kind: string; id: st
   );
 }
 
-/** Delete at the foot of an item's own page: `to`, its list, follows. `text`: what else goes. */
+/** Delete, last in the head of an item's own page: `to`, its list, follows. `text`: what else goes. */
 export function RemovePageItem({ kind, id, name, to, disabled, text }: { kind: string; id: string; name: string; to: string; disabled?: boolean; text?: ReactNode }) {
   return (
-    <div className="page-remove">
-      <ButtonSecondary
-        label={`Delete ${name}`}
-        disabled={disabled}
-        confirm={{ ...deleteOf(`${configKindOne(kind) ?? kind} ${name}`), text }}
-        onClick={async () => {
-          await saveSettings({ config: [{ kind, id, item: null }] });
-          // Past the leave guard: unsaved edits to a deleted item have nothing to keep.
-          redirect(to);
-        }}
-      >
-        Delete…
-      </ButtonSecondary>
-    </div>
+    <ButtonSecondary
+      label={`Delete ${name}`}
+      disabled={disabled}
+      confirm={{ ...deleteOf(`${configKindOne(kind) ?? kind} ${name}`), text }}
+      onClick={async () => {
+        await saveSettings({ config: [{ kind, id, item: null }] });
+        // Past the leave guard: unsaved edits to a deleted item have nothing to keep.
+        redirect(to);
+      }}
+    >
+      Delete…
+    </ButtonSecondary>
   );
 }
 
 /**
- * Add (no `id`) or edit one item of `kind`, in a dialog, or with `back` on its own page, `after` under its Save.
+ * Add (no `id`) or edit one item of `kind`, in a dialog, or with `back` on its own page.
  * `onDone` follows a save nothing refused, and Cancel.
  */
 export function ConfigItemForm(props: {
@@ -885,8 +883,6 @@ export function ConfigItemForm(props: {
   onDone: () => void;
   /** Follows a save nothing refused, before `onDone`. */
   onSaved?: () => void;
-  /** Drawn on the page only (`back`); a dialog has none. */
-  after?: ReactNode;
 }) {
   const { onSaved, onDone } = props;
   return (
@@ -970,7 +966,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const typed = Object.entries(draft.secrets).some(([secret]) => secret.startsWith(`${kind}.${id}.`));
   const previews = kind === LIST && !!list_item && readsAnew(list_item, file?.item as Partial<List> | undefined, typed);
   return back ? (
-    <DraftPage title={adding ? label : id} back={back} submit={submit} ready={ready} after={props.after}>
+    <DraftPage title={adding ? label : id} back={back} submit={submit} ready={ready}>
       {body}
     </DraftPage>
   ) : (

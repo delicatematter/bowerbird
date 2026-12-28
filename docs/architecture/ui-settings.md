@@ -35,10 +35,10 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Over:** a Cancel added page by page.
 **Because:** a page showed Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view.
 
-### A tool that is not a field stands under Save
-**Chose:** on a `FormPage`, Save follows the fields. A Tracker's Delete goes in the `after` slot, under Save.
-**Over:** a tool between the fields and Save.
-**Because:** Save read as part of the tool above it.
+### Delete stands with the page's other actions
+**Chose:** the Delete of the thing a page edits is the last action in its head (`remove` on a `FormPage`).
+**Over:** Delete alone at the foot, under the fields.
+**Because:** a page's buttons were split between its top and its bottom.
 
 ### A list is rows; Add and Edit open the thing's own form
 **Chose:** a list of things (Compare connections, Jellyfin servers, users) is rows with nothing to edit in them. Its add control, such as `Add User`, is at its head and each row's actions at the row's end. Add and Edit open the same form: a `Dialog` for a few fields, a `FormPage` at its own address for a thing with sections. Each form has its own Draft and Save. A confirmed Remove saves at once.

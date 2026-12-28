@@ -184,7 +184,7 @@ function AdapterForm({ id }: { id: string }) {
           return worked;
         })
       }
-      after={removable && <RemovePageItem kind={KIND} id={id} name={name} to={ADAPTERS_LIST} />}
+      remove={removable && <RemovePageItem kind={KIND} id={id} name={name} to={ADAPTERS_LIST} />}
     >
       {body}
     </FormPage>

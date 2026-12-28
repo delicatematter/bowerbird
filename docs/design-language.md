@@ -46,8 +46,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **22. A page names its settings by key or in words,** never both.
 - **18. Every rule holds for the Organizer and the Tuner,** their tables included.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
-- **1. A page has one h1,** its name, with the page's actions at its right.
-  Code: `PageHead` (`page-head.tsx`). Checked.
+- **1. A page has one h1,** its name, with the page's actions at its right. The Delete… of the thing the page edits is the last of them.
+  Code: `PageHead` (`page-head.tsx`); `RemovePageItem` (`pages/SettingsBlocks.tsx`). The h1 is checked.
 - **77. MacBook widths come first: 1512 and 1728 CSS pixels.** Every page looks good at both. Every other width is best effort, and a fix for one never changes the look at these two. A layout change is shown in pictures at both.
   Asked for by `.github/design-review.sh`.
 - **55. Every page shares one column,** `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page sets its own width. Inside the column every box shares its edges. The panel behind a card under the pointer reaches past them by its own edge, so the posters keep to the column.
