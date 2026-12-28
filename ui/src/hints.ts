@@ -255,7 +255,6 @@ export const HINTS: Record<string, string> = {
   "tag_rules.new_only": "The Titles listed here keep the Tags they have.",
   "tag.anime": "Also searched by episode number counted across all seasons.",
   "tag.daily": "Searched by air date, one episode at a time.",
-  "activity.kept_since": "Activity older than `pruning.keep_activity` is deleted.",
 
   // A Title
   "season.no_files": "No files",

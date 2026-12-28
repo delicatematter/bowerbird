@@ -26,7 +26,6 @@ import { CancelDownload } from "../cancel-download";
 import { ChosenReason } from "../chosen-why";
 import { FilterBar, FilterChips, MoreOnScroll } from "../paged-list";
 import { eventList } from "../event-list";
-import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
 import { TrackerName, useNames, useTrackerList } from "../tracker-names";
@@ -215,12 +214,6 @@ export function Activity() {
   };
   const title = read.value.title;
 
-  const kept = read.value.oldest_at && (
-    <span className="muted">
-      Kept since <When at={read.value.oldest_at} />
-      <Help tip="activity.kept_since" about="Kept since" />
-    </span>
-  );
   const pick = (
     <select aria-label="Event" value={filter} onChange={(e) => redirect(addressOf(tab, titleId, e.target.value as Filter))}>
       <option value="">Every Event</option>
@@ -277,7 +270,6 @@ export function Activity() {
     <section>
       <PageHead
         title="Activity"
-        actions={kept}
         tabs={
           <Segmented label="Show">
             {tabs.map(([id, label, count]) => (
