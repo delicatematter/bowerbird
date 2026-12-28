@@ -10871,6 +10871,7 @@ fn held_file(
         several_tracks,
         indexer_id: file.from_tracker().cloned(),
         placed_from: PlacedFrom::of(file),
+        recognized_as: PlacedFrom::recognized(file),
         bytes: file.bytes,
         quality,
         measured,

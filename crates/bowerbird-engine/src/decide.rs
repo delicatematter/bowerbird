@@ -135,6 +135,8 @@ pub(crate) struct Held {
     pub indexer_id: Option<IndexerId>,
     /// `None` for an adopted file.
     pub placed_from: Option<PlacedFrom>,
+    /// The Release an adopted file was recognized as, or that Radarr or Sonarr grabbed it as.
+    pub recognized_as: Option<PlacedFrom>,
     /// How long the file is; a film's pieces together.
     pub bytes: u64,
 }
@@ -1657,6 +1659,7 @@ mod tests {
                 several_tracks: false,
                 indexer_id: None,
                 placed_from: None,
+                recognized_as: None,
                 bytes: gb * GB,
             },
         )])
@@ -2064,6 +2067,7 @@ mod tests {
             several_tracks: false,
             indexer_id: None,
             placed_from: None,
+            recognized_as: None,
             bytes: 0,
         };
         let show = Title {
@@ -2261,6 +2265,7 @@ mod tests {
             several_tracks: false,
             indexer_id: None,
             placed_from: None,
+            recognized_as: None,
             bytes: 0,
         };
         let both = |tag: &str| {
@@ -2357,6 +2362,7 @@ mod tests {
             several_tracks: false,
             indexer_id: None,
             placed_from: None,
+            recognized_as: None,
             bytes: 0,
         };
         let one = |tag: &str| (part_id(9), file(&format!("Show.S04E01.{tag}.WEB-DL-B")));
@@ -2464,6 +2470,7 @@ mod tests {
             several_tracks: false,
             indexer_id: None,
             placed_from: None,
+            recognized_as: None,
             bytes: 0,
         };
         let on_disk: HashMap<PartId, Held> = (parts.iter())
@@ -2620,6 +2627,7 @@ mod tests {
             several_tracks: false,
             indexer_id: None,
             placed_from: None,
+            recognized_as: None,
             bytes: 0,
         };
         let on_disk: HashMap<PartId, Held> = (parts.iter())
@@ -2768,6 +2776,7 @@ mod tests {
             several_tracks: false,
             indexer_id: None,
             placed_from: None,
+            recognized_as: None,
             bytes: 0,
         };
         let held = HashMap::from([
@@ -3429,6 +3438,53 @@ mod tests {
                 "{bytes}: spaces for dots, a size to three digits"
             );
         }
+    }
+
+    /// The list of a magnet or of archives names no video: the name an import stored tells the
+    /// same Release, and another name replaces as before.
+    #[test]
+    fn a_stored_release_name_tells_the_same_file_when_no_list_can() {
+        const NAME: &str = "Dune.2021.1080p.WEB.H.264-GRP";
+        const SPACED: &str = "Dune 2021 1080p WEB H 264-GRP";
+        const ELSE: &str = "Dune.2021.1080p.WEB.H.264-ELSE";
+        const MB: u64 = 1_000_000;
+        let bytes = 6_000 * MB;
+        let grabbed_from = |tracker: Option<&str>| {
+            let mut held = held_file("Dune 1080p", bytes);
+            let file = held.get_mut(&part_id(1)).unwrap();
+            file.indexer_id = Some(IndexerId::new("other"));
+            file.recognized_as = Some(PlacedFrom {
+                name: NAME.into(),
+                indexer_id: tracker.map(IndexerId::new),
+                site_id: None,
+                info_hash: None,
+                bytes: None,
+            });
+            held
+        };
+        let (known, unknown) = (grabbed_from(Some("other")), grabbed_from(None));
+        let none: &[u64] = &[];
+        for (case, held, name, listed_bytes, videos, same) in [
+            ("its name", &unknown, SPACED, bytes + 29 * MB, none, true),
+            ("a new size", &unknown, SPACED, bytes + 31 * MB, none, false),
+            ("repacked", &known, SPACED, bytes + 180 * MB, none, true),
+            ("too large", &known, SPACED, bytes + 300 * MB, none, false),
+            ("another name", &known, ELSE, bytes + MB, none, false),
+            ("a video", &known, SPACED, bytes + MB, &[bytes + 1], false),
+        ] {
+            let one = listed("liked", name, listed_bytes);
+            let (taken, reason, held_as) = against(held, &file_list(&one, videos), one);
+            assert_eq!(held_as, same.then_some(HeldAs::Kept), "{case}");
+            assert_eq!(reason == Some(ComparisonReason::SameFile), same, "{case}");
+            assert_eq!(taken, !same, "{case}");
+        }
+        let one = listed("other", NAME, bytes + 180 * MB);
+        let (_, _, held_as) = against(&known, &file_list(&one, none), one);
+        assert_eq!(held_as, None, "its own Tracker, at another size");
+        let mut one = listed("other", NAME, bytes);
+        one.bytes = None;
+        let (_, _, held_as) = against(&known, &file_list(&one, none), one);
+        assert_eq!(held_as, Some(HeldAs::Kept), "its own Tracker, no size");
     }
 
     /// Trackers pack one upload with or without its sample, so its listed sizes differ.
