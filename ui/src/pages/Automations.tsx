@@ -95,7 +95,7 @@ export function LastRunAt({ loading, run }: { loading: boolean; run?: LastRun | 
   return run ? <When at={run.at} /> : null;
 }
 
-const COLUMNS: Columns = { name: "automations", widths: ["76px", "176px", "222px", null, "clamp(220px, 22.2vw - 116px, 272px)", "158px", "70px"], narrow: ["76px", "150px", "150px", null, "220px", "120px", "70px"] };
+const COLUMNS: Columns = { name: "automations", widths: ["76px", "164px", "222px", null, "clamp(220px, 22.2vw - 116px, 272px)", "120px", "70px"], narrow: ["76px", "150px", "150px", null, "220px", "120px", "70px"] };
 
 export function Automations() {
   const loaded = useAutomationItems();

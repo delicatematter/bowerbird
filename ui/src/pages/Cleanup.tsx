@@ -1,15 +1,16 @@
 // Activity > Cleanup: what Automations marked, with its approval and Keep.
+import { useState } from "react";
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
-import { Empty, ErrorBox, KindMark, Loading, useAction, useLoad } from "../common";
+import { Empty, ErrorBox, KindMark, Loading, toOperationError, useLoad } from "../common";
 import { type LiveMessage, useNow } from "../live";
 import { ListHead } from "../page-head";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { TableRow } from "../table-row";
 import type { CleanupListOutput, LoggedEvent, Pending } from "../types";
-import { cleanupName, dateLabel, daysLabel, seasonLabel, sizeLabel, timeLabel } from "../words";
+import { cleanupName, dateLabel, daysLabel, seasonLabel, shownError, sizeLabel, timeLabel } from "../words";
 
 const CHANGES: LoggedEvent["name"][] = ["title.placed", "title.removed", "title.match_updated", "season.deleted", "media_path.scanned", "config.updated"];
 
@@ -32,14 +33,11 @@ export function Cleanup() {
     idOf: ({ title, season }) => `${title.id} ${season ?? ""}`,
     page: 40,
   });
-  const { error, run } = useAction();
   if (!list.items) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
   if (list.items.length === 0) return <Empty title="Nothing marked for cleanup" />;
-  const keep = ({ title, season }: Pending) => run(() => call("title_update", { title_id: title.id, ...(season === null ? { keep: true } : { seasons_kept: [season] }) }));
   return (
     <>
       <ListHead title="Pending" />
-      {error && <ErrorBox error={error} />}
       <ColumnTable columns={COLUMNS} className="stack">
         <thead>
           <TableRow rowStyle="head">
@@ -53,7 +51,7 @@ export function Cleanup() {
         </thead>
         <tbody>
           {list.items.map((one) => (
-            <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} onKeep={() => void keep(one)} />
+            <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} />
           ))}
         </tbody>
       </ColumnTable>
@@ -62,11 +60,21 @@ export function Cleanup() {
   );
 }
 
-function Row({ one, onKeep }: { one: Pending; onKeep: () => void }) {
+function Row({ one }: { one: Pending }) {
   const { title, season, bytes, added_at, marked_at, approved_at } = one;
   const name = cleanupName(title.name, season);
+  const [refused, setRefused] = useState<string>();
+  const keep = async () => {
+    try {
+      await call("title_update", { title_id: title.id, ...(season === null ? { keep: true } : { seasons_kept: [season] }) });
+      setRefused(undefined);
+    } catch (error) {
+      setRefused(shownError(toOperationError(error).message));
+    }
+    return undefined;
+  };
   return (
-    <TableRow rowStyle="plain">
+    <TableRow rowStyle="plain" opens>
       <td>
         <span className="event-title">
           <KindMark kind={title.kind} />
@@ -77,14 +85,23 @@ function Row({ one, onKeep }: { one: Pending; onKeep: () => void }) {
           </span>
         </span>
       </td>
-      <td data-label="Size">{sizeLabel(bytes)}</td>
-      <td data-label="Added">{dateLabel(added_at)}</td>
-      <td data-label="Marked">
-        <Days at={marked_at} />
-      </td>
-      <td data-label="Approval" className={approved_at ? "tone-info" : undefined}>
-        <Approval one={one} />
-      </td>
+      {/* In the room of the four, so the row keeps its height (rule 34). */}
+      {refused ? (
+        <td colSpan={4} className="tone-error" role="alert">
+          {refused}
+        </td>
+      ) : (
+        <>
+          <td data-label="Size">{sizeLabel(bytes)}</td>
+          <td data-label="Added">{dateLabel(added_at)}</td>
+          <td data-label="Marked">
+            <Days at={marked_at} />
+          </td>
+          <td data-label="Approval" className={approved_at ? "tone-info" : undefined}>
+            <Approval one={one} />
+          </td>
+        </>
+      )}
       <td className="row-actions">
         {!approved_at && (
           <ButtonSecondary
@@ -95,7 +112,7 @@ function Row({ one, onKeep }: { one: Pending; onKeep: () => void }) {
             Approve…
           </ButtonSecondary>
         )}
-        <ButtonSecondary label={`Keep ${name}`} onClick={onKeep}>
+        <ButtonSecondary label={`Keep ${name}`} ask={keep}>
           Keep
         </ButtonSecondary>
       </td>

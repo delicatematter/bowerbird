@@ -6,7 +6,7 @@ import { call } from "./api";
 import { ErrorBox, Spinner, useLoad, useMediaPaths } from "./common";
 import { deleteOf } from "./confirm";
 import { ACTION_NAMES, ACTIONS, isEmpty, isSwitch, type ActionName, type AutomationForm } from "./automations";
-import { addedAndRemoved, FACTS, factInfo, offered, TAG_FACTS, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
+import { addedAndRemoved, FACTS, factInfo, offered, SIZE_WORDS, TAG_FACTS, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
 import { FieldError } from "./fields";
 import { LIST } from "./lists";
 import { configApplied } from "./live";
@@ -201,21 +201,23 @@ function ListChips({ values, isNew, onChange }: { values: string[]; isNew?: IsNe
 /** Enter adds what is typed, and so does leaving the box, so Done never drops a value. */
 function ValueChips({ fact, values, isNew, full, onChange }: { fact: string; values: string[]; isNew?: IsNew; full: boolean; onChange: (values: string[]) => void }) {
   const [typed, setTyped] = useState("");
+  const [unit, setUnit] = useState("GB");
   const list = useId();
   const info = factInfo(fact);
-  const number = info?.holds === "number";
+  const number = info?.holds === "number" || (info?.holds === "held" && !info.words);
   const label = `Add ${info?.word ?? "value"}`;
   const mediaPaths = useMediaPaths();
   const known = offered(fact, mediaPaths.status === "ready" ? mediaPaths.value.tags : []);
   const add = () => {
-    const value = valueOf(fact, typed);
+    const value = valueOf(fact, typed, unit);
     setTyped("");
     if (value !== "" && !values.includes(value)) onChange([...values, value]);
   };
   return (
     <Chips values={values} isNew={isNew} of={info?.word ?? "value"} word={(value) => valueWord(fact, value)} or onRemove={(value) => onChange(without(values, value))}>
       {!full && (
-        <div className="toolbar">
+        // Not on the way to the unit, which says what the number is.
+        <div className={number ? "unit-input" : "toolbar"} onBlur={(event) => event.currentTarget.contains(event.relatedTarget) || afterPress(add)}>
           <input
             type="text"
             aria-label={label}
@@ -226,13 +228,19 @@ function ValueChips({ fact, values, isNew, full, onChange }: { fact: string; val
             value={typed}
             disabled={fact === ""}
             onChange={(event) => setTyped(event.target.value)}
-            onBlur={() => afterPress(add)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
               event.preventDefault();
               add();
             }}
           />
+          {info?.size && (
+            <select className="unit unit-menu" aria-label={`${label} unit`} value={unit} onChange={(event) => setUnit(event.target.value)}>
+              {SIZE_WORDS.map((one) => (
+                <option key={one}>{one}</option>
+              ))}
+            </select>
+          )}
           {known.length > 0 && (
             <datalist id={list}>
               {known.map((one) => (

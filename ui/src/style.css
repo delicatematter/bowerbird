@@ -9377,6 +9377,11 @@ button.bin-button:active {
   gap: var(--space-5);
 }
 
+/* Its text on one line with the other cells': the mark would lift it a pixel. */
+.event-title {
+  vertical-align: top;
+}
+
 @media (max-width: 60rem) {
   .automation-page .settings-form,
   .action-fields {

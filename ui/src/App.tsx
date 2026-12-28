@@ -221,7 +221,7 @@ function ActivityLink({ current }: { current: boolean }) {
   return (
     <Link to="/activity" current={current}>
       <span className="nav-word">Activity</span>
-      <NavCount count={waiting} words={`${waiting} pending cleanup`} />
+      <NavCount count={waiting} words={`${countOf(waiting, "mark")} waiting for approval`} />
     </Link>
   );
 }

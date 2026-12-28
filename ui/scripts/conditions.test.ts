@@ -19,6 +19,10 @@ test("a language or country is kept as its code and read as its name", () => {
   assert.equal(valueWord("original_language", "ja"), "Japanese");
   assert.equal(valueWord("country", "NO"), "Norway");
   assert.equal(valueWord("show_type", "talk_show"), "Talk show");
+  assert.equal(valueWord("size_gb", "40"), "40 GB");
+  assert.equal(valueWord("size_gb", valueOf("size_gb", "1.5", "TB")), "1.5 TB");
+  assert.equal(valueOf("size_gb", "500", "MB"), "0.5");
+  assert.equal(valueOf("size_gb", "a lot"), "a lot");
 });
 
 test("another fact keeps the test and values it takes too, and no others", () => {

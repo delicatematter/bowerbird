@@ -1,6 +1,6 @@
 // What a form tests of a Title and does to its Tags, as every page edits and words it.
 // node --test runs this file, and node needs the extension on a runtime import.
-import { typedName } from "./words.ts";
+import { gbOf, gbText, typedName } from "./words.ts";
 
 export type Condition = { fact: string; test: string; values: string[] };
 export type Rule = { match?: "all" | "any"; conditions?: Condition[]; add?: string[]; add_facts?: string[]; remove?: string[] };
@@ -25,7 +25,9 @@ export function newItemId(name: string, taken: string[], unnamed: string): strin
   return id;
 }
 
-export type FactInfo = { fact: string; word: string; sample: string; of: "Films and shows" | "Films" | "Shows"; /** `held`: known only of what is held, one film, show or season at a time. */ holds: "text" | "word" | "language" | "country" | "number" | "held" | "tag" | "list"; words?: string[] };
+export type FactInfo = { fact: string; word: string; sample: string; of: "Films and shows" | "Films" | "Shows"; /** `held`: known only of what is held, one film, show or season at a time. */ holds: "text" | "word" | "language" | "country" | "number" | "held" | "tag" | "list"; words?: string[]; /** A number of GB, typed in any of `SIZE_WORDS`. */ size?: true };
+
+export const SIZE_WORDS = ["TB", "GB", "MB"];
 
 export const FACTS: FactInfo[] = [
   { fact: "kind", word: "Kind", sample: "film, show", of: "Films and shows", holds: "word", words: ["film", "show"] },
@@ -50,7 +52,7 @@ export const FACTS: FactInfo[] = [
   { fact: "days_since_added", word: "Days since added", sample: "90", of: "Films and shows", holds: "held" },
   { fact: "episodes_played", word: "Episodes played", sample: "12", of: "Films and shows", holds: "held" },
   { fact: "episodes_unplayed", word: "Episodes not played", sample: "3", of: "Films and shows", holds: "held" },
-  { fact: "size_gb", word: "Size in GB", sample: "40", of: "Films and shows", holds: "held" },
+  { fact: "size_gb", word: "Size", sample: "40 GB", of: "Films and shows", holds: "held", size: true },
 ];
 
 /** A fact that is added as Tags, by its word. */
@@ -96,8 +98,9 @@ function named(kind: "language" | "country", code: string): string {
 
 /** A condition's value as a person reads it: `ja` is Japanese, `talk_show` is Talk show. */
 export function valueWord(fact: string, value: string): string {
-  const { holds, words } = factInfo(fact) ?? {};
+  const { holds, words, size } = factInfo(fact) ?? {};
   if (words) return capital(value);
+  if (size && Number(value) > 0) return gbText(Number(value));
   if (holds !== "language" && holds !== "country") return value;
   const name = named(holds, value);
   return name === value && value.length > 3 ? capital(value) : name;
@@ -119,9 +122,10 @@ export function offered(fact: string, tags: string[]): string[] {
   return [...new Set((known[holds] ??= codes(holds)).map((one) => one.name))].sort();
 }
 
-/** `typed` as a condition holds it: a language or country by its code. */
-export function valueOf(fact: string, typed: string): string {
+/** `typed` as a condition holds it: a language or country by its code, a size in GB. */
+export function valueOf(fact: string, typed: string, unit = "GB"): string {
   const text = typed.trim().replace(/\s+/g, " ");
+  if (factInfo(fact)?.size && Number(text) > 0) return String(gbOf(`${text}${unit}`) ?? text);
   const holds = factInfo(fact)?.holds;
   if (holds !== "language" && holds !== "country") return text;
   return (known[holds] ??= codes(holds)).find((one) => one.name.toLowerCase() === text.toLowerCase())?.code ?? text;

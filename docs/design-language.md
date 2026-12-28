@@ -438,7 +438,7 @@ What `design-check` lets through, each with its reason:
 
 | Check | Where | Why |
 |---|---|---|
-| `add` | `src/rule-fields.tsx` | The number box of a condition on year, rating or votes: seven digits wide (rule 44), too narrow for `Add Rating`; the row's first box names the fact |
+| `add` | `src/rule-fields.tsx` | The number box of a condition on a number, such as year or days since last play: seven digits wide (rule 44), too narrow for `Add Rating`; the row's first box names the fact |
 | `add` | `src/pages/Tuner.tsx` | The head over a Profile's Levels: its column is as wide as the bin under it, and the range beside it needs the room |
 | `fold` | `src/action-list.tsx` | What an action will do: a row per group, each opening to its lines |
 | `fold` | `src/comparison.tsx (3)` | A comparison, open until closed |

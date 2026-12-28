@@ -1039,6 +1039,15 @@ function sizeText(bytes: number): string {
   return `${Number((bytes / 10 ** power).toFixed(power))} ${unit}`;
 }
 
+/** A condition's size, which it holds as a number of GB: every digit of it, never rounded. */
+export const gbText = (gb: number) => sizeText(Math.round(gb * 1e9));
+
+/** "1.5TB" as a number of GB; null for no size. */
+export function gbOf(text: string): number | null {
+  const bytes = sizeBytes(text);
+  return bytes === null ? null : bytes / 1e9;
+}
+
 /** "Proper" or "Repack" for a redone release; nothing for a first one. */
 export function revisionWord(revision: Revision): string | undefined {
   if (revision.version <= 1) return undefined;
