@@ -35,9 +35,9 @@ impl CallerName {
 
 /// Each of `bys` that is a User or Token id, with its name: a User's display name, else
 /// their email; a Token's name, `removed` once it is revoked or expired at `now`. A removed
-/// User, and a Token that went with them, is named from its `user_removed` or
-/// `token_added` Event. Unlisted: one whose Event retention pruned, or a User removed
-/// before `user_removed` was logged. One read per distinct id, not per Event.
+/// User, and a Token that went with them, is named from its `user.removed` or
+/// `token.added` Event. Unlisted: one whose Event retention pruned, or a User removed
+/// before `user.removed` was logged. One read per distinct id, not per Event.
 pub fn names<'a>(
     connection: &Connection,
     now: i64,
@@ -51,13 +51,13 @@ pub fn names<'a>(
         let name = if let Ok(id) = by.parse::<UserId>() {
             match user::read(connection, &id)? {
                 Some(user) => Some(CallerName::live(user.name())),
-                None => logged(connection, "user_removed", "user_id", "user_name", by)?
+                None => logged(connection, "user.removed", "user_id", "user_name", by)?
                     .map(CallerName::removed),
             }
         } else if let Ok(id) = by.parse::<TokenId>() {
             match token::name(connection, &id, now)? {
                 Some((name, removed)) => Some(CallerName { name, removed }),
-                None => logged(connection, "token_added", "token_id", "token", by)?
+                None => logged(connection, "token.added", "token_id", "token", by)?
                     .map(CallerName::removed),
             }
         } else {

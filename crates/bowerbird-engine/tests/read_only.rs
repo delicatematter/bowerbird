@@ -410,7 +410,7 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
                 },
             )?;
             let Event::WarningRaised { warning } = raised.event else {
-                unreachable!("raise logs warning_raised")
+                unreachable!("raise logs warning.raised")
             };
             Ok((title_id, warning.id))
         })

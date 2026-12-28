@@ -1179,7 +1179,7 @@ pub(crate) fn start_found(
 /// A Job for the Release a person picked, running at Fetch as if Decide had chosen it, for
 /// the Parts it holds, which a person picked for. `steps` say what the pick overrules. It
 /// takes its Parts from a Job that has not chosen ([`take_from`]): a person's pick wins over
-/// an automatic search. Logs `release_chosen` by the Caller who picked, `by`; publish it
+/// an automatic search. Logs `title.matched` by the Caller who picked, `by`; publish it
 /// after commit.
 pub(crate) fn start_picked(
     transaction: &Connection,
@@ -1259,7 +1259,7 @@ pub(crate) fn start_picked(
     let held = (want::parts(transaction, title_id)?.into_iter())
         .filter(|part| parts.contains(&part.id))
         .collect();
-    let event = Event::ReleaseChosen {
+    let event = Event::TitleMatched {
         by: Some(by.to_owned()),
         job_id: id.clone(),
         title: want::title(transaction, title_id)?,
@@ -1781,11 +1781,11 @@ pub(crate) fn apply(
     };
     let mut events = Vec::new();
     for mut event in transition.events {
-        if let Event::ReleasePlaced {
+        if let Event::TitlePlaced {
             replaced: files, ..
         } = &mut event
         {
-            *files = Some(std::mem::take(&mut replaced));
+            *files = std::mem::take(&mut replaced);
         }
         events.push(event_log::append(transaction, &event)?);
     }

@@ -138,12 +138,12 @@ impl Harness {
         self.tracker.fetched.lock().unwrap().clone()
     }
 
-    /// Every `release_shadowed`, oldest first: its id and payload.
+    /// Every `title.shadow_matched`, oldest first: its id and payload.
     async fn shadowed(&self) -> Vec<(String, Value)> {
         self.store
             .call(|c| {
                 let mut statement = c.prepare(
-                    "SELECT id, payload FROM event WHERE name = 'release_shadowed' ORDER BY seq",
+                    "SELECT id, payload FROM event WHERE name = 'title.shadow_matched' ORDER BY seq",
                 )?;
                 let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)));
                 Ok(rows?.collect::<Result<Vec<_>, _>>()?)
@@ -263,7 +263,7 @@ async fn waiting_choices_survive_a_restart_once_each_and_a_better_one_is_still_a
 /// were written, which is one transaction.
 #[tokio::test(start_paused = true)]
 async fn a_restart_mid_round_records_the_choice_exactly_once() {
-    for killed_after in ["release_chosen", "release_shadowed"] {
+    for killed_after in ["title.matched", "title.shadow_matched"] {
         let mut h = Harness::started(Mode::Shadow);
         let start = now();
         let want_id = h.wanted("Dune", 2021, "uhd", start).await;
@@ -275,7 +275,7 @@ async fn a_restart_mid_round_records_the_choice_exactly_once() {
             panic!("{killed_after}: {jobs:?}");
         };
         assert_eq!((&job[1], &job[3]), (&json!("fetch"), &json!(DUNE_HD)));
-        let recorded = killed_after == "release_shadowed";
+        let recorded = killed_after == "title.shadow_matched";
         assert_eq!(
             h.choices().await.len(),
             usize::from(recorded),

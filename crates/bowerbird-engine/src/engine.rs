@@ -131,7 +131,7 @@ pub struct TitleRemoval {
 /// What [`Engine::set_title`] did, so its caller need not read the Event log.
 #[derive(Debug, Default, serde::Serialize, schemars::JsonSchema)]
 pub struct Changed {
-    /// What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
+    /// What its Events say, e.g. `profile none → hd ·
     /// not searched: no Tracker`; null when the call changed nothing.
     pub change: Option<String>,
     /// The Jobs a new Profile judged again or started, for missing Parts and held files, as
@@ -359,19 +359,23 @@ async fn folder_exists(path: &Path) -> bool {
 fn wakes_worker(event: &Event) -> bool {
     matches!(
         event,
-        Event::WantAdded { .. }
-            | Event::WantMatched { by: Some(_), .. }
+        Event::TitleRequested { .. }
+            | Event::TitleIdentified { .. }
             // Any person's edit, so a change of match is searched at once.
-            | Event::TitleChanged { by: Some(_), .. }
-            | Event::WantRescoped { .. }
-            | Event::WantCanceled { .. }
+            | Event::TitleMatchUpdated { by: Some(_), .. }
+            | Event::TitleTagsUpdated { by: Some(_), .. }
+            | Event::TitleProfileUpdated { by: Some(_), .. }
+            | Event::TitleLocked { by: Some(_), .. }
+            | Event::TitleUnlocked { by: Some(_), .. }
+            | Event::TitleScopeUpdated { .. }
+            | Event::TitleRequestCanceled { .. }
             | Event::TitleRemoved { .. }
             | Event::WarningAnswered { .. }
             // A Secret's name says nothing of its user: the client's password may be it.
             | Event::SecretSaved { .. }
             // Ending Onboarding raises what it held back (BEHAVIORS.md 8.12).
             | Event::OnboardingSkipped { .. }
-    ) || matches!(event, Event::SettingsSaved { keys, .. }
+    ) || matches!(event, Event::ConfigUpdated { keys, .. }
     // The round's list says at once whether the client saved answers.
     if keys.iter().any(|key| {
         key == "downloads.client"
@@ -3582,9 +3586,8 @@ impl Engine {
     /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
     /// any search, through the Indexers' rate limits, not left to the Feeds.
     /// Turning locked off searches the same way for what [`search_unlocked`] gives.
-    /// `want_changed` says what it did when the Title has a Want, `title_changed` otherwise; a call
-    /// that changes nothing logs nothing. A Title given its first Want logs `want_added`, then
-    /// `want_changed`. A running Download the new Profile rules out is
+    /// `title.profile_updated`, `title.locked` and `title.unlocked` say what it did; a call that
+    /// changes nothing logs nothing. A Title given its first Want logs `title.requested` before. A running Download the new Profile rules out is
     /// replaced once another is found ([`Engine::ruled_out`]). Answers also the Want it gave
     /// a Title that had none.
     pub async fn set_title(
@@ -3635,22 +3638,30 @@ impl Engine {
                     };
                     let title = want::set_title_in(&transaction, &id, &change)?;
                     let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
-                    let mut said = vec![format!("profile {from} → {profile_id}")];
-                    said.extend(settings_words(&before, &title));
+                    let mut did = Vec::new();
                     let started = match unsearched {
                         None if !searching => Vec::new(),
                         None => {
                             let parts = want::parts(&transaction, &id)?;
                             let started = start_search_now(&transaction, &profiles, &title, None)?;
-                            said.extend(searching_words(&parts, &started));
+                            did.extend(searching_words(&parts, &started));
                             started
                         }
                         Some(reason) => {
-                            said.push(format!("not searched: {}", reason.words()));
+                            did.push(format!("not searched: {}", reason.words()));
                             Vec::new()
                         }
                     };
-                    let said = said.join(" · ");
+                    let profile = format!("profile {from} → {profile_id}");
+                    let settings = settings_words(&before, &title);
+                    let words = |settings: Option<String>| {
+                        (std::iter::once(profile.clone())
+                            .chain(settings)
+                            .chain(did.clone()))
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                    };
+                    let said = words(settings);
                     let Some(want) = want::of_title(&transaction, &id)? else {
                         return Err(StoreError::Conflict(format!(
                             "{} lost the Want it was just given",
@@ -3658,13 +3669,16 @@ impl Engine {
                         )));
                     };
                     let want_id = want.id.clone();
-                    let event = Event::WantChanged {
-                        by: Some(by),
-                        want,
-                        change: said.clone(),
-                    };
                     let mut events = added;
-                    events.push(event_log::append(&transaction, &event)?);
+                    let changed = Event::TitleProfileUpdated {
+                        by: Some(by.clone()),
+                        title: title.clone(),
+                        change: words(None),
+                    };
+                    events.push(event_log::append(&transaction, &changed)?);
+                    if let Some(event) = locked_event(&before, &title, Some(by), None) {
+                        events.push(event_log::append(&transaction, &event)?);
+                    }
                     transaction.commit()?;
                     Ok(Some((title, events, said, started, want_id)))
                 })
@@ -3861,9 +3875,10 @@ impl Engine {
                 };
                 did.extend(unsearched.map(|why| format!("not searched: {}", why.words())));
                 let settings = settings_words(&before, &title);
+                let by = Some(by);
+                let mut changes = Vec::new();
                 let said = match new_profile {
                     Some(to) => {
-                        did.splice(0..0, settings.clone());
                         if !downloading.is_empty() {
                             let n = downloading.len();
                             let judged = if searching {
@@ -3879,44 +3894,41 @@ impl Engine {
                         if unchanged > 0 {
                             did.push(format!("{unchanged} downloading, unchanged"));
                         }
-                        if did.is_empty() {
-                            did.push("nothing to do".into());
-                        }
                         let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
-                        Some(format!("profile {from} → {to} · {}", did.join(" · ")))
+                        let words = |mut did: Vec<String>| {
+                            if did.is_empty() {
+                                did.push("nothing to do".into());
+                            }
+                            format!("profile {from} → {to} · {}", did.join(" · "))
+                        };
+                        changes.push(Event::TitleProfileUpdated {
+                            by: by.clone(),
+                            title: title.clone(),
+                            change: words(did.clone()),
+                        });
+                        changes.extend(locked_event(&before, &title, by, None));
+                        did.splice(0..0, settings.clone());
+                        Some(words(did))
                     }
                     None if unlocked => {
+                        let searched = (!did.is_empty()).then(|| did.join(" · "));
+                        changes.extend(locked_event(&before, &title, by, searched));
                         did.splice(0..0, settings.clone());
                         Some(did.join(" · "))
                     }
-                    None => None,
+                    None => {
+                        changes.extend(locked_event(&before, &title, by, None));
+                        None
+                    }
                 };
-                let want = want::of_title(&transaction, &title_id)?;
-                let by = Some(by);
                 let changed = Changed {
-                    change: said.clone().or_else(|| settings.clone()),
+                    change: said.or(settings),
                     jobs,
                     not_searched: unsearched,
                     searching: !searched.is_empty(),
                 };
-                let event = match (said, settings) {
-                    (Some(change), _) => Some(match want {
-                        Some(want) => Event::WantChanged { by, want, change },
-                        None => Event::TitleChanged {
-                            by,
-                            title: title.clone(),
-                            change,
-                        },
-                    }),
-                    // A change that changed nothing logs nothing.
-                    (None, change) => change.map(|change| Event::TitleChanged {
-                        by,
-                        title: title.clone(),
-                        change,
-                    }),
-                };
-                if let Some(event) = event {
-                    events.push(event_log::append(&transaction, &event)?);
+                for event in &changes {
+                    events.push(event_log::append(&transaction, event)?);
                 }
                 transaction.commit()?;
                 Ok(Some((title, changed, events, nudges)))
@@ -4482,7 +4494,7 @@ impl Engine {
                 "its download is still in the download client",
             );
             choose.release_name = Some(chosen.release.name.clone());
-            let event = Event::ReleaseChosen {
+            let event = Event::TitleMatched {
                 by: None,
                 job_id: job.id.clone(),
                 title: title.clone(),
@@ -4836,7 +4848,7 @@ impl Engine {
         choose.release_name = Some(chosen.release.name.clone());
         choose.detail = Some(Box::new(chosen_detail));
         steps.push(choose);
-        let event = Event::ReleaseChosen {
+        let event = Event::TitleMatched {
             by: None,
             job_id: job.id.clone(),
             title: title.clone(),
@@ -5441,7 +5453,7 @@ impl Engine {
         }
     }
 
-    /// The Shadow choice, recorded as `release_shadowed`; the Job stays at Fetch, waiting.
+    /// The Shadow choice, recorded as `title.shadow_matched`; the Job stays at Fetch, waiting.
     async fn shadow(
         &self,
         job: &Job,
@@ -6023,7 +6035,7 @@ impl Engine {
                 );
                 step.release_name = Some(release.name.clone());
                 steps.push(step);
-                let event = Event::ReleaseGrabbed {
+                let event = Event::TitleDownloadStarted {
                     job_id: job.id.clone(),
                     title: title.clone(),
                     want_id: job.want_id.clone(),
@@ -7037,7 +7049,7 @@ impl Engine {
                 .map(|judged| judged.release.clone())
                 .collect(),
         });
-        let event = Event::DownloadReplaced {
+        let event = Event::TitleDownloadReplaced {
             job_id: job.id.clone(),
             title: title.clone(),
             want_id: job.want_id.clone(),
@@ -7146,7 +7158,7 @@ impl Engine {
             })
         });
         steps.push(step);
-        let events = vec![Event::ReleaseRefused {
+        let events = vec![Event::TitleRefused {
             by: None,
             job_id: job.id.clone(),
             title: title.clone(),
@@ -7371,7 +7383,7 @@ impl Engine {
         );
         replace.release_name = Some(pick.release.name.clone());
         steps.push(replace);
-        let event = Event::DownloadReplaced {
+        let event = Event::TitleDownloadReplaced {
             job_id: job.id.clone(),
             title: title.clone(),
             want_id: job.want_id.clone(),
@@ -7471,7 +7483,7 @@ impl Engine {
             by: cancel.by.clone(),
         }));
         let steps = let_go.step.into_iter().chain([step]).collect();
-        let event = Event::ReleaseRefused {
+        let event = Event::TitleRefused {
             by: Some(cancel.by.clone()),
             job_id: job.id.clone(),
             title: title.clone(),
@@ -8073,7 +8085,7 @@ impl Engine {
                 );
                 transition.events.insert(
                     0,
-                    Event::ReleasePlaced {
+                    Event::TitlePlaced {
                         job_id: job.id.clone(),
                         title: title.clone(),
                         want_id: job.want_id.clone(),
@@ -8082,7 +8094,7 @@ impl Engine {
                         release_name: release.name.clone(),
                         files,
                         // Filled in by the transaction that replaces them.
-                        replaced: Some(Vec::new()),
+                        replaced: Vec::new(),
                     },
                 );
             }
@@ -8694,7 +8706,6 @@ impl Engine {
             return Placing::Canceled;
         }
         let mut media_files = Vec::new();
-        let mut events = Vec::new();
         let mut waiting_pieces: Vec<WaitingPiece> = Vec::new();
         let mut went = false;
         let naming = self.inner.library_config.naming();
@@ -8799,9 +8810,6 @@ impl Engine {
                         tracks: tracks.clone(),
                         piece: piece.map(|(_, number)| number),
                     }));
-                    for part in &parts {
-                        available(&mut events, title, part);
-                    }
                     continue;
                 }
                 Overwrite::Refused(reason) => {
@@ -8905,7 +8913,6 @@ impl Engine {
                     tracks: tracks.clone(),
                     piece: piece.map(|(_, number)| number),
                 });
-                available(&mut events, title, part);
             }
         }
         if went || (!waiting_pieces.is_empty() && !still_loaded(&guard, &media_path_id).await) {
@@ -8952,9 +8959,6 @@ impl Engine {
         }
         if !halved.is_empty() {
             media_files.retain(|file| !halved.contains(&file.part_id));
-            events.retain(|event| {
-                !matches!(event, Event::PartAvailable { part, .. } if halved.contains(&part.id))
-            });
         }
         let no_better_ids: Vec<PartId> = (no_better_parts.iter())
             .flat_map(|(ids, _)| ids.iter().cloned())
@@ -8966,7 +8970,6 @@ impl Engine {
             .collect();
         let placing = if without.is_empty() {
             Placing::Done(Transition {
-                events,
                 media_files,
                 placed_in: Some(media_path.path),
                 ..ended(
@@ -9026,7 +9029,6 @@ impl Engine {
                 let placed = Transition {
                     media_files,
                     placed_in: Some(media_path.path),
-                    events,
                     ..ended(Stage::Place, JobState::Failed, PartState::Missing, steps)
                 };
                 if unmatched {
@@ -9297,7 +9299,7 @@ impl Engine {
                     return Ok(Ok((title_id, Vec::new())));
                 }
                 let mut logged = done.logged;
-                let event = Event::FileKept {
+                let event = Event::TitleDeduplicated {
                     by: by.clone(),
                     title: want::title(&transaction, &title_id)?,
                     media_path_id: kept_at.media_path_id,
@@ -10777,22 +10779,6 @@ enum Short {
     NoBetter(String),
 }
 
-/// `part` went available, once however many pieces it was placed in.
-fn available(events: &mut Vec<Event>, title: &Title, part: &Part) {
-    let already = events.iter().any(
-        |event| matches!(event, Event::PartAvailable { part: done, .. } if done.id == part.id),
-    );
-    if !already {
-        events.push(Event::PartAvailable {
-            title: title.clone(),
-            part: Part {
-                state: PartState::Available,
-                ..part.clone()
-            },
-        });
-    }
-}
-
 /// The minutes a file runs by its container, unless it is a piece of a video.
 fn own_running(file: &media_file::MediaFile) -> Option<u32> {
     let seconds = file
@@ -11637,6 +11623,21 @@ fn settings_words(before: &Title, after: &Title) -> Option<String> {
     })
 }
 
+/// The Event of a changed Locked; `change` is what else unlocking did.
+fn locked_event(
+    before: &Title,
+    after: &Title,
+    by: Option<String>,
+    change: Option<String>,
+) -> Option<Event> {
+    let title = after.clone();
+    (before.locked != after.locked).then_some(if after.locked {
+        Event::TitleLocked { by, title }
+    } else {
+        Event::TitleUnlocked { by, title, change }
+    })
+}
+
 /// What `started` searches, for an Event: `parts` are the Title's as they were before.
 fn searching_words(parts: &[Part], started: &[Job]) -> Option<String> {
     let started: Vec<&Part> = parts
@@ -11726,7 +11727,7 @@ pub(crate) fn stops_now(connection: &rusqlite::Connection, job: &Job) -> Result<
     Ok(stop_reason(job, &title, &held, unwanted).is_some())
 }
 
-/// What judging a choosing Job again did, for `want_changed`, when it stopped choosing.
+/// What judging a choosing Job again did, for `title.profile_updated`, when it stopped choosing.
 fn rejudged_words(transition: &Transition) -> String {
     match (transition.state, &transition.release) {
         (JobState::Running, Some(release)) => format!("taking {}", release.name),
@@ -12026,7 +12027,7 @@ fn refusing(
     }
 }
 
-/// `release` recorded as `release_shadowed` after `steps`; the Job stays at Fetch, waiting.
+/// `release` recorded as `title.shadow_matched` after `steps`; the Job stays at Fetch, waiting.
 /// `judged` is the Shadow choice's `rule chain` detail, for its Level and size.
 fn shadowed(
     job: &Job,
@@ -12048,7 +12049,7 @@ fn shadowed(
         .parse_release(release)
         .quality
         .with_size(size.or(release.bytes.map(|bytes| bytes / parts)));
-    let event = Event::ReleaseShadowed {
+    let event = Event::TitleShadowMatched {
         job_id: job.id.clone(),
         title: title.clone(),
         want_id: job.want_id.clone(),
@@ -12280,8 +12281,9 @@ mod tests {
 
     #[test]
     fn a_saved_client_setting_wakes_the_worker() {
-        let saved = |key: &str| Event::SettingsSaved {
+        let saved = |key: &str| Event::ConfigUpdated {
             by: "wren".into(),
+            changes: Vec::new(),
             keys: vec![key.into()],
             values: Vec::new(),
         };

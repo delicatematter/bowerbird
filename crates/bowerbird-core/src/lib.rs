@@ -62,7 +62,7 @@ pub use config::{
     ChangedValue, ConfigAction, ConfigChange, ConfigKind, InSave, KindReceiver, RemoveRefusedOf,
     SaveItems, ValidationError,
 };
-pub use event::{ChosenWhy, Event, RefreshFailure, ReplacedFile};
+pub use event::{ChosenWhy, Event, MatchedFile, ReplacedFile};
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;

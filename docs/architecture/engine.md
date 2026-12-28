@@ -204,14 +204,14 @@ Every other live file of the Part is retired: a second adopted edition, and ever
 
 ### A Job keeps the ids of the files it replaced, and each file as it was
 **Chose:** a Job's record lists the media files its placements replaced (`replaced`), and each one's path, Quality and size from before (`replaced_files`). A row taken over at the same path counts too. `job_list` serves these for the Title page's History, with the chosen Release's Tracker, size and Quality.
-**Over:** a `placed_by` Job id on each media file; reading the path out of a step's `reason`; a new row for a file placed under the old name; reading the Job's `release_placed` Event.
+**Over:** a `placed_by` Job id on each media file; reading the path out of a step's `reason`; a new row for a file placed under the old name; reading the Job's `title.placed` Event.
 **Because:** nothing else says which Job replaced a file. The record is never trimmed, while Retention trims step results and Events. The list is written only in an upgrade, where `placed_by` would touch every media file write. An upgrade under the same name rewrites the old row, so only a copy taken first still says what was there.
 **Revisit if:** a page needs, from a file, the Job that placed it.
 
 ## Shadow
 
 ### A Shadow choice is a running Job held at Fetch
-**Chose:** in Shadow, a Job that reaches Fetch records `release_shadowed` once, sets `shadowed_at` and waits. This is the one place Shadow stops a Job. A start in Active sends the Job back to Search. Going back clears `choose_at`, so the Job searches rather than choose from a collection it no longer has. A Refusal does the same. The Event's Level is read from the Job's `rule chain` step for the choice.
+**Chose:** in Shadow, a Job that reaches Fetch records `title.shadow_matched` once, sets `shadowed_at` and waits. This is the one place Shadow stops a Job. A start in Active sends the Job back to Search. Going back clears `choose_at`, so the Job searches rather than choose from a collection it no longer has. A Refusal does the same. The Event's Level is read from the Job's `rule chain` step for the choice.
 **Over:** a final `shadowed` Job state; judging the choice again at Fetch for its Level.
 **Because:** a running Job already holds its Parts against other searches, Decide and the Feeds.
 **Revisit if:** the Compare page needs a Level for a choice that no step judged.

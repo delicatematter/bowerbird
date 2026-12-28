@@ -196,13 +196,13 @@ impl Harness {
             .await;
     }
 
-    /// What the last `title_changed` or `want_changed` says the change did.
+    /// What the last `title.profile_updated` says the change did.
     async fn last_change(&self) -> String {
         self.store
             .call(|c| {
                 Ok(c.query_row(
                     "SELECT json_extract(payload, '$.change') FROM event
-                     WHERE name IN ('title_changed', 'want_changed') ORDER BY seq DESC LIMIT 1",
+                     WHERE name = 'title.profile_updated' ORDER BY seq DESC LIMIT 1",
                     [],
                     |r| r.get(0),
                 )?)
@@ -436,7 +436,7 @@ async fn in_shadow_a_picked_release_is_recorded_and_nothing_is_added() {
         .call(|c| {
             Ok(c.query_row(
                 "SELECT json_extract(payload, '$.release_name') FROM event
-                 WHERE name = 'release_shadowed'",
+                 WHERE name = 'title.shadow_matched'",
                 [],
                 |r| r.get::<_, String>(0),
             )?)

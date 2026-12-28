@@ -33,7 +33,7 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
     `title_list_refusals:${titleId}:${ids}`,
     () => (ids ? call<TitleListRefusalsOutput>("title_list_refusals", { title_id: titleId }) : Promise.resolve({ refusals: [], seeding: [] })),
     (change) =>
-      (change.kind === "event" && ["release_refused", "refusal_cleared", "download_replaced"].includes(change.event.name)) ||
+      (change.kind === "event" && ["title.refused", "title.refusal_cleared", "title.download_replaced"].includes(change.event.name)) ||
       (change.kind === "nudge" && change.nudge.name === "job"),
   );
   const refusals: Refusal[] = loaded.status === "ready" ? loaded.value.refusals : [];

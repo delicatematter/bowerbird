@@ -362,7 +362,7 @@ pub fn rename_new_want_profile(
     Ok(())
 }
 
-/// Its Sessions and Tokens go with it. Logs `user_removed`, naming `by`: once the row is
+/// Its Sessions and Tokens go with it. Logs `user.removed`, naming `by`: once the row is
 /// gone, that Event is where their name is kept. The last user stays: with none left, setup
 /// lets anyone on the network take the instance. The email is kept, so OIDC does not add
 /// them again.

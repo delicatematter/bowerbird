@@ -149,7 +149,8 @@ pub struct Recent {
 /// log does not hold (pruned, or never logged) is `NotFound`; a Sink's [`after`] only
 /// resumes.
 pub fn recent(connection: &Connection, query: &Recent) -> Result<Page<LoggedEvent>, StoreError> {
-    let mut filter = String::from(" FROM event WHERE 1 = 1");
+    // A name without a dot is an older build's, which no Event has now.
+    let mut filter = String::from(" FROM event WHERE instr(name, '.') > 0");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
     if !query.names.is_empty() {
         let marks = vec!["?"; query.names.len()].join(", ");
@@ -242,13 +243,13 @@ pub fn after(
 /// Who saved a Config item, and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigSaved {
-    /// The Caller, as `config_applied` holds it.
+    /// The Caller, as `config.updated` holds it.
     pub by: String,
     /// RFC 3339, UTC.
     pub at: String,
 }
 
-/// Each item of Config `kind` by id, from the newest `config_applied` Event that changed it.
+/// Each item of Config `kind` by id, from the newest `config.updated` Event that changed it.
 /// An item whose newest change deleted or reset it is left out, as is one whose Event Retention
 /// pruned.
 pub fn config_saved(
@@ -260,7 +261,7 @@ pub fn config_saved(
         "SELECT json_extract(change.value, '$.id'), json_extract(change.value, '$.action'),
                 json_extract(event.payload, '$.by'), event.happened_at, max(event.seq)
          FROM event, json_each(event.payload, '$.changes') AS change
-         WHERE event.name = 'config_applied' AND json_extract(change.value, '$.kind') = ?1
+         WHERE event.name = 'config.updated' AND json_extract(change.value, '$.kind') = ?1
          GROUP BY 1",
     )?;
     let rows = statement.query_map([kind], |row| {
@@ -325,7 +326,7 @@ struct Read {
 fn read(row: &Row<'_>) -> rusqlite::Result<Read> {
     let id: EventId = row.get(0)?;
     let payload: String = row.get(2)?;
-    let event = match crate::store::old_kinds::event(&payload) {
+    let event = match serde_json::from_str::<Event>(&payload) {
         Ok(event) => event,
         Err(error) => {
             let name: String = row.get(3)?;
@@ -359,8 +360,8 @@ mod tests {
         connection
             .execute(
                 "INSERT INTO event (id, seq, name, payload)
-                 VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), 'title_changed', ?2)",
-                (EventId::generate(), r#"{"name":"title_changed","title":7}"#),
+                 VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), 'title.locked', ?2)",
+                (EventId::generate(), r#"{"name":"title.locked","title":7}"#),
             )
             .unwrap();
     }
@@ -410,33 +411,31 @@ mod tests {
         );
     }
 
-    /// The kept-state fixture's row, from when the failing server's name was logged as `id`.
+    /// Counted, they would leave the Events tab asking for a next page that never comes.
     #[test]
-    fn a_failure_logged_with_its_server_as_id_reads_with_both_ids() {
+    fn an_older_builds_names_are_neither_read_nor_counted() {
         let connection = Connection::open_in_memory().unwrap();
         connection
             .execute_batch(include_str!("tables.sql"))
             .unwrap();
-        let id = EventId::generate();
         connection
             .execute(
-                "INSERT INTO event (id, seq, name, payload) VALUES (?1, 1, 'sink_failing', ?2)",
-                (
-                    &id,
-                    r#"{"name":"sink_failing","kind":"jellyfin_sink","id":"home","reason":"connection refused"}"#,
-                ),
+                "INSERT INTO event (id, seq, name, payload)
+                 VALUES (?1, 1, 'want_added', '{\"name\":\"want_added\"}')",
+                [EventId::generate()],
             )
             .unwrap();
+        let new = append(&connection, &skipped("user_a")).unwrap();
         let query = Recent {
-            limit: 10,
+            limit: 1,
             ..Recent::default()
         };
         let page = recent(&connection, &query).unwrap();
-        let served = serde_json::to_string(&page.items[0]).unwrap();
-        assert_eq!(served.matches(r#""id":"#).count(), 1, "{served}");
-        let served: Value = serde_json::from_str(&served).unwrap();
-        assert_eq!(served["id"], id.to_string());
-        assert_eq!(served["sink_id"], "home");
+        let ids: Vec<&EventId> = page.items.iter().map(|logged| &logged.id).collect();
+        assert_eq!(
+            (ids, page.total, page.next_offset),
+            (vec![&new.id], 1, None)
+        );
     }
 
     #[test]
@@ -457,7 +456,7 @@ mod tests {
         )
         .unwrap();
         let query = Recent {
-            names: vec!["onboarding_skipped".into(), "history_pruned".into()],
+            names: vec!["onboarding.skipped".into(), "history.pruned".into()],
             limit: 10,
             ..Recent::default()
         };
@@ -506,12 +505,11 @@ mod tests {
             kept_apart: None,
         };
         [
-            Event::TitleChanged {
+            Event::TitleLocked {
                 by: None,
                 title: title.clone(),
-                change: "locked on".into(),
             },
-            Event::WantCanceled {
+            Event::TitleRequestCanceled {
                 by: "user_a".into(),
                 want,
             },
@@ -647,7 +645,7 @@ mod tests {
         connection
             .execute_batch(include_str!("tables.sql"))
             .unwrap();
-        let applied = |id: &str, action: ConfigAction| Event::ConfigApplied {
+        let applied = |id: &str, action: ConfigAction| Event::ConfigUpdated {
             by: "user_a".into(),
             changes: vec![crate::ConfigChange {
                 kind: "profile".into(),
@@ -657,6 +655,8 @@ mod tests {
                 changed: None,
                 values: Vec::new(),
             }],
+            keys: Vec::new(),
+            values: Vec::new(),
         };
         for (id, action) in [
             ("created", ConfigAction::Create),

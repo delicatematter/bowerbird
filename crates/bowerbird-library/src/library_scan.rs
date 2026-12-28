@@ -346,7 +346,7 @@ impl LibraryScan {
         self.scan_by(input, None).await
     }
 
-    /// [`Self::scan`] for `by`, the Caller its `library_scanned` names.
+    /// [`Self::scan`] for `by`, the Caller its `media_path.scanned` names.
     pub async fn scan_by(
         &self,
         input: LibraryScanInput,
@@ -1537,7 +1537,7 @@ fn one_stood_in(
 
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
 /// the Warnings of files that are back, replaces the Media path's unmatched list and appends
-/// `library_scanned` if any of that changed something, in one transaction. A Media path not
+/// `media_path.scanned` if any of that changed something, in one transaction. A Media path not
 /// loaded rolls it all back without `confirm_gone`: only after adopting is it known whether a
 /// gone file got a new file.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
@@ -1682,7 +1682,7 @@ fn record_scan(
         path: media_path.to_path_buf(),
     };
     gauges::store(&transaction, media_path_id, &scanned)?;
-    let event = Event::LibraryScanned {
+    let event = Event::MediaPathScanned {
         by: options.by.clone(),
         media_path_id: media_path_id.clone(),
         titles: count(titles.len()),
@@ -1690,7 +1690,6 @@ fn record_scan(
         known: scanned.known,
         unmatched: scanned.unmatched,
         gone: scanned.gone,
-        profiled: 0,
         replaced,
     };
     // A scan that changed nothing would bury Activity under identical lines every
@@ -1829,7 +1828,7 @@ pub(crate) fn read_unmatched(
 
 fn scan_logged(connection: &Connection, media_path_id: &MediaPathId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM event WHERE name = 'library_scanned'
+        "SELECT EXISTS (SELECT 1 FROM event WHERE name = 'media_path.scanned'
              AND json_extract(payload, '$.media_path_id') = ?1)",
         [media_path_id.as_str()],
         |row| row.get(0),
@@ -3086,7 +3085,7 @@ mod tests {
         );
         assert!(open_warnings(&store).await.is_empty());
         let scanned = std::iter::from_fn(|| events.try_recv().ok()).find_map(|e| match e.event {
-            Event::LibraryScanned { gone, .. } => Some(gone),
+            Event::MediaPathScanned { gone, .. } => Some(gone),
             _ => None,
         });
         assert_eq!(scanned, None, "nothing changed, so nothing is logged");
@@ -3249,7 +3248,7 @@ mod tests {
             .unwrap();
         let replaced: Vec<_> = (logged.iter())
             .filter_map(|logged| match &logged.event {
-                Event::LibraryScanned { replaced, .. } => Some(replaced.clone()),
+                Event::MediaPathScanned { replaced, .. } => Some(replaced.clone()),
                 _ => None,
             })
             .collect();
@@ -3545,7 +3544,7 @@ mod tests {
         assert_eq!(parts.len(), 1, "{parts:?}");
         assert_eq!(parts[0].state, PartState::Available);
 
-        let summary = Event::LibraryScanned {
+        let summary = Event::MediaPathScanned {
             by: None,
             media_path_id: MediaPathId::new("films"),
             titles: 1,
@@ -3553,7 +3552,6 @@ mod tests {
             known: 0,
             unmatched: 9,
             gone: 0,
-            profiled: 0,
             replaced: Vec::new(),
         };
         assert_eq!(events.try_recv().unwrap().event, summary);
@@ -3582,7 +3580,7 @@ mod tests {
             .items;
         let scans = logged
             .iter()
-            .filter(|e| e.event.name() == "library_scanned");
+            .filter(|e| e.event.name() == "media_path.scanned");
         assert_eq!(scans.count(), 2, "the log agrees");
 
         assert_eq!(listed(&store).await.len(), 5);
@@ -3942,7 +3940,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["warning_raised", "warning_raised", "library_scanned"]
+            ["warning.raised", "warning.raised", "media_path.scanned"]
         );
 
         let (again, _) = scan(&store, &bus, &media_path).await;
@@ -3963,7 +3961,7 @@ mod tests {
         let names: Vec<&str> = std::iter::from_fn(|| events.try_recv().ok())
             .map(|e| e.event.name())
             .collect();
-        assert!(names.contains(&"warning_closed"), "{names:?}");
+        assert!(names.contains(&"warning.closed"), "{names:?}");
     }
 
     #[tokio::test]
@@ -4184,7 +4182,7 @@ mod tests {
             .unwrap()
     }
 
-    /// The last `library_scanned`'s `adopted`, `known` and `titles`.
+    /// The last `media_path.scanned`'s `adopted`, `known` and `titles`.
     async fn last_logged(store: &Store) -> Option<(u32, u32, u32)> {
         store
             .call(|connection| {
@@ -4192,7 +4190,7 @@ mod tests {
                     .query_row(
                         "SELECT json_extract(payload, '$.adopted'), json_extract(payload, '$.known'),
                              json_extract(payload, '$.titles')
-                         FROM event WHERE name = 'library_scanned' ORDER BY seq DESC LIMIT 1",
+                         FROM event WHERE name = 'media_path.scanned' ORDER BY seq DESC LIMIT 1",
                         [],
                         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                     )
@@ -6100,7 +6098,7 @@ mod tests {
         assert_eq!(last().await.1, [0, 2, 1, 0], "the second scan only knows");
     }
 
-    /// A scan a person starts names them in `library_scanned`; Bowerbird's own names no one.
+    /// A scan a person starts names them in `media_path.scanned`; Bowerbird's own names no one.
     #[tokio::test]
     async fn a_scan_names_its_caller() {
         use bowerbird_core::Caller;
@@ -6118,7 +6116,7 @@ mod tests {
             .unwrap();
         let scanned = loop {
             let logged = events.try_recv().unwrap();
-            if logged.event.name() == "library_scanned" {
+            if logged.event.name() == "media_path.scanned" {
                 break logged.event;
             }
         };
@@ -6128,7 +6126,7 @@ mod tests {
         scan.scan_taking(LibraryScanInput::default()).await.unwrap();
         let own = loop {
             let logged = events.try_recv().unwrap();
-            if logged.event.name() == "library_scanned" {
+            if logged.event.name() == "media_path.scanned" {
                 break logged.event;
             }
         };

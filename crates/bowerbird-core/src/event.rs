@@ -7,8 +7,8 @@ use crate::DecidedBy;
 use crate::Word;
 use crate::config::ConfigChange;
 use crate::id::{
-    ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TitleId,
-    TokenId, UserId, WantId,
+    ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TokenId,
+    UserId, WantId,
 };
 use crate::library::LibraryPath;
 use crate::parsed_release::Quality;
@@ -17,7 +17,6 @@ use crate::plugin::ClientDownloadId;
 use crate::refusal_cause::RefusalCause;
 use crate::schedule::{RunCause, ScheduleName};
 use crate::span::Span;
-use crate::tag::Tag;
 use crate::title::Title;
 use crate::want::{PartChange, Want};
 use crate::warning::{Warning, WarningAnswer};
@@ -40,76 +39,127 @@ pub struct ChosenWhy {
     pub acceptable: usize,
 }
 
-/// Something that happened. Variants carry a snapshot, so a Sink or a reader of the event
+/// The file a `title.file_matched` names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MatchedFile {
+    pub media_path_id: MediaPathId,
+    /// Relative to the Media path.
+    pub path: String,
+}
+
+/// Something that happened, named `entity.actioned`. Variants carry a snapshot, so a Sink or a reader of the event
 /// log never has to look the row up again (it may have changed since).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "name", rename_all = "snake_case")]
+#[serde(tag = "name")]
 pub enum Event {
-    WantAdded {
+    #[serde(rename = "title.requested")]
+    TitleRequested {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         want: Want,
     },
-    /// A metadata source filled in the Title and its Parts; the Want left `pending`.
-    WantMatched {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
-        by: Option<String>,
+    /// A person or agent picked the Want's match, and the metadata source filled in the Title
+    /// and its Parts. The worker's own look-up logs nothing.
+    #[serde(rename = "title.identified")]
+    TitleIdentified {
+        /// The Caller, as `Caller` displays.
+        by: String,
         want: Want,
     },
     /// The Want's Scope changed and Parts moved into or out of `skipped`.
-    WantRescoped {
+    #[serde(rename = "title.scope_updated")]
+    TitleScopeUpdated {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         want: Want,
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
     },
-    /// The Want changed: its Profile (and with it its Title's), or needs a match.
-    WantChanged {
+    /// The Title got another Profile, and with it its Want.
+    #[serde(rename = "title.profile_updated")]
+    TitleProfileUpdated {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
-        want: Want,
-        /// What changed and what it did, e.g. `profile hd → 4k · searching 1 for better`.
+        title: Title,
+        /// The Profiles and what the change did, e.g. `profile hd → 4k · searching 1 for better`.
+        change: String,
+    },
+    /// Tags came or went: by a person, by a List or by a save of the Tag rules. A refresh that
+    /// changes them logs `title.metadata_refreshed`.
+    #[serde(rename = "title.tags_updated")]
+    TitleTagsUpdated {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
+        title: Title,
+        /// `tagged <new> · untagged <gone>`, each only when some are.
+        change: String,
+    },
+    /// A refresh changed what a person sees of the Title.
+    #[serde(rename = "title.metadata_refreshed")]
+    TitleMetadataRefreshed {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
+        title: Title,
+        /// `renamed from <old> · tagged <new> · untagged <gone> · new poster`, only what changed.
+        change: String,
+    },
+    /// The Title's match changed: one a scan found was matched, it needs a match, its Kind or ids
+    /// changed, or another Title was merged into it.
+    #[serde(rename = "title.match_updated")]
+    TitleMatchUpdated {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
+        title: Title,
+        /// In words, e.g. `matched`, `needs a match`, `merged Dune (2021)`.
+        change: String,
+    },
+    /// The Title gets another Media path at its next file; `title.moved` is one whose files moved.
+    #[serde(rename = "title.media_path_updated")]
+    TitleMediaPathUpdated {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
+        title: Title,
+        /// `media path <old> → <new>`.
+        change: String,
+    },
+    /// Locked was turned on: only missing files are searched for.
+    #[serde(rename = "title.locked")]
+    TitleLocked {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
+        title: Title,
+    },
+    /// Locked was turned off.
+    #[serde(rename = "title.unlocked")]
+    TitleUnlocked {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
+        title: Title,
+        /// What it did besides, e.g. `searching 4 for better`.
+        change: Option<String>,
+    },
+    /// Asked for again, back in the Library, or a completed Title missing something again.
+    #[serde(rename = "title.reopened")]
+    TitleReopened {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
+        title: Title,
+        /// Which: `asked again`, `back in the Library` or `reopened`.
         change: String,
     },
     /// The Want became done: nothing more can come into its Scope and every Part it counts
     /// is in the Library. Logged once each time. `parts` are what it got, as they are now.
-    WantFulfilled {
-        want: Want,
-        parts: Vec<Part>,
-    },
+    #[serde(rename = "title.completed")]
+    TitleCompleted { want: Want, parts: Vec<Part> },
     /// The Want is gone; what is in the Library stays.
-    WantCanceled {
+    #[serde(rename = "title.request_canceled")]
+    TitleRequestCanceled {
         /// The Caller, as `Caller` displays.
         by: String,
         want: Want,
-    },
-    /// A Title changed: its Profile, a match of one a scan adopted,
-    /// several it could be, or a refresh that changed its name, Tags or poster.
-    TitleChanged {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
-        by: Option<String>,
-        title: Title,
-        /// What changed, in words: a new Profile and what it did, as `want_changed` says it
-        /// (`profile hd → 4k · searching 1 for better`), `locked on`, `matched`,
-        /// `renamed from <old> · tagged <new> · untagged <gone> · new poster`.
-        change: String,
-    },
-    /// A person or agent gave the Title the Tag; `title` is after the change.
-    TagAdded {
-        /// The Caller, as `Caller` displays.
-        by: String,
-        title: Title,
-        tag: Tag,
-    },
-    /// A person or agent took the Tag away; no Tag rule brings it back.
-    TagRemoved {
-        /// The Caller, as `Caller` displays.
-        by: String,
-        title: Title,
-        tag: Tag,
     },
     /// Taken out of the Library; any Want for it is gone.
+    #[serde(rename = "title.removed")]
     TitleRemoved {
         /// The Caller, as `Caller` displays.
         by: String,
@@ -122,7 +172,8 @@ pub enum Event {
         kept: Vec<String>,
     },
     /// One of two files for one film or episode kept, the others taken out of the Library.
-    FileKept {
+    #[serde(rename = "title.deduplicated")]
+    TitleDeduplicated {
         /// The Caller, as `Caller` displays.
         by: String,
         /// The kept file's Title.
@@ -134,12 +185,12 @@ pub enum Event {
         dropped: Vec<String>,
         /// They were deleted from disk; otherwise they stay and are ignored.
         files_deleted: bool,
-        /// The files deleted, absolute; empty when none were, or when logged by an older build.
-        #[serde(default)]
+        /// The files deleted, absolute; empty when none were.
         files: Vec<PathBuf>,
     },
     /// Seasons no longer wanted, their files deleted from disk by a person.
-    SeasonsDeleted {
+    #[serde(rename = "season.deleted")]
+    SeasonDeleted {
         /// The Caller, as `Caller` displays.
         by: String,
         title: Title,
@@ -150,6 +201,7 @@ pub enum Event {
         kept: Vec<String>,
     },
     /// Moved to another Media path by Move to.
+    #[serde(rename = "title.moved")]
     TitleMoved {
         /// The Caller, as `Caller` displays.
         by: String,
@@ -165,9 +217,9 @@ pub enum Event {
         /// Copied to another file system, then the old files deleted; else one rename.
         copied: bool,
     },
-    WarningRaised {
-        warning: Warning,
-    },
+    #[serde(rename = "warning.raised")]
+    WarningRaised { warning: Warning },
+    #[serde(rename = "warning.answered")]
     WarningAnswered {
         /// The Caller, as `Caller` displays.
         by: String,
@@ -175,50 +227,50 @@ pub enum Event {
         answer: WarningAnswer,
     },
     /// Closed without an answer: what it asked about settled itself, as a file that came back.
-    WarningClosed {
-        warning: Warning,
-    },
+    #[serde(rename = "warning.closed")]
+    WarningClosed { warning: Warning },
     /// Left out of the Warnings count; still open and answerable.
+    #[serde(rename = "warning.dismissed")]
     WarningDismissed {
         /// The Caller, as `Caller` displays.
         by: String,
         warning: Warning,
     },
     /// A dismissed Warning a person brought back.
+    #[serde(rename = "warning.restored")]
     WarningRestored {
         /// The Caller, as `Caller` displays.
         by: String,
         warning: Warning,
     },
-    ConfigApplied {
-        /// The Caller who saved it, as `Caller` displays.
-        by: String,
-        changes: Vec<ConfigChange>,
-    },
-    /// `settings_save` saved these settings; one that changes a running value restarts `serve`.
-    SettingsSaved {
+    /// `settings_save` or an operation changed Config items (`changes`) or single settings
+    /// (`keys`, `values`). A setting that changes a running value restarts `serve`.
+    #[serde(rename = "config.updated")]
+    ConfigUpdated {
         /// The Caller, as `Caller` displays.
         by: String,
+        changes: Vec<ConfigChange>,
         /// Dotted keys as the save named them.
         keys: Vec<String>,
-        /// Each setting under `keys` with its value before and after. Empty in Events logged
-        /// by an older build.
-        #[serde(default)]
+        /// Each setting under `keys` with its value before and after.
         values: Vec<crate::config::ChangedValue>,
     },
     /// A Secret was set by `settings_save`; the Event never holds its value.
+    #[serde(rename = "secret.saved")]
     SecretSaved {
         /// The Caller, as `Caller` displays.
         by: String,
         secret: String,
     },
     /// `secret_remove` deleted a Secret.
+    #[serde(rename = "secret.removed")]
     SecretRemoved {
         /// The Caller, as `Caller` displays.
         by: String,
         secret: String,
     },
     /// MCP login or `token_add` made a Token; the Event never holds its value.
+    #[serde(rename = "token.added")]
     TokenAdded {
         /// The User who allowed or made it, as `Caller` displays.
         by: String,
@@ -229,7 +281,8 @@ pub enum Event {
         user: String,
     },
     /// `token_remove` revoked a Token.
-    TokenRevoked {
+    #[serde(rename = "token.removed")]
+    TokenRemoved {
         /// The Caller, as `Caller` displays.
         by: String,
         token_id: TokenId,
@@ -240,6 +293,7 @@ pub enum Event {
     },
     /// `user_remove` removed a User with their Sessions and Tokens. Activity names the
     /// User's earlier Events from it.
+    #[serde(rename = "user.removed")]
     UserRemoved {
         /// The Caller, as `Caller` displays.
         by: String,
@@ -248,34 +302,34 @@ pub enum Event {
         user_name: String,
     },
     /// `user_add` added a User, or OIDC did at their first sign-in: then `by` is that User.
+    #[serde(rename = "user.added")]
     UserAdded {
         /// The Caller, as `Caller` displays.
         by: String,
         user_id: UserId,
         /// The User's email.
         user: String,
-        /// What Activity called them when added, as `user_removed`'s. None: logged before
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        user_name: Option<String>,
+        /// What Activity called them when added, as `user.removed`'s.
+        user_name: String,
     },
     /// `user_set` changed a User; the Event never holds a password.
+    #[serde(rename = "user.changed")]
     UserChanged {
         /// The Caller, as `Caller` displays.
         by: String,
         user_id: UserId,
         /// The User's email.
         user: String,
-        /// What Activity called them before the change, as `user_removed`'s. None: logged
-        /// by an older build.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        user_name: Option<String>,
+        /// What Activity called them before the change, as `user.removed`'s.
+        user_name: String,
         /// The new display name, when it changed.
         display_name: Option<String>,
         /// The password changed.
         password: bool,
     },
     /// Decide chose the Release a Job grabs, or a person picked it.
-    ReleaseChosen {
+    #[serde(rename = "title.matched")]
+    TitleMatched {
         /// The Caller who picked it, as `Caller` displays; none when Decide chose it.
         by: Option<String>,
         job_id: JobId,
@@ -286,14 +340,14 @@ pub enum Event {
         parts: Vec<Part>,
         release_id: ReleaseId,
         release_name: String,
-        /// Why Decide chose it, from the Job's `chosen` step. None: a person's pick, or
-        /// logged by an older build.
+        /// Why Decide chose it, from the Job's `chosen` step. None: a person's pick.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<ChosenWhy>,
     },
     /// In Shadow, the Release a Job would fetch: nothing was fetched or added (invariant 7).
     /// Why the others lost is in the Job's steps.
-    ReleaseShadowed {
+    #[serde(rename = "title.shadow_matched")]
+    TitleShadowMatched {
         job_id: JobId,
         title: Title,
         /// The Want the Job is for; none for an upgrade of a Title with no Want.
@@ -312,7 +366,8 @@ pub enum Event {
         replaces: Option<String>,
     },
     /// Fetch handed the Release to the download client.
-    ReleaseGrabbed {
+    #[serde(rename = "title.download_started")]
+    TitleDownloadStarted {
         job_id: JobId,
         title: Title,
         /// The Want the Job is for; none for an upgrade of a Title with no Want.
@@ -322,9 +377,9 @@ pub enum Event {
         release_name: String,
         client_download_id: ClientDownloadId,
     },
-    /// Place put files in the Library: one per Job, with the Parts it placed. Each also
-    /// gets a `part_available`.
-    ReleasePlaced {
+    /// Place put files in the Library: one per Job, with the Parts it placed.
+    #[serde(rename = "title.placed")]
+    TitlePlaced {
         job_id: JobId,
         title: Title,
         /// The Want the Job is for; none for an upgrade of a Title with no Want.
@@ -334,13 +389,13 @@ pub enum Event {
         release_name: String,
         /// The files placed, absolute, as Bowerbird sees them.
         files: Vec<PathBuf>,
-        /// The Library files an upgrade's placement replaced. None: logged by an older build,
-        /// when a placement did not name them.
-        replaced: Option<Vec<ReplacedFile>>,
+        /// The Library files an upgrade's placement replaced.
+        replaced: Vec<ReplacedFile>,
     },
     /// The Release is refused for these Parts: its Download failed, stalled or vanished,
     /// or held no video for them. Decide skips it for them from now on.
-    ReleaseRefused {
+    #[serde(rename = "title.refused")]
+    TitleRefused {
         /// The Caller who canceled its Download, as `Caller` displays; none when Bowerbird
         /// refused it.
         by: Option<String>,
@@ -356,7 +411,8 @@ pub enum Event {
     },
     /// A running Download was removed for another Release found for its Parts, and `replacement`
     /// downloads instead. `release_name` is refused for them, but for cause `bettered`.
-    DownloadReplaced {
+    #[serde(rename = "title.download_replaced")]
+    TitleDownloadReplaced {
         job_id: JobId,
         title: Title,
         /// The Want the Job is for; none for an upgrade of a Title with no Want.
@@ -368,35 +424,19 @@ pub enum Event {
         cause: RefusalCause,
         replacement: String,
     },
-    /// Logged by an older build, when too many Releases refused in a row stopped a Part's
-    /// search; no longer logged.
-    PartNeedsHelp {
-        job_id: JobId,
-        title: Title,
-        /// The Want the Job is for; none for an upgrade of a Title with no Want.
-        want_id: Option<WantId>,
-        part: Part,
-        reason: String,
-        /// The Releases refused in a row, newest first.
-        release_names: Vec<String>,
-    },
-    /// A person or agent cleared the Part's Refusals. With none cleared, an earlier build took it
-    /// out of `needs_help`.
-    RefusalCleared {
+    /// A person or agent cleared the Part's Refusals.
+    #[serde(rename = "title.refusal_cleared")]
+    TitleRefusalCleared {
         /// The Caller, as `Caller` displays.
         by: String,
         title: Title,
         part: Part,
         cleared: u32,
     },
-    /// A Job placed the Part in the Library.
-    PartAvailable {
-        title: Title,
-        part: Part,
-    },
     /// A scan of one Media path finished. One per Media path, never one per file: a first scan
     /// adopts hundreds of films at once.
-    LibraryScanned {
+    #[serde(rename = "media_path.scanned")]
+    MediaPathScanned {
         /// The Caller of `library_scan`; `None` when Bowerbird scanned on its own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
@@ -409,23 +449,25 @@ pub enum Event {
         unmatched: u32,
         /// Media files found missing from disk and marked gone.
         gone: u32,
-        /// Titles an earlier version's scan gave a Profile; 0 since.
-        profiled: u32,
         /// Files found replaced at their own path, as they were recorded; what is there now
         /// counts in `adopted`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         replaced: Vec<ReplacedFile>,
     },
-    /// A person said what a file the scan left alone is: it is a media file of `title` now.
-    LibraryAdopted {
-        /// The Caller, as `Caller` displays.
-        by: String,
-        media_path_id: MediaPathId,
-        /// Relative to the Media path.
-        path: String,
+    /// A person said what a file the scan left alone is, or an Import moved files to the Title
+    /// or the episode its source names: they are media files of `title` now.
+    #[serde(rename = "title.file_matched")]
+    TitleFileMatched {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
         title: Title,
+        /// The one file a person matched; none for an Import's.
+        file: Option<MatchedFile>,
+        /// What an Import moved, e.g. `2 files moved here from Dune (1984)`.
+        change: Option<String>,
     },
     /// A person said a path is not media: no scan lists or adopts it again.
+    #[serde(rename = "library.ignored")]
     LibraryIgnored {
         /// The Caller, as `Caller` displays.
         by: String,
@@ -433,54 +475,37 @@ pub enum Event {
         path: String,
     },
     /// A person took an ignore back: the next scan lists the path again.
+    #[serde(rename = "library.unignored")]
     LibraryUnignored {
         /// The Caller, as `Caller` displays.
         by: String,
         media_path_id: MediaPathId,
         path: String,
     },
-    /// An Indexer's Feed moved past what one poll reads, by 2 hours or more: Releases since
-    /// `since` may have been missed.
-    FeedGap {
-        indexer_id: IndexerId,
-        /// RFC 3339, UTC: the last poll that read the Feed up to its Cursor.
-        since: Option<String>,
-        /// Pages read without reaching the Cursor.
-        pages: u32,
-    },
-    /// A person or agent ran `indexer_test` with secret values, which it may send to `hosts`.
-    IndexerTested {
-        /// The Caller, as `Caller` displays.
-        by: String,
-        indexer_id: IndexerId,
-        hosts: Vec<String>,
-        /// The Tracker or its Adapter as given in the call, not as saved.
-        unsaved: bool,
-    },
     /// A person or agent cleared the Indexer's Sign-in hold: its next Feed poll or search
     /// signs in once.
-    SignInHoldCleared {
+    #[serde(rename = "tracker.auth_hold_cleared")]
+    TrackerAuthHoldCleared {
         /// The Caller, as `Caller` displays.
         by: String,
         indexer_id: IndexerId,
     },
     /// A Sink cannot send: logged once per reason until it sends again. `sink_list` shows
     /// its state.
-    SinkFailing {
+    #[serde(rename = "sink.failed")]
+    SinkFailed {
         /// The Sink's Config kind, e.g. `jellyfin_sink`.
         kind: String,
         /// Not `id`, which is the Event's own beside it in a [`crate::LoggedEvent`].
-        #[serde(alias = "id")]
         sink_id: ConfigItemId,
         reason: String,
     },
     /// Retention deleted Events and finished Jobs older than `pruning.keep_activity` and
     /// `pruning.keep_jobs`.
-    HistoryPruned {
-        events: u64,
-        jobs: u64,
-    },
+    #[serde(rename = "history.pruned")]
+    HistoryPruned { events: u64, jobs: u64 },
     /// A Schedule's run ended.
+    #[serde(rename = "schedule.ran")]
     ScheduleRan {
         schedule_id: ScheduleId,
         /// The Schedule's name, e.g. `library_scan`.
@@ -497,11 +522,11 @@ pub enum Event {
         outcome: String,
     },
     /// `schedule_set` switched a Schedule on or off or retimed it.
+    #[serde(rename = "schedule.changed")]
     ScheduleChanged {
         schedule_id: ScheduleId,
         schedule: ScheduleName,
         by: String,
-        #[serde(alias = "on")]
         enabled: bool,
         #[serde(deserialize_with = "crate::schedule::read_when")]
         when: Span,
@@ -509,11 +534,11 @@ pub enum Event {
         next_run_at: Option<String>,
     },
     /// Onboarding was skipped.
-    OnboardingSkipped {
-        by: String,
-    },
+    #[serde(rename = "onboarding.skipped")]
+    OnboardingSkipped { by: String },
     /// An import from Radarr or Sonarr ended having changed something: one Event per run,
     /// with counts.
+    #[serde(rename = "import.finished")]
     ImportFinished {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
@@ -527,26 +552,6 @@ pub enum Event {
         files_outside: u32,
         tags_added: u32,
     },
-    /// A `title_refresh` of every show ended. Only stored rows hold it: nothing logs it.
-    ShowsRefreshed {
-        /// The Caller, as `Caller` displays.
-        by: String,
-        refreshed: u32,
-        /// Parts added to them.
-        added: u32,
-        /// Parts whose release dates changed.
-        redated: u32,
-        failed: Vec<RefreshFailure>,
-    },
-}
-
-/// A show a refresh of every show could not refresh: the source did not answer for it, or
-/// the store refused its answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct RefreshFailure {
-    pub title_id: TitleId,
-    pub name: String,
-    pub error: String,
 }
 
 impl Event {
@@ -554,111 +559,107 @@ impl Event {
     /// without parsing the payload.
     pub fn name(&self) -> &'static str {
         match self {
-            Self::WantAdded { .. } => "want_added",
-            Self::WantMatched { .. } => "want_matched",
-            Self::WantRescoped { .. } => "want_rescoped",
-            Self::WantChanged { .. } => "want_changed",
-            Self::WantFulfilled { .. } => "want_fulfilled",
-            Self::WantCanceled { .. } => "want_canceled",
-            Self::TitleChanged { .. } => "title_changed",
-            Self::TagAdded { .. } => "tag_added",
-            Self::TagRemoved { .. } => "tag_removed",
-            Self::TitleRemoved { .. } => "title_removed",
-            Self::FileKept { .. } => "file_kept",
-            Self::SeasonsDeleted { .. } => "seasons_deleted",
-            Self::TitleMoved { .. } => "title_moved",
-            Self::WarningRaised { .. } => "warning_raised",
-            Self::WarningAnswered { .. } => "warning_answered",
-            Self::WarningClosed { .. } => "warning_closed",
-            Self::WarningDismissed { .. } => "warning_dismissed",
-            Self::WarningRestored { .. } => "warning_restored",
-            Self::ConfigApplied { .. } => "config_applied",
-            Self::ReleaseChosen { .. } => "release_chosen",
-            Self::ReleaseShadowed { .. } => "release_shadowed",
-            Self::ReleaseGrabbed { .. } => "release_grabbed",
-            Self::ReleasePlaced { .. } => "release_placed",
-            Self::ReleaseRefused { .. } => "release_refused",
-            Self::DownloadReplaced { .. } => "download_replaced",
-            Self::PartNeedsHelp { .. } => "part_needs_help",
-            Self::RefusalCleared { .. } => "refusal_cleared",
-            Self::PartAvailable { .. } => "part_available",
-            Self::LibraryScanned { .. } => "library_scanned",
-            Self::LibraryAdopted { .. } => "library_adopted",
-            Self::LibraryIgnored { .. } => "library_ignored",
-            Self::LibraryUnignored { .. } => "library_unignored",
-            Self::FeedGap { .. } => "feed_gap",
-            Self::IndexerTested { .. } => "indexer_tested",
-            Self::SignInHoldCleared { .. } => "sign_in_hold_cleared",
-            Self::SinkFailing { .. } => "sink_failing",
-            Self::HistoryPruned { .. } => "history_pruned",
-            Self::ImportFinished { .. } => "import_finished",
-            Self::ShowsRefreshed { .. } => "shows_refreshed",
-            Self::ScheduleRan { .. } => "schedule_ran",
-            Self::ScheduleChanged { .. } => "schedule_changed",
-            Self::OnboardingSkipped { .. } => "onboarding_skipped",
-            Self::SettingsSaved { .. } => "settings_saved",
-            Self::SecretSaved { .. } => "secret_saved",
-            Self::SecretRemoved { .. } => "secret_removed",
-            Self::TokenAdded { .. } => "token_added",
-            Self::TokenRevoked { .. } => "token_revoked",
-            Self::UserRemoved { .. } => "user_removed",
-            Self::UserAdded { .. } => "user_added",
-            Self::UserChanged { .. } => "user_changed",
+            Self::TitleRequested { .. } => "title.requested",
+            Self::TitleIdentified { .. } => "title.identified",
+            Self::TitleScopeUpdated { .. } => "title.scope_updated",
+            Self::TitleProfileUpdated { .. } => "title.profile_updated",
+            Self::TitleTagsUpdated { .. } => "title.tags_updated",
+            Self::TitleMetadataRefreshed { .. } => "title.metadata_refreshed",
+            Self::TitleMatchUpdated { .. } => "title.match_updated",
+            Self::TitleMediaPathUpdated { .. } => "title.media_path_updated",
+            Self::TitleLocked { .. } => "title.locked",
+            Self::TitleUnlocked { .. } => "title.unlocked",
+            Self::TitleReopened { .. } => "title.reopened",
+            Self::TitleCompleted { .. } => "title.completed",
+            Self::TitleRequestCanceled { .. } => "title.request_canceled",
+            Self::TitleRemoved { .. } => "title.removed",
+            Self::TitleDeduplicated { .. } => "title.deduplicated",
+            Self::SeasonDeleted { .. } => "season.deleted",
+            Self::TitleMoved { .. } => "title.moved",
+            Self::WarningRaised { .. } => "warning.raised",
+            Self::WarningAnswered { .. } => "warning.answered",
+            Self::WarningClosed { .. } => "warning.closed",
+            Self::WarningDismissed { .. } => "warning.dismissed",
+            Self::WarningRestored { .. } => "warning.restored",
+            Self::ConfigUpdated { .. } => "config.updated",
+            Self::SecretSaved { .. } => "secret.saved",
+            Self::SecretRemoved { .. } => "secret.removed",
+            Self::TokenAdded { .. } => "token.added",
+            Self::TokenRemoved { .. } => "token.removed",
+            Self::UserRemoved { .. } => "user.removed",
+            Self::UserAdded { .. } => "user.added",
+            Self::UserChanged { .. } => "user.changed",
+            Self::TitleMatched { .. } => "title.matched",
+            Self::TitleShadowMatched { .. } => "title.shadow_matched",
+            Self::TitleDownloadStarted { .. } => "title.download_started",
+            Self::TitlePlaced { .. } => "title.placed",
+            Self::TitleRefused { .. } => "title.refused",
+            Self::TitleDownloadReplaced { .. } => "title.download_replaced",
+            Self::TitleRefusalCleared { .. } => "title.refusal_cleared",
+            Self::MediaPathScanned { .. } => "media_path.scanned",
+            Self::TitleFileMatched { .. } => "title.file_matched",
+            Self::LibraryIgnored { .. } => "library.ignored",
+            Self::LibraryUnignored { .. } => "library.unignored",
+            Self::TrackerAuthHoldCleared { .. } => "tracker.auth_hold_cleared",
+            Self::SinkFailed { .. } => "sink.failed",
+            Self::HistoryPruned { .. } => "history.pruned",
+            Self::ScheduleRan { .. } => "schedule.ran",
+            Self::ScheduleChanged { .. } => "schedule.changed",
+            Self::OnboardingSkipped { .. } => "onboarding.skipped",
+            Self::ImportFinished { .. } => "import.finished",
         }
     }
 
     /// The Caller who caused it, as `Caller` displays; `None` when Bowerbird did it itself.
     pub fn by(&self) -> Option<&str> {
         match self {
-            Self::TagAdded { by, .. }
-            | Self::TagRemoved { by, .. }
+            Self::TitleIdentified { by, .. }
+            | Self::TitleRequestCanceled { by, .. }
+            | Self::TitleRemoved { by, .. }
+            | Self::TitleDeduplicated { by, .. }
+            | Self::SeasonDeleted { by, .. }
+            | Self::TitleMoved { by, .. }
+            | Self::WarningAnswered { by, .. }
             | Self::WarningDismissed { by, .. }
             | Self::WarningRestored { by, .. }
-            | Self::ConfigApplied { by, .. }
-            | Self::SettingsSaved { by, .. }
+            | Self::ConfigUpdated { by, .. }
             | Self::SecretSaved { by, .. }
             | Self::SecretRemoved { by, .. }
             | Self::TokenAdded { by, .. }
-            | Self::TokenRevoked { by, .. }
+            | Self::TokenRemoved { by, .. }
             | Self::UserRemoved { by, .. }
             | Self::UserAdded { by, .. }
             | Self::UserChanged { by, .. }
-            | Self::RefusalCleared { by, .. }
-            | Self::IndexerTested { by, .. }
-            | Self::SignInHoldCleared { by, .. }
-            | Self::LibraryAdopted { by, .. }
+            | Self::TitleRefusalCleared { by, .. }
             | Self::LibraryIgnored { by, .. }
             | Self::LibraryUnignored { by, .. }
+            | Self::TrackerAuthHoldCleared { by, .. }
             | Self::ScheduleChanged { by, .. }
-            | Self::OnboardingSkipped { by }
-            | Self::WantCanceled { by, .. }
-            | Self::TitleRemoved { by, .. }
-            | Self::FileKept { by, .. }
-            | Self::SeasonsDeleted { by, .. }
-            | Self::TitleMoved { by, .. }
-            | Self::ShowsRefreshed { by, .. }
-            | Self::WarningAnswered { by, .. } => Some(by),
-            Self::ScheduleRan { by, .. }
-            | Self::WantAdded { by, .. }
-            | Self::WantMatched { by, .. }
-            | Self::WantChanged { by, .. }
-            | Self::WantRescoped { by, .. }
-            | Self::ImportFinished { by, .. }
-            | Self::ReleaseChosen { by, .. }
-            | Self::ReleaseRefused { by, .. }
-            | Self::TitleChanged { by, .. }
-            | Self::LibraryScanned { by, .. } => by.as_deref(),
-            Self::WantFulfilled { .. }
+            | Self::OnboardingSkipped { by, .. } => Some(by),
+            Self::TitleRequested { by, .. }
+            | Self::TitleScopeUpdated { by, .. }
+            | Self::TitleProfileUpdated { by, .. }
+            | Self::TitleTagsUpdated { by, .. }
+            | Self::TitleMetadataRefreshed { by, .. }
+            | Self::TitleMatchUpdated { by, .. }
+            | Self::TitleMediaPathUpdated { by, .. }
+            | Self::TitleLocked { by, .. }
+            | Self::TitleUnlocked { by, .. }
+            | Self::TitleReopened { by, .. }
+            | Self::TitleMatched { by, .. }
+            | Self::TitleRefused { by, .. }
+            | Self::MediaPathScanned { by, .. }
+            | Self::TitleFileMatched { by, .. }
+            | Self::ScheduleRan { by, .. }
+            | Self::ImportFinished { by, .. } => by.as_deref(),
+            Self::TitleCompleted { .. }
             | Self::WarningRaised { .. }
             | Self::WarningClosed { .. }
-            | Self::ReleaseShadowed { .. }
-            | Self::ReleaseGrabbed { .. }
-            | Self::ReleasePlaced { .. }
-            | Self::DownloadReplaced { .. }
-            | Self::PartNeedsHelp { .. }
-            | Self::PartAvailable { .. }
-            | Self::FeedGap { .. }
-            | Self::SinkFailing { .. }
+            | Self::TitleShadowMatched { .. }
+            | Self::TitleDownloadStarted { .. }
+            | Self::TitlePlaced { .. }
+            | Self::TitleDownloadReplaced { .. }
+            | Self::SinkFailed { .. }
             | Self::HistoryPruned { .. } => None,
         }
     }
@@ -667,32 +668,9 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::id::TitleId;
     use crate::title::{Kind, Title};
     use crate::want::{Scope, WantProgress};
-
-    /// A `release_chosen` the fixture's first build stored: no `why`.
-    const STORED_CHOSEN: &str = r#"{"name":"release_chosen","job_id":"job_0VdiYHxQU2XywSZjz","title":{"id":"title_0VdiXxYJJoSKKTmfK","kind":"film","name":"Salt Meridian","year":2021,"ids":{"tmdb_id":900001,"imdb_id":"tt9000001","tvdb_id":null},"profile_id":"1080p","never_upgrade":false,"follow":false,"removed":false,"needs_pick":false,"tags":["2020s","film"]},"want_id":"want_0VdiXxYJJoSKKTmfL","parts":[],"release_id":"release_kGSUDO0QiTpoja3P0","release_name":"Salt.Meridian.2021.1080p.WEB-DL-GRP"}"#;
-
-    /// An event stored before `why` reads without it, and a new one keeps it.
-    #[test]
-    fn a_release_chosen_stored_without_why_still_reads() {
-        let old: Event = serde_json::from_str(STORED_CHOSEN).expect("a stored event reads");
-        let Event::ReleaseChosen { why, .. } = &old else {
-            panic!("{old:?}");
-        };
-        assert_eq!(*why, None);
-        assert!(!serde_json::to_string(&old).unwrap().contains("why"));
-        let with = STORED_CHOSEN.replace(
-            r#""parts":[]"#,
-            r#""parts":[],"why":{"decided_by":"level","acceptable":2}"#,
-        );
-        let Event::ReleaseChosen { why, .. } = serde_json::from_str(&with).unwrap() else {
-            panic!("not a release_chosen");
-        };
-        let why = why.expect("why");
-        assert_eq!(why.decided_by, crate::DecidedBy::Level);
-        assert_eq!(why.acceptable, 2);
-    }
 
     fn dune() -> Title {
         Title {
@@ -715,32 +693,11 @@ mod tests {
 
     #[test]
     fn name_is_the_serde_tag() {
-        let event = Event::WantAdded {
+        let event = Event::TitleRequested {
             by: Some("user_a".into()),
             want: want(),
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());
-    }
-
-    /// A `release_placed` logged by an older build has no `replaced` key and still decodes.
-    #[test]
-    fn an_older_release_placed_decodes() {
-        let event = Event::ReleasePlaced {
-            job_id: JobId::generate(),
-            title: dune(),
-            want_id: None,
-            parts: Vec::new(),
-            release_id: ReleaseId::of(&IndexerId::new("test"), "Dune.2021.1080p.WEB-DL"),
-            release_name: "Dune.2021.1080p.WEB-DL".into(),
-            files: Vec::new(),
-            replaced: Some(Vec::new()),
-        };
-        let mut body = serde_json::json!(event);
-        body.as_object_mut().unwrap().remove("replaced");
-        let Event::ReleasePlaced { replaced, .. } = serde_json::from_value(body).unwrap() else {
-            panic!("not a release_placed");
-        };
-        assert_eq!(replaced, None);
     }
 
     /// A replaced file stored by an older build has no `media_path_id`; its `path` keeps its bytes.
@@ -757,65 +714,5 @@ mod tests {
         let mut written = serde_json::json!(file);
         written.as_object_mut().unwrap().remove("media_path_id");
         assert_eq!(written, stored);
-    }
-
-    /// A `schedule_changed` logged while the switch was `on` still decodes.
-    #[test]
-    fn an_older_schedule_changed_decodes() {
-        let stored = serde_json::json!({
-            "name": "schedule_changed",
-            "schedule_id": ScheduleId::generate(),
-            "schedule": "library_scan",
-            "by": "user_a",
-            "on": false,
-            "when": "7h",
-            "next_run_at": null,
-        });
-        let Event::ScheduleChanged { enabled, .. } = serde_json::from_value(stored).unwrap() else {
-            panic!("another Event");
-        };
-        assert!(!enabled);
-    }
-
-    /// A `library_scanned` stored by an older build has no `replaced`: the store is frozen at
-    /// 9e687df6.
-    #[test]
-    fn an_older_library_scanned_decodes() {
-        let stored = serde_json::json!({
-            "name": "library_scanned",
-            "media_path_id": "films",
-            "titles": 1,
-            "adopted": 1,
-            "known": 0,
-            "unmatched": 0,
-            "gone": 0,
-            "profiled": 0,
-        });
-        let event: Event = serde_json::from_value(stored.clone()).unwrap();
-        let Event::LibraryScanned { replaced, .. } = &event else {
-            panic!("not a library_scanned");
-        };
-        assert!(replaced.is_empty());
-        assert_eq!(serde_json::json!(event), stored);
-    }
-
-    /// User Events stored by an older build have no `user_name` and decode without a rewrite.
-    #[test]
-    fn older_user_events_decode() {
-        for stored in [
-            serde_json::json!({"name": "user_added", "by": "user_a", "user_id": "user_0VdmV2s9Qk3RtYbZa",
-                "user": "bob@example.com"}),
-            serde_json::json!({"name": "user_changed", "by": "user_a", "user_id": "user_0VdmV2s9Qk3RtYbZa",
-                "user": "bob@example.com", "display_name": "Bob", "password": false}),
-        ] {
-            let event: Event = serde_json::from_value(stored.clone()).unwrap();
-            let (Event::UserAdded { user_name, .. } | Event::UserChanged { user_name, .. }) =
-                &event
-            else {
-                panic!("not a user Event");
-            };
-            assert_eq!(user_name, &None);
-            assert_eq!(serde_json::json!(event), stored);
-        }
     }
 }

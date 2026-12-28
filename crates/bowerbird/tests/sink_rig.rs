@@ -80,7 +80,7 @@ impl Harness {
     }
 
     pub(crate) async fn place(&self, files: &[&str]) {
-        let event = Event::ReleasePlaced {
+        let event = Event::TitlePlaced {
             job_id: JobId::generate(),
             title: Title {
                 id: TitleId::generate(),
@@ -94,7 +94,7 @@ impl Harness {
             ),
             release_name: "Dune.2021".into(),
             files: files.iter().map(PathBuf::from).collect(),
-            replaced: Some(Vec::new()),
+            replaced: Vec::new(),
         };
         let logged = self
             .store

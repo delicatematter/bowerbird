@@ -347,7 +347,6 @@ async fn every_label_is_a_fixed_word_or_a_config_name() {
         "answer",
         "cause",
         "direction",
-        "event",
         "kind",
         "method",
         "operation",
@@ -371,6 +370,7 @@ async fn every_label_is_a_fixed_word_or_a_config_name() {
                 "indexer" | "media_path" | "sink" => config_names.contains(&&*value),
                 // A Tracker's name or the relay's address, or a Metadata source's fixed name.
                 "service" => config_names.contains(&&*value) || word(&value),
+                "event" => value.split('.').all(word),
                 "version" => value == version,
                 "le" => value == "+Inf" || value.parse::<f64>().is_ok(),
                 name if words.contains(&name) => word(&value),

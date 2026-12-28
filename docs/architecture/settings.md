@@ -204,7 +204,7 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 
 1. Check every change: a setting against the last save, a Config item against its file as it is now. Any error, and nothing is written.
 2. Set the Secrets, before the items that name them.
-3. Write the Config items, each by rename, with `config_applied` in one store transaction.
+3. Write the Config items, each by rename, with `config.updated` in one store transaction.
 4. Write `settings.yaml`.
 5. Remove the Secrets nothing names any more.
 

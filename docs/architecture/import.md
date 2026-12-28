@@ -59,7 +59,7 @@ What was read is counted per source in `import_found`, which stays after the run
 **Revisit if:** an import after setup has to go on after a restart too.
 
 ### Each item commits alone; the run's state is in memory
-**Chose:** one transaction per film or show, counts and the first files outside kept in memory (`import_get`), a Nudge every 10 items, one `import_finished` per run that changed something. A restart stops the run; running it again finishes it. In setup it goes on by itself ([above](#setups-run-is-kept-in-the-store-once-it-has-read-its-sources)).
+**Chose:** one transaction per film or show, counts and the first files outside kept in memory (`import_get`), a Nudge every 10 items, one `import.finished` per run that changed something. A restart stops the run; running it again finishes it. In setup it goes on by itself ([above](#setups-run-is-kept-in-the-store-once-it-has-read-its-sources)).
 **Over:** one transaction for the whole run, or every run stored until it ends.
 **Because:** a run that only adds needs no resume: Shadow runs it again within the hour. Per item, the Library fills while the page watches and no write waits on a whole run.
 **Revisit if:** runs take long enough that a restart mid-run is common.
@@ -111,7 +111,7 @@ In setup a folder not seen is asked about ([above](#in-setup-a-run-waits-while-a
 ### The source's ids win over a scan's guess
 **Chose:** before naming a Title, an item looks for the Titles that hold its files.
 - **A Title whose ids do not contradict the item's** takes the item's ids, and its name and year while unmatched. Most often it has none, because the scan could not match it. It is then matched by those ids.
-- **A file held by a Title with other ids,** or on other episodes of the same show than Sonarr names, moves to the Parts the source names. One `title_changed` is logged per Title it left, and one for the moves within the Title.
+- **A file held by a Title with other ids,** or on other episodes of the same show than Sonarr names, moves to the Parts the source names. One `title.file_matched` is logged per Title it left, and one for the moves within the Title.
 - **A Part left with no file** goes `skipped`, as when a file goes from disk. The Want's widen then asks again for those in its Scope.
 - **A seasonless Part left with no file** is deleted, unless a Job, a refusal or an open Warning names it. It was only the scan's reading of a bare number or air date, and the match would leave it a stray `skipped` episode.
 - **A file a person adopted by hand** (`MediaFile::by_hand`) stays where they put it.

@@ -408,7 +408,7 @@ export function PartPill({ part, download }: { part: DatedPart; download?: Downl
 }
 
 /** What changes a Profile or which Titles have it. */
-const PROFILE_CHANGES = ["config_applied", "want_added", "want_changed", "title_changed", "title_removed"];
+const PROFILE_CHANGES = ["config.updated", "title.requested", "title.reopened", "title.profile_updated", "title.match_updated", "title.removed"];
 
 /** The Profiles, which Titles have each, and the signed-in user's New Want Profile. */
 export function useChoices(): Loaded<ProfileListOutput> {
@@ -430,7 +430,7 @@ export function useMediaPaths() {
     // starting or ending changes `scanning` and `last_scan`, and a copy check `copies`.
     (change) =>
       (change.kind === "event" &&
-        ["config_applied", "title_removed", "want_added", "want_changed", "tag_added", "tag_removed"].includes(change.event.name)) ||
+        ["config.updated", "title.removed", "title.requested", "title.reopened", "title.media_path_updated", "title.tags_updated"].includes(change.event.name)) ||
       (change.kind === "nudge" && ["scan", "copy_check"].includes(change.nudge.name)),
   );
 }

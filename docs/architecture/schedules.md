@@ -115,7 +115,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 ## What a run records
 
 ### Run now answers as the run starts
-**Chose:** `schedule_run` answers the run as started. Its end is read from `schedule_list`, or from its `schedule_ran` Event.
+**Chose:** `schedule_run` answers the run as started. Its end is read from `schedule_list`, or from its `schedule.ran` Event.
 **Over:** answering once the run ends.
 **Because:** a scan of a large Library takes minutes, longer than an MCP call waits. The cost: a caller who wants the result reads it again.
 
@@ -126,7 +126,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Revisit if:** a second process opens the store.
 
 ### An Event only for a run that did something
-**Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`. One whose `Outcome` says `nothing` writes only its `schedule_run` row, and sends a `schedule` Nudge so an open page reads again. `pruning` logs `history_pruned` when it pruned, and nothing otherwise ([wants.md](wants.md)). A `new_releases` match starts a Job, which logs its own Events. `metadata_refresh` logs none unless it fails: what a lookup changes logs its own. `schedule_set` logs `schedule_changed`.
+**Chose:** a run that failed or changed something logs `schedule.ran` with its `outcome`. One whose `Outcome` says `nothing` writes only its `schedule_run` row, and sends a `schedule` Nudge so an open page reads again. `pruning` logs `history.pruned` when it pruned, and nothing otherwise ([wants.md](wants.md)). A `new_releases` match starts a Job, which logs its own Events. `metadata_refresh` logs none unless it fails: what a lookup changes logs its own. `schedule_set` logs `schedule.changed`.
 **Over:** an Event for every run.
 **Because:** `new_releases` alone runs 96 times a day, which buried Activity in runs that changed nothing. The cost: only the last 10 runs of such a Schedule can be seen.
 **Revisit if:** someone needs proof that such a Schedule ran on a given day.

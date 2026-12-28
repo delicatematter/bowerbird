@@ -361,10 +361,9 @@ mod tests {
     }
 
     fn gap(pages: u32) -> Event {
-        Event::FeedGap {
-            indexer_id: IndexerId::new("tracker"),
-            since: None,
-            pages,
+        Event::HistoryPruned {
+            events: u64::from(pages),
+            jobs: 0,
         }
     }
 
@@ -465,7 +464,7 @@ mod tests {
     }
 
     fn pages(message: &Message) -> u64 {
-        message.data["pages"].as_u64().unwrap()
+        message.data["events"].as_u64().unwrap()
     }
 
     #[tokio::test]
@@ -481,7 +480,7 @@ mod tests {
         for expected in &new {
             let message = stream.event().await;
             assert_eq!(message.id.as_deref(), Some(expected.id.as_str()));
-            assert_eq!(message.data["name"], "feed_gap");
+            assert_eq!(message.data["name"], "history.pruned");
         }
     }
 

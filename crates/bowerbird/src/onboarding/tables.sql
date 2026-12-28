@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS onboarding_begun (
     id INTEGER PRIMARY KEY CHECK (id = 1)
 ) STRICT;
 
--- At most one row: Onboarding was ended, or skipped. The `onboarding_skipped` Event says by whom and when.
+-- At most one row: Onboarding was ended, or skipped. The `onboarding.skipped` Event says by whom and when.
 CREATE TABLE IF NOT EXISTS onboarding_skipped (
     id INTEGER PRIMARY KEY CHECK (id = 1)
 ) STRICT;

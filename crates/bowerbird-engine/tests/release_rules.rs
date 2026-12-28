@@ -56,7 +56,7 @@ fn rule(steps: &[Value], name: &str, rule: &str) -> (String, String) {
     (text("verdict"), text("reason"))
 }
 
-/// The `release_chosen` event carries the Chosen step's constant and count, so a page
+/// The `title.matched` event carries the Chosen step's constant and count, so a page
 /// reads them without the Job.
 #[tokio::test]
 async fn the_release_chosen_event_carries_the_chosen_steps_reason() {
@@ -83,7 +83,7 @@ async fn the_release_chosen_event_carries_the_chosen_steps_reason() {
         let logged = rig.store.call(|c| event_log::after(c, None, 1000)).await;
         let chosen = (logged.unwrap().into_iter())
             .map(|logged| serde_json::to_value(logged.event).unwrap())
-            .find(|event| event["name"] == "release_chosen")
+            .find(|event| event["name"] == "title.matched")
             .unwrap();
         assert_eq!(chosen["why"], why, "the event's");
     }

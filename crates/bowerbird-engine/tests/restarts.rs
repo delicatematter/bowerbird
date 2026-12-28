@@ -455,7 +455,7 @@ impl Show {
             "{case}"
         );
         assert_eq!(self.media_files().await, [PLACED], "{case}");
-        assert_eq!(self.events_named("release_placed").await, 1, "{case}");
+        assert_eq!(self.events_named("title.placed").await, 1, "{case}");
         assert_eq!(
             self.files_under("downloads"),
             [format!("{CHOSEN}/gravel.harbor.s01e01.zip")],
@@ -489,7 +489,7 @@ async fn a_restart_between_adding_and_saving_the_id_keeps_one_download() {
         job.client_download_id,
         Some(ClientDownloadId::new("fake-1"))
     );
-    assert_eq!(s.events_named("release_grabbed").await, 1);
+    assert_eq!(s.events_named("title.download_started").await, 1);
 
     restarted.tick().await.unwrap();
     assert_eq!(s.taken().len(), 2, "never a third add");

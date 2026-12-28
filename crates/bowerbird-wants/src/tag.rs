@@ -154,7 +154,7 @@ pub fn plan_retag(
     Ok(plan)
 }
 
-/// Runs the stored rule sets over every Title's stored facts, and ends [`hold`]. Logs one `title_changed` by `by`
+/// Runs the stored rule sets over every Title's stored facts, and ends [`hold`]. Logs one `title.tags_updated` by `by`
 /// for each Title in the Library whose Tags changed, to publish after commit. It starts no
 /// search.
 pub fn retag(transaction: &Connection, by: &str) -> Result<Vec<LoggedEvent>, StoreError> {
@@ -174,7 +174,7 @@ pub fn retag(transaction: &Connection, by: &str) -> Result<Vec<LoggedEvent>, Sto
         if before.removed_at.is_some() || change.is_empty() {
             continue;
         }
-        let event = Event::TitleChanged {
+        let event = Event::TitleTagsUpdated {
             by: Some(by.to_owned()),
             title: after.title(),
             change: change.join(" · "),
@@ -288,7 +288,7 @@ pub fn set(
     Ok(visible(before) != visible(Some(origin)))
 }
 
-/// [`set`] by a person: what it changed in words, and its `tag_added` or `tag_removed` to publish
+/// [`set`] by a person: what it changed in words, and its `title.tags_updated` to publish
 /// after commit; none when the Title's visible Tags stay.
 pub fn change(
     connection: &Connection,
@@ -300,20 +300,16 @@ pub fn change(
     if !set(connection, title_id, tag, origin)? {
         return Ok(None);
     }
-    let (by, title, tag) = (
-        by.to_owned(),
-        want::title(connection, title_id)?,
-        tag.clone(),
-    );
-    let (change, event) = match origin {
-        TagOrigin::Removed => (
-            format!("tag {tag} removed"),
-            Event::TagRemoved { by, title, tag },
-        ),
-        TagOrigin::Added | TagOrigin::Classifier | TagOrigin::Rule => (
-            format!("tag {tag} added"),
-            Event::TagAdded { by, title, tag },
-        ),
+    let (change, logged) = match origin {
+        TagOrigin::Removed => (format!("tag {tag} removed"), format!("untagged {tag}")),
+        TagOrigin::Added | TagOrigin::Classifier | TagOrigin::Rule => {
+            (format!("tag {tag} added"), format!("tagged {tag}"))
+        }
+    };
+    let event = Event::TitleTagsUpdated {
+        by: Some(by.to_owned()),
+        title: want::title(connection, title_id)?,
+        change: logged,
     };
     Ok(Some((change, event_log::append(connection, &event)?)))
 }

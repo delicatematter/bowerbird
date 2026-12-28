@@ -438,7 +438,7 @@ async fn deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_seaso
     let gone = page.open_warnings(WarningKind::FileGone).await;
     assert!(gone.is_empty(), "{gone:?}");
     let stored = page.stored().await.join("\n");
-    assert!(stored.contains("seasons_deleted"));
+    assert!(stored.contains("season.deleted"));
 }
 
 /// A canceled Want leaves its held Parts `available`; their season's files can be deleted too.

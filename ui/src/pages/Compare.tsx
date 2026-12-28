@@ -80,7 +80,7 @@ export function Compare() {
         limit,
       }),
     rereadOn: (change) =>
-      (change.kind === "event" && change.event.name === "release_shadowed") ||
+      (change.kind === "event" && change.event.name === "title.shadow_matched") ||
       (change.kind === "nudge" && change.nudge.name === "compare"),
     idOf: rowKey,
   });

@@ -343,7 +343,7 @@ async fn a_pick_on_a_locked_title_with_no_want_makes_one_an_agent_picks_on_again
     assert_eq!(held["ruled_out"], "Same file", "listed: {listed:#}");
     lib.pick(LOW).await;
     assert_eq!(
-        lib.events("want_fulfilled").await,
+        lib.events("title.completed").await,
         0,
         "picked: nothing is fetched yet"
     );
@@ -718,7 +718,7 @@ async fn a_profile_for_a_held_film_asks_for_it_and_none_takes_it_away() {
     let lib = lib(false).await;
     let asked = lib.set(json!({ "profile_id": "up" })).await;
     assert_eq!(asked["change"], "profile none → up", "{asked:#}");
-    assert_eq!(lib.events("want_added").await, 1);
+    assert_eq!(lib.events("title.requested").await, 1);
     for (call, state) in [
         ("asked", None),
         ("null", Some(json!({ "profile_id": null }))),

@@ -380,7 +380,7 @@ impl World {
             bowerbird_wants::want::film_part(c, &title.id).unwrap();
             let parts = bowerbird_wants::want::parts(c, &title.id).unwrap();
             let indexer_id = IndexerId::new("tracker");
-            let event = Event::ReleaseShadowed {
+            let event = Event::TitleShadowMatched {
                 job_id: JobId::generate(),
                 title,
                 want_id: None,

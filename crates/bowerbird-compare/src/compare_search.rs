@@ -261,7 +261,7 @@ fn unsearched(
 fn chosen_parts(connection: &Connection, from: i64) -> Result<HashMap<PartId, i64>, StoreError> {
     let mut chosen = HashMap::new();
     for (at, event) in shadow_choices(connection, &date::timestamp(from))? {
-        if let Event::ReleaseShadowed { parts, .. } = event {
+        if let Event::TitleShadowMatched { parts, .. } = event {
             for part in parts {
                 let newest = chosen.entry(part.id).or_insert(at);
                 *newest = (*newest).max(at);

@@ -39,7 +39,7 @@ export const ARR_SOURCES: { source: Source; name: string; titles: string }[] = [
 export const loadImport = () => call<ImportGetOutput>("import_get");
 
 export const importRunChanged = (change: LiveMessage) =>
-  (change.kind === "nudge" && change.nudge.name === "import") || (change.kind === "event" && change.event.name === "import_finished");
+  (change.kind === "nudge" && change.nudge.name === "import") || (change.kind === "event" && change.event.name === "import.finished");
 
 export type Fact = [label: string, value: number, tip?: string];
 

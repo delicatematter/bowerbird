@@ -73,9 +73,9 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Revisit if:** a site needs what the contract lacks, such as a host function or a sign-in `login` cannot describe. Add it to the contract.
 
 ### Who saved an Adapter is read from the event log
-**Chose:** `adapter_list` gives `by` and `saved_at` from the newest `config_applied` Event that wrote the Adapter.
+**Chose:** `adapter_list` gives `by` and `saved_at` from the newest `config.updated` Event that wrote the Adapter.
 **Over:** storing the saver in the item, or in a table of its own.
-**Because:** `config_applied` already records every save with its Caller, and the item's file stays what an agent wrote. The cost: once [Retention](wants.md) prunes that Event, `by` is absent. A file edited by hand after a save still names the earlier saver.
+**Because:** `config.updated` already records every save with its Caller, and the item's file stays what an agent wrote. The cost: once [Retention](wants.md) prunes that Event, `by` is absent. A file edited by hand after a save still names the earlier saver.
 **Revisit if:** someone needs the saver of an Adapter older than the event log.
 
 ## The contract
@@ -235,7 +235,7 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 | Turns a Tracker on, or moves one that is on to this Adapter | refused | refused, on the Tracker's `adapter` |
 | Edits a Tracker already on over it | not checked | not checked |
 
-Activity reads the hosts a save added from the `values` of `config_applied`.
+Activity reads the hosts a save added from the `values` of `config.updated`.
 **Over:** running fixtures inside the save's store call; checking every Tracker that is on; a stored field for added hosts.
 **Because:** a fixture may run up to the Script limits, and every page waits on the store's one connection. Keeping a fixture between the check and the write is the only race, and the next check sees it. A Tracker already on over a failing Adapter got there by a kept fixture, not by a save. Refusing its other edits would block a fix to its key while the Adapter's own fix waits. The Event already holds `hosts` before and after.
 **Revisit if:** keeping a failing fixture should itself be refused, or a Tracker on over a failing Adapter should refuse every edit until it is off.
@@ -244,7 +244,6 @@ Activity reads the hosts a save added from the `values` of `config_applied`.
 **Chose:** an unsaved `tracker` or `adapter` runs under `indexer_id`'s Rate limit, quota and Sign-in hold. One whose Adapter or Secrets are not the saved Tracker's has Site sessions and Link Access of its own. It names only Secrets under `tracker.<indexer_id>.`.
 
 - A saved Secret is used only while the call reaches no address, and over http no proxy, that its saved Tracker does not reach. Otherwise the call takes the values in its own `secrets`, or answers `errors` and sends nothing.
-- A call with Secrets is logged as `indexer_tested`, with its hosts.
 - With no saved Tracker of that id, the call's `rate_limit`, else the Adapter's, stays set on the id.
 
 **Over:** a Rate limit made for each call; letting an unsaved item name any Secret.

@@ -249,7 +249,7 @@ async fn refresh_again(world: &World, wanted: &TitleId) {
 
 /// How many `not_merged` Warnings were ever raised.
 async fn not_merged_raised(world: &World) -> i64 {
-    let sql = "SELECT count(*) FROM event WHERE name = 'warning_raised'
+    let sql = "SELECT count(*) FROM event WHERE name = 'warning.raised'
                AND json_extract(payload, '$.warning.kind') = 'not_merged'";
     world.count(sql).await
 }

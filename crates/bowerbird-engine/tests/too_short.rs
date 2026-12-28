@@ -172,11 +172,11 @@ async fn run(running: Option<u32>, videos: &[Vec<u8>], unpacked: bool) -> Ran {
             };
             let refused = rows(
                 "SELECT json_extract(payload, '$.cause'), json_extract(payload, '$.reason')
-                 FROM event WHERE name = 'release_refused' ORDER BY seq",
+                 FROM event WHERE name = 'title.refused' ORDER BY seq",
             )?;
             let raised = rows(
                 "SELECT json_extract(payload, '$.warning'), '' FROM event
-                 WHERE name = 'warning_raised' ORDER BY seq",
+                 WHERE name = 'warning.raised' ORDER BY seq",
             )?;
             Ok((refused, raised))
         })

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::scan_refusal;
 
 /// One Media path's last scan, as the gauges show it and `library_last_scan` stores it. Not the
-/// `library_scanned` payload: that lacks `at`, and a scan that changed nothing logs no
+/// `media_path.scanned` payload: that lacks `at`, and a scan that changed nothing logs no
 /// Event.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Scanned {

@@ -230,9 +230,9 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Because:** one season pack had two names on two pages, so a person could not match them.
 
 ### Activity folds runs of Title Events and hides none
-**Chose:** three or more `title_changed`, `title_removed`, `want_added`, `want_matched` or `want_canceled` in a row by one Caller read as one line: "Updated 17 Titles". It has the newest one's time and opens to each.
-**Over:** leaving `title_changed` out.
-**Because:** a first scan would fill the screen. The same Event also carries a person's change of Profile, so it cannot be left out.
+**Chose:** three or more Events of one kind that `FOLDS` names, such as `title.match_updated` or `title.requested`, in a row by one Caller read as one line: "Updated 17 Titles". It has the newest one's time and opens to each.
+**Over:** leaving `title.match_updated` out.
+**Because:** a first scan would fill the screen. The same Event also carries a merge and a Title that needs a match, so it cannot be left out.
 **Revisit if:** another Event comes in runs.
 
 ### Activity's Feeds lists only Trackers with a Feed

@@ -175,7 +175,7 @@ pub(crate) fn back_to_work(connection: &mut Connection) -> Result<usize, StoreEr
 }
 
 /// Deletes the Title's Refusals named, or with none all of them. Answers how many, and a
-/// `refusal_cleared` for each Part that lost one, to publish after commit.
+/// `title.refusal_cleared` for each Part that lost one, to publish after commit.
 pub(crate) fn clear(
     connection: &mut Connection,
     title_id: &TitleId,
@@ -201,7 +201,7 @@ pub(crate) fn clear(
         }
         if cleared > 0 {
             total += cleared;
-            let event = Event::RefusalCleared {
+            let event = Event::TitleRefusalCleared {
                 by: by.to_owned(),
                 title: title.clone(),
                 part,

@@ -192,7 +192,7 @@ impl World {
         .await
     }
 
-    /// Bowerbird's `release_shadowed` `hours` ago.
+    /// Bowerbird's `title.shadow_matched` `hours` ago.
     async fn choose(&self, hours: f64, title: &Title, parts: &[Part], release: &str) -> JobId {
         self.choose_sized(hours, title, parts, release, None).await
     }
@@ -208,7 +208,7 @@ impl World {
     ) -> JobId {
         let job_id = JobId::generate();
         let indexer_id = IndexerId::new("tracker");
-        let event = Event::ReleaseShadowed {
+        let event = Event::TitleShadowMatched {
             job_id: job_id.clone(),
             title: title.clone(),
             want_id: None,

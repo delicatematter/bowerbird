@@ -233,10 +233,10 @@ impl Offered {
         logged
     }
 
-    /// Each `download_replaced` since the last call: what, by what, cause and reason.
+    /// Each `title.download_replaced` since the last call: what, by what, cause and reason.
     fn replaced(&mut self) -> Vec<(String, String, RefusalCause, String)> {
         let replaced = |event| match event {
-            Event::DownloadReplaced {
+            Event::TitleDownloadReplaced {
                 release_name,
                 replacement,
                 cause,
@@ -248,7 +248,7 @@ impl Offered {
         self.logged().into_iter().filter_map(replaced).collect()
     }
 
-    /// Each `download_replaced` since the last call: what, by what and cause.
+    /// Each `title.download_replaced` since the last call: what, by what and cause.
     fn replaced_by(&mut self) -> Vec<(String, String, RefusalCause)> {
         (self.replaced().into_iter())
             .map(|(what, by, cause, _)| (what, by, cause))
@@ -261,7 +261,7 @@ impl Offered {
         [(first, second, cause)]
     }
 
-    /// Each `release_refused` since the last call: Release name, cause and reason.
+    /// Each `title.refused` since the last call: Release name, cause and reason.
     fn refused(&mut self) -> Vec<(String, RefusalCause, String)> {
         refused(self.logged())
     }
@@ -372,10 +372,10 @@ impl Offered {
     }
 }
 
-/// Each `release_refused`: Release name, cause and reason.
+/// Each `title.refused`: Release name, cause and reason.
 fn refused(events: Vec<Event>) -> Vec<(String, RefusalCause, String)> {
     let refused = |event| match event {
-        Event::ReleaseRefused {
+        Event::TitleRefused {
             release_name,
             cause,
             reason,

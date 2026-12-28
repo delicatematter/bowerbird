@@ -64,39 +64,8 @@ fn tables() -> BTreeSet<String> {
     tables
 }
 
-/// Every Event kind, from `Event`'s schema: each variant's `name` constant.
-fn event_kinds() -> BTreeSet<String> {
-    let schema = serde_json::to_value(schemars::schema_for!(bowerbird_core::Event)).unwrap();
-    let kinds: BTreeSet<String> = schema["oneOf"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|variant| {
-            let name = variant["properties"]["name"]["const"].as_str();
-            name.unwrap_or_else(|| panic!("an Event variant without a name const: {variant}"))
-                .to_owned()
-        })
-        .collect();
-    assert!(kinds.contains("want_added"), "Event kinds: {kinds:?}");
-    kinds
-}
-
-/// The fixture's kinds, a renamed one by its new name.
-fn logged_kinds(store: &rusqlite::Connection) -> BTreeSet<String> {
-    store
-        .prepare("SELECT DISTINCT name FROM event")
-        .unwrap()
-        .query_map([], |row| row.get::<_, String>(0))
-        .unwrap()
-        .map(|name| match name.unwrap().as_str() {
-            "want_cancelled" => "want_canceled".to_owned(),
-            name => name.to_owned(),
-        })
-        .collect()
-}
-
 #[test]
-fn the_fixture_holds_every_table_and_event_kind() {
+fn the_fixture_holds_every_table() {
     let store = fixture_store();
     let empty: Vec<String> = tables()
         .into_iter()
@@ -109,14 +78,10 @@ fn the_fixture_holds_every_table_and_event_kind() {
             rows == 0
         })
         .collect();
-    let missing: Vec<String> = event_kinds()
-        .difference(&logged_kinds(&store))
-        .cloned()
-        .collect();
     assert!(
-        empty.is_empty() && missing.is_empty(),
-        "the kept-state fixture has no row of tables {empty:?} and no Event of kinds \
-         {missing:?}: add one, written by the build that adds it (fixtures/kept_state/README.md)"
+        empty.is_empty(),
+        "the kept-state fixture has no row of tables {empty:?}: add one, written by the build \
+         that adds it (fixtures/kept_state/README.md)"
     );
 }
 
@@ -397,7 +362,7 @@ fn old_title(id: &str, kind: &str, name: &str, tags: &str) -> String {
 }
 
 /// A Title of the removed Kind `daily_show` or `anime` starts as `show` with the
-/// Tag, numbered and placed as its Kind had it; a logged Event of one reads the same.
+/// Tag, numbered and placed as its Kind had it.
 #[tokio::test]
 async fn old_kinds_start_as_show_with_the_tag() {
     let dir = fixture_copy();
@@ -424,25 +389,6 @@ async fn old_kinds_start_as_show_with_the_tag() {
             )
             .unwrap();
     }
-    // The fixture's first `want_added`, made a daily show's.
-    let logged: String = store
-        .query_row(
-            "SELECT payload FROM event WHERE name = 'want_added' ORDER BY seq LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let mut logged: Value = serde_json::from_str(&logged).unwrap();
-    logged["want"]["title"]["id"] = json!("title_0Vdgmkd00000Daily");
-    logged["want"]["title"]["kind"] = json!("daily_show");
-    logged["want"]["title"]["tags"] = json!(["show"]);
-    store
-        .execute(
-            "INSERT INTO event (id, seq, happened_at, name, payload)
-             VALUES ('event_0Vdgmkd00000Daily', 10000, '2026-12-13T21:00:00Z', 'want_added', ?1)",
-            [logged.to_string()],
-        )
-        .unwrap();
     drop(store);
     let library = dir.path().join("state/config/library/library.yaml");
     let mut yaml = std::fs::read_to_string(&library).unwrap();
@@ -468,16 +414,6 @@ async fn old_kinds_start_as_show_with_the_tag() {
         (&line["daily"], &line["anime"]),
         (&json!(1), &json!(1)),
         "{line}"
-    );
-
-    let events = bowerbird
-        .call("event_list", json!({"title_id": "title_0Vdgmkd00000Daily"}))
-        .await;
-    let title = &events["items"][0]["want"]["title"];
-    assert_eq!(
-        (&title["kind"], &title["tags"]),
-        (&json!("show"), &json!(["daily", "show"])),
-        "{events}"
     );
 
     let mut found = Vec::new();
@@ -538,66 +474,16 @@ fn stored_wants(store: &rusqlite::Connection) -> Vec<(String, String, Value)> {
     rows.unwrap().map(Result::unwrap).collect()
 }
 
-/// Every Event and Job as stored, each with its table.
-fn stored_rows(store: &rusqlite::Connection) -> Vec<(String, String)> {
-    let sql = "SELECT 'event', payload FROM event UNION ALL SELECT 'job', body FROM job";
-    let mut statement = store.prepare(sql).unwrap();
-    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
-    rows.unwrap().collect::<Result<_, _>>().unwrap()
-}
-
-/// A start rewrites the older build's `want_cancelled` and `cancelled` once.
+/// A start rewrites the older build's Job state `cancelled`.
 #[tokio::test]
-async fn a_start_spells_cancelled_as_canceled_once() {
+async fn a_start_spells_cancelled_as_canceled() {
     let dir = fixture_copy();
-    // The older build's snapshot of a canceled Want reads its state too.
-    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
-    store
-        .execute_batch(
-            "DROP TRIGGER event_no_update;
-             UPDATE event SET payload = json_set(payload, '$.want.state', 'cancelled')
-             WHERE name = 'want_cancelled';",
-        )
-        .unwrap();
-    drop(store);
     let log = Arc::new(Mutex::new(Vec::new()));
     let bowerbird = started(dir.path(), &log).await;
-    let canceled = bowerbird
-        .call("event_list", json!({"names": ["want_canceled"]}))
-        .await;
-    let wants: Vec<(&Value, &Value)> = (canceled["items"].as_array().unwrap().iter())
-        .map(|event| (&event["want"]["title"]["name"], &event["want"]["state"]))
-        .collect();
-    assert_eq!(
-        wants,
-        [(&json!("Copper Fields"), &json!("canceled"))],
-        "{canceled}"
-    );
     let job = bowerbird
         .call("job_get", json!({"job_id": "job_0VdnWzbn4aAZ2APcZ"}))
         .await;
     assert_eq!(job["job"]["state"], "canceled", "{job}");
-    drop(bowerbird);
-
-    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
-    let rows = stored_rows(&store);
-    let old: Vec<&(String, String)> = (rows.iter())
-        .filter(|(_, body)| body.contains("cancelled\""))
-        .collect();
-    assert!(old.is_empty(), "{old:?}");
-    let refused = store.execute("UPDATE event SET name = name", []);
-    assert!(refused.is_err(), "the log refuses updates again");
-    drop(store);
-
-    drop(started(dir.path(), &log).await);
-    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
-    // Events only: the engine's round may move a Job on.
-    let again = stored_rows(&store);
-    let logged = |(table, _): &&(String, String)| table == "event";
-    assert!(
-        rows.iter().filter(logged).all(|row| again.contains(row)),
-        "a second start rewrites no Event"
-    );
 }
 
 /// The first start gives each Title of the older store its one Want or none, by the
@@ -714,7 +600,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
         let mut statement = store
             .prepare(
                 "SELECT json_extract(payload, '$.want.title.name'), payload FROM event
-                 WHERE name = 'want_added' AND seq > ?1 ORDER BY seq",
+                 WHERE name = 'title.requested' AND seq > ?1 ORDER BY seq",
             )
             .unwrap();
         let rows = statement.query_map([last_seq], |row| {
@@ -734,16 +620,16 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
             ("Glass Harbour", &Value::Null),
             ("Copper Fields", &Value::Null),
         ],
-        "want_added with no by, in Title id order"
+        "title.requested with no by, in Title id order"
     );
     let fulfilled: i64 = store
         .query_row(
-            "SELECT count(*) FROM event WHERE name = 'want_fulfilled' AND seq > ?1",
+            "SELECT count(*) FROM event WHERE name = 'title.completed' AND seq > ?1",
             [last_seq],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(fulfilled, 0, "a Want done at once logs no want_fulfilled");
+    assert_eq!(fulfilled, 0, "a Want done at once logs no title.completed");
     let follow: i64 = store
         .query_row(
             "SELECT count(*) FROM title WHERE json_type(body, '$.follow') IS NOT NULL",
@@ -754,7 +640,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     assert_eq!(follow, 0, "every Title's follow is gone");
 
     // A due run the first process had not begun is owed to the second, which logs its
-    // `schedule_ran`.
+    // `schedule.ran`.
     schedules_settled(&bowerbird).await;
     // So is the end of a `scan_refused` Warning: the first scan may look before start made the folder.
     // A scan still queued refuses this one.
@@ -1150,32 +1036,14 @@ async fn a_newer_build_reads_every_kept_row() {
     let read = (&import["counts"]["films"], &import["counts"]["shows"]);
     assert_eq!(read, (&json!(2), &json!(1)), "the import goes on: {import}");
 
-    let (mut offset, mut read, mut total) = (json!(0), 0, 0);
-    while !offset.is_null() {
-        let page = json!({"offset": offset, "limit": 500});
-        let page = bowerbird.call("event_list", page).await;
-        read += page["items"].as_array().unwrap().len();
-        total = page["total"].as_u64().unwrap();
-        offset = page["next_offset"].clone();
-    }
-    assert!(read > 0, "Events");
-    assert_eq!(read as u64, total, "every Event decodes");
-    let retimed = json!({"names": ["schedule_changed"]});
-    let retimed = bowerbird.call("event_list", retimed).await;
-    assert_eq!(
-        retimed["items"][0]["when"], "7h",
-        "an Event stored as every and unit: {retimed}"
-    );
-
     let log = log.lock().unwrap();
     let unread: Vec<&String> = log
         .iter()
-        // The Store's (store.rs), the Event log's (event_log.rs) and a Rate limit's
-        // (rate_limiter.rs) messages for a row they cannot read, and main.rs's for an import's.
+        // The Store's (store.rs) and a Rate limit's (rate_limiter.rs) messages for a row they
+        // cannot read, and main.rs's for an import's. An older build's Events need not read.
         .filter(|line| {
             [
                 "the store needs a wipe",
-                "does not decode",
                 "stored Rate limit cannot be read",
                 "the import a restart stopped cannot go on",
             ]
@@ -1284,10 +1152,10 @@ async fn tasks_settled(bowerbird: &Bowerbird) {
     panic!("a Task still queued or running after 30 s");
 }
 
-/// Each `release_shadowed` as (Release, the pick it replaces), and each running Job as
+/// Each `title.shadow_matched` as (Release, the pick it replaces), and each running Job as
 /// (Release, `shadowed_at`).
 async fn shadow_state(bowerbird: &Bowerbird) -> (Vec<Value>, Vec<Value>) {
-    let input = json!({"names": ["release_shadowed"], "limit": 500});
+    let input = json!({"names": ["title.shadow_matched"], "limit": 500});
     let events = bowerbird.call("event_list", input).await;
     let picks = (events["items"].as_array().unwrap().iter())
         .map(|pick| json!([pick["release_name"], pick["replaces"]]))
@@ -1303,8 +1171,7 @@ async fn shadow_state(bowerbird: &Bowerbird) -> (Vec<Value>, Vec<Value>) {
 }
 
 /// What Shadow recorded, written by the build that added it, waits across a restart in
-/// Shadow with nothing recorded twice; a start in Active then decides each pick afresh and
-/// keeps what was recorded.
+/// Shadow with nothing recorded again; a start in Active then decides each pick afresh.
 #[tokio::test]
 async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
     let dir = fixture_copy();
@@ -1330,15 +1197,7 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
         kept = Some(state);
     }
     let (picks, waiting) = kept.unwrap();
-    // The older one, then the Shadow state's four.
-    assert_eq!(picks.len(), 5, "{picks:?}");
-    assert!(
-        picks.contains(&json!([
-            lantern_harbor,
-            "Lantern.Harbor.2022.1080p.WEB-DL.DDP5.1.H.264-GRP"
-        ])),
-        "{picks:?}"
-    );
+    assert!(picks.is_empty(), "recorded again: {picks:?}");
     // The other running Job has a real Download, and waits for a client to be set.
     let waiting: Vec<&Value> = (waiting.iter())
         .filter(|job| !job[1].is_null())
@@ -1348,8 +1207,6 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
 
     let bowerbird = started(dir.path(), &log).await;
     after_a_round(&bowerbird).await;
-    let (after, _) = shadow_state(&bowerbird).await;
-    assert_eq!(after, picks, "every pick stays recorded");
     let jobs = bowerbird.call("job_list", json!({})).await;
     for job in jobs["items"].as_array().unwrap() {
         if job["release_name"] != lantern_harbor && job["release_name"] != quiet_meadow {
@@ -1817,7 +1674,7 @@ fn refused_start(dir: &Path, envs: &[(&str, &str)]) -> String {
 const RETIRED_WORDS_JOB: &str = "job_0VdiYHxQU2XywSZjz";
 
 /// Decisions stored before the points ranking read, their retired words served raw,
-/// through `job_get`, `job_list`, `compare_list`, `release_explain` and `release_rank`.
+/// through `job_get`, `job_list`, `release_explain` and `release_rank`.
 #[tokio::test]
 async fn decisions_stored_before_the_points_ranking_read() {
     let dir = fixture_copy();
@@ -1849,18 +1706,6 @@ async fn decisions_stored_before_the_points_ranking_read() {
         listed.clone().any(|item| item["id"] == RETIRED_WORDS_JOB),
         "{jobs}"
     );
-
-    let compared = bowerbird
-        .call("compare_list", json!({"since": "2026-12-01T00:00:00Z"}))
-        .await;
-    let lines = (compared["items"].as_array().unwrap().iter())
-        .flat_map(|item| item["bowerbird"]["lines"].as_array().unwrap());
-    let reasons: Vec<&Value> = lines
-        .filter(|line| line["job_id"] == RETIRED_WORDS_JOB)
-        .flat_map(|line| line["compared"].as_array().unwrap())
-        .map(|comparison| &comparison["reason"])
-        .collect();
-    assert_eq!(reasons, ["hdr_loss"], "{compared}");
 
     let title_id = job["job"]["title_id"].as_str().unwrap();
     let explain = json!({

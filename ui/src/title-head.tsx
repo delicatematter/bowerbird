@@ -93,7 +93,7 @@ export function useSearchPlan(title: Title) {
     () => call<TitleSearchOutput>("title_search", { title_id: title.id, plan: true }),
     (change) =>
       (change.kind === "nudge" && change.nudge.name === "job") ||
-      (change.kind === "event" && (named(change.event).titles.includes(title.id) || change.event.name === "config_applied")),
+      (change.kind === "event" && (named(change.event).titles.includes(title.id) || change.event.name === "config.updated")),
   );
 }
 
@@ -291,7 +291,7 @@ const usePlacement = (title: Title) =>
   useLoad(
     `title_explain_placement:${title.id}:${title.tags.join(",")}`,
     () => call<TitleExplainPlacementOutput>("title_explain_placement", { title_id: title.id }),
-    (change) => change.kind === "event" && (change.event.name === "config_applied" || named(change.event).titles.includes(title.id)),
+    (change) => change.kind === "event" && (change.event.name === "config.updated" || named(change.event).titles.includes(title.id)),
   );
 
 /**

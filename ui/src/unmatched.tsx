@@ -23,10 +23,10 @@ import { kindWord, nameAndYear, NO_MATCH_LABEL } from "./words";
 
 const PICKS_PAGE = 20;
 
-// A match or a pick writes title_changed; a scan adds more to fill in.
+// A match writes title.match_updated, a pick title.identified; a scan adds more to fill in.
 export const picksChanged = (change: LiveMessage) =>
   change.kind === "event" &&
-  ["title_changed", "title_removed", "want_added", "library_scanned", "library_adopted"].includes(change.event.name);
+  ["title.match_updated", "title.identified", "title.removed", "title.requested", "media_path.scanned", "title.file_matched"].includes(change.event.name);
 
 function loadPicks(offset: number, limit: number) {
   return call<MatchAttemptListOutput>("match_attempt_list", { needs_pick: true, offset, limit });

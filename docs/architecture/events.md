@@ -41,7 +41,7 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Revisit if:** that window matters.
 
 ### An Event that does not decode is skipped
-**Chose:** a row this build cannot decode is skipped, with an error in the program's log each time. `event_list`, the Live stream and Sinks never see it. `event_list`'s `total` and offsets still count it, and the `kept_state` test fails when `total` is more than it read.
+**Chose:** a row this build cannot decode is skipped, with an error in the program's log each time. `event_list`, the Live stream and Sinks never see it. `event_list`'s `total` and offsets still count it. An Event kind this build renamed before v1 is neither read nor counted: a name without a dot is an older build's.
 **Over:** failing the read; serving the row as an `unreadable` Event every reader must handle.
 **Because:** one bad row once failed every `event_list` page and stopped every Sink at that row for good. Skipping limits the damage of a mistake; it does not allow one. An Event embeds whole served structs, so a required field added to `Title`, `Want`, `Part` or `Warning` breaks every older Event ([rust.md](../conventions/rust.md#stored-records)).
 
@@ -76,12 +76,12 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Revisit if:** Plex scans the folder there too.
 
 ### Events carry absolute file paths
-**Chose:** `release_placed`, `title_removed`, `seasons_deleted` and `file_kept` list their files by absolute path, as the engine worked them out from the Media path.
+**Chose:** `title.placed`, `title.removed`, `season.deleted` and `title.deduplicated` list their files by absolute path, as the engine worked them out from the Media path.
 **Over:** a Sink that reads media file rows and the Library's Media paths.
 **Because:** an Event is a snapshot. If the Media path moved or the row was replaced since, the Sink would announce the wrong place. A receiver that sees the Library at another path maps it (`path_mappings`).
 
 ### A Sink's failure is one Event per reason
-**Chose:** `sink_failing` is logged when a Sink starts to fail or its reason changes. `sink_list` shows the reason until a send works. The recovery is only a Nudge.
+**Chose:** `sink.failed` is logged when a Sink starts to fail or its reason changes. `sink_list` shows the reason until a send works. The recovery is only a Nudge.
 **Over:** an Event per failed try; log lines alone.
 **Because:** a receiver that is down for a day must not flood the log and every other Sink, but a person must be able to see it without reading log files.
 
@@ -93,27 +93,27 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Because:** a display name changes, and the id stays true. Someone who is gone is still named, marked `removed`:
 
 - A revoked or expired Token: from its `credential` row, kept as long as Events are ([auth.md](auth.md#one-table-of-credentials)).
-- A removed User: from the `user_removed` Event, the one Event that stores a name on purpose, because no row is left.
-- That User's Tokens, removed with them: from `token_added`.
-- A User removed before `user_removed` existed shows by id.
+- A removed User: from the `user.removed` Event, the one Event that stores a name on purpose, because no row is left.
+- That User's Tokens, removed with them: from `token.added`.
+- A User removed before `user.removed` existed shows by id.
 
 ### Who an Event names is who asked, not what followed
-**Chose:** an Event an operation logs carries its Caller as `by`, for everything the call itself did. A Warning answered `remove` names the person on its `title_removed` too. What Bowerbird does later on its own names no one: a refresh's rename, a scan adding files, the worker's matches. So `by` is an `Option` only on the kinds Bowerbird also logs when it acts alone.
+**Chose:** an Event an operation logs carries its Caller as `by`, for everything the call itself did. A Warning answered `remove` names the person on its `title.removed` too. What Bowerbird does later on its own names no one: a refresh's rename, a scan adding files, the worker's matches. So `by` is an `Option` only on the kinds Bowerbird also logs when it acts alone.
 **Over:** the Caller only on a call's first Event; giving a refresh's rename the name of whoever last ran `title_refresh`.
 **Because:** Activity shows one line per Event. A line a person caused, without their name, reads as if Bowerbird acted alone.
 
-### release_chosen and release_refused carry who acted
+### `title.matched` and `title.refused` carry who acted
 **Chose:** an optional `by` on both: a person's pick, and a person's cancel.
 **Over:** reading the picker from the Job's steps when the page draws the line.
 **Because:** a Job's steps are not in the Event, so Activity would need one more read per line.
 
 ### The Add dialog's match folds into the add
-**Chose:** `want_matched` keeps the Caller of the `title_update` that matched it. Activity hides that line only when the Want's next older Event in the list is the same Caller's `want_added`. A later match, as from the Title's page, keeps its line.
+**Chose:** `title.identified` keeps the Caller of the `title_update` that matched it. The worker's own match logs nothing and sends a Nudge. Activity hides that line only when the Title's next older Event in the list is the same Caller's `title.requested`. A later match, as from the Title's page, keeps its line.
 **Over:** logging that match with no `by`; matching inside `title_create`.
 **Because:** the person asked for both, so the log stays true for agents, and the page shows one line for one click. Matching inside `title_create` would make the add wait for the metadata source.
 
 ### A Config change names its fields, with each value before and after
-**Chose:** each `ConfigChange` lists the dotted fields an update changed (`changed`) and each one's value before and after (`values`), worked out at the save. `settings_saved` does the same with `keys` and `values`. A create or delete lists none. A Secret field has null for both values.
+**Chose:** each `ConfigChange` lists the dotted fields an update changed (`changed`) and each one's value before and after (`values`), worked out at the save. `config.updated` does the same with `keys` and `values`. A create or delete lists none. A Secret field has null for both values.
 **Over:** the new item alone, for a reader to compare with the one before.
 **Because:** a line in Activity can say what changed without a second read. A Secret is stored apart and an item holds only its name, so no Event can show its value.
 

@@ -414,10 +414,11 @@ pub fn import_item(
     for change in changes {
         brought.logged.push(event_log::append(
             connection,
-            &Event::TitleChanged {
+            &Event::TitleFileMatched {
                 by: by.map(str::to_owned),
                 title: want::title(connection, &title_id)?,
-                change,
+                file: None,
+                change: Some(change),
             },
         )?);
     }
@@ -1237,7 +1238,7 @@ mod tests {
     }
 
     /// The scan matched the folder to another show: the import's ids win and the files
-    /// move, said in one `title_changed`.
+    /// move, said in one `title.file_matched`.
     #[tokio::test]
     async fn an_import_moves_files_a_scan_put_on_another_show() {
         with_store(|connection| {
@@ -1270,7 +1271,7 @@ mod tests {
             let parts = want::parts(connection, &wrong)?;
             assert!(parts.iter().all(|part| part.state == PartState::Skipped));
             let changes: Vec<String> = connection
-                .prepare("SELECT json_extract(payload, '$.change') FROM event WHERE name = 'title_changed'")?
+                .prepare("SELECT json_extract(payload, '$.change') FROM event WHERE name = 'title.file_matched'")?
                 .query_map([], |row| row.get(0))?
                 .collect::<Result<_, _>>()?;
             assert_eq!(
@@ -1415,7 +1416,7 @@ mod tests {
 
     fn changes(connection: &Connection) -> Vec<String> {
         let sql = "SELECT json_extract(payload, '$.change') FROM event \
-                   WHERE name = 'title_changed' ORDER BY seq";
+                   WHERE name = 'title.file_matched' ORDER BY seq";
         let mut statement = connection.prepare(sql).unwrap();
         let rows = statement.query_map([], |row| row.get(0)).unwrap();
         rows.collect::<Result<_, _>>().unwrap()
@@ -1508,7 +1509,7 @@ mod tests {
             run(connection, &[(item, copper_street_files())]);
             assert_eq!(state(connection, &title.id), WantState::Available);
             let fulfilled: u32 = connection.query_row(
-                "SELECT count(*) FROM event WHERE name = 'want_fulfilled'",
+                "SELECT count(*) FROM event WHERE name = 'title.completed'",
                 [],
                 |row| row.get(0),
             )?;

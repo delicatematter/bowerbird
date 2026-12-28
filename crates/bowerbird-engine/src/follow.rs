@@ -9,10 +9,10 @@ use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId
 use bowerbird_core::plugin::{Dropped, FeedPace, FeedPaces, IndexerProtocol};
 use bowerbird_core::reading::Orders;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
-use bowerbird_core::store::{Store, StoreError, event_log};
+use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    Announced, Event, Kind, Nudge, OperationError, ParsedRelease, Part, Release, Scope, Title,
+    Announced, Kind, Nudge, OperationError, ParsedRelease, Part, Release, Scope, Title,
 };
 use bowerbird_profiles::{CompiledProfile, Rank, TrackerOrder};
 use bowerbird_wants::want::{self, Unplaceable};
@@ -397,18 +397,11 @@ impl Engine {
         let matched = seen.iter().filter(|id| matched.contains(*id)).count();
         row.matched = u32::try_from(matched).unwrap_or(u32::MAX);
         let first = row.succeeded_at.is_none();
-        let since = row.succeeded_at.map(date::timestamp);
         row.error = None;
         row.succeeded_at = Some(now);
         row.gap_opened_at = gap.then_some(now);
-        let mut gap_event = None;
         if long_gap {
             tracing::warn!(indexer_id = %id, pages, "the Feed moved past its Cursor");
-            gap_event = Some(Event::FeedGap {
-                indexer_id: id.clone(),
-                since,
-                pages,
-            });
         }
         // The first poll of an added Tracker, or a long stretch missed: what is missing may be there.
         let rested = (row.missing_searched_at)
@@ -423,20 +416,17 @@ impl Engine {
         let (seen_count, matched_count) = (u64::from(row.seen), u64::from(row.matched));
         let forget_before = now.saturating_sub(feed::SEEN_FOR);
         let put_id = id.clone();
-        let (logged, queued) = self
+        let queued = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 feed::see(&transaction, &seen, now, forget_before)?;
                 feed::put(&transaction, &put_id, &row)?;
-                let logged = gap_event
-                    .map(|event| event_log::append(&transaction, &event))
-                    .transpose()?;
                 let queued =
                     task::queue_missing(&transaction, &kinds, &put_id, missing, now, spacing)?;
                 transaction.commit()?;
-                Ok((logged, queued))
+                Ok(queued)
             })
             .await?;
         if queued > 0 {
@@ -448,9 +438,6 @@ impl Engine {
             .increment(seen_count);
         metrics::counter!("bowerbird_feed_releases_matched_total", "indexer" => indexer)
             .increment(matched_count);
-        if let Some(logged) = logged {
-            self.inner.bus.publish(logged);
-        }
         self.inner.bus.nudge(Nudge::Feed { indexer_id: id });
         Ok(())
     }

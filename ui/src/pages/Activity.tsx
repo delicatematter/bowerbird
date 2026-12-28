@@ -50,7 +50,6 @@ import {
   countOf,
   dotJoined,
   endedReason,
-  episodeCode,
   episodesLabel,
   isShow,
   jobReleaseName,
@@ -336,56 +335,54 @@ type Described = { label: string; group: EventGroup };
 
 /** Each Event name as the page words it, and its group: a new Event fails the typecheck until it has both. */
 const EVENTS: Record<EventName, Described> = {
-  want_added: { label: "Wanted", group: "wants" },
-  want_matched: { label: "Matched", group: "wants" },
-  want_rescoped: { label: "Want widened or narrowed", group: "wants" },
-  want_changed: { label: "Want changed", group: "wants" },
-  want_fulfilled: { label: `Want ${STATES.available.word}`, group: "wants" },
-  want_canceled: { label: "Canceled", group: "wants" },
-  title_changed: { label: "Updated", group: "library" },
-  tag_added: { label: "Tagged", group: "library" },
-  tag_removed: { label: "Untagged", group: "library" },
-  title_removed: { label: "Removed", group: "library" },
-  title_moved: { label: MOVED_LABEL, group: "library" },
-  warning_raised: { label: "Warning raised", group: "warnings" },
-  warning_answered: { label: "Warning answered", group: "warnings" },
-  warning_closed: { label: "Warning closed", group: "warnings" },
-  warning_dismissed: { label: "Warning dismissed", group: "warnings" },
-  warning_restored: { label: "Warning restored", group: "warnings" },
-  config_applied: { label: "Config saved", group: "settings" },
-  release_chosen: { label: "Chose", group: "downloads" },
-  release_shadowed: { label: SHADOWED_LABEL, group: "downloads" },
-  release_grabbed: { label: "Sent", group: "downloads" },
-  release_placed: { label: "Placed", group: "downloads" },
-  release_refused: { label: "Refused", group: "downloads" },
-  download_replaced: { label: "Replaced", group: "downloads" },
-  part_needs_help: { label: "Needs help", group: "downloads" },
-  refusal_cleared: { label: "Refusals cleared", group: "downloads" },
-  part_available: { label: "In Library", group: "downloads" },
-  library_scanned: { label: SCANNED_LABEL, group: "library" },
-  library_adopted: { label: "File matched", group: "library" },
-  library_ignored: { label: "Dismissed", group: "library" },
-  library_unignored: { label: "Restored", group: "library" },
-  file_kept: { label: "Kept", group: "library" },
-  seasons_deleted: { label: "Season deleted", group: "library" },
-  feed_gap: { label: "Releases missed", group: "trackers" },
-  indexer_tested: { label: "Tested", group: "trackers" },
-  sign_in_hold_cleared: { label: "Sign-in hold cleared", group: "trackers" },
-  sink_failing: { label: "Connection failing", group: "settings" },
-  history_pruned: { label: "Pruned history", group: "settings" },
-  import_finished: { label: "Imported", group: "library" },
-  shows_refreshed: { label: "Shows refreshed", group: "library" },
-  schedule_ran: { label: "Schedule ran", group: "settings" },
-  schedule_changed: { label: "Schedule set", group: "settings" },
-  onboarding_skipped: { label: "Setup ended", group: "settings" },
-  settings_saved: { label: "Settings saved", group: "settings" },
-  secret_saved: { label: "Secret set", group: "settings" },
-  secret_removed: { label: "Secret removed", group: "settings" },
-  token_added: { label: "Token allowed", group: "settings" },
-  token_revoked: { label: "Token revoked", group: "settings" },
-  user_added: { label: "User added", group: "settings" },
-  user_changed: { label: "User changed", group: "settings" },
-  user_removed: { label: "User removed", group: "settings" },
+  "title.requested": { label: "Wanted", group: "wants" },
+  "title.identified": { label: "Matched", group: "wants" },
+  "title.scope_updated": { label: "Want widened or narrowed", group: "wants" },
+  "title.reopened": { label: "Reopened", group: "wants" },
+  "title.completed": { label: `Want ${STATES.available.word}`, group: "wants" },
+  "title.request_canceled": { label: "Canceled", group: "wants" },
+  "title.profile_updated": { label: "Profile changed", group: "library" },
+  "title.tags_updated": { label: "Tags changed", group: "library" },
+  "title.metadata_refreshed": { label: "Metadata refreshed", group: "library" },
+  "title.match_updated": { label: "Match changed", group: "library" },
+  "title.media_path_updated": { label: "Media path changed", group: "library" },
+  "title.locked": { label: "Locked", group: "library" },
+  "title.unlocked": { label: "Unlocked", group: "library" },
+  "title.removed": { label: "Removed", group: "library" },
+  "title.moved": { label: MOVED_LABEL, group: "library" },
+  "warning.raised": { label: "Warning raised", group: "warnings" },
+  "warning.answered": { label: "Warning answered", group: "warnings" },
+  "warning.closed": { label: "Warning closed", group: "warnings" },
+  "warning.dismissed": { label: "Warning dismissed", group: "warnings" },
+  "warning.restored": { label: "Warning restored", group: "warnings" },
+  "title.matched": { label: "Chose", group: "downloads" },
+  "title.shadow_matched": { label: SHADOWED_LABEL, group: "downloads" },
+  "title.download_started": { label: "Sent", group: "downloads" },
+  "title.placed": { label: "Placed", group: "downloads" },
+  "title.refused": { label: "Refused", group: "downloads" },
+  "title.download_replaced": { label: "Replaced", group: "downloads" },
+  "title.refusal_cleared": { label: "Refusals cleared", group: "downloads" },
+  "media_path.scanned": { label: SCANNED_LABEL, group: "library" },
+  "title.file_matched": { label: "File matched", group: "library" },
+  "library.ignored": { label: "Dismissed", group: "library" },
+  "library.unignored": { label: "Restored", group: "library" },
+  "title.deduplicated": { label: "Kept", group: "library" },
+  "season.deleted": { label: "Season deleted", group: "library" },
+  "tracker.auth_hold_cleared": { label: "Sign-in hold cleared", group: "trackers" },
+  "sink.failed": { label: "Connection failing", group: "settings" },
+  "history.pruned": { label: "Pruned history", group: "settings" },
+  "import.finished": { label: "Imported", group: "library" },
+  "schedule.ran": { label: "Schedule ran", group: "settings" },
+  "schedule.changed": { label: "Schedule set", group: "settings" },
+  "onboarding.skipped": { label: "Setup ended", group: "settings" },
+  "config.updated": { label: "Settings saved", group: "settings" },
+  "secret.saved": { label: "Secret set", group: "settings" },
+  "secret.removed": { label: "Secret removed", group: "settings" },
+  "token.added": { label: "Token allowed", group: "settings" },
+  "token.removed": { label: "Token revoked", group: "settings" },
+  "user.added": { label: "User added", group: "settings" },
+  "user.changed": { label: "User changed", group: "settings" },
+  "user.removed": { label: "User removed", group: "settings" },
 };
 
 /** A group's Event names, by their words. */
@@ -443,31 +440,28 @@ function EventRow({ event, fresh, who }: { event: LoggedEvent; fresh: Set<string
 /** From this many in a row, Events of one kind by one Caller fold into one line. */
 const RUN_MIN = 3;
 
-/** Events that fold; a run reads with its name's label as the verb. */
-const FOLDS = new Set<EventName>(["title_changed", "title_removed", "want_added", "want_matched", "want_canceled"]);
-
-function foldTitle(event: LoggedEvent): Title | undefined {
-  switch (event.name) {
-    case "title_changed":
-    case "title_removed":
-    case "file_kept":
-    case "seasons_deleted":
-      return event.title;
-    case "want_added":
-    case "want_matched":
-    case "want_canceled":
-      return event.want.title;
-    default:
-      return undefined;
-  }
-}
+/** Events that fold, each with a run's verb. */
+const FOLDS: Partial<Record<EventName, string>> = {
+  "title.profile_updated": "Updated",
+  "title.tags_updated": "Updated",
+  "title.metadata_refreshed": "Updated",
+  "title.match_updated": "Updated",
+  "title.media_path_updated": "Updated",
+  "title.locked": "Locked",
+  "title.unlocked": "Unlocked",
+  "title.reopened": "Reopened",
+  "title.removed": "Removed",
+  "title.requested": "Wanted",
+  "title.identified": "Matched",
+  "title.request_canceled": "Canceled",
+};
 
 function titleChange(event: LoggedEvent): { id: string; change: string }[] {
-  return event.name === "title_changed" ? [{ id: event.title.id, change: event.change }] : [];
+  return event.name === "title.match_updated" ? [{ id: event.title.id, change: event.change }] : [];
 }
 
 function runKey(event: LoggedEvent): string | undefined {
-  return FOLDS.has(event.name) ? `${event.name} ${byOf(event) ?? ""}` : undefined;
+  return FOLDS[event.name] ? `${event.name} ${byOf(event) ?? ""}` : undefined;
 }
 
 /** "Updated 17 Titles" at the newest one's time, opening to each; one Title reads as its line and a count. */
@@ -475,7 +469,7 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
   const [open, setOpen] = useState(false);
   const [newest] = run;
   if (!newest) return null;
-  const titles = new Set(run.map((event) => foldTitle(event)?.id));
+  const titles = new Set(run.map((event) => titleIdOf(event)));
   return (
     <>
       <TableRow rowStyle={run.some((event) => fresh.has(event.id)) ? "arrived" : "plain"} opens>
@@ -491,11 +485,11 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
                 <>
                   {describe(newest, who)} · {countOf(run.length, "time")}
                 </>
-              ) : newest.name === "title_changed" ? (
+              ) : newest.name === "title.match_updated" ? (
                 lead(byOf(newest), titleRunLabel(run.flatMap(titleChange)), who)
               ) : (
                 <>
-                  {lead(byOf(newest), EVENTS[newest.name].label, who)} {countOf(titles.size, "Title")}
+                  {lead(byOf(newest), FOLDS[newest.name] ?? EVENTS[newest.name].label, who)} {countOf(titles.size, "Title")}
                 </>
               )}
             </span>
@@ -508,35 +502,25 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
 }
 
 /**
- * One line per completion: Place also writes `part_available` for each Part and, for the last
- * one, `want_fulfilled`. Those fold into their `release_placed` when it is in the list. The
- * Add dialog matches the Want it just added: a `want_matched` whose Want's next older Event is
- * its `want_added` by the same Caller folds into it; a later match keeps its line.
+ * One line per completion: Place also writes `title.completed` for the last Part, which folds
+ * into its `title.placed` when that is in the list. The Add dialog matches the Want it just
+ * added: a `title.identified` whose Title's next older Event is its `title.requested` by the same Caller folds into it; a later match keeps its line.
  */
 function collapse(events: LoggedEvent[]): LoggedEvent[] {
-  const placedParts = new Set<string>();
   const placedWants = new Set<string>();
   const folded = new Set<string>();
-  const lastOfWant = new Map<string, LoggedEvent>();
+  const lastOfTitle = new Map<string, LoggedEvent>();
   for (const event of [...events].reverse()) {
-    if (event.name === "release_placed") {
-      for (const part of event.parts) placedParts.add(part.id);
-      if (event.want_id) placedWants.add(event.want_id);
-    }
-    const wantId = "want" in event ? event.want.id : "want_id" in event ? event.want_id : null;
-    if (!wantId) continue;
-    const before = lastOfWant.get(wantId);
-    if (event.name === "want_matched" && event.by && before?.name === "want_added" && before.by === event.by) {
+    if (event.name === "title.placed" && event.want_id) placedWants.add(event.want_id);
+    const titleId = titleIdOf(event);
+    if (!titleId) continue;
+    const before = lastOfTitle.get(titleId);
+    if (event.name === "title.identified" && event.by && before?.name === "title.requested" && before.by === event.by) {
       folded.add(event.id);
     }
-    lastOfWant.set(wantId, event);
+    lastOfTitle.set(titleId, event);
   }
-  return events.filter(
-    (event) =>
-      !folded.has(event.id) &&
-      !(event.name === "part_available" && placedParts.has(event.part.id)) &&
-      !(event.name === "want_fulfilled" && placedWants.has(event.want.id)),
-  );
+  return events.filter((event) => !folded.has(event.id) && !(event.name === "title.completed" && placedWants.has(event.want.id)));
 }
 
 /** "chooses 14:05", "No room on Media path films: …", "No Tracker", "try 2": what a Job waits on or how it ended. */
@@ -712,11 +696,11 @@ function lead(by: string | null | undefined, verb: string, who: Who): ReactNode 
 
 function describe(event: LoggedEvent, who: Who) {
   switch (event.name) {
-    case "want_added":
+    case "title.requested":
       return <>{lead(event.by, "Wanted", who)} <TitleName title={event.want.title} /></>;
-    case "want_matched":
+    case "title.identified":
       return <>{lead(event.by, "Matched", who)} <TitleName title={event.want.title} /></>;
-    case "want_rescoped": {
+    case "title.scope_updated": {
       const [verb, after] = rescopedWords(event.want, event.unskipped.length, event.skipped.length);
       return (
         <>
@@ -725,50 +709,60 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     }
-    case "want_changed":
+    case "title.completed":
+      return <><TitleName title={event.want.title} /> {STATES.available.word}</>;
+    case "title.request_canceled":
+      return <>{who(event.by)} canceled <TitleName title={event.want.title} /></>;
+    case "title.reopened":
       return (
         <>
-          {lead(event.by, "Changed the Want of", who)} <TitleName title={event.want.title} />: {event.change}
+          {lead(event.by, "Reopened", who)} <TitleName title={event.title} />
+          {event.change !== "reopened" && `: ${event.change}`}
         </>
       );
-    case "want_fulfilled":
-      return <><TitleName title={event.want.title} /> {STATES.available.word}</>;
-    case "want_canceled":
-      return <>{who(event.by)} canceled <TitleName title={event.want.title} /></>;
-    case "title_changed":
+    case "title.locked":
+      return <>{lead(event.by, "Locked", who)} <TitleName title={event.title} /></>;
+    case "title.unlocked":
+      return (
+        <>
+          {lead(event.by, "Unlocked", who)} <TitleName title={event.title} />
+          {event.change && `: ${event.change}`}
+        </>
+      );
+    case "title.profile_updated":
+    case "title.tags_updated":
+    case "title.metadata_refreshed":
+    case "title.match_updated":
+    case "title.media_path_updated":
       if (event.change === "matched") return <>{lead(event.by, "Matched", who)} <TitleName title={event.title} /></>;
       return (
         <>
           {lead(event.by, "Updated", who)} <TitleName title={event.title} />: {event.change}
         </>
       );
-    case "tag_added":
-      return <>{who(event.by)} tagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
-    case "tag_removed":
-      return <>{who(event.by)} untagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
-    case "title_removed":
+    case "title.removed":
       return (
         <>
           {who(event.by)} removed <TitleName title={event.title} />
           {event.files_deleted ? ", files deleted" : ""}
         </>
       );
-    case "seasons_deleted":
+    case "season.deleted":
       return (
         <>
           {who(event.by)} deleted {event.seasons.length === 1 ? "season" : "seasons"} {event.seasons.join(", ")} of{" "}
           <TitleName title={event.title} />
         </>
       );
-    case "title_moved":
+    case "title.moved":
       return (
         <>
           {who(event.by)} moved <TitleName title={event.title} /> from <b>{event.from}</b> to <b>{event.to}</b>
         </>
       );
-    case "warning_raised":
+    case "warning.raised":
       return <><WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
-    case "warning_answered": {
+    case "warning.answered": {
       const answer = warningAnswerLabel(event.warning.kind, event.answer);
       return (
         <>
@@ -777,13 +771,13 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     }
-    case "warning_closed":
+    case "warning.closed":
       return <><WarningSubject warning={event.warning} />{warningClosedWords(event.warning)}</>;
-    case "warning_dismissed":
+    case "warning.dismissed":
       return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
-    case "warning_restored":
+    case "warning.restored":
       return <>{who(event.by)} restored <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
-    case "release_chosen":
+    case "title.matched":
       return (
         <>
           {lead(event.by, "Chose", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
@@ -791,7 +785,7 @@ function describe(event: LoggedEvent, who: Who) {
           {event.why && <> <ChosenReason why={event.why} /></>}
         </>
       );
-    case "release_shadowed":
+    case "title.shadow_matched":
       return (
         <>
           {lead(null, SHADOWED_LABEL, who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
@@ -799,19 +793,19 @@ function describe(event: LoggedEvent, who: Who) {
           {event.level_name && <> · {priorityWords(event.level_name)}</>}
         </>
       );
-    case "release_grabbed":
+    case "title.download_started":
       return (
         <>
           {lead(null, "Sent", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}
         </>
       );
-    case "release_placed":
+    case "title.placed":
       return (
         <>
           {lead(null, "Placed", who)} <TitleName title={event.title} />
           {partsOf(event.parts)}
-          {event.replaced && event.replaced.length > 0 && (
+          {event.replaced.length > 0 && (
             <>
               {" "}
               · replaced <Replaced files={event.replaced} />
@@ -819,14 +813,14 @@ function describe(event: LoggedEvent, who: Who) {
           )}
         </>
       );
-    case "release_refused":
+    case "title.refused":
       return (
         <>
           {lead(event.by, event.cause === "canceled" ? "Canceled" : "Refused", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}: {reasonWords(event.reason)}
         </>
       );
-    case "download_replaced":
+    case "title.download_replaced":
       return (
         <>
           {lead(null, "Replaced", who)} <ReleaseName name={event.release_name} className="inline" /> with <ReleaseName name={event.replacement} className="inline" /> for{" "}
@@ -834,91 +828,57 @@ function describe(event: LoggedEvent, who: Who) {
           {partsOf(event.parts)}: {reasonWords(event.reason)}
         </>
       );
-    case "part_needs_help":
+    case "title.refusal_cleared":
       return (
-        <>
-          <TitleName title={event.title} />
-          {partsOf([event.part])} needs help: {reasonWords(event.reason)}
-        </>
-      );
-    case "refusal_cleared":
-      // An older build logged it with none cleared when a Part only left needs help.
-      return event.cleared > 0 ? (
         <>
           {who(event.by)} cleared {event.cleared} refused {event.cleared === 1 ? "Release" : "Releases"} of{" "}
           <TitleName title={event.title} />
           {partsOf([event.part])}
         </>
-      ) : (
-        <>
-          {who(event.by)} asked to search <TitleName title={event.title} />
-          {partsOf([event.part])} again
-        </>
       );
-    case "part_available":
-      return (
-        <>
-          <TitleName title={event.title} /> {episodeCode(event.part.season, event.part.number)} {STATES.available.word}
-        </>
-      );
-    case "library_scanned":
+    case "media_path.scanned":
       return (
         <>
           {lead(event.by, SCANNED_LABEL, who)} <b>{event.media_path_id}</b>
           {scanWords(event) && `: ${scanWords(event)}`}
         </>
       );
-    case "library_adopted":
-      return (
+    case "title.file_matched":
+      return event.file ? (
         <>
-          {who(event.by)} matched <code>{event.path}</code> in <b>{event.media_path_id}</b> to <TitleName title={event.title} />
+          {who(event.by)} matched <code>{event.file.path}</code> in <b>{event.file.media_path_id}</b> to <TitleName title={event.title} />
+        </>
+      ) : (
+        <>
+          {lead(event.by, "Updated", who)} <TitleName title={event.title} />: {event.change}
         </>
       );
-    case "library_ignored":
+    case "library.ignored":
       return (
         <>
           {who(event.by)} dismissed <code>{event.path}</code> in <b>{event.media_path_id}</b>
         </>
       );
-    case "file_kept":
+    case "title.deduplicated":
       return (
         <>
           {who(event.by)} kept <code>{event.path}</code> for <TitleName title={event.title} />
           {event.files_deleted ? ", other deleted" : ", other dismissed"}
         </>
       );
-    case "library_unignored":
+    case "library.unignored":
       return (
         <>
           {who(event.by)} restored <code>{event.path}</code> in <b>{event.media_path_id}</b>
         </>
       );
-    case "config_applied":
+    case "config.updated":
       return (
         <>
-          {who(event.by)} <ConfigChanges changes={event.changes} />
+          {who(event.by)} {event.changes.length > 0 ? <ConfigChanges changes={event.changes} /> : <>saved <ChangedValues keys={event.keys} values={event.values} /></>}
         </>
       );
-    case "feed_gap":
-      return (
-        <>
-          <b>
-            <TrackerName id={event.indexer_id} />
-          </b>{" "}
-          {FEED_GAP_LABEL}
-        </>
-      );
-    case "indexer_tested":
-      return (
-        <>
-          {who(event.by)} tested {event.unsaved && "an unsaved change to "}
-          <b>
-            <TrackerName id={event.indexer_id} />
-          </b>{" "}
-          with its Secrets, on {event.hosts.join(", ")}
-        </>
-      );
-    case "sign_in_hold_cleared":
+    case "tracker.auth_hold_cleared":
       return (
         <>
           {who(event.by)} cleared the sign-in hold on{" "}
@@ -927,7 +887,7 @@ function describe(event: LoggedEvent, who: Who) {
           </b>
         </>
       );
-    case "sink_failing":
+    case "sink.failed":
       return (
         <>
           <b>
@@ -936,13 +896,13 @@ function describe(event: LoggedEvent, who: Who) {
           failing: {shownError(event.reason)}
         </>
       );
-    case "history_pruned":
+    case "history.pruned":
       return (
         <>
           {lead(null, "Pruned", who)} history: {countOf(event.events, "Event")}, {countOf(event.jobs, "Job")}
         </>
       );
-    case "import_finished":
+    case "import.finished":
       return (
         <>
           {who(event.by)} imported:{" "}
@@ -955,20 +915,7 @@ function describe(event: LoggedEvent, who: Who) {
             .join(", ")}
         </>
       );
-    case "shows_refreshed": {
-      const found = [
-        event.added > 0 && "new episodes",
-        event.redated > 0 && "new dates",
-        event.failed.length > 0 && `failed: ${event.failed.map((show) => show.name).join(", ")}`,
-      ].filter(Boolean);
-      return (
-        <>
-          {who(event.by)} refreshed {event.refreshed > 0 ? countOf(event.refreshed, "show") : "shows"}
-          {found.length > 0 && `: ${found.join(", ")}`}
-        </>
-      );
-    }
-    case "schedule_ran":
+    case "schedule.ran":
       return (
         <>
           {who(event.by)} ran <code>{event.schedule}</code>
@@ -976,67 +923,61 @@ function describe(event: LoggedEvent, who: Who) {
           {event.failed ? shownError(failedRunWords(event.outcome)) : event.outcome}
         </>
       );
-    case "schedule_changed":
+    case "schedule.changed":
       return (
         <>
           {who(event.by)} set <code>{event.schedule}</code> {event.enabled ? whenLabel(event.when) : "off"}
         </>
       );
-    case "onboarding_skipped":
+    case "onboarding.skipped":
       return <>{who(event.by)} ended setup</>;
-    case "settings_saved":
-      return (
-        <>
-          {who(event.by)} saved <ChangedValues keys={event.keys} values={event.values} />
-        </>
-      );
-    case "secret_saved":
+    case "secret.saved":
       return (
         <>
           {who(event.by)} set Secret <code>{event.secret}</code>
         </>
       );
-    case "secret_removed":
+    case "secret.removed":
       return (
         <>
           {who(event.by)} removed Secret <code>{event.secret}</code>
         </>
       );
-    case "token_added":
+    case "token.added":
       return (
         <>
           {who(event.by)} allowed Token <b>{event.token}</b>
         </>
       );
-    case "token_revoked":
+    case "token.removed":
       return (
         <>
           {who(event.by)} revoked Token <b>{event.token}</b>
         </>
       );
-    case "user_removed":
+    case "user.removed":
       return (
         <>
           {who(event.by)} removed User <b>{event.user_name}</b>
         </>
       );
-    case "user_added":
+    case "user.added":
       if (event.by === event.user_id) {
         return (
           <>
-            OIDC added User <b>{event.user_name ?? event.user}</b>
+            OIDC added User <b>{event.user_name}</b>
           </>
         );
       }
       return (
         <>
-          {who(event.by)} added User <b>{event.user_name ?? event.user}</b>
+          {who(event.by)} added User <b>{event.user_name}</b>
         </>
       );
-    case "user_changed": {
+    case "user.changed": {
       const what = [event.password && "password", event.display_name !== null && "name"].filter(Boolean).join(" and ");
       // Named as when written: `who` gives today's name and a removed mark, which garble a rename of oneself.
-      const name = event.user_name ?? event.user;
+      const name = event.user_name;
       const self = event.by === event.user_id;
       return (
         <>
@@ -1103,7 +1044,7 @@ function hostsAdded(change: ConfigChange): string[] {
 
 /**
  * Each changed key, whole, with its value before and after: "`engine.languages` english → english, german".
- * A Secret, or a group, reads by key alone. An Event logged by an older build holds no values, so its keys read alone.
+ * A Secret, or a group, reads by key alone.
  */
 function ChangedValues(props: { keys: string[]; values: ChangedValue[] | undefined }) {
   const told: Partial<ChangedValue>[] = props.values?.length ? props.values : props.keys.map((key) => ({ key }));
@@ -1128,7 +1069,7 @@ function Feeds() {
     () => call<FeedListOutput>("feed_list"),
     (change) =>
       (change.kind === "nudge" && change.nudge.name === "feed") ||
-      (change.kind === "event" && ["feed_gap", "config_applied"].includes(change.event.name)),
+      (change.kind === "event" && change.event.name === "config.updated"),
   );
   const trackers = useTrackerList();
   if (loaded.status === "loading" || trackers.status === "loading") return <Loading />;

@@ -12,7 +12,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadState, MetadataSource, PartMetadata, ReleaseDates,
     TitleMetadata, TitleQuery,
 };
-use bowerbird_core::{ErrorKind, Event, ExternalIds, Kind, OperationError, PartState};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, PartState};
 use bowerbird_engine::EngineSettings;
 use common::{Rig, World, hd};
 use futures::FutureExt;
@@ -59,7 +59,6 @@ async fn a_want_added_between_rounds_is_matched_at_once() {
     let rig = Rig::with_settings(world, settings, hd(), |plugins| {
         plugins.metadata_source = dune();
     });
-    let registry = rig.world.registry(&rig.profiles);
     rig.engine.start();
     // The paused clock moves only once every task waits: past the first tick, the first
     // round is over.
@@ -67,19 +66,16 @@ async fn a_want_added_between_rounds_is_matched_at_once() {
     every.tick().await;
     every.tick().await;
 
-    let mut events = rig.bus.subscribe();
     let input = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "hd"});
-    let added = common::call(&registry, "title_create", input).await;
-    let matched = tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            if let Event::WantMatched { want, .. } = events.recv().await.unwrap().event {
-                return want;
-            }
+    let added = rig.call("title_create", input).await;
+    let read = json!({"want_id": added["id"]});
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while rig.call("title_read", read.clone()).await["want"]["matched"] != true {
+            every.tick().await;
         }
     })
     .await
     .expect("matched before the next poll");
-    assert_eq!(json!(matched.id), added["id"]);
 }
 
 /// Knows Dune by name and by id. The first lookup by id waits for the test.

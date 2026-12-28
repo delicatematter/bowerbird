@@ -348,7 +348,7 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
         assert_eq!(lib.open_warnings(WarningKind::FileGone).await, [], "{case}");
         let names = Lib::names(&mut events);
         assert!(
-            !names.iter().any(|name| name.starts_with("warning_")),
+            !names.iter().any(|name| name.starts_with("warning.")),
             "{case}: {names:?}"
         );
         assert_eq!(lib.live().await.len(), 5, "{case}: nothing adopted twice");

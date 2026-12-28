@@ -7,7 +7,7 @@ import type { AdapterListOutput, TrackerListOutput } from "./types";
 
 // The `feed` Nudge too: a poll that signs in or has its key answered moves the Tracker's standing.
 const trackerChanged = (change: LiveMessage) =>
-  (change.kind === "event" && ["config_applied", "sign_in_hold_cleared"].includes(change.event.name)) ||
+  (change.kind === "event" && ["config.updated", "tracker.auth_hold_cleared"].includes(change.event.name)) ||
   (change.kind === "nudge" && change.nudge.name === "feed");
 
 export const useTrackerList = () => useLoad("tracker_list", () => call<TrackerListOutput>("tracker_list"), trackerChanged);

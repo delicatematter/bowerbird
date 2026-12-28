@@ -42,7 +42,7 @@ While one runs, `media_path_list` also gives `progress`: the files found so far,
 **Because:** a page opened mid-scan missed the start Nudge. The count is a count, not a yes or no, because a scan for moved files may overlap a scan Task. Stored, it would be wrong after a crash. The total is not known before the walk ends, so none is given.
 
 ### A scan with no file missing adopts in chunks
-**Chose:** a scan that found no file missing adopts 250 files to a store call, each chunk its own transaction. One more transaction then writes the rest: Warnings, the unmatched list and `library_scanned`. A scan with a file missing adopts everything in that last transaction.
+**Chose:** a scan that found no file missing adopts 250 files to a store call, each chunk its own transaction. One more transaction then writes the rest: Warnings, the unmatched list and `media_path.scanned`. A scan with a file missing adopts everything in that last transaction.
 **Over:** one transaction for every adoption; chunks for every scan.
 **Because:** on a debug build, one transaction over 10,000 new episodes held the only connection for 464 s, with every page waiting. In chunks the longest hold was 2.1 s.
 - Each chunk commits whole files, so a scan stopped between chunks leaves the store consistent, and the next scan adopts the rest.
@@ -51,14 +51,14 @@ While one runs, `media_path_list` also gives `progress`: the files found so far,
 **Revisit if:** a scan with thousands of files missing and new at once, like a library renamed whole, holds the store too long.
 
 ### A scan is one Event per Media path, with counts
-**Chose:** one `library_scanned` per Media path when the scan changed something (adopted, gone, given a Profile, or a different unmatched list), or when it is the Media path's first. It is appended in the scan's commit. There is no progress reporting. Files a stopped scan's chunks adopted count as known in the next scan.
-**Over:** a `part_available` per adopted file; progress Events during the walk; an Event for every scan.
+**Chose:** one `media_path.scanned` per Media path when the scan changed something (adopted, gone, given a Profile, or a different unmatched list), or when it is the Media path's first. It is appended in the scan's commit. There is no progress reporting. Files a stopped scan's chunks adopted count as known in the next scan.
+**Over:** an Event per adopted file; progress Events during the walk; an Event for every scan.
 **Because:** a first scan adopts hundreds of films, which would flood Sinks. An Event for every timed scan buried Activity under identical lines.
 **Revisit if:** a Sink needs the adopted paths.
 
 ### Each Media path's last scan is stored, one row per Media path
 **Chose:** every scan that is not refused overwrites its Media path's row in `library_last_scan`, in the scan's transaction, with its counts, its duration and the path scanned. `media_path_list` and the gauges read only that row.
-**Over:** the last `library_scanned`; an Event for every scan; a copy in memory.
+**Over:** the last `media_path.scanned`; an Event for every scan; a copy in memory.
 **Because:** a scan that changed nothing logs no Event, so the Event would show an older scan. A copy in memory is a second answer that a restart forgets. The stored path keeps a Media path moved elsewhere from showing the old place's scan.
 **Revisit if:** pages need more than the last scan.
 
@@ -141,7 +141,7 @@ Otherwise the largest is the film and the rest are `extra_video`. Each scan spli
 **Revisit if:** a `part` set should join once the match's running time says it adds up; split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Media path's top level, which the walk does not join.
 
 ### An import gives its Title a Want
-**Chose:** `library_adopt` takes a `profile_id` and gives the Title a Want under it, in the transaction that records the files. A film's covers the film. A show's covers the `seasons` and `new_episodes` a person chose on its row. By default that is each whole season with a file on disk, the specials like any other, and Future (`want::imported_scope`). A Title that has a Want already keeps it as it is. A Want done at once is marked done without `want_fulfilled`, and nothing is searched.
+**Chose:** `library_adopt` takes a `profile_id` and gives the Title a Want under it, in the transaction that records the files. A film's covers the film. A show's covers the `seasons` and `new_episodes` a person chose on its row. By default that is each whole season with a file on disk, the specials like any other, and Future (`want::imported_scope`). A Title that has a Want already keeps it as it is. A Want done at once is marked done without `title.completed`, and nothing is searched.
 **Over:** a Library setting with one Profile for everything found on disk; a Want for only the episodes on disk.
 **Because:** a Title with no Profile takes no upgrade and no missing episode, which surprises a person who imported it. Seasons are what a Want's Scope counts in.
 **Revisit if:** people import shows they keep a few episodes of on purpose.
@@ -239,7 +239,7 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 **Revisit if:** a Media path is removed before any scan of it, or added again at another mount point of the same disk.
 
 ### A file of another size at a recorded path is a new file
-**Chose:** a walked video whose size differs from its path's record is read like a new file. It gets a new id, the same Parts, its name's quality, its own Header, and no judged size. The old rows go in `library_scanned`'s `replaced`. The size is checked again under the store's lock; a file that changed since the walk waits for the next scan.
+**Chose:** a walked video whose size differs from its path's record is read like a new file. It gets a new id, the same Parts, its name's quality, its own Header, and no judged size. The old rows go in `media_path.scanned`'s `replaced`. The size is checked again under the store's lock; a file that changed since the walk waits for the next scan.
 **Over:** comparing modified time; a second row beside the old one.
 **Because:** Sonarr or Radarr can replace a file under the same name, and a Shadow choice waiting for a new file then waited forever. The walk already stats each file. A tag edit changes the modified time and keeps the video. The table keeps one row per path and Part, so the old record lives on only in the Event. It cannot catch a replacement of exactly the same size.
 **Revisit if:** replacements of the same size turn up, or a page needs a file's history at one path.
@@ -247,7 +247,7 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 ### A path only replaced rows hold is not known
 **Chose:** an upgrade's replaced row keeps its path but does not make the path known. A file found there is new: adopted under a new id, or followed by a moved record. A replaced row of another Part stays; one of the same Part is deleted, because the table holds one row per path and Part. A path that was known when the scan started and was replaced during it is left out.
 **Over:** bringing back the replaced row under its old id; a table with two rows per path and Part, which needs a migration.
-**Because:** Sonarr, Radarr or a person can put a file back where an upgrade deleted one. If it were never adopted, its Part would hold a file Bowerbird did not know. A new id keeps Job ids such as `shadowed_over` from taking the new file for the old one. Little is lost with the deleted row: the upgrading Job's `replaced_files` and `release_placed` keep the file as it was. A Job from an older build has no `replaced_files`, so its list drops that file.
+**Because:** Sonarr, Radarr or a person can put a file back where an upgrade deleted one. If it were never adopted, its Part would hold a file Bowerbird did not know. A new id keeps Job ids such as `shadowed_over` from taking the new file for the old one. Little is lost with the deleted row: the upgrading Job's `replaced_files` and `title.placed` keep the file as it was. A Job from an older build has no `replaced_files`, so its list drops that file.
 **Revisit if:** something besides `job::replaced_after` reads replaced rows as history.
 
 ### A replaced row that is gone was of a Part its Job placed
@@ -322,7 +322,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 ## Unmatched files
 
 ### What a scan could not match is a table
-**Chose:** each scan replaces its Media path's rows in `library_unmatched`, in the transaction that appends `library_scanned`. The Event keeps only the count.
+**Chose:** each scan replaces its Media path's rows in `library_unmatched`, in the transaction that appends `media_path.scanned`. The Event keeps only the count.
 **Over:** the paths and reasons in the Event; the list in memory.
 **Because:** the list outlives a restart. In the Event, the log would keep forever a list the next scan replaces.
 **Revisit if:** a Sink needs the skipped paths.

@@ -211,13 +211,13 @@ async fn jellyfin_down_is_told_once_it_answers() {
     assert_eq!(calls_when(&calls, 1).await, [updated("Created")]);
 }
 
-/// `sink_failing` Events logged.
+/// `sink.failed` Events logged.
 async fn failures(world: &World) -> i64 {
     world
         .store
         .call(|c| {
             Ok(c.query_row(
-                "SELECT count(*) FROM event WHERE name = 'sink_failing'",
+                "SELECT count(*) FROM event WHERE name = 'sink.failed'",
                 [],
                 |row| row.get(0),
             )?)

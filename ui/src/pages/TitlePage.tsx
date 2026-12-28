@@ -67,7 +67,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     `title_read:${titleId}`,
     () => call<TitleReadOutput>("title_read", { title_id: titleId, held_or_wanted: true }),
     // Its Want's words follow the settings too: a Tracker added is searched.
-    (change, got) => touchesTitle(change, got) || (change.kind === "event" && change.event.name === "config_applied"),
+    (change, got) => touchesTitle(change, got) || (change.kind === "event" && change.event.name === "config.updated"),
   );
   const tab = tabOf(loaded);
   useEffect(() => {
@@ -472,7 +472,7 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
           call<LibraryUnmatchedOutput>("library_unmatched", { ...folder, reasons: ["extra_video"], limit: 500 }),
         ),
       ),
-    (change) => change.kind === "event" && change.event.name === "library_scanned",
+    (change) => change.kind === "event" && change.event.name === "media_path.scanned",
   );
   if (loaded.status !== "ready") return null;
   const skipped = loaded.value.flatMap((page) => page.items);

@@ -253,7 +253,7 @@ fn change_lists(
         if title.removed_at.is_some() || changed.is_empty() {
             continue;
         }
-        let event = Event::TitleChanged {
+        let event = Event::TitleTagsUpdated {
             by: Some(by.to_owned()),
             title: after,
             change: changed.join(" · "),

@@ -63,7 +63,7 @@ function hardErrorWords({ kind, warning_ids, missing, client, trackers }: HardEr
 
 // A Hard error is read off open Warnings and Config, so either changing may change it.
 const changed = (change: LiveMessage) =>
-  change.kind === "event" && (change.event.name.startsWith("warning_") || change.event.name === "config_applied");
+  change.kind === "event" && (change.event.name.startsWith("warning.") || change.event.name === "config.updated");
 
 /** Undefined until read. */
 function useHardErrors(): HardError[] | undefined {

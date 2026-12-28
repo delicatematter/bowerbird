@@ -28,7 +28,7 @@ import { SetupTrackersStep } from "./SetupTrackersStep";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 export const onboardingChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["config_applied", "onboarding_skipped"].includes(change.event.name);
+  change.kind === "event" && ["config.updated", "onboarding.skipped"].includes(change.event.name);
 
 export const loadOnboarding = () => call<OnboardingGetOutput>("onboarding_get");
 

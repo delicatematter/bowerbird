@@ -103,7 +103,7 @@ impl Deref for Library {
 }
 
 struct Ran {
-    /// `(cause, reason)` of each `release_refused`.
+    /// `(cause, reason)` of each `title.refused`.
     refused: Vec<(String, String)>,
     /// Each live file's path.
     live: Vec<String>,
@@ -226,7 +226,7 @@ impl Library {
             .call(move |c| {
                 let mut statement = c.prepare(
                     "SELECT json_extract(payload, '$.cause'), json_extract(payload, '$.reason')
-                     FROM event WHERE name = 'release_refused' ORDER BY seq",
+                     FROM event WHERE name = 'title.refused' ORDER BY seq",
                 )?;
                 let refused = statement
                     .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?

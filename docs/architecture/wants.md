@@ -47,7 +47,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 
 ### A canceled Want keeps the Scope it had on its record
 **Chose:** a cancel writes the Scope before it to `WantRecord::canceled_scope`, which `title_read` serves as `ask_again`.
-**Over:** reading the newest `want_added` or `want_rescoped` Event with a Scope.
+**Over:** reading the newest `title.requested` or `title.scope_updated` Event with a Scope.
 **Because:** Retention prunes the Event log, so the way back would depend on the Want's age.
 **Revisit if:** a Want needs more of its past Scopes than the last one.
 
@@ -77,7 +77,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ### A running upgrade shows in the word, not in the counts
 **Chose:** a held file's running upgrade reaches `WantState::of` as `WantFacts::upgrades`, read from its Job's Stage. Its Part stays counted as held, so `fulfill` and `title_list_wanted`'s filter keep the Want done.
 **Over:** counting the Part as downloading in `WantProgress`.
-**Because:** a done Want shows the working word while its upgrade runs, then Done again. Counting the Part would reopen the Want and log `want_changed` and `want_fulfilled` for every upgrade. `WantProgress` is also stored in Events and served.
+**Because:** a done Want shows the working word while its upgrade runs, then Done again. Counting the Part would reopen the Want and log `title.reopened` and `title.completed` for every upgrade. `WantProgress` is also stored in Events and served.
 **Revisit if:** a page needs the number of files being upgraded.
 
 ### A Download in error reads Error before Client down
@@ -206,7 +206,7 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 **Revisit if:** something needs an old Job's judgments.
 
 ### Retention logs one Event a day at most
-**Chose:** the Schedule logs `history_pruned` only when an Event or a Job went, never `schedule_ran`. Trimming alone logs nothing. The run's outcome counts it and names a Sink holding Events past `pruning.keep_activity`.
+**Chose:** the Schedule logs `history.pruned` only when an Event or a Job went, never `schedule.ran`. Trimming alone logs nothing. The run's outcome counts it and names a Sink holding Events past `pruning.keep_activity`.
 **Over:** hourly runs that log both Events each time.
 **Because:** two Events an hour to say a handful went filled the log they pruned. A Sink that never catches up keeps the whole log, and its outcome is where someone looking at the Schedule sees it.
 **Revisit if:** a Sink holding the log needs a Warning.
@@ -227,14 +227,14 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 
 ## Older stores
 
-### Removed Kinds are rewritten in SQL at open, read as show in the log
-**Chose:** each open turns a Title of the removed Kind `daily_show` or `anime` into `show` with the Tag `daily` or `anime` as `added` (over `removed` too), and the same Kinds in `match_attempt`'s candidates into `show`. The log keeps what it logged: every Event read takes such a Title in `title`, `want.title` or `warning.title` as `show` with the Tag.
-**Over:** an alias on `Kind`; rewriting the log; the rule in config.md, [A removed key or a renamed kind is rewritten once, before load](config.md#a-removed-key-or-a-renamed-kind-is-rewritten-once-before-load).
-**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias would also let every input take the old words again. The log is history, so it is read, not rewritten ([store.md](store.md#cancelled-is-rewritten-as-canceled-at-open-the-log-too) says why that rename differs). The Tag is `added` because no Tag rule gives it from the Kind.
-**Revisit if:** no kept store or Event log can still hold the removed Kinds.
+### Removed Kinds are rewritten in SQL at open
+**Chose:** each open turns a Title of the removed Kind `daily_show` or `anime` into `show` with the Tag `daily` or `anime` as `added` (over `removed` too), and the same Kinds in `match_attempt`'s candidates into `show`.
+**Over:** an alias on `Kind`; the rule in config.md, [A removed key or a renamed kind is rewritten once, before load](config.md#a-removed-key-or-a-renamed-kind-is-rewritten-once-before-load).
+**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias would also let every input take the old words again. The Tag is `added` because no Tag rule gives it from the Kind.
+**Revisit if:** no kept store can still hold the removed Kinds.
 
 ### An older store's Titles get their one Want at open
-**Chose:** each open runs `first_start` in the same transaction as the Kind rewrite. The removed `follow` key on a Title body marks what it has yet to handle; the rules are in `first_start`. It logs `want_added`, and `fulfill` may log `want_fulfilled` or `reopened`, but it publishes nothing: nothing listens yet.
+**Chose:** each open runs `first_start` in the same transaction as the Kind rewrite. The removed `follow` key on a Title body marks what it has yet to handle; the rules are in `first_start`. It logs `title.requested`, and `fulfill` may log `title.completed` or `title.reopened`, but it publishes nothing: nothing listens yet.
 **Over:** a call from the binary after Config loads; a marker row saying the pass ran.
 **Because:** no rule needs a Profile from Config, and running at open means nothing can write a Title first and drop the key. A Title with a Profile, no held file and no `follow` gets a canceled Want, not a missing one, so nothing is downloaded that nobody asked for again.
 **Revisit if:** no kept store can still hold `follow`.

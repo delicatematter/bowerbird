@@ -6,8 +6,8 @@ use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::store::event_log;
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, Kind, NoInput, Operation, OperationError, Percent,
-    Registry, RegistryError, Release, ToolClass, ValidationError, date,
+    CallContext, ErrorKind, EventBus, Kind, NoInput, Operation, OperationError, Percent, Registry,
+    RegistryError, Release, ToolClass, ValidationError, date,
 };
 use bowerbird_core::{ConfigKind, SeedingRule};
 use bowerbird_http::{RateLimit, RateLimitKey};
@@ -49,7 +49,6 @@ pub fn register(
     })?;
     registry.register(IndexerTest {
         indexers: Arc::clone(indexers),
-        bus: bus.clone(),
         worked,
     })?;
     registry.register(IndexerResponse {
@@ -109,7 +108,7 @@ pub struct ListedAdapter {
     /// What its sites can be searched for. Empty: they have no search, and only their newest
     /// Releases are read.
     pub search: Vec<Kind>,
-    /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
+    /// Who saved the Config item: the Caller of the newest `config.updated` that wrote it.
     /// Absent for one placed at setup and not saved since, and once Retention pruned that Event.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<CallerName>,
@@ -320,7 +319,6 @@ pub struct IndexerTestOutput {
 
 pub struct IndexerTest {
     indexers: Arc<Indexers>,
-    bus: EventBus,
     worked: TrackerWorkedOf,
 }
 
@@ -343,7 +341,7 @@ impl Operation for IndexerTest {
 
     async fn call(
         &self,
-        context: CallContext,
+        _context: CallContext,
         input: IndexerTestInput,
     ) -> Result<IndexerTestOutput, OperationError> {
         let IndexerTestInput {
@@ -399,19 +397,6 @@ impl Operation for IndexerTest {
         };
         if let Some(query) = &query {
             built.searches(query.kind)?;
-        }
-        if built.has_secrets() {
-            // Logged first: a request that then fails may still have carried them.
-            let event = Event::IndexerTested {
-                by: context.caller.to_string(),
-                indexer_id,
-                hosts: built.hosts().names().to_vec(),
-                unsaved: is_unsaved,
-            };
-            let logged = (self.indexers.store())
-                .call(move |c| event_log::append(c, &event))
-                .await?;
-            self.bus.publish(logged);
         }
         let checked = match (query, look) {
             (Some(query), _) => built.search_releases(&query, every_category).await,

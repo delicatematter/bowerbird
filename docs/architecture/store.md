@@ -78,10 +78,10 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 **Over:** a convention; no delete trigger, for Retention's sake.
 **Because:** it costs nothing and catches the mistake where it is made. Retention keeps at least a day (`pruning.keep_activity`), so it can still delete.
 
-### `cancelled` is rewritten as `canceled` at open, the log too
-**Chose:** each open rewrites three things an older build wrote: the Event kind `want_cancelled`, the Want state `cancelled` inside an Event, and the Job state `cancelled`. For the log it drops the trigger `event_no_update` and puts it back in the same transaction.
-**Over:** reading the log as written, as removed Kinds are ([wants.md](wants.md#removed-kinds-are-rewritten-in-sql-at-open-read-as-show-in-the-log)); an alias that takes both spellings.
-**Because:** `event_list`'s `names` filter reads `name` in SQL, which a rewrite at read time never reaches. An alias would keep two spellings of one word forever.
+### The Job state `cancelled` is rewritten as `canceled` at open
+**Chose:** each open rewrites the Job state `cancelled` an older build wrote.
+**Over:** an alias that takes both spellings.
+**Because:** an alias would keep two spellings of one word forever.
 
 ### No UNIQUE index on a Title's external ids
 **Chose:** `find_title` and the insert run in one store call, so creating a Title never doubles an external id. When a match or refresh learns an id another Title holds, it takes that Title in or leaves the id off ([matching.md](matching.md)).

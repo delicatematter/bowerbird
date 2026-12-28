@@ -324,7 +324,7 @@ impl Config {
         &self.secrets
     }
 
-    /// Deletes a Secret and logs `secret_removed`, naming `by`.
+    /// Deletes a Secret and logs `secret.removed`, naming `by`.
     pub async fn remove_secret(&self, name: SecretName, by: &Caller) -> Result<(), OperationError> {
         self.secrets.delete(name.clone()).await?;
         self.log(Event::SecretRemoved {
@@ -1048,8 +1048,9 @@ impl Config {
         if let Some((settings, prepared)) = settings.filter(|(_, p)| !p.changes_nothing()) {
             (keys, values) = settings.commit(prepared)?;
             let transaction = connection.transaction().map_err(StoreError::from)?;
-            let event = Event::SettingsSaved {
+            let event = Event::ConfigUpdated {
                 by: by.clone(),
+                changes: Vec::new(),
                 keys: keys.clone(),
                 values: values.clone(),
             };
@@ -1144,7 +1145,7 @@ impl Config {
         })
     }
 
-    /// Writes each file atomically and records a `config_applied` Event in the same
+    /// Writes each file atomically and records a `config.updated` Event in the same
     /// transaction, then hands every changed kind's items to its receivers.
     fn write(
         &self,
@@ -1156,7 +1157,7 @@ impl Config {
             return Ok(());
         }
         let transaction = connection.transaction().map_err(StoreError::from)?;
-        let event = Event::ConfigApplied {
+        let event = Event::ConfigUpdated {
             by: by.clone(),
             changes: writes
                 .iter()
@@ -1169,6 +1170,8 @@ impl Config {
                     values: write.values.clone(),
                 })
                 .collect(),
+            keys: Vec::new(),
+            values: Vec::new(),
         };
         let logged = event_log::append(&transaction, &event)?;
         for write in writes.iter().filter(|write| write.item.is_none()) {
@@ -2150,8 +2153,8 @@ mod tests {
             .call(|connection| event_log::after(connection, None, 10))
             .await
             .unwrap();
-        let Event::ConfigApplied { by, changes } = &events[0].event else {
-            panic!("not config_applied: {:?}", events[0].event);
+        let Event::ConfigUpdated { by, changes, .. } = &events[0].event else {
+            panic!("not config.updated: {:?}", events[0].event);
         };
         assert_eq!(by, user.as_str());
         assert_eq!(changes[0].id.as_str(), "films");
@@ -2181,7 +2184,7 @@ mod tests {
         let changed: Vec<_> = events
             .iter()
             .filter_map(|logged| match &logged.event {
-                Event::ConfigApplied { changes, .. } => Some(changes[0].changed.clone()),
+                Event::ConfigUpdated { changes, .. } => Some(changes[0].changed.clone()),
                 _ => None,
             })
             .collect();
@@ -2226,7 +2229,7 @@ mod tests {
         let values = events
             .iter()
             .filter_map(|logged| match &logged.event {
-                Event::ConfigApplied { changes, .. } => Some(changes[0].values.clone()),
+                Event::ConfigUpdated { changes, .. } => Some(changes[0].values.clone()),
                 _ => None,
             })
             .next_back()

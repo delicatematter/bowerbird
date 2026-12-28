@@ -307,7 +307,7 @@ impl SiteSessions {
         }
     }
 
-    /// Clears the Indexer's Sign-in hold and logs `sign_in_hold_cleared`. Waits for a
+    /// Clears the Indexer's Sign-in hold and logs `tracker.auth_hold_cleared`. Waits for a
     /// sign-in under way.
     pub(crate) async fn clear(
         &self,
@@ -317,7 +317,7 @@ impl SiteSessions {
         let session = self.of(indexer_id);
         let mut session = session.lock().await;
         let id = indexer_id.clone();
-        let event = Event::SignInHoldCleared {
+        let event = Event::TrackerAuthHoldCleared {
             by: by.to_string(),
             indexer_id: indexer_id.clone(),
         };

@@ -31,7 +31,7 @@ import { TagsBox } from "../tags-box";
 import { ConnectButton } from "../connect-button";
 import { askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonLink, ButtonPrimary, ButtonSecondary, CheckedMark, type Asked } from "../button";
-import { settingsSaved as saved, useSettings } from "../settings";
+import { useSettings } from "../settings";
 import { clientIn, isClient } from "../download-client";
 import { LIST, hasKey, keyGiven, readsAnew, withKind } from "../lists";
 import { useListPreview } from "../list-preview";
@@ -124,7 +124,7 @@ export { useSettings };
 
 /** The folders a Media path's `download_folder` is filled in with, none while the client does not say. */
 export function useDownloadFolders(): { known: boolean; folders?: DownloadFolderListOutput } {
-  const loaded = useLoad("download_folder_list", () => call<DownloadFolderListOutput>("download_folder_list"), saved);
+  const loaded = useLoad("download_folder_list", () => call<DownloadFolderListOutput>("download_folder_list"), configApplied);
   return {
     known: loaded.status !== "loading",
     folders: loaded.status === "ready" ? loaded.value : undefined,
@@ -404,7 +404,7 @@ const LETS_ENCRYPT_EMAIL = "server.lets_encrypt_email";
 
 /** What refreshes Let's Encrypt's state: a save, or a `certificate` run ending. */
 const certificateChanged = (change: LiveMessage) =>
-  change.kind === "event" && (change.event.name === "settings_saved" || change.event.name === "schedule_ran");
+  change.kind === "event" && (change.event.name === "config.updated" || change.event.name === "schedule.ran");
 
 /**
  * Advanced's Let's Encrypt: its switch, which needs the DNS name, then the account's email; while on, the certificate's

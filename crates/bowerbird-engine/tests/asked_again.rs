@@ -69,7 +69,7 @@ async fn asking_again_keeps_the_profile_unless_it_names_another() {
     let fresh = &events(&rig).await[logged.len()..];
     assert_eq!(
         fresh,
-        [("want_changed".to_owned(), Some(change.to_owned()))],
+        [("title.profile_updated".to_owned(), Some(change.to_owned()))],
         "logged as title_set_profile logs it"
     );
 }
@@ -98,7 +98,7 @@ async fn asking_again_keeps_a_shows_scope_unless_it_names_another() {
     assert_eq!(rescoped["scope"]["selection"], "all", "another: {rescoped}");
     assert_eq!(rescoped["change"], "scope changed", "another");
     let fresh = &events(&rig).await[logged.len()..];
-    assert_eq!(fresh, [("want_rescoped".to_owned(), None)], "another");
+    assert_eq!(fresh, [("title.scope_updated".to_owned(), None)], "another");
 
     let logged = events(&rig).await;
     let title_id = &added["title"]["id"];

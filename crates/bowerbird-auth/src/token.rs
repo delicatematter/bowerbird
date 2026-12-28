@@ -65,7 +65,7 @@ pub fn name(
         .optional()?)
 }
 
-/// Records an agent's Token for `user`, the User who allowed it, and logs `token_added`.
+/// Records an agent's Token for `user`, the User who allowed it, and logs `token.added`.
 pub fn add(
     connection: &mut Connection,
     id: &TokenId,
@@ -82,7 +82,7 @@ pub fn add(
     Ok(record(connection, &claims, id, name, now)?.1)
 }
 
-/// Records a Token that only reads `/metrics`, made by `user`, and logs `token_added`. It
+/// Records a Token that only reads `/metrics`, made by `user`, and logs `token.added`. It
 /// never ends without an `expires_at`.
 pub fn add_metrics(
     connection: &mut Connection,
@@ -143,7 +143,7 @@ fn get(connection: &Connection, id: &TokenId) -> Result<Token, StoreError> {
         .ok_or_else(|| StoreError::NotFound(format!("token {id}")))
 }
 
-/// Marks the Token revoked, so it stops working, and logs `token_revoked`, naming `by`. The
+/// Marks the Token revoked, so it stops working, and logs `token.removed`, naming `by`. The
 /// row stays, so Activity still names the Token.
 pub fn revoke(
     connection: &mut Connection,
@@ -194,7 +194,7 @@ fn mark_revoked(
     )?;
     event_log::append(
         connection,
-        &Event::TokenRevoked {
+        &Event::TokenRemoved {
             by: by.to_owned(),
             token_id: token.id.clone(),
             token: token.name.clone(),

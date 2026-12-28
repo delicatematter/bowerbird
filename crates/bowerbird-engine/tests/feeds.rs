@@ -232,7 +232,6 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
 #[tokio::test]
 async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     let h = harness();
-    let mut events = h.bus.subscribe();
     let names: Vec<String> = (0..500)
         .map(|n| format!("Filler.{n}.2020.720p-X"))
         .collect();
@@ -264,26 +263,11 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     assert_eq!(h.indexer.pages_read(), [0, 1, 2], "stops at feed_max_pages");
     let feed = h.feed().await;
     assert_eq!((feed.seen, feed.gap_open), (30, true), "{feed:?}");
-    let mut logged_gap = || {
-        std::iter::from_fn(|| events.try_recv().ok())
-            .find(|logged| matches!(logged.event, Event::FeedGap { .. }))
-    };
-    let Some(Event::FeedGap {
-        indexer_id,
-        pages,
-        since,
-    }) = logged_gap().map(|l| l.event)
-    else {
-        panic!("no feed_gap Event");
-    };
-    assert_eq!((indexer_id.as_str(), pages), ("tracker", 3));
-    assert!(since.is_some(), "the last complete poll");
 
     let batch: Vec<&str> = (67..117).map(name).collect();
     h.publish(&batch);
     h.engine.follow(gap_at + 15 * MINUTE).await;
     assert!(h.feed().await.gap_open, "15 minutes: still a gap");
-    assert!(logged_gap().is_none(), "15 minutes: not logged");
 
     h.publish(&[name(117)]);
     h.engine.follow(gap_at + 30 * MINUTE).await;

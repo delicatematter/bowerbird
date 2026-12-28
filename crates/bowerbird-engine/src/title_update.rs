@@ -1096,7 +1096,7 @@ fn delete_seasons(
         1 => "1 file deleted".to_owned(),
         n => format!("{n} files deleted"),
     });
-    let event = Event::SeasonsDeleted {
+    let event = Event::SeasonDeleted {
         by: by.to_owned(),
         title: want::title(transaction, title_id)?,
         seasons: seasons.iter().copied().collect(),

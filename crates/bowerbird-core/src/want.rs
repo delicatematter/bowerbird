@@ -979,7 +979,7 @@ text_enum! {
         MayReturn = "may_return",
         // Everything is held, and a file is off its Level's target: still searched for.
         OffTarget = "off_target",
-        // Done: stored `want_fulfilled` snapshots hold this word.
+        // Done: stored `title.completed` snapshots hold this word.
         Available = "available",
         Canceled = "canceled",
     }

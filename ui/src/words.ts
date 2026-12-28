@@ -376,7 +376,7 @@ export function episodeCount(parts: { season: number | null }[]): string {
 }
 
 /**
- * A fold of `title_changed`, given each one's Title id and change: "Matched 485 Titles",
+ * A fold of `title.match_updated`, given each one's Title id and change: "Matched 485 Titles",
  * "Matched 485 Titles, updated 12", "Updated 3 Titles". A first scan logs a match per Title.
  */
 export function titleRunLabel(changes: { id: string; change: string }[]): string {

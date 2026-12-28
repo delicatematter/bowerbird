@@ -147,7 +147,7 @@ impl Harness {
 
     /// Each recorded Shadow choice's Release name, oldest first.
     async fn choices(&self) -> Vec<String> {
-        self.logged("release_shadowed", "release_name").await
+        self.logged("title.shadow_matched", "release_name").await
     }
 
     /// The Release names of the Want's running Jobs.
@@ -187,7 +187,7 @@ async fn a_stuck_download_from_active_has_its_next_try_recorded_in_shadow() {
     let canceled = h.engine.give_up_stuck().await.unwrap();
     assert_eq!(canceled, Some(1), "counting the 2 h before the restart");
     h.rounds(3).await;
-    assert_eq!(h.logged("release_refused", "release_name").await, [FIRST]);
+    assert_eq!(h.logged("title.refused", "release_name").await, [FIRST]);
     assert_eq!(h.world.client.removed(), [fake(1)], "the stuck one goes");
     assert_eq!(h.choices().await, [SECOND], "the next try is recorded");
     assert_eq!(h.taken(), [FIRST], "nothing added in Shadow");
@@ -218,7 +218,7 @@ async fn a_download_from_active_that_vanishes_in_shadow_has_its_next_try_recorde
     h.restart(Mode::Shadow);
     h.world.client.forget(&fake(1));
     h.rounds(4).await;
-    assert_eq!(h.logged("release_refused", "release_name").await, [FIRST]);
+    assert_eq!(h.logged("title.refused", "release_name").await, [FIRST]);
     assert_eq!(h.choices().await, [SECOND]);
     assert_eq!(h.taken(), [FIRST]);
     assert_eq!(h.fetched(), [FIRST]);

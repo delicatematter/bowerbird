@@ -4,7 +4,7 @@
 use std::path::Path;
 
 #[cfg(test)]
-use bowerbird_core::id::{EventId, IndexerId};
+use bowerbird_core::id::EventId;
 #[cfg(test)]
 use bowerbird_core::{Event, date};
 #[cfg(test)]
@@ -153,12 +153,7 @@ pub fn store(dir: impl AsRef<Path>) -> Store {
 #[cfg(test)]
 /// An Event logged at `at` (Unix seconds), `extra` added to its payload.
 pub(crate) fn event_at(connection: &Connection, at: i64, extra: &[(&str, &str)]) -> EventId {
-    let mut payload = serde_json::to_value(Event::FeedGap {
-        indexer_id: IndexerId::new("tracker"),
-        since: None,
-        pages: 1,
-    })
-    .unwrap();
+    let mut payload = serde_json::to_value(Event::HistoryPruned { events: 1, jobs: 0 }).unwrap();
     for (key, value) in extra {
         payload[*key] = serde_json::json!(value);
     }
@@ -166,7 +161,7 @@ pub(crate) fn event_at(connection: &Connection, at: i64, extra: &[(&str, &str)])
     connection
         .execute(
             "INSERT INTO event (id, seq, happened_at, name, payload)
-             VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), ?2, 'feed_gap', ?3)",
+             VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), ?2, 'history.pruned', ?3)",
             (&id, date::timestamp(at), payload.to_string()),
         )
         .unwrap();

@@ -425,7 +425,7 @@ impl Auth {
                         by: Caller::OidcUser(user.id.clone()).to_string(),
                         user_id: user.id.clone(),
                         user: user.email.to_string(),
-                        user_name: Some(user.name()),
+                        user_name: user.name(),
                     },
                 )?;
                 transaction.commit()?;

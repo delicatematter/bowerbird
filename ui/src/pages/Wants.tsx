@@ -103,9 +103,10 @@ export function Wants() {
 }
 
 function rereadsWants(change: LiveMessage, downloads: DownloadProgress[]): boolean {
-  if (change.kind === "event") return change.event.name !== "feed_gap";
+  if (change.kind === "event") return true;
   if (change.kind !== "nudge") return false;
-  if (change.nudge.name === "job") return true;
+  // Its look-up's match writes no Event.
+  if (change.nudge.name === "job" || change.nudge.name === "title") return true;
   // A shown Download's figures move by themselves; its new word moves the Want's state.
   return change.nudge.name === "download" && wordChanged(change.nudge.download, downloads);
 }

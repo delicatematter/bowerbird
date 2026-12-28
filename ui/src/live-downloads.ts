@@ -50,7 +50,7 @@ export function rereadsLibrary(change: LiveMessage, shown: (clientDownloadId: st
     if (nudge.name === "download") return !shown(nudge.download.client_download_id);
     return true;
   }
-  return !(change.kind === "event" && ["config_applied", "feed_gap"].includes(change.event.name));
+  return !(change.kind === "event" && change.event.name === "config.updated");
 }
 
 /** Whether a Nudge moves what a Title's page shows: a Job moving, its metadata read again, a scan ending (it may

@@ -991,15 +991,6 @@ impl AdapterIndexer {
         }
     }
 
-    /// Its requests may carry a secret value.
-    pub(crate) fn has_secrets(&self) -> bool {
-        !self.access_now().is_empty() || !self.adapter.link_access.is_empty()
-    }
-
-    pub(crate) fn hosts(&self) -> &Hosts {
-        &self.hosts
-    }
-
     /// Refuses a search that would send nothing.
     pub(crate) fn searches(&self, kind: Kind) -> Result<(), OperationError> {
         self.adapter.searches(kind)

@@ -164,7 +164,7 @@ export function named(event: LoggedEvent): { titles: string[]; wants: string[]; 
 }
 
 /** Whether a change from the Live stream is Config applied: what a page read from it is read again. */
-export const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
+export const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config.updated";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
 export function touchesTitle(change: LiveMessage, got: TitleReadOutput): boolean {

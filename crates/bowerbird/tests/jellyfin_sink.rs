@@ -130,7 +130,7 @@ async fn a_failed_announce_is_retried_and_shows_as_failing_once() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|event| event["name"] == "sink_failing")
+        .filter(|event| event["name"] == "sink.failed")
         .collect();
     assert_eq!(failures.len(), 1, "{logged:#}");
     assert_eq!(

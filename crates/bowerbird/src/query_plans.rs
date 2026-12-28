@@ -93,7 +93,7 @@ const JOBS: &[Walk] = &[walk_of("job", "FROM job WHERE 1 = 1")];
 
 /// The page and its count, newest first by `seq` up to the page's limit. Its Callers'
 /// names (a User's, a revoked Token's) are read by id.
-const EVENTS: &[Walk] = &[walk_of("event", "FROM event WHERE 1 = 1")];
+const EVENTS: &[Walk] = &[walk_of("event", "FROM event WHERE instr(name, '.') > 0")];
 
 /// The page newest first by id, and its count: at most 20 rows a day, pruned with Activity.
 const FEEDBACK: &[Walk] = &[walk_of("feedback", "FROM feedback")];
@@ -263,7 +263,7 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             name: "Events by name",
             run: Run::Operation(
                 "event_list",
-                json!({"names": ["want_added", "want_canceled"]}),
+                json!({"names": ["title.requested", "title.request_canceled"]}),
             ),
             walks: &[],
         },
@@ -271,7 +271,7 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             name: "Older Events by name",
             run: Run::Operation(
                 "event_list",
-                json!({"names": ["want_added", "want_canceled"], "before": event_id}),
+                json!({"names": ["title.requested", "title.request_canceled"], "before": event_id}),
             ),
             walks: &[],
         },
@@ -537,7 +537,7 @@ async fn every_page_finds_its_rows_through_an_index() {
             let (title_id, want_id) = (want.title.id, want.id);
             bowerbird_core::store::event_log::append(
                 connection,
-                &Event::TokenRevoked {
+                &Event::TokenRemoved {
                     by: TokenId::generate().to_string(),
                     token_id: TokenId::generate(),
                     token: "claude".into(),
@@ -582,7 +582,7 @@ async fn every_page_finds_its_rows_through_an_index() {
                 }
             }
             let event_id = bowerbird_core::store::event_log::last_id(connection)?
-                .expect("want_added is logged");
+                .expect("title.requested is logged");
             Ok((title_id, want_id, event_id))
         })
         .await

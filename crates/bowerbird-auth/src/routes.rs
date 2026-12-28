@@ -2039,10 +2039,10 @@ mod tests {
         assert_eq!(
             logged,
             [
-                event("token_added", &ada, &ids[2]),
-                event("token_added", &ada, &ids[1]),
-                event("token_added", &ada, &ids[0]),
-                event("token_revoked", &ada, &ids[2]),
+                event("token.added", &ada, &ids[2]),
+                event("token.added", &ada, &ids[1]),
+                event("token.added", &ada, &ids[0]),
+                event("token.removed", &ada, &ids[2]),
             ]
         );
         let bodies = serde_json::to_string(&logged).unwrap();
@@ -2357,11 +2357,11 @@ mod tests {
         assert_eq!(
             logged,
             [
-                json!({"name": "user_added", "by": ada, "user_id": bob, "user": "bob@example.com",
+                json!({"name": "user.added", "by": ada, "user_id": bob, "user": "bob@example.com",
                     "user_name": "Robert"}),
-                json!({"name": "user_changed", "by": ada, "user_id": bob, "user": "bob@example.com",
+                json!({"name": "user.changed", "by": ada, "user_id": bob, "user": "bob@example.com",
                     "user_name": "Robert", "display_name": "Bob", "password": false}),
-                json!({"name": "user_changed", "by": ada, "user_id": ada, "user": ADA, "user_name": "ada",
+                json!({"name": "user.changed", "by": ada, "user_id": ada, "user": ADA, "user_name": "ada",
                     "display_name": null, "password": true}),
             ]
         );

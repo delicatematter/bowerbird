@@ -202,7 +202,7 @@ function NewPassword(props: {
 }
 
 const userChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["user_added", "user_changed"].includes(change.event.name);
+  change.kind === "event" && ["user.added", "user.changed"].includes(change.event.name);
 
 function Users({ user }: { user: User }) {
   const methods = useLoad("session:methods", session, false);
@@ -309,7 +309,7 @@ function AddUserDialog({ passwordNeeded, passwords, onClose }: { passwordNeeded:
 }
 
 const tokenChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["token_added", "token_revoked"].includes(change.event.name);
+  change.kind === "event" && ["token.added", "token.removed"].includes(change.event.name);
 
 /** Every valid Token and the MCP address. */
 const useTokens = () => useLoad("token_list", () => call<TokenListOutput>("token_list", {}), tokenChanged);
