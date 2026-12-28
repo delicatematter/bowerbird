@@ -6525,6 +6525,14 @@ td.row-actions {
   flex-wrap: wrap;
 }
 
+/* A phone has no room for a Connect beside Save, Cancel and Delete. */
+@media (width <= 45rem) {
+  .form-page > .page-head > .head-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
 .form-page-back {
   margin: 0 0 var(--space-2);
 }

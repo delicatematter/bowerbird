@@ -385,6 +385,7 @@ function SetForm({ id, file, saved, blank, start, sets, fields }: SetFormProps) 
               {changes > 0 && <span className="changed-count">{changes} changed</span>}
               <SaveCancel className="page-head-save" submit="Preview" saving={saving} idle={changes === 0} before={before} onSave={save} onCancel={cancel} />
               {!adding && <ButtonSecondary onClick={() => download(`${id}.json`, setFile(from))}>Export</ButtonSecondary>}
+              {!adding && !built && <RemovePageItem kind={TAG_RULE_SET} id={id} name={from.name} to={METADATA} />}
             </>
           }
         />
@@ -459,7 +460,6 @@ function SetForm({ id, file, saved, blank, start, sets, fields }: SetFormProps) 
             })}
           </RuleTable>
         )}
-        {!adding && !built && <RemovePageItem kind={TAG_RULE_SET} id={id} name={from.name} to={METADATA} />}
         {open && (
           <TagRuleDialog
             rule={open.at === undefined ? undefined : rules[open.at]}
