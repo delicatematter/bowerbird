@@ -559,7 +559,7 @@ mod tests {
         want::add_picked(c, &bus, film("Sand", 2), &none, &places, &adopts, "a").unwrap();
         let queued = |c: &Connection| -> Vec<_> {
             (automation::queue_webhooks(c).unwrap().into_iter())
-                .map(|(webhook_id, _)| webhook_id)
+                .map(|new| new.id)
                 .collect()
         };
         let ids = queued(c);
@@ -654,8 +654,8 @@ mod tests {
     /// The Tags each webhook asked for says, by its Automation's name.
     fn tags_sent(c: &Connection) -> Vec<(String, Vec<String>)> {
         let mut sent: Vec<_> = (automation::queue_webhooks(c).unwrap().iter())
-            .map(|(id, _)| {
-                let content = automation::webhook(c, id).unwrap().unwrap().content;
+            .map(|new| {
+                let content = automation::webhook(c, &new.id).unwrap().unwrap().content;
                 let body: serde_json::Value = serde_json::from_str(&content).unwrap();
                 let tags = serde_json::from_value(body["title"]["tags"].clone()).unwrap();
                 (body["automation"].as_str().unwrap().to_owned(), tags)
@@ -867,8 +867,8 @@ mod tests {
         automation::write(c, &id, &one.unwrap()).unwrap();
         let fired = |c: &Connection| -> Vec<String> {
             (automation::queue_webhooks(c).unwrap().iter())
-                .map(|(id, _)| {
-                    let content = automation::webhook(c, id).unwrap().unwrap().content;
+                .map(|new| {
+                    let content = automation::webhook(c, &new.id).unwrap().unwrap().content;
                     let body: serde_json::Value = serde_json::from_str(&content).unwrap();
                     body["trigger"].as_str().unwrap().to_owned()
                 })

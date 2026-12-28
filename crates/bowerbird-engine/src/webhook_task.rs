@@ -4,7 +4,7 @@ use std::future::Future;
 
 use bowerbird_core::id::{AutomationId, WebhookId};
 use bowerbird_core::store::StoreError;
-use bowerbird_wants::automation::{self, DueWebhook};
+use bowerbird_wants::automation::{self, DueWebhook, NewWebhook};
 use futures::future::BoxFuture;
 use rusqlite::Connection;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
@@ -26,8 +26,11 @@ pub(crate) struct WebhookSend;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WebhookSendChange {
-    #[allow(dead_code, reason = "names the Task in a list")]
+    #[allow(dead_code, reason = "wake_put_off reads it")]
     automation_id: AutomationId,
+    /// As it was when this was queued: the Task outlives its Automation.
+    #[allow(dead_code, reason = "names the Task in a list")]
+    automation_name: String,
     webhook_id: WebhookId,
 }
 
@@ -54,16 +57,9 @@ impl TaskHandler for WebhookSend {
     }
 }
 
-/// The name of a `webhook.send`'s Automation, or its id once that is gone.
-pub(crate) fn automation_name(
-    connection: &Connection,
-    change: &TaskChange,
-) -> Result<Option<String>, StoreError> {
-    let Some(id) = change.fields.get("automation_id").and_then(Value::as_str) else {
-        return Ok(None);
-    };
-    let name = automation::name(connection, &AutomationId::new(id))?;
-    Ok(Some(name.unwrap_or_else(|| id.to_owned())))
+/// The name of a `webhook.send`'s Automation.
+pub(crate) fn automation_name(change: &TaskChange) -> Option<&str> {
+    change.fields.get("automation_name").and_then(Value::as_str)
 }
 
 /// A canceled Task's webhook is never sent.
@@ -76,15 +72,16 @@ pub(crate) fn canceled(connection: &Connection, change: &TaskChange) -> Result<(
     Ok(())
 }
 
-fn send_task(webhook_id: &WebhookId, automation_id: &AutomationId) -> TaskRecord {
+fn send_task(new: &NewWebhook) -> TaskRecord {
     let fields = [
-        ("automation_id", automation_id.as_str()),
-        ("webhook_id", webhook_id.as_str()),
+        ("automation_id", new.automation_id.as_str()),
+        ("automation_name", new.automation_name.as_str()),
+        ("webhook_id", new.id.as_str()),
     ];
     let change = TaskChange {
         kind: WEBHOOK_SEND.into(),
         title_id: None,
-        fields: Map::from_iter(fields.map(|(name, id)| (name.to_owned(), id.into()))),
+        fields: Map::from_iter(fields.map(|(name, value)| (name.to_owned(), value.into()))),
     };
     TaskRecord::new(change, OWN)
 }
@@ -105,7 +102,7 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let tasks: Vec<_> = (automation::queue_webhooks(&transaction)?.iter())
-                    .map(|(webhook_id, automation_id)| send_task(webhook_id, automation_id))
+                    .map(send_task)
                     .collect();
                 task::queue_in(&transaction, &kinds, &tasks)?;
                 transaction.commit()?;

@@ -2373,10 +2373,10 @@ fn counts(connection: &Connection, run: &TaskId) -> Result<[i64; 5], StoreError>
 fn served(connection: &Connection, kinds: &Kinds, task: TaskRecord) -> Result<Task, StoreError> {
     let name = match &task.change.title_id {
         Some(title_id) => want::title(connection, title_id)?.name,
-        None => match webhook_task::automation_name(connection, &task.change)? {
-            Some(name) => name,
-            None => task.change.media_path_id().unwrap_or_default().to_owned(),
-        },
+        None => (webhook_task::automation_name(&task.change))
+            .or(task.change.media_path_id())
+            .unwrap_or_default()
+            .to_owned(),
     };
     let searching = task.state == TaskState::Running
         && kinds.searching.contains(&task.change.kind.as_str())

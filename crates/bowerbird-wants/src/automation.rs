@@ -179,15 +179,27 @@ fn keep_webhook(
     Ok(())
 }
 
+/// A webhook with no Task yet.
+pub struct NewWebhook {
+    pub id: WebhookId,
+    pub automation_id: AutomationId,
+    pub automation_name: String,
+}
+
 /// The webhooks with no Task yet, oldest first, marked as having one: the caller queues it in
 /// the same transaction.
-pub fn queue_webhooks(
-    connection: &Connection,
-) -> Result<Vec<(WebhookId, AutomationId)>, StoreError> {
-    let mut statement =
-        connection.prepare("SELECT id, automation_id FROM webhook WHERE queued = 0 ORDER BY id")?;
+pub fn queue_webhooks(connection: &Connection) -> Result<Vec<NewWebhook>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT webhook.id, automation_id, json_extract(automation.body, '$.name')
+         FROM webhook JOIN automation ON automation.id = automation_id
+         WHERE queued = 0 ORDER BY webhook.id",
+    )?;
     let rows = statement.query_map([], |row| {
-        Ok((row.get(0)?, AutomationId::new(row.get::<_, String>(1)?)))
+        Ok(NewWebhook {
+            id: row.get(0)?,
+            automation_id: AutomationId::new(row.get::<_, String>(1)?),
+            automation_name: row.get(2)?,
+        })
     })?;
     let new = rows.collect::<Result<Vec<_>, _>>()?;
     if !new.is_empty() {
@@ -226,7 +238,7 @@ pub fn webhook(connection: &Connection, id: &WebhookId) -> Result<Option<DueWebh
     }))
 }
 
-pub fn name(connection: &Connection, id: &AutomationId) -> Result<Option<String>, StoreError> {
+fn name(connection: &Connection, id: &AutomationId) -> Result<Option<String>, StoreError> {
     let automation: Option<Automation> = record::get(connection, "automation", "id", id.as_str())?;
     Ok(automation.map(|automation| automation.name))
 }

@@ -4776,6 +4776,8 @@ export type TaskChange = {
   media_path_id: MediaPathId;
 } | {
   automation_id: AutomationId;
+  /** As it was when this was queued: the Task outlives its Automation. */
+  automation_name: string;
   kind: "webhook.send";
   webhook_id: WebhookId;
 };

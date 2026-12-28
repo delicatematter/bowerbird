@@ -386,7 +386,20 @@ mod tests {
         ask(&app, "Silt").await;
         let gone = json!({"config": [{"kind": "automation", "id": "tell", "item": null}]});
         call(&app, "settings_save", gone).await;
-        due(&app, later + 60 * 60).await;
+        for ran in [false, true] {
+            if ran {
+                due(&app, later + 60 * 60).await;
+            }
+            let shown = call(&app, "task_list", json!({})).await;
+            let shown = shown["items"].as_array().unwrap();
+            let named = shown
+                .iter()
+                .filter(|task| task["change"]["kind"] == "webhook.send")
+                .map(|task| task["name"].as_str().unwrap());
+            let named: Vec<_> = named.collect();
+            assert!(!named.is_empty(), "ran: {ran}");
+            assert!(named.iter().all(|name| *name == "Tell"), "{named:?}");
+        }
         assert_eq!(got.lock().unwrap().len(), 4);
         assert_eq!(due(&app, later + 24 * 60 * 60).await, 0);
     }
