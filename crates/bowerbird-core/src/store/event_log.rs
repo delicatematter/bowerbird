@@ -129,6 +129,9 @@ pub struct Forgot {
 const TITLE_ID: &str = "coalesce(json_extract(payload, '$.title.id'), \
     json_extract(payload, '$.want.title.id'), json_extract(payload, '$.warning.title.id'))";
 
+/// The Events a list shows: a name without a dot is an older build's, which no Event has now.
+const SHOWN: &str = "instr(name, '.') > 0";
+
 #[derive(Debug, Clone, Default)]
 pub struct Recent {
     /// Empty for every name.
@@ -149,8 +152,7 @@ pub struct Recent {
 /// log does not hold (pruned, or never logged) is `NotFound`; a Sink's [`after`] only
 /// resumes.
 pub fn recent(connection: &Connection, query: &Recent) -> Result<Page<LoggedEvent>, StoreError> {
-    // A name without a dot is an older build's, which no Event has now.
-    let mut filter = String::from(" FROM event WHERE instr(name, '.') > 0");
+    let mut filter = format!(" FROM event WHERE {SHOWN}");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
     if !query.names.is_empty() {
         let marks = vec!["?"; query.names.len()].join(", ");
@@ -204,10 +206,13 @@ pub fn recent(connection: &Connection, query: &Recent) -> Result<Page<LoggedEven
     }
 }
 
-/// When the oldest Event kept was logged; `None` while the log is empty.
+/// When the oldest Event [`recent`] can list was logged; `None` while there is none.
 pub fn oldest_at(connection: &Connection) -> Result<Option<String>, StoreError> {
-    let oldest =
-        connection.query_row("SELECT min(happened_at) FROM event", [], |row| row.get(0))?;
+    let oldest = connection.query_row(
+        &format!("SELECT min(happened_at) FROM event WHERE {SHOWN}"),
+        [],
+        |row| row.get(0),
+    )?;
     Ok(oldest)
 }
 
@@ -420,11 +425,12 @@ mod tests {
             .unwrap();
         connection
             .execute(
-                "INSERT INTO event (id, seq, name, payload)
-                 VALUES (?1, 1, 'want_added', '{\"name\":\"want_added\"}')",
+                "INSERT INTO event (id, seq, happened_at, name, payload)
+                 VALUES (?1, 1, '2026-12-01T00:00:00Z', 'want_added', '{\"name\":\"want_added\"}')",
                 [EventId::generate()],
             )
             .unwrap();
+        assert_eq!(oldest_at(&connection).unwrap(), None);
         let new = append(&connection, &skipped("user_a")).unwrap();
         let query = Recent {
             limit: 1,
@@ -436,6 +442,7 @@ mod tests {
             (ids, page.total, page.next_offset),
             (vec![&new.id], 1, None)
         );
+        assert_eq!(oldest_at(&connection).unwrap(), Some(new.happened_at));
     }
 
     #[test]
