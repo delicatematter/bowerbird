@@ -11,7 +11,7 @@ use bowerbird_core::condition::{HeldFile, Known};
 use bowerbird_core::id::{AutomationId, TitleId, WebhookId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::{Event, LoggedEvent, TagOrigin, Title, WarningKind, date};
+use bowerbird_core::{Event, LoggedEvent, Tag, TagOrigin, Title, WarningKind, date};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -400,15 +400,20 @@ fn event_of(
         facts: None,
         seasons: &[],
     };
+    let known = known.unwrap_or(&unasked);
+    let mut values = known.values(&title.name, shown(&read_at(trigger, title)));
+    values.files = files;
+    AutomationEvent::new(trigger, values, release)
+}
+
+/// The Tags the first Automation on `trigger` reads.
+fn read_at(trigger: Trigger, title: &TitleRecord) -> BTreeMap<Tag, TagOrigin> {
     let mut tags = title.tags.clone();
     if trigger == Trigger::TitleRequested {
         // Those picked for it.
         tags.retain(|_, origin| *origin == TagOrigin::Added);
     }
-    let known = known.unwrap_or(&unasked);
-    let mut values = known.values(&title.name, shown(&tags));
-    values.files = files;
-    AutomationEvent::new(trigger, values, release)
+    tags
 }
 
 /// Runs the Automations of `trigger` for a Title, in the transaction of the step it tells of, once
@@ -423,9 +428,12 @@ pub fn fire(
     if step.is_empty() {
         return Ok(Vec::new());
     }
-    let event = event(connection, trigger, title_id, release)?;
+    let title = want::read_title(connection, title_id)?;
+    let files = files(connection, title_id)?;
+    let event = event_of(trigger, &title, title.known().as_ref(), files, release);
     // No action of these triggers changes a Tag.
-    note_runs(connection, step.run(event, &mut BTreeMap::new()))
+    let mut tags = read_at(trigger, &title);
+    note_runs(connection, step.run(event, &mut tags))
 }
 
 /// Fires `title.changed` for a Title about to be written: its Tags are changed on `title`.

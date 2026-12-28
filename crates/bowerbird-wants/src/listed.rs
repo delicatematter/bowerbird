@@ -633,6 +633,57 @@ mod tests {
         assert!(automation::last_runs(c).unwrap().is_empty());
     }
 
+    /// Each Automation of one event reads the Title's Tags, not the first alone.
+    #[test]
+    fn every_automation_of_an_event_reads_the_tags() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::testing::store(dir.path());
+        store
+            .call_at_start(|c| {
+                for name in ["one", "two"] {
+                    let one = serde_json::from_value(serde_json::json!({
+                        "name": name, "trigger": "title.requested",
+                        "form": {"webhook": true, "conditions": [
+                            {"fact": "tag", "test": "is", "values": ["movie-night"]},
+                        ]},
+                        "webhook": {"url": "https://one.example/"},
+                    }));
+                    let id = bowerbird_core::id::AutomationId::new(name);
+                    automation::write(c, &id, &one.unwrap()).unwrap();
+                }
+                let tag = bowerbird_core::Tag::new("movie-night").unwrap();
+                let picked = Picked {
+                    tags: vec![(tag, bowerbird_core::TagOrigin::Added)],
+                    ..Picked::default()
+                };
+                let (bus, places, adopts) =
+                    (EventBus::default(), all_placeable(), adopts_nothing());
+                want::add_picked(c, &bus, film("Salt", 1), &picked, &places, &adopts, "a").unwrap();
+                let sent = tags_sent(c);
+                let tags = vec!["movie-night".to_owned()];
+                assert_eq!(
+                    sent,
+                    [("one".to_owned(), tags.clone()), ("two".to_owned(), tags)]
+                );
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// The Tags each webhook asked for says, by its Automation's name.
+    fn tags_sent(c: &Connection) -> Vec<(String, Vec<String>)> {
+        let mut sent: Vec<_> = (automation::queue_webhooks(c).unwrap().iter())
+            .map(|(id, _)| {
+                let content = automation::webhook(c, id).unwrap().unwrap().content;
+                let body: serde_json::Value = serde_json::from_str(&content).unwrap();
+                let tags = serde_json::from_value(body["title"]["tags"].clone()).unwrap();
+                (body["automation"].as_str().unwrap().to_owned(), tags)
+            })
+            .collect();
+        sent.sort();
+        sent
+    }
+
     /// A script that fails on some Titles alone reads as failing for as long as its Warning is open:
     /// until a save.
     #[test]

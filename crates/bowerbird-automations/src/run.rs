@@ -274,11 +274,12 @@ impl Step {
         self.0.is_empty()
     }
 
-    /// Runs each once and changes `tags` by what it answers, so the next one's event has them. One
+    /// Runs each once, with `tags` as they stand then, and changes them by what it answers. One
     /// that fails does nothing, and the next one runs, with the whole time of a script to itself.
     pub fn run(&self, mut event: AutomationEvent, tags: &mut BTreeMap<Tag, TagOrigin>) -> Vec<Run> {
         let mut runs = Vec::new();
         for (id, automation, script) in &self.0 {
+            event.title.tags = shown(tags);
             let done = (script.as_ref().map_err(Clone::clone))
                 .and_then(|script| run(script, automation, &event));
             let (actions, error) = match done {
@@ -291,7 +292,6 @@ impl Step {
                     webhook = Some(*request);
                 }
             }
-            event.title.tags = shown(tags);
             runs.push(Run {
                 id: id.clone(),
                 name: automation.name.clone(),
