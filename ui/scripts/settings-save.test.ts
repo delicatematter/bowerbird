@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chosen, draftItem, itemChanges, itemsLeft, draftRead, readLeft, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, withEdit, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
+import { lastWins } from "../src/settings-save.ts";
 import { withAt } from "../src/tree.ts";
 import type { Field } from "../src/types.ts";
 
@@ -156,4 +157,26 @@ test("a key the stored item leaves out is left out again once it reads as before
   ];
   for (const [name, original, edits, item] of rows) assert.deepEqual(edited(original, ...edits), item, name);
   assert.deepEqual(withEdit(fields, bare, undefined, "feed", true), { ...bare, feed: true }, "a new item has nothing to go back to");
+});
+
+test("of many quick changes the first is sent at once and then the last, each over what was stored", async () => {
+  const sent: [string, string][] = [];
+  const settled: number[] = [];
+  let fail = false;
+  const send = async (value: string, was: string) => {
+    sent.push([value, was]);
+    await Promise.resolve();
+    if (fail) throw new Error("refused");
+  };
+  const save = lastWins(send, async () => settled.push(sent.length));
+  await Promise.all([save("1", "0"), save("2", "1"), save("3", "2"), save("4", "3")]);
+  assert.deepEqual(sent, [["1", "0"], ["4", "1"]]);
+  assert.deepEqual(settled, [2], "read back once");
+  fail = true;
+  const [first] = await Promise.allSettled([save("5", "4"), save("6", "5")]);
+  assert.equal(first.status, "rejected");
+  assert.equal(sent.length, 3, "one built on a refused one is not sent");
+  fail = false;
+  await save("7", "4");
+  assert.deepEqual(sent.at(-1), ["7", "4"]);
 });

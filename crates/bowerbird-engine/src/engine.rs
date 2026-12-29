@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
+use bowerbird_automations::Trigger;
 use bowerbird_core::confined;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TaskId, TitleId,
@@ -49,6 +50,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, Notify, watch};
 use tokio::time::Instant as TokioInstant;
 
+use crate::automated;
 use crate::cross_seed::CrossSeed;
 use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
@@ -74,7 +76,7 @@ use crate::seeding;
 use crate::stall::{self, At, StuckFor, Watch};
 use crate::storage_settings::StorageSettings;
 use crate::task::{self, OWN, Owed, OwedSearch, TaskRecord};
-use crate::task_handlers::TITLE_LOOKUP;
+use crate::task_handlers::{TITLE_LOOKUP, TITLE_REFRESH};
 use crate::transfer::{self, Transfer};
 use crate::verify;
 
@@ -165,6 +167,8 @@ pub(crate) struct Inner {
     search_pacer: Mutex<Pacer>,
     /// [`Engine::queue_lookups`]'s last run, by the minute.
     pub(crate) lookups_queued: bowerbird_core::store::Kept<i64, AtomicBool>,
+    /// [`Engine::queue_webhooks`]'s last run.
+    pub(crate) webhooks_queued: bowerbird_core::store::Kept<(), ()>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
     pub(crate) judged_library: crate::judged_library::KeptLibrary,
@@ -766,6 +770,7 @@ impl Engine {
                 search_pacer: Mutex::new(settings.get().pacer()),
                 schedule_settings,
                 lookups_queued: Default::default(),
+                webhooks_queued: Default::default(),
                 judged_library: Default::default(),
                 stored_parts: Default::default(),
                 on_disk: Default::default(),
@@ -2574,14 +2579,16 @@ impl Engine {
             .await
     }
 
-    /// Runs the next background Task: the worker calls this once a second, so one look-up a
+    /// Runs the next background look-up or refresh: the worker calls this once a second, so one a
     /// second at most, also of cached answers. The source's own Rate limit holds it back further.
     pub async fn work_background_at(&self, now: i64) -> Result<(), StoreError> {
         let kinds = self.kinds();
         let next = (self.inner.store)
-            .call(move |c| task::take_background(c, &kinds, now))
+            .call(move |c| {
+                task::take_apart(c, &kinds, true, &[TITLE_LOOKUP, TITLE_REFRESH], 1, now)
+            })
             .await?;
-        let Some(task) = next else {
+        let Some(task) = next.into_iter().next() else {
             return Ok(());
         };
         let ran = if task.change.kind == TITLE_LOOKUP {
@@ -6511,21 +6518,41 @@ impl Engine {
                 stuck.served(why.unwrap_or(kept))
             });
             match &progress.stuck {
-                Some(stuck) => shown.insert(id.clone(), stuck.clone()),
-                None => shown.remove(id),
-            };
+                Some(stuck) => {
+                    shown.insert(id.clone(), stuck.clone());
+                }
+                None => {
+                    shown.remove(id);
+                }
+            }
         }
-        let download = progress.clone();
+        let (download, job_id) = (progress.clone(), job.id.clone());
         let written = self
             .inner
             .store
-            .call(move |c| want::set_download(c, &progress))
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let kept = want::set_download(&transaction, &progress)?;
+                let logged = if kept.now_stuck {
+                    automated::download(&transaction, Trigger::TitleDownloadStalled, &job_id)?
+                } else {
+                    Vec::new()
+                };
+                transaction.commit()?;
+                Ok((kept.changed, logged))
+            })
             .await;
         match written {
-            Ok(true) => self.inner.bus.nudge(Nudge::Download {
-                download: Box::new(download),
-            }),
-            Ok(false) => {}
+            Ok((changed, logged)) => {
+                for event in logged {
+                    self.inner.bus.publish(event);
+                }
+                if changed {
+                    self.inner.bus.nudge(Nudge::Download {
+                        download: Box::new(download),
+                    });
+                }
+            }
             Err(error) => {
                 tracing::warn!(job_id = %job.id, %error, "keeping Download progress");
             }

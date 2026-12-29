@@ -3,6 +3,7 @@
 use bowerbird_core::store::{StoreError, Tables};
 use rusqlite::Connection;
 
+pub mod automation;
 mod first_start;
 pub mod gauges;
 pub mod listed;

@@ -5,11 +5,9 @@ use std::sync::Arc;
 
 use crate::{Field, NO_SUCH_SETTING, Prepared, SavedSettings};
 use bowerbird_core::config::ChangedValue;
-use bowerbird_core::id::{ConfigItemId, MediaPathId, TitleId};
+use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::plugin::{ClientLeft, ClientState};
-use bowerbird_core::{
-    CallContext, Caller, Kind, Operation, OperationError, Registry, RegistryError, Tag,
-};
+use bowerbird_core::{CallContext, Caller, Operation, OperationError, Registry, RegistryError};
 use bowerbird_secrets::{Plaintext, SecretName};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -56,10 +54,6 @@ pub struct JointSave {
     pub plan: bool,
     /// Its searches and replacements are to start.
     pub search: bool,
-    /// Its Tag rules are to run over every Title now.
-    pub retag: bool,
-    /// Their Titles are to move to their new Media paths.
-    pub move_titles: bool,
     /// The download client of `after` is to be asked, always with `plan`.
     pub test_client: bool,
 }
@@ -78,10 +72,6 @@ pub struct Joint {
     pub replacements: Vec<LikelyReplacement>,
     /// For a plan: [`SettingsSaveOutput::unknown`].
     pub unknown: u32,
-    /// [`SettingsSaveOutput::tag_changes`].
-    pub tag_changes: Vec<TagChange>,
-    /// [`SettingsSaveOutput::without_facts`].
-    pub without_facts: u32,
     /// [`SettingsSaveOutput::client`].
     pub client: Option<ClientTest>,
     /// [`SettingsSaveOutput::left_behind`].
@@ -182,8 +172,8 @@ impl Config {
 impl Operation for ConfigSchema {
     const NAME: &'static str = "config_schema";
     const DESCRIPTION: &'static str = "JSON Schema and Fields of a Config kind's items, or of \
-        every kind. Each item is one YAML file Bowerbird writes: change one only by sending it \
-        whole in settings_save's `config`, never on disk.";
+        every kind. Change an item only by sending it whole in settings_save's `config`, never \
+        on disk.";
     const READ_ONLY: bool = true;
     type Input = ConfigSchemaInput;
     type Output = ConfigSchemaOutput;
@@ -229,8 +219,8 @@ impl Operation for ConfigList {
     const NAME: &'static str = "config_list";
     const DESCRIPTION: &'static str = "Every Config kind, or one, with each item as data and the \
         errors that keep any from loading, by field. A key no field names and the value of a \
-        field with an error are left out of `item`, and the item's next save drops them. To \
-        change an item, edit `item` and send it whole in settings_save's `config`.";
+        field with an error are left out of `item`, and the item's next save drops them. Send \
+        an edited `item` whole in settings_save's `config`.";
     const READ_ONLY: bool = true;
     type Input = ConfigListInput;
     type Output = ConfigListOutput;
@@ -275,14 +265,6 @@ pub struct SettingsSaveInput {
     /// Start what the plan counts, its searches and replacements: only a person may.
     #[serde(default)]
     pub search: bool,
-    /// Run the Tag rules over every Title once saved, also those saved before. Without it only
-    /// new Titles take the change. With `plan` and nothing else, `tag_changes` lists the Titles
-    /// that keep Tags from older rules.
-    #[serde(default)]
-    pub retag: bool,
-    /// With `retag`: move each Title in `tag_changes` with files to its new Media path.
-    #[serde(default)]
-    pub move_titles: bool,
     /// Ask the download client with these values and answer `client`. Implies `plan`: nothing
     /// is saved.
     #[serde(default)]
@@ -343,32 +325,6 @@ pub struct LikelyReplacement {
     pub searched_at: String,
 }
 
-/// A Title whose Tags the Tag rules change.
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct TagChange {
-    pub title_id: TitleId,
-    pub kind: Kind,
-    pub name: String,
-    pub year: Option<u16>,
-    pub before: Vec<Tag>,
-    pub after: Vec<Tag>,
-    pub media_path: MediaPathShift,
-}
-
-/// Where a Title's files are, or its next would go, and where its new Tags send them.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct MediaPathShift {
-    /// Null when no Media path takes it.
-    pub from: Option<MediaPathId>,
-    /// The same as `from` when its new Tags change nothing.
-    pub to: Option<MediaPathId>,
-    /// It has files in `from`: they move only with `move_titles`.
-    pub has_files: bool,
-    /// With `move_titles`: why its files stay in `from`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub refused: Option<String>,
-}
-
 /// With `plan` nothing is written: each field tells what the save would do.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SettingsSaveOutput {
@@ -411,13 +367,6 @@ pub struct SettingsSaveOutput {
     /// Running Downloads its Profiles rule out, each replaced once another that fits is found.
     #[serde(skip_serializing_if = "is_zero")]
     pub ruled_out: u32,
-    /// The Titles whose Tags its Tag rules change: for a plan, and with `retag`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub tag_changes: Vec<TagChange>,
-    /// Titles the Tag rules cannot read yet, and so not in `tag_changes`. Each is looked up by
-    /// itself, within a day or so.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub without_facts: u32,
     /// With `plan`: Downloads in progress in another client than the one the save chooses, or at
     /// another address. Each is queued again in the chosen one.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -602,13 +551,10 @@ impl Operation for SettingsSave {
         let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());
         let (mut searches, mut unknown) = (0_u32, 0_u32);
         let mut replacements = Vec::new();
-        let (mut tag_changes, mut without_facts) = (Vec::new(), 0_u32);
         let (mut client, mut left_behind) = (None, Vec::new());
         if prepared.is_some()
             || !input.config.is_empty()
             || !setting.is_empty()
-            || input.retag
-            || input.move_titles
             || input.test_client
         {
             let after = prepared.as_ref().map_or(&view.values, Prepared::values);
@@ -621,8 +567,6 @@ impl Operation for SettingsSave {
                 caller: context.caller.clone(),
                 plan: input.plan,
                 search: input.search,
-                retag: input.retag,
-                move_titles: input.move_titles,
                 test_client: input.test_client,
             };
             for joint in joints {
@@ -632,8 +576,6 @@ impl Operation for SettingsSave {
                     searches: queues,
                     replacements: replaces,
                     unknown: unsearched,
-                    tag_changes: retagged,
-                    without_facts: unread,
                     client: tested,
                     left_behind: left,
                     then: after,
@@ -641,8 +583,6 @@ impl Operation for SettingsSave {
                 searches = searches.saturating_add(queues);
                 replacements.extend(replaces);
                 unknown = unknown.saturating_add(unsearched);
-                tag_changes.extend(retagged);
-                without_facts = without_facts.saturating_add(unread);
                 then.extend(after);
                 client = client.or(tested);
                 left_behind.extend(left);
@@ -713,8 +653,6 @@ impl Operation for SettingsSave {
             replacements,
             unknown,
             ruled_out: if counted { ruled_out } else { 0 },
-            tag_changes: if counted { tag_changes } else { Vec::new() },
-            without_facts: if counted { without_facts } else { 0 },
             left_behind,
             client,
         })

@@ -520,7 +520,10 @@ mod tests {
                 by: "user_a".into(),
                 want,
             },
-            Event::WarningClosed { warning },
+            Event::WarningClosed {
+                warning,
+                saved: None,
+            },
         ]
     }
 
@@ -535,6 +538,7 @@ mod tests {
             status: Some(ShowStatus::Ended),
             genre: Some("Science Fiction".into()),
             rating: Rating::out_of_ten(7.8, 100),
+            original_language: Some(crate::language::Language::English),
             ..title.clone()
         }
     }
@@ -565,7 +569,7 @@ mod tests {
             .unwrap();
         let dune = title("Dune");
         let mut events = about(&described(&dune)).to_vec();
-        let Event::WarningClosed { warning } = &events[2] else {
+        let Event::WarningClosed { warning, .. } = &events[2] else {
             unreachable!()
         };
         let alien = title("Alien");
@@ -659,6 +663,7 @@ mod tests {
                 id: crate::id::ConfigItemId::try_new(id).unwrap(),
                 action,
                 item: None,
+                name: None,
                 changed: None,
                 values: Vec::new(),
             }],

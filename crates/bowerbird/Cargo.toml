@@ -13,6 +13,8 @@ anyhow.workspace = true
 axum.workspace = true
 bowerbird-auth.workspace = true
 bowerbird-compare.workspace = true
+bowerbird-automations.workspace = true
+bowerbird-script.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-engine.workspace = true
 bowerbird-http.workspace = true

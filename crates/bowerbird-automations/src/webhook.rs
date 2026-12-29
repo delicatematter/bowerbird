@@ -1,0 +1,131 @@
+use std::collections::BTreeMap;
+
+use bowerbird_core::condition::TitleValues;
+use bowerbird_core::config::ValidationError;
+use bowerbird_core::id::WebhookId;
+use bowerbird_core::{date, url_field};
+use bowerbird_secrets::SecretName;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::automation::Trigger;
+use crate::event::{AutomationEvent, ReleaseValues};
+use crate::webhook_key::SIGNATURE_HEADER;
+
+/// Where an Automation's `webhook_send()` goes. A field of the item and not an argument of the
+/// function: a Secret stays with the address it was given for, and code can be anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["url", "headers"]))]
+pub struct Webhook {
+    /// Where it is sent.
+    #[schemars(example = "https://home.example/hook")]
+    pub url: String,
+    /// More headers to send, each value a Secret.
+    ///
+    /// Names are lower case.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, SecretName>,
+}
+
+/// Bowerbird sets these itself. `HEADERS_TAKEN` in `ui/src/automations.ts` is the same.
+const TAKEN: [&str; 9] = [
+    SIGNATURE_HEADER,
+    "connection",
+    "content-length",
+    "content-type",
+    "expect",
+    "host",
+    "te",
+    "transfer-encoding",
+    "upgrade",
+];
+
+/// These hold a credential by definition, and code is stored in plain text.
+const CREDENTIALS: [&str; 3] = ["authorization", "cookie", "proxy-authorization"];
+
+impl Webhook {
+    /// Why a save refuses it.
+    pub fn validate(&self) -> Vec<ValidationError> {
+        let mut errors = Vec::new();
+        // Named as the page names it.
+        let refused = url_field::check_webhook("webhook.url", &self.url, "Headers").or_else(|| {
+            let url = Url::parse(&self.url).ok()?;
+            url_field::refused_host(&url).map(|why| ValidationError::new("webhook.url", why))
+        });
+        errors.extend(refused);
+        for name in self.headers.keys() {
+            if let Some(message) = refused_name(name) {
+                errors.push(ValidationError::new("webhook.headers", message));
+            }
+        }
+        errors
+    }
+}
+
+/// Why no header may have this name. It repeats none: what was typed may be the value.
+fn refused_name(name: &str) -> Option<&'static str> {
+    let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_');
+    if name.is_empty() || name.len() > 64 || !name.bytes().all(plain) {
+        return Some("a header name of lower-case letters, digits, - and _");
+    }
+    TAKEN
+        .contains(&name)
+        .then_some("a header Bowerbird does not set itself")
+}
+
+/// Why code may not send this header.
+pub(crate) fn refused_in_code(name: &str, value: &str) -> Option<&'static str> {
+    if CREDENTIALS.contains(&name) {
+        return Some("is a Secret: fill it in under Headers");
+    }
+    if value.contains(char::is_control) {
+        return Some("holds a line break or another control character");
+    }
+    refused_name(name).map(|_| "is no header a script may set")
+}
+
+/// The JSON a receiver gets, of the same shape at every trigger.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct WebhookBody {
+    /// The same if the request is ever sent twice.
+    pub id: WebhookId,
+    /// When the step was reached.
+    pub at: String,
+    pub trigger: Trigger,
+    /// Its name.
+    pub automation: String,
+    /// As the script read it.
+    pub title: TitleValues,
+    /// `null` before a Release is chosen.
+    pub release: Option<ReleaseValues>,
+}
+
+/// One request an Automation asked for.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct WebhookRequest {
+    /// Those the script set.
+    pub headers: BTreeMap<String, String>,
+    pub body: WebhookBody,
+}
+
+impl WebhookRequest {
+    pub(crate) fn new(
+        automation: &str,
+        event: &AutomationEvent,
+        headers: BTreeMap<String, String>,
+    ) -> Self {
+        Self {
+            headers,
+            body: WebhookBody {
+                id: WebhookId::generate(),
+                at: date::timestamp(date::now_seconds()),
+                trigger: event.trigger,
+                automation: automation.to_owned(),
+                title: event.title.clone(),
+                release: event.release.clone(),
+            },
+        }
+    }
+}

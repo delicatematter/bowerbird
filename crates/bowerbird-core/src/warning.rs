@@ -207,6 +207,13 @@ text_enum! {
         /// key): one per setting, checked at start and after a save. It takes no answer: the
         /// setting filled in, or the feature turned off, closes it.
         SettingNeeded = "setting_needed",
+        /// An Automation's script failed (`message`), so it did nothing: one per Automation,
+        /// `reason` its id. It takes no answer: saving or deleting it closes it.
+        AutomationFailed = "automation_failed",
+        /// An Automation's webhook was not taken (`message`), and is tried again: one per
+        /// Automation, `reason` its id. It takes no answer: a later one that is taken closes it,
+        /// and so does saving or deleting the Automation.
+        WebhookFailed = "webhook_failed",
         /// A Want's ids found nothing at the Metadata source three tries in a row: one per Want,
         /// `reason` naming the ids tried. It takes no answer: a match closes it.
         NoMatch = "no_match",
@@ -278,6 +285,8 @@ impl WarningKind {
             | Self::PasswordSignIn
             | Self::OidcAllowsNoOne
             | Self::SettingNeeded
+            | Self::AutomationFailed
+            | Self::WebhookFailed
             | Self::NoMatch
             | Self::FileLonger
             | Self::MediaPathFull

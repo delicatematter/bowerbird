@@ -3,11 +3,12 @@ import { call } from "../api";
 import { PageHead, SettingsGroup } from "../page-head";
 import { AskedMark, ButtonSecondary } from "../button";
 import { MetadataCredits, MetadataInUse } from "../attribution";
-import { ErrorBox, Loading, useAction, useLoad } from "../common";
+import { ErrorBox, Loading, readBack, useAction, useLoad } from "../common";
 import { deleteOf } from "../confirm";
 import { DraftProvider, PlainRow } from "../fields";
 import { Link } from "../router";
-import type { CacheClearOutput, InstallRotateOutput, SystemInfoOutput, User } from "../types";
+import type { CacheClearOutput, InstallRotateOutput, SystemInfoOutput, User, WebhookKeyRotateOutput } from "../types";
+import { WebhookKey } from "../webhook-key";
 import { useClientSwitch } from "../client-switch";
 import { pickedOnly } from "../download-client";
 import { useSettings } from "../settings";
@@ -19,10 +20,10 @@ import { NameRules } from "./NameRules";
 import { ConfigItems, Feedback, LetsEncrypt, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
-import { TagRules } from "./TagRules";
+import { Automations } from "./Automations";
 import { Warnings } from "./Warnings";
 import { CompareConnections } from "./CompareConnections";
-import { STEP_MARK_WORDS } from "../words";
+import { ROTATING_LABEL, STEP_MARK_WORDS } from "../words";
 
 type Entry = { page: SettingsPage; label: string };
 
@@ -33,6 +34,7 @@ export const SETTINGS: Entry[] = [
   { page: "trackers", label: "Trackers" },
   { page: "downloads", label: "Downloads" },
   { page: "metadata", label: "Metadata" },
+  { page: "automations", label: "Automations" },
   { page: "account", label: "Sign-in and Tokens" },
   { page: "connections", label: "Connections" },
   { page: "schedules", label: "Schedules" },
@@ -107,6 +109,36 @@ function InstallId() {
   );
 }
 
+/** The key webhooks are signed with, and Rotate, which makes a new one. */
+function WebhookSigning() {
+  const [rotated, setRotated] = useState(false);
+  return (
+    <SettingsGroup title="Webhooks">
+      <PlainRow name="Public key" tip="webhook.key">
+        <WebhookKey />
+        <ButtonSecondary
+          label="Rotate the webhook signing key"
+          confirm={{ title: "Rotate the webhook signing key?", text: "Each receiver must take the new public key", action: "Rotate", doing: ROTATING_LABEL }}
+          onClick={async () => {
+            setRotated(false);
+            await call<WebhookKeyRotateOutput>("webhook_key_rotate", {});
+            await readBack();
+            setRotated(true);
+          }}
+        >
+          Rotate
+        </ButtonSecondary>
+        {rotated && (
+          <>
+            <AskedMark asked={{ ok: true }} done={STEP_MARK_WORDS.done} />
+            <span>Download the new public key</span>
+          </>
+        )}
+      </PlainRow>
+    </SettingsGroup>
+  );
+}
+
 /** Every cache holds answers of the metadata sources, so none is named. */
 function MetadataCaches() {
   const [deleted, setDeleted] = useState(false);
@@ -158,8 +190,8 @@ export function SettingsSubpage(props: { page: SettingsPage; user: User; onChang
   const settings = useSettings();
   const values = settings.status === "ready" ? settings.value.values : undefined;
   const switching = useClientSwitch(values);
-  // Warnings has no setting, the Tuner saves by its own Apply (rule 38), and Trackers saves each thing where it is edited.
-  if (["warnings", "tuner", "trackers"].includes(props.page)) return <Blocks {...props} />;
+  // Warnings has no setting, the Tuner saves by its own Apply (rule 38), and Trackers and Automations save each thing where it is edited.
+  if (["warnings", "tuner", "trackers", "automations"].includes(props.page)) return <Blocks {...props} />;
   return (
     <>
       <DraftProvider key={props.page} inHead={props.page === "storage"} only={pickedOnly(values)} ask={props.page === "downloads" ? switching.ask : undefined}>
@@ -188,7 +220,6 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       return (
         <section>
           <PageHead title="Metadata" />
-          <TagRules />
           <MetadataInUse />
           <MetadataSources>
             <InstallId />
@@ -198,6 +229,8 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
           <MetadataCredits />
         </section>
       );
+    case "automations":
+      return <Automations />;
     case "account":
       return <Account user={user} onChanged={onChanged} />;
     case "connections":
@@ -224,6 +257,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
             <Server />
             <LetsEncrypt />
             <Matching />
+            <WebhookSigning />
           </Subpage>
           <Secrets />
           <Build />

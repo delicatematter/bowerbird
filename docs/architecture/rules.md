@@ -60,7 +60,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ### Alternative names count by language
 **Chose:** a source's alternative titles and translations are stored in every language, each with its language (`Title::language_names`; TMDB's alternative titles by their country's languages). `title_match` counts one only in the Title's own language, one on `engine.languages`, or English (`matching.refuse_names_in_other_languages`). A film named by an alias alone, with no id, must also name its year.
 **Over:** keeping only the listed languages at fetch.
-**Because:** the relay gives every install the same answer, so the filter can only run at match. One wrong alias at a source would otherwise let another film through. A name with no language, and every name of a Title whose own language is unknown, still count, so a source with no tags loses nothing.
+**Because:** the relay gives every install the same answer, so the filter can only run at match. One wrong alias at a source would otherwise let another film through. A name with no language, and every name of a Title whose own language is unknown, still count, so a source with no languages loses nothing.
 
 ### A bracketed year or country is optional in a release name
 **Chose:** a Title the source names "Copper Street (US)" or "Copper Street (2021)" takes `Copper.Street`, `Copper.Street.US` and `Copper.Street.2021`. A year or country the Release does give must be the Title's. Searches send the name without it.
@@ -104,8 +104,8 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 | The name | Reads as |
 |---|---|
 | states no language | its Category's language when the Adapter gives one ([indexers.md](indexers.md)), else `original` |
-| states the Title's own language Tag | `original` |
-| states `ENGLISH`, and the Title has no language Tag | English, not `original`: such a Title has no own language |
+| states the Title's own language: the source's original one, or a language Tag | `original` |
+| states `ENGLISH`, and the Title's own language is not known | English, not `original` |
 | bare `MULTi` or `DUAL` | `original`; beside a named language it adds nothing |
 | German `ML`, as in `GERMAN.ML` | German and English |
 | a regional variant, `PT-BR` for a `portuguese` film | its language |

@@ -95,7 +95,6 @@ impl Engine {
         if read.is_empty() {
             return;
         }
-        let stuck = self.inner.stuck.lock().await.clone();
         let reported_at = date::timestamp(now);
         let kept = self
             .inner
@@ -114,10 +113,11 @@ impl Engine {
                     if (stored.as_ref()).is_some_and(|stored| stored.state == download.state) {
                         continue;
                     }
-                    let mut progress = progress(&job.part_ids, download, &reported_at, &stuck);
-                    // The round's watch measures it.
+                    let mut progress =
+                        progress(&job.part_ids, download, &reported_at, &HashMap::new());
+                    // The round's watch measures both, and a stall fires its Automations there.
                     progress.slow = stored.and_then(|stored| stored.slow);
-                    if want::set_download(c, &progress)? {
+                    if want::set_download(c, &progress)?.changed {
                         kept.push(progress);
                     }
                 }

@@ -1,9 +1,10 @@
 // What setup read from Radarr and Sonarr, kept while the page is open, and the Media paths it fills in.
 import type { Given, Source } from "./compare-connection";
-import { lastPriority, TAG_RULE_SET, type SetOf, type TagRuleSet } from "./tag-rules.ts";
+import { AUTOMATION, nextPriority, type Automation, type AutomationOf } from "./automations.ts";
+import { newItemId } from "./conditions.ts";
 import { doneOf } from "./scan-progress.ts";
 import { RULE_KINDS, kindSwitched, takes, withEveryKind } from "./placement-rules.ts";
-import type { DownloadFolderListOutput, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, ScanProgress, SettingsSaveInput, SourceTagRule, UnseenFolder } from "./types";
+import type { DownloadFolderListOutput, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, RuleLeftOut, ScanProgress, SettingsSaveInput, UnseenFolder } from "./types";
 import { SCANNED_LABEL, typedName, wholeCountOf } from "./words.ts";
 
 type ConfigItemSave = NonNullable<SettingsSaveInput["config"]>[number];
@@ -16,7 +17,7 @@ export type Arr = {
   found?: ImportCheckOutput;
   folders: Record<Source, Record<string, string>>;
   profiles: Record<Source, Record<string, string>>;
-  /** Their Tag rules a person ticked or unticked, by name. */
+  /** Their rules a person ticked or unticked, by name. */
   rules?: Partial<Record<Source, Record<string, boolean>>>;
   /** Their lists a person ticked or unticked, by name. */
   lists?: Partial<Record<Source, Record<string, boolean>>>;
@@ -50,32 +51,40 @@ export function arrInput({ given, found, folders, profiles }: Arr, usual: string
   return { ...access("radarr"), ...access("sonarr"), profile_id: usual };
 }
 
-const APP_NAME: Record<Source, string> = { radarr: "Radarr", sonarr: "Sonarr" };
+type SourceAutomations = { automation: Automation; left_out?: RuleLeftOut | null }[];
 
-/** Whether one of an app's Tag rules comes in: as ticked, else as an earlier import (`read`) left it, else yes. */
-export function ruleTicked({ rules }: Pick<Arr, "rules">, sets: SetOf[], source: Source, { rule, left_out }: SourceTagRule, read?: Arr["found"] | null): boolean {
-  if (left_out) return false;
-  const held = sets.find((one) => one.id === source)?.set.rules;
-  // With every rule left out there is no set.
-  const settled = held !== undefined || !!read?.[source]?.tag_rules?.some((one) => one.rule.name === rule.name);
-  return rules?.[source]?.[rule.name] ?? (!settled || !!held?.some(({ name }) => name === rule.name));
+/** An app's Automations with the id each is saved under, the same at every import. */
+const withIds = (found: Arr["found"] | null, source: Source) => {
+  const taken: string[] = [];
+  return ((found?.[source]?.automations ?? []) as SourceAutomations).map((one) => {
+    const id = `${source}-${newItemId(one.automation.name, taken, AUTOMATION)}`;
+    taken.push(id.slice(source.length + 1));
+    return { ...one, id };
+  });
+};
+
+/** Whether one of an app's rules comes in: as ticked, else as an earlier import (`read`) left it, else yes. */
+function isTicked({ rules }: Pick<Arr, "rules">, held: AutomationOf[], source: Source, one: ReturnType<typeof withIds>[number], read?: Arr["found"] | null): boolean {
+  if (one.left_out) return false;
+  const isHeld = held.some(({ id }) => id === one.id);
+  const settled = isHeld || withIds(read ?? null, source).some(({ id }) => id === one.id);
+  return rules?.[source]?.[one.automation.name] ?? (!settled || isHeld);
 }
 
-/** The rule sets an import saves, one for each app: the ticked rules are added, the unticked ones go, and what a person changed since stays. */
-export function ruleSetsSave(arr: Pick<Arr, "rules">, found: Arr["found"] | null, sets: SetOf[], read?: Arr["found"] | null): ConfigItemSave[] {
-  return SOURCES.flatMap((source) => {
-    const theirs = found?.[source]?.tag_rules ?? [];
-    const held = sets.find((one) => one.id === source)?.set;
-    const before = held?.rules ?? [];
-    const ticked = theirs.filter((one) => ruleTicked(arr, sets, source, one, read));
-    const gone = theirs.filter((one) => !one.left_out && !ticked.includes(one));
-    const kept = before.filter(({ name }) => !gone.some(({ rule }) => rule.name === name));
-    const added = ticked.filter(({ rule }) => !before.some(({ name }) => name === rule.name)).map(({ rule }) => rule);
-    if (added.length === 0 && kept.length === before.length) return [];
-    // Each after every set there is, Radarr's first.
-    const set: TagRuleSet = held ?? { name: APP_NAME[source], priority: lastPriority(sets) + SOURCES.indexOf(source) };
-    return [{ kind: TAG_RULE_SET, id: source, item: { ...set, rules: [...kept, ...added] }, ...(held && { was: held }) }];
-  });
+/** An app's rules as the page lists them. */
+export const automationsShown = (arr: Pick<Arr, "rules">, found: Arr["found"] | null, held: AutomationOf[], source: Source, read?: Arr["found"] | null) =>
+  withIds(found, source).map((one) => ({ ...one, ticked: isTicked(arr, held, source, one, read) }));
+
+/** What an import saves of their rules: each ticked one is an Automation after those there are, Radarr's first, an unticked one goes, and one there already stays as it is. */
+export function automationsSave(arr: Pick<Arr, "rules">, found: Arr["found"] | null, held: AutomationOf[], read?: Arr["found"] | null): ConfigItemSave[] {
+  let priority = nextPriority(held);
+  return SOURCES.flatMap((source) =>
+    automationsShown(arr, found, held, source, read).flatMap(({ id, automation, left_out, ticked }): ConfigItemSave[] => {
+      const has = held.some((one) => one.id === id);
+      if (ticked && !has) return [{ kind: AUTOMATION, id, item: { ...automation, priority: priority++ } }];
+      return !ticked && !left_out && has ? [{ kind: AUTOMATION, id, item: null }] : [];
+    }),
+  );
 }
 
 /** Whether both an app's fields are typed. */

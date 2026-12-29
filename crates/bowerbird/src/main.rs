@@ -5,6 +5,7 @@ mod appearance;
 mod arguments;
 #[cfg(test)]
 mod asking;
+mod automations;
 #[cfg(test)]
 mod caller_events;
 mod client_switch;
@@ -74,7 +75,6 @@ mod setup_mode;
 mod setup_profiles;
 mod state_lock;
 mod system;
-mod tag_rules_save;
 #[cfg(test)]
 mod test_router;
 #[cfg(test)]
@@ -88,6 +88,7 @@ mod tvdb_source;
 #[cfg(test)]
 mod ui_types;
 mod warning_checks;
+mod webhooks;
 #[cfg(test)]
 mod writes;
 
@@ -153,6 +154,7 @@ struct App {
     password_sign_in: password_sign_in::PasswordSignIn,
     settings_needed: settings_needed::SettingsNeeded,
     lets_encrypt: lets_encrypt::LetsEncrypt,
+    webhooks: webhooks::Webhooks,
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate.
@@ -259,7 +261,15 @@ fn app(
             "Adapters placed: each is yours to edit and remove"
         );
     }
-    tag_rules_save::place_built_in(&config_dir)?;
+    let automations_placed = bowerbird_settings::config::place_once::<
+        bowerbird_automations::Automation,
+    >(&config_dir, bowerbird_automations::SHIPPED, |_| Ok(()))?;
+    if !automations_placed.is_empty() {
+        tracing::info!(
+            ?automations_placed,
+            "Automations placed: each is yours to edit and remove"
+        );
+    }
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_settings::config::Config::new(
         config_dir,
@@ -273,7 +283,7 @@ fn app(
         bowerbird_library::validate_library(&own_folders),
         bowerbird_library::library_on_save,
     )?;
-    let tag_rule_sets = tag_rules_save::claim(&mut config, &store)?;
+    automations::claim(&mut config, &store)?;
     let files = config.clone();
     let library_config = bowerbird_library::LibraryConfig::new(libraries.clone())
         .with_own_folders(own_folders)
@@ -630,9 +640,14 @@ fn app(
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     config.refuse_unknown_keys()?;
+    automations::register(&mut registry, &store)?;
+    webhooks::make_key(&secrets)?;
+    webhooks::register(&mut registry, &secrets)?;
+    let webhooks = webhooks::Webhooks::new(secrets.clone())?;
     bowerbird_settings::register(&mut registry, &saved)?;
     let mut own_secrets = vec![(bowerbird_auth::session_key(), bowerbird_auth::SESSION_USE)];
     own_secrets.extend(lets_encrypt::own_secrets());
+    own_secrets.push(webhooks::own_secret());
     bowerbird_settings::config::register_save(
         &mut registry,
         &config,
@@ -644,13 +659,6 @@ fn app(
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
             password_sign_in::joint_check(),
             naming_save::joint_check(),
-            tag_rules_save::joint_check(
-                tag_rule_sets,
-                store.clone(),
-                bus.clone(),
-                library_config.clone(),
-                engine.clone(),
-            ),
             schedule_work::prowlarr_saved(prowlarr, schedules.clone()),
             schedule_work::list_saved(lists, store.clone(), schedules.clone()),
             client_test::joint_check(http.clone(), secrets.clone()),
@@ -696,6 +704,7 @@ fn app(
         password_sign_in,
         settings_needed,
         lets_encrypt,
+        webhooks,
     })
 }
 
@@ -971,6 +980,7 @@ async fn run() -> anyhow::Result<Exit> {
         password_sign_in,
         settings_needed,
         lets_encrypt,
+        webhooks,
     } = tokio::task::spawn_blocking({
         let server = server.clone();
         move || {
@@ -1009,6 +1019,7 @@ async fn run() -> anyhow::Result<Exit> {
             engine,
             schedules,
             lets_encrypt,
+            webhooks,
         },
         server.get().listen,
         &saved,

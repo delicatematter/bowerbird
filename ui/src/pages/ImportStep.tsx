@@ -20,16 +20,16 @@ import { doneOf } from "../scan-progress";
 import { reachedAsked } from "../reach";
 import { SecretBox } from "../secret-box";
 import { atFields, saveSettings } from "../settings-save";
-import { arrInput, connected, connectionLacks, foundWith, goesOnInput, isAsked, isEdited, isFilled, onlyOf, ruleSetsSave, ruleTicked, shownFound, typedOver, type Arr } from "../setup-arr";
-import { RuleIf, RuleThen } from "../tag-rule-words";
+import { arrInput, automationsSave, automationsShown, connected, connectionLacks, foundWith, goesOnInput, isAsked, isEdited, isFilled, onlyOf, shownFound, typedOver, type Arr } from "../setup-arr";
+import { RuleIf, RuleTags } from "../rule-words";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
-import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound, SourceList, SourceName, SourceTagRule } from "../types";
+import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SourceFound, SourceList, SourceName } from "../types";
 import { canTick, listNote, listsInput, listsShown, listTicked } from "../lists";
 import { choiceWords, IMPORTED_LABEL, listAdvice, listFolder, listLeftOut, NAME_LEFT_OUT, REQUIRED, RULE_LEFT_OUT, SOURCE_NAME } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { fieldAt, useSettings } from "./SettingsBlocks";
-import { useRuleSets } from "./TagRules";
+import { useAutomations } from "./Automations";
 
 export const ARR_SOURCES: { source: Source; name: string; titles: string }[] = [
   { source: "radarr", name: "Radarr", titles: "Films" },
@@ -63,7 +63,7 @@ const foundRows = (titles: string, found: SourceFound): Fact[] => [
   ["Monitored", found.wanted],
   ["Locked", found.locked, "import.locked"],
   ...((found.lists ?? []).length > 0 ? [["Lists", found.lists.length] satisfies Fact] : []),
-  ...((found.tag_rules ?? []).length > 0 ? [["Tag rules", found.tag_rules.length] satisfies Fact] : []),
+  ...((found.automations ?? []).length > 0 ? [["Automations", found.automations.length] satisfies Fact] : []),
 ];
 
 const PROFILE_COLUMNS: Columns = { name: "import-profiles", widths: [null, "72px", "232px"] };
@@ -95,31 +95,31 @@ function TheirProfiles(props: { app: string; titles: string; found: SourceFound;
   );
 }
 
-const RULE_COLUMNS: Columns = { name: "import-rules", widths: ["20%", null, "26%", "72px"] };
+const RULE_COLUMNS: Columns = { name: "import-rules", widths: ["28%", null, "26%", "72px"] };
 
-/** An app's rules that give tags, each with a tick; that each is about its own films or shows goes unsaid. One Bowerbird cannot say has why in place of what it tests. */
-function TheirRules(props: { app: string; found: SourceFound; ticked: (rule: SourceTagRule) => boolean; onTick: (name: string, on: boolean) => void }) {
+/** An app's rules that give tags as Automations, each with a tick; that each is about its own films or shows goes unsaid. One Bowerbird cannot say has why in place of what it tests. */
+function TheirRules(props: { app: string; rows: ReturnType<typeof automationsShown>; onTick: (name: string, on: boolean) => void }) {
   return (
     <ColumnTable columns={RULE_COLUMNS} className="stack">
       <thead>
         <TableRow rowStyle="head">
-          <th>Tag rule</th>
+          <th>Automation</th>
           <th>If</th>
-          <th>Then add</th>
+          <th>Add Tag</th>
           <th>Import</th>
         </TableRow>
       </thead>
       <tbody>
-        {props.found.tag_rules.map((one) => (
-          <TableRow rowStyle={one.left_out ? "off" : "plain"} key={one.rule.name}>
-            <td>{one.rule.name}</td>
-            <td data-label="If">{one.left_out ? <span className="tag type-small tone-bad">{RULE_LEFT_OUT[one.left_out]}</span> : <RuleIf rule={{ ...one.rule, conditions: one.rule.conditions.filter(({ fact }) => fact !== "kind") }} />}</td>
-            <td data-label="Then add">
-              <RuleThen rule={one.rule} adds />
+        {props.rows.map(({ id, automation: { name, form }, left_out, ticked }) => (
+          <TableRow rowStyle={left_out ? "off" : "plain"} key={id}>
+            <td>{name}</td>
+            <td data-label="If">{left_out ? <span className="tag type-small tone-bad">{RULE_LEFT_OUT[left_out]}</span> : <RuleIf rule={{ ...form, conditions: form?.conditions?.filter(({ fact }) => fact !== "kind") }} />}</td>
+            <td data-label="Add Tag">
+              <span className="media-line">
+                <RuleTags tags={form?.add ?? []} />
+              </span>
             </td>
-            <td data-label="Import">
-              {!one.left_out && <Checkbox type="inside-table-row" on={props.ticked(one)} label={`Import ${one.rule.name} of ${props.app}`} onChange={(on) => props.onTick(one.rule.name, on)} />}
-            </td>
+            <td data-label="Import">{!left_out && <Checkbox type="inside-table-row" on={ticked} label={`Import ${name} of ${props.app}`} onChange={(on) => props.onTick(name, on)} />}</td>
           </TableRow>
         ))}
       </tbody>
@@ -263,7 +263,7 @@ export function ImportStep(props: {
   const next = useStepNext(props.onNext);
   const settings = useSettings();
   const secrets = useSecretList();
-  const ruleSets = useRuleSets();
+  const automations = useAutomations();
   // An answer about values typed over since says nothing.
   const now = useRef(given);
   now.current = given;
@@ -277,11 +277,11 @@ export function ImportStep(props: {
   useEffect(() => {
     if (following) next.press(importEnds, ENDED_MS);
   }, [following]);
-  if (choices.status === "loading" || run.status === "loading" || settings.status === "loading" || secrets.status === "loading" || ruleSets.status === "loading" || mode === undefined) return <Loading />;
+  if (choices.status === "loading" || run.status === "loading" || settings.status === "loading" || secrets.status === "loading" || automations.status === "loading" || mode === undefined) return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
-  if (ruleSets.status === "failed") return <ErrorBox error={ruleSets.error} />;
-  const sets = ruleSets.value;
+  if (automations.status === "failed") return <ErrorBox error={automations.error} />;
+  const saved = automations.value;
   const keptOf = (source: Source) => (settings.status === "ready" && secrets.status === "ready" ? keptConnection(settings.value.values, secrets.value.secrets, source) : undefined);
   const fields = settings.status === "ready" ? settings.value.fields : [];
   const shadow = inShadow(mode);
@@ -361,9 +361,9 @@ export function ImportStep(props: {
   /** Before their Titles come in, so each takes its Tags from the rules at once, and its folder the names. */
   const keepRules = async () => {
     const shown = Object.fromEntries(ARR_SOURCES.map(({ source }) => [source, shownFound(arr, state.found, source)])) as ImportCheckOutput;
-    const config = ruleSetsSave(arr, shown, sets, state.found);
+    const config = automationsSave(arr, shown, saved, state.found);
     const names = settings.status === "ready" ? namesSave(arr, shown, settings.value, state.found) : {};
-    if (config.length > 0 || names.values || names.reset) await settle({ ...names, ...(config.length > 0 && { config, retag: true }) });
+    if (config.length > 0 || names.values || names.reset) await settle({ ...names, ...(config.length > 0 && { config }) });
   };
   const apply = async (): Promise<boolean> => {
     // Kept from before: only a Profile picked, or a list or a rule ticked since, is left to keep.
@@ -468,11 +468,10 @@ export function ImportStep(props: {
                   onTick={(one, on) => onArr({ ...arr, lists: { ...arr.lists, [source]: { ...arr.lists?.[source], [one]: on } } })}
                 />
               )}
-              {held && (held.tag_rules ?? []).length > 0 && (
+              {held && (held.automations ?? []).length > 0 && (
                 <TheirRules
                   app={name}
-                  found={held}
-                  ticked={(rule) => ruleTicked(arr, sets, source, rule, state.found)}
+                  rows={automationsShown(arr, { radarr: null, sonarr: null, [source]: held }, saved, source, state.found)}
                   onTick={(rule, on) => onArr({ ...arr, rules: { ...arr.rules, [source]: { ...arr.rules?.[source], [rule]: on } } })}
                 />
               )}

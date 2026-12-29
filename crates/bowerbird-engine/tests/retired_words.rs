@@ -26,6 +26,8 @@ async fn kept_rows(world: &World) {
     .unwrap();
     let inserts: Vec<&str> = (dump.lines())
         .filter(|line| line.starts_with("INSERT INTO "))
+        // The start drops it.
+        .filter(|line| !line.starts_with("INSERT INTO tag_rule_set "))
         .collect();
     let inserts = inserts.join("\n");
     world

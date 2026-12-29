@@ -255,13 +255,14 @@ async fn title_create_tagged_anime_finds_several_missing_episodes_of_a_season() 
     assert_eq!(taken(&rig), wanted);
 }
 
-/// The built-in rules tag a show the source calls Anime. With the Tag taken off it is searched by
+/// A shipped Automation tags an animated show from Japan. With the Tag taken off it is searched by
 /// season and episode.
 #[tokio::test]
 async fn a_show_with_its_anime_tag_taken_off_is_searched_by_season_and_episode() {
     let tracker = FakeFeed::finding(Vec::new());
     let mut anime = metadata();
-    anime.facts.genres = vec!["Animation".into(), "Anime".into()];
+    anime.facts.genres = vec!["Animation".into()];
+    anime.facts.countries = vec!["JP".into()];
     let rig = rig(anime.clone(), tracker.clone());
     let want = season_two_wanted(&rig, false).await;
     rig.match_keeping(&want.id, anime, &[(2, 2)]).await;

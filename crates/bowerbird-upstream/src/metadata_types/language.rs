@@ -138,6 +138,12 @@ impl Language {
         coded(code).map(|(language, _)| *language)
     }
 
+    /// The Language `raw` names, by its code or its English name.
+    pub fn named(raw: &str) -> Option<Self> {
+        let raw = raw.to_lowercase();
+        Self::from_code(&raw).or_else(|| raw.parse().ok())
+    }
+
     /// The ISO 639-1 code of the Language any of its codes names.
     pub fn two_letter(code: &str) -> Option<&'static str> {
         coded(code).and_then(|(_, codes)| codes.first().copied())

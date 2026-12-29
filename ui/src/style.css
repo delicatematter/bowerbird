@@ -254,7 +254,8 @@ th,
 .sign-in-form label.check,
 .tuner-title-name,
 .title-main .meta,
-.tag-editor .tag button.link {
+.tag-editor .tag button.link,
+.automation-page td button.link {
   font-family: var(--text);
   font-size: var(--type-base);
   letter-spacing: normal;
@@ -605,7 +606,8 @@ select,
   max-width: 100%;
 }
 
-input.text-long {
+input.text-long,
+select.text-long {
   width: var(--long-box);
 }
 
@@ -668,6 +670,12 @@ select,
   padding-right: 34px;
   background: var(--sunken) var(--chevron) right 12px center no-repeat;
   cursor: pointer;
+}
+
+/* A box to type in that opens a list. */
+input[aria-haspopup="listbox"] {
+  padding-right: 34px;
+  background: var(--sunken) var(--chevron) right 12px center no-repeat;
 }
 
 /* A box with suggestions (`<datalist>`) opens them by the select's chevron, not Chrome's filled triangle. */
@@ -2784,6 +2792,10 @@ td .field-error {
   color: var(--pending);
 }
 
+.edited > span > .tone-primary {
+  color: inherit;
+}
+
 /* On a picked row, whose text is one color, its border alone says it. */
 table:not(.rows) > tbody > tr.current .tag.edited {
   border-color: var(--pending);
@@ -3421,7 +3433,7 @@ table:not(.rows) > tbody > tr.current > .row-actions button:hover:not(:disabled)
 
 /* Ruled out or not in play; a bad value keeps its tone. */
 table:not(.rows) > tbody > tr:is(.off, .episode-off) > :not(.tone-bad),
-table:not(.rows) > tbody > tr:is(.off, .episode-off) .tag:not(.tone-bad) {
+table:not(.rows) > tbody > tr:is(.off, .episode-off) :is(.tag:not(.tone-bad), :is([data-label="If"], [data-label="Then"]) .tone-info) {
   color: var(--faint);
 }
 
@@ -4328,11 +4340,11 @@ td .download .bar {
   gap: var(--space-4);
 }
 
-/* A Connect may stand before it: the save's mark has its own room, always held. */
+/* A Connect may stand before it: the save's mark has its own room, always held, for a cross and "Not saved". */
 .page-head-save {
   position: relative;
   margin-left: auto;
-  padding-left: var(--space-9);
+  padding-left: 6.5rem;
   align-self: center;
 }
 
@@ -4372,7 +4384,7 @@ td .download .bar {
 
 /* The top bar is out of the flow: room for Save, Cancel and their mark, so a Connect stands beside them as on a Tracker's page. */
 .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
-  padding-right: 14.125rem;
+  padding-right: 19.5rem;
 }
 
 /* No room for the count beside a Connect: the bar under the rows gives it. */
@@ -4757,6 +4769,15 @@ select {
   padding-top: var(--space-5);
 }
 
+/* A switch and a pinned value are lower than an input. */
+.field:has(> .field-value > .field-example):has(> .field-value > .switch) .field-key {
+  padding-top: var(--space-2);
+}
+
+.field:has(> .field-value > .field-example):has(> .field-value > .pinned-value) .field-key {
+  padding-top: 0;
+}
+
 /* One line, cut with an ellipsis; the title holds the whole value. */
 .pinned-value {
   min-width: 0;
@@ -4766,7 +4787,7 @@ select {
   white-space: nowrap;
 }
 
-.field-value:has(> .pinned-value) {
+.field-value:has(> .pinned-value):not(:has(> .field-example)) {
   flex-wrap: nowrap;
 }
 
@@ -6991,7 +7012,8 @@ td .compare-title .fold {
   overflow: auto;
 }
 
-.source-editor.changed {
+/* On the gutter, whose ground would hide it under the pane's edge. */
+.source-editor.changed > .source-gutter {
   box-shadow: inset 2px 0 0 var(--pending);
 }
 
@@ -8446,9 +8468,14 @@ button.bin-button:active {
   order: -1;
 }
 
+/* Beside Save, never beside what stands before it. */
 .page-head-save .save-asked > .asked-mark {
   position: absolute;
-  left: 0;
+  right: calc(100% - 6.5rem + var(--space-4));
+}
+
+:is(.page-head-save, .head-actions) .save-asked .asked-why {
+  white-space: nowrap;
 }
 
 /* A Check that stands at the left has its mark after it, so it does not move (rule 34). */
@@ -9010,24 +9037,10 @@ button.bin-button:active {
   fill: var(--white);
 }
 
-/* Tag rules: a rule in words, its dialog, the Preview of a save, and why a Title has its Tags. */
+/* A form's conditions and actions, in words and edited, and why a Title has its Tags. */
 .rule-lines {
   display: grid;
   gap: var(--space-1);
-}
-
-.rules-behind {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4) var(--space-7);
-}
-
-/* The save's mark takes the free room before the button. */
-.rules-behind > .save-asked > .asked-mark {
-  order: 0;
-  margin-left: auto;
 }
 
 .dialog.rule-dialog {
@@ -9045,8 +9058,7 @@ button.bin-button:active {
   align-items: start;
 }
 
-.rule-word,
-.rule-matches {
+.rule-word {
   display: flex;
   align-items: center;
   min-height: var(--control);
@@ -9056,6 +9068,11 @@ button.bin-button:active {
   display: grid;
   gap: var(--space-4);
   justify-items: start;
+}
+
+/* Kept whole, so "stand-up" does not break at its hyphen. */
+.rule-value {
+  display: inline-block;
 }
 
 .rule-condition {
@@ -9120,6 +9137,17 @@ button.bin-button:active {
   box-shadow: var(--shadow-dialog);
 }
 
+/* A list to type over shows all it has, as far as the window goes. */
+.sample-list.whole {
+  max-height: none;
+}
+
+.sample-hint {
+  padding: var(--space-2) var(--space-6);
+  color: var(--dim);
+  font-style: italic;
+}
+
 .sample-list.above {
   margin-top: calc(-1 * var(--space-2));
 }
@@ -9154,44 +9182,9 @@ button.bin-button:active {
   padding: var(--space-2) var(--space-6);
 }
 
-.tag-preview-new,
 .choose-button {
   display: inline-flex;
   align-items: center;
-}
-
-.dialog.tag-preview {
-  width: min(84rem, 100%);
-}
-
-.tag-preview p {
-  margin: 0;
-}
-
-.tag-preview-tools,
-.tag-preview-move,
-.tag-preview-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-.tag-preview-tools {
-  gap: var(--space-4) var(--space-9);
-  min-height: var(--control);
-}
-
-.tag-preview-title {
-  flex-wrap: nowrap;
-  gap: var(--space-5);
-}
-
-@media (width > 40rem) {
-  .dialog.tag-preview > .dialog-scroll {
-    align-content: start;
-    flex: 0 1 600px;
-  }
 }
 
 .dialog.why-tags {
@@ -9204,5 +9197,170 @@ button.bin-button:active {
   .rule-condition.rule-one-fact,
   .rule-condition.rule-change {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- An Automation's page. */
+.automation-page .head-summary {
+  display: flex;
+  gap: var(--space-5);
+}
+
+/* Save is the row's first button: its mark takes the free room left of it. */
+.automation-page .page-head-save {
+  display: contents;
+}
+
+.automation-page .page-head-save .save-asked > .asked-mark {
+  position: static;
+}
+
+.automation-page .settings-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.field-wide {
+  grid-column: 1 / -1;
+}
+
+.automation-page .settings-form > .field {
+  align-items: start;
+}
+
+.automation-page .field-key {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+}
+
+/* The key is as tall as its input already. */
+.automation-page .field:has(> .field-value > .field-error) .field-key {
+  padding-top: 0;
+}
+
+.automation-page .field-value {
+  min-height: var(--control);
+}
+
+/* What the last run met, above the form. */
+.automation-page .field-error:has(+ .settings-form) {
+  margin-bottom: var(--space-5);
+}
+
+.automation-page .rule-body {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* Conditions and actions differ in columns; their bins share the last edge. */
+.automation-page .rule-condition > .bin-button,
+.automation-page .rule-condition > :has(> .bin-button) {
+  justify-self: end;
+}
+
+/* The last column, also where an action has nothing between its menu and its bin. */
+.automation-page .rule-change > .bin-button,
+.automation-page .rule-change > :has(> .bin-button) {
+  grid-column: -2;
+}
+
+/* Values that take a second line move neither the menus nor the bin off the first. */
+.automation-page .rule-condition {
+  align-items: start;
+}
+
+.automation-page :is(.rule-condition, .header-rows) .bin-button {
+  min-height: var(--control);
+}
+
+/* The first line is as high as the menus beside it, also when it holds values alone. */
+.automation-page .rule-chips::before {
+  content: "";
+  height: var(--control);
+  margin-right: calc(-1 * var(--space-4));
+}
+
+.automation-page .rule-chips .toolbar input {
+  min-height: var(--control);
+  padding-inline: var(--space-6);
+}
+
+/* An action's own fields, beside its menu. */
+.action-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-4) var(--space-9);
+  padding-left: var(--space-5);
+}
+
+.action-field {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+}
+
+.action-key {
+  display: flex;
+  align-items: center;
+  height: var(--control);
+  white-space: nowrap;
+}
+
+.header-rows {
+  display: grid;
+  grid-template-columns: var(--text-box) var(--text-box) max-content max-content;
+  gap: var(--space-4) var(--space-5);
+  align-items: center;
+}
+
+.header-rows > :is(code, input) {
+  grid-column: 1;
+}
+
+.header-rows > code {
+  line-height: var(--control);
+}
+
+.header-rows > .header-value {
+  grid-column: 2;
+}
+
+.header-signature {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.header-rows > .header-bin {
+  grid-column: 3;
+}
+
+.header-rows > .header-add {
+  grid-column: 4;
+}
+
+.header-rows > .field-error {
+  grid-column: 1 / -1;
+}
+
+.code-reset,
+.event-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+@media (max-width: 60rem) {
+  .automation-page .settings-form,
+  .action-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .header-rows {
+    grid-template-columns: max-content minmax(0, var(--text-box)) max-content;
+  }
+
+  .header-rows > .header-add {
+    grid-column: 1 / -1;
   }
 }

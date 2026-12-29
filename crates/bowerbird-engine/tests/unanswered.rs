@@ -77,7 +77,7 @@ impl Harness {
                 {
                     raised += 1;
                 }
-                Event::WarningClosed { warning }
+                Event::WarningClosed { warning, .. }
                     if warning.kind == WarningKind::TrackerUnavailable =>
                 {
                     closed += 1;

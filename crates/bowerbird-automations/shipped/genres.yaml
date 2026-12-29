@@ -1,0 +1,6 @@
+name: Genres
+enabled: true
+priority: 1
+triggers: [title.identified, title.metadata_refreshed]
+form:
+  add_facts: [genre]

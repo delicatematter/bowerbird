@@ -1,3 +1,4 @@
+import { automationPage } from "../automations";
 import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useState } from "react";
 import { type OperationError, call } from "../api";
@@ -58,6 +59,8 @@ import {
   WARNING_FOUND_LABEL,
   countOf,
   warningReason,
+  failedAutomation,
+  isAutomations,
 } from "../words";
 
 const warningsChanged = (change: LiveMessage) =>
@@ -318,6 +321,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   }
   if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return <Link to="/settings/downloads">{clientName}</Link>;
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
+  if (isAutomations(warning.kind)) return <Link to={automationPage(warning.reason ?? "")}>{failedAutomation(warning.message).name}</Link>;
   if (warning.kind === "unknown_key") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/storage">{unplacedWords(warning)}</Link>;
   if (warning.kind === "metadata_expired") return <Link to="/settings/metadata">{EXPIRED_SUBJECT}</Link>;
@@ -677,6 +681,7 @@ function aboutWords(warning: Warning, names: Names, clientName: string): string 
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
   if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return clientName;
   if (warning.kind === "history_unreadable") return historySource(warning);
+  if (isAutomations(warning.kind)) return failedAutomation(warning.message).name;
   if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "setting_needed") return neededWords(warning);
   if (warning.kind === "no_media_path") return unplacedWords(warning);

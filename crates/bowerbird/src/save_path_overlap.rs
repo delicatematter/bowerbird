@@ -422,7 +422,7 @@ mod tests {
         let closed = tokio::time::timeout(std::time::Duration::from_secs(60), async {
             loop {
                 let logged = events.recv().await.expect("an event");
-                if let Event::WarningClosed { warning } = logged.event
+                if let Event::WarningClosed { warning, .. } = logged.event
                     && warning.kind == WarningKind::SavePathOverlap
                 {
                     break;

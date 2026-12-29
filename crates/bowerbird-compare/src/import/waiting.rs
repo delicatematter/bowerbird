@@ -40,7 +40,7 @@ pub(crate) struct KeptSource {
 }
 
 impl Waiting {
-    /// What was read, as `import_check` counts it, without the Tag rules and names: `import_found` alone
+    /// What was read, as `import_check` counts it, without the Automations and names: `import_found` alone
     /// keeps those.
     pub fn found(&self) -> ImportFound {
         let mut found = ImportFound::default();

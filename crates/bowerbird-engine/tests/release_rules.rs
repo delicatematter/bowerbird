@@ -175,7 +175,7 @@ async fn in_own_language(rig: &Rig, code: &str) -> TitleId {
     matched.await.unwrap().title.id
 }
 
-/// A film's own language is the metadata source's original language, kept as a Tag:
+/// A film's own language is the metadata source's original language:
 /// a Release in it is the original, and a Category saying only "not English" is a dub of an
 /// English film alone (4.50).
 #[tokio::test]

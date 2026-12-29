@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
+use bowerbird_core::condition;
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::part::{is_out, out_day};
 use bowerbird_core::plugin::{
     MetadataSource, ReleaseDates, TitleMetadata, TitleQuery, past_the_cache,
 };
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::tag_rule::{evaluate, shown};
 use bowerbird_core::want::AttemptOutcome;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
@@ -17,7 +17,7 @@ use bowerbird_library::media_file;
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
 use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
 use bowerbird_wants::want::Served;
-use bowerbird_wants::{tag, want};
+use bowerbird_wants::{automation, want};
 use futures::future;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -409,7 +409,7 @@ pub struct MetadataLookupInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MetadataLookupOutput {
     pub title: TitleMetadata,
-    /// Its Tags: the stored Title's when Bowerbird has it, else what the Tag rules make
+    /// Its Tags: the stored Title's when Bowerbird has it, else what Automations make
     /// of it, with the input's `tags` and without its `tags_removed`.
     pub tags: Vec<Tag>,
     /// Where its files would go, why, and every Media path whose
@@ -480,6 +480,7 @@ impl Operation for MetadataLookup {
             namesakes: None,
             genre: title.facts.genre(),
             rating: title.facts.rating,
+            original_language: title.facts.own_language(),
             language_names: Vec::new(),
         };
         let metadata = title.clone();
@@ -507,9 +508,12 @@ impl Operation for MetadataLookup {
                 let (mut title, placed, parts) = match stored {
                     Some(stored) => stored,
                     None => {
-                        let given = evaluate(&(&found.title).into(), &tag::rule_sets(connection)?);
+                        let seasons = want::season_years(&found.title);
+                        let mut read = condition::Known::from(&found.title);
+                        read.seasons = &seasons;
+                        let steps = automation::add_steps(connection)?;
                         let title = Title {
-                            tags: shown(&given).cloned().collect(),
+                            tags: steps.tags(&found.title.name, &read),
                             ..unsaved
                         };
                         (title, TitleMediaPaths::default(), Vec::new())

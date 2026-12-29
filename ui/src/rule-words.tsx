@@ -1,6 +1,7 @@
-// A Tag rule in words: what it tests and which Tags it adds and removes, the same on every page that lists rules.
-import { Fragment } from "react";
-import { factInfo, SEVERAL, TAG_FACTS, testWord, valueWord, type TagRule } from "./tag-rules";
+// What a form tests and does in words, the same on every page that lists it.
+import { Fragment, type ReactNode } from "react";
+import { ACTIONS } from "./automations";
+import { factInfo, tagFactWord, testWord, valueWord, type Rule } from "./conditions";
 
 const Quiet = ({ children }: { children: string }) => <span className="tone-info">{children}</span>;
 
@@ -12,7 +13,14 @@ export function RuleTags({ tags }: { tags: string[] }) {
   ));
 }
 
-export function RuleIf({ rule }: { rule: TagRule }) {
+/** A fact added as a Tag, told from a typed one by its words. */
+export const TagFact = ({ fact }: { fact: string }) => (
+  <span>
+    its <span className="tone-primary">{tagFactWord(fact)}</span>
+  </span>
+);
+
+export function RuleIf({ rule }: { rule: Rule }) {
   const conditions = rule.conditions ?? [];
   if (conditions.length === 0) return <Quiet>Every Title</Quiet>;
   return (
@@ -23,7 +31,7 @@ export function RuleIf({ rule }: { rule: TagRule }) {
           {values.map((value, index) => (
             <Fragment key={index}>
               {index > 0 && <Quiet> or </Quiet>}
-              {valueWord(fact, value)}
+              <span className="rule-value">{valueWord(fact, value)}</span>
             </Fragment>
           ))}
         </span>
@@ -32,30 +40,29 @@ export function RuleIf({ rule }: { rule: TagRule }) {
   );
 }
 
-/** `adds`: its column head says Add, where no rule of the table removes a Tag. */
-export function RuleThen({ rule, adds }: { rule: TagRule; adds?: boolean }) {
+/** Each action by the name its menu gives it. */
+export function RuleThen({ rule, webhook }: { rule: Rule; webhook?: ReactNode }) {
   const { add = [], add_facts = [], remove = [] } = rule;
   return (
-    <span className="media-line">
-      {add_facts.map((fact) => (
-        <span key={fact}>
-          <Quiet>{`${adds ? "" : "Add "}${SEVERAL.includes(fact) ? "each " : "its "}`}</Quiet>
-          {TAG_FACTS[fact] ?? fact}
-          {!adds && <Quiet> as a Tag</Quiet>}
-        </span>
-      ))}
-      {add.length > 0 && (
+    <span className="rule-lines">
+      {add.length + add_facts.length > 0 && (
         <span className="media-line">
-          {!adds && <Quiet>Add</Quiet>}
+          <Quiet>{ACTIONS.add}</Quiet>
           <RuleTags tags={add} />
+          {add_facts.map((fact) => (
+            <span key={fact} className="tag type-small">
+              <TagFact fact={fact} />
+            </span>
+          ))}
         </span>
       )}
       {remove.length > 0 && (
         <span className="media-line">
-          <Quiet>Remove</Quiet>
+          <Quiet>{ACTIONS.remove}</Quiet>
           <RuleTags tags={remove} />
         </span>
       )}
+      {webhook}
     </span>
   );
 }

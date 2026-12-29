@@ -260,13 +260,13 @@ A Part is searched only once it is out. The first day (`part::out_day`) of each 
 **Revisit if:** Trackers whose release names use another script are added.
 
 ### A show's type is Tags, nothing more
-**Chose:** TMDB's `type` becomes a Show type, which the built-in Tag rules read. They tag a talk or news show `daily`, and a show whose genre or keyword says Anime `anime`.
+**Chose:** TMDB's `type` becomes a Show type, which the shipped Automations read. They tag a show with it unless it is scripted, a talk or news show also `daily`, and a show from Japan whose genre is Anime or Animation `anime`.
 **Over:** only suggesting the two when a person adds a show; a miniseries without season folders.
-**Because:** a rule reaches the shows already in the Library, and a person can see it, take the Tag off or turn the rules off.
-**Revisit if:** shows a source calls Anime but releases as `S01E01` are found less often with the Tag.
+**Because:** a person can see what gives them, take the Tag off or turn it off.
+**Revisit if:** shows tagged `anime` whose Releases are named `S01E01` are found less often with the Tag.
 
 ### TheTVDB's genres are taken as given
-**Chose:** its genre names become genre Tags unmapped.
+**Chose:** its genre names are stored unmapped.
 **Over:** mapping them onto TMDB's names, which would be guesswork to keep up.
 **Revisit if:** the Media path choice must work the same across sources.
 

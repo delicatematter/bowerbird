@@ -36,7 +36,7 @@ async fn surface() -> Surface {
     };
     let caches = Caches::new(dir.path().join("cache"));
     let http = HttpClient::new().unwrap();
-    let store = bowerbird_wants::testing::store(&dir);
+    let store = bowerbird_wants::testing::store_with_automations(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;

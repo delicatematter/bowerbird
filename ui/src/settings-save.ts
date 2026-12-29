@@ -26,6 +26,33 @@ export async function saveSettings(input: SettingsSaveInput): Promise<SettingsSa
   return saved;
 }
 
+/**
+ * For a control pressed many times, such as an order's arrows: `send` gets the first value at once, and after it the newest
+ * alone, each with the one stored before it. `settle` follows the last. A failure drops the value that waits.
+ */
+export function lastWins<T>(send: (value: T, was: T) => Promise<unknown>, settle: () => Promise<unknown>): (value: T, was: T) => Promise<void> {
+  let next: { value: T } | undefined;
+  let running: Promise<void> | undefined;
+  const run = async (was: T) => {
+    try {
+      while (next) {
+        const { value } = next;
+        next = undefined;
+        await send(value, was);
+        was = value;
+        if (!next) await settle();
+      }
+    } finally {
+      next = undefined;
+      running = undefined;
+    }
+  };
+  return (value, was) => {
+    next = { value };
+    return (running ??= run(was));
+  };
+}
+
 /** Asks the download client with `input`'s values, and saves none. Out of the queue above: a slow client holds up no save. */
 export async function testClient(input: SettingsSaveInput): Promise<ClientTest | undefined> {
   const { client, errors } = await call<SettingsSaveOutput>("settings_save", { ...input, test_client: true });

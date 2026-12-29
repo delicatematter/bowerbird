@@ -28,6 +28,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::automated::Reached;
 use crate::cross_seed::{self, CrossSeed, CrossSeedCandidate};
 use crate::decide::{self, Holder};
 use crate::pacing::{Asks, PastJob};
@@ -1438,6 +1439,19 @@ fn answered_in_full(steps: &[NewStepResult]) -> bool {
 /// A Part with a media file stays `available` whatever its Job does: a failed upgrade
 /// leaves the file it had. The Job and its searched Parts are dated `now`, Unix seconds.
 pub(crate) fn apply(
+    transaction: &Connection,
+    job: &Job,
+    transition: Transition,
+    library_config: Option<&LibraryConfig>,
+    now: i64,
+) -> Result<Applied, StoreError> {
+    let reached = Reached::by(&transition);
+    let mut applied = apply_transition(transaction, job, transition, library_config, now)?;
+    applied.events.extend(reached.fire(transaction, job)?);
+    Ok(applied)
+}
+
+fn apply_transition(
     transaction: &Connection,
     job: &Job,
     transition: Transition,

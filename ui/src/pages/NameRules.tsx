@@ -5,10 +5,9 @@ import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Changed } from "../changed";
 import { ColumnTable, Th, type Columns } from "../columns";
 import { ErrorBox, KindMark, KindTag, toOperationError } from "../common";
-import { kindWord, REQUIRED } from "../words";
+import { capitalized, kindWord, REQUIRED } from "../words";
 import { same } from "../draft";
-import { originMark } from "../field-marks";
-import { FieldError, StateMarks, errorLookup, useDraft } from "../fields";
+import { FieldError, LockedWhy, errorLookup, useDraft } from "../fields";
 import { Dialog } from "../form";
 import { useRefusal } from "../form-hold";
 import { Help } from "../help";
@@ -19,8 +18,8 @@ import { ListHead } from "../page-head";
 import { Segment, Segmented } from "../segmented";
 import { refusedFields, saveSettings } from "../settings-save";
 import { TableRow } from "../table-row";
-import { Conditions, Part } from "../tag-rule-dialog";
-import { RuleIf } from "../tag-rule-words";
+import { Conditions, Part } from "../rule-fields";
+import { RuleIf } from "../rule-words";
 import type { Kind, OperationError, SaveFieldError } from "../types";
 import { fieldAt, nameTip, useSettings } from "./SettingsBlocks";
 
@@ -46,11 +45,7 @@ export function NameRules() {
   const marks = nameChanges(rules, was).rows;
   const setRules = (next: NameRule[]) => draft.setSetting(NAME_RULES, next, was);
   const pinned = (key: string) => fieldAt(fields, key)?.pinned != null;
-  const pin = (key: string, name: string) => {
-    const field = fieldAt(fields, key);
-    const mark = field && originMark(field, false);
-    return mark && <StateMarks name={name} states={[{ word: mark.origin, why: mark.why }]} />;
-  };
+  const pin = (key: string) => <LockedWhy>{capitalized(fieldAt(fields, key)?.pinned ?? "")}</LockedWhy>;
   const errors = errorLookup(draft.errors.filter((error) => error.kind == null));
   const shift = (at: number, by: -1 | 1) => {
     const next = ruleMoved(rules, at, by);
@@ -93,7 +88,7 @@ export function NameRules() {
             const whose = (rule: NameRule) => (
               <span className="rule-lines">
                 <KindTag kind={rule.kind} />
-                <RuleIf rule={{ name, ...rule }} />
+                <RuleIf rule={rule} />
               </span>
             );
             return (
@@ -114,7 +109,7 @@ export function NameRules() {
                 <Named changed={before?.format !== rule.format} was={before?.format} format={rule.format} example={ruleExample(rule)} refused={refused} />
                 <td className="row-actions">
                   {pinned(NAME_RULES) ? (
-                    pin(NAME_RULES, name)
+                    pin(NAME_RULES)
                   ) : (
                     <>
                       {rules.length > 1 && <MoveArrows name={name} up={shift(at, -1)} down={shift(at, 1)} moved={moving?.at === at ? moving : undefined} onFocused={() => setMoving(undefined)} />}
@@ -142,7 +137,7 @@ export function NameRules() {
                 <Named changed={key in draft.settings} was={String(stored[fileName(kind)])} format={format} example={nameExample(fileName(kind), format)} refused={refused} />
                 <td className="row-actions">
                   {pinned(key) ? (
-                    pin(key, rest(kind))
+                    pin(key)
                   ) : (
                     <ButtonSecondary label={`Edit ${rest(kind)}`} onClick={() => setOpen({ at: kind })}>
                       Edit

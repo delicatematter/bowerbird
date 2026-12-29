@@ -1,10 +1,10 @@
-//! The rules Radarr and Sonarr give their own tags by, as Tag rules a person can bring in.
+//! The rules Radarr and Sonarr give their own tags by, as Automations a person can bring in.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use bowerbird_core::config::ConfigKind as _;
-use bowerbird_core::tag_rule::{RuleFact, RuleMatch, RuleTest, TagCondition, TagRule};
-use bowerbird_core::{Kind, Tag, TagRuleSet, text_enum};
+use bowerbird_automations::{Automation, AutomationForm, Trigger};
+use bowerbird_core::condition::{Condition, RuleFact, RuleTest};
+use bowerbird_core::{Kind, Tag, text_enum};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -49,23 +49,23 @@ struct Choice {
     name: String,
 }
 
-/// One of a source's rules, and why it stays there when a Tag rule cannot say it.
+/// One of a source's rules, and why it stays there when no form can say it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SourceTagRule {
+pub struct SourceAutomation {
     /// Without conditions while `left_out` is set.
-    pub rule: TagRule,
+    pub automation: Automation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left_out: Option<RuleLeftOut>,
 }
 
 text_enum! {
-    /// What a source's rule tests that a Tag rule cannot.
+    /// What a source's rule tests that a form cannot.
     pub enum RuleLeftOut ("reason a rule is left out") {
         QualityProfile = "quality_profile",
         RootFolder = "root_folder",
         Monitored = "monitored",
         Runtime = "runtime",
-        /// Another test, or a mix of tests no one Tag rule says.
+        /// Another test, or a mix of tests no one form says.
         Other = "other",
     }
 }
@@ -75,7 +75,7 @@ pub(crate) fn rules(
     source: ImportSource,
     theirs: Vec<AutoTag>,
     labels: &HashMap<u64, String>,
-) -> Vec<SourceTagRule> {
+) -> Vec<SourceAutomation> {
     let mut names = BTreeSet::new();
     (theirs.into_iter())
         .filter_map(|one| {
@@ -87,19 +87,34 @@ pub(crate) fn rules(
             }
             let conditions = conditions(source, &one.specifications, labels);
             let left_out = conditions.as_ref().err().copied();
-            let mut rule = TagRule {
-                name: own_name(&mut names, one.name.trim()),
-                combine: RuleMatch::All,
+            let mut form = AutomationForm {
                 conditions: conditions.unwrap_or_default(),
                 add,
-                add_facts: Vec::new(),
-                remove: Vec::new(),
+                ..AutomationForm::default()
             };
-            let left_out = left_out.or_else(|| (!reads(&rule)).then_some(RuleLeftOut::Other));
+            let mut named = |form| Automation {
+                name: own_name(&mut names, one.name.trim()),
+                enabled: true,
+                priority: 0,
+                triggers: [Trigger::TitleIdentified, Trigger::TitleMetadataRefreshed].into(),
+                form: Some(form),
+                description: None,
+                webhook: None,
+                code: None,
+            };
+            let refused = |form: &AutomationForm| {
+                (form.conditions.iter()).any(|one| !one.validate("").is_empty())
+            };
+            // Such as a language Bowerbird does not know.
+            let left_out = left_out.or_else(|| refused(&form).then_some(RuleLeftOut::Other));
             if left_out.is_some() {
-                rule.conditions.clear();
+                form.conditions.clear();
             }
-            Some(SourceTagRule { rule, left_out })
+            let automation = named(form);
+            Some(SourceAutomation {
+                automation,
+                left_out,
+            })
         })
         .collect()
 }
@@ -116,22 +131,11 @@ fn own_name(names: &mut BTreeSet<String>, name: &str) -> String {
     own
 }
 
-/// Whether a Tag rule set takes it, such as a language Bowerbird knows.
-fn reads(rule: &TagRule) -> bool {
-    let set = TagRuleSet {
-        name: "Theirs".to_owned(),
-        enabled: true,
-        priority: 1,
-        rules: vec![rule.clone()],
-    };
-    set.validate().is_empty()
-}
-
 fn conditions(
     source: ImportSource,
     tests: &[Test],
     labels: &HashMap<u64, String>,
-) -> Result<Vec<TagCondition>, RuleLeftOut> {
+) -> Result<Vec<Condition>, RuleLeftOut> {
     let mut kinds: BTreeMap<&str, Vec<&Test>> = BTreeMap::new();
     for test in tests {
         kinds.entry(&test.implementation).or_default().push(test);
@@ -143,7 +147,7 @@ fn conditions(
         ImportSource::Radarr => Kind::Film,
         ImportSource::Sonarr => Kind::Show,
     };
-    let mut all = vec![TagCondition {
+    let mut all = vec![Condition {
         fact: RuleFact::Kind,
         test: RuleTest::Is,
         values: vec![kind.as_str().to_owned()],
@@ -179,14 +183,14 @@ fn conditions(
 }
 
 /// One test, as the conditions that must all hold.
-fn condition(test: &Test, labels: &HashMap<u64, String>) -> Result<Vec<TagCondition>, RuleLeftOut> {
+fn condition(test: &Test, labels: &HashMap<u64, String>) -> Result<Vec<Condition>, RuleLeftOut> {
     let one = |fact, values: Vec<String>| {
         let test = if test.negate {
             RuleTest::IsNot
         } else {
             RuleTest::Is
         };
-        Ok(vec![TagCondition { fact, test, values }])
+        Ok(vec![Condition { fact, test, values }])
     };
     let texts = || {
         let values: Vec<String> = match test.field("value") {
@@ -228,7 +232,7 @@ fn condition(test: &Test, labels: &HashMap<u64, String>) -> Result<Vec<TagCondit
         }
         "YearSpecification" if !test.negate => match (number("min"), number("max")) {
             (Some(min), Some(max)) => Ok([(RuleTest::From, min), (RuleTest::To, max)]
-                .map(|(test, year)| TagCondition {
+                .map(|(test, year)| Condition {
                     fact: RuleFact::Year,
                     test,
                     values: vec![year.to_string()],
@@ -305,15 +309,18 @@ mod tests {
             ]),
         );
         assert_eq!(
-            rows[0]["rule"]["conditions"],
+            rows[0]["automation"]["form"]["conditions"],
             film(json!([
                 {"fact": "genre", "test": "is", "values": ["Family", "Animation"]},
                 {"fact": "keyword", "test": "is_not", "values": ["violence"]},
             ]))
         );
-        assert_eq!(rows[0]["rule"]["add"], json!(["kids", "movie-night"]));
         assert_eq!(
-            rows[1]["rule"]["conditions"],
+            rows[0]["automation"]["form"]["add"],
+            json!(["kids", "movie-night"])
+        );
+        assert_eq!(
+            rows[1]["automation"]["form"]["conditions"],
             film(json!([
                 {"fact": "original_language", "test": "is", "values": ["japanese"]},
                 {"fact": "year", "test": "from", "values": ["1980"]},
@@ -333,7 +340,7 @@ mod tests {
             json!([{"name": "Kids", "tags": [1], "specifications": both}]),
         );
         assert_eq!(
-            rows[0]["rule"]["conditions"],
+            rows[0]["automation"]["form"]["conditions"],
             film(json!([
                 {"fact": "genre", "test": "is", "values": ["Family"]},
                 {"fact": "genre", "test": "is", "values": ["Animation"]},
@@ -342,7 +349,7 @@ mod tests {
         );
     }
 
-    /// A rule no Tag rule can say is listed with why, never brought in as something wider.
+    /// A rule no form can say is listed with why, never brought in as something wider.
     #[test]
     fn a_rule_that_cannot_be_said_is_left_out_with_its_reason() {
         let genre = || test("GenreSpecification", json!(["Family"]));
@@ -364,7 +371,7 @@ mod tests {
             ]),
         );
         let said: Vec<_> = (rows.as_array().unwrap().iter())
-            .map(|row| (row["rule"]["name"].clone(), row["left_out"].clone()))
+            .map(|row| (row["automation"]["name"].clone(), row["left_out"].clone()))
             .collect();
         assert_eq!(
             json!(said),

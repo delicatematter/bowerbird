@@ -142,7 +142,7 @@ pub struct Show {
     pub show_type: Option<String>,
 }
 
-/// What Tag rules read, as both a film and a show carry it.
+/// What Automations read, as both a film and a show carry it.
 #[derive(Debug, Default, Deserialize)]
 pub struct About {
     #[serde(default)]

@@ -1,4 +1,4 @@
-use bowerbird_core::tag_rule::{RuleFact, RuleMatch, RuleTest, TagCondition};
+use bowerbird_core::condition::{Condition, RuleFact, RuleMatch, RuleTest};
 use bowerbird_core::{Kind, Part, Title, ValidationError};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
@@ -65,8 +65,8 @@ pub struct NameRule {
     /// If all conditions must hold, or any one.
     #[serde(rename = "match", default = "all")]
     pub combine: RuleMatch,
-    /// As a Tag rule's, by the fact `tag` alone.
-    pub conditions: Vec<TagCondition>,
+    /// As an Automation's, by the fact `tag` alone.
+    pub conditions: Vec<Condition>,
     /// The file's name, as in `film_file` or `episode_file`.
     ///
     /// A show's can hold `{air_date}`, or for shows tagged `anime` ` - {absolute}`, in place of the
@@ -86,7 +86,7 @@ impl NameRule {
         Self {
             kind: Kind::Show,
             combine: RuleMatch::All,
-            conditions: vec![TagCondition {
+            conditions: vec![Condition {
                 fact: RuleFact::Tag,
                 test: RuleTest::Is,
                 values: vec![tag.to_owned()],
@@ -114,7 +114,7 @@ impl NameRule {
             _ => false,
         };
         self.kind == title.kind
-            && (self.combine).holds_by_tags(&self.conditions, title.kind, &title.tags)
+            && (self.combine).holds_by_tags(&self.conditions, &title.tags)
             && (!is(name_format::by_air_date) || dated())
             && (!is(name_format::by_absolute) || reads_back(&self.format))
     }
@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn a_rule_is_refused_at_the_field_that_is_wrong() {
         let good = NameRule::shows("daily", "{title} - {air_date}");
-        let tag = |fact, test, values: &[&str]| TagCondition {
+        let tag = |fact, test, values: &[&str]| Condition {
             fact,
             test,
             values: values.iter().map(|value| (*value).to_owned()).collect(),

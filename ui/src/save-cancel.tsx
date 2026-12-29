@@ -3,7 +3,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, type Asked } from "./button";
 import { cancelOff } from "./cancel-off";
 import { useHeld } from "./form-hold";
-import { ADDED_LABEL, ADDING_LABEL, CHECKING_LABEL, DOING_LABEL, DONE_LABEL } from "./words";
+import { Help } from "./help";
+import type { Off } from "./want-actions";
+import { ADDED_LABEL, ADDING_LABEL, CHECKING_LABEL, DOING_LABEL, DONE_LABEL, NOT_ADDED_LABEL, NOT_DONE_LABEL } from "./words";
 
 /** How long the check of a save that worked stands. */
 const CHECK_MS = 2000;
@@ -64,6 +66,8 @@ export function SaveButton(props: {
   disabled?: boolean;
   /** Nothing to save. */
   idle?: boolean;
+  /** It cannot save the change made: its tooltip says why. */
+  off?: Off;
   before?: Before;
   onSave?: () => Promise<boolean>;
 }) {
@@ -71,20 +75,29 @@ export function SaveButton(props: {
   const { now } = saving;
   const held = useHeld();
   const doing = now === "checking" || now === "running" ? now : undefined;
+  const words = (
+    <>
+      <span className={doing ? "off" : undefined}>{submit}</span>
+      <span className={doing === "running" ? undefined : "off"}>{isAdd(submit) ? ADDING_LABEL : DOING_LABEL[submit]}</span>
+      {props.before && <span className={`checking${doing === "checking" ? "" : " off"}`}>{CHECKING_LABEL}</span>}
+    </>
+  );
   return (
     <span className="save-asked">
-      {now && typeof now === "object" && (now.ok || !props.idle) && <AskedMark asked={now} done={isAdd(submit) ? ADDED_LABEL : DONE_LABEL[submit]} />}
-      <button
-        type={onSave ? "button" : "submit"}
-        className="primary saving-button"
-        disabled={props.disabled || held || props.idle || !!doing}
-        aria-busy={!!doing || undefined}
-        onClick={onSave && (() => void saving.run(onSave, props.before))}
-      >
-        <span className={doing ? "off" : undefined}>{submit}</span>
-        <span className={doing === "running" ? undefined : "off"}>{isAdd(submit) ? ADDING_LABEL : DOING_LABEL[submit]}</span>
-        {props.before && <span className={`checking${doing === "checking" ? "" : " off"}`}>{CHECKING_LABEL}</span>}
-      </button>
+      {now && typeof now === "object" && (now.ok || !props.idle) && <AskedMark asked={now.ok ? now : { ok: false, reason: isAdd(submit) ? NOT_ADDED_LABEL : NOT_DONE_LABEL[submit] }} done={isAdd(submit) ? ADDED_LABEL : DONE_LABEL[submit]} />}
+      {props.off && !props.idle && !doing ? (
+        <Help {...props.off} about="" head={<span className="saving-button">{words}</span>} off />
+      ) : (
+        <button
+          type={onSave ? "button" : "submit"}
+          className="primary saving-button"
+          disabled={props.disabled || held || props.idle || !!doing}
+          aria-busy={!!doing || undefined}
+          onClick={onSave && (() => void saving.run(onSave, props.before))}
+        >
+          {words}
+        </button>
+      )}
     </span>
   );
 }
@@ -97,6 +110,7 @@ export function SaveCancel(props: {
   disabled?: boolean;
   /** Nothing changed: both drawn disabled. Left out in a dialog, whose Cancel is the way out. */
   idle?: boolean;
+  off?: Off;
   before?: Before;
   onSave?: () => Promise<boolean>;
   onCancel: () => void;
@@ -107,7 +121,7 @@ export function SaveCancel(props: {
   const saving = props.saving ?? own;
   return (
     <div className={`save-cancel${props.className ? ` ${props.className}` : ""}`}>
-      <SaveButton submit={props.submit} saving={saving} disabled={props.disabled} idle={props.idle} before={props.before} onSave={props.onSave} />
+      <SaveButton submit={props.submit} saving={saving} disabled={props.disabled} idle={props.idle} off={props.off} before={props.before} onSave={props.onSave} />
       <button type="button" disabled={cancelOff(!!props.idle, typeof saving.now === "string" ? saving.now : "rest")} onClick={props.onCancel}>
         Cancel
       </button>

@@ -1,0 +1,6 @@
+name: Language
+enabled: true
+priority: 2
+triggers: [title.identified, title.metadata_refreshed]
+form:
+  add_facts: [original_language]

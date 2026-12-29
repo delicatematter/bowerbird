@@ -712,7 +712,7 @@ async fn an_app_connected_later_leaves_what_waits_of_the_other() {
     );
     let state = world.restart().await;
     for source in ["radarr", "sonarr"] {
-        let rule = &state["found"][source]["tag_rules"][0]["rule"]["name"];
+        let rule = &state["found"][source]["automations"][0]["automation"]["name"];
         assert_eq!(rule, source, "{state}");
     }
     world.libraries.send_replace(saved);

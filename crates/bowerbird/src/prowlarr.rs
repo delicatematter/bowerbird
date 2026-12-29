@@ -326,7 +326,8 @@ async fn trackers_follow_the_prowlarr_connected() {
         listed
             .iter()
             .map(|s| s["name"].as_str().unwrap().to_owned())
-            .filter(|name| !name.starts_with("auth."))
+            // Without Bowerbird's own.
+            .filter(|name| !name.starts_with("auth.") && name != "webhook.signing_key")
             .collect::<Vec<_>>()
     };
     let named = [

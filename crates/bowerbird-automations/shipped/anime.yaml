@@ -1,0 +1,17 @@
+name: Anime
+enabled: true
+priority: 10
+triggers: [title.identified, title.metadata_refreshed]
+form:
+  match: all
+  conditions:
+    - fact: kind
+      test: is
+      values: [show]
+    - fact: genre
+      test: is
+      values: [anime, animation]
+    - fact: country
+      test: is
+      values: [JP]
+  add: [anime]

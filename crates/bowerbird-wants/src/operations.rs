@@ -112,7 +112,7 @@ pub struct TitleCreateInput {
     /// air date, one tagged `anime` by its absolute number too.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// Tags to take off, the Tag rules' too: its match does not bring them back.
+    /// Tags to take off, those Automations add too: its match does not bring them back.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
     /// The Release to take, by its name in title_list_releases. Needs `ids`. Taken even when the

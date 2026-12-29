@@ -310,8 +310,8 @@ async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
     }
 }
 
-/// Add lists, and refuses a pick, as the Title would be written: without a Tag of the rules'
-/// taken off there. The film's own language is read from its Tags.
+/// Add lists, and refuses a pick, as the Title would be written: without an
+/// Automation's Tag taken off there. A language Tag counts as the film's own.
 #[tokio::test(start_paused = true)]
 async fn a_tag_taken_off_in_add_judges_no_release() {
     const FRENCH: &str = "Larkspur.2020.1080p.WEB-DL.FRENCH-GROUP";
@@ -319,10 +319,12 @@ async fn a_tag_taken_off_in_add_judges_no_release() {
     tracker.find(vec![release(FRENCH)]);
     let rig = Rig::with(World::new(), profiles(), |plugins| {
         let mut film = larkspur_film(OUT);
-        film.facts.original_language = Some("fr".into());
+        film.facts.original_language = None;
         plugins.metadata_source = Arc::new(FakeMetadataSource { titles: vec![film] });
         plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
     });
+    let french = json!({"name": "French", "triggers": ["title.metadata_refreshed"], "form": {"add": ["french"]}});
+    rig.automate("french", french).await;
     let asked = |removed: Value| json!({"kind": "film", "ids": {"tmdb_id": TMDB}, "profile_id": "hd", "tags_removed": removed});
     let mut ruled_out = Vec::new();
     for removed in [json!([]), json!(["french"])] {

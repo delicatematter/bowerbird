@@ -520,16 +520,18 @@ type Check = { on: boolean; onChange: (on: boolean) => void; disabled?: boolean 
 
 /**
  * A Field and everything under it, labeled with its whole key. `above`: the group it sits in. `reason`: words for
- * its `?` in place of its hints.ts id, as a lock's.
+ * its `?` in place of its hints.ts id. `locked`: why it is drawn disabled, said under it.
  */
-export function FieldEditor(props: { field: Field; access: Access; label?: string; plain?: boolean; above?: Field; check?: Check; reason?: ReactNode }) {
+export function FieldEditor(props: { field: Field; access: Access; label?: string; plain?: boolean; above?: Field; check?: Check; reason?: ReactNode; locked?: ReactNode }) {
   const { field, access, label, above, check } = props;
   const draft = useContext(DraftContext);
   const about = useId();
   const tip = useContext(HintScope) + field.key;
   const hidden = access.shows && !access.shows(field);
   const name = label ?? `${access.base ?? ""}${field.key}`;
-  const described = (props.reason ?? tipText(tip)) ? about : undefined;
+  const marked = marks(field, above);
+  const why = props.locked ?? (marked.pinned && capitalized(marked.pinned));
+  const described = [(props.reason ?? tipText(tip)) && about, why && `${about}-why`].filter(Boolean).join(" ") || undefined;
   const read = access.read(field.key);
   // A key left out, or a choice set to null, holds its default: the input shows that, not unset.
   const fallback = (v: unknown) => ((v === undefined || (v === null && field.shape === "choice")) && field.default != null ? field.default : v);
@@ -538,7 +540,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   // A Secret typed over a stored one keeps the name the field holds.
   const retyped = field.shape === "secret" && typeof value === "string" && value in (draft?.secrets ?? {});
   const changed = retyped || !same(value, original);
-  const disabled = access.disabled || field.pinned != null;
+  const disabled = access.disabled || props.locked != null || field.pinned != null;
   const off = check && !check.on;
   const known: Refusal[] =
     hidden || disabled || off
@@ -551,20 +553,18 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const [refused, leave] = useRefusal(known[0]?.message, value);
   if (hidden) return null;
   const errors = refused === undefined ? access : both(errorLookup(known), access);
-  const marked = marks(field, above);
   const restarts: StateWord[] = marked.restarts ? [{ word: "Restarts", why: marked.restarts }] : [];
   if (field.shape === "group") {
-    const pin: StateWord[] = marked.pinned ? [{ word: "Pinned", why: marked.pinned }] : [];
-    return <Group field={field} access={access} name={name} tip={tip} about={described} states={[...pin, ...restarts]} />;
+    return <Group field={field} access={access} name={name} tip={tip} about={about} why={why} states={restarts} />;
   }
   const error = off ? undefined : errors.errorOf(field.key);
-  const origin = simple(field) || field.pinned ? originMark(field, changed, access.origin?.(field.key), above) : undefined;
+  const origin = simple(field) && !field.pinned ? originMark(changed, access.origin?.(field.key)) : undefined;
   const states: StateWord[] = [...(origin ? [{ word: origin.origin, why: origin.why }] : []), ...restarts];
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
-      <FieldKey name={name} plain={props.plain} origin={states.length > 0 && <StateMarks tip={tip} text={props.reason} name={name} id={described} states={states} />}>
+      <FieldKey name={name} plain={props.plain} origin={states.length > 0 && <StateMarks tip={tip} text={props.reason} name={name} id={about} states={states} />}>
         <RequiredMark when={mustGive(field) || access.given?.(field.key) !== undefined} held={access.given?.(field.key) === "can wait"} />
-        {states.length === 0 && <Help tip={props.reason === undefined ? tip : undefined} text={props.reason} about={name} id={described} />}
+        {states.length === 0 && <Help tip={props.reason === undefined ? tip : undefined} text={props.reason} about={name} id={about} />}
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">
@@ -590,11 +590,19 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         {!check && simple(field) && !field.pinned && (!field.required || field.default != null) && (
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
+        {why && <LockedWhy id={`${about}-why`}>{why}</LockedWhy>}
         {error ? <FieldError>{error}</FieldError> : access.example?.(field, value)}
       </div>
     </div>
   );
 }
+
+/** Why a setting cannot be changed, in words under it. */
+export const LockedWhy = ({ id, children }: { id?: string; children: ReactNode }) => (
+  <span id={id} className="field-example">
+    {children}
+  </span>
+);
 
 /** One state a row or group head has: its word, and the fact behind it. Every word but Restarts is an Origin. */
 type StateWord = { word: FieldMark | "Restarts"; why: string };
@@ -749,8 +757,8 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; p
   );
 }
 
-function Group(props: { field: Field; access: Access; name: string; tip: string; about?: string; states: StateWord[] }) {
-  const { field, access, name, tip, about, states } = props;
+function Group(props: { field: Field; access: Access; name: string; tip: string; about: string; why?: ReactNode; states: StateWord[] }) {
+  const { field, access, name, tip, about, why, states } = props;
   const error = access.errorOf(field.key);
   const refusal = error && <FieldError>{error}</FieldError>;
   return (
@@ -761,6 +769,7 @@ function Group(props: { field: Field; access: Access; name: string; tip: string;
           {states.length === 0 && <Help tip={tip} about={name} id={about} />}
         </span>
         {states.length > 0 && <StateMarks tip={tip} name={name} id={about} states={states} />}
+        {why && <LockedWhy>{why}</LockedWhy>}
         {refusal}
       </legend>
       {field.fields.map((child) => (

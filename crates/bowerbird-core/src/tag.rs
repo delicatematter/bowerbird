@@ -1,4 +1,4 @@
-//! Tags. Tag rules (`tag_rule`) give a Title its own.
+//! Tags.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -71,7 +71,7 @@ impl Tag {
     }
 
     /// What Tags are compared by.
-    pub(crate) fn key(&self) -> impl Iterator<Item = char> {
+    pub fn key(&self) -> impl Iterator<Item = char> {
         self.0.chars().filter(|c| *c != '-')
     }
 
@@ -122,21 +122,23 @@ impl<'de> Deserialize<'de> for Tag {
 }
 
 text_enum! {
-    /// Where a Title's Tag comes from. A refresh replaces all but a person's.
+    /// Where a Title's Tag comes from. An Automation changes none of a person's.
     pub enum TagOrigin ("tag origin") {
-        /// An older build gave it, before the built-in rules.
+        /// An older build gave it.
         Classifier = "classifier",
-        /// A Tag rule gave it.
+        /// An older build gave it.
         Rule = "rule",
+        /// An Automation added it.
+        Automation = "automation",
         /// A person or agent added it.
         Added = "added",
-        /// A person or agent took it away; no rule brings it back.
+        /// A person or agent took it away; no Automation brings it back.
         Removed = "removed",
     }
 }
 
 impl TagOrigin {
-    /// Set by a person or agent on the Title: it outlasts every refresh.
+    /// Set by a person or agent on the Title: no Automation changes it.
     pub fn is_by_hand(self) -> bool {
         matches!(self, Self::Added | Self::Removed)
     }

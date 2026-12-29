@@ -32,10 +32,12 @@ import { TrackerName, useNames, useTrackerList } from "../tracker-names";
 import { ColumnTable, type Columns } from "../columns";
 import { TableRow } from "../table-row";
 import { Tasks, useTaskRun } from "../task-bar";
+import { useItemName } from "./Automations";
 import { Replaced } from "./TitleHistory";
 import { WarningPill, WarningSubject } from "./Warnings";
 import {
   BOWERBIRD,
+  unnamedCaller,
   CONFIG_ACTION_LABEL,
   HOSTS_ADDED_LABEL,
   FEED_GAP_LABEL,
@@ -199,7 +201,7 @@ export function Activity() {
   const who = (by: string | null | undefined): ReactNode => {
     if (!by) return BOWERBIRD;
     const caller = callers[by];
-    if (!caller) return by;
+    if (!caller) return unnamedCaller(by);
     return (
       <>
         <span title={by}>{caller.name}</span>
@@ -764,7 +766,7 @@ function describe(event: LoggedEvent, who: Who) {
       );
     }
     case "warning.closed":
-      return <><WarningSubject warning={event.warning} />{warningClosedWords(event.warning)}</>;
+      return <><WarningSubject warning={event.warning} />{warningClosedWords(event.warning, event.saved)}</>;
     case "warning.dismissed":
       return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
     case "warning.restored":
@@ -994,13 +996,18 @@ function describe(event: LoggedEvent, who: Who) {
 
 /** "added Tracker Juniper Bay · changed Tracker Juniper Bay: `film_points` 100 → 200". */
 function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
-  const names = useNames();
+  const itemName = useItemName();
+  /** An item deleted since is named by its Event. */
+  const nameOf = ({ kind, id, item, name }: ConfigChange) => {
+    const known = itemName(kind, id);
+    return known === id ? (name ?? (item as { name?: string } | null)?.name ?? id) : known;
+  };
   return changes.map((change, index) => {
     const added = hostsAdded(change);
     return (
       <span key={`${change.kind} ${change.id}`}>
         {index > 0 && " · "}
-        {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, names.item(change.kind, change.id))}
+        {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, nameOf(change))}
         {change.changed && change.changed.length > 0 && (
           <>
             : <ChangedValues keys={change.changed} values={change.values} />

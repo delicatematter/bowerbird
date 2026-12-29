@@ -6,6 +6,10 @@ import type {
   AdapterContractOutput,
   AdapterFixtureListOutput,
   AdapterListOutput,
+  Automation,
+  AutomationCheckOutput,
+  AutomationListOutput,
+  AutomationRow,
   CompareTestOutput,
   ConfigListOutput,
   Field,
@@ -27,8 +31,6 @@ import type {
   SettingsGetOutput,
   SettingsSaveOutput,
   SystemInfoOutput,
-  TagChange,
-  TagRule,
   TitleListOutput,
   TokenListOutput,
   TrackerListOutput,
@@ -36,6 +38,7 @@ import type {
   UserListOutput,
   WarningDetail,
   WarningListOutput,
+  WebhookKeyGetOutput,
 } from "../types";
 import { withAt } from "../tree";
 import kept from "./settings-sample.json";
@@ -99,19 +102,11 @@ const PATHS: (Pick<MediaPathStatus, "films" | "shows" | "tags"> & { id: string }
 
 const RATE = { calls: "10/m", at_once: 5 };
 
-export const KIDS: TagRule = { name: "Kids", match: "all", conditions: [{ fact: "genre_or_keyword", test: "is", values: ["kids", "family"] }], add: ["kids"] };
-const ADULT: TagRule = { name: "Adult animation", match: "all", conditions: [{ fact: "genre", test: "is", values: ["Animation"] }, { fact: "keyword", test: "is", values: ["adult animation"] }], remove: ["kids"] };
-
-export const TAG_CHANGES: TagChange[] = [
-  { title_id: "title_1", kind: "film", name: "Metropolis", year: 1927, before: ["1920s", "german"], after: ["1920s", "german", "silent"], media_path: { from: "movies", to: "movies", has_files: true } },
-  { title_id: "title_2", kind: "show", name: "Copper Street", year: 2012, before: ["2010s", "animation", "kids"], after: ["2010s", "animation"], media_path: { from: "kids", to: "series", has_files: true } },
-];
+const FAMILY: Omit<AutomationRow, "id" | "last_run"> = { name: "Family films", enabled: true, priority: 1, triggers: ["title.identified", "title.metadata_refreshed"], form: { match: "all", conditions: [{ fact: "genre", test: "is", values: ["Family"] }], add: ["family"] } };
+const LONG_SHOWS: Omit<AutomationRow, "id" | "last_run"> = { name: "Long shows", enabled: true, priority: 2, triggers: ["title.requested"], code: "// Sends each new show\nfn run(it) { [webhook_send()] }\n", webhook: { url: "https://receiver.example/" } };
 
 const ITEMS: Record<string, Record<string, unknown>> = {
-  tag_rule_set: {
-    "built-in": { name: "Built-in rules", enabled: true, priority: 0, rules: [{ name: "Decade", conditions: [], add_facts: ["decade"] }, KIDS] },
-    "my-rules": { name: "My rules", enabled: true, priority: 1, rules: [ADULT] },
-  },
+  automation: { "family-films": FAMILY, "long-shows": LONG_SHOWS },
   library: {
     library: { media_paths: PATHS.map((one) => ({ path: `/media/${one.id}`, ...one })) },
   },
@@ -191,7 +186,7 @@ export const WARNINGS: WarningDetail[] = [
 
 const CHECK = { passes: true, total: 4 };
 
-const ANSWERS: Record<string, (input: { kind?: string; path?: string }) => unknown> = {
+const ANSWERS: Record<string, (input: { kind?: string; path?: string; draft?: Automation }) => unknown> = {
   adapter_contract: (): AdapterContractOutput => ({
     adapter: {
       id: "example",
@@ -224,6 +219,17 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string }) => unkno
     not_in_config: [],
   }),
   compare_test: (): CompareTestOutput => ({ sonarr: "ready", radarr: null }),
+  automation_check: ({ draft }): AutomationCheckOutput => ({
+    code: draft?.code ?? 'fn run(it) {\n    [tag_add("family")]\n}\n',
+    error: null,
+    events: [
+      { trigger: "title.identified", kind: "film", name: "Metropolis", year: 1927, detail: "Drama", actions: [] },
+      { trigger: "title.metadata_refreshed", kind: "show", name: "Copper Street", year: 2012, detail: "Family", actions: [{ action: "tag_add", tag: "family" }] },
+    ],
+    functions: [],
+  }),
+  webhook_key_get: (): WebhookKeyGetOutput => ({ kid: "k3Jx0Qmvb7sR1tYpLw9eNzUd5oFhCg2aViT8yKqXjMs", pem: "", jwk: { alg: "ES256", crv: "P-256", kid: "k3Jx0Qmvb7sR1tYpLw9eNzUd5oFhCg2aViT8yKqXjMs", kty: "EC", use: "sig", x: "", y: "" } }),
+  automation_list: (): AutomationListOutput => ({ automations: [{ id: "family-films", ...FAMILY, last_run: { at: AGO } }, { id: "long-shows", ...LONG_SHOWS, last_run: null }] }),
   config_list: ({ kind }): ConfigListOutput => ({
     kinds: [{ kind: kind ?? "", folder: kind ?? "", items: Object.entries(ITEMS[kind ?? ""] ?? {}).map(([id, item]) => ({ id, item, errors: [] })) }],
   }),

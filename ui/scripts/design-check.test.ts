@@ -486,7 +486,7 @@ test("design-check: rule 6, on or off is a tick in a table row and a switch ever
  * else, and neither do a row with a `check` nor a bare `Checkbox`. A switch setting that is not first is
  * `form_order.rs`'s, which reads the real settings.
  */
-function featureFaults({ file, elements }: Source): string[] {
+function featureFaults({ file, elements }: Source): Found[] {
   const within = (outer: Node, node: Node) => outer.start <= node.start && (node.end as number) <= (outer.end as number);
   const turns = elements.filter(({ name, attributes }) => name === "FeatureSwitch" || name === "Checkbox" || (name === "FieldEditor" && attributes.has("check")));
   const groups = elements
@@ -494,7 +494,7 @@ function featureFaults({ file, elements }: Source): string[] {
     .map(({ children }) => children.filter((child) => !(child.type === "JSXText" && (child.value as string).trim() === "")));
   return turns.flatMap(({ name, node, line }) => {
     const rows = groups.find((children) => children.some((child) => within(child, node)));
-    return (rows ? within(rows[0], node) : name !== "FeatureSwitch") ? [] : [`${file}:${line}: rule 21: a feature's switch is the first row of its own SettingsGroup`];
+    return (rows ? within(rows[0], node) : name !== "FeatureSwitch") ? [] : [{ check: "switch", where: file, at: `${file}:${line}`, say: "rule 21: a feature's switch is the first row of its own SettingsGroup" }];
   });
 }
 
@@ -505,8 +505,7 @@ test("design-check: rule 21, a feature's switch is the first row of its section"
   assert.equal(of("<FieldEditor /><FieldEditor check={{ on }} />"), 1);
   assert.equal(of('<PlainRow /><div><Checkbox type="switch" /></div>'), 1);
   assert.equal(featureFaults(sourceOf("x.tsx", "const x = <div><FeatureSwitch /></div>;")).length, 1, "outside a section");
-  const found = SOURCES.filter(({ file }) => !file.startsWith("src/library/")).flatMap(featureFaults);
-  assert.equal(found.length, 0, `\n${found.join("\n")}\n`);
+  holds(["switch"], SOURCES.filter(({ file }) => !file.startsWith("src/library/")).flatMap(featureFaults));
 });
 
 /** Pages and the words they take from a `.ts` file: a count of files, episodes or parts of a Title that Exceptions does not list. */

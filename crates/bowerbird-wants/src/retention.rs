@@ -834,6 +834,7 @@ mod tests {
             namesakes: None,
             genre: Some("Science Fiction".into()),
             rating: None,
+            original_language: None,
             language_names: Vec::new(),
         };
         let at = move |days: i64| now - days * DAY;

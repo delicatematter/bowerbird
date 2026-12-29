@@ -37,11 +37,9 @@ import { SettingLine } from "../setting-line";
 import { SizePanel } from "../size-slider";
 import { Checkbox } from "../checkbox";
 import { STATES, type State } from "../states";
-import { TagPreviewDialog } from "../tag-preview";
-import { FACT_CHOICES, TagRuleDialog } from "../tag-rule-dialog";
+import { FACT_CHOICES } from "../rule-fields";
 import { DeleteSeasonsDialog } from "../title-dialogs";
 import { WhyTags } from "../title-tags-why";
-import { KIDS, TAG_CHANGES } from "./answers";
 import { TitleCard } from "../title-card";
 import type { Comparison, FileAt, FileCopy, LevelSummary, TitleSummary } from "../types";
 import { MoveArrows } from "../move-arrows";
@@ -156,7 +154,6 @@ export function Components() {
   const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [following, setFollowing] = useState(false);
-  const [tagging, setTagging] = useState<"preview" | "rule">();
   const [theme, setTheme] = useState(lastPainted);
   const cards = sample.cards as unknown as TitleSummary[];
   return (
@@ -496,20 +493,8 @@ export function Components() {
           </button>
           {saving && <DeleteSeasonsDialog title={{ name: "Glass Harbour", year: 2018 }} deleted={SEASONS_DELETED} onConfirm={() => undefined} onClose={() => setSaving(false)} />}
         </Part>
-        <Part name="TagPreviewDialog" from="tag-preview.tsx">
-          <button type="button" className="primary" onClick={() => setTagging("preview")}>
-            Preview
-          </button>
-          {tagging === "preview" && <TagPreviewDialog changes={TAG_CHANGES} onSave={() => setTagging(undefined)} onCancel={() => setTagging(undefined)} />}
-        </Part>
-        <Part name="TagRuleDialog" from="tag-rule-dialog.tsx">
-          <button type="button" className="primary" onClick={() => setTagging("rule")}>
-            Edit
-          </button>
-          {tagging === "rule" && <TagRuleDialog rule={KIDS} taken={[]} onDone={() => setTagging(undefined)} onClose={() => setTagging(undefined)} />}
-        </Part>
         <Part name="WhyTags" from="title-tags-why.tsx">
-          <WhyTags tags={[{ tag: "kids", origin: "rule", shown: true, given_by: [{ rule_set: "built-in", rule: "Kids" }] }]} />
+          <WhyTags tags={[{ tag: "kids", origin: "automation", shown: true }]} />
         </Part>
       </Section>
 

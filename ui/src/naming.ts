@@ -4,7 +4,7 @@
 import { same } from "./draft.ts";
 import { ruleChanges } from "./rule-changes.ts";
 import type { Arr } from "./setup-arr";
-import type { TagCondition } from "./tag-rules";
+import type { Condition } from "./conditions";
 import type { ImportCheckOutput, Kind, SettingsGetOutput, SettingsSaveInput, SourceName } from "./types";
 
 const FILM: Record<string, string> = {
@@ -100,7 +100,7 @@ export function nameExample(name: string, format: string, tag?: string): string 
 }
 
 /** A rule of `naming.rules`: the name of the files of the films or shows its conditions hold for. */
-export type NameRule = { kind: Kind; match?: "all" | "any"; conditions: TagCondition[]; format: string };
+export type NameRule = { kind: Kind; match?: "all" | "any"; conditions: Condition[]; format: string };
 
 export const NAME_RULES = "naming.rules";
 

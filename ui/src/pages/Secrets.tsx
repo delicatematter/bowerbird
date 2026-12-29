@@ -7,7 +7,6 @@ import { Link } from "../router";
 import { ListHead } from "../page-head";
 import { TableRow } from "../table-row";
 import type { SecretUse } from "../types";
-import { useNames } from "../tracker-names";
 import {
   choiceWords,
   configItemWords,
@@ -15,6 +14,7 @@ import {
   NOT_SET,
 } from "../words";
 import { CLIENT_NAMES } from "../download-client";
+import { useItemName } from "./Automations";
 import { kindHome } from "./SettingsBlocks";
 
 /** A part of Bowerbird that reads a Secret, by `SecretUse.by`. */
@@ -23,16 +23,17 @@ const PART_WORDS: Record<string, string> = {
   ...CLIENT_NAMES,
   oidc: choiceWords("oidc"),
   lets_encrypt: "Let's Encrypt",
+  webhook: "Webhooks",
   sonarr: "Sonarr",
   radarr: "Radarr",
 };
 
 /** What read a Secret: a Config item by its name, linked to its page; Sessions to Account. */
 function By({ use }: { use: SecretUse }) {
-  const names = useNames();
+  const itemName = useItemName();
   if (use.by === "session") return <Link to="/settings/account">Sessions</Link>;
   if (!use.id) return PART_WORDS[use.by] ?? use.by;
-  const words = configItemWords(use.by, use.id, names.item(use.by, use.id));
+  const words = configItemWords(use.by, use.id, itemName(use.by, use.id));
   const page = kindHome(use.by);
   return page ? <Link to={`/settings/${page}`}>{words}</Link> : words;
 }

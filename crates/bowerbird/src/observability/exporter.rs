@@ -225,7 +225,7 @@ mod tests {
                 ("bowerbird_wants", Level::INFO),
                 ("bowerbird_wants", Level::WARN),
                 ("bowerbird_wants", Level::ERROR),
-                ("bowerbird_indexers::script::host", Level::DEBUG),
+                ("bowerbird_script::host", Level::DEBUG),
                 ("rmcp::service", Level::INFO),
                 ("rmcp::service", Level::WARN),
                 ("xml5ever::tree_builder", Level::WARN),
@@ -237,7 +237,7 @@ mod tests {
             .collect::<Vec<_>>()
         };
         let ours = ["DEBUG", "INFO", "WARN", "ERROR"].map(|at| format!("bowerbird_wants {at}"));
-        let script = "bowerbird_indexers::script::host DEBUG".to_owned();
+        let script = "bowerbird_script::host DEBUG".to_owned();
         let rmcp = "rmcp::service WARN".to_owned();
         let panic = "bowerbird::panic ERROR".to_owned();
         assert_eq!(

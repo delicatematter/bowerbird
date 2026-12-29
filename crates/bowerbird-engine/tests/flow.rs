@@ -556,7 +556,7 @@ async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
         assert!(h.failing().await.is_empty(), "removed");
         let logged = events.try_recv().unwrap();
         assert!(
-            matches!(&logged.event, Event::WarningClosed { warning }
+            matches!(&logged.event, Event::WarningClosed { warning, .. }
                 if warning.indexer_id == Some(fake())),
             "removed: {:?}",
             logged.event

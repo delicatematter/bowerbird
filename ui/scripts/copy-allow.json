@@ -1,5 +1,10 @@
 [
   {
+    "file": "src/pages/AutomationPage.tsx",
+    "text": "Waiting webhooks are not sent",
+    "reason": "A destructive action's consequence, kept as a sentence: what a delete keeps from being sent."
+  },
+  {
     "file": "src/hints.ts",
     "text": "A film or show goes to the first Media path in this order whose Tags it has. The last one for films and the last one for shows take the rest: Any.",
     "reason": "The one place that says how the order of the Media paths decides, and what Any means."
@@ -363,5 +368,10 @@
     "file": "src/words.ts",
     "text": "Not imported: tests a quality profile",
     "reason": "Names Radarr's and Sonarr's own quality profile, which is no Profile here."
+  },
+  {
+    "file": "src/tag-menu.tsx",
+    "text": "Type your tag or choose",
+    "reason": "The one line that says a person can type a Tag of their own over the list. It is in plain sentence case, a capital only at its start."
   }
 ]

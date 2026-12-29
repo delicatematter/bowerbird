@@ -306,6 +306,14 @@ async fn an_empty_tracker_field_is_refused_as_required() {
     }
 }
 
+/// Saves an Automation that makes each genre a Tag.
+async fn tag_genres(app: &crate::App) {
+    let item = json!({"name": "Genres", "triggers": ["title.metadata_refreshed"], "form": {"add_facts": ["genre"]}});
+    let save = json!({"config": [{"kind": "automation", "id": "genres", "item": item}]});
+    let saved = call(app, "settings_save", save).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+}
+
 /// An agent reorders Media paths with settings_save, and metadata_lookup's choice follows: the
 /// first whose Tags the Title has.
 #[tokio::test]
@@ -328,6 +336,7 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
         }}]})
     };
     let lookup = json!({"kind": "film", "tmdb_id": 9300001});
+    tag_genres(&app).await;
 
     let saved = call(&app, "settings_save", save(json!([movies, scifi]))).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
@@ -392,6 +401,7 @@ async fn the_two_defaults_an_older_build_stored_load_as_the_last_and_are_gone_at
         ],
         "{listed}"
     );
+    tag_genres(&app).await;
     let lookup = json!({"kind": "film", "tmdb_id": 9300001});
     let looked = call(&app, "metadata_lookup", lookup).await;
     let choice = &looked["media_path_choice"];
@@ -939,7 +949,7 @@ async fn secret_list_shows_a_last_use_and_a_listing_keeps_none() {
             )
         })
         .collect();
-    let [(key, Some(used)), (_, None), (_, None)] = last_uses.as_slice() else {
+    let [(key, Some(used)), (_, None), (_, None), (_, None)] = last_uses.as_slice() else {
         panic!("{listed}");
     };
     assert_eq!(*key, "auth.session_signing_key");
@@ -1018,6 +1028,7 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
             "auth.session_signing_key",
             "tracker.ok.password",
             "tracker.ok.username",
+            "webhook.signing_key",
         ]
     );
 }
@@ -3085,6 +3096,7 @@ async fn a_deleted_tracker_takes_the_secrets_only_it_used() {
         "auth.session_signing_key",
         "tracker.a.password",
         "tracker.b.username",
+        "webhook.signing_key",
     ];
     assert_eq!(left, kept);
     let (removed, left) = delete("c").await;
@@ -3094,7 +3106,14 @@ async fn a_deleted_tracker_takes_the_secrets_only_it_used() {
     );
     let (removed, left) = delete("b").await;
     assert_eq!(removed, json!(["tracker.b.username"]));
-    assert_eq!(left, ["auth.session_signing_key", "tracker.a.password"]);
+    assert_eq!(
+        left,
+        [
+            "auth.session_signing_key",
+            "tracker.a.password",
+            "webhook.signing_key",
+        ]
+    );
 }
 
 /// A plan answers what its save then does, and writes nothing.

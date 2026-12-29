@@ -9,7 +9,7 @@ What every page shares is in [ui.md](ui.md). How the server stores and applies s
   <img src="../diagrams/ui-settings-light.svg" alt="An edited value waits in the page's one Draft. The page checks what it can know by itself, and a wrong value holds Save. Save sends every edit in one call, and the server checks each value and writes all of them or none. A refusal goes back under its own field. After a save the page reads the values back, then lets go of the edits.">
 </picture>
 
-Nothing on a Settings page is written until Save, with two exceptions. A confirmed Remove saves at once. In a list in view mode, a row's tick or switch and its order arrows save at once ([B5](../behavior-principles.md#b5-only-what-you-asked)): the arrows of Media paths, a Tracker's Enabled tick, and the arrows and tick of Tag rule sets. Where the same table is in an edit view, nothing applies until Save. The Draft holds only what differs from the stored values. So a value set back to what it was drops out, and a save does not undo what someone else saved meanwhile.
+Nothing on a Settings page is written until Save, with two exceptions. A confirmed Remove saves at once. In a list in view mode, a row's tick or switch and its order arrows save at once ([B5](../behavior-principles.md#b5-only-what-you-asked)): the arrows of Media paths, a Tracker's Enabled tick, and the arrows and tick of Automations. Where the same table is in an edit view, nothing applies until Save. The Draft holds only what differs from the stored values. So a value set back to what it was drops out, and a save does not undo what someone else saved meanwhile.
 
 ## The Draft and Save
 
@@ -59,7 +59,7 @@ Nothing on a Settings page is written until Save, with two exceptions. A confirm
 **Because:** that feature would change the order of every map Bowerbird writes.
 
 ### A key says where its value comes from only in its `?`
-**Chose:** a row or a group has one `?`, beside its key. It holds the key's help, then a line per state: `File: <path>`, `Pinned: <reason>`, `Restarts: <reason>` (`StateMarks`, `originMark`). A value from the environment or a flag pins its key. A default says nothing. An edited value no longer says File.
+**Chose:** a row or a group has one `?`, beside its key. It holds the key's help, then a line per state: `File: <path>`, `Restarts: <reason>` (`StateMarks`, `originMark`). A value from the environment or a flag pins its key, which says why under its value. A default says nothing. An edited value no longer says File.
 **Over:** a caption beside the input; a word beside the key; a `?` for each fact.
 **Because:** a caption wrapped under the input and moved it. The reason for a restart comes from `settings_get`, so a person and an agent read the same words.
 

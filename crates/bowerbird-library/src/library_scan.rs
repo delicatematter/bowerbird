@@ -6711,7 +6711,7 @@ mod tests {
                         None,
                     )?;
                     assert_eq!(want.title.kind, Kind::Show);
-                    // The scan's guess is added, so the match's Tag rules keep it.
+                    // The scan's guess is added, so an Automation at the match keeps it.
                     let numbering = want.title.numbering().tag();
                     assert_eq!(numbering.as_ref().map(Tag::as_str), guessed);
                     for part in want::parts(connection, &want.title.id)? {

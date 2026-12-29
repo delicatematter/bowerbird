@@ -167,7 +167,9 @@ impl Site {
                     );
                     raised.push(warning.message);
                 }
-                Event::WarningClosed { warning } if warning.kind == WarningKind::IndexerFailing => {
+                Event::WarningClosed { warning, .. }
+                    if warning.kind == WarningKind::IndexerFailing =>
+                {
                     closed += 1;
                 }
                 _ => {}

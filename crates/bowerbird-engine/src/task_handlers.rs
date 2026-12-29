@@ -31,6 +31,7 @@ use crate::job;
 use crate::library_search::TitlePreviewTask;
 use crate::moving::move_tasks;
 use crate::task::{self, OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
+use crate::webhook_task::WebhookSend;
 
 /// Every kind's handler. A new kind is a handler and a line here.
 pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
@@ -47,6 +48,7 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &TitleSearchTask(TITLE_SEARCH_MISSING),
     &TitlePreviewTask,
     &MediaPathScanTask,
+    &WebhookSend,
 ];
 
 /// What a kind's Tasks do with the Library's files.

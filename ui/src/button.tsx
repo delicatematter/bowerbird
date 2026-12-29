@@ -131,3 +131,13 @@ export function ButtonSecondary(props: Props & { /** Never rejects; undefined le
     </span>
   );
 }
+
+/** Both words hold the width, so a switch moves no button beside it (rule 34). */
+export function SwitchWord({ shown, other }: { shown: string; other: string }) {
+  return (
+    <span className="saving-button">
+      <span>{shown}</span>
+      <span className="off">{other}</span>
+    </span>
+  );
+}
