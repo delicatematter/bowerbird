@@ -5,33 +5,34 @@ import { ButtonLink, ButtonSecondary } from "./button";
 import { call } from "./api";
 import { ErrorBox, Spinner, useLoad, useMediaPaths } from "./common";
 import { deleteOf } from "./confirm";
-import { ACTION_NAMES, ACTIONS, type ActionName, type AutomationForm } from "./automations";
-import { addedAndRemoved, FACTS, factInfo, offered, TAG_FACTS, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
+import { ACTION_NAMES, ACTIONS, doesAction, type ActionName, type Actions } from "./automations";
+import { addedAndRemoved, FACTS, factInfo, offered, tagFactWord, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
 import { FieldError } from "./fields";
 import { LIST } from "./lists";
 import { configApplied } from "./live";
 import { Segment, Segmented } from "./segmented";
 import { SampleMenu } from "./sample-menu";
 import { TagAdder } from "./title-head";
+import { TagFact } from "./rule-words";
 import type { ConfigListOutput, SaveFieldError } from "./types";
 import { afterPress } from "./press";
 
 export const FACT_CHOICES = FACTS.map(({ fact, word, sample, of }) => ({ value: fact, word, sample, group: of }));
 
-type Changes = Pick<AutomationForm, ActionName>;
+const nothingOf = (action: ActionName): Actions => (action === "webhook" ? { webhook: undefined } : { [action]: [], ...(action === "add" && { add_facts: [] }) });
 
 /** What an Automation does, edited. `webhook`: the fields of Send webhook. */
-export function RuleChanges(props: { rule: Changes; /** What is saved, to mark what is not; unset where nothing is. */ was?: Changes; webhook: ReactNode; onChange: (change: Changes) => void }) {
+export function RuleChanges(props: { rule: Actions; /** What is saved, to mark what is not; unset where nothing is. */ was?: Actions; webhook: ReactNode; onChange: (change: Actions) => void }) {
   const { rule, was, onChange } = props;
   // The kinds of change shown: one just added holds nothing yet.
   const [shown, setShown] = useState<ActionName[]>(() => {
-    const held = ACTION_NAMES.filter((change) => (change === "webhook" ? rule[change] : (rule[change] ?? []).length > 0));
+    const held = ACTION_NAMES.filter((change) => doesAction(rule, change));
     return held.length > 0 ? held : ["add"];
   });
   const left = ACTION_NAMES.filter((change) => !shown.includes(change));
   const swap = (from: ActionName, to: ActionName) => {
-    const tags = from === "webhook" || from === "add_facts" || to === "add_facts" ? [] : rule[from];
-    onChange({ [from]: from === "webhook" ? undefined : [], [to]: to === "webhook" ? true : tags });
+    const tags = from === "webhook" ? [] : rule[from];
+    onChange({ ...nothingOf(from), [to]: to === "webhook" ? true : tags });
     setShown(shown.map((one) => (one === from ? to : one)));
   };
   return (
@@ -47,17 +48,15 @@ export function RuleChanges(props: { rule: Changes; /** What is saved, to mark w
           </select>
           {change === "webhook" ? (
             <div className="action-fields">{props.webhook}</div>
-          ) : change === "add_facts" ? (
-            <WordChips values={rule.add_facts ?? []} isNew={was && ((fact) => !was.add_facts?.includes(fact))} of="fact" words={TAG_FACTS} add="Add fact" onChange={(add_facts) => onChange({ add_facts })} />
           ) : (
-            <TagChips word={change === "add" ? "Add Tag" : "Tag"} tags={rule[change] ?? []} isNew={was && ((tag) => !was[change]?.includes(tag))} onChange={(tags) => onChange({ [change]: tags })} />
+            <TagChips word={change === "add" ? "Add Tag" : "Tag"} facts={change === "add" ? { held: rule.add_facts ?? [], was: was && (was.add_facts ?? []), onChange: (add_facts) => onChange({ add_facts }) } : undefined} tags={rule[change] ?? []} isNew={was && ((tag) => !was[change]?.includes(tag))} onChange={(tags) => onChange({ [change]: tags })} />
           )}
           <BinButton
             remove
             word="Remove"
             what={`action: ${ACTIONS[change]}`}
             onDelete={() => {
-              onChange({ [change]: change === "webhook" ? undefined : [] });
+              onChange(nothingOf(change));
               setShown(shown.filter((one) => one !== change));
             }}
           />
@@ -135,10 +134,19 @@ function Values({ condition, isNew, onChange }: { condition: Condition; isNew?: 
   return <ValueChips fact={fact} values={values} isNew={isNew} full={one && values.length > 0} onChange={onChange} />;
 }
 
-type ChipsProps = { values: string[]; /** Not saved yet. */ isNew?: IsNew; word: (value: string) => string; /** What a value is, before it in the question: `Tag`. */ of: string; or?: boolean; onRemove: (value: string) => void; children: ReactNode };
+type ChipsProps = { values: string[]; /** Not saved yet. */ isNew?: IsNew; word: (value: string) => string; /** What a value is, before it in the question: `Tag`. */ of: string; or?: boolean; /** Chips after the values. */ more?: ReactNode; onRemove: (value: string) => void; children: ReactNode };
+
+const Chip = ({ edited, named, onRemove, children }: { edited?: boolean; /** In its × and what that asks. */ named: string; onRemove: () => void; children: ReactNode }) => (
+  <li className={edited ? "tag type-small edited" : "tag type-small"}>
+    {children}
+    <ButtonLink label={`Remove ${named}`} confirm={deleteOf(named, "Remove")} onClick={onRemove}>
+      ×
+    </ButtonLink>
+  </li>
+);
 
 /** The values held, each with its ×, then the box that adds one. */
-function Chips({ values, isNew, word, of, or, onRemove, children }: ChipsProps) {
+function Chips({ values, isNew, word, of, or, more, onRemove, children }: ChipsProps) {
   const named = (value: string) => `${of} ${word(value)}`;
   return (
     <ul className="tags tag-editor rule-chips">
@@ -150,13 +158,11 @@ function Chips({ values, isNew, word, of, or, onRemove, children }: ChipsProps) 
               </li>,
             ]
           : []),
-        <li key={value} className={isNew?.(value) ? "tag type-small edited" : "tag type-small"}>
+        <Chip key={value} edited={isNew?.(value)} named={named(value)} onRemove={() => onRemove(value)}>
           {word(value)}
-          <ButtonLink label={`Remove ${named(value)}`} confirm={deleteOf(named(value), "Remove")} onClick={() => onRemove(value)}>
-            ×
-          </ButtonLink>
-        </li>,
+        </Chip>,
       ])}
+      {more}
       <li>{children}</li>
     </ul>
   );
@@ -243,10 +249,18 @@ function ValueChips({ fact, values, isNew, full, onChange }: { fact: string; val
   );
 }
 
-function TagChips({ word, tags, isNew, onChange }: { word: string; tags: string[]; isNew?: IsNew; onChange: (tags: string[]) => void }) {
+/** `facts`: those added as Tags too, each a chip after the typed ones. */
+type Facts = { held: string[]; was?: string[]; onChange: (facts: string[]) => void };
+
+function TagChips({ word, tags, isNew, facts, onChange }: { word: string; tags: string[]; isNew?: IsNew; facts?: Facts; onChange: (tags: string[]) => void }) {
+  const factChips = facts?.held.map((fact) => (
+    <Chip key={`its ${fact}`} edited={!!facts.was && !facts.was.includes(fact)} named={`its ${tagFactWord(fact)}`} onRemove={() => facts.onChange(without(facts.held, fact))}>
+      <TagFact fact={fact} />
+    </Chip>
+  ));
   return (
-    <Chips values={tags} isNew={isNew} of="Tag" word={(tag) => tag} onRemove={(tag) => onChange(without(tags, tag))}>
-      <TagAdder has={tags} word={word} onAdd={(tag) => onChange([...without(tags, tag), tag])} />
+    <Chips values={tags} isNew={isNew} of="Tag" word={(tag) => tag} more={factChips} onRemove={(tag) => onChange(without(tags, tag))}>
+      <TagAdder has={tags} word={word} facts={facts && { held: facts.held, onAdd: (fact) => facts.onChange([...facts.held, fact]) }} onAdd={(tag) => onChange([...without(tags, tag), tag])} />
     </Chips>
   );
 }

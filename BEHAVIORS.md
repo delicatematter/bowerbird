@@ -1758,7 +1758,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A condition tests one fact: film or show, genre, keyword, studio, network, country, original language, show type, status, year, rating, number of votes, a list it is on (1.43), or a tag it has. A form needs all of its conditions, or any one of them, as you choose. A form with no condition holds for every film and show.
   - A fact the source does not give meets only a condition that says "is not".
   - A film or show on several lists matches a condition on each of them. One taken off a list still matches it.
-  - The actions add tags you name, add a fact as a tag, such as each genre, or `film` or `show`, remove tags you name, and send a webhook (5.53).
+  - The actions add tags, remove tags you name, and send a webhook (5.53). The tags to add are ones you type, and facts of the film or show, such as its genre: each of its genres is then a tag.
   - An action does what it does when it runs, and nothing takes it back. A tag that an automation added stays when the conditions no longer hold, when the automation is changed, turned off or deleted, and when the film or show is matched to another entry.
   - A tag you added or removed on a film or show stays as you left it, whatever an automation says.
   - Changed tags make one line in Activity, and start no search. On the page of a film or show, Why these Tags says of each tag whether an automation or a person gave it.

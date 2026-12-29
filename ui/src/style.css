@@ -2786,6 +2786,10 @@ td .field-error {
   color: var(--pending);
 }
 
+.edited > span > .tone-primary {
+  color: inherit;
+}
+
 /* On a picked row, whose text is one color, its border alone says it. */
 table:not(.rows) > tbody > tr.current .tag.edited {
   border-color: var(--pending);
@@ -9116,6 +9120,17 @@ button.bin-button:active {
   background: var(--raised);
   color: inherit;
   box-shadow: var(--shadow-dialog);
+}
+
+/* A list to type over shows all it has, as far as the window goes. */
+.sample-list.whole {
+  max-height: none;
+}
+
+.sample-hint {
+  padding: var(--space-2) var(--space-6);
+  color: var(--dim);
+  font-style: italic;
 }
 
 .sample-list.above {

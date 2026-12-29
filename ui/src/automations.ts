@@ -37,10 +37,17 @@ export const TRIGGER_WORDS: Record<Trigger, string> = {
 export const TRIGGER_CHOICES = Object.fromEntries(TRIGGERS.map((one) => [one, `${TRIGGER_WORDS[one]} · ${one}`]));
 
 /** What a form can do, by the name every page gives it, the likeliest first. */
-export const ACTIONS = { add: "Add Tag", remove: "Remove Tag", add_facts: "Add fact", webhook: "Send webhook" };
+export const ACTIONS = { add: "Add Tag", remove: "Remove Tag", webhook: "Send webhook" };
 export type ActionName = keyof typeof ACTIONS;
 
 export const ACTION_NAMES = Object.keys(ACTIONS) as ActionName[];
+
+/** What a form does. Add Tag holds its facts apart, in `add_facts`. */
+export type Actions = Pick<AutomationForm, ActionName | "add_facts">;
+
+/** Whether `form` says what `action` is to do. */
+export const doesAction = (form: Actions, action: ActionName): boolean =>
+  action === "webhook" ? form.webhook === true : [...(form[action] ?? []), ...(action === "add" ? (form.add_facts ?? []) : [])].length > 0;
 
 /** The facts a form can test at every one of `triggers`, as `Trigger::knows`; undefined for each there is. */
 export const factsAt = (triggers: Trigger[]): string[] | undefined => (triggers.includes("title.requested") ? ["kind", "year", "tag", "list"] : undefined);
@@ -103,7 +110,7 @@ export const makesCode = (form: AutomationForm | undefined): form is AutomationF
 
 /** What a form needs before it is saved. */
 export const isWholeForm = (form: AutomationForm | undefined): boolean =>
-  makesCode(form) && addedAndRemoved(form).length === 0 && ACTION_NAMES.some((action) => (action === "webhook" ? form.webhook === true : (form[action] ?? []).length > 0));
+  makesCode(form) && addedAndRemoved(form).length === 0 && ACTION_NAMES.some((action) => doesAction(form, action));
 
 // ---- The webhook
 
@@ -112,7 +119,7 @@ export const showsWebhook = ({ form, webhook }: Automation, state: CodeState): b
   state === "edited" || state === "own" || form?.webhook === true || (state === "unedited" && webhook !== undefined);
 
 /** With what a form does changed. A webhook goes with its action. */
-export function withActions(automation: Automation, change: Pick<AutomationForm, ActionName>): Automation {
+export function withActions(automation: Automation, change: Actions): Automation {
   const { webhook, ...rest } = automation;
   const kept = webhook && !("webhook" in change && !change.webhook) ? { webhook } : {};
   return { ...rest, ...kept, form: { ...automation.form, ...change } };

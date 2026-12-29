@@ -49,7 +49,8 @@ Text takes a type style and a tone from [Styles](design-language.md#styles).
 | Browse | Beside every field that takes a folder on the server: opens its folders in columns and fills the field with the lit one, which its button names | `BrowseFolder` from `folder-pick.tsx`; `.folder-field` around the input and it, outside a Setting row |
 | Tags box | Typing Tags anywhere: the known ones offered, Enter asks for the next | `TagsBox` from `tags-box.tsx` |
 | Tag editor | A Title's Tags where they change, on its page and in the Add dialog: a removed one struck, an added one marked, then the Add Tag box | `TagEditor` from `title-head.tsx` |
-| Menu with samples | A menu whose choices each need a sample beside them, in groups; any other menu is a `<select>` | `SampleMenu` from `sample-menu.tsx` |
+| Add Tag of an Automation | A Tag typed, or picked from one list of the known Tags and the facts; a fact reads "its genre" wherever it stands | `TagMenu` from `tag-menu.tsx`; `TagFact` from `rule-words.tsx` |
+| Menu with samples | A menu whose choices each need a sample beside them, in groups; any other menu is a `<select>` | `SampleMenu` from `sample-menu.tsx`; its open list, for a box of another kind, `SampleList` |
 | Unit after input | A number with its unit after the box; the unit is a menu where the value has more than one (time, calls, size, bitrate) | `UnitInput` from `fields.tsx`; units from `units.ts` |
 | Add and Remove rows | A list value edited in its row | `ButtonSecondary` from `button.tsx`; `BinButton` with `remove` from `bin.tsx`, which asks |
 | Setting line | One setting of a Title's page, its buttons at the end of the line; `changed` marks an edit, `error` a refusal under it | `SettingLine` from `setting-line.tsx` |

@@ -1,7 +1,7 @@
 // What a form tests and does in words, the same on every page that lists it.
 import { Fragment, type ReactNode } from "react";
 import { ACTIONS } from "./automations";
-import { factInfo, TAG_FACTS, testWord, valueWord, type Rule } from "./conditions";
+import { factInfo, tagFactWord, testWord, valueWord, type Rule } from "./conditions";
 
 const Quiet = ({ children }: { children: string }) => <span className="tone-info">{children}</span>;
 
@@ -12,6 +12,13 @@ export function RuleTags({ tags }: { tags: string[] }) {
     </span>
   ));
 }
+
+/** A fact added as a Tag, told from a typed one by its words. */
+export const TagFact = ({ fact }: { fact: string }) => (
+  <span>
+    its <span className="tone-primary">{tagFactWord(fact)}</span>
+  </span>
+);
 
 export function RuleIf({ rule }: { rule: Rule }) {
   const conditions = rule.conditions ?? [];
@@ -36,23 +43,25 @@ export function RuleIf({ rule }: { rule: Rule }) {
 /** Each action by the name its menu gives it. */
 export function RuleThen({ rule, webhook }: { rule: Rule; webhook?: ReactNode }) {
   const { add = [], add_facts = [], remove = [] } = rule;
-  const tags = (word: string, tags: string[]) =>
-    tags.length > 0 && (
-      <span className="media-line">
-        <Quiet>{word}</Quiet>
-        <RuleTags tags={tags} />
-      </span>
-    );
   return (
     <span className="rule-lines">
-      {add_facts.length > 0 && (
-        <span>
-          <Quiet>{`${ACTIONS.add_facts} `}</Quiet>
-          {add_facts.map((fact) => TAG_FACTS[fact] ?? fact).join(", ")}
+      {add.length + add_facts.length > 0 && (
+        <span className="media-line">
+          <Quiet>{ACTIONS.add}</Quiet>
+          <RuleTags tags={add} />
+          {add_facts.map((fact) => (
+            <span key={fact} className="tag type-small">
+              <TagFact fact={fact} />
+            </span>
+          ))}
         </span>
       )}
-      {tags(ACTIONS.add, add)}
-      {tags(ACTIONS.remove, remove)}
+      {remove.length > 0 && (
+        <span className="media-line">
+          <Quiet>{ACTIONS.remove}</Quiet>
+          <RuleTags tags={remove} />
+        </span>
+      )}
       {webhook}
     </span>
   );

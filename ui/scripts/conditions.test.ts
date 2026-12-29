@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Automation, AutomationOf } from "../src/automations.ts";
-import { newItemId, testsOf, valueOf, valueWord, withFact } from "../src/conditions.ts";
+import { newItemId, tagFactsFor, testsOf, valueOf, valueWord, withFact } from "../src/conditions.ts";
 import { NO_ARR, automationsSave, automationsShown } from "../src/setup-arr.ts";
 import type { SourceFound } from "../src/types.ts";
 
@@ -55,4 +55,14 @@ test("setup brings each ticked rule in as an Automation of its own after the oth
 test("two of their rules of one name each keep an id of their own", () => {
   const found = { radarr: { automations: [{ automation: theirs("Kids") }, { automation: theirs("kids") }] } as unknown as SourceFound, sonarr: null };
   assert.deepEqual(automationsSave(NO_ARR, found, []).map(({ id }) => id), ["radarr-kids", "radarr-kids-2"]);
+});
+
+test("Add Tag offers the facts that fit what is typed and are not added yet", () => {
+  const offered = (typed: string, held: string[] = []) => tagFactsFor(typed, held).map((one) => one.fact);
+  assert.equal(offered("").length, 9);
+  assert.deepEqual(offered("K"), ["kind", "keyword"]);
+  assert.deepEqual(offered("language"), ["original_language"]);
+  assert.deepEqual(offered("its-genre"), ["genre"]);
+  assert.deepEqual(offered("k", ["kind"]), ["keyword"]);
+  assert.deepEqual(offered("heist"), []);
 });
