@@ -12,7 +12,7 @@ A lesson is one line. It guides; it does not bind. The list holds 25. When it is
 ## Stored state
 
 - **A stored row keeps every field.** Each has its default forever, or older rows stop reading. Follow [Stored records](rust.md#stored-records), and give every new table a row in `kept_state`. Copy a row whole, with `..row.clone()`: rebuilt field by field, it drops a field someone else just added.
-- **An edit stays in the page until it is saved.** Nothing enters the store before it passes its checks, and unfinished text never does.
+- **Nothing enters the store before it passes its checks.** Unfinished text never does.
 
 ## Races and limits
 
@@ -33,7 +33,6 @@ A lesson is one line. It guides; it does not bind. The list holds 25. When it is
 - **Search for the rule before you write it.** Two copies drift apart. Keep one function, and let the server serve the result a page needs.
 - **Fix every text your change makes false**, descriptions and docs included, and read the doc diff again after a rebase. Where code and [BEHAVIORS.md](../../BEHAVIORS.md) disagree, file the fault; do not reword the statement to fit.
 - **Look a new word up in [vocabulary.md](../architecture/vocabulary.md) before you take it.** Name a switch after the rule it turns on.
-- **Give each setting its own control, and each concept its own look.** Red means an error and nothing else.
 
 ## Outside services
 

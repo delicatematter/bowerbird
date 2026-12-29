@@ -7,7 +7,7 @@ This page keeps Bowerbird's text easy to read. Read it before you write anything
   <img src="../diagrams/writing-light.svg" alt="Four questions for each sentence: does the reader need it, is each word simple, is it one idea in the order you would say it, is it true. A no means cut it or rewrite it. Page text and tooltips then go through copy-check in CI.">
 </picture>
 
-Page text also follows [the first rules](../design-language.md#the-first-rules) of the design language: what may stand on a page, what goes in a tooltip, and how it is worded. The principles behind them are in [design-principles.md](../design-principles.md).
+Page text also follows the [design principles](../design-principles.md): what may stand on a page and what goes in a tooltip ([D2](../design-principles.md#d2-only-what-helps-you-act)), and how it is worded ([D4](../design-principles.md#d4-plain-words), [D5](../design-principles.md#d5-facts-not-prose)).
 
 Write a first draft, then ask these questions of each sentence. The first draft is always too long.
 
@@ -19,7 +19,7 @@ Write a first draft, then ask these questions of each sentence. The first draft 
 4. **Talk to the reader.** "How long to wait…", "How many downloads to try".
 5. **Use the word the reader sees.** Use a product term (Title, Want, Release) only where the page shows it. Otherwise use the everyday word: download, file, show.
 6. **Keep it short and true.** If the short version would say something false, find another short one. If it leaves something out, that is fine.
-7. **Say the same thing the same way.** The same kind of thing gets the same word, the same form and the same place on the page. Look at the ones beside it first. If you change one, change them all.
+7. **Say the same thing the same way.** The same kind of thing gets the same word, the same form and the same place on the page. Look at the ones beside it first. If you change one, change them all. A reason shown to a person is one short line, with the same wording every time.
 8. **Read it aloud.** If you would not say it to a friend who runs a media server, rewrite it.
 
 Short means fewer ideas, not fewer words for the same ideas. Dropping "the", "a" and verbs makes text harder to read.

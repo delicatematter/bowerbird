@@ -653,7 +653,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A refused value shows its reason at its field, and nothing is saved. A refusal with no field on the page shows at the top. Leaving the page with unsaved changes asks Leave without saving? first.
 
-  No other Settings page has a Preview. Their forms save at once.
+  In Settings, only tag rules (5.50) and lists (1.43) also have a Preview. Every other form there saves at once.
   - Tests: `a_number_offers_only_the_films_whose_file_it_lets_be_replaced`, `a_profile_save_searches_nothing_and_offers_each_title_under_it_once`, `a_plan_lists_the_replacements_the_last_searches_hold`, `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not` (`crates/bowerbird/src/tuning_save.rs`); "a plan reads as estimates, the Titles never searched apart, what is hardest to undo first, and an empty one has no rows", "the switch that starts the searches shows only for a save that searches or rules out a download" (`ui/scripts/preview.test.ts`)
   - Code: `SettingsSaveInput::plan`, `Joint` (`bowerbird-settings/src/config/operations.rs`); `Engine::tuning_work`, `Engine::estimate` (`bowerbird-engine/src/tuning.rs`); `tuning_save::joint_check` (`bowerbird/src/tuning_save.rs`); `previewed`, `PreviewDialog` (`ui/src/preview-dialog.tsx`)
 - **2.21** A release that is the very file you hold never replaces it, whatever its score or tracker. Bowerbird checks this before any score. So a file is not downloaded again only because a tracker you prefer has it too. A different release from that tracker is judged by its score as usual (2.3).

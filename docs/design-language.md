@@ -9,23 +9,15 @@ These are the rules every page of the web UI follows. Read them before you chang
 
 ## The first rules
 
-These thirteen come first. Cite one as "first rule 6"; "rule 6" alone is a numbered rule further down.
+Pages follow the principles in [design-principles.md](design-principles.md), cited as D1 to D12, and these three rules. Cite one as "first rule 6"; "rule 6" alone is a numbered rule further down.
 
-0. **Be consistent above all.** The same thing looks and reads the same on every page. Build from the components and CSS classes already there wherever you can.
-1. **Show only text a person needs in order to act.** Keep explanations short, and put none in a sub-label.
-2. **Use words anyone understands.** The UI has no jargon and shows nothing of how the code is built. One exception: a setting is labeled with its key (rule 5).
-3. **A tooltip holds the tip or the explanation,** when there is one worth giving.
-4. **Write plain, literal English.** Say what a thing is. Leave out the contrast with what it is not, and leave out prose.
-5. **Take a fact off the page when it says little and a person can do nothing with it.** The same goes for text that explains too much.
-6. **Draw no glow and no gradient.** Two exceptions: the curtain in the header, and the panel behind a card under the pointer, whose top fades to black so that films and shows look one height. Two flat colors that meet at a hard edge are no gradient, such as the progress in a frame and the high-contrast stripes.
-7. **Let distance show what belongs together.** Things that are related stand near each other. More space between groups breaks up the page.
-8. **A 14-inch laptop shows a page's main content without scrolling.**
-9. **Input fields line up at the same width.**
-10. **A row under the pointer is highlighted from edge to edge.**
-11. **After a page refresh, the same tab is open and the same filters are on.**
-12. **Write no text whose only job is to protect us.** No disclaimers, and no sentences about what might differ or go wrong. Say what happens, once.
+- **First rule 6. Draw no glow and no gradient.** Two exceptions: the curtain in the header, and the panel behind a card under the pointer, whose top fades to black so that films and shows look one height. Two flat colors that meet at a hard edge are no gradient, such as the progress in a frame and the high-contrast stripes.
+- **First rule 9. Input fields line up at the same width.**
+- **First rule 11. After a page refresh, the same tab is open and the same filters are on.**
 
-What carries them out: the shared components in [components.md](components.md) for 0, `copy-check` (`ui/scripts/copy-check.mjs`) and the words in `words.ts` for 1 and 2, `Help` (`help.tsx`) for 3, rule 44's widths for 9, `tbody tr:hover`, `.settings-form > .field:hover` and `.setting-line:hover` (`style.css`) for 10, and the page's address for 11.
+The other first rules are now principles: 0 is [D1](design-principles.md#d1-same-thing-same-way) and [D11](design-principles.md#d11-reuse-styles-and-patterns); 1, 3, 5 and 12 are [D2](design-principles.md#d2-only-what-helps-you-act); 2 is [D4](design-principles.md#d4-plain-words); 4 is D4 and [D5](design-principles.md#d5-facts-not-prose); 7 is [D6](design-principles.md#d6-calm-pages); 8 is [D12](design-principles.md#d12-laptop-first-phones-work); 10 is [D8](design-principles.md#d8-controls-say-what-they-do).
+
+What carries them out: the shared components in [components.md](components.md) for D1 and D11, `copy-check` (`ui/scripts/copy-check.mjs`) and the words in `words.ts` for D2 and D4, `Help` (`help.tsx`) for D2, `tbody tr:hover`, `.settings-form > .field:hover` and `.setting-line:hover` (`style.css`) for the lit row of D8, rule 44's widths for first rule 9, and the page's address for first rule 11.
 
 ## How to pick a look
 
@@ -39,7 +31,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 - **68. A new page or a redesign starts as a sketch,** and is built once an option is agreed. The sketch offers several options, uses real titles and draws the states the page can be in.
 - **69. An agreed design is built as drawn, and nothing else changes.** A reviewer compares the result with the sketch.
-- **70. A fault is fixed on every page that has it,** in the same pull request.
+- **70.** Now part of [D1](design-principles.md#d1-same-thing-same-way).
 
 ## Every page
 
@@ -48,7 +40,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
 - **1. A page has one h1,** its name, with the page's actions at its right. The Delete… of the thing the page edits is the last of them.
   Code: `PageHead` (`page-head.tsx`); `RemovePageItem` (`pages/SettingsBlocks.tsx`). The h1 is checked.
-- **77. MacBook widths come first: 1512 and 1728 CSS pixels.** Every page looks good at both. Every other width is best effort, and a fix for one never changes the look at these two. A layout change is shown in pictures at both.
+- **77. MacBook widths come first: 1512 and 1728 CSS pixels.** Every page looks good at both. Every other width is best effort, but on a phone every page and action works, though it does not have to look good ([D12](design-principles.md#d12-laptop-first-phones-work)). A fix for another width never changes the look at these two. A layout change is shown in pictures at both.
   Asked for by `.github/design-review.sh`.
 - **55. Every page shares one column,** `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page sets its own width. Inside the column every box shares its edges. The panel behind a card under the pointer reaches past them by its own edge, so the posters keep to the column.
   Code: `--max` (`style.css`) on `.site-header`, `.task-bar` and `main`. Checked.
@@ -58,17 +50,17 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `TrackersAndAdapters` (`pages/Adapters.tsx`).
 - **31. No page scrolls sideways,** unless a rule here allows it for that page.
   Checked: what may scroll sideways is listed.
-- **32. No dead space, and nothing floats, is cut off or sits crooked.** A row, a field or a section leaves no empty room beside it: tighten the layout. A thing lines up with its neighbors and covers none of them. The gap between two groups (first rule 7) stays. A name that wraps on a card moves the lines under it down, since a second line kept free on every card would be dead space.
+- **32. No dead space, and nothing floats, is cut off or sits crooked.** A row, a field or a section leaves no empty room beside it: tighten the layout. A thing lines up with its neighbors and covers none of them. The gap between two groups (D6) stays. A name that wraps on a card moves the lines under it down, since a second line kept free on every card would be dead space.
   Code: every box on a Settings page spans the page, and its settings columns fill the box (`.settings-form`, `style.css`).
 - **34. Pressing a control never moves, resizes or restyles another element.** No empty gap is kept for what a press may show: it takes the place of something, stands in free room beside the control, or comes below it.
   Code: the Settings Save bar stays, idle, beside head actions (`DraftProvider`, `fields.tsx`); a Title page's takes the place of Remove… while there is something to save, and on a phone stands at the bottom of the window (`style.css`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`. What leaving a field changes waits for the end of the press (`afterPress`, `press.ts`).
-- **58. No page is busy or squeezed.** Rows, controls and lines of text keep room between them. Count:
+- **58. A page keeps to these counts,** so that it stays calm (D6):
   - A settings group has at most 10 setting rows. More is two groups.
   - A table row has at most 5 fields to edit, its order arrows and bin not counted.
   - A word that every row of a table repeats stands once, in the head. A field keeps its unit (rule 43).
 
   Not checked.
-- **66. A page is dense, so it takes little scrolling.** A page's main list uses the height the window has. First rule 8 says what shows with no scrolling at all.
+- **66. A page is dense, so it takes little scrolling.** A page's main list uses the height the window has. D12 says what shows with no scrolling at all.
 - **26. What keeps Bowerbird from working shows in one banner,** under the menu and above the page, on every page. It has one row per page it sends to, and one per Config file that does not load. A row the page itself says is left out there: Downloads heads with the client's state, and Warnings lists its Warnings. A row has no link on the page its link opens. A row raised while a page is open waits for the next page, so the page never moves down.
   Code: `HardErrors` (`hard-errors.tsx`).
 
@@ -120,7 +112,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `FeatureSwitch` in `SignInMethods`, `LetsEncrypt` (`pages/SettingsBlocks.tsx`) and a Tracker's `Seeding` (`pages/TrackerPage.tsx`). Checked but for the Tracker's, together with `form_order.rs`, which lists the switches that are no feature: one behavior, with no settings of its own.
 - **14. A control that depends on a feature is drawn disabled** and follows the feature.
   Code: `Checkbox` with `disabled`, its `?` saying why.
-- **5. A setting row is its full key, its control and at most one `?`.** The key has a base and a name that says what the setting does (`scoring.wait_for_better`). Settings that do the same kind of thing use the same word for it. A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App.
+- **5. A setting row is its full key, its control and at most one `?`.** The key is shown as it is, though it is code (D4). It has a base and a name that says what the setting does (`scoring.wait_for_better`). Settings that do the same kind of thing use the same word for it. A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App.
   Code: `FieldEditor`, `FieldKey` (`fields.tsx`).
 - **23. Beside a key stand its control and its `?` and nothing else:** no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`). A name says what the thing does (`pruning`, not `retention`).
   Code: `FieldKey`, `StateMarks` (`fields.tsx`). A pinned key, one read from a file and one a save restarts for say so in the key's `?`.
@@ -417,22 +409,22 @@ A custom property set outside the theme block.
 
 Three steps of setup, two pages, four tables, six dialogs and one cover break a rule by design, and nothing else may cite them:
 
-- **Scan** (first rules 3 and 8, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
+- **Scan** (D2 and D12, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
 - **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
-- **Complete** (first rule 5) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
-- **A Title's page** (first rule 5) ends its left column with one line that credits TMDB and TheTVDB, since TheTVDB asks that its credit be shown to people viewing its data.
-- **Switch to Active** (first rule 12, rules 34 and 36) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. All three buttons switch, as the page's name says, so each names only what it does with the Titles listed: the third reads Do nothing. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
+- **Complete** (D2) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
+- **A Title's page** (D2) ends its left column with one line that credits TMDB and TheTVDB, since TheTVDB asks that its credit be shown to people viewing its data.
+- **Switch to Active** (D2, rules 34 and 36) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. All three buttons switch, as the page's name says, so each names only what it does with the Titles listed: the third reads Do nothing. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
 - **The table of each Tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. Choose has `TrackerLine` instead, a mark and a name for each on one line, with the rest in the mark's tip. A row reads a check and `2 Releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the Tracker was asked is in the words sent, an id among them.
-- **The comparison table** (first rule 0) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
-- **The Media paths table** (first rule 0, rules 8, 10, 15, 30, 32, 36 and 60) shows only what decides something. Name, Path and Download folder are as wide as what they hold, and Tags takes the rest: as many Tags as fit on one line, then a count whose tip has the others. A first Tag too long for the line is cut, and its tip has the whole Tag; with no room for that, the count stands alone, such as 3 Tags. With one Media path there is no Tags column and no Remove, and with no two that share a kind there is no Order and no arrow. The `?` beside its name says in two sentences how the order works. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a Media path in need of a Tag opens its dialog, and Cancel there undoes the move. One that takes neither kind says Films, shows or both among its Tags, where there is room for it. On a phone the download folder is labeled Downloads, so its path stays on the same line.
+- **The comparison table** (D1) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
+- **The Media paths table** (D1, rules 8, 10, 15, 30, 32, 36 and 60) shows only what decides something. Name, Path and Download folder are as wide as what they hold, and Tags takes the rest: as many Tags as fit on one line, then a count whose tip has the others. A first Tag too long for the line is cut, and its tip has the whole Tag; with no room for that, the count stands alone, such as 3 Tags. With one Media path there is no Tags column and no Remove, and with no two that share a kind there is no Order and no arrow. The `?` beside its name says in two sentences how the order works. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a Media path in need of a Tag opens its dialog, and Cancel there undoes the move. One that takes neither kind says Films, shows or both among its Tags, where there is room for it. On a phone the download folder is labeled Downloads, so its path stays on the same line.
 - **The waiting Tasks** (rule 73) stand in one table for each day, whose first head is the day, such as Tomorrow, in place of Name. Only the first table names the other columns, since all of them line up.
 - **The Preview of Tag rules** (rule 34) brings the Titles whose files move to the top and highlights them when Move is turned on, since a list of hundreds would hide which ones they are.
 - **The Preview of a List** (rule 67) also counts what the List will not ask for, by reason, over the count of what it will. Its counts then add up to the list a person knows, so a short count does not read as a fault.
 - **The Media path dialog** (rule 22) names the setting `tags` as Tags, the word the table has over the same Tags.
 - **The name dialog of every other show or film** (rule 15) holds a single field, so that every row of Names of newly added files is edited one way, beside the values a name can hold and its example.
-- **Choose** (first rule 10, rules 34 and 48) lights no held row under the pointer, since that row cannot be chosen. It puts Chosen before the name of the row clicked, beside Recommended or Same Release, so a name that filled its line takes a second one. A row is faded when it cannot be chosen, unless it is the recommended one, and one a Rule refuses that can be chosen keeps its reason unfaded. A Release that is only no better than the file held shows no reason; when none is recommended, the line over the list says why.
-- **The folder picker** (first rule 0, rules 32 and 34) cuts a long name in a column, so that three columns fit and every row has one height; the path line, the button and the tooltip have the whole name. An empty folder and a refusal are plain text in their column, since a box there would read as a fourth column. The path line keeps its room while no folder is selected, so the first click moves no column. A path too long for its line wraps at any width, in the path line, the button and the message that names a missing folder: a path is never cut there, and what is under it moves.
-- **The cover on the way to the Library** (first rule 5, rules 41, 53 and 75) turns the whole window to the page's own black over 1 second, with a few words and the one emoji of the UI. It stands for 2 seconds or until the Library is drawn, whichever is later. It stands in place of the spinner, so nothing half drawn shows while Bowerbird restarts.
+- **Choose** (D8, rules 34 and 48) lights no held row under the pointer, since that row cannot be chosen. It puts Chosen before the name of the row clicked, beside Recommended or Same Release, so a name that filled its line takes a second one. A row is faded when it cannot be chosen, unless it is the recommended one, and one a Rule refuses that can be chosen keeps its reason unfaded. A Release that is only no better than the file held shows no reason; when none is recommended, the line over the list says why.
+- **The folder picker** (D1, rules 32 and 34) cuts a long name in a column, so that three columns fit and every row has one height; the path line, the button and the tooltip have the whole name. An empty folder and a refusal are plain text in their column, since a box there would read as a fourth column. The path line keeps its room while no folder is selected, so the first click moves no column. A path too long for its line wraps at any width, in the path line, the button and the message that names a missing folder: a path is never cut there, and what is under it moves.
+- **The cover on the way to the Library** (D2, rules 41, 53 and 75) turns the whole window to the page's own black over 1 second, with a few words and the one emoji of the UI. It stands for 2 seconds or until the Library is drawn, whichever is later. It stands in place of the spinner, so nothing half drawn shows while Bowerbird restarts.
 
 What `design-check` lets through, each with its reason:
 

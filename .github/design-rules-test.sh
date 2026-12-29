@@ -10,7 +10,7 @@ fail() { echo "FAIL: $*"; failed=1; }
 
 main=$dir/main tree=$dir/tree
 mkdir -p "$TMPDIR" "$main/ui/src" "$main/crates/bowerbird-ui/src" "$main/docs"
-cp "$root/docs/design-language.md" "$main/docs/"
+cp "$root/docs/design-principles.md" "$main/docs/"
 echo a >"$main/ui/src/a.tsx"
 git -C "$main" init -qb main
 git -C "$main" add -A
@@ -29,8 +29,8 @@ n=0
 while IFS='|' read -r tool value from; do
   n=$((n + 1))
   out=$(hook "shown$n" "$tool" "$value" | jq -r '.hookSpecificOutput | .additionalContext // .permissionDecisionReason')
-  [ "$(grep -cE '^[0-9]+\. ' <<<"$out")" -ge 12 ] || fail "$tool $value: not all the first rules"
-  grep -qF "from $from/docs/design-language.md" <<<"$out" || fail "$tool $value: not from $from"
+  [ "$(grep -cE '^## D[0-9]+\. ' <<<"$out")" -ge 12 ] || fail "$tool $value: not all the principles"
+  grep -qF "from $from/docs/design-principles.md" <<<"$out" || fail "$tool $value: not from $from"
   [ -z "$(hook "shown$n" "$tool" "$value")" ] || fail "$tool $value: shown twice"
 done <<SHOWN
 Read|$tree/ui/src/a.tsx|$tree
