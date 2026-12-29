@@ -726,7 +726,7 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
     (
         "crates/bowerbird-engine/src/cleaning_up.rs",
         2,
-        "the look only says what Cleanup would delete, and a Task queued before a restart deletes nothing",
+        "nothing is queued for cleanup in Shadow, and a Task queued before a restart is refused",
     ),
     (
         "crates/bowerbird-engine/src/cross_seed.rs",

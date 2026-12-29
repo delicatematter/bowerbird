@@ -3,6 +3,7 @@ import type {
   CleanupReason,
   CleanupState,
   LastRun,
+  LimitUsed,
   Counts,
   SourceList,
   NameLeftOut,
@@ -1518,10 +1519,7 @@ export function deletionWords({ approved_at, approves_at }: Pick<CleanupState, "
   return wait ? `Deleted after ${wait[1]} if room is needed` : "Deleted when room is needed";
 }
 
-/** Why something approved is not deleted though room is needed, under where it stands. */
-export const NOT_DELETED: Record<NotDeleted, string> = {
-  over_limit: "Not deleted: over the whole limit",
-  limit_reached: "Not deleted yet: limit reached",
+const NOT_DELETED: Record<Exclude<NotDeleted, "over_limit" | "limit_reached">, string> = {
   not_loaded: "Not deleted: Media path not loaded",
   read_only: "Not deleted: read-only folder",
   moving: "Not deleted yet: download moving in",
@@ -1529,8 +1527,15 @@ export const NOT_DELETED: Record<NotDeleted, string> = {
   shared: "Not deleted: file shared with another season",
   refused: "Not deleted: a link, or another Title's file",
   not_found: "Not deleted: files not found",
-  shadow: "Not deleted: Shadow",
 };
+
+/** Why something approved is not deleted though room is needed, under where it stands. The limit is named as Settings names it, with how much of it is used. */
+export function notDeletedWords(why: NotDeleted, limit: LimitUsed | null): string {
+  if (why !== "over_limit" && why !== "limit_reached") return NOT_DELETED[why];
+  const at = limit ? `cleanup.delete_at_most, ${writtenWords(limit.at_most)}` : "cleanup.delete_at_most";
+  if (why === "over_limit") return `Not deleted: larger than ${at}`;
+  return `Not deleted yet: ${limit ? `${sizeLabel(limit.bytes)} used of ` : "over "}${at}`;
+}
 
 /** Why room was needed. */
 const CLEANUP_REASONS: Record<CleanupReason, string> = {

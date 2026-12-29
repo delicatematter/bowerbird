@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
+use bowerbird_core::plugin::ShowStatus;
 use bowerbird_core::store::{StoreError, event_log, record};
 use bowerbird_core::want::{Announced, SeasonChange};
 use bowerbird_core::{Event, LoggedEvent, Scope, Title, date, text_enum};
@@ -85,8 +86,6 @@ text_enum! {
         Refused = "refused",
         /// None of its files is at its path.
         NotFound = "not_found",
-        /// In Shadow it would have been deleted.
-        Shadow = "shadow",
     }
 }
 
@@ -215,16 +214,34 @@ pub fn unselect(
     Ok(logged)
 }
 
-/// Whether nothing of the Title is wanted, no new episode either.
+/// Whether a Download with a Part of the unit moves into the Library.
+pub fn is_moving(
+    connection: &Connection,
+    unplaceable_of: &UnplaceableOf,
+    unit: &Unit,
+) -> Result<bool, StoreError> {
+    let moving = want::moving(connection, unplaceable_of, &unit.title_id)?;
+    if moving.is_empty() {
+        return Ok(false);
+    }
+    let parts = want::parts(connection, &unit.title_id)?;
+    Ok((parts.iter())
+        .filter(|part| part.season == unit.season)
+        .any(|part| moving.iter().any(|job| job.part_ids.contains(&part.id))))
+}
+
+/// Whether nothing of the Title is wanted, no new episode either. An ended show has none to come,
+/// whatever its New episodes says: no page shows it then.
 pub fn wants_nothing(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     let Some(want) = want::of_title(connection, title_id)? else {
         return Ok(true);
     };
     let parts = want::parts(connection, title_id)?;
     let seasons: BTreeSet<Option<u32>> = parts.iter().map(|part| part.season).collect();
+    let more =
+        want.scope.future && want::title(connection, title_id)?.status != Some(ShowStatus::Ended);
     Ok(want.scope.is_empty()
-        || (!want.scope.future
-            && (seasons.iter()).all(|season| want.scope.wanted_of(*season, &parts) == 0)))
+        || (!more && (seasons.iter()).all(|season| want.scope.wanted_of(*season, &parts) == 0)))
 }
 
 /// A live file of a Title, once per film or episode it holds.
@@ -812,7 +829,7 @@ pub(crate) fn moved(
     settle(connection, title_id)
 }
 
-/// What is marked, the one added first on top. `after`: the timer's
+/// What is marked, the one added first on top; a show marked whole is one row. `after`: the timer's
 /// wait in seconds, `None` while it is off.
 pub fn pending(connection: &Connection, after: Option<i64>) -> Result<Vec<Pending>, StoreError> {
     let all = all(connection)?;
@@ -824,8 +841,11 @@ pub fn pending(connection: &Connection, after: Option<i64>) -> Result<Vec<Pendin
     let mut pending = Vec::new();
     for title_id in marked {
         let (rows, held) = (&all[title_id], held.remove(title_id).unwrap_or_default());
+        let show = rows.get(&None).and_then(|row| row.marked_at);
         for (&season, row) in rows {
-            let Some(marked_at) = row.marked_at else {
+            // The show's row is its seasons' too.
+            let Some(marked_at) = row.marked_at.filter(|_| season.is_none() || show.is_none())
+            else {
                 continue;
             };
             let files: Vec<&Held> = (held.iter())
@@ -863,7 +883,7 @@ fn named(title: &Title, season: Option<u32>) -> String {
 pub(crate) mod tests {
     use bowerbird_core::EventBus;
     use bowerbird_core::id::{MediaFileId, ProfileId};
-    use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
+    use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
     use bowerbird_core::want::Selection;
     use bowerbird_core::{ExternalIds, Kind, Scope};
 
@@ -1101,7 +1121,7 @@ pub(crate) mod tests {
                     (Some(1), Some(2), true, false)
                 ]
             );
-            assert_eq!(waiting(c), [None, Some(1)]);
+            assert_eq!(waiting(c), [None], "the show's row is its season's too");
             assert_eq!(
                 names(c),
                 [
@@ -1175,10 +1195,10 @@ pub(crate) mod tests {
                 pending.into_iter().map(|one| one.approves_at).collect()
             };
             let due = Some(date::timestamp(NOW));
-            assert_eq!(approves(c), [due.clone(), due], "the season with its show");
+            assert_eq!(approves(c), [due]);
             assert_eq!(approve_older(c, NOW, 14 * DAY).unwrap().len(), 1);
             marked(c, &title, Some(2), NOW);
-            assert_eq!(approves(c), [None, None, None], "one marked since too");
+            assert_eq!(approves(c), [None], "one marked since is in it");
             assert_eq!(approve_older(c, NOW + 90 * DAY, 14 * DAY).unwrap().len(), 0);
         });
     }
@@ -1402,24 +1422,9 @@ pub(crate) mod tests {
                     .collect()
             };
             let row = |name: &str, season, gb| (name.to_owned(), season, gb);
-            assert_eq!(
-                rows(c),
-                [
-                    row("Salt", None, 3),
-                    row("Marrow", None, 5),
-                    row("Marrow", Some(1), 3),
-                    row("Marrow", Some(2), 3)
-                ]
-            );
+            assert_eq!(rows(c), [row("Salt", None, 3), row("Marrow", None, 5)]);
             keeps(c, &title, Some(1));
-            assert_eq!(
-                rows(c),
-                [
-                    row("Salt", None, 3),
-                    row("Marrow", None, 3),
-                    row("Marrow", Some(2), 3)
-                ]
-            );
+            assert_eq!(rows(c), [row("Salt", None, 3), row("Marrow", None, 3)]);
             keeps(c, &title, Some(2));
             assert_eq!(
                 rows(c),

@@ -13,6 +13,7 @@ use bowerbird_wants::enumerate::{self, EnumerateSteps};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::cleaning_up::LimitUsed;
 use crate::engine::Engine;
 use crate::schedules::Outcome;
 
@@ -31,6 +32,9 @@ pub struct CleanupListOutput {
     pub page: Page<Pending>,
     /// How many films and shows have something not approved yet, across every page.
     pub waiting: u32,
+    /// What `limit_reached` and `over_limit` were held against. Null until something approved is
+    /// looked at.
+    pub limit: Option<LimitUsed>,
 }
 
 pub struct CleanupList {
@@ -41,7 +45,7 @@ impl Operation for CleanupList {
     const NAME: &'static str = "cleanup_list";
     const DESCRIPTION: &'static str = "What automations marked for cleanup and nobody keeps, the \
         one added first on top: films, whole shows and seasons, none of them wanted any more. A \
-        show marked whole and a season of it marked too are two rows. title_update's `keep` and \
+        show marked whole is one row, its marked seasons included. title_update's `keep` and \
         `seasons_kept` keep one.";
     const READ_ONLY: bool = true;
     type Input = CleanupListInput;
@@ -55,13 +59,14 @@ impl Operation for CleanupList {
         let after = self.engine.inner.cleanup.get().approves_after();
         let store = &self.engine.inner.store;
         let mut pending = store.read(move |c| cleanup::pending(c, after)).await?;
-        self.engine.note_not_deleted(&mut pending);
+        let limit = self.engine.note_not_deleted(&mut pending);
         let waiting = (pending.iter())
             .filter(|one| one.approved_at.is_none())
             .map(|one| &one.title.id)
             .collect::<BTreeSet<_>>()
             .len();
         Ok(CleanupListOutput {
+            limit,
             waiting: u32::try_from(waiting).unwrap_or(u32::MAX),
             page: Page::of(pending, input.offset, input.limit),
         })

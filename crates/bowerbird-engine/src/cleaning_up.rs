@@ -15,6 +15,8 @@ use bowerbird_wants::cleaned_up::{self, Deletion};
 use bowerbird_wants::cleanup::{self, Approved, NotDeleted, Pending, Unit};
 use bowerbird_wants::want;
 use rusqlite::Connection;
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::Map;
 
 use crate::engine::{ClearedFiles, Engine, PartsToClear, Room, let_go, parts_to_clear};
@@ -27,9 +29,22 @@ pub(crate) const SEASON_CLEAN_UP: &str = "season.clean_up";
 /// The Media paths that need room, each with why.
 type Short = BTreeMap<MediaPathId, CleanupReason>;
 
-/// What is approved and stays while room is needed, as the last look found it. Not stored: the
-/// next look finds it again.
-pub(crate) type Passed = std::sync::Mutex<BTreeMap<Unit, NotDeleted>>;
+/// What is approved and stays while room is needed, and the limit it was held against, as the
+/// last look found them. Not stored: the next look finds them again.
+#[derive(Default)]
+pub(crate) struct LastLook {
+    passed: BTreeMap<Unit, NotDeleted>,
+    limit: Option<LimitUsed>,
+}
+
+/// How much of `cleanup.delete_at_most` is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct LimitUsed {
+    /// Deleted in the last day or week, whichever `at_most` counts.
+    pub bytes: u64,
+    /// `cleanup.delete_at_most`.
+    pub at_most: SizePer,
+}
 
 /// What a look or a Task judges by, read just before its transaction.
 struct Now {
@@ -42,18 +57,21 @@ impl Engine {
     /// One look: while a Media path needs room, queues one Task that deletes what was added first
     /// of what is approved. None while one is queued or running, so free space is read again
     /// before the next. A delete that frees nothing, as of a file that still seeds, does not stop
-    /// it: `cleanup.delete_at_most` does. In Shadow it logs what would go, once each.
+    /// it: `cleanup.delete_at_most` does.
     pub async fn clean_up(&self) -> Result<(), StoreError> {
-        let shadow = self.inner.mode.is_shadow();
+        // Shadow deletes no files.
+        if self.inner.mode.is_shadow() {
+            return Ok(());
+        }
         let idle = (self.inner.store)
             .call(|c| Ok(cleanup::approved(c)?.is_empty() && cleaned_up::all(c)?.is_empty()))
             .await?;
         if idle {
             // No disk is read for nothing.
-            self.set_passed(BTreeMap::new());
+            self.set_last_look(LastLook::default());
             return Ok(());
         }
-        let now = self.cleanup_now(shadow).await?;
+        let now = self.cleanup_now().await?;
         let (engine, kinds) = (self.clone(), self.kinds());
         let looked = (self.inner.store)
             .call(move |c| {
@@ -61,50 +79,27 @@ impl Engine {
                 if task::has_open(&transaction, &[TITLE_CLEAN_UP, SEASON_CLEAN_UP])? {
                     return Ok(None);
                 }
-                let mut logged = engine.end_cut_short(&transaction)?;
-                cleaned_up::prune(&transaction, now.at, shadow)?;
+                let logged = engine.end_cut_short(&transaction)?;
+                cleaned_up::prune(&transaction, now.at)?;
                 let mut passed = BTreeMap::new();
                 let mut queued = false;
-                let deletions = cleaned_up::all(&transaction)?;
-                let mut approved = cleanup::approved(&transaction)?;
-                approved.retain(|one| now.reason(one).is_some());
-                if shadow {
-                    let said = |one: &Approved| {
-                        (deletions.iter()).any(|(_, of)| {
-                            of.shadow && of.unit() == one.unit && of.at >= one.approved_at
-                        })
-                    };
-                    let (gone, left) = approved.into_iter().partition(|one| said(one));
-                    approved = left;
-                    let gone: Vec<Approved> = gone;
-                    passed.extend((gone.into_iter()).map(|one| (one.unit, NotDeleted::Shadow)));
-                }
-                let next = engine.next_to_delete(
-                    &transaction,
-                    &approved,
-                    &now,
-                    cleaned_up::spent(&deletions, now.limit.per, now.at, shadow),
-                    &mut passed,
-                )?;
-                match next {
-                    Some((one, reason)) if shadow => {
-                        logged.push(would_delete(&transaction, one, reason, now.at)?);
-                        passed.insert(one.unit.clone(), NotDeleted::Shadow);
-                    }
-                    Some((one, _)) => {
-                        let task = TaskRecord::new(change_of(&one.unit), OWN);
-                        queued = !task::queue_in(&transaction, &kinds, &[task])?.is_empty();
-                    }
-                    None => {}
+                let limit = now.limit_used(&cleaned_up::all(&transaction)?);
+                let approved = cleanup::approved(&transaction)?;
+                let next =
+                    engine.next_to_delete(&transaction, &approved, &now, limit, &mut passed)?;
+                if let Some((one, _)) = next {
+                    let task = TaskRecord::new(change_of(&one.unit), OWN);
+                    queued = !task::queue_in(&transaction, &kinds, &[task])?.is_empty();
                 }
                 transaction.commit()?;
-                Ok(Some((logged, queued, passed)))
+                let limit = Some(limit);
+                Ok(Some((logged, queued, LastLook { passed, limit })))
             })
             .await?;
-        let Some((logged, queued, passed)) = looked else {
+        let Some((logged, queued, look)) = looked else {
             return Ok(());
         };
-        self.set_passed(passed);
+        self.set_last_look(look);
         for event in logged {
             self.inner.bus.publish(event);
         }
@@ -121,10 +116,10 @@ impl Engine {
         let nothing = Ok(Some("Nothing to do".to_owned()));
         // Queued in Active, and Shadow is on since.
         if self.inner.mode.is_shadow() {
-            return nothing;
+            return Err("Shadow deletes no files".to_owned());
         }
         (self.find_moved(&unit.title_id, true).await).map_err(|error| error.message)?;
-        let now = (self.cleanup_now(false).await).map_err(|error| error.to_string())?;
+        let now = (self.cleanup_now().await).map_err(|error| error.to_string())?;
         let engine = self.clone();
         let done = (self.inner.store)
             .call(move |c| {
@@ -132,12 +127,11 @@ impl Engine {
                 let mut logged = engine.end_cut_short(&transaction)?;
                 transaction.commit()?;
                 let transaction = c.transaction()?;
-                let deletions = cleaned_up::all(&transaction)?;
+                let limit = now.limit_used(&cleaned_up::all(&transaction)?);
                 let mut approved = cleanup::approved(&transaction)?;
                 approved.retain(|one| one.unit == unit);
-                let spent = cleaned_up::spent(&deletions, now.limit.per, now.at, false);
                 let passed = &mut BTreeMap::new();
-                let next = engine.next_to_delete(&transaction, &approved, &now, spent, passed)?;
+                let next = engine.next_to_delete(&transaction, &approved, &now, limit, passed)?;
                 let Some((one, reason)) = next else {
                     return Ok((logged, false, Vec::new()));
                 };
@@ -169,7 +163,6 @@ impl Engine {
                     files,
                     kept,
                     ended: false,
-                    shadow: false,
                 };
                 let id = cleaned_up::add(&transaction, &deletion)?;
                 transaction.commit()?;
@@ -211,12 +204,12 @@ impl Engine {
         transaction: &Connection,
         approved: &'a [Approved],
         now: &Now,
-        spent: u64,
+        limit: LimitUsed,
         passed: &mut BTreeMap<Unit, NotDeleted>,
     ) -> Result<Option<(&'a Approved, CleanupReason)>, StoreError> {
         let on_short = approved.iter().filter(|one| now.reason(one).is_some());
         let stops = |one: &Approved| self.stops_cleanup(transaction, one);
-        let limits = (spent, now.limit.size.bytes());
+        let limits = (limit.bytes, limit.at_most.size.bytes());
         let next = cleanup::next(on_short, limits, stops, passed)?;
         Ok(next.and_then(|one| Some((one, now.reason(one)?))))
     }
@@ -228,7 +221,7 @@ impl Engine {
         one: &Approved,
     ) -> Result<Option<NotDeleted>, StoreError> {
         let title_id = &one.unit.title_id;
-        if !want::moving(transaction, &self.unplaceable_of(), title_id)?.is_empty() {
+        if cleanup::is_moving(transaction, &self.unplaceable_of(), &one.unit)? {
             return Ok(Some(NotDeleted::Moving));
         }
         let of = parts_to_clear(transaction, &self.inner.library_config, title_id, |part| {
@@ -253,10 +246,10 @@ impl Engine {
         })
     }
 
-    async fn cleanup_now(&self, shadow: bool) -> Result<Now, StoreError> {
+    async fn cleanup_now(&self) -> Result<Now, StoreError> {
         let settings = self.inner.cleanup.get();
         Ok(Now {
-            short: (self.short_of_room(settings.free_space_below.bytes(), shadow)).await?,
+            short: (self.short_of_room(settings.free_space_below.bytes())).await?,
             limit: settings.delete_at_most,
             at: date::now_seconds(),
         })
@@ -264,8 +257,8 @@ impl Engine {
 
     /// The Media paths with less than `below` free, those a Download that has no room would be
     /// saved or placed on, and those a downloaded file did not fit on. One whose free space
-    /// cannot be read needs none. Shadow downloads and places nothing, so there only the first.
-    async fn short_of_room(&self, below: u64, shadow: bool) -> Result<Short, StoreError> {
+    /// cannot be read needs none.
+    async fn short_of_room(&self, below: u64) -> Result<Short, StoreError> {
         let mut short = Short::new();
         let Some(library) = self.inner.library_config.library() else {
             return Ok(short);
@@ -277,9 +270,6 @@ impl Engine {
             if *free < below {
                 short.insert(id.clone(), CleanupReason::LowSpace);
             }
-        }
-        if shadow {
-            return Ok(short);
         }
         let (waiting, kept) = (self.inner.store)
             .call(|c| Ok((job::waiting_for_room(c)?, job::kept_for_room(c)?)))
@@ -323,11 +313,11 @@ impl Engine {
     }
 
     /// Ends what a restart cut short between the commit that let files go and their delete: what
-    /// is still on disk stays, for the next scan to take in, and the limit counts it as deleted.
+    /// is still on disk stays, for the next scan to take in, and the limit counts what went.
     fn end_cut_short(&self, transaction: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
         let mut logged = Vec::new();
         for (id, mut deletion) in cleaned_up::all(transaction)? {
-            if deletion.ended || deletion.shadow {
+            if deletion.ended {
                 continue;
             }
             let files = std::mem::take(&mut deletion.files);
@@ -339,12 +329,13 @@ impl Engine {
                     deletion.kept.push(format!("{}: {why}", path.display()));
                 }
             }
+            deletion.bytes = deletion.files.iter().map(|(_, bytes)| bytes).sum();
             logged.extend(self.end_deletion(transaction, id, deletion)?);
         }
         Ok(logged)
     }
 
-    /// Logs what `deletion` took off the disk, and removes a Title it left with no file and
+    /// Logs what `deletion` took off the disk and what stays, and removes a Title it left with no file and
     /// nothing wanted.
     fn end_deletion(
         &self,
@@ -362,7 +353,7 @@ impl Engine {
         let mut logged = Vec::new();
         let whole = deletion.kept.is_empty() && !deletion.files.is_empty();
         let title_id = deletion.title_id.clone();
-        if !deletion.files.is_empty() {
+        if !deletion.files.is_empty() || !deletion.kept.is_empty() {
             let title = want::title(transaction, &title_id)?;
             let reason = Word::from(deletion.reason);
             let bytes = deletion.files.iter().map(|(_, bytes)| bytes).sum();
@@ -425,15 +416,17 @@ impl Engine {
         Ok(logged)
     }
 
-    fn set_passed(&self, passed: BTreeMap<Unit, NotDeleted>) {
-        *(self.inner.not_cleaned_up.lock()).unwrap_or_else(std::sync::PoisonError::into_inner) =
-            passed;
+    fn last_look(&self) -> std::sync::MutexGuard<'_, LastLook> {
+        (self.inner.cleanup_look.lock()).unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Notes on each row why the last look left it.
-    pub(crate) fn note_not_deleted(&self, pending: &mut [Pending]) {
-        let passed =
-            (self.inner.not_cleaned_up.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+    fn set_last_look(&self, look: LastLook) {
+        *self.last_look() = look;
+    }
+
+    /// Notes on each row why the last look left it, and answers how much of the limit was used.
+    pub(crate) fn note_not_deleted(&self, pending: &mut [Pending]) -> Option<LimitUsed> {
+        let LastLook { passed, limit } = &*self.last_look();
         for one in pending.iter_mut().filter(|one| one.approved_at.is_some()) {
             // A whole show's is that of the first of its seasons.
             let whole_show = one.season.is_none() && one.title.kind.is_show();
@@ -443,10 +436,18 @@ impl Engine {
                 })
                 .map(|(_, why)| *why);
         }
+        *limit
     }
 }
 
 impl Now {
+    fn limit_used(&self, deletions: &[(i64, Deletion)]) -> LimitUsed {
+        LimitUsed {
+            bytes: cleaned_up::spent(deletions, self.limit.per, self.at),
+            at_most: self.limit,
+        }
+    }
+
     fn reason(&self, one: &Approved) -> Option<CleanupReason> {
         (one.media_paths.iter()).find_map(|id| self.short.get(id).copied())
     }
@@ -471,41 +472,4 @@ fn change_of(unit: &Unit) -> TaskChange {
         title_id: Some(unit.title_id.clone()),
         fields,
     }
-}
-
-fn would_delete(
-    transaction: &Connection,
-    one: &Approved,
-    reason: CleanupReason,
-    at: i64,
-) -> Result<LoggedEvent, StoreError> {
-    let Unit { title_id, season } = one.unit.clone();
-    let title = want::title(transaction, &title_id)?;
-    let deletion = Deletion {
-        title_id,
-        season,
-        at,
-        bytes: one.bytes,
-        reason,
-        files: Vec::new(),
-        kept: Vec::new(),
-        ended: true,
-        shadow: true,
-    };
-    cleaned_up::add(transaction, &deletion)?;
-    let (bytes, reason) = (one.bytes, Word::from(reason));
-    let event = match season {
-        None => Event::TitleShadowCleanedUp {
-            title,
-            bytes,
-            reason,
-        },
-        Some(season) => Event::SeasonShadowCleanedUp {
-            title,
-            season,
-            bytes,
-            reason,
-        },
-    };
-    event_log::append(transaction, &event)
 }

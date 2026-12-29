@@ -103,10 +103,10 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** the live media files of one approved film or season, except one that also holds an episode of another season.
 - **Held by:**
   - the mark, its approval, Keep, the need for room and `cleanup.delete_at_most` are read again in the transaction that lets the files go;
-  - nothing goes while a Media path of its files is not loaded, a folder of them is read-only, a download of the Title is moving in, or one of the files is not its recorded size;
+  - nothing goes while a Media path of its files is not loaded, a folder of them is read-only, a download of that film or season is moving in, or one of the files is not its recorded size;
   - then the Guard: a refused file stays on disk and is counted in the Event;
   - a delete cut short by a restart is ended, never made again;
-  - in Shadow the look queues nothing, and a Task queued before does nothing.
+  - in Shadow the look queues nothing, and a Task queued before is refused.
 - **Tests:** `cleaning_up.rs`, the whole file: each test compares every file before and after.
 
 **Keep this on a duplicate:** `Engine::keep_file` → `doctor::keep` → `guard::clear` for a held file, `guard::clear_unrecorded` for a second video; `guard::delete` after the commit

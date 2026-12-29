@@ -9,13 +9,14 @@ import { ListHead } from "../page-head";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { TableRow } from "../table-row";
-import type { CleanupListOutput, EventListOutput, LoggedEvent, Pending, Title } from "../types";
+import type { CleanupListOutput, EventListOutput, LimitUsed, LoggedEvent, Pending, Title } from "../types";
+import { HINTS } from "../hints";
 import { useKeep } from "../use-keep";
-import { cleanupName, cleanupReason, dateLabel, daysLabel, deletionWords, NOT_DELETED, seasonLabel, sizeLabel, timeLabel } from "../words";
+import { cleanupName, cleanupReason, dateLabel, daysLabel, deletionWords, notDeletedWords, seasonLabel, sizeLabel, timeLabel } from "../words";
 
 const CHANGES: LoggedEvent["name"][] = ["title.placed", "title.removed", "title.match_updated", "season.deleted", "media_path.scanned", "config.updated"];
 
-const cleanupChanged = ({ kind, ...change }: LiveMessage) => kind === "event" && "event" in change && (/\.(cleanup_\w+|\w*cleaned_up|kept)$/.test(change.event.name) || CHANGES.includes(change.event.name));
+const cleanupChanged = ({ kind, ...change }: LiveMessage) => kind === "event" && "event" in change && (/\.(cleanup_\w+|cleaned_up|kept)$/.test(change.event.name) || CHANGES.includes(change.event.name));
 
 /** How many Titles have a mark nobody approved yet. */
 export function useCleanupWaiting(): number {
@@ -79,7 +80,7 @@ export function Cleanup() {
           </thead>
           <tbody>
             {pending.items.map((one) => (
-              <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} />
+              <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} limit={pending.last?.limit ?? null} />
             ))}
           </tbody>
         </ColumnTable>
@@ -148,7 +149,7 @@ function DoneRow({ event }: { event: CleanedUp }) {
   );
 }
 
-function Row({ one }: { one: Pending }) {
+function Row({ one, limit }: { one: Pending; limit: LimitUsed | null }) {
   const { title, season, bytes, added_at, marked_at, approved_at } = one;
   const name = cleanupName(title.name, season);
   const now = useNow();
@@ -177,14 +178,15 @@ function Row({ one }: { one: Pending }) {
       {(!keep.refused || one.not_deleted) && (
         <td data-label="Deletion">
           {deletionWords(one, now)}
-          {one.not_deleted && <div className="cell-note">{NOT_DELETED[one.not_deleted]}</div>}
+          {one.not_deleted && <div className="cell-note">{notDeletedWords(one.not_deleted, limit)}</div>}
         </td>
       )}
       <td className="row-actions">
         {!approved_at && (
           <ButtonSecondary
             label={`Approve ${name}…`}
-            confirm={{ title: `Approve ${name} for cleanup?`, text: `Its files, ${sizeLabel(bytes)}, are deleted permanently when room is needed`, action: "Approve", doing: "Approving…" }}
+            title={HINTS["cleanup.approve"]}
+            confirm={{ title: `Approve ${name} for cleanup?`, text: `Nothing is deleted now. When room is needed, its files, ${sizeLabel(bytes)}, are deleted permanently`, action: "Approve", doing: "Approving…" }}
             onClick={() => call("cleanup_approve", { title_id: title.id, season })}
           >
             Approve…

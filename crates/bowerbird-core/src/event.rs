@@ -306,21 +306,6 @@ pub enum Event {
         kept: Vec<String>,
         reason: Word<CleanupReason>,
     },
-    /// In Shadow: what `title.cleaned_up` would have deleted. Nothing was.
-    #[serde(rename = "title.shadow_cleaned_up")]
-    TitleShadowCleanedUp {
-        title: Title,
-        bytes: u64,
-        reason: Word<CleanupReason>,
-    },
-    /// In Shadow: what `season.cleaned_up` would have deleted. Nothing was.
-    #[serde(rename = "season.shadow_cleaned_up")]
-    SeasonShadowCleanedUp {
-        title: Title,
-        season: u32,
-        bytes: u64,
-        reason: Word<CleanupReason>,
-    },
     /// Moved to another Media path by Move to.
     #[serde(rename = "title.moved")]
     TitleMoved {
@@ -709,8 +694,6 @@ impl Event {
             Self::SeasonKept { .. } => "season.kept",
             Self::TitleCleanedUp { .. } => "title.cleaned_up",
             Self::SeasonCleanedUp { .. } => "season.cleaned_up",
-            Self::TitleShadowCleanedUp { .. } => "title.shadow_cleaned_up",
-            Self::SeasonShadowCleanedUp { .. } => "season.shadow_cleaned_up",
             Self::TitleMoved { .. } => "title.moved",
             Self::WarningRaised { .. } => "warning.raised",
             Self::WarningAnswered { .. } => "warning.answered",
@@ -797,8 +780,6 @@ impl Event {
             Self::TitleCompleted { .. }
             | Self::TitleCleanedUp { .. }
             | Self::SeasonCleanedUp { .. }
-            | Self::TitleShadowCleanedUp { .. }
-            | Self::SeasonShadowCleanedUp { .. }
             | Self::WarningRaised { .. }
             | Self::WarningClosed { .. }
             | Self::TitleShadowMatched { .. }

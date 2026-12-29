@@ -1,5 +1,5 @@
 //! What Cleanup deleted in the last days: what `cleanup.delete_at_most` counts, whatever
-//! `pruning.keep_activity` keeps of the Events. In Shadow, what it would have deleted.
+//! `pruning.keep_activity` keeps of the Events.
 
 use std::path::PathBuf;
 
@@ -8,7 +8,6 @@ use bowerbird_core::{CleanupReason, Per, date};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::cleanup::Unit;
 use bowerbird_core::id::TitleId;
 
 /// One `cleanup_deleted` row.
@@ -30,18 +29,6 @@ pub struct Deletion {
     /// Its Event is logged. Not so after a restart between its commit and that.
     #[serde(default)]
     pub ended: bool,
-    /// In Shadow: nothing was deleted.
-    #[serde(default)]
-    pub shadow: bool,
-}
-
-impl Deletion {
-    pub fn unit(&self) -> Unit {
-        Unit {
-            title_id: self.title_id.clone(),
-            season: self.season,
-        }
-    }
 }
 
 pub fn add(connection: &Connection, deletion: &Deletion) -> Result<i64, StoreError> {
@@ -75,20 +62,18 @@ pub fn all(connection: &Connection) -> Result<Vec<(i64, Deletion)>, StoreError> 
     Ok(all)
 }
 
-/// The bytes deleted in the last day or week, or in `shadow` those it would have. One with a
-/// time still to come, as after a clock set back, counts.
-pub fn spent(deletions: &[(i64, Deletion)], per: Per, now: i64, shadow: bool) -> u64 {
+/// The bytes deleted in the last day or week. One with a time still to come, as after a clock set
+/// back, counts.
+pub fn spent(deletions: &[(i64, Deletion)], per: Per, now: i64) -> u64 {
     (deletions.iter())
-        .filter(|(_, one)| one.shadow == shadow && now.saturating_sub(one.at) < per.seconds())
+        .filter(|(_, one)| now.saturating_sub(one.at) < per.seconds())
         .fold(0, |sum, (_, one)| sum.saturating_add(one.bytes))
 }
 
-/// Deletes the rows no limit counts any more. Shadow's stay while in it (`shadow`): each unit is
-/// said once.
-pub fn prune(connection: &Connection, now: i64, shadow: bool) -> Result<(), StoreError> {
+/// Deletes the rows no limit counts any more.
+pub fn prune(connection: &Connection, now: i64) -> Result<(), StoreError> {
     for (id, one) in all(connection)? {
-        let old = now.saturating_sub(one.at) >= Per::Week.seconds();
-        if (one.shadow && !shadow) || (!one.shadow && one.ended && old) {
+        if one.ended && now.saturating_sub(one.at) >= Per::Week.seconds() {
             connection.execute("DELETE FROM cleanup_deleted WHERE id = ?1", [id])?;
         }
     }

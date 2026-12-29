@@ -178,12 +178,11 @@ async fn a_shows_approval_is_of_its_seasons_too() {
     let page = Page::new().await;
     page.mark_all().await;
     assert_eq!(page.approve(Some(1)).await["change"], "approved");
-    let own = [(None, false), (Some(1), true), (Some(2), false)];
-    assert_eq!(page.pending().await, own);
+    assert_eq!(page.pending().await, [(None, false)], "the show is one row");
 
     assert_eq!(page.approve(None).await["change"], "approved");
+    assert_eq!(page.pending().await, [(None, true)]);
     let all = [(None, true), (Some(1), true), (Some(2), true)];
-    assert_eq!(page.pending().await, all);
     let stands: Vec<_> = (page.stands().await.into_iter())
         .map(|(season, _, approved, _)| (season, approved))
         .collect();
@@ -193,7 +192,7 @@ async fn a_shows_approval_is_of_its_seasons_too() {
     assert_eq!(page.approve(Some(2)).await["change"], Value::Null);
 
     page.save(json!({"seasons_kept": [2]})).await.unwrap();
-    assert_eq!(page.pending().await, all[..2]);
+    assert_eq!(page.pending().await, [(None, true)]);
 }
 
 /// What is marked is wanted by Keep alone: the tick is refused, and a save may keep and untick.
@@ -279,7 +278,7 @@ async fn nothing_but_keep_wants_what_is_marked() {
     assert_eq!(plan["not_searched"], "canceled");
     assert_eq!(page.jobs_made().await, jobs);
     assert_eq!(page.seasons().await, seasons);
-    assert_eq!(page.pending().await.len(), 3);
+    assert_eq!(page.stands().await.len(), 3);
 
     page.save(json!({"seasons_kept": [2]})).await.unwrap();
     page.call("title_search", json!({"title_id": title})).await;

@@ -102,7 +102,7 @@ An Automation for finished shows nobody wants more of: at `title.enumerated`, `w
 
 - `cleanup::next` picks, and takes only what it is given: what is approved, the bytes spent, the limit, and what stops a unit. The look and the Task call the same function, so the Task cannot delete what the look would not.
 - A unit larger than what is left of `cleanup.delete_at_most` is passed over. A season is never cut in half.
-- Why a unit was passed over is kept in memory from the last look, and `cleanup_list` serves it as `not_deleted`.
+- Why a unit was passed over is kept in memory from the last look, with how much of the limit was used. `cleanup_list` serves them as `not_deleted` and `limit`.
 
 ### It never waits for the space to come back
 **Chose:** a delete that frees nothing is followed by the next one at once, up to `cleanup.delete_at_most`.
@@ -112,7 +112,7 @@ An Automation for finished shows nobody wants more of: at `title.enumerated`, `w
 ### The limit counts rows of its own
 **Chose:** `cleanup_deleted` has a row for each delete, written in the transaction that lets the files go and marked `ended` in the one that logs the Event. Rows older than a week go.
 **Over:** summing the Events.
-**Because:** `pruning.keep_activity` can be shorter than the limit's week, and a restart between the commit and the delete needs to know what was in hand. `end_cut_short` ends such a row at the next look: it deletes nothing more, and the limit counts the whole of it.
+**Because:** `pruning.keep_activity` can be shorter than the limit's week, and a restart between the commit and the delete needs to know what was in hand. `end_cut_short` ends such a row at the next look: it deletes nothing more, and the limit counts what went.
 
 ### A Title left with nothing is removed
 **Chose:** when the delete took the last live file and nothing is wanted, `remove_emptied` calls `want::remove_title`, the same as a person's Remove, by `bowerbird`. It is an [exception to B1](../behavior-principles.md#b1-no-hidden-behavior).

@@ -2214,6 +2214,14 @@ export type LikelyReplacement = {
   title_id: string;
 };
 
+/** How much of `cleanup.delete_at_most` is used. */
+export type LimitUsed = {
+  /** `cleanup.delete_at_most`. */
+  at_most: SizePer;
+  /** Deleted in the last day or week, whichever `at_most` counts. */
+  bytes: number;
+};
+
 /**
  * A list a person follows, defined in `config/lists/<id>.yaml`. Each film and show on it that
  * Bowerbird does not have becomes a wanted Title.
@@ -2783,17 +2791,6 @@ export type LoggedEvent = {
   /** Files that stay on disk, each with why. */
   kept: string[];
   name: "season.cleaned_up";
-  reason: CleanupReason;
-  season: number;
-  title: Title;
-} | {
-  bytes: number;
-  name: "title.shadow_cleaned_up";
-  reason: CleanupReason;
-  title: Title;
-} | {
-  bytes: number;
-  name: "season.shadow_cleaned_up";
   reason: CleanupReason;
   season: number;
   title: Title;
@@ -3376,7 +3373,7 @@ export type Namesakes = {
 };
 
 /** Why something approved for cleanup stays while room is needed. */
-export type NotDeleted = "over_limit" | "limit_reached" | "not_loaded" | "read_only" | "moving" | "changed" | "shared" | "refused" | "not_found" | "shadow";
+export type NotDeleted = "over_limit" | "limit_reached" | "not_loaded" | "read_only" | "moving" | "changed" | "shared" | "refused" | "not_found";
 
 /**
  * Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent
@@ -4517,6 +4514,8 @@ export type SiteResponseInput = {
 export type SiteText = string | number;
 
 export type Size = string;
+
+export type SizePer = string;
 
 /** Why a run left a film or show out. */
 export type SkipReason = "no_ids" | "removed" | "files_elsewhere" | "unmonitored" | "nothing_wanted" | "ended" | "locked";
@@ -6189,6 +6188,11 @@ export type CleanupApproveOutput = {
 
 export type CleanupListOutput = {
   items: Pending[];
+  /**
+   * What `limit_reached` and `over_limit` were held against. Null until something approved is
+   * looked at.
+   */
+  limit: LimitUsed | null;
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
   /** Across every page. */

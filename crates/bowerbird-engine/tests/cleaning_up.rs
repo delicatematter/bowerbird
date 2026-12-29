@@ -272,6 +272,17 @@ impl Shelf {
         self.engine.enumerate().await.unwrap();
     }
 
+    /// Marks every film, show and season there is.
+    async fn mark_whole(&self) {
+        self.automate(
+            "shows",
+            json!({"name": "Shows", "triggers": ["title.enumerated"],
+                "code": "fn run(event) { [cleanup_mark()] }"}),
+        )
+        .await;
+        self.mark().await;
+    }
+
     async fn approve(&self, title: &TitleId, season: Option<u32>) {
         let input = json!({"title_id": title, "season": season});
         self.call("cleanup_approve", input).await;
@@ -538,6 +549,54 @@ async fn nothing_goes_that_is_not_approved_or_is_kept() {
     assert_eq!(shelf.gone(&before), ["Approved", "Harbor S01E01"]);
 }
 
+/// Season 0 goes as any other, and the timer's approval is a person's. A Keep on the whole show
+/// holds over what was approved of its seasons.
+#[tokio::test]
+async fn the_timer_approves_and_a_kept_show_keeps_every_season() {
+    let shelf = Shelf::new();
+    let seasons: &[(u32, &[usize], i64)] = &[(0, &[10], 90), (1, &[10], 80)];
+    shelf.show("Harbor", seasons).await;
+    let kept = shelf.show("Kept", seasons).await;
+    shelf.mark_whole().await;
+    for season in [0, 1] {
+        shelf.approve(&kept, Some(season)).await;
+    }
+    let keep = json!({"title_id": kept, "keep": true});
+    shelf.call("title_update", keep).await;
+    shelf.disks.set(SHOWS, 0);
+    let before = shelf.files();
+    shelf.engine.approve_marks().await.unwrap();
+    assert_eq!(shelf.settle().await, 0, "its day has not come");
+    (shelf.store)
+        .call(|c| {
+            let at = bowerbird_core::date::timestamp(now() - 14 * DAY);
+            let sql = "UPDATE cleanup SET body = json_set(body, '$.marked_at', ?1)
+                WHERE json_extract(body, '$.marked_at') IS NOT NULL";
+            assert!(c.execute(sql, [at])? > 0);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    shelf.engine.approve_marks().await.unwrap();
+    shelf.settle().await;
+    assert_eq!(shelf.gone(&before), ["Harbor S00E01", "Harbor S01E01"]);
+}
+
+/// A download moving in for season 2 holds back season 2 alone.
+#[tokio::test]
+async fn a_download_of_another_season_holds_nothing_back() {
+    let shelf = Shelf::new();
+    let show = shelf
+        .show("Harbor", &[(1, &[10], 90), (2, &[10], 95)])
+        .await;
+    shelf.approve_all().await;
+    shelf.moving_in(&show, 2).await;
+    shelf.disks.set(SHOWS, 0);
+    let before = shelf.files();
+    shelf.settle().await;
+    assert_eq!(shelf.gone(&before), ["Harbor S01E01"]);
+}
+
 /// The whole show's mark, and one season of it kept.
 #[tokio::test]
 async fn a_kept_season_stays_when_its_whole_show_is_approved() {
@@ -548,14 +607,7 @@ async fn a_kept_season_stays_when_its_whole_show_is_approved() {
             &[(1, &[10, 10], 70), (2, &[10], 80), (3, &[10], 90)],
         )
         .await;
-    shelf
-        .automate(
-            "shows",
-            json!({"name": "Shows", "triggers": ["title.enumerated"],
-                "code": "fn run(event) { [cleanup_mark()] }"}),
-        )
-        .await;
-    shelf.engine.enumerate().await.unwrap();
+    shelf.mark_whole().await;
     shelf.approve(&show, None).await;
     let keep = json!({"title_id": show, "seasons_kept": [2]});
     shelf.call("title_update", keep).await;
@@ -595,6 +647,9 @@ async fn never_more_than_the_limit_goes() {
         why("One too many", None, "limit_reached"),
     ];
     assert_eq!(shelf.passed().await, passed);
+    let listed = shelf.call("cleanup_list", json!({})).await;
+    let used = json!({"bytes": 100, "at_most": "100B/d"});
+    assert_eq!(listed["limit"], used, "what they are held against");
 
     shelf.restart_with(Mode::Active, limits(100, "100B/d"));
     shelf.settle().await;
@@ -865,11 +920,12 @@ async fn the_task_judges_again() {
             "{change}"
         );
         assert!(!shelf.is_removed(&film).await, "{change}");
-        let nothing = "SELECT count(*) FROM task WHERE json_extract(body, '$.state') = 'done'
-            AND json_extract(body, '$.change.kind') = 'title.clean_up'";
-        if change != "shadow" {
-            assert_eq!(shelf.count(nothing).await, 1, "{change}: it ends");
-        }
+        // Refused in Shadow, as a move is.
+        let ended = match change {
+            "shadow" => "SELECT count(*) FROM task WHERE json_extract(body, '$.state') = 'failed'",
+            _ => "SELECT count(*) FROM task WHERE json_extract(body, '$.state') = 'done'",
+        };
+        assert_eq!(shelf.count(ended).await, 1, "{change}: it ends");
     }
 }
 
@@ -939,7 +995,7 @@ async fn what_is_deleted_is_no_longer_wanted() {
 }
 
 /// The last files gone and nothing more wanted: the Title is removed, as a person removes one,
-/// with an Event by Bowerbird. In no other case.
+/// with an Event by Bowerbird. In no other case. An ended show has no new episode to want.
 #[tokio::test]
 async fn a_title_left_empty_and_unwanted_is_removed() {
     let shelf = Shelf::new();
@@ -947,17 +1003,39 @@ async fn a_title_left_empty_and_unwanted_is_removed() {
     let whole = shelf.show("Whole", &[(1, &[10], 90), (2, &[10], 80)]).await;
     let part = shelf.show("Part", &[(1, &[10], 90), (2, &[10], 80)]).await;
     let later = shelf.show("Later", &[(1, &[10], 90)]).await;
+    let ended = shelf.show("Ended", &[(1, &[10], 90)]).await;
+    let ended_part = shelf
+        .show("Ended part", &[(1, &[10], 90), (2, &[10], 80)])
+        .await;
+    for title in [ended.clone(), ended_part.clone()] {
+        (shelf.store)
+            .call(move |c| {
+                let sql = "UPDATE title SET body = json_set(body, '$.status', 'ended')
+                    WHERE id = ?1";
+                assert_eq!(c.execute(sql, [&title])?, 1);
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
     shelf.approve_all().await;
+    let keep = json!({"title_id": ended_part, "seasons_kept": [2]});
+    shelf.call("title_update", keep).await;
     let keep = json!({"title_id": part, "seasons_kept": [2]});
     shelf.call("title_update", keep).await;
     for (title, wanted) in [(&whole, false), (&later, true)] {
         let input = json!({"title_id": title, "new_episodes": wanted});
         shelf.call("title_update", input).await;
     }
+    for title in [&ended, &ended_part] {
+        assert!(shelf.wanted(title).await.1, "New episodes is stored on");
+    }
     shelf.disks.set(FILMS, 0);
     shelf.disks.set(SHOWS, 0);
     shelf.settle().await;
     for (title, name, removed) in [
+        (&ended, "an ended show", true),
+        (&ended_part, "an ended show with a kept season", false),
         (&film, "a film", true),
         (&whole, "every season, new episodes off", true),
         (&part, "a season is kept", false),
@@ -966,7 +1044,7 @@ async fn a_title_left_empty_and_unwanted_is_removed() {
         assert_eq!(shelf.is_removed(title).await, removed, "{name}");
     }
     let events = shelf.events("title.removed").await;
-    assert_eq!(events.len(), 2);
+    assert_eq!(events.len(), 3);
     for (_, event) in events {
         assert_eq!(event["by"], "bowerbird", "{event}");
         assert_eq!(
@@ -1049,43 +1127,23 @@ async fn a_download_or_a_file_with_no_room_deletes_too() {
     }
 }
 
-/// In Shadow nothing goes and nothing is removed: it says once what would, within the limit.
+/// In Shadow nothing is queued, deleted or removed, and Active then deletes with its whole limit.
 #[tokio::test]
-async fn shadow_says_what_it_would_delete_and_deletes_nothing() {
+async fn in_shadow_nothing_is_deleted() {
     let mut shelf = Shelf::over(vec![], limits(100, "20B/d"));
     let film = shelf.film("One", 10, 90).await;
-    let show = shelf.show("Harbor", &[(1, &[10], 80)]).await;
-    shelf.film("Over the limit", 10, 70).await;
+    shelf.show("Harbor", &[(1, &[10], 80)]).await;
     shelf.approve_all().await;
     shelf.disks.set(FILMS, 0);
     shelf.disks.set(SHOWS, 0);
     shelf.restart_with(Mode::Shadow, limits(100, "20B/d"));
     let before = shelf.files();
-    for _ in 0..4 {
-        shelf.look().await;
-    }
+    assert_eq!(shelf.settle().await, 0);
     assert!(shelf.gone(&before).is_empty());
-    assert_eq!(shelf.tasks().await, 0);
-    let said: Vec<_> = (shelf.events("%cleaned_up").await.into_iter())
-        .map(|(name, event)| (name, event["title"]["name"].as_str().unwrap().to_owned()))
-        .collect();
-    assert_eq!(
-        said,
-        [
-            ("title.shadow_cleaned_up".to_owned(), "One".to_owned()),
-            ("season.shadow_cleaned_up".to_owned(), "Harbor".to_owned()),
-        ]
-    );
-    let passed: Vec<_> = shelf
-        .passed()
-        .await
-        .into_iter()
-        .map(|row| row.2.unwrap())
-        .collect();
-    assert_eq!(passed, ["shadow", "shadow", "limit_reached"]);
-    assert!(!shelf.is_removed(&film).await && !shelf.is_removed(&show).await);
+    assert!(!shelf.is_removed(&film).await);
+    assert!(shelf.events("%cleaned_up").await.is_empty());
+    assert_eq!(shelf.passed().await.len(), 2, "both are listed on");
 
-    // Active deletes them, with its whole limit left.
     shelf.restart_with(Mode::Active, limits(100, "20B/d"));
     shelf.settle().await;
     assert_eq!(shelf.gone(&before), ["One", "Harbor S01E01"]);
@@ -1147,7 +1205,8 @@ async fn a_delete_that_fails_part_way_says_what_went() {
 }
 
 /// Bowerbird stops between the commit that lets the files go and their delete, or between their
-/// delete and the Event. The next start says what went, deletes no more, and counts it all.
+/// delete and the Event. The next start says what went and what stayed, deletes no more of it, and
+/// counts what went.
 #[tokio::test]
 async fn a_delete_cut_short_is_ended_and_not_made_again() {
     for deleted in [false, true] {
@@ -1181,24 +1240,34 @@ async fn a_delete_cut_short_is_ended_and_not_made_again() {
         shelf.restart_with(Mode::Active, limits(100, "30B/d"));
         shelf.settle().await;
         let went = ["Harbor S01E01", "Harbor S01E02"];
-        let went = if deleted { &went[..] } else { &[] };
-        assert_eq!(
-            shelf.gone(&before),
-            went,
-            "deleted: {deleted}; not Next: the limit"
-        );
-        let events = shelf.events("season.cleaned_up").await;
-        assert_eq!(events.len(), usize::from(deleted));
+        // 10 are left of the limit, or all 30, and Next is 20.
+        let went = if deleted { &went[..] } else { &["Next S01E01"] };
+        assert_eq!(shelf.gone(&before), went, "deleted: {deleted}");
+        let (_, event) = shelf.events("season.cleaned_up").await.remove(0);
+        assert_eq!(event["title"]["name"], "Harbor");
+        let kept = event["kept"].as_array().unwrap().len();
+        let said = if deleted { (20, 0) } else { (0, 2) };
+        assert_eq!((event["bytes"].as_u64().unwrap(), kept), said);
         assert_eq!(shelf.is_removed(&show).await, deleted);
-        assert_eq!(shelf.passed().await.len(), 1, "only Next is left to go");
-        assert_eq!(shelf.passed().await[0].2.as_deref(), Some("limit_reached"));
+        assert_eq!(
+            shelf.passed().await.len(),
+            usize::from(deleted),
+            "Harbor is off the list"
+        );
     }
 }
 
-/// Films of made-up sizes, dates, marks and limits against the rule in ten lines: what goes is
-/// what it says, whatever comes together.
+/// Films and seasons of made-up sizes, dates, marks, Keeps, disks and limits, with a restart in
+/// the middle, against the rule in ten lines: what goes is what it says, whatever comes together.
 #[tokio::test]
 async fn random_shelves_lose_what_the_rule_says_and_no_more() {
+    struct One {
+        file: String,
+        disk: usize,
+        days: i64,
+        bytes: u64,
+        may_go: bool,
+    }
     for seed in 1..=25_u64 {
         let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let mut random = |below: u64| {
@@ -1207,20 +1276,56 @@ async fn random_shelves_lose_what_the_rule_says_and_no_more() {
             state ^= state << 17;
             state % below
         };
-        let (below, limit) = (random(120), random(200));
-        let shelf = Shelf::over(vec![], limits(below, &format!("{limit}B/d")));
+        let (below, limit) = (random(120), random(300));
+        let limits = limits(below, &format!("{limit}B/d"));
+        let mut shelf = Shelf::over(vec![], limits.clone());
+        // No two come on one day.
+        let mut days: Vec<i64> = (1..=60).collect();
+        let mut day = |at: u64| days.remove(usize::try_from(at).unwrap() % days.len());
+        let mut all = Vec::new();
+        // 0: only marked. 1: approved, then kept. The rest: approved.
         let mut films = Vec::new();
-        for n in 0..8_u64 {
-            let (bytes, days) = (1 + random(60), 100 - 10 * n.cast_signed() + 5);
-            let name = format!("Film {}", random(1000) * 10 + n);
-            let id = shelf
-                .film(&name, usize::try_from(bytes).unwrap(), days)
-                .await;
-            films.push((name, id, bytes, random(4)));
+        for n in 0..6 {
+            let (bytes, days, stands) = (1 + random(60), day(random(60)), random(4));
+            let name = format!("Film {n}");
+            let id = (shelf.film(&name, usize::try_from(bytes).unwrap(), days)).await;
+            films.push((id, stands));
+            all.push(One {
+                file: name,
+                disk: FILMS,
+                days,
+                bytes,
+                may_go: stands > 1,
+            });
         }
-        shelf.mark().await;
-        for (_, id, _, stands) in &films {
-            // 0: only marked. 1: approved, then kept. The rest: approved.
+        let mut shows = Vec::new();
+        for n in 0..3 {
+            let name = format!("Show {n}");
+            let (whole, whole_kept) = (random(2) == 0, random(4) == 0);
+            let seasons: Vec<(u32, usize, i64, u64)> = (0..3)
+                .map(|season| {
+                    let bytes = 1 + usize::try_from(random(60)).unwrap();
+                    (season, bytes, day(random(60)), random(4))
+                })
+                .collect();
+            let files: Vec<[usize; 1]> = seasons.iter().map(|one| [one.1]).collect();
+            let held: Vec<(u32, &[usize], i64)> = (seasons.iter().zip(&files))
+                .map(|(one, files)| (one.0, &files[..], one.2))
+                .collect();
+            let id = shelf.show(&name, &held).await;
+            for (season, bytes, days, stands) in &seasons {
+                all.push(One {
+                    file: format!("{name} S{season:02}E01"),
+                    disk: SHOWS,
+                    days: *days,
+                    bytes: *bytes as u64,
+                    may_go: !whole_kept && *stands != 1 && (whole || *stands > 1),
+                });
+            }
+            shows.push((id, whole, whole_kept, seasons));
+        }
+        shelf.mark_whole().await;
+        for (id, stands) in &films {
             if *stands > 0 {
                 shelf.approve(id, None).await;
             }
@@ -1229,21 +1334,51 @@ async fn random_shelves_lose_what_the_rule_says_and_no_more() {
                 shelf.call("title_update", keep).await;
             }
         }
-        let mut used: u64 = films.iter().map(|film| film.2).sum();
-        let disk = used + random(120);
-        shelf.disks.set(FILMS, disk);
+        for (id, whole, whole_kept, seasons) in &shows {
+            for (season, _, _, stands) in seasons {
+                if *stands > 0 {
+                    shelf.approve(id, Some(*season)).await;
+                }
+                if *stands == 1 {
+                    let keep = json!({"title_id": id, "seasons_kept": [season]});
+                    shelf.call("title_update", keep).await;
+                }
+            }
+            let every_kept = seasons.iter().all(|one| one.3 == 1);
+            if *whole && !every_kept {
+                shelf.approve(id, None).await;
+            }
+            if *whole_kept && !every_kept {
+                let keep = json!({"title_id": id, "keep": true});
+                shelf.call("title_update", keep).await;
+            }
+        }
+        let mut free = [random(120), random(120)];
+        for disk in [FILMS, SHOWS] {
+            let used: u64 = (all.iter().filter(|one| one.disk == disk))
+                .map(|one| one.bytes)
+                .sum();
+            shelf.disks.set(disk, used + free[disk]);
+        }
         let before = shelf.files();
+        for _ in 0..random(3) {
+            shelf.look().await;
+        }
+        shelf.restart_with(Mode::Active, limits);
         shelf.settle().await;
 
+        all.sort_by_key(|one| -one.days);
         let (mut spent, mut goes) = (0, Vec::new());
-        for (name, _, bytes, stands) in &films {
-            if *stands > 1 && disk - used < below && spent + bytes <= limit {
-                spent += bytes;
-                used -= bytes;
-                goes.push(name.clone());
+        for one in &all {
+            if one.may_go && free[one.disk] < below && spent + one.bytes <= limit {
+                spent += one.bytes;
+                free[one.disk] += one.bytes;
+                goes.push(one.file.clone());
             }
         }
         goes.sort_unstable();
-        assert_eq!(shelf.gone(&before), goes, "seed {seed}");
+        let mut gone = shelf.gone(&before);
+        gone.sort_unstable();
+        assert_eq!(gone, goes, "seed {seed}");
     }
 }

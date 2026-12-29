@@ -376,7 +376,7 @@
   },
   {
     "file": "src/pages/Cleanup.tsx",
-    "text": "Its files, x , are deleted permanently when room is needed",
+    "text": "Nothing is deleted now. When room is needed, its files, x , are deleted permanently",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
