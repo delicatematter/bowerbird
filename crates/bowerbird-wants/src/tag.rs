@@ -14,7 +14,7 @@ use crate::want;
 pub struct TitleTag {
     pub tag: Tag,
     pub origin: TagOrigin,
-    /// Whether the Title has it: not one a person took away.
+    /// Whether the title has it: not one a person took away.
     pub shown: bool,
 }
 

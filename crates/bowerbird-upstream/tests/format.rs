@@ -43,7 +43,7 @@ impl Format {
             loses(&mut without);
             // A field read from the wrong key is empty in both.
             let costs = !matches!(at, [one] if self.costs_nothing.contains(one));
-            assert_eq!(whole != without, costs, "{at:?} is read into the Title");
+            assert_eq!(whole != without, costs, "{at:?} is read into the title");
             let with = |value: Option<Value>| {
                 let mut answer = self.answer.clone();
                 for pointer in *at {

@@ -390,7 +390,7 @@ const BOTH: [Of; 2] = [Of::Film, Of::Episode];
 const HOUR: Duration = Duration::from_secs(3_600);
 /// `downloads.stuck_after` by default.
 const LIMIT: Duration = Duration::from_secs(7 * 24 * 3_600);
-const VANISHED: &str = "the Download is gone from the client";
+const VANISHED: &str = "the download is gone from the client";
 
 /// How the first Release fails.
 #[derive(Debug, Clone, Copy)]
@@ -914,7 +914,7 @@ async fn a_stuck_download_with_nothing_else_is_canceled_and_searched_for_once() 
         }
         assert_eq!(offered.feed.searches(), 2, "{of:?}: no daily retry");
         offered.feed_brings(second).await;
-        assert_eq!(offered.taken(), [first, second], "{of:?}: from a Feed");
+        assert_eq!(offered.taken(), [first, second], "{of:?}: from a feed");
         tokio::time::resume();
     }
 }
@@ -1161,7 +1161,7 @@ async fn a_stuck_download_serves_the_clients_why_asked_once_a_poll() {
     assert_eq!(
         listed().await,
         None,
-        "shown Stuck this poll: asked at the next"
+        "shown stuck this poll: asked at the next"
     );
     offered.round().await;
     offered.round().await;
@@ -1348,7 +1348,7 @@ async fn a_ruled_out_pack_is_replaced_once_singles_cover_every_episode() {
     assert_eq!(searched.len(), 2, "{searched:?}");
     for (step, reason, feed) in searched {
         assert!(step.starts_with("job "), "{step}");
-        assert_eq!((reason.as_str(), feed), ("3 Releases found before", false));
+        assert_eq!((reason.as_str(), feed), ("3 releases found before", false));
     }
 }
 
@@ -1503,7 +1503,7 @@ async fn a_client_that_turns_down_adds_is_asked_every_ten_minutes_under_one_warn
         );
         assert_eq!(offered.taken().len(), 8, "{of:?}: an hour, each asked");
         let (open, ..) = offered.client_warning().await.unwrap();
-        assert_eq!(open, raised, "{of:?}: an hour, the same Warning");
+        assert_eq!(open, raised, "{of:?}: an hour, the same warning");
         let logged = offered.logged();
         assert_eq!(client_warnings(&logged), (1, 0), "{of:?}: an hour");
         assert_eq!(refused(logged), [], "{of:?}: an hour");
@@ -1951,7 +1951,7 @@ async fn a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_bring
                 assert_eq!(
                     ruled_out.unwrap(),
                     0,
-                    "{case}: an edit keeping the Levels rules out none"
+                    "{case}: an edit keeping the levels rules out none"
                 );
             }
 
@@ -1964,8 +1964,8 @@ async fn a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_bring
             offered.feed_brings(second).await;
             let replaced = offered.replaced_by();
             let expected = offered.first_by_second(RefusalCause::RuledOut);
-            assert_eq!(replaced, expected, "{case}: from a Feed");
-            assert_eq!(offered.taken(), [first, second], "{case}: from a Feed");
+            assert_eq!(replaced, expected, "{case}: from a feed");
+            assert_eq!(offered.taken(), [first, second], "{case}: from a feed");
             assert_eq!(
                 offered.title_list_refusals().await,
                 [],
@@ -1989,7 +1989,7 @@ async fn a_change_that_still_takes_a_running_download_keeps_it() {
     let invalid = offered.edited("up", json!([]), None);
     let up = ProfileId::new("up");
     let ruled_out = offered.engine.ruled_out_by_edit(&up, &invalid).await;
-    assert_eq!(ruled_out.ok(), Some(0), "invalid Levels");
+    assert_eq!(ruled_out.ok(), Some(0), "invalid levels");
 
     let widened = json!([
         { "resolution": "1080p", "max": "50GB/h" },
@@ -2010,7 +2010,7 @@ async fn a_change_that_still_takes_a_running_download_keeps_it() {
     offered.assert_kept("points").await;
 
     offered.set_profile("also-up").await;
-    offered.assert_kept("another Profile").await;
+    offered.assert_kept("another profile").await;
 }
 
 /// A Profile kept for one Release never passes the next unjudged: back on that Profile, a

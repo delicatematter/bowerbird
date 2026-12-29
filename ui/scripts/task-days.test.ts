@@ -9,7 +9,7 @@ const now = new Date(2026, 11, 30, 22, 0).getTime();
 const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString();
 const task = (not_before: string | null, waits: TaskWait | null = null) => ({ not_before, waits });
 
-test("a waiting Task is under the day it starts, and one that may start is under today", () => {
+test("a waiting task is under the day it starts, and one that may start is under today", () => {
   const due = task(null);
   const passed = task(at(29, 12));
   const held = task(at(29, 12), { why: "rate_limited", until: at(30, 23) });

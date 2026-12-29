@@ -134,7 +134,7 @@ export function NameRules() {
                 <Named changed={key in draft.settings} was={String(stored[fileName(kind)])} format={format} example={nameExample(fileName(kind), format)} why={pinned(key)} refused={refused} />
                 <td className="row-actions">
                   {!pinned(key) && (
-                    <ButtonSecondary label={`Edit ${rest(kind)}`} onClick={() => setOpen({ at: kind })}>
+                    <ButtonSecondary label={`Edit ${rest(kind).toLowerCase()}`} onClick={() => setOpen({ at: kind })}>
                       Edit
                     </ButtonSecondary>
                   )}

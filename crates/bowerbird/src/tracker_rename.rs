@@ -35,7 +35,7 @@ impl Renamed {
                 adapters = self.adapters,
                 settings = self.settings,
                 seeding = self.seeding,
-                "Indexers renamed to Trackers"
+                "Indexers renamed to trackers"
             );
         }
     }

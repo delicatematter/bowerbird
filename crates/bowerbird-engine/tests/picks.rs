@@ -243,14 +243,14 @@ async fn a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now()
     let low = row(&listed, LOW);
     assert_eq!(
         (&low["ruled_out"], &low["pickable"], &low["best"]),
-        (&json!("Outside the Profile"), &json!(true), &json!(false)),
+        (&json!("Outside the profile"), &json!(true), &json!(false)),
         "listed"
     );
-    assert_eq!(low["rule"], Value::Null, "listed: the Profile is no Rule");
+    assert_eq!(low["rule"], Value::Null, "listed: the profile is no rule");
     let other = row(&listed, OTHER);
     assert_eq!(
         (&other["ruled_out"], &other["pickable"]),
-        (&json!("Other Title"), &json!(true)),
+        (&json!("Other title"), &json!(true)),
         "listed: a person may know better"
     );
     assert_eq!(h.tracker.searches(), 1, "listed");
@@ -281,8 +281,8 @@ async fn a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now()
     for at in (MINUTE..DAY).step_by(common::LOOK) {
         h.run(start + at).await;
     }
-    assert_eq!(h.taken(), [LOW], "kept: a better Release replaces no pick");
-    assert_eq!(h.tracker.searches(), 1, "kept: a done Want is not searched");
+    assert_eq!(h.taken(), [LOW], "kept: a better release replaces no pick");
+    assert_eq!(h.tracker.searches(), 1, "kept: a done want is not searched");
 
     h.call("title_search", json!({ "title_id": added["title"]["id"] }))
         .await;
@@ -397,7 +397,7 @@ async fn a_pick_of_no_release_one_not_listed_or_an_agents_of_another_film_is_ref
             ErrorKind::NotFound,
             "",
         ),
-        (agent(), OTHER, ErrorKind::Conflict, "Other Title"),
+        (agent(), OTHER, ErrorKind::Conflict, "Other title"),
     ] {
         let refused = h.add_as(caller, name).await.unwrap_err();
         assert_eq!(refused.kind, kind, "{name:?}: {refused:?}");
@@ -589,7 +589,7 @@ async fn a_canceled_downloads_release_is_taken_again_only_by_a_pick_or_once_forg
     for at in (0..2 * DAY).step_by(common::LOOK) {
         h.run(start + 4 * MINUTE + at).await;
     }
-    assert_eq!(h.taken(), [BEST], "the Feed");
+    assert_eq!(h.taken(), [BEST], "the feed");
     let search = json!({ "title_id": added["title"]["id"] });
     h.call("title_search", search.clone()).await;
     let start = start + 2 * DAY;
@@ -733,7 +733,7 @@ async fn search_now_and_a_profile_change_keep_a_running_pick() {
     let input = json!({ "title_id": got["want"]["title"]["id"], "profile_id": "any" });
     h.call("title_set_profile", input).await;
     let after = h.want(&added["id"]).await["want"]["picked"].clone();
-    assert_eq!(after, picked, "the Profile change");
+    assert_eq!(after, picked, "the profile change");
     let change = h.last_change().await;
     assert!(change.contains("1 downloading, pick kept"), "{change}");
 

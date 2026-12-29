@@ -341,9 +341,9 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
     poller.round(bowerbird_compare::IMPORT_EVERY).await;
     let salt_road = want_of(&world.store, "Salt Road", 2026, 910004).await;
     assert_eq!(
-        salt_road.expect("the next hourly run gives it its Want").1,
+        salt_road.expect("the next hourly run gives it its want").1,
         Some(ProfileId::new("1080p-lossless")),
-        "the Profile confirmed for its quality profile"
+        "the profile confirmed for its quality profile"
     );
     assert_eq!(
         want_of(&world.store, "Lantern Bay", 2025, 910001)
@@ -351,7 +351,7 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
             .unwrap()
             .1,
         Some(ProfileId::new("1080p-compressed")),
-        "a person's Profile stands"
+        "a person's profile stands"
     );
     assert_eq!(
         want_of(&world.store, "Copper Hill", 2023, 910003)
@@ -359,7 +359,7 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
             .unwrap()
             .0,
         WantState::Canceled,
-        "a canceled Want stays canceled"
+        "a canceled want stays canceled"
     );
 }
 
@@ -563,7 +563,7 @@ async fn compare_begins_once_the_import_is_in_and_a_feed_is_read() {
     // The case, a Media path to import into, a Feed read, a Task still queued.
     for (case, path, feed, queued, compared) in [
         ("the import was refused", false, true, None, false),
-        ("no Feed read", true, false, None, false),
+        ("no feed read", true, false, None, false),
         (
             "a search of what is missing waits",
             true,

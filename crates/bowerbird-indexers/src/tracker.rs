@@ -12,24 +12,24 @@ use serde_json::{Value, json};
 
 use bowerbird_core::{PlacementRule, SeedingRule};
 
-/// A Tracker, defined in `config/trackers/<id>.yaml`. Its own keys are flat; the page groups them.
+/// A tracker, defined in `config/trackers/<id>.yaml`. Its own keys are flat; the page groups them.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[schemars(extend("x-order" = OWN_KEYS))]
 #[schemars(extend("additionalProperties" = json!({
     "$ref": "#/$defs/SecretName",
-    "description": "The keys or passwords this site needs.\n\nEach under the name its Adapter \
-        gives it, like `api_key`. Each is kept as a Secret, and the Adapter never sees its value.",
+    "description": "The keys or passwords this site needs.\n\nEach under the name its adapter \
+        gives it, like `api_key`. Each is kept as a secret, and the adapter never sees its value.",
 })))]
 pub struct Tracker {
     /// Use this site.
     ///
-    /// When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
-    /// Secrets stay.
+    /// When off, Bowerbird never calls it: no search, no feed, no sign-in. Its settings and
+    /// secrets stay.
     #[serde(default = "default_true")]
     pub enabled: bool,
     /// The site's address.
     ///
-    /// Bowerbird may always reach this host, as well as the hosts its Adapter lists.
+    /// Bowerbird may always reach this host, as well as the hosts its adapter lists.
     #[schemars(example = "https://tracker.example/")]
     pub url: String,
     /// An HTTP proxy every call to this site goes through.
@@ -38,46 +38,46 @@ pub struct Tracker {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "http://127.0.0.1:3128")]
     pub proxy: Option<String>,
-    /// The Adapter that talks to this site.
+    /// The adapter that talks to this site.
     ///
-    /// One of those under Adapters.
+    /// One of those under adapters.
     #[schemars(example = "example-tracker".to_owned())]
     pub adapter: AdapterId,
     /// The site's name.
     ///
-    /// Every page calls the Tracker by it. A new one needs it; one saved without goes by its
-    /// Adapter's name.
+    /// Every page calls the tracker by it. A new one needs it; one saved without goes by its
+    /// adapter's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "Example Tracker")]
     pub name: Option<String>,
-    /// The values its Adapter asks for that are no Secret.
+    /// The values its adapter asks for that are no secret.
     ///
-    /// By name, as the Adapter's `variables` lists them.
+    /// By name, as the adapter's `variables` lists them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(example = BTreeMap::from([("key_header", "X-Api-Key")]))]
     pub variables: BTreeMap<String, String>,
     /// How often to call this site.
     ///
-    /// If empty, the limit its Adapter sets, or else 10 requests a minute with at most 5 at once.
+    /// If empty, the limit its adapter sets, or else 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
-    /// When Bowerbird removes this Tracker's downloads.
+    /// When Bowerbird removes this tracker's downloads.
     ///
-    /// If empty, Unmanaged.
+    /// If empty, unmanaged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seeding: Option<SeedingRule>,
-    /// Cross-seed downloads from your other Trackers to this one.
+    /// Cross-seed downloads from your other trackers to this one.
     #[serde(default, skip_serializing_if = "CrossSeeding::is_default")]
     pub cross_seeding: CrossSeeding,
     /// At `10%` done, stopping a download counts as a hit and run.
     ///
     /// A share of the whole torrent. From there on Bowerbird never cancels it for a better
-    /// Release: it marks the Title `search_again` and searches once it is done. If empty, what
-    /// its Adapter sets, or else a download may always be canceled.
+    /// release: it marks the title `search_again` and searches once it is done. If empty, what
+    /// its adapter sets, or else a download may always be canceled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = Percent::whole(10))]
     pub hit_and_run_threshold: Option<Percent>,
-    /// Check this site's newest Releases regularly.
+    /// Check this site's newest releases regularly.
     ///
     /// It takes any that are wanted. When off, nothing asks this site by itself: only a search
     /// you or an agent start, and the first search for something new.
@@ -88,29 +88,29 @@ pub struct Tracker {
     pub pages_per_search: u32,
     /// The films and shows it is searched for.
     ///
-    /// Its Feed's Releases count only for these too. Narrows the Kinds its Adapter searches; if
+    /// Its feed's releases count only for these too. Narrows the kinds its adapter searches; if
     /// empty, every one of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub search_for: Vec<PlacementRule>,
-    /// Points added to the score of its Releases of films.
+    /// Points added to the score of its releases of films.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub film_points: i64,
-    /// Points added to the score of its Releases of shows.
+    /// Points added to the score of its releases of shows.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub show_points: i64,
     /// The site's number in Prowlarr, if it is reached through one.
     ///
-    /// Bowerbird sets it, and keeps this Tracker's `name`, `url`, `adapter`, `variables` and
-    /// `api_key` as Prowlarr has them. Once Prowlarr has no such site, the Tracker goes.
+    /// Bowerbird sets it, and keeps this tracker's `name`, `url`, `adapter`, `variables` and
+    /// `api_key` as Prowlarr has them. Once Prowlarr has no such site, the tracker goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prowlarr: Option<u32>,
-    /// Every other key: the Secret of each secret variable of its Adapter.
+    /// Every other key: the secret of each secret variable of its adapter.
     #[serde(flatten)]
     pub access: BTreeMap<String, SecretName>,
 }
 
 text_enum! {
-    /// What of a Release must be the very same to cross-seed it.
+    /// What of a release must be the very same to cross-seed it.
     pub enum CrossSeedMatch ("match") {
         /// Every file.
         Strict = "strict",
@@ -119,23 +119,23 @@ text_enum! {
     }
 }
 
-/// A Tracker's `cross_seeding`.
+/// A tracker's `cross_seeding`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["enabled", "match", "max_download"]))]
 pub struct CrossSeeding {
-    /// Cross-seeds downloads from your other Trackers to this one.
+    /// Cross-seeds downloads from your other trackers to this one.
     ///
-    /// This Tracker may count each one as a full download. Once a download is placed, a Release
-    /// of this Tracker with the very same files is added to the download client over them.
+    /// This tracker may count each one as a full download. Once a download is placed, a release
+    /// of this tracker with the very same files is added to the download client over them.
     pub enabled: bool,
     /// `strict` takes only the very same files.
     ///
-    /// `partial` also takes a Release with the same video and downloads its other files, into a
+    /// `partial` also takes a release with the same video and downloads its other files, into a
     /// folder of its own that holds hard links to the videos.
     #[serde(rename = "match", default = "strict")]
     pub takes: CrossSeedMatch,
-    /// The most to download for one Release, with `partial`.
+    /// The most to download for one release, with `partial`.
     #[serde(default = "default_max_download")]
     #[schemars(extend("minimum" = 1))]
     pub max_download: Size,
@@ -458,13 +458,13 @@ mod tests {
         let plain = tracker(json!({}));
         assert!(!plain.used_for(&film, &[Kind::Show]));
         assert!(plain.used_for(&show, &[Kind::Show]));
-        assert!(plain.used_for(&film, &[]), "a Feed-only adapter");
+        assert!(plain.used_for(&film, &[]), "a feed-only adapter");
         let films = tracker(json!({"search_for": [{"kind": "film"}]}));
         assert!(!films.used_for(&film, &[Kind::Show]));
         assert!(!films.used_for(&show, &[Kind::Show]));
-        assert!(films.used_for(&film, &[]), "a Feed-only adapter");
+        assert!(films.used_for(&film, &[]), "a feed-only adapter");
         assert!(films.searched_for(&film, &[Kind::Film]));
-        assert!(!films.searched_for(&film, &[]), "a Feed-only adapter");
+        assert!(!films.searched_for(&film, &[]), "a feed-only adapter");
         assert!(!films.searched_for(&show, &[Kind::Film, Kind::Show]));
     }
 

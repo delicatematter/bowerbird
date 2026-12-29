@@ -747,7 +747,7 @@ async fn a_target_cleared_while_collecting_an_upgrade_takes_nothing() {
     assert_eq!(
         h.last_title_change().await.as_deref(),
         Some("profile p → q · nothing collected fits · searching 1 for better"),
-        "ends as any upgrade that finds nothing better, and searches as any new Profile"
+        "ends as any upgrade that finds nothing better, and searches as any new profile"
     );
     let got = h
         .call(
@@ -785,7 +785,7 @@ async fn it_collects_until_the_wait_ends_from_the_first_better_release() {
     assert_eq!(
         (choosing.releases, choosing.best.as_str(), choosing.level),
         (2, "Dune.S01E01.2160p.BluRay.x265-B", 1),
-        "what the Want page shows"
+        "what the want page shows"
     );
     let input = json!({ "want_id": want.want.id });
     let got = h.call("title_read", input).await.unwrap();
@@ -873,7 +873,7 @@ async fn a_search_by_hand_during_a_wait_chooses_at_once() {
         let h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
-        assert_eq!(h.choose_at().await, Some(start + HOUR), "the Feed's wait");
+        assert_eq!(h.choose_at().await, Some(start + HOUR), "the feed's wait");
         h.tracker.find(vec![offer("B", "2160p", found_gb, start)]);
 
         let input = json!({ "title_id": h.title_id });
@@ -974,7 +974,7 @@ async fn a_profile_change_while_choosing_takes_the_best_at_once() {
         } else {
             h.tracker.publish(vec![a, b]);
             h.engine.follow(start).await;
-            assert_eq!(h.jobs("running").await, 1, "the Feed's Job, not yet judged");
+            assert_eq!(h.jobs("running").await, 1, "the feed's job, not yet judged");
         }
 
         let input = json!({ "title_id": h.title_id, "profile_id": to });
@@ -1020,7 +1020,7 @@ async fn judging_what_was_collected_is_not_a_search() {
         }
         h.tick(start + HOUR).await;
         assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
-        assert_eq!(h.searched_at().await, searched, "new Profile {new_profile}");
+        assert_eq!(h.searched_at().await, searched, "new profile {new_profile}");
         assert_eq!(h.tracker.searches(), 0);
     }
 }
@@ -1217,9 +1217,9 @@ async fn decide_the_job_and_the_want_page_rank_alike() {
     h.at(start, releases.clone()).await;
     let [choosing] = h.want().await.choosing.try_into().unwrap();
     let shown: Vec<&String> = choosing.collected.iter().map(|r| &r.name).collect();
-    assert_eq!(shown, order, "the Want page");
+    assert_eq!(shown, order, "the want page");
     h.tick(start + HOUR).await;
-    assert_eq!(h.taken(), std::slice::from_ref(&proper.name), "the Job");
+    assert_eq!(h.taken(), std::slice::from_ref(&proper.name), "the job");
     for way in [Way::Feed, Way::Search] {
         let h = Harness::new(way, profile(json!([{"resolution": "any"}])))
             .await
@@ -1297,7 +1297,7 @@ async fn a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once() {
         assert_eq!(
             h.tracker.searches(),
             1,
-            "done {done}: the Indexer was asked"
+            "done {done}: the indexer was asked"
         );
         assert_eq!(
             h.taken(),
@@ -1369,7 +1369,7 @@ async fn title_read_says_why_a_file_meets_no_level() {
     };
     assert_eq!(file().await, (json!(1), Value::Null), "p: met");
     h.set_title_profile("s").await;
-    assert_eq!(file().await, (Value::Null, json!("no Level for 720p")));
+    assert_eq!(file().await, (Value::Null, json!("no level for 720p")));
 }
 
 /// The Title page reads a held episode's upgrade from `title_read`: searching, then
@@ -1402,7 +1402,7 @@ async fn title_read_serves_a_held_episodes_running_upgrade() {
     assert_eq!(searching["want"]["state"], "may_return");
     assert_eq!(
         searching["upgrading"], true,
-        "the Library card says Upgrading"
+        "the library card says Upgrading"
     );
     let plan = json!({ "title_id": h.title_id, "plan": true });
     let planned = h.call("title_search", plan.clone()).await.unwrap();
@@ -1440,7 +1440,7 @@ async fn title_read_serves_a_held_episodes_running_upgrade() {
     assert_eq!(
         placed["downloads"],
         json!([]),
-        "the progress went with the Job"
+        "the progress went with the job"
     );
     let files = placed["media_files"].as_array().unwrap();
     assert_eq!(files.len(), 1);
@@ -1460,13 +1460,13 @@ async fn a_held_titles_collecting_upgrade_is_judged_again_under_a_new_profile() 
     h.tick(start).await;
     assert_eq!(h.jobs("failed").await, 1, "its search found nothing");
     h.at(start, vec![offer("A", "1080p", 8, start)]).await;
-    assert_eq!(h.choose_at().await, Some(start + HOUR), "the Feed's wait");
+    assert_eq!(h.choose_at().await, Some(start + HOUR), "the feed's wait");
 
     h.set_title_profile("now").await;
     assert_eq!(
         h.last_title_change().await.as_deref(),
         Some("profile q → now · taking Dune.S01E01.1080p.BluRay.x265-A"),
-        "the Job taken is not also downloading, unchanged"
+        "the job taken is not also downloading, unchanged"
     );
     h.tick(start).await;
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
@@ -1502,10 +1502,10 @@ async fn a_feed_release_waits_for_the_search_job_that_holds_its_part() {
 
     h.tracker.publish(vec![offer("A", "1080p", 8, start)]);
     h.engine.follow(start).await;
-    assert_eq!(h.jobs("running").await, 1, "no second Job");
+    assert_eq!(h.jobs("running").await, 1, "no second job");
     h.restart();
     h.tick(start).await;
-    assert_eq!(h.episode_searches(), 1, "the Job still searched");
+    assert_eq!(h.episode_searches(), 1, "the job still searched");
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
@@ -1522,7 +1522,7 @@ async fn a_search_job_judges_a_feed_release_with_what_it_finds() {
     h.tracker.publish(vec![offer("A", "1080p", 8, start)]);
     h.engine.follow(start).await;
     h.tick(start).await;
-    assert_eq!(h.tracker.searches(), 1, "searched, not only the Feed's");
+    assert_eq!(h.tracker.searches(), 1, "searched, not only the feed's");
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"], "the larger");
 }
 
@@ -1539,12 +1539,12 @@ async fn a_search_asked_before_a_feeds_job_judges_keeps_the_feeds_release() {
     assert_eq!(
         h.jobs("running").await,
         0,
-        "the new Profile's search found nothing"
+        "the new profile's search found nothing"
     );
     let later = start + MINUTE;
     h.tracker.publish(vec![offer("A", "1080p", 8, later)]);
     h.engine.follow(later).await;
-    assert_eq!(h.jobs("running").await, 1, "the Feed's Job, not yet judged");
+    assert_eq!(h.jobs("running").await, 1, "the feed's job, not yet judged");
     let answer = h
         .call("title_search", json!({ "title_id": h.title_id }))
         .await
@@ -1568,7 +1568,7 @@ async fn reopening_a_done_want_searches_its_file_at_once() {
     assert_eq!(
         h.jobs("failed").await,
         1,
-        "the new Profile's search found nothing"
+        "the new profile's search found nothing"
     );
     h.tracker.find(vec![offer("A", "1080p", 8, start)]);
     let before = h.episode_searches();
@@ -1629,9 +1629,9 @@ async fn without_an_indexer_nothing_is_searched_for_better() {
     let answer = h.set_title_profile("q").await;
     assert_eq!(
         h.last_title_change().await.as_deref(),
-        Some("profile p → q · not searched: no Tracker")
+        Some("profile p → q · not searched: no tracker")
     );
-    assert_eq!(answer["change"], "profile p → q · not searched: no Tracker");
+    assert_eq!(answer["change"], "profile p → q · not searched: no tracker");
     assert_eq!(answer["not_searched"], "no_tracker");
     assert_eq!(answer["jobs"], json!([]));
     let refused = h
@@ -1662,7 +1662,7 @@ async fn title_search_searches_a_held_episode_its_profile_wants_better_than() {
     assert_eq!(searched["part_ids"], part_ids);
     assert_eq!(h.jobs("running").await, 1);
     let again = h.call("title_search", plan).await.unwrap();
-    assert_eq!(again["part_ids"], json!([]), "a running Job holds it");
+    assert_eq!(again["part_ids"], json!([]), "a running job holds it");
 }
 
 /// The tracker, but once armed its next search waits for `open`: the worker has read the
@@ -2241,7 +2241,7 @@ async fn a_restart_between_placing_and_the_next_decide_keeps_the_feeds_better_re
             h.restart();
         }
         h.engine.tick_at(later + MINUTE).await.unwrap();
-        assert_eq!(h.jobs("running").await, 1, "{cut:?}: a Feed's Job waits");
+        assert_eq!(h.jobs("running").await, 1, "{cut:?}: a feed's job waits");
         if cut == Cut::Judged {
             h.restart();
         }
@@ -2271,7 +2271,7 @@ async fn a_placed_jobs_alternative_no_better_than_its_file_starts_nothing() {
         h.tick(at).await;
     }
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
-    assert_eq!(h.jobs("running").await, 0, "no Job for it");
+    assert_eq!(h.jobs("running").await, 0, "no job for it");
 }
 
 /// A Feed's better Release that lands while the Job places is kept too, and taken
@@ -2330,7 +2330,7 @@ async fn a_feeds_better_release_is_kept_beside_a_full_list_of_alternatives() {
             "Dune.S01E01.1080p.BluRay.x265-A",
             "Dune.S01E01.2160p.BluRay.x265-B"
         ],
-        "the Feed's 2160p, once the 1080p is held"
+        "the feed's 2160p, once the 1080p is held"
     );
 }
 
@@ -2430,7 +2430,7 @@ async fn a_title_search_takes_a_copy_scoring_the_minimum_increase_more() {
             }
         }
     });
-    ran.await.expect("the Task ends once its search has");
+    ran.await.expect("the task ends once its search has");
 
     assert_eq!(h.tracker.searches(), 1);
     assert_eq!(h.taken(), [web_name("A", true)]);

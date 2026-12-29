@@ -94,7 +94,7 @@ async fn every_setting_and_config_kind_has_one_settings_subpage() {
     placed.sort();
     assert_eq!(
         placed, kinds,
-        "each Config kind on exactly one page in ui/src/settings-homes.json"
+        "each config kind on exactly one page in ui/src/settings-homes.json"
     );
 }
 
@@ -116,9 +116,9 @@ async fn every_tracker_field_has_one_section_on_its_page() {
         .expect("config_schema answers");
     let mut fields: Vec<&str> = schemas["fields"]["tracker"]
         .as_array()
-        .expect("the tracker kind has Fields")
+        .expect("the tracker kind has fields")
         .iter()
-        .map(|field| field["key"].as_str().expect("a Field has a key"))
+        .map(|field| field["key"].as_str().expect("a field has a key"))
         .collect();
     fields.sort_unstable();
     // The Site section ends with the keys its Adapter names.
@@ -127,6 +127,6 @@ async fn every_tracker_field_has_one_section_on_its_page() {
     drawn.sort_unstable();
     assert_eq!(
         drawn, fields,
-        "each tracker Field in ui/src/tracker-sections.json"
+        "each tracker field in ui/src/tracker-sections.json"
     );
 }

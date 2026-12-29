@@ -58,7 +58,7 @@ impl Placer for FilePlacer {
                 .map_err(|_| OperationError::new(ErrorKind::Internal, "the probe panicked"))?;
             probed.map_err(|error| {
                 OperationError::new(ErrorKind::Unavailable, format!("probing: {error}"))
-                    .with_hint("check the Media path exists and the process may write to it")
+                    .with_hint("check the media path exists and the process may write to it")
             })
         }
         .boxed()

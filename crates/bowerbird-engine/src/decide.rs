@@ -394,7 +394,7 @@ fn narrower_first(judged: &mut [Judged], wanted: &Wanted<'_>) {
                 labels(wanted, &pack.held)
             )
         } else {
-            "a pack of several seasons, and a narrower Release holds what it would bring".to_owned()
+            "a pack of several seasons, and a narrower release holds what it would bring".to_owned()
         };
         let waits =
             (pack.held.iter()).any(|id| wanted.holders.get(id) == Some(&Holder::Unsearched));
@@ -635,9 +635,9 @@ pub(crate) fn mark_held(missed: &mut Missed, held_from: &[String]) {
     }
 }
 
-/// "1 Release", "5 Releases".
+/// "1 release", "5 releases".
 pub(crate) fn releases_words(n: usize) -> String {
-    format!("{n} {}", if n == 1 { "Release" } else { "Releases" })
+    format!("{n} {}", if n == 1 { "release" } else { "releases" })
 }
 
 /// [`CompiledProfile::fit_words`], then the Release's language when the list holds several.
@@ -851,7 +851,7 @@ pub(crate) fn judge_offered(
     let fit = match fit {
         Err(unmet) if !decision.rejects_at_any_size() => {
             let reason = format!(
-                "meets no Level of {}: {quality}, {}",
+                "meets no level of {}: {quality}, {}",
                 profile.id(),
                 profile.unmet_words(unmet, measured)
             );
@@ -1053,16 +1053,16 @@ impl PackParts {
             let parts = labels(wanted, &taking);
             let why = match (count < 2, better.is_empty()) {
                 (true, true) => format!(
-                    "a full season, and only {parts} is missing: its own Release is waited for"
+                    "a full season, and only {parts} is missing: its own release is waited for"
                 ),
                 (true, false) => format!(
-                    "a full season that would only bring {parts}: its own Release is waited for"
+                    "a full season that would only bring {parts}: its own release is waited for"
                 ),
                 (false, true) => format!(
-                    "only {parts} are missing, one per season: their own Releases are waited for"
+                    "only {parts} are missing, one per season: their own releases are waited for"
                 ),
                 (false, false) => format!(
-                    "a pack that would only bring {parts}, one per season: their own Releases are waited for"
+                    "a pack that would only bring {parts}, one per season: their own releases are waited for"
                 ),
             };
             return rejected(why, RuledOut::OneMissing);
@@ -1259,7 +1259,7 @@ pub(crate) fn betters(
 /// pack is read as [`Wanted::pack_for`] says.
 #[allow(
     clippy::too_many_arguments,
-    reason = "each is a separate fact about the Title's Parts that Decide, a pick and a search read"
+    reason = "each is a separate fact about the title's parts that `decide`, a pick and a search read"
 )]
 pub(crate) fn held(
     parsed: &ParsedRelease,
@@ -1296,7 +1296,7 @@ pub(crate) fn held(
         return Err(not_held("names no episode".into()));
     }
     match named {
-        Named::NoPart => return Err(not_held("names no Part: no aired season has it".into())),
+        Named::NoPart => return Err(not_held("names no part: no aired season has it".into())),
         Named::Unsure(readings) => {
             let own =
                 (readings.iter().filter_map(Reading::part)).any(|p| job_parts.contains(&p.id));
@@ -1311,7 +1311,7 @@ pub(crate) fn held(
     if !held.iter().any(|part| job_parts.contains(&part.id)) {
         return Err(not_held(match own.as_slice() {
             [part] => format!("does not hold {}", label(part)),
-            own => format!("holds none of the Job's {} Parts", own.len()),
+            own => format!("holds none of the job's {} parts", own.len()),
         }));
     }
     for part in &held {
@@ -1501,7 +1501,7 @@ pub(crate) fn span_words(labels: impl IntoIterator<Item = String>) -> String {
 /// A pack's Unsure readings: "S06E01 to S06E16 or alternate S06E01 to alternate S06E16".
 pub(crate) fn unsure_pack_words(readings: &[PackReading<'_>]) -> String {
     if readings.is_empty() {
-        return "no Episode order has every file".to_owned();
+        return "no episode order has every file".to_owned();
     }
     let words: Vec<String> = (readings.iter())
         .map(|reading| span_words(reading.episodes.iter().map(|(_, one)| reading_label(one))))
@@ -1974,7 +1974,7 @@ mod tests {
             (
                 "Show.S02E02.1080p.WEB-DL-G",
                 &[6, 7],
-                Err("holds none of the Job's 2 Parts"),
+                Err("holds none of the job's 2 parts"),
             ),
             // BEHAVIORS.md 10.1: no pack while its season still airs.
             (
@@ -2135,13 +2135,13 @@ mod tests {
         let (judged, best) = run_show(&HashMap::new(), &HashMap::new(), &names);
         assert!(
             matches!(best, Some(0 | 2)),
-            "a pack of a lower Level loses: {judged:?}"
+            "a pack of a lower level loses: {judged:?}"
         );
         assert_eq!(judged[1].held, [part_id(9), part_id(10)]);
 
         let names = ["Show.S04.480p.HDTV-B", "Show.S04E02.1080p.WEB-DL-C"];
         let (judged, best) = run_show(&HashMap::new(), &HashMap::new(), &names);
-        assert_eq!(best, Some(1), "the pack meets no Level: {judged:?}");
+        assert_eq!(best, Some(1), "the pack meets no level: {judged:?}");
         assert_eq!(judged[1].held, [part_id(10)]);
     }
 
@@ -2544,7 +2544,7 @@ mod tests {
         assert_eq!(judged[0].ruled_out, Some(RuledOut::OneMissing));
         assert_eq!(
             judged[0].reason,
-            "only S07E09 and S09E09 are missing, one per season: their own Releases are waited for"
+            "only S07E09 and S09E09 are missing, one per season: their own releases are waited for"
         );
         assert_eq!(judged[1].outcome, StepOutcome::Rejected, "{judged:?}");
         assert_eq!(judged[1].ruled_out, Some(RuledOut::OneMissing));
@@ -2718,7 +2718,7 @@ mod tests {
         assert_eq!(name_of(&judged, best), Some(SEASON_FIVE), "{judged:?}");
         assert_eq!(
             judged[0].reason,
-            "a pack of several seasons, and a narrower Release holds what it would bring"
+            "a pack of several seasons, and a narrower release holds what it would bring"
         );
     }
 
@@ -2908,13 +2908,13 @@ mod tests {
         assert_eq!(judged[3].outcome, StepOutcome::Rejected);
         assert_eq!(
             judged[3].reason,
-            "meets no Level of test: WEB-DL 2160p, no Level for 2160p"
+            "meets no level of test: WEB-DL 2160p, no level for 2160p"
         );
         assert_eq!(judged[4].outcome, StepOutcome::Rejected);
         assert_eq!(
             judged[4].decision.as_ref().map(|d| d.rules.len()),
             Some(bowerbird_profiles::RULE_CHAIN.len()),
-            "every Rule runs after a reject"
+            "every rule runs after a reject"
         );
         assert_eq!(judged[5].reason, "Level 2, 720p, revision 2");
     }
@@ -3048,7 +3048,7 @@ mod tests {
             Vec::new(),
             Vec::new(),
         );
-        let best = miss.best.expect("a closest Release");
+        let best = miss.best.expect("a closest release");
         assert_eq!(best.lacked.as_deref(), Some("50GB/h, max 45GB/h"));
         let (judged, _) = run_film(
             &profile,
@@ -3067,7 +3067,7 @@ mod tests {
         );
         assert_eq!(
             miss.best.and_then(|best| best.lacked).as_deref(),
-            Some("no Level for 720p")
+            Some("no level for 720p")
         );
     }
 
@@ -3094,7 +3094,7 @@ mod tests {
                 Vec::new(),
             );
             mark_held(&mut miss, from);
-            miss.best.expect("a closest Release").held
+            miss.best.expect("a closest release").held
         };
         assert!(held(&["dune.2021.1080p.web-dl-b".to_owned()]));
         assert!(!held(&["Dune.2021.2160p.REMUX-A".to_owned()]));
@@ -3480,11 +3480,11 @@ mod tests {
         }
         let one = listed("other", NAME, bytes + 180 * MB);
         let (_, _, held_as) = against(&known, &file_list(&one, none), one);
-        assert_eq!(held_as, None, "its own Tracker, at another size");
+        assert_eq!(held_as, None, "its own tracker, at another size");
         let mut one = listed("other", NAME, bytes);
         one.bytes = None;
         let (_, _, held_as) = against(&known, &file_list(&one, none), one);
-        assert_eq!(held_as, Some(HeldAs::Kept), "its own Tracker, no size");
+        assert_eq!(held_as, Some(HeldAs::Kept), "its own tracker, no size");
     }
 
     /// Trackers pack one upload with or without its sample, so its listed sizes differ.
@@ -3499,7 +3499,7 @@ mod tests {
             ("no sample", "liked", spaced, bytes - 180 * MB, true),
             ("a sample", "liked", spaced, bytes + 180 * MB, true),
             ("too large", "liked", spaced, bytes + 300 * MB, false),
-            ("one Tracker", "other", spaced, bytes + 180 * MB, false),
+            ("one tracker", "other", spaced, bytes + 180 * MB, false),
             (
                 "words moved",
                 "liked",
@@ -3590,7 +3590,7 @@ mod tests {
             &FileLists::new(),
             listed("liked", name, 6 * GB),
         );
-        assert!(taken, "a file of a known Tracker");
+        assert!(taken, "a file of a known tracker");
     }
 
     /// Each episode against the pack's list: the pack is the file only of those in it.

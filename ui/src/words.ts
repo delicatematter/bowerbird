@@ -130,7 +130,7 @@ export const CANCEL_AND_REMOVE_LABEL = "Cancel and remove";
 export const RULED_OUT_LABEL = "Ruled out";
 
 /** What becomes of a running download that a new Profile rules out. */
-export const REMOVED_ONCE_REPLACED = "Removed with its files once Bowerbird finds another Release that fits";
+export const REMOVED_ONCE_REPLACED = "Removed with its files once Bowerbird finds another release that fits";
 
 /** Releases were found and Best would take none of them: Choose's head, a last search. */
 export const NONE_FITS_LABEL = "None fits";
@@ -142,7 +142,7 @@ export const NO_MATCH_LABEL = "No match";
 export const MATCH_BY_HAND_LABEL = "Match by hand";
 
 /** The Library has no Media path. */
-export const NO_MEDIA_PATH_LABEL = "No Media path";
+export const NO_MEDIA_PATH_LABEL = "No media path";
 
 export const isShow = (kind: Kind) => kind === "show";
 
@@ -154,21 +154,21 @@ export const MATCH_LABEL = "Match";
 /** Among Change match's film entries, one listed more than a tenth off the held file's running time; a held film a `file_longer` names. */
 export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
 
-/** A Title taken out of the Library; asking for it again brings it back. */
+/** A Title taken out of the library; asking for it again brings it back. */
 export const REMOVED_LABEL = "Removed";
 
 /** What the check beside a Save button means. */
-export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Done: "Done", Search: "Searching", "Switch to Active": "Switched" } as const;
+export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Done: "Done", Search: "Searching", "Switch to active": "Switched" } as const;
 
 /** What the cross beside it says. */
-export const NOT_DONE_LABEL: Record<keyof typeof DONE_LABEL, string> = { Save: "Not saved", Apply: "Not saved", Preview: "Not saved", Done: "Not done", Search: "Not searched", "Switch to Active": "Not switched" };
+export const NOT_DONE_LABEL: Record<keyof typeof DONE_LABEL, string> = { Save: "Not saved", Apply: "Not saved", Preview: "Not saved", Done: "Not done", Search: "Not searched", "Switch to active": "Not switched" };
 export const NOT_ADDED_LABEL = "Not added";
 
 /** The same beside a form's own add button. */
 export const ADDED_LABEL = "Added";
 
 /** The Tuner's Save, when only its last step failed. */
-export const DEFAULT_NOT_SAVED = "Saved. Default Profile unchanged";
+export const DEFAULT_NOT_SAVED = "Saved. Default profile unchanged";
 
 /** Why one of Radarr's or Sonarr's rules is not brought in. */
 export const RULE_LEFT_OUT: Record<RuleLeftOut, string> = {
@@ -181,7 +181,7 @@ export const RULE_LEFT_OUT: Record<RuleLeftOut, string> = {
 
 /** What a List's Preview counts, in its order. */
 export const LIST_COUNTS: Record<Exclude<keyof Counts, "total">, string> = {
-  known: "Already in the Library or on Wants",
+  known: "Already in the library or on Wants",
   away: "Removed or canceled here, not added again",
   barred: "Kept off lists in Radarr or Sonarr, not added",
   unidentified: "No TMDB, TheTVDB or IMDb id, not added",
@@ -195,7 +195,7 @@ export const listFolder = (path: string) => `Folder ${path} not imported`;
 
 /** Why one of Radarr's or Sonarr's lists is not brought in. */
 export const listLeftOut = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string =>
-  left_out === "address" ? "Not imported: no address a List can read" : `Not imported: ${their_kind}`;
+  left_out === "address" ? "Not imported: no address a list can read" : `Not imported: ${their_kind}`;
 
 /** What to do about a list left out; undefined where there is nothing. */
 export const listAdvice = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string | undefined =>
@@ -228,7 +228,7 @@ export const NAME_LEFT_OUT: Record<NameLeftOut, string> = {
 };
 
 /** What the same button reads while its request runs. */
-export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Done: "Done", Search: "Searching…", "Switch to Active": "Switching…" } as const;
+export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Done: "Done", Search: "Searching…", "Switch to active": "Switching…" } as const;
 export const ADDING_LABEL = "Adding…";
 
 /** The save button while what it would do is asked. */
@@ -245,7 +245,7 @@ export const SKIPPED_LABEL = "Skipped";
 export const SCANNED_LABEL = "Scanned";
 
 /** Run Doctor's end, beside its button: the Titles with a finding. */
-export const doctorWords = (titles: number): string => (titles === 0 ? "No findings" : `${countOf(titles, "Title")} with findings`);
+export const doctorWords = (titles: number): string => (titles === 0 ? "No findings" : `${countOf(titles, "title")} with findings`);
 
 /** An onboarding step's mark in the step line. */
 /** The folders an import waits for in setup: their list, and the mark of the step that has it. */
@@ -264,7 +264,7 @@ export type DeleteWord = keyof typeof DELETING_LABEL;
 export const ROTATING_LABEL = "Rotating…";
 
 /** In a Tracker's delete dialog. */
-export const TRACKER_SECRETS_GO = "Also deletes the Secrets only it uses";
+export const TRACKER_SECRETS_GO = "Also deletes the secrets only it uses";
 
 /** A run under way: a Schedule's or a scan's, from its start until its result shows. */
 export const RUNNING_LABEL = "Running";
@@ -273,7 +273,7 @@ export const RUNNING_LABEL = "Running";
 export const RUN_FAILED_LABEL = "Failed";
 
 /** What a failed run said, beside its state word: "1 Feed failed, 2 waiting" reads "1 Feed, 2 waiting". */
-export const failedRunWords = (outcome: string) => outcome.replace(/^(\d+ Feeds?) failed\b/, "$1");
+export const failedRunWords = (outcome: string) => outcome.replace(/^(\d+ feeds?) failed\b/i, "$1");
 
 /** What started a Schedule's run other than its time or a person. */
 export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
@@ -292,7 +292,7 @@ export const CERTIFICATE_WORDS: Record<Exclude<CertificateWord, "off" | "active"
 };
 
 /** `new_releases`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
-export const NO_FEED_OUTCOME = "no Feed";
+export const NO_FEED_OUTCOME = "no feed";
 
 /** A `stuck_downloads` run's outcome when no download client is set up or it did not answer, as the server writes it. */
 export const NO_CLIENT_OUTCOME = "no download client answered";
@@ -355,8 +355,8 @@ export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n =
 export function removeWords(plan: { files: number; deletes_files: boolean }, wanted: boolean): string {
   const one = plan.files === 1;
   const its = one ? "its file" : `its ${plan.files} files`;
-  const files = plan.files > 0 && (plan.deletes_files ? `${its} ${one ? "is" : "are"} permanently deleted` : `${its} ${one ? "stays" : "stay"} on disk, out of the Library`);
-  return capitalized([wanted && "its Want is canceled", files].filter(Boolean).join(" and ") || "it has no files on disk");
+  const files = plan.files > 0 && (plan.deletes_files ? `${its} ${one ? "is" : "are"} permanently deleted` : `${its} ${one ? "stays" : "stay"} on disk, out of the library`);
+  return capitalized([wanted && "its want is canceled", files].filter(Boolean).join(" and ") || "it has no files on disk");
 }
 
 /** A move that renames. */
@@ -395,8 +395,8 @@ export function episodeCount(parts: { season: number | null }[]): string {
 export function titleRunLabel(changes: { id: string; change: string }[]): string {
   const matched = new Set(changes.filter((c) => c.change === "matched").map((c) => c.id));
   const updated = new Set(changes.filter((c) => !matched.has(c.id)).map((c) => c.id));
-  if (matched.size === 0) return `Updated ${countOf(updated.size, "Title")}`;
-  const label = `Matched ${countOf(matched.size, "Title")}`;
+  if (matched.size === 0) return `Updated ${countOf(updated.size, "title")}`;
+  const label = `Matched ${countOf(matched.size, "title")}`;
   return updated.size === 0 ? label : `${label}, updated ${updated.size}`;
 }
 
@@ -461,7 +461,7 @@ export function wantedWords(got: Pick<TitleReadOutput, "title" | "want" | "want_
     if (sought) return barred ? `${CANNOT_SEARCH}: ${STATES[barred].word}` : sought;
   } else if (files.length === 0) {
     if (!looking) return NOTHING_WANTED;
-    if (state === "searching") return "Searching your Trackers";
+    if (state === "searching") return "Searching your trackers";
     return outWords(parts[0], now) ?? (state === "unreleased" ? STATES.unreleased.word : FILE_WANTED);
   }
   if (waiting) return "Waiting for new episodes";
@@ -755,7 +755,7 @@ export const cancelTaskWords = (change: Pick<TaskChange, "kind">): string => `Ca
 export function cancelAllWords({ titles, kinds }: Pick<TasksWaiting, "titles" | "kinds">): string {
   const nouns = new Set(kinds.map((kind) => TASK_NOUN[kind as TaskChange["kind"]]));
   const many = [...nouns].map((noun) => (/(ch|sh)$/.test(noun) ? `${noun}es` : `${noun}s`));
-  return `Cancel the ${new Intl.ListFormat("en").format(many)}${titles > 0 ? ` of ${countOf(titles, "Title")}` : ""}?`;
+  return `Cancel the ${new Intl.ListFormat("en").format(many)}${titles > 0 ? ` of ${countOf(titles, "title")}` : ""}?`;
 }
 
 export const hdrLabel = (hdr: Hdr | null | undefined) => (hdr ? HDR_WORDS[hdr] : undefined);
@@ -769,7 +769,7 @@ export const FACT_LABEL: Record<Fact, string> = {
   hdr: "HDR",
   size: "Size",
   language: "Language",
-  tracker: "Tracker",
+  tracker: "tracker",
   score: "Score",
 };
 
@@ -785,10 +785,10 @@ export const COMPARISON_COLUMN_LABEL = { held: YOUR_FILE, new: NEW_FILE, differe
 
 /** Why a Release betters the held file or not, the same on every page. */
 const COMPARISON_WORDS: Record<ComparisonReason, string> = {
-  level_up: "Better Level",
-  level_down: "Lower Level",
+  level_up: "Better level",
+  level_down: "Lower level",
   held_pre_release: "Your file a pre-release",
-  held_no_level: "Your file below every Level",
+  held_no_level: "Your file below every level",
   held_incomplete: "Your file incomplete",
   language_unlisted: "Language not listed",
   language_up: "Better language",
@@ -826,7 +826,7 @@ const MEDIA_PATH_REASON_WORDS: Record<MediaPathReason, string> = {
   already_there: "Files already there",
   picked: "Picked by hand",
   rule: "Tags match",
-  default: "No Tags match",
+  default: "No tags match",
 };
 
 /** A Media path Step's stored line, `shows · /media/shows · already_there`, with its reason in words. */
@@ -870,13 +870,13 @@ export function noneRecommendedWords(why: Comparison | string | null): string {
 const NONE_RECOMMENDED = "Nothing recommended";
 
 /** What a row of a Release list is, where the list says it in a word too. */
-export const RELEASE_ROW_LABEL = { held: YOUR_FILE, same: "Same Release", maybe: "Same file?", best: "Recommended", chosen: "Chosen" } as const;
+export const RELEASE_ROW_LABEL = { held: YOUR_FILE, same: "Same release", maybe: "Same file?", best: "Recommended", chosen: "Chosen" } as const;
 
 /** What told that an adopted file is a Release's. */
 export const RECOGNIZED_BY: Record<RecognizedBy, string> = { size: "Inferred · size", file_list: "Inferred · file list" };
 
 export const UNKNOWN_FACT = "unknown";
-export const INCOMPLETE_WORD = "Incomplete";
+export const INCOMPLETE_WORD = "incomplete";
 
 /** A refusal's comparison rows, in the order its table shows them. */
 export const FILE_FACTS: FileFact[] = ["running", "audio", "resolution", "size"];
@@ -1101,7 +1101,7 @@ export function spanLabel(span: Span): string {
 }
 
 /** An import row the Library has every film or episode of. */
-export const HELD_ALREADY = "Already in the Library";
+export const HELD_ALREADY = "Already in the library";
 
 /** Organize's duplicate and the Import tab's extra video: one case, one wording. */
 export const DUPLICATE_FILE = "Duplicate file";
@@ -1521,7 +1521,7 @@ export function deletionWords({ approved_at, approves_at }: Pick<CleanupState, "
 }
 
 /** What Shadow holds back, wherever a page says so. */
-const SHADOW_FILES = "Bowerbird moves and deletes no files in Shadow";
+const SHADOW_FILES = "Bowerbird moves and deletes no files in shadow";
 
 const NOT_DELETED: Record<Exclude<NotDeleted, "over_limit" | "limit_reached">, string> = {
   shadow: `Not deleted: ${SHADOW_FILES}`,
@@ -1530,7 +1530,7 @@ const NOT_DELETED: Record<Exclude<NotDeleted, "over_limit" | "limit_reached">, s
   moving: "Not deleted yet: download moving in",
   changed: "Not deleted yet: file changed since the last scan",
   shared: "Not deleted: file shared with another season",
-  refused: "Not deleted: a link, or another Title's file",
+  refused: "Not deleted: a link, or another title's file",
   not_found: "Not deleted: files not found",
 };
 
@@ -1708,12 +1708,12 @@ const ENTRY_WORDS: Record<string, string> = {
   categories: "category",
   hosts: "host",
   languages: "language",
-  link_access: "Secret",
+  link_access: "secret",
   path_mappings: "path mapping",
   plain_params: "plain value",
-  search: "Kind",
+  search: "kind",
   sign_in: "sign-in",
-  tags: "Tag",
+  tags: "tag",
 };
 
 /** What a list setting's add button names: `deluge.path_mappings` adds a "path mapping". */
@@ -1730,14 +1730,14 @@ export function columnWords(key: string, setting: string): string {
  * the thing two ways; the Library is one item.
  */
 const CONFIG_KIND_WORDS: Record<string, string> = {
-  tracker: "Tracker",
-  adapter: "Adapter",
-  profile: "Profile",
-  library: "Library",
-  automation: "Automation",
+  tracker: "tracker",
+  adapter: "adapter",
+  profile: "profile",
+  library: "library",
+  automation: "automation",
   jellyfin_sink: "Jellyfin server",
   plex_server: "Plex server",
-  list: "List",
+  list: "list",
 };
 
 export const configKindOne = (kind: string) => CONFIG_KIND_WORDS[kind];
@@ -1791,7 +1791,7 @@ export const passwordMismatch = (password: string, again: string) => (again !== 
 export const REQUIRED = "Required";
 
 /** What a Media path still needs, by what it lacks. Setup's Next waits for it. */
-export const LACKS = { download_folder: REQUIRED, kind: "films, shows or both", tags: "at least one Tag" };
+export const LACKS = { download_folder: REQUIRED, kind: "films, shows or both", tags: "at least one tag" };
 
 /** The one mark beside a Field's key. */
 export type FieldMark = "File";
@@ -1846,7 +1846,7 @@ export function changedValueWords(value: unknown): string | undefined {
 }
 
 /** A Feed with a gap open (`feed_list` `gap_open`), after its Tracker's name. */
-export const FEED_GAP_LABEL = "had more Releases than Bowerbird read";
+export const FEED_GAP_LABEL = "had more releases than Bowerbird read";
 
 export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   disc: "Disc image",
@@ -1959,7 +1959,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   indexer_failing: "Failing",
   read_only: "Read-only",
   client_unavailable: "Not answering",
-  no_media_path: "No Media path",
+  no_media_path: "No media path",
   file_incomplete: "Incomplete",
   not_merged: "Not merged",
   tracker_unavailable: "Not answering",
@@ -1982,7 +1982,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
 
 /** What was found, for a Warning that names no reason, Title, Release or file. */
 export const WARNING_FOUND_LABEL: Partial<Record<WarningKind, string>> = {
-  still_wanted: "No Release found",
+  still_wanted: "No release found",
   read_only: "Takes no new files",
   client_unavailable: "No downloads start",
   unknown_key: "Left out at start",
@@ -2111,7 +2111,7 @@ export function warningReason(warning: Pick<Warning, "kind" | "indexer_id" | "re
 export const BOWERBIRD = "Bowerbird";
 
 /** Who opens an Event's line, where no person's or Token's name is known. */
-export const unnamedCaller = (by: string) => (by === "automation" ? "An Automation" : by === "bowerbird" ? BOWERBIRD : by);
+export const unnamedCaller = (by: string) => (by === "automation" ? "An automation" : by === "bowerbird" ? BOWERBIRD : by);
 
 export type TrackerState = "unset" | "ignored" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "working" | "not_read";
 
@@ -2189,7 +2189,7 @@ export const SEARCH_FAILURE_WORDS: Record<SearchFailure, string> = {
 };
 
 /** What a search came to: "12 Releases", or why it failed. */
-export const cameTo = ({ failed, releases }: Pick<SearchTerms, "failed" | "releases">) => (failed ? SEARCH_FAILURE_WORDS[failed] : countOf(releases, "Release"));
+export const cameTo = ({ failed, releases }: Pick<SearchTerms, "failed" | "releases">) => (failed ? SEARCH_FAILURE_WORDS[failed] : countOf(releases, "release"));
 
 /** "Juniper Bay: Not answering, Fern: Unauthorized": the Trackers that failed, where a line has no room for `TrackerAnswers`. */
 export const failedWords = (terms: SearchTerms[], tracker: (id: string) => string): string =>
@@ -2216,7 +2216,7 @@ export const HOSTS_ADDED = "Hosts added";
 /** A Copy button once the clipboard answered. */
 export const COPY_WORDS = { copied: "Copied", failed: "Failed" } as const;
 
-export const AGENT_INSTRUCTIONS = "Agent Instructions";
+export const AGENT_INSTRUCTIONS = "Agent instructions";
 
 /** A Config item the running process leaves out: its file is not valid YAML, or a field is refused. */
 export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | null {
@@ -2701,19 +2701,19 @@ export const PREFER_HDR_WORD = "Prefer HDR";
 
 /** What set the picked Release above the next best. */
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
-  level: "higher Level",
+  level: "higher level",
   language: "better language",
   score: "higher score",
   size: "larger",
   revision: "PROPER or REPACK",
   seeders: "more seeders",
   indexer: "Tracker priority",
-  tie: "tie, by Release id",
+  tie: "tie, by release id",
 };
 
 /** Why the chosen Release won: "the only Release that passed", or "higher score, best of 4 that passed". A retired word an older build stored reads as stored. */
 export function chosenWords({ acceptable, decided_by }: ChosenWhy): string {
-  if (decided_by === "only") return "the only Release that passed";
+  if (decided_by === "only") return "the only release that passed";
   const word: string | undefined = DECIDED_BY_WORDS[decided_by];
   return `${word ?? decided_by}, best of ${acceptable} that passed`;
 }
@@ -2777,7 +2777,7 @@ export const PREVIEW_WORDS = {
   replacements: "Replacements",
   unknown: "Left out: Never searched",
   nothing: "Nothing is searched or replaced.",
-  no_tags: "No Title's Tags change",
+  no_tags: "No title's tags change",
   /** The switch of a change of many Titles. */
   start: "Start searches and replacements",
   searched: "searched",
@@ -2792,7 +2792,7 @@ export const LIBRARY_SEARCH_WORDS = {
   start: "Search library",
   cancel: "Cancel search",
   changed: "Tuner values changed",
-  toSearch: (titles: number) => `${countOf(titles, "Title")} to search`,
+  toSearch: (titles: number) => `${countOf(titles, "title")} to search`,
   active: "Library search is running",
   holds: "Cancel it to edit these values",
   done: "Library search is done",
@@ -2821,11 +2821,11 @@ export function timeLeftLabel(startedAt: string | null, done: number, of: number
 export const SHADOW = "Shadow";
 
 /** The two ways out of setup in Shadow. */
-export const SWITCH_TO_ACTIVE = "Switch to Active";
-export const CONTINUE_IN_SHADOW = "Continue in Shadow";
+export const SWITCH_TO_ACTIVE = "Switch to active";
+export const CONTINUE_IN_SHADOW = "Continue in shadow";
 /** What covers the window on the way to the Library: a switch, or setup's end. */
-export const SWITCHING_TO_ACTIVE = "Switching to Active 🎉";
-export const SETUP_COMPLETE = "Setup Complete 🎉";
+export const SWITCHING_TO_ACTIVE = "Switching to active 🎉";
+export const SETUP_COMPLETE = "Setup complete 🎉";
 
 /** Why their side chose nothing. */
 export const THEIR_NOTHING_WORDS: Record<TheirNothing, string> = {
@@ -2863,7 +2863,7 @@ export const NOTHING = "Nothing";
 export const COMPARE_VERDICT_WORDS: Record<CompareVerdict["verdict"], string> = {
   takes: "Takes",
   turned_down: "Turned down",
-  other_title: "Other Title",
+  other_title: "Other title",
   other_part: "Other episode",
   size_unknown: "Size unknown",
 };

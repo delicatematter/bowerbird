@@ -105,7 +105,7 @@ fn download_folder_refusals(
             let path = (next.media_path(&id)).map(|media_path| media_path.path.as_path());
             let moved = was(&id).map(|media_path| media_path.path.as_path()) != path;
             if folder_moved {
-                let media_path = format!("Media path {id}{}", shown(path.filter(|_| !moved)));
+                let media_path = format!("media path {id}{}", shown(path.filter(|_| !moved)));
                 refuse(key(), save_path_refusal(overlap.turned(), &media_path));
             }
             if moved {
@@ -186,7 +186,7 @@ impl SavePathOverlap {
     /// A failed check must not stop the start.
     async fn check_logged(&self) {
         if let Err(error) = self.check().await {
-            tracing::warn!(%error, "checking the download folders against the Media paths");
+            tracing::warn!(%error, "checking the download folders against the media paths");
         }
     }
 
@@ -343,7 +343,7 @@ mod tests {
         };
         let own = "media_paths.shows.download_folder";
         for (case, typed, refused) in [
-            ("inside another Media path", films.join("incoming"), true),
+            ("inside another media path", films.join("incoming"), true),
             ("holding both", base.clone(), true),
             ("the top", PathBuf::from("/"), true),
             ("relative", PathBuf::from("tv"), true),
@@ -398,7 +398,7 @@ mod tests {
         );
         let app = crate::app_in(&base);
         let why = format!(
-            "Media path all ({}) holds the download folder of Media path all ({}). Give downloads their own folder.",
+            "Media path all ({}) holds the download folder of media path all ({}). Give downloads their own folder.",
             all.display(),
             downloads.display()
         );

@@ -56,7 +56,7 @@ export function Adapters() {
       add={
         <span className="actions">
           <AgentInstructions />
-          {absent.length > 0 && <ButtonPrimary onClick={() => setAdding(true)}>Add Adapter</ButtonPrimary>}
+          {absent.length > 0 && <ButtonPrimary onClick={() => setAdding(true)}>Add adapter</ButtonPrimary>}
         </span>
       }
     />
@@ -143,7 +143,7 @@ function AddAdapter({ choices, onClose }: { choices: ShippedAdapter[]; onClose: 
     }
   };
   return (
-    <Dialog label="Add Adapter" submit="Add Adapter" busy={busy} actions={failed && <ErrorBox error={failed} />} onSubmit={add} onClose={onClose}>
+    <Dialog label="Add adapter" submit="Add adapter" busy={busy} actions={failed && <ErrorBox error={failed} />} onSubmit={add} onClose={onClose}>
       <div className="field" data-key="adapter">
         <FieldKey plain name="Adapter" htmlFor="add-adapter" />
         <div className="field-value">
@@ -194,7 +194,7 @@ function AdapterRow({ adapter, name, prowlarrs, columns }: { adapter: ListedAdap
       )}
       <td className="row-actions">
         {/* Drawn disabled when it cannot act (rule 36). */}
-        {removable ? <RemoveItem kind="adapter" id={adapter.id} name={name} /> : <BinButton what={`Adapter ${name}`} onDelete={() => undefined} disabled />}
+        {removable ? <RemoveItem kind="adapter" id={adapter.id} name={name} /> : <BinButton what={`adapter ${name}`} onDelete={() => undefined} disabled />}
       </td>
     </TableRow>
   );

@@ -5,7 +5,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Download, remove it as a download client does and read their own Library"
+    reason = "tests lay out their own download, remove it as a download client does and read their own library"
 )]
 
 use crate::common;

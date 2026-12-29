@@ -160,7 +160,7 @@ export function ScanButton({ mediaPath, answers = false }: { mediaPath: string; 
       )}
       {answers && refused?.cause === "none_found" ? (
         <ButtonSecondary
-          confirm={{ title: `Mark ${countOf(refused.recorded, "file")} gone?`, text: "Each raises a File gone Warning", action: refused.recorded === 1 ? "Mark it gone" : "Mark them gone" }}
+          confirm={{ title: `Mark ${countOf(refused.recorded, "file")} gone?`, text: "Each raises a File gone warning", action: refused.recorded === 1 ? "Mark it gone" : "Mark them gone" }}
           onClick={() => void start(true)}
         >
           The files are really gone, mark them…

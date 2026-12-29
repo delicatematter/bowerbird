@@ -137,7 +137,7 @@ async fn a_film_added_and_grabbed_there_reads_both_choices_after_one_poll() {
     setup.grabbed_now(2);
     setup.stand_in.set(2);
     poller.round(1).await;
-    assert_eq!(setup.world.tracker.searches(), 1, "one search, one Tracker");
+    assert_eq!(setup.world.tracker.searches(), 1, "one search, one tracker");
     let row = setup.row().await;
     assert_eq!(row["outcome"], "differed", "{row}");
     assert_eq!(row["bowerbird"]["lines"][0]["release"], OURS, "{row}");
@@ -257,7 +257,7 @@ async fn a_search_that_takes_nothing_says_why() {
     assert_eq!(row["bowerbird"]["nothing"]["cause"], "ruled_out", "{row}");
     assert_eq!(row["bowerbird"]["nothing"]["by"]["kind"], "search", "{row}");
     assert_eq!(
-        row["bowerbird"]["nothing"]["reason"], "Too small for its Level",
+        row["bowerbird"]["nothing"]["reason"], "Too small for its level",
         "{row}"
     );
 }

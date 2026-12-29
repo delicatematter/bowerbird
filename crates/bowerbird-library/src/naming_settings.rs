@@ -8,7 +8,7 @@ use crate::name_format::{self, NameFault, NameKind};
 use crate::naming;
 
 /// The names of the folders Bowerbird makes and the files it places. Values stand in braces; one
-/// that is missing goes with the brackets around it. What is in the Library keeps its name.
+/// that is missing goes with the brackets around it. What is in the library keeps its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = [
@@ -49,7 +49,7 @@ pub struct NamingSettings {
     /// `{group}` `{revision}` `{id}` `{plex_id}`.
     #[schemars(example = "{title} - S{season}E{episode} - {episode_name} [{quality}][{hdr}]")]
     pub episode_file: String,
-    /// Names for the files of films or shows with certain Tags.
+    /// Names for the files of films or shows with certain tags.
     ///
     /// The first rule that holds names the file; with none, `film_file` or `episode_file` does.
     pub rules: Vec<NameRule>,
@@ -65,7 +65,7 @@ pub struct NameRule {
     /// If all conditions must hold, or any one.
     #[serde(rename = "match", default = "all")]
     pub combine: RuleMatch,
-    /// As an Automation's, by the fact `tag` alone.
+    /// As an automation's, by the fact `tag` alone.
     pub conditions: Vec<Condition>,
     /// The file's name, as in `film_file` or `episode_file`.
     ///

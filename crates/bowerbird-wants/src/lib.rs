@@ -51,7 +51,7 @@ fn at_open(connection: &Connection) -> Result<(), StoreError> {
             kept = started.kept,
             made = started.made,
             canceled = started.canceled,
-            "older Titles given their one Want"
+            "older titles given their one want"
         );
     }
     if rewritten.any() {
@@ -59,7 +59,7 @@ fn at_open(connection: &Connection) -> Result<(), StoreError> {
             daily = rewritten.daily,
             anime = rewritten.anime,
             match_attempts = rewritten.match_attempts,
-            "Titles of Kind daily_show or anime rewritten as show with the Tag daily or anime"
+            "Titles of kind daily_show or anime rewritten as show with the tag daily or anime"
         );
     }
     Ok(())

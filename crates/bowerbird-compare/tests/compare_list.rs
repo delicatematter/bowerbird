@@ -1133,7 +1133,7 @@ async fn a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer(
         missed[1],
         &json!({"cause": "ruled_out",
             "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at(20.0)},
-            "judged_at": missed[1]["judged_at"], "reason": "meets no Level: 2160p, 4GB, no Level for 2160p",
+            "judged_at": missed[1]["judged_at"], "reason": "meets no level: 2160p, 4GB, no level for 2160p",
             "beaten_by": null}),
     );
     assert_eq!(
@@ -1253,7 +1253,7 @@ async fn a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row() {
     assert_eq!(row["parts"], "S02E01–E02", "{list}");
     assert_eq!(
         row["bowerbird"]["nothing"]["reason"],
-        "meets no Level: WEB-DL 2160p, 2GB, no Level for 2160p",
+        "meets no level: WEB-DL 2160p, 2GB, no level for 2160p",
         "{list}"
     );
     let row = &list["items"][1];
@@ -2257,7 +2257,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict() {
                 turned_down(
                     "level",
                     Value::Null,
-                    "meets no Level: WEB-DL 2160p, HEVC, 30GB, no Level for 2160p"
+                    "meets no level: WEB-DL 2160p, HEVC, 30GB, no level for 2160p"
                 )
             ),
             ("Wide Shore".to_owned(), takes.clone()),

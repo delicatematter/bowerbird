@@ -20,7 +20,7 @@ const BODY_CAP: usize = 256_000;
 /// credential.
 pub(crate) const BLANKED_COOKIE: &str = "<set-cookie>";
 
-/// One Site request and what came back, as the Adapter wrote and saw them: markers, never
+/// One site request and what came back, as the adapter wrote and saw them: markers, never
 /// values.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct RecentResponse {

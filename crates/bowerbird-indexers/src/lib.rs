@@ -101,7 +101,7 @@ pub fn validate_indexer(
         };
         let Some(adapter) = adapter else {
             // Not the id: what was typed may be a secret (invariant 6).
-            return vec![ValidationError::new("adapter", "no such Adapter")];
+            return vec![ValidationError::new("adapter", "no such adapter")];
         };
         adapter.tracker_errors(indexer)
     }

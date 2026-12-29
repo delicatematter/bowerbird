@@ -22,8 +22,8 @@ How to write a test here, and what a reviewer checks before a pull request merge
 
 ## Where a rule is tested
 
-- **On the function that decides it.** The rules of choosing are tables over `decide()` in [`choice.rs`](../../crates/bowerbird-engine/src/decide/choice.rs): in memory, with no store and no Engine.
-- **A few engine tests show that each place asks that function.** [`choice_readers.rs`](../../crates/bowerbird-engine/tests/choice_readers.rs) does it for a search, a Feed and the pages. They do not repeat the cases.
+- **On the function that decides it.** The rules of choosing are tables over `decide()` in [`choice.rs`](../../crates/bowerbird-engine/src/decide/choice.rs): in memory, with no store and no engine.
+- **A few engine tests show that each place asks that function.** [`choice_readers.rs`](../../crates/bowerbird-engine/tests/choice_readers.rs) does it for a search, a feed and the pages. They do not repeat the cases.
 - **Cases of one rule are rows of one table.** Each row has a name, and a failure prints it.
 - **Steps over one setup are one story.** Ask, search, send, complete, place, replace: one test, and each failure names its step.
 
@@ -35,7 +35,7 @@ Keep tests apart when a merge would hide something or make them wait for each ot
 
 ## How a test is set up
 
-- **An engine test starts from `Rig`** ([`rig.rs`](../../crates/bowerbird-engine/tests/common/rig.rs)): a store, an Engine and the calls on both. When two files need the same helper, it goes in `common/`.
+- **An engine test starts from `Rig`** ([`rig.rs`](../../crates/bowerbird-engine/tests/common/rig.rs)): a store, an engine and the calls on both. When two files need the same helper, it goes in `common/`.
 - **A crate's test files are one program**, modules of its `tests/main.rs` ([build.md](../architecture/build.md#one-test-program-per-crate)).
 - **A new test that needs a whole library can read [the demo library](../demo-library.md).**
 - **No sleep.** Set the clock, or wait for the event the test is about.

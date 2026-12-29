@@ -52,11 +52,11 @@ pub struct Followed {
     pub nowhere: usize,
 }
 
-/// The films and shows on a List, by what following it does with them.
+/// The films and shows on a list, by what following it does with them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Counts {
     pub total: usize,
-    /// In the Library or wanted: each keeps its Profile, Scope and Locked.
+    /// In the library or wanted: each keeps its profile, scope and Locked.
     pub known: usize,
     /// Removed or canceled in Bowerbird: not asked for again.
     pub away: usize,
@@ -136,7 +136,7 @@ impl Lists {
         match self.readers.plex_account(secret?).await {
             Ok(account) => Some(account),
             Err(error) => {
-                tracing::warn!(%error, "whose Plex watchlist a List is was not read");
+                tracing::warn!(%error, "whose Plex watchlist a list is was not read");
                 None
             }
         }
@@ -158,7 +158,7 @@ impl Lists {
                         .await?;
                 }
                 Err(error) => {
-                    tracing::warn!(list = %id, %error, "a List was not read");
+                    tracing::warn!(list = %id, %error, "a list was not read");
                     followed.failed.push(id);
                 }
             }
@@ -218,7 +218,7 @@ impl Lists {
             match self.ask((id, identity), list, entry, by).await {
                 Ok(asked) => followed.wanted += usize::from(asked),
                 Err(StoreError::Conflict(why)) => {
-                    tracing::debug!(list = %id, why, "a Title on a List was not asked for");
+                    tracing::debug!(list = %id, why, "a title on a list was not asked for");
                     followed.nowhere += 1;
                 }
                 Err(error) => return Err(error),

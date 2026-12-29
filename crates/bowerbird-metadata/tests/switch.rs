@@ -105,7 +105,7 @@ async fn switching_a_film_between_sources_keeps_its_title_and_file() {
         .unwrap();
     let after = parts(&world.store, &title_id).await;
     assert_eq!(after.len(), 1);
-    assert_eq!(after[0].id, held, "the file stays on its Part");
+    assert_eq!(after[0].id, held, "the file stays on its part");
     let titles = world
         .store
         .call(|c| Ok(want::known_titles(c)?.len()))
@@ -115,6 +115,6 @@ async fn switching_a_film_between_sources_keeps_its_title_and_file() {
     let want_id = wanted.id.clone();
     let still = world.store.call(move |c| want::get(c, &want_id));
     let still = still.await.unwrap();
-    assert_eq!(still.title.id, title_id, "the Want keeps its Title");
+    assert_eq!(still.title.id, title_id, "the want keeps its title");
     assert_eq!(still.title.name, "The Arrow Lake");
 }

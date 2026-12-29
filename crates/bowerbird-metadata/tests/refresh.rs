@@ -141,7 +141,7 @@ async fn a_show_stored_without_episode_ids_gains_them_and_orders_and_keeps_its_f
     let after = parts(&world.store, &title_id).await;
     let kept: Vec<(&PartId, _)> = before.iter().map(|p| (&p.id, p.state)).collect();
     let now: Vec<(&PartId, _)> = after.iter().map(|p| (&p.id, p.state)).collect();
-    assert_eq!(now, kept, "the same Parts in the same states");
+    assert_eq!(now, kept, "the same parts in the same states");
     let ids: Vec<Option<u64>> = after.iter().map(|part| part.tvdb_id).collect();
     let expected: Vec<Option<u64>> = tvdb_show.parts.iter().map(|part| part.tvdb_id).collect();
     assert_eq!(ids, expected);
@@ -165,7 +165,7 @@ async fn a_show_stored_without_episode_ids_gains_them_and_orders_and_keeps_its_f
         })
         .await
         .unwrap();
-    assert_eq!(held, 1, "the file stays on its Part");
+    assert_eq!(held, 1, "the file stays on its part");
     let want_id = wanted.id.clone();
     let still = world
         .store
@@ -175,7 +175,7 @@ async fn a_show_stored_without_episode_ids_gains_them_and_orders_and_keeps_its_f
     assert_eq!(
         (still.title.id, still.state),
         (title_id, wanted.state),
-        "the Want is as it was"
+        "the want is as it was"
     );
 }
 

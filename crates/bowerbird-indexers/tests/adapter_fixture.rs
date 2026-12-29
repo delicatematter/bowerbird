@@ -162,7 +162,7 @@ async fn a_kept_answer_with_a_key_shaped_run_is_refused_and_never_shows_it() {
     assert!(run.fixtures("keyed").await.is_empty(), "nothing kept");
 
     // Under a parameter the Adapter's `plain_params` names, the same run is an id.
-    let named = format!("<a href=\"/details?id={key}\">a Release</a>");
+    let named = format!("<a href=\"/details?id={key}\">a release</a>");
     let kept = run
         .call(
             "adapter_fixture_keep",

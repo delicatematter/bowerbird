@@ -512,7 +512,7 @@ async fn three_counted_sign_ins_hold() {
         hint.contains("00:00 UTC") && !hint.contains("ended"),
         "{hint}"
     );
-    assert_eq!(sign_ins(&site), before, "a held Tracker signed in");
+    assert_eq!(sign_ins(&site), before, "a held tracker signed in");
 }
 
 /// A start after the day's are spent signs in nothing, not even its own sign-in.

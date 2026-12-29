@@ -108,14 +108,14 @@ pub(crate) fn verify(
     if let Some(out) = profile.and_then(|p| unmet(p, &quality, measured)) {
         return Err(match claimed.resolution {
             Some(said) if said == found => format!("{runs}, {size}: {out}"),
-            Some(said) => format!("{size} is {found}, not the {said} the Release claimed: {out}"),
+            Some(said) => format!("{size} is {found}, not the {said} the release claimed: {out}"),
             None => format!("{size} is {found}: {out}"),
         }
         .into());
     }
     let reason = match claimed.resolution {
         Some(said) if said != found => {
-            format!("{runs}, {size}: {found}, not the {said} the Release claimed")
+            format!("{runs}, {size}: {found}, not the {said} the release claimed")
         }
         _ => format!("{runs}, {size}"),
     };
@@ -138,11 +138,11 @@ pub(crate) fn unchecked_reason(why: Unchecked) -> &'static str {
     }
 }
 
-/// `{quality} meets no Level of {profile}: why`, when it meets none.
+/// `{quality} meets no level of {profile}: why`, when it meets none.
 fn unmet(profile: &CompiledProfile, quality: &Quality, measured: Measured) -> Option<String> {
     let unmet = profile.fit(quality, measured).err()?;
     Some(format!(
-        "{quality} meets no Level of {}: {}",
+        "{quality} meets no level of {}: {}",
         profile.id(),
         profile.unmet_words(unmet, measured)
     ))
@@ -280,7 +280,7 @@ mod tests {
                 Kind::Film,
                 container(6720, 1280, 720),
                 None,
-                Ok("1 hr 52 mins, 1280x720: 720p, not the 1080p the Release claimed"),
+                Ok("1 hr 52 mins, 1280x720: 720p, not the 1080p the release claimed"),
             ),
             (
                 "an upscale below the minimum",
@@ -288,7 +288,7 @@ mod tests {
                 container(6720, 1280, 720),
                 Some(&minimum_1080),
                 Err(
-                    "1280x720 is 720p, not the 1080p the Release claimed: Blu-ray 720p meets no Level of hd: no Level for 720p",
+                    "1280x720 is 720p, not the 1080p the release claimed: Blu-ray 720p meets no level of hd: no level for 720p",
                 ),
             ),
             (
@@ -351,9 +351,9 @@ mod tests {
             )
             .map_err(|refused| refused.reason),
             Err(
-                "1280x720 is 720p: Blu-ray 720p meets no Level of hd: no Level for 720p".to_owned()
+                "1280x720 is 720p: Blu-ray 720p meets no level of hd: no level for 720p".to_owned()
             ),
-            "no claim is still held to the Levels"
+            "no claim is still held to the levels"
         );
     }
 
@@ -396,7 +396,7 @@ mod tests {
             .map(|v| v.reason)
             .map_err(|refused| refused.incomplete.map(Incomplete::words)),
             Err(Some("22 min listed, 10 min found".to_owned())),
-            "too short, for a Warning"
+            "too short, for a warning"
         );
         assert_eq!(
             verified(11 * 60, known, None),
@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(
             verified(60 * 60, known, Some(&floor)),
             Err(
-                "1 hr, 1920x1080: Blu-ray 1080p meets no Level of hd: 1GB/h, min 1.5GB/h"
+                "1 hr, 1920x1080: Blu-ray 1080p meets no level of hd: 1GB/h, min 1.5GB/h"
                     .to_owned()
             ),
             "the claimed resolution, measured over the real running time"

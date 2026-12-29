@@ -8,7 +8,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Library files"
+    reason = "tests lay out their own library files"
 )]
 
 use crate::common;
@@ -247,7 +247,7 @@ async fn asking_one_season_of_a_held_show_takes_that_season_alone() {
             assert_eq!(file["wants_better"], false, "{step}: {file:#}");
         }
         let covered = h.job_episodes().await;
-        assert_eq!(covered, [4], "{step}: no Job covers a held episode");
+        assert_eq!(covered, [4], "{step}: no job covers a held episode");
         only_episode_4(&h.tracker.queries());
     };
     season_2_alone("matched").await;
@@ -402,7 +402,7 @@ async fn an_import_asking_one_season_leaves_the_held_ones_in_the_library() {
     assert_eq!(brought.counts.wants_added, 1, "{brought:?}");
     h.run_a_day(now()).await;
     h.run_a_day(now() + DAY).await;
-    assert_eq!(h.tracker.searches(), 0, "the Import starts none");
+    assert_eq!(h.tracker.searches(), 0, "the import starts none");
     h.call("title_search", json!({ "title_id": title_id }))
         .await;
     h.run_a_day(now() + 2 * DAY).await;

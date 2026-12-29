@@ -27,7 +27,7 @@ use crate::media_file::{self, MediaPathHeld};
 use crate::media_path_choice::{self, MediaPathChoice, MediaPathReason};
 use crate::scan_refusal::{self, ScanRefusal};
 
-/// A Media path's last probe.
+/// A media path's last probe.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MediaPathProbe {
     pub media_path_id: MediaPathId,
@@ -35,12 +35,12 @@ pub struct MediaPathProbe {
     pub path: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub found: Option<StorageProbe>,
-    /// Why the probe could not write in the Media path.
+    /// Why the probe could not write in the media path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// RFC 3339, UTC.
     pub probed_at: String,
-    /// A person answered `keep` to its `read_only` Warning; a probe that can write there
+    /// A person answered `keep` to its `read_only` warning; a probe that can write there
     /// clears it. Set by [`keep_read_only`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
@@ -219,7 +219,7 @@ fn unplaceable_titles(
         .collect())
 }
 
-/// A Media path a person may pick for a Title at title_create.
+/// A media path a person may pick for a title at title_create.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct MediaPathOffer {
     pub media_path_id: MediaPathId,
@@ -372,11 +372,11 @@ pub fn get(
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MediaPathListOutput {
-    /// In Config's order: a new Title goes to the first whose Tags take it.
+    /// In config's order: a new title goes to the first whose tags take it.
     pub media_paths: Vec<MediaPathStatus>,
-    /// What the store holds in all the Media paths together: a Title in two counts once.
+    /// What the store holds in all the media paths together: a title in two counts once.
     pub held: MediaPathHeld,
-    /// Every Tag some Title shows: what a Media path's `tags` may name.
+    /// Every tag some title shows: what a media path's `tags` may name.
     pub tags: Vec<Tag>,
 }
 
@@ -390,7 +390,7 @@ impl MediaPathListOutput {
     }
 }
 
-/// A Media path's last scan, whether or not it changed anything.
+/// A media path's last scan, whether or not it changed anything.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct LastScan {
     /// RFC 3339, UTC.
@@ -426,21 +426,21 @@ impl From<crate::gauges::Scanned> for LastScan {
 pub struct MediaPathStatus {
     pub media_path_id: MediaPathId,
     pub path: PathBuf,
-    /// Where the download client saves its downloads, as Config gives it; absent when none is its own.
+    /// Where the download client saves its downloads, as config gives it; absent when none is its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub download_folder: Option<PathBuf>,
-    /// Whether new films go here, as Config gives it.
+    /// Whether new films go here, as config gives it.
     pub films: bool,
-    /// Whether new shows go here, as Config gives it.
+    /// Whether new shows go here, as config gives it.
     pub shows: bool,
-    /// Which of them go here, by their Tags, as Config gives them.
+    /// Which of them go here, by their tags, as config gives them.
     pub tags: Vec<Vec<Tag>>,
-    /// The Kinds it is the last to take: a Title no other takes goes here.
+    /// The kinds it is the last to take: a title no other takes goes here.
     pub default_for: Vec<Kind>,
     /// What a save without it would refuse; empty when it can be removed. Not the scan's `refused`.
     pub remove_refused: Vec<String>,
     /// What placing a file here can do, found by trying each method once with a small file
-    /// at startup and after a Config change. Placement does not read it: it tries again for each
+    /// at startup and after a config change. Placement does not read it: it tries again for each
     /// file. Absent until the worker of a running `serve` has probed this path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub probe: Option<MediaPathProbe>,
@@ -458,7 +458,7 @@ pub struct MediaPathStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_scan: Option<LastScan>,
     /// Why scans refuse the path: the latest scan's refusal, kept until a scan of it
-    /// succeeds; or, as the disk is now, an overlap with another Media path or one of
+    /// succeeds; or, as the disk is now, an overlap with another media path or one of
     /// Bowerbird's own folders, which placements refuse too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<ScanRefusal>,
@@ -484,10 +484,10 @@ pub struct MediaPathList {
 
 impl Operation for MediaPathList {
     const NAME: &'static str = "media_path_list";
-    const DESCRIPTION: &'static str = "The Library's Media paths in order, each with its Kinds \
-        and Tags (title_explain_placement has the rule), what placing a file there can do, its \
-        last scan and why scans refuse it, what it holds and its free room. `tags` is every Tag \
-        a Title has.";
+    const DESCRIPTION: &'static str = "The library's media paths in order, each with its kinds \
+        and tags (title_explain_placement has the rule), what placing a file there can do, its \
+        last scan and why scans refuse it, what it holds and its free room. `tags` is every tag \
+        a title has.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = MediaPathListOutput;

@@ -319,7 +319,7 @@ async fn a_torrent_left_without_its_label_is_taken_up_by_the_next_add() {
         fake.lock().unwrap().torrents.clear();
         fake.lock().unwrap().fails = Some(fails);
         let error = add(&client, link()).await.unwrap_err();
-        assert_eq!(error.kind, ErrorKind::Unavailable, "the Release waits");
+        assert_eq!(error.kind, ErrorKind::Unavailable, "the release waits");
         fake.lock().unwrap().fails = None;
         assert_eq!(add(&client, link()).await.unwrap(), id());
         let held = fake.lock().unwrap().torrents[HASH].clone();

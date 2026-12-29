@@ -35,7 +35,7 @@ export function ProwlarrBin() {
         await saveSettings(PROWLARR_REMOVED);
         announceChange();
       }}
-      text="Also deletes its Trackers"
+      text="Also deletes its trackers"
     />
   );
 }

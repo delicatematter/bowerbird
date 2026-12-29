@@ -290,7 +290,7 @@ fn not_one_sentence_catches_each_fault() {
     );
     assert_eq!(fault("Uses `a.b` at 2.5 per second."), "");
     assert_eq!(
-        fault("Days to keep Activity. 0 keeps it forever."),
+        fault("Days to keep activity. 0 keeps it forever."),
         "more than one sentence"
     );
     assert_eq!(fault("Keep seeding; or remove"), "a semicolon");

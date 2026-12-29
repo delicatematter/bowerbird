@@ -9,7 +9,7 @@ use bowerbird_core::{
 };
 
 /// Why a Release whose Tracker id agrees is refused by its name (`matching.refuse_unrelated_name`).
-pub const NAME_NOT_THE_TITLES: &str = "id agrees, name is none of the Title's";
+pub const NAME_NOT_THE_TITLES: &str = "id agrees, name is none of the title's";
 
 /// Why a film matched by an alternative title alone, with no id, is refused
 /// (`matching.refuse_names_in_other_languages`).
@@ -74,7 +74,7 @@ pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
         )
         .count();
     if also == 0 {
-        return Decision::accept("no other Title of this name");
+        return Decision::accept("no other title of this name");
     }
     let kind = if title.kind.is_show() {
         "shows"

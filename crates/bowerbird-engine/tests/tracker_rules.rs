@@ -260,7 +260,7 @@ async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() 
     let start = now();
     engine.pace_at(start).await;
     engine.tick_at(start).await.unwrap();
-    assert_eq!(jobs_of(&world, &film).await, 0, "no Job for the film");
+    assert_eq!(jobs_of(&world, &film).await, 0, "no job for the film");
     assert_eq!(
         jobs_of(&world, &show).await,
         1,
@@ -274,7 +274,7 @@ async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() 
     assert_eq!(
         jobs_of(&world, &film).await,
         1,
-        "searched once a Tracker is used for it"
+        "searched once a tracker is used for it"
     );
 }
 

@@ -492,7 +492,7 @@ async fn a_folder_id_is_looked_up_and_placed_and_the_plain_folder_takes_the_firs
     let named = h
         .adopt_from("Halloween", Some(2007), tmdb(900_001), true)
         .await;
-    assert_ne!(named, plain, "a Title of its own");
+    assert_ne!(named, plain, "a title of its own");
     let before = source.requests_sent();
     h.match_adopted(now() + 1).await;
 
@@ -751,7 +751,7 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
     let wanted = h
         .want(Kind::Show, "Copper Street", None, ExternalIds::default())
         .await;
-    assert_eq!(wanted.title.id, id, "the adopted Title is reused");
+    assert_eq!(wanted.title.id, id, "the adopted title is reused");
     let matched = json!({"title_id": id, "match_ids": {"tmdb_id": 7_001}});
     h.call("title_update", matched).await;
     let mut events = h.bus.subscribe();
@@ -767,7 +767,7 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
     assert_eq!(title.profile_id, Some(ProfileId::new("hd")));
     let want_id = wanted.id.clone();
     let want = h.store.call(move |c| want::get(c, &want_id)).await.unwrap();
-    assert!(want.matched, "the Want stays: {want:?}");
+    assert!(want.matched, "the want stays: {want:?}");
     let after = h.parts(&id).await;
     let at = |season, number| episode(&after, season, number);
     assert_eq!((&at(1, 1).id, &at(1, 2).id), (&parts[0], &parts[1]));

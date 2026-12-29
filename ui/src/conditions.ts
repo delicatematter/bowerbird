@@ -32,7 +32,7 @@ export const SIZE_WORDS = ["TB", "GB", "MB"];
 export const FACTS: FactInfo[] = [
   { fact: "kind", word: "Kind", sample: "film, show", of: "Films and shows", holds: "word", words: ["film", "show"] },
   { fact: "genre", word: "Genre", sample: "Animation, Comedy, Drama", of: "Films and shows", holds: "text" },
-  { fact: "genre_or_keyword", word: "Genre or Keyword", sample: "kids, documentary", of: "Films and shows", holds: "text" },
+  { fact: "genre_or_keyword", word: "Genre or keyword", sample: "kids, documentary", of: "Films and shows", holds: "text" },
   { fact: "original_language", word: "Original language", sample: "English, Japanese", of: "Films and shows", holds: "language" },
   { fact: "country", word: "Country", sample: "Japan, Norway", of: "Films and shows", holds: "country" },
   { fact: "year", word: "Year", sample: "2016", of: "Films and shows", holds: "number" },
@@ -50,7 +50,7 @@ export const FACTS: FactInfo[] = [
   { fact: "wanted", word: "Wanted", sample: "Yes, No", of: "Films and shows", holds: "held", words: ["yes", "no"] },
   { fact: "days_since_played", word: "Days since last play", sample: "365", of: "Films and shows", holds: "held" },
   { fact: "days_since_added", word: "Days since added", sample: "90", of: "Films and shows", holds: "held" },
-  { fact: "episodes_in_library", word: "Episodes in the Library", sample: "10", of: "Films and shows", holds: "held" },
+  { fact: "episodes_in_library", word: "Episodes in the library", sample: "10", of: "Films and shows", holds: "held" },
   { fact: "episodes_total", word: "Total episodes", sample: "24", of: "Films and shows", holds: "held" },
   { fact: "episodes_played", word: "Episodes played", sample: "12", of: "Films and shows", holds: "held" },
   { fact: "episodes_unplayed", word: "Episodes not played", sample: "3", of: "Films and shows", holds: "held" },
@@ -69,6 +69,9 @@ const TAG_FACTS = [
   { fact: "network", word: "network", sample: "hbo" },
   { fact: "show_type", word: "show type", sample: "miniseries" },
 ];
+
+/** A fact's word inside a sentence or label. */
+export const factInside = (fact: string) => factInfo(fact)?.word.toLowerCase();
 
 export const tagFactWord = (fact: string) => TAG_FACTS.find((one) => one.fact === fact)?.word ?? fact;
 

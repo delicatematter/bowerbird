@@ -8,7 +8,7 @@ const profile = (...resolutions: Profile["levels"][number]["resolution"][]): Pro
 const draft: Draft = { engine: {} as Draft["engine"], scoring: {}, wait: "1h", trackers: {}, profiles: { mine: profile("720p", "2160p", "1080p"), other: profile("1080p") }, names: {}, default: "mine" };
 const saved: Saved = { draft, trackerItems: {}, profileItems: {} };
 
-test("a Level moves one place, in any order of resolutions, and is a change like any other", () => {
+test("a level moves one place, in any order of resolutions, and is a change like any other", () => {
   const levels = draft.profiles.mine?.levels ?? [];
   const order = (moved: typeof levels) => moved.map((level) => level.resolution);
   assert.deepEqual(order(moveLevel(levels, 0, 1)), ["2160p", "720p", "1080p"]);
@@ -20,7 +20,7 @@ test("a Level moves one place, in any order of resolutions, and is a change like
   assert.deepEqual((changesOf(edited, saved).config[0].item as Profile).levels, edited.profiles.mine.levels);
 });
 
-test("a new name is a change, sent with the Profile's other edits and the name it had", () => {
+test("a new name is a change, sent with the profile's other edits and the name it had", () => {
   const file = { levels: [{ resolution: "1080p" }] };
   const from: Saved = { ...saved, profileItems: { mine: file } };
   const named = structuredClone(draft);
@@ -28,7 +28,7 @@ test("a new name is a change, sent with the Profile's other edits and the name i
   assert.equal(changeCount(named, from), 1);
   assert.deepEqual(changesOf(named, from).config, [{ kind: "profile", id: "ours", item: file, was: file, renamed_from: "mine" }]);
   named.profiles.mine = profile("sd");
-  assert.equal(changeCount(named, from), 1, "one Profile");
+  assert.equal(changeCount(named, from), 1, "one profile");
   assert.deepEqual(changesOf(named, from).config[0].item, profile("sd"));
   rename(named, "mine", "mine");
   assert.equal(changesOf(named, from).config[0].renamed_from, undefined, "typed back");
@@ -38,7 +38,7 @@ test("a new name is a change, sent with the Profile's other edits and the name i
   assert.ok(added && !added.renamed_from, "one never saved is added under its new name");
 });
 
-test("an edit made while a new name is saved goes to the Profile under that name", () => {
+test("an edit made while a new name is saved goes to the profile under that name", () => {
   const file = { levels: [{ resolution: "1080p" }] };
   const now: Draft = { ...draft, profiles: { ...draft.profiles, mine: profile("sd") }, names: { mine: "ours" } };
   const after = namesSaved({ draft: now, saved: { ...saved, profileItems: { mine: file } } }, { mine: "ours" });
@@ -63,7 +63,7 @@ test("an edit is sent on the item it began on, as its file holds it", () => {
   assert.deepEqual(changesOf({ ...edited, profiles: { mine: null } }, from).config[1], { kind: "profile", id: "mine", item: null, was: file });
 });
 
-test("removing a Profile whose file does not load is a change, sent with the save", () => {
+test("removing a profile whose file does not load is a change, sent with the save", () => {
   const from: Saved = { ...saved, profileItems: { broken: undefined } };
   const removed: Draft = { ...draft, profiles: { ...draft.profiles, broken: null } };
   assert.equal(changeCount(removed, from), 1);
@@ -83,11 +83,11 @@ test("sizes out of order are refused as the engine refuses them, whatever their 
   assert.notEqual(wrong["profile/mine/levels.1.target"], wrong["profile/mine/levels.2.target"], "under the smallest, over the largest");
 });
 
-test("a Profile with no Level is refused as the engine refuses it; a removed one is not", () => {
+test("a profile with no level is refused as the engine refuses it; a removed one is not", () => {
   assert.deepEqual(Object.keys(levelRefusals({ ...draft, profiles: { mine: { levels: [] }, other: profile("sd"), gone: null } })), ["profile/mine/levels"]);
 });
 
-test("a Profile offers Remove only where it works, and one in use says why", () => {
+test("a profile offers Remove only where it works, and one in use says why", () => {
   const profiles = { mine: profile("sd"), other: profile("sd"), gone: null };
   const now: Draft = { ...draft, profiles, default: "mine" };
   const removal = (id: string, refused: string[] = [], tried = now) => removalOf(id, tried, { ...saved, draft: now }, refused);
@@ -100,7 +100,7 @@ test("a Profile offers Remove only where it works, and one in use says why", () 
   assert.deepEqual(removal("other", [], { ...now, default: "other" }), isDefault, "picked, not applied");
 });
 
-test("a name is refused when empty or another Profile's, one whose file does not load too", () => {
+test("a name is refused when empty or another profile's, one whose file does not load too", () => {
   const files: Saved = { ...saved, profileItems: { broken: undefined } };
   assert.ok(nameRefusal("", draft, files));
   assert.ok(nameRefusal("other", draft, files));

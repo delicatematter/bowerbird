@@ -27,7 +27,7 @@ pub fn works(
     move |name| match name {
         ScheduleName::NewReleases => new_releases(engine.clone()),
         ScheduleName::MissingSearch | ScheduleName::TitleRefresh => {
-            work(|_: Run| async { Err("no longer a Schedule".to_owned()) })
+            work(|_: Run| async { Err("no longer a schedule".to_owned()) })
         }
         ScheduleName::SearchAgain => search_again(engine.clone()),
         ScheduleName::StuckDownloads => stuck_downloads(engine.clone()),
@@ -69,7 +69,7 @@ fn prowlarr_sync(p: Prowlarr) -> Work {
         let prowlarr = p.clone();
         async move {
             let done = prowlarr.refresh(OWN).await.map_err(|e| e.message)?;
-            let mut said = count(done.trackers, "Tracker");
+            let mut said = count(done.trackers, "tracker");
             let steps = [
                 (done.added, "added"),
                 (done.changed, "changed"),
@@ -144,12 +144,12 @@ fn followed(done: Followed) -> Result<Outcome, String> {
         .collect::<Vec<_>>()
         .join(", ");
     if read == 0 && !failed.is_empty() {
-        return Err(format!("{} failed: {named}", count(failed.len(), "List")));
+        return Err(format!("{} failed: {named}", count(failed.len(), "list")));
     }
-    let mut said = format!("{} read", count(read, "List"));
-    said.push_str(&format!(", {} wanted", count(wanted, "Title")));
+    let mut said = format!("{} read", count(read, "list"));
+    said.push_str(&format!(", {} wanted", count(wanted, "title")));
     if nowhere > 0 {
-        said.push_str(&format!(", {} with no Media path", count(nowhere, "Title")));
+        said.push_str(&format!(", {} with no media path", count(nowhere, "title")));
     }
     if !failed.is_empty() {
         said.push_str(&format!(", {} failed: {named}", failed.len()));
@@ -174,7 +174,7 @@ pub fn list_saved(lists: Lists, store: Store, schedules: Schedules) -> JointChec
                 let lists = lists.clone();
                 joint.then.push(Box::pin(async move {
                     if let Err(error) = lists.settle().await {
-                        tracing::warn!(%error, "settling the Lists after a save");
+                        tracing::warn!(%error, "settling the lists after a save");
                     }
                 }));
             }
@@ -194,7 +194,7 @@ async fn read_now(lists: Lists, store: Store, schedules: Schedules) {
         Err(error) if error.kind == ErrorKind::Conflict => {
             tokio::spawn(async move {
                 if let Err(error) = read_lists(&lists, &store).await {
-                    tracing::warn!(%error, "reading the Lists again after a save");
+                    tracing::warn!(%error, "reading the lists again after a save");
                 }
             });
         }
@@ -229,7 +229,7 @@ fn watch_sync(o: Outlets, s: Store) -> Work {
                 .await
                 .map_err(|error| error.to_string())?;
             let said = if syncing {
-                format!("{} watched", count(stored.titles, "Title"))
+                format!("{} watched", count(stored.titles, "title"))
             } else {
                 NO_WATCH_SYNC.to_owned()
             };
@@ -288,7 +288,7 @@ fn search_again(e: Engine) -> Work {
                 return Ok(Outcome::waiting(until));
             }
             let titles = engine.search_again().await.map_err(|e| e.to_string())?;
-            let said = format!("{} queued", count(titles, "Title"));
+            let said = format!("{} queued", count(titles, "title"));
             Ok(Outcome::nothing_if(titles == 0, said))
         }
     })
@@ -304,7 +304,7 @@ fn stuck_downloads(e: Engine) -> Work {
             let canceled = engine.give_up_stuck().await.map_err(|e| e.to_string())?;
             Ok(match canceled {
                 Some(n) => {
-                    Outcome::nothing_if(n == 0, format!("{} canceled", count(n, "Download")))
+                    Outcome::nothing_if(n == 0, format!("{} canceled", count(n, "download")))
                 }
                 None => Outcome::nothing_if(true, "no download client answered"),
             })
@@ -322,13 +322,13 @@ fn library_scan(e: Engine) -> Work {
             let queued = match engine.queue_scans(input, OWN).await {
                 Ok(queued) => queued,
                 Err(error) if error.kind == ErrorKind::NotFound => {
-                    return Ok(Outcome::nothing_if(true, "no Media path"));
+                    return Ok(Outcome::nothing_if(true, "no media path"));
                 }
                 Err(error) => return Err(error.message),
             };
             Ok(Outcome::nothing_if(
                 queued.is_empty(),
-                format!("{} queued", count(queued.len(), "Media path")),
+                format!("{} queued", count(queued.len(), "media path")),
             ))
         }
     })
@@ -343,7 +343,7 @@ fn metadata_refresh(e: Engine) -> Work {
                 .await
                 .map_err(|e| e.message)?;
             // Background work logs no `schedule.ran`; what a look-up changes logs its own Events.
-            let said = format!("{} queued for a look-up", count(due, "due Title"));
+            let said = format!("{} queued for a look-up", count(due, "due title"));
             Ok(Outcome::nothing_if(true, said))
         }
     })
@@ -360,11 +360,11 @@ fn prune(r: Retention) -> Work {
             let n = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
             let mut said = format!(
                 "{} and {} pruned",
-                count(n(pruned.events), "Event"),
-                count(n(pruned.jobs), "Job")
+                count(n(pruned.events), "event"),
+                count(n(pruned.jobs), "job")
             );
             if pruned.trimmed > 0 {
-                said.push_str(&format!(", {} trimmed", count(n(pruned.trimmed), "Job")));
+                said.push_str(&format!(", {} trimmed", count(n(pruned.trimmed), "job")));
             }
             if !pruned.held_by.is_empty() {
                 said.push_str(&format!(", held by {}", pruned.held_by.join(", ")));
@@ -384,19 +384,19 @@ fn polled(polls: Polls) -> Result<Outcome, String> {
         quota_resets_at,
     } = polls;
     if feeds == 0 {
-        return Ok(Outcome::nothing_if(true, "no Feed"));
+        return Ok(Outcome::nothing_if(true, "no feed"));
     }
     // "2 Feeds read, 1 failed, 1 waiting": only the first says what is counted.
     let mut said = String::new();
     for (n, what) in [(read, "read"), (failed, "failed"), (waiting, "waiting")] {
         match (n, said.is_empty()) {
             (0, _) => {}
-            (n, true) => said = format!("{} {what}", count(n as usize, "Feed")),
+            (n, true) => said = format!("{} {what}", count(n as usize, "feed")),
             (n, false) => said.push_str(&format!(", {n} {what}")),
         }
     }
     if said.is_empty() {
-        return Ok(Outcome::nothing_if(true, "no Feed due"));
+        return Ok(Outcome::nothing_if(true, "no feed due"));
     }
     if read == 0 && failed > 0 {
         return Err(said);
@@ -443,17 +443,17 @@ mod tests {
             .map(|run| (run.said, run.nothing, run.quota_resets_at))
         };
         let ran = |said: &str, nothing, at| Ok((said.to_owned(), nothing, at));
-        assert_eq!(polled(0, 0, 3), ran("3 Feeds waiting", true, Some(1_000)));
+        assert_eq!(polled(0, 0, 3), ran("3 feeds waiting", true, Some(1_000)));
         assert_eq!(
             polled(1, 0, 2),
-            ran("1 Feed read, 2 waiting", true, Some(1_000))
+            ran("1 feed read, 2 waiting", true, Some(1_000))
         );
         assert_eq!(
             polled(2, 1, 1),
-            ran("2 Feeds read, 1 failed, 1 waiting", false, Some(1_000))
+            ran("2 feeds read, 1 failed, 1 waiting", false, Some(1_000))
         );
-        assert_eq!(polled(0, 1, 2), Err("1 Feed failed, 2 waiting".to_owned()));
-        assert_eq!(polled(0, 3, 0), Err("3 Feeds failed".to_owned()));
+        assert_eq!(polled(0, 1, 2), Err("1 feed failed, 2 waiting".to_owned()));
+        assert_eq!(polled(0, 3, 0), Err("3 feeds failed".to_owned()));
     }
 
     /// Onboarding as an agent does it, then `schedule_run` of every Schedule doing what it names.
@@ -504,14 +504,14 @@ mod tests {
                 .map(|(_, o)| o.clone())
                 .unwrap()
         };
-        assert_eq!(outcome("new_releases"), "no Feed");
-        assert_eq!(outcome("library_scan"), "1 Media path queued");
+        assert_eq!(outcome("new_releases"), "no feed");
+        assert_eq!(outcome("library_scan"), "1 media path queued");
         assert_eq!(outcome("stuck_downloads"), "no download client answered");
         assert_eq!(
             outcome("metadata_refresh"),
-            "0 due Titles queued for a look-up"
+            "0 due titles queued for a look-up"
         );
-        assert_eq!(outcome("pruning"), "0 Events and 0 Jobs pruned");
+        assert_eq!(outcome("pruning"), "0 events and 0 jobs pruned");
         assert_eq!(outcome("watch_sync"), super::NO_WATCH_SYNC);
         let found = call(registry, "library_unmatched", json!({})).await;
         assert_eq!(found["total"], 1, "the scan listed it: {found}");
@@ -544,7 +544,7 @@ mod tests {
             let run = app.schedules.ended(&id).await.unwrap();
             outcomes.push(run.outcome.unwrap_or_default());
         }
-        assert_eq!(outcomes, ["1 Media path queued", "0 Media paths queued"]);
+        assert_eq!(outcomes, ["1 media path queued", "0 media paths queued"]);
         let tasks = call(&app.registry, "task_list", json!({})).await;
         assert_eq!(tasks["queued"], 1, "{tasks}");
         assert_eq!(tasks["items"][0]["change"]["kind"], "media_path.scan");
@@ -555,7 +555,7 @@ mod tests {
     async fn stuck_downloads_and_search_again_wait_out_the_first_hour_however_started() {
         for (name, after) in [
             ("stuck_downloads", "no download client answered"),
-            ("search_again", "0 Titles queued"),
+            ("search_again", "0 titles queued"),
         ] {
             waits_out_the_first_hour(name, after).await;
         }
@@ -645,15 +645,15 @@ mod tests {
             let run = crate::ended(&app, &started).await;
             assert_eq!(run["outcome"], format!("{outcome} queued for a look-up"));
         };
-        queued("1 due Title").await;
-        queued("0 due Titles").await;
+        queued("1 due title").await;
+        queued("0 due titles").await;
         let tasks = call(&app.registry, "task_list", json!({})).await;
         assert_eq!(tasks["total"], 1, "{tasks}");
         assert_eq!(tasks["items"][0]["name"], "Harbor Film");
 
         // The other film is due once the caches are deleted.
         call(&app.registry, "cache_clear", json!({})).await;
-        queued("1 due Title").await;
+        queued("1 due title").await;
     }
 
     /// Turning `sync_watch_data` on runs `watch_sync` at once, saved off it runs

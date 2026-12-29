@@ -27,7 +27,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="490" y="158.5" class="t" text-anchor="middle">a password or key</text>
 <rect x="614.667" y="124" width="229.333" height="46" rx="2" class="b"/>
 <text x="729.333" y="142.5" class="n" text-anchor="middle">SettingLine</text>
-<text x="729.333" y="158.5" class="t" text-anchor="middle">on a Title&#x27;s page</text>
+<text x="729.333" y="158.5" class="t" text-anchor="middle">on a title&#x27;s page</text>
 <rect x="120" y="206" width="740" height="98" rx="2" class="z"/>
 <text x="132" y="225" class="n">it acts</text>
 <rect x="136" y="240" width="133.6" height="46" rx="2" class="b"/>

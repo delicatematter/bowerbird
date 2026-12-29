@@ -215,7 +215,7 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
     assert_eq!(fetched.lock().unwrap().clone(), ["a.torrent?id=1"]);
 
     let stored = serde_json::to_string(&page.releases).unwrap();
-    for (place, text) in [("the Releases", &stored), ("indexer_test", &tested)] {
+    for (place, text) in [("the releases", &stored), ("indexer_test", &tested)] {
         for secret in [KEY, TOKEN] {
             assert!(!text.contains(secret), "{secret} in {place}: {text}");
         }

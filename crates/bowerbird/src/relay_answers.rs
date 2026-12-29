@@ -256,7 +256,7 @@ async fn an_unknown_id_is_not_found_and_an_answer_that_does_not_read_is_never_ke
     ] {
         let missing = call(&app, "metadata_lookup", unknown.clone())
             .await
-            .expect_err("the relay has no such Title");
+            .expect_err("the relay has no such title");
         assert!(missing.contains("NotFound"), "{unknown}: {missing}");
     }
     let unreadable = json!({"kind": "film", "tmdb_id": UNREADABLE.parse::<u64>().expect("an id")});

@@ -19,7 +19,7 @@ use crate::protocol_input::{FeedInput, LoginInput, ParseInput, SearchInput};
 use crate::site_request::SiteRequest;
 
 bowerbird_core::text_enum! {
-    /// How an Adapter's site knows who is asking, besides a key its requests carry as a
+    /// How an adapter's site knows who is asking, besides a key its requests carry as a
     /// marker.
     pub enum SignIn ("sign-in") {
         /// The site's form, which the Adapter's `login` fills in from its variables;
@@ -28,8 +28,8 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// An Adapter for a site's software or protocol, or for one site: a header of data and the
-/// Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml`. The header is
+/// An adapter for a site's software or protocol, or for one site: a header of data and the
+/// Rhai functions of the adapter protocol, in `config/adapters/<id>.yaml`. The header is
 /// data so it can be checked before anything runs.
 // Its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -38,33 +38,33 @@ bowerbird_core::text_enum! {
 pub struct Adapter {
     /// The site's name as pages show it, like `Example Tracker`.
     ///
-    /// An Adapter with a name is offered under Trackers. One without is not.
+    /// An adapter with a name is offered under trackers. One without is not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The site's address, filled in for each new Tracker.
+    /// The site's address, filled in for each new tracker.
     ///
-    /// It becomes the `url` of each new Tracker that uses this Adapter.
+    /// It becomes the `url` of each new tracker that uses this adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// The default limit for Trackers that use this Adapter.
+    /// The default limit for trackers that use this adapter.
     ///
     /// If empty, 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
     /// At `10%` done, stopping a download counts as a hit and run.
     ///
-    /// The default for Trackers that use this Adapter: a share of the whole torrent, from which
-    /// Bowerbird never cancels a download for a better Release. If empty, it always may.
+    /// The default for trackers that use this adapter: a share of the whole torrent, from which
+    /// Bowerbird never cancels a download for a better release. If empty, it always may.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = Percent::whole(10))]
     pub hit_and_run_threshold: Option<Percent>,
-    /// The only other hosts the Adapter may reach.
+    /// The only other hosts the adapter may reach.
     ///
-    /// It may contact or link to these and the host of the Tracker's `url`. Write each name in
+    /// It may contact or link to these and the host of the tracker's `url`. Write each name in
     /// full, like `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
-    /// The values each Tracker that uses this Adapter fills in.
+    /// The values each tracker that uses this adapter fills in.
     ///
     /// Its keys and passwords, and anything else that differs by site, such as a header's name.
     #[serde(default)]
@@ -72,7 +72,7 @@ pub struct Adapter {
     /// Secrets the site puts in its download links, like a passkey.
     ///
     /// Each is written `name=value`. They are read from the site's answers and hidden like any
-    /// other Secret.
+    /// other secret.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_access: Vec<String>,
     /// Non-secret query values in links and pages, like `id`.
@@ -80,7 +80,7 @@ pub struct Adapter {
     pub plain_params: Vec<String>,
     /// What the site can be searched for: films, shows or both.
     ///
-    /// If empty, it is never searched. A Tracker is used for these Kinds alone; `search_for` narrows them.
+    /// If empty, it is never searched. A tracker is used for these kinds alone; `search_for` narrows them.
     #[serde(default)]
     pub search: Vec<Kind>,
     /// `[form]` when the site wants a user name and password.
@@ -96,10 +96,10 @@ pub struct Adapter {
     pub categories: BTreeMap<String, Kind>,
     /// A language the site dubs beside the original audio.
     ///
-    /// A Release whose name and category state only this language holds the original too.
+    /// A release whose name and category state only this language holds the original too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added_dub: Option<Language>,
-    /// The Script itself, in Rhai.
+    /// The script itself, in Rhai.
     ///
     /// `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
     /// reads its answers.
@@ -140,7 +140,7 @@ impl Adapter {
         Err(OperationError::new(
             ErrorKind::InvalidInput,
             format!(
-                "the Adapter's `search` does not list {kind}, so its site is never searched for one"
+                "the adapter's `search` does not list {kind}, so its site is never searched for one"
             ),
         )
         .with_hint(format!("add {kind} to `search` if the site has them")))
@@ -253,21 +253,21 @@ pub(crate) const FUNCTIONS: [ProtocolFunction; 5] = [
     ProtocolFunction {
         name: "feed_request",
         required: Required::Always,
-        called: "For each Feed page, newest Releases first; the first page has `next` null.",
+        called: "For each feed page, newest releases first; the first page has `next` null.",
         input: sent_schema::<FeedInput>,
         output: read_schema::<SiteRequest>,
     },
     ProtocolFunction {
         name: "search_request",
         required: Required::WithSearch,
-        called: "For each page of a search for a Kind the header's `search` names.",
+        called: "For each page of a search for a kind the header's `search` names.",
         input: sent_schema::<SearchInput>,
         output: read_schema::<SiteRequest>,
     },
     ProtocolFunction {
         name: "parse",
         required: Required::Always,
-        called: "With each Site response to a `feed_request`, `search_request` or `capabilities_request`; for a page that is not a Listing page, it throws a failure instead.",
+        called: "With each site response to a `feed_request`, `search_request` or `capabilities_request`; for a page that is not a listing page, it throws a failure instead.",
         input: sent_schema::<ParseInput>,
         output: read_schema::<ListingPage>,
     },
@@ -281,7 +281,7 @@ pub(crate) const FUNCTIONS: [ProtocolFunction; 5] = [
     ProtocolFunction {
         name: "login",
         required: Required::WithForm,
-        called: "When a form Sign-in has no Site session: returns one Site request at a time, `()` once signed in. Bowerbird keeps the cookies set; the Adapter never sees them. With the header's `session_cookie`, `()` signs in only if the site set that cookie.",
+        called: "When a form sign-in has no site session: returns one site request at a time, `()` once signed in. Bowerbird keeps the cookies set; the adapter never sees them. With the header's `session_cookie`, `()` signs in only if the site set that cookie.",
         input: sent_schema::<LoginInput>,
         output: read_schema::<Option<SiteRequest>>,
     },
@@ -299,7 +299,7 @@ impl Required {
     pub fn when(self) -> &'static str {
         match self {
             Self::Always => "always",
-            Self::WithSearch => "when the header's `search` names a Kind",
+            Self::WithSearch => "when the header's `search` names a kind",
             Self::WithForm => "when the header's `sign_in` has `form`",
             Self::WithFound => "when one of the header's `variables` is `found`",
         }
@@ -430,7 +430,7 @@ pub fn shipped() -> &'static BTreeMap<AdapterId, Adapter> {
                 Ok(adapter) => {
                     adapters.insert(AdapterId::new(id), adapter);
                 }
-                Err(error) => tracing::error!(adapter = id, %error, "a shipped Adapter"),
+                Err(error) => tracing::error!(adapter = id, %error, "a shipped adapter"),
             }
         }
         adapters

@@ -32,5 +32,5 @@ test("a first scan's matches fold into one line, with the needs-a-pick lines amo
   assert.deepEqual(numbersIn(titleRunLabel(runs[0] ?? [])), ["485", "13"]);
   assert.deepEqual(numbersIn(titleRunLabel(events.filter((event) => event.change === "matched"))), ["485"]);
   const twice = [{ id: "a", change: "renamed from B" }, { id: "a", change: "follow on" }];
-  assert.deepEqual(numbersIn(titleRunLabel(twice)), ["1"], "one Title changed twice");
+  assert.deepEqual(numbersIn(titleRunLabel(twice)), ["1"], "one title changed twice");
 });

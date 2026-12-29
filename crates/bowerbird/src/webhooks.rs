@@ -28,7 +28,7 @@ const USE: &str = "webhook";
     reason = "a constant, and every start of the tests' app makes it"
 )]
 fn key_name() -> SecretName {
-    SecretName::try_new("webhook.signing_key").expect("a valid Secret name")
+    SecretName::try_new("webhook.signing_key").expect("a valid secret name")
 }
 
 /// Bowerbird's own, which no save sets and no field names.
@@ -395,7 +395,7 @@ mod tests {
         film("Salt").await;
         film("Sand").await;
         let now = date::now_seconds();
-        assert_eq!(due(&app, now).await, 4, "two films, two Automations");
+        assert_eq!(due(&app, now).await, 4, "two films, two automations");
         assert_eq!(due(&app, now).await, 0, "each waits");
         film("Silt").await;
         assert_eq!(due(&app, now).await, 2, "the new one of each");
@@ -458,7 +458,7 @@ mod tests {
                 })?)
             })
             .await;
-        assert_eq!(kept.unwrap(), 0, "canceled with its Task");
+        assert_eq!(kept.unwrap(), 0, "canceled with its task");
         ask(&app, "Silt").await;
         let gone = json!({"config": [{"kind": "automation", "id": "tell", "item": null}]});
         call(&app, "settings_save", gone).await;

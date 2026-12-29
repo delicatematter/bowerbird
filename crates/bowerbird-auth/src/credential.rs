@@ -144,7 +144,7 @@ mod tests {
         json["aud"] = "mcp".into();
         assert!(
             serde_json::from_value::<Claims>(json.clone()).is_err(),
-            "a Session id as a Token"
+            "a session id as a token"
         );
         json["aud"] = "ui".into();
         json["iss"] = "x".into();

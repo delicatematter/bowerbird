@@ -24,7 +24,7 @@ pub enum Action {
     TagRemove {
         tag: Tag,
     },
-    /// Of a fact's Tags to add, one past `Tag::MAX_CHARS`: not added.
+    /// Of a fact's tags to add, one past `Tag::MAX_CHARS`: not added.
     TagTooLong {
         tag: Tag,
     },
@@ -221,7 +221,7 @@ pub fn run(
         match name {
             "tag_add" | "tag_remove" => {
                 for raw in &answered.tags {
-                    let no_tag = || wrong(format!("{raw:?} is no Tag"));
+                    let no_tag = || wrong(format!("{raw:?} is no tag"));
                     let tag = Tag::new(raw).ok_or_else(no_tag)?;
                     let fits = Tag::check_added([&tag]).is_ok();
                     if !fits && !answered.several {

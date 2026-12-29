@@ -41,7 +41,7 @@ impl<'de> Deserialize<'de> for Plaintext {
         // serde's own error would quote a value sent as a number.
         String::deserialize(deserializer)
             .map(Self::new)
-            .map_err(|_| D::Error::custom("a Secret's value is a string"))
+            .map_err(|_| D::Error::custom("a secret's value is a string"))
     }
 }
 

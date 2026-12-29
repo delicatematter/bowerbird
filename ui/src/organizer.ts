@@ -269,7 +269,7 @@ export function applyWords(plan: Plan): string {
   const ignores = plan.ignores.filter(({ ignored }) => ignored).length;
   const unignores = plan.ignores.length - ignores;
   return [
-    plan.profiles.length > 0 && countOf(plan.profiles.length, "Profile"),
+    plan.profiles.length > 0 && countOf(plan.profiles.length, "profile"),
     locks > 0 && countOf(locks, "lock"),
     unlocks > 0 && countOf(unlocks, "unlock"),
     plan.moves.length > 0 && countOf(plan.moves.length, "move"),

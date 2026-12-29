@@ -28,7 +28,7 @@ pub struct Sample {
     pub can_mark: bool,
 }
 
-/// What an Automation would do at one event. Nothing was done.
+/// What an automation would do at one event. Nothing was done.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct SampleOutcome {
     pub kind: Kind,

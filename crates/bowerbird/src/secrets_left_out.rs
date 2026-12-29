@@ -36,7 +36,7 @@ impl SecretsLeftOut {
     /// A failed check is logged: it must not stop the start.
     pub(crate) async fn start(self) {
         if let Err(error) = self.check().await {
-            tracing::warn!(%error, "checking for Secrets left out");
+            tracing::warn!(%error, "checking for secrets left out");
         }
     }
 }

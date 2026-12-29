@@ -1,4 +1,4 @@
-Made here, not downloaded: three made-up Releases laid out as scene Releases are. Each holds a real H.264 video in stored RAR volumes, a sample, an nfo, an sfv and a `Subs` archive. `scene_releases.rs` runs each through Unpack, Verify and the Placer.
+Made here, not downloaded: three made-up releases laid out as scene releases are. Each holds a real H.264 video in stored RAR volumes, a sample, an nfo, an sfv and a `Subs` archive. `scene_releases.rs` runs each through `unpack`, `verify` and the placer.
 
 | Folder | Archive | Volumes | Video |
 |---|---|---|---|
@@ -12,7 +12,7 @@ To make them again, from this folder: `uv run python -I make.py`. It needs ffmpe
 
 How they were made:
 
-- **Video.** ffmpeg encodes SMPTE bars with libx264 into Matroska. The film or episode has one frame a minute and one second of silent audio, so a full running time fits in a few KB and a video has the audio track Verify asks for.
+- **Video.** ffmpeg encodes SMPTE bars with libx264 into Matroska. The film or episode has one frame a minute and one second of silent audio, so a full running time fits in a few KB and a video has the audio track `verify` asks for.
 - **Archives.** `make.py` writes them itself. No free tool writes RAR, and RAR 7 cannot write RAR 4. Every member is stored (`-m0`), as in scene archives. Volumes are 4000 bytes; real ones are 15 to 100 MB.
 - **RAR 4 layout.** Copied field by field from the WinRAR-made stored volumes in libarchive's test suite (`test_rar_multivolume_uncompressed_files`). Main header flags: volume, first volume, and new numbering for `.partNN`. Each piece carries the CRC of its own bytes; the last piece carries the whole file's.
 - **RAR 5 layout.** Copied from the RAR 7.11 volumes in `bowerbird-files/tests/fixtures/process/rar`. The one difference: no quick-open locator.
@@ -25,5 +25,5 @@ How they were checked:
 What they do not prove:
 
 - That the `rar` tool writes these exact bytes. A header field real RAR writes and `make.py` leaves out would go unnoticed. Examples: extended times, a recovery record, a quick-open locator.
-- That Unpack handles scene-sized volumes.
-- That Unpack handles members over 4 GiB or compressed sets.
+- That `unpack` handles scene-sized volumes.
+- That `unpack` handles members over 4 GiB or compressed sets.

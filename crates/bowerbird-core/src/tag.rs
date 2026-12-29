@@ -81,7 +81,7 @@ impl Tag {
         if tags.into_iter().any(too_long) {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("a Tag holds at most {} characters", Self::MAX_CHARS),
+                format!("a tag holds at most {} characters", Self::MAX_CHARS),
             ));
         }
         Ok(())
@@ -122,7 +122,7 @@ impl<'de> Deserialize<'de> for Tag {
 }
 
 text_enum! {
-    /// Where a Title's Tag comes from. An Automation changes none of a person's.
+    /// Where a title's tag comes from. An automation changes none of a person's.
     pub enum TagOrigin ("tag origin") {
         /// An older build gave it.
         Classifier = "classifier",

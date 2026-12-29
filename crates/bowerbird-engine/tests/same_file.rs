@@ -116,7 +116,7 @@ async fn searched(video: u64, feed: bool) -> (MediaFile, usize, usize) {
 async fn an_adopted_file_as_long_as_the_torrents_film_is_that_release_after_one_read() {
     for (case, video, feed, found) in [
         ("a search", HELD, false, true),
-        ("a Feed", HELD, true, true),
+        ("a feed", HELD, true, true),
         ("a byte longer", HELD + 1, false, false),
     ] {
         let (file, fetched, added) = searched(video, feed).await;
@@ -133,7 +133,7 @@ async fn an_adopted_file_as_long_as_the_torrents_film_is_that_release_after_one_
         assert_eq!(recognized.site_id.as_deref(), Some("42"), "{case}");
         assert_eq!(
             file.release_name, None,
-            "{case}: inferred, not what a Job recorded"
+            "{case}: inferred, not what a job recorded"
         );
         assert_eq!(
             serde_json::to_value(file.quality).unwrap()["source"],

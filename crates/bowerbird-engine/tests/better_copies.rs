@@ -233,12 +233,12 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     h.done_film_sized("1080p", 8).await;
 
     h.rounds_for_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0, "no search for a done Want");
+    assert_eq!(h.indexer.searches(), 0, "no search for a done want");
 
     h.feed(start + DAY, vec![release(ON_TARGET, 8)]).await;
     assert!(
         h.taken().is_empty(),
-        "the same Level, on target, is not taken"
+        "the same level, on target, is not taken"
     );
 
     h.feed(start + DAY + 15 * MINUTE, vec![release(HIGHER, 20)])
@@ -248,7 +248,7 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     assert_eq!(
         h.indexer.searches(),
         0,
-        "taken from the Feed, and no search after"
+        "taken from the feed, and no search after"
     );
 }
 
@@ -263,7 +263,7 @@ async fn a_done_film_asked_by_hand_takes_only_a_higher_level() {
     h.ask(&title_id).await;
     h.pace(start).await;
     assert_eq!(h.indexer.searches(), 1, "searched at once");
-    assert!(h.taken().is_empty(), "the same Level, on target");
+    assert!(h.taken().is_empty(), "the same level, on target");
 
     h.indexer
         .find(vec![release(ON_TARGET, 8), release(HIGHER, 20)]);
@@ -301,7 +301,7 @@ async fn a_canceled_wants_file_wants_no_better_and_is_never_upgraded() {
         h.rounds_for_a_day(start).await;
         assert_eq!(h.indexer.searches(), 0, "{resolution}: the worker");
         h.feed(start + DAY, offered()).await;
-        assert!(h.taken().is_empty(), "{resolution}: the Feed");
+        assert!(h.taken().is_empty(), "{resolution}: the feed");
     }
 }
 
@@ -328,7 +328,7 @@ async fn a_canceled_wants_running_upgrade_stops_and_its_held_file_stays() {
     assert_eq!(got["downloads"][0]["stopping"], true, "canceled");
 
     h.pace(start + 2 * MINUTE).await;
-    assert_eq!(h.client.removed(), [upgrade], "its Job stopped");
+    assert_eq!(h.client.removed(), [upgrade], "its job stopped");
     let got = h.call("title_read", input).await;
     assert_eq!(got["downloads"], json!([]));
     assert_eq!(file(&got), held, "the held file stays");
@@ -352,9 +352,9 @@ async fn a_marked_film_gets_no_upgrade_until_kept() {
     .await;
     h.engine.enumerate().await.unwrap();
     h.pace(start + 2 * MINUTE).await;
-    assert_eq!(h.client.removed(), [upgrade], "its Job stopped");
+    assert_eq!(h.client.removed(), [upgrade], "its job stopped");
     h.feed(start + HOUR, vec![release(HIGHER, 20)]).await;
-    assert_eq!(h.taken().len(), 1, "a Feed brings none");
+    assert_eq!(h.taken().len(), 1, "a feed brings none");
 
     let input = json!({ "title_id": title_id });
     let refused = h.try_call("title_search", input.clone()).await;
@@ -451,7 +451,7 @@ async fn no_timer_searches_a_title_with_no_want() {
             want::set_part_state(c, &part, PartState::Available)?;
             let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
             common::hold(c, &part, "films", "Arrow Lake (2019).mkv", 6 * GB, quality)?;
-            assert!(want::of_title(c, &title_id)?.is_none(), "no Want");
+            assert!(want::of_title(c, &title_id)?.is_none(), "no want");
             Ok(())
         })
         .await
@@ -473,15 +473,15 @@ async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
     let fitting = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
     h.indexer.find(vec![release(fitting, 6)]);
     h.rounds_for_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0, "no search for a done Want");
+    assert_eq!(h.indexer.searches(), 0, "no search for a done want");
     assert!(h.taken().is_empty());
 
     let no_level = "Arrow.Lake.2019.720p.WEB-DL-GROUP";
     h.feed(start + DAY, vec![release(no_level, 6)]).await;
-    assert!(h.taken().is_empty(), "a Release meeting no Level");
+    assert!(h.taken().is_empty(), "a release meeting no level");
     h.feed(start + DAY + 15 * MINUTE, vec![release(fitting, 6)])
         .await;
-    assert_eq!(h.taken(), [fitting], "below the top Level");
+    assert_eq!(h.taken(), [fitting], "below the top level");
     assert_eq!(h.indexer.searches(), 0);
 }
 
@@ -512,7 +512,7 @@ async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_f
     );
 
     h.pace(start + 2 * MINUTE).await;
-    assert_eq!(h.client.removed(), [upgrade], "its Job stopped");
+    assert_eq!(h.client.removed(), [upgrade], "its job stopped");
     let got = h.call("title_read", input).await;
     assert_eq!(got["downloads"], json!([]));
     assert_eq!(got["parts_available"], 2, "both still held: {got}");

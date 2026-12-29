@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 text_enum! {
-    /// Which Metadata source serves films.
+    /// Which metadata source serves films.
     pub enum FilmSource ("film source") {
         Tmdb = "tmdb",
         /// TMDB through `metadata.relay_url`, with no key. `radarr_metadata`, a source that is
@@ -14,7 +14,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// Which Metadata source serves shows.
+    /// Which metadata source serves shows.
     pub enum ShowSource ("show source") {
         Tmdb = "tmdb",
         /// TheTVDB with `tvdb.api_key`: its numbering is the one release names follow.
@@ -26,7 +26,7 @@ text_enum! {
 }
 
 /// Which source serves each; by default the project's relay, which needs no key, so a fresh
-/// instance can look Titles up. Switching keeps every Title: a refresh reads its episodes
+/// instance can look titles up. Switching keeps every title: a refresh reads its episodes
 /// again from the new source by number (docs/architecture/metadata.md).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]

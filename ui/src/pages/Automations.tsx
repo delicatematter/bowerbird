@@ -26,7 +26,7 @@ import { SettingValues } from "./SettingsBlocks";
 let brought: Automation | undefined;
 export const broughtAutomation = () => brought;
 
-const NOT_EXPORTED: OperationError = { kind: "invalid_input", message: "Not an exported Automation" };
+const NOT_EXPORTED: OperationError = { kind: "invalid_input", message: "Not an exported automation" };
 
 /** Picks the file of an exported Automation and opens the add page for it. */
 function Import({ onFailed }: { onFailed: (error: OperationError | undefined) => void }) {
@@ -135,7 +135,7 @@ export function Automations() {
         actions={
           <>
             <Import onFailed={setFailed} />
-            <ButtonPrimary onClick={() => navigate(automationPage(NEW))}>Add Automation</ButtonPrimary>
+            <ButtonPrimary onClick={() => navigate(automationPage(NEW))}>Add automation</ButtonPrimary>
           </>
         }
       />
@@ -146,7 +146,7 @@ export function Automations() {
       ) : loaded.status !== "ready" ? (
         <Loading />
       ) : items.length === 0 ? (
-        <Empty title="No Automations" />
+        <Empty title="No automations" />
       ) : (
         <ColumnTable columns={COLUMNS} className="stack">
           <thead>

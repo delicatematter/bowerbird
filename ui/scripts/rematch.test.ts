@@ -8,7 +8,7 @@ import type { Title, TitleFile } from "../src/types.ts";
 const title = (more: Partial<Title> = {}) =>
   ({ id: "title_1", kind: "film", name: "A Made-Up Film", needs_pick: false, ids: { tmdb_id: 11 }, ...more }) as unknown as Title;
 
-test("a matched film or show offers Change match, with or without a Want", () => {
+test("a matched film or show offers Change match, with or without a want", () => {
   assert.equal(offersRematch(title(), null), true);
   assert.equal(offersRematch(title(), { matched: true }), true);
 });

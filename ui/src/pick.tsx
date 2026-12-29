@@ -24,7 +24,7 @@ export function Candidates(props: {
             </span>
             {known && (
                 <span className="known">
-                  <Link to={`/titles/${known.title_id}`}>{known.removed ? REMOVED_LABEL : known.want_id ? "Already wanted" : "Already in the Library"}</Link>
+                  <Link to={`/titles/${known.title_id}`}>{known.removed ? REMOVED_LABEL : known.want_id ? "Already wanted" : "Already in the library"}</Link>
                 </span>
             )}
             <ButtonSecondary onClick={() => onPick(title)}>{MATCH_LABEL}</ButtonSecondary>

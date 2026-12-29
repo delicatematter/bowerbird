@@ -196,13 +196,13 @@ async fn a_flagged_title_is_searched_once_its_download_is_placed() {
     d.tick().await;
     d.tick().await;
     assert_eq!(d.live().await.len(), 1, "placed");
-    assert_eq!(d.taken(), [FIRST], "placed: nothing before the Schedule");
+    assert_eq!(d.taken(), [FIRST], "placed: nothing before the schedule");
     assert_eq!(d.tracker.searches(), searches, "placed: not searched");
 
-    assert_eq!(d.search_again().await, 1, "the Schedule");
+    assert_eq!(d.search_again().await, 1, "the schedule");
     d.tick().await;
-    assert_eq!(d.taken(), [FIRST, BETTER], "the Schedule");
-    assert_eq!(d.flags().await, Value::Null, "the Schedule");
+    assert_eq!(d.taken(), [FIRST, BETTER], "the schedule");
+    assert_eq!(d.flags().await, Value::Null, "the schedule");
     assert_eq!(d.search_again().await, 0, "a day later");
 }
 
@@ -210,7 +210,7 @@ async fn a_flagged_title_is_searched_once_its_download_is_placed() {
 /// better Release once it is back.
 #[tokio::test(start_paused = true)]
 async fn a_flag_stays_until_every_tracker_asked_has_answered() {
-    for (case, others) in [("its only Tracker", false), ("one of two", true)] {
+    for (case, others) in [("its only tracker", false), ("one of two", true)] {
         let second = others.then(|| FakeFeed::new(true));
         let d = Downloading::beside(second.clone(), Some("10%"), 8, 4.0, false).await;
         d.feed(BETTER).await;
@@ -258,7 +258,7 @@ async fn the_flags_an_older_build_stored_are_searched_again() {
     assert_eq!(d.flags().await, json!(["search_again"]));
     let flagged = (d.store).call(|c| want::flagged(c, TitleFlag::SearchAgain));
     let [(_, parts)] = &flagged.await.unwrap()[..] else {
-        panic!("one Title is flagged");
+        panic!("one title is flagged");
     };
     assert!(parts.len() == 2 && parts.contains(&d.part), "{parts:?}");
 }
@@ -355,7 +355,7 @@ async fn a_stuck_download_is_canceled_only_under_the_share() {
         let stuck = (refused["refusals"].as_array().unwrap().iter())
             .filter(|refusal| refusal["blocked_by"] == "bowerbird")
             .count();
-        assert_eq!(stuck, usize::from(canceled), "{case}: Blocked");
+        assert_eq!(stuck, usize::from(canceled), "{case}: blocked");
         if !canceled {
             let listed = d.call("download_list", json!({})).await;
             let kind = &listed["items"][0]["stuck"]["kind"];
@@ -401,7 +401,7 @@ async fn stopping_a_download_past_the_share_says_so_first() {
         for (n, name) in ["lock", "remove"].into_iter().enumerate() {
             let said = tasks["items"][n]["hit_and_run"].as_array();
             let said = said.cloned().unwrap_or_default();
-            assert_eq!(json!(said), json!(each), "{case}: {name} Task");
+            assert_eq!(json!(said), json!(each), "{case}: {name} task");
         }
         assert_eq!(d.client.removed(), [], "{case}: plans stop nothing");
 
@@ -454,7 +454,7 @@ async fn search_again_queues_one_task_a_title_and_a_canceled_one_keeps_the_mark(
     for (run, added) in [("first", 1), ("while it waits", 0)] {
         assert_eq!(d.engine.search_again().await.unwrap(), added, "{run}");
         let [(_, kind, background)] = &queued().await[..] else {
-            panic!("{run}: one Task");
+            panic!("{run}: one task");
         };
         assert_eq!((kind.as_str(), *background), ("title.search", false));
     }

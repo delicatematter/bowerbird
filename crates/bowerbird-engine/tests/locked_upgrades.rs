@@ -110,7 +110,7 @@ impl Deref for Harness {
 
 /// How a Job ends when no Part it holds is wanted any more.
 fn ended() -> (String, Option<String>) {
-    let why = "no Part it holds is wanted any more";
+    let why = "no part it holds is wanted any more";
     ("canceled".into(), Some(why.into()))
 }
 
@@ -297,15 +297,15 @@ async fn a_show_set_locked_wants_nothing_better_and_is_never_searched() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
     h.import().await;
     let upgraded = (json!(3), vec![json!(true); 3], json!(1));
-    assert_eq!(h.wanting_better().await, upgraded, "not Locked");
+    assert_eq!(h.wanting_better().await, upgraded, "not locked");
     h.title_search().await;
-    assert_eq!(h.jobs().await.len(), 1, "an upgrade Job waits to search");
+    assert_eq!(h.jobs().await.len(), 1, "an upgrade job waits to search");
 
     h.lock().await;
     let kept = (json!(0), vec![json!(false); 3], json!(0));
     assert_eq!(h.wanting_better().await, kept, "Locked");
     h.hours(now(), 1).await;
-    assert_eq!(h.jobs().await, [ended()], "Locked: the waiting Job");
+    assert_eq!(h.jobs().await, [ended()], "Locked: the waiting job");
     h.hours(now() + HOUR, 24).await;
     assert_eq!(h.jobs().await, [ended()], "Locked: the worker");
     h.title_search().await;
@@ -378,7 +378,7 @@ async fn an_upgrade_running_when_its_show_is_locked_ends() {
     let jobs = h.jobs().await;
     assert_eq!(jobs[0], ended(), "{jobs:?}");
     assert!(jobs.iter().all(|(state, _)| state != "running"), "{jobs:?}");
-    assert_eq!(h.client.removed().len(), 1, "its Download let go");
+    assert_eq!(h.client.removed().len(), 1, "its download let go");
 }
 
 /// Unlocking searches only for better files: not for the missing episode 3, which Locked never
@@ -435,7 +435,7 @@ async fn upgrades_turned_on_with_a_profile_search_once_with_a_want_or_none() {
             h.lock().await;
         }
         let case = if monitored {
-            "with a Want"
+            "with a want"
         } else {
             "with none"
         };

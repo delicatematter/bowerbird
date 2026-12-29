@@ -83,7 +83,7 @@ fn without_user_info(link: &str) -> String {
 }
 
 bowerbird_core::text_enum! {
-    /// What found their grabbed Release: their `releaseSource`.
+    /// What found their grabbed release: their `releaseSource`.
     pub enum GrabbedFrom ("grabbed from") {
         /// Their RSS sync: `Rss`.
         Feed = "feed",

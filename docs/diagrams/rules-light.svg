@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 600" width="880" height="600" role="img" aria-label="The order Decide reads a Release: right Title and no extras, the wanted episodes, no earlier Refusal, one Title of this name, no disc image, a Level, the other Rules, and better than the held file. The first check it fails is the reason shown. A pick overrules the same-name check, the Level, the other Rules and the comparison. Of earlier Refusals it takes only a Blocked or Unsure one.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 600" width="880" height="600" role="img" aria-label="The order decide reads a release: right title and no extras, the wanted episodes, no earlier refusal, one title of this name, no disc image, a level, the other rules, and better than the held file. The first check it fails is the reason shown. A pick overrules the same-name check, the level, the other rules and the comparison. Of earlier refusals it takes only a blocked or unsure one.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -15,25 +15,25 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
 </defs>
 <rect x="20" y="20" width="620" height="510" rx="2" class="z"/>
-<text x="32" y="39" class="n">a Release passes, in this order</text>
+<text x="32" y="39" class="n">a release passes, in this order</text>
 <text x="628" y="39" class="t" text-anchor="end">a person&#x27;s pick</text>
 <rect x="40" y="48" width="380" height="44" rx="2" class="b"/>
-<text x="230" y="65.5" class="n" text-anchor="middle">right Title, not a pack of extras</text>
-<text x="230" y="81.5" class="t" text-anchor="middle">the Tracker&#x27;s id first, else name and year</text>
+<text x="230" y="65.5" class="n" text-anchor="middle">right title, not a pack of extras</text>
+<text x="230" y="81.5" class="t" text-anchor="middle">the tracker&#x27;s id first, else name and year</text>
 <text x="628" y="74" class="t" text-anchor="end">overrules it, an agent&#x27;s does not</text>
 <path d="M230,94L230,106" class="l g" marker-end="url(#g)"/>
 <rect x="40" y="108" width="380" height="44" rx="2" class="b"/>
 <text x="230" y="125.5" class="n" text-anchor="middle">only wanted episodes</text>
-<text x="230" y="141.5" class="t" text-anchor="middle">none the Want leaves out</text>
+<text x="230" y="141.5" class="t" text-anchor="middle">none the want leaves out</text>
 <text x="628" y="134" class="t" text-anchor="end">never overrules it</text>
 <path d="M230,154L230,166" class="l g" marker-end="url(#g)"/>
 <rect x="40" y="168" width="380" height="44" rx="2" class="b"/>
 <text x="230" y="185.5" class="n" text-anchor="middle">not refused before</text>
 <text x="230" y="201.5" class="t" text-anchor="middle">a failed or wrong download</text>
-<text x="628" y="194" class="t" text-anchor="end">only Blocked or Unsure</text>
+<text x="628" y="194" class="t" text-anchor="end">only blocked or unsure</text>
 <path d="M230,214L230,226" class="l g" marker-end="url(#g)"/>
 <rect x="40" y="228" width="380" height="44" rx="2" class="b"/>
-<text x="230" y="245.5" class="n" text-anchor="middle">one known Title of this name</text>
+<text x="230" y="245.5" class="n" text-anchor="middle">one known title of this name</text>
 <text x="230" y="261.5" class="t" text-anchor="middle">else taken for neither</text>
 <text x="628" y="254" class="t" text-anchor="end">overrules it</text>
 <path d="M230,274L230,286" class="l g" marker-end="url(#g)"/>
@@ -43,12 +43,12 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="628" y="314" class="t" text-anchor="end">never overrules it</text>
 <path d="M230,334L230,346" class="l g" marker-end="url(#g)"/>
 <rect x="40" y="348" width="380" height="44" rx="2" class="b"/>
-<text x="230" y="365.5" class="n" text-anchor="middle">meets a Level</text>
-<text x="230" y="381.5" class="t" text-anchor="middle">the Profile&#x27;s resolution and size</text>
+<text x="230" y="365.5" class="n" text-anchor="middle">meets a level</text>
+<text x="230" y="381.5" class="t" text-anchor="middle">the profile&#x27;s resolution and size</text>
 <text x="628" y="374" class="t" text-anchor="end">overrules it</text>
 <path d="M230,394L230,406" class="l g" marker-end="url(#g)"/>
 <rect x="40" y="408" width="380" height="44" rx="2" class="b"/>
-<text x="230" y="425.5" class="n" text-anchor="middle">the other Rules</text>
+<text x="230" y="425.5" class="n" text-anchor="middle">the other rules</text>
 <text x="230" y="441.5" class="t" text-anchor="middle">seeders, language, burned-in subs, 3D</text>
 <text x="628" y="434" class="t" text-anchor="end">overrules it</text>
 <path d="M230,454L230,466" class="l g" marker-end="url(#g)"/>

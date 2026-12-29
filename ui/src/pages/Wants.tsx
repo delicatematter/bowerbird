@@ -85,7 +85,7 @@ export function Wants() {
           <NoMatches clear={clearAll} />
         ) : (
           // Closed Wants exist, so the Open tab alone is empty.
-          <Empty title={none ? "No Wants" : "No open Wants"}>
+          <Empty title={none ? "No wants" : "No open wants"}>
             <SearchButton>Search films and shows</SearchButton>
           </Empty>
         ))}
@@ -136,7 +136,7 @@ function tabOf(counts: Counts, shown: Shown): Tab {
 
 /** The head's count. */
 function headCount(listed: number, named: boolean, tab: Tab): string {
-  return named ? countOfWhole(listed, tab.wants, "Want") : countOf(tab.wants, "Want");
+  return named ? countOfWhole(listed, tab.wants, "want") : countOf(tab.wants, "want");
 }
 
 function StateCounts({ counts, shown, onShow }: { counts: Counts; shown: Shown; onShow: (shown: Shown) => void }) {

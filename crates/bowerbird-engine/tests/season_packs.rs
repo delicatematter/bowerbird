@@ -122,7 +122,7 @@ async fn a_pack_is_taken_for_two_missing_episodes_and_singles_for_the_rest() {
             ..Script::default()
         },
         Script {
-            case: "two missing, from the Feed",
+            case: "two missing, from the feed",
             episodes: 5,
             held: &[1, 2, 3],
             steps: &[Feed("S10.1080p"), Feed("S10E05.1080p")],
@@ -140,7 +140,7 @@ async fn a_pack_is_taken_for_two_missing_episodes_and_singles_for_the_rest() {
             ..Script::default()
         },
         Script {
-            case: "nothing missing, at the same Level",
+            case: "nothing missing, at the same level",
             episodes: 3,
             held: &[1, 2, 3],
             steps: &[Feed("S10.1080p")],
@@ -180,14 +180,14 @@ async fn a_pack_is_taken_for_two_missing_episodes_and_singles_for_the_rest() {
             ..Script::default()
         },
         Script {
-            case: "a pack of a lower Level second",
+            case: "a pack of a lower level second",
             episodes: 3,
             steps: &[Feed("S10.1080p"), Feed("S10.720p")],
             taken: &["S10.1080p"],
             ..Script::default()
         },
         Script {
-            case: "a pack of a higher Level second",
+            case: "a pack of a higher level second",
             episodes: 3,
             steps: &[Feed("S10.720p"), Feed("S10.1080p")],
             taken: &["S10.720p", "S10.1080p"],
@@ -422,14 +422,14 @@ async fn a_search_for_better_takes_the_pack_once() {
             3,
         ),
         (
-            "a done Want asked again",
+            "a done want asked again",
             HELD_720P,
             &[],
             TAKEN_720P,
             "S10.1080p",
             3,
         ),
-        ("a new Profile", &[], &[1, 2, 3], &[], "S10.2160p", 3),
+        ("a new profile", &[], &[1, 2, 3], &[], "S10.2160p", 3),
         // Beside the season's Job for the two missing.
         (
             "two missing",
@@ -444,7 +444,7 @@ async fn a_search_for_better_takes_the_pack_once() {
             episodes: files,
             steps,
             held,
-            closed: case == "a done Want asked again",
+            closed: case == "a done want asked again",
             ..Script::default()
         };
         let mut run = script.start().await;
@@ -453,11 +453,11 @@ async fn a_search_for_better_takes_the_pack_once() {
         let searches = run.indexer.searches();
         let title = json!({ "title_id": run.title_id });
         match case {
-            "a new Profile" => {
+            "a new profile" => {
                 let set = json!({ "title_id": run.title_id, "profile_id": "uhd" });
                 run.call("title_set_profile", set).await;
             }
-            "a done Want asked again" => {
+            "a done want asked again" => {
                 let state = run.library().await.state;
                 assert_eq!(state, Some(WantState::Available), "{case}");
                 let again = json!({"kind": "show", "name": "Severance", "year": 2022,
@@ -469,7 +469,7 @@ async fn a_search_for_better_takes_the_pack_once() {
             }
         }
         let expected = if case == "two missing" { 2 } else { 1 };
-        assert_eq!(run.searching().await, expected, "{case}: Jobs");
+        assert_eq!(run.searching().await, expected, "{case}: jobs");
         if case == "a restart before its first tick" {
             run.engine = run.restarted();
         }
@@ -886,7 +886,7 @@ impl Run {
     /// `files` live files has its resolution.
     async fn took_once(&mut self, case: &str, before: &[&str], pack: &str, files: usize) {
         self.finish().await;
-        assert_eq!(self.searching().await, 0, "{case}: a Job is left choosing");
+        assert_eq!(self.searching().await, 0, "{case}: a job is left choosing");
         let mut taken = before.to_vec();
         taken.push(pack);
         assert_eq!(self.taken(), taken, "{case}: downloaded");

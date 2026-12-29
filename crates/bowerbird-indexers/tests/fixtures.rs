@@ -89,7 +89,7 @@ fn every_shipped_adapter_yields_its_fixtures_listings() {
             let mut fixture: Value = serde_json::from_str(&text).unwrap();
             let got = yields(&host, adapter, &fixture);
             for found in foreign_hosts(adapter, &fixture["response"]["url"], &got) {
-                failures.push(format!("{case}: names a host not the Adapter's: {found}"));
+                failures.push(format!("{case}: names a host not the adapter's: {found}"));
             }
             if write {
                 fixture["yields"] = got;

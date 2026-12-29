@@ -12,7 +12,7 @@ use crate::user::Email;
 pub struct AuthSettings {
     /// How long an agent stays signed in after MCP login.
     ///
-    /// Like all of `auth`, only a signed-in person changes it, never a Token.
+    /// Like all of `auth`, only a signed-in person changes it, never a token.
     pub token_lifetime: Span,
     /// Sign in with an email and password.
     pub password: PasswordSettings,
@@ -38,7 +38,7 @@ impl Default for AuthSettings {
 pub struct PasswordSettings {
     /// Sign in with an email and password.
     ///
-    /// It turns off only while `auth.oidc` is on, and only from a Session made through OIDC.
+    /// It turns off only while `auth.oidc` is on, and only from a session made through OIDC.
     /// Stored passwords are kept: turned on again, they sign in again.
     pub enabled: bool,
     /// Password sign-ins a minute, for everyone together.
@@ -153,7 +153,7 @@ impl AuthSettings {
 pub struct OidcSettings {
     /// Sign in with the provider below.
     ///
-    /// It turns on only with `server.public_url` set, and off only from a Session made with a
+    /// It turns on only with `server.public_url` set, and off only from a session made with a
     /// password. Off keeps the provider's settings. A block stored without it reads as on, so
     /// an older build's OIDC keeps signing in.
     #[serde(default = "on")]

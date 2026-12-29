@@ -181,35 +181,35 @@ pub struct DownloadListInput {
     pub limit: Limit,
 }
 
-/// A Download in the client, with the Job that holds it.
+/// A download in the client, with the job that holds it.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct DownloadSummary {
     #[serde(flatten)]
     pub download: ClientDownload,
-    /// The running or seeding Job that added it; none when no Job holds it any more.
+    /// The running or seeding job that added it; none when no job holds it any more.
     pub job_id: Option<JobId>,
     pub title: Option<Title>,
-    /// Its Release's name as its Tracker listed it; `name` is the client's. Null when no Job
+    /// Its release's name as its tracker listed it; `name` is the client's. Null when no job
     /// holds it.
     pub release_name: Option<String>,
-    /// RFC 3339, UTC: when it began seeding for its Job, placed from or let go of once
+    /// RFC 3339, UTC: when it began seeding for its job, placed from or let go of once
     /// complete.
     pub seeding_since: Option<String>,
-    /// While it seeds for its Job: its Tracker's rule, which removes it.
+    /// While it seeds for its job: its tracker's rule, which removes it.
     pub seeding: Option<SeedingRule>,
-    /// The Tracker it came from, whose rule `seeding` is.
+    /// The tracker it came from, whose rule `seeding` is.
     pub indexer_id: Option<IndexerId>,
-    /// Every running Job holding it has no wanted Part left: they let go of it at the worker's
+    /// Every running job holding it has no wanted part left: they let go of it at the worker's
     /// next round.
     pub stopping: bool,
-    /// Complete, and its running Job places it: nothing cancels it now.
+    /// Complete, and its running job places it: nothing cancels it now.
     pub moving: bool,
     /// A cross-seed whose files the client still checks: it seeds once every piece is there.
     pub checking: bool,
-    /// Added over the files of a Download from another Tracker. title_cancel_download takes its
+    /// Added over the files of a download from another tracker. title_cancel_download takes its
     /// `client_download_id` as `cross_seed`.
     pub cross_seed: bool,
-    /// As its running Job's Parts last stored it.
+    /// As its running job's parts last stored it.
     pub stuck: Option<Stuck>,
 }
 
@@ -219,8 +219,8 @@ pub struct DownloadList {
 
 impl Operation for DownloadList {
     const NAME: &'static str = "download_list";
-    const DESCRIPTION: &'static str = "Whether the download client answers, and the Downloads in \
-        its category by name, each with its Job and Title, and a seeding one's Tracker `seeding` \
+    const DESCRIPTION: &'static str = "Whether the download client answers, and the downloads in \
+        its category by name, each with its job and title, and a seeding one's tracker `seeding` \
         rule. `client`: `off` with no address for the one downloads.client names or no \
         password for its login, `refused` when it refuses the login, `down` for any other failure.";
     const READ_ONLY: bool = true;
@@ -288,7 +288,7 @@ pub struct TitleCancelOutput {
     /// For a plan, as it would be.
     #[serde(flatten)]
     pub want: Want,
-    /// To tell the person first: a Tracker likely counts a Download this stops a hit and run.
+    /// To tell the person first: a tracker likely counts a download this stops a hit and run.
     pub hit_and_run: Vec<String>,
     /// `canceled`; null when it was already, and for a plan.
     pub change: Option<String>,
@@ -300,11 +300,11 @@ pub struct TitleCancel {
 
 impl Operation for TitleCancel {
     const NAME: &'static str = "title_cancel";
-    const DESCRIPTION: &'static str = "Stop getting a Title: its Want's Scope becomes empty and \
-        new episodes are no longer taken. A running Job, an upgrade's included, stops at the \
-        worker's next round: its Download leaves the client with its files and reads `stopping` \
-        until then. Refused (a conflict) while a complete one is moving into the Library. Files \
-        already in the Library stay; title_delete takes the Title out. title_create asks for it \
+    const DESCRIPTION: &'static str = "Stop getting a title: its want's scope becomes empty and \
+        new episodes are no longer taken. A running job, an upgrade's included, stops at the \
+        worker's next round: its download leaves the client with its files and reads `stopping` \
+        until then. Refused (a conflict) while a complete one is moving into the library. Files \
+        already in the library stay; title_delete takes the title out. title_create asks for it \
         again. Tell the person the plan's `hit_and_run`.";
     type Input = TitleCancelInput;
     type Output = TitleCancelOutput;
@@ -322,7 +322,7 @@ impl Operation for TitleCancel {
                 let transaction = c.transaction()?;
                 let title_id = input.title_id;
                 let want = want::of_title(&transaction, &title_id)?
-                    .ok_or_else(|| StoreError::NotFound(format!("a Want of {title_id}")))?;
+                    .ok_or_else(|| StoreError::NotFound(format!("a want of {title_id}")))?;
                 let (want, logged) =
                     want::cancel_unless_moving(&transaction, &unplaceable_of, &want.id, &by)?;
                 let hit_and_run = hit_and_runs.of_title(&transaction, &title_id, stops_now)?;
@@ -363,7 +363,7 @@ pub struct TitleCancelDownloadInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleCancelDownloadOutput {
     pub job: Job,
-    /// To tell the person first: its Tracker likely counts this a hit and run.
+    /// To tell the person first: its tracker likely counts this a hit and run.
     pub hit_and_run: Option<String>,
     /// `cancel asked`; null when it was asked already, and for a plan.
     pub change: Option<String>,
@@ -375,11 +375,11 @@ pub struct TitleCancelDownload {
 
 impl Operation for TitleCancelDownload {
     const NAME: &'static str = "title_cancel_download";
-    const DESCRIPTION: &'static str = "Cancel a running Job's Download, in the client or on its \
+    const DESCRIPTION: &'static str = "Cancel a running job's download, in the client or on its \
         way there. The worker's next round removes it from the client with its files. Nothing in \
-        the Library changes. The Release is blocked for its Title: only a pick takes it again, \
+        the library changes. The release is blocked for its title: only a pick takes it again, \
         or Bowerbird after title_clear_refusals. Refused (a conflict) for a complete one moving \
-        into the Library, and for a Job with none: one still searching, seeding after placing, \
+        into the library, and for a job with none: one still searching, seeding after placing, \
         or ended. An unfinished cross-seed goes with only the files downloaded for it. `change` \
         is null when this cancel was asked already. Tell the person the plan's `hit_and_run`.";
     type Input = TitleCancelDownloadInput;
@@ -618,7 +618,7 @@ pub struct TitleListRefusals {
 
 impl Operation for TitleListRefusals {
     const NAME: &'static str = "title_list_refusals";
-    const DESCRIPTION: &'static str = "The Releases given up on for a Title's Parts, with why. \
+    const DESCRIPTION: &'static str = "The releases given up on for a title's parts, with why. \
         Bowerbird never chooses them until title_clear_refusals; one with `blocked_by` can be picked.";
     const READ_ONLY: bool = true;
     type Input = TitleListRefusalsInput;
@@ -655,7 +655,7 @@ impl Operation for TitleListRefusals {
 #[serde(deny_unknown_fields)]
 pub struct TitleClearRefusalsInput {
     pub title_id: TitleId,
-    /// As title_list_refusals gives them. Default: every one of the Title.
+    /// As title_list_refusals gives them. Default: every one of the title.
     #[serde(default)]
     pub refusal_ids: Vec<RefusalId>,
 }
@@ -666,7 +666,7 @@ pub struct TitleClearRefusalsOutput {
     /// What changed, e.g. `2 refusals forgotten`; null when there was none: nothing is logged
     /// or searched.
     pub change: Option<String>,
-    /// The Jobs started.
+    /// The jobs started.
     pub jobs: Vec<Job>,
     /// Why it searched nothing.
     pub not_searched: Option<NotSearched>,
@@ -678,8 +678,8 @@ pub struct TitleClearRefusals {
 
 impl Operation for TitleClearRefusals {
     const NAME: &'static str = "title_clear_refusals";
-    const DESCRIPTION: &'static str = "Forget the refused Releases of a Title, or those named, \
-        so they may be taken again, and search the Title now as title_search does. With nothing \
+    const DESCRIPTION: &'static str = "Forget the refused releases of a title, or those named, \
+        so they may be taken again, and search the title now as title_search does. With nothing \
         to forget, `change` is null and it searches nothing.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleClearRefusalsInput;
@@ -720,14 +720,14 @@ impl Operation for TitleClearRefusals {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MatchAttemptListInput {
-    /// Only Titles with a file on disk whose name fits several Titles.
+    /// Only titles with a file on disk whose name fits several titles.
     #[serde(default)]
     pub needs_pick: bool,
-    /// Only Titles with a file on disk that the metadata source found nothing for, not
+    /// Only titles with a file on disk that the metadata source found nothing for, not
     /// those it failed to answer for.
     #[serde(default)]
     pub not_found: bool,
-    /// Only this Title's attempt.
+    /// Only this title's attempt.
     #[serde(default)]
     pub title_id: Option<TitleId>,
     #[serde(default)]
@@ -743,13 +743,13 @@ pub struct MatchAttemptListOutput {
     /// Titles a scan adopted that have no metadata yet; the worker matches them oldest
     /// first, at most 100 metadata source calls a minute.
     pub adopted_waiting: u32,
-    /// Of `adopted_waiting`, the ones whose name fits several Titles.
+    /// Of `adopted_waiting`, the ones whose name fits several titles.
     pub adopted_needs_pick: u32,
     /// Wants not matched and not canceled.
     pub wants_waiting: u32,
-    /// Titles in the Library with metadata and no Want: a scan's matched since, and one a
-    /// canceled Want left. Not a count of adopted Titles matched: once matched, a scan's
-    /// Title and a Want's look alike.
+    /// Titles in the library with metadata and no want: a scan's matched since, and one a
+    /// canceled want left. Not a count of adopted titles matched: once matched, a scan's
+    /// title and a want's look alike.
     pub library_matched: u32,
 }
 
@@ -759,8 +759,8 @@ pub struct MatchAttemptList {
 
 impl Operation for MatchAttemptList {
     const NAME: &'static str = "match_attempt_list";
-    const DESCRIPTION: &'static str = "The Titles the engine would not match to metadata on its \
-        own, with why and the candidates, and how many adopted Titles still wait for metadata. \
+    const DESCRIPTION: &'static str = "The titles the engine would not match to metadata on its \
+        own, with why and the candidates, and how many adopted titles still wait for metadata. \
         Pass a candidate's id to title_update as match_ids.";
     const READ_ONLY: bool = true;
     type Input = MatchAttemptListInput;
@@ -798,7 +798,7 @@ impl Operation for MatchAttemptList {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct FeedListOutput {
-    /// One per Tracker in Config, by id.
+    /// One per tracker in config, by id.
     pub feeds: Vec<Feed>,
 }
 
@@ -808,9 +808,9 @@ pub struct FeedList {
 
 impl Operation for FeedList {
     const NAME: &'static str = "feed_list";
-    const DESCRIPTION: &'static str = "Each Tracker's Feed: whether the worker follows it, its \
-        last poll with the new Releases seen and matched and the Listings dropped, its `error`, \
-        why the Tracker is `failing`, and whether a gap is open (Releases may have been missed).";
+    const DESCRIPTION: &'static str = "Each tracker's feed: whether the worker follows it, its \
+        last poll with the new releases seen and matched and the listings dropped, its `error`, \
+        why the tracker is `failing`, and whether a gap is open (releases may have been missed).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = FeedListOutput;
@@ -824,23 +824,23 @@ impl Operation for FeedList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleSearchInput {
-    /// With or without a Want.
+    /// With or without a want.
     pub title_id: TitleId,
     /// Search only this season of a show, and want it.
     #[serde(default)]
     pub season: Option<u32>,
-    /// Say which Parts it would search, start nothing.
+    /// Say which parts it would search, start nothing.
     #[serde(default)]
     pub plan: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleSearchOutput {
-    /// The Jobs started; none for a plan.
+    /// The jobs started; none for a plan.
     pub jobs: Vec<Job>,
-    /// The Parts searched, or for a plan those it would search.
+    /// The parts searched, or for a plan those it would search.
     pub part_ids: Vec<PartId>,
-    /// Why it searched nothing, or for a plan would: no Job started.
+    /// Why it searched nothing, or for a plan would: no job started.
     pub not_searched: Option<NotSearched>,
 }
 
@@ -889,14 +889,14 @@ pub struct TitleSearch {
 
 impl Operation for TitleSearch {
     const NAME: &'static str = "title_search";
-    const DESCRIPTION: &'static str = "Search the Trackers for a Title now, and download: starts \
-        Jobs for its missing Parts, and for each available Part, whose file a better Release \
-        replaces. A Part a running Job holds is left out. It forgets every pick of the Title. A \
-        held file goes only once the new one passes Verify. Follow it with job_get. With no \
-        Tracker, a read-only Media path or none that takes it, it starts nothing and answers \
-        `not_searched`. A canceled Want searches nothing and answers `canceled`: title_create \
+    const DESCRIPTION: &'static str = "Search the trackers for a title now, and download: starts \
+        jobs for its missing parts, and for each available part, whose file a better release \
+        replaces. A part a running job holds is left out. It forgets every pick of the title. A \
+        held file goes only once the new one passes `verify`. Follow it with job_get. With no \
+        tracker, a read-only media path or none that takes it, it starts nothing and answers \
+        `not_searched`. A canceled want searches nothing and answers `canceled`: title_create \
         asks for it again. A season nobody wants, named, is wanted by it. What is marked \
-        for cleanup is refused until it is kept. To take one Release, title_set_pick.";
+        for cleanup is refused until it is kept. To take one release, title_set_pick.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleSearchInput;
     type Output = TitleSearchOutput;
@@ -931,21 +931,21 @@ impl Operation for TitleSearch {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleSetPickInput {
-    /// With or without a Want.
+    /// With or without a want.
     pub title_id: TitleId,
-    /// The Release's name, as title_list_releases or a Job's steps list it.
+    /// The release's name, as title_list_releases or a job's steps list it.
     pub release_name: String,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleSetPickOutput {
-    /// The Job that takes it; none when `not_searched` says why.
+    /// The job that takes it; none when `not_searched` says why.
     pub jobs: Vec<Job>,
-    /// The Parts it takes.
+    /// The parts it takes.
     pub part_ids: Vec<PartId>,
     /// Why it took nothing.
     pub not_searched: Option<NotSearched>,
-    /// The episodes the pick widened the Title's Want by, in order.
+    /// The episodes the pick widened the title's want by, in order.
     pub widened: Vec<PartNumber>,
 }
 
@@ -955,11 +955,11 @@ pub struct TitleSetPick {
 
 impl Operation for TitleSetPick {
     const NAME: &'static str = "title_set_pick";
-    const DESCRIPTION: &'static str = "Take one Release for a Title by hand (Choose). Its \
-        Job starts at once, even when the Profile rules the Release out, and its file replaces \
+    const DESCRIPTION: &'static str = "Take one release for a title by hand (Choose). Its \
+        job starts at once, even when the profile rules the release out, and its file replaces \
         the held one and is kept as your choice; if it is refused the next best is taken. It \
-        reopens the Title's Want for the Parts it takes, or makes one. With no Tracker, a \
-        read-only Media path or none that takes it, it starts nothing and answers \
+        reopens the title's want for the parts it takes, or makes one. With no tracker, a \
+        read-only media path or none that takes it, it starts nothing and answers \
         `not_searched`.";
     type Input = TitleSetPickInput;
     type Output = TitleSetPickOutput;
@@ -994,14 +994,14 @@ pub struct TitleListReleases {
 
 impl Operation for TitleListReleases {
     const NAME: &'static str = "title_list_releases";
-    const DESCRIPTION: &'static str = "Choose: search every Tracker once for a film, or a show's \
-        season or episode, and list each Release found, best first, the one Best would take \
-        marked `best`. Uses Tracker quota. Starts nothing. A row the Profile or a Rule rules out \
-        says why and can still be picked; `pickable` is false only for other episodes, a Release \
+    const DESCRIPTION: &'static str = "Choose: search every tracker once for a film, or a show's \
+        season or episode, and list each release found, best first, the one Best would take \
+        marked `best`. Uses tracker quota. Starts nothing. A row the profile or a rule rules out \
+        says why and can still be picked; `pickable` is false only for other episodes, a release \
         refused before, a shared file, or to an agent another film or show and extras. Give title_id, or for one \
-        not added yet kind, ids and profile_id. `held` marks the Release a held file came from. \
-        A Title with no Profile is judged under your New Want Profile. With nothing asked for \
-        out yet, it asks no Tracker and `out` is false. The answers are kept half an hour: \
+        not added yet kind, ids and profile_id. `held` marks the release a held file came from. \
+        A title with no profile is judged under your new want profile. With nothing asked for \
+        out yet, it asks no tracker and `out` is false. The answers are kept half an hour: \
         title_create or title_set_pick with a release_name takes them with no second search. \
         `running_release` names a running download of all that is asked; picking another \
         replaces it.";
@@ -1027,10 +1027,10 @@ pub struct ReleaseRank {
 
 impl Operation for ReleaseRank {
     const NAME: &'static str = "release_rank";
-    const DESCRIPTION: &'static str = "Rank a Title's last stored search as Decide would, \
-        under `engine` settings, Tracker numbers and Profiles to try; `saved_best` is what the \
-        saved ones take. Writes no setting. Without `search` it asks no Tracker; with it, \
-        it uses Tracker quota.";
+    const DESCRIPTION: &'static str = "Rank a title's last stored search as `decide` would, \
+        under `engine` settings, tracker numbers and profiles to try; `saved_best` is what the \
+        saved ones take. Writes no setting. Without `search` it asks no tracker; with it, \
+        it uses tracker quota.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = crate::release_rank::ReleaseRankInput;
@@ -1049,10 +1049,10 @@ impl Operation for ReleaseRank {
 #[serde(deny_unknown_fields)]
 pub struct WarningAnswerInput {
     pub warning_id: WarningId,
-    /// One of the Warning's `answers`.
+    /// One of the warning's `answers`.
     pub answer: WarningAnswer,
-    /// For `want`: the Profile to look with. Default: the Title's, else the caller's
-    /// New Want Profile.
+    /// For `want`: the profile to look with. Default: the title's, else the caller's
+    /// new want profile.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
 }
@@ -1061,7 +1061,7 @@ pub struct WarningAnswerInput {
 pub struct WarningAnswerOutput {
     #[serde(flatten)]
     pub answered: warning::Answered,
-    /// `want`: the Jobs started for its Parts.
+    /// `want`: the jobs started for its parts.
     pub jobs: Vec<Job>,
     /// `want` that searched nothing: why.
     pub not_searched: Option<NotSearched>,
@@ -1073,11 +1073,11 @@ pub struct WarningAnswerOp {
 
 impl Operation for WarningAnswerOp {
     const NAME: &'static str = "warning_answer";
-    const DESCRIPTION: &'static str = "Answer a Warning, which closes it; a `file_incomplete` \
-        closes once the new file is placed. `want` is refused (a conflict) while the Media path \
-        its files were in is read-only. Answers the Warning as it was, the `want_id` its Parts \
-        are now under, `title_removed` for a `remove` that took the Title out of the Library, and \
-        for `want` the Jobs started, or `not_searched`.";
+    const DESCRIPTION: &'static str = "Answer a warning, which closes it; a `file_incomplete` \
+        closes once the new file is placed. `want` is refused (a conflict) while the media path \
+        its files were in is read-only. Answers the warning as it was, the `want_id` its parts \
+        are now under, `title_removed` for a `remove` that took the title out of the library, and \
+        for `want` the jobs started, or `not_searched`.";
     type Input = WarningAnswerInput;
     type Output = WarningAnswerOutput;
 
@@ -1150,7 +1150,7 @@ pub struct TitleSetProfileOutput {
     pub title: Title,
     #[serde(flatten)]
     pub changed: Changed,
-    /// The Want a Profile gave a Title that had none, over the Parts it holds.
+    /// The want a profile gave a title that had none, over the parts it holds.
     pub want_added: Option<WantId>,
 }
 
@@ -1160,11 +1160,11 @@ pub struct TitleSetProfile {
 
 impl Operation for TitleSetProfile {
     const NAME: &'static str = "title_set_profile";
-    const DESCRIPTION: &'static str = "Change a Title's Profile, in effect at once: a choice \
-        being collected for is judged again, and missing Parts and better files for what is held \
-        are searched for now, in every season. A running download the new Profile rules out is \
-        replaced once another is found. Answers the Title with `change` (null when the Profile \
-        was already that), the Jobs it judged again or started, and `not_searched` when it \
+    const DESCRIPTION: &'static str = "Change a title's profile, in effect at once: a choice \
+        being collected for is judged again, and missing parts and better files for what is held \
+        are searched for now, in every season. A running download the new profile rules out is \
+        replaced once another is found. Answers the title with `change` (null when the profile \
+        was already that), the jobs it judged again or started, and `not_searched` when it \
         searched nothing. title_update with plan: true says first what it would do.";
     type Input = TitleSetProfileInput;
     type Output = TitleSetProfileOutput;
@@ -1195,32 +1195,32 @@ pub struct TitleListInput {
     /// Default: both.
     #[serde(default)]
     pub kinds: Vec<Kind>,
-    /// Only Titles whose name contains this, case and punctuation aside.
+    /// Only titles whose name contains this, case and punctuation aside.
     #[serde(default)]
     pub name: Option<String>,
-    /// true: only Titles with a file on disk; false: only those with none; null: both.
+    /// true: only titles with a file on disk; false: only those with none; null: both.
     #[serde(default = "held_default")]
     pub held: Option<bool>,
-    /// Only Titles with every one of these.
+    /// Only titles with every one of these.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// Only Titles whose files go to this Media path, as title_explain_placement says.
+    /// Only titles whose files go to this media path, as title_explain_placement says.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Only Titles whose every file on disk is at least this resolution; unknown is
+    /// Only titles whose every file on disk is at least this resolution; unknown is
     /// below every one.
     #[serde(default)]
     pub min_resolution: Option<Resolution>,
-    /// Only Titles with a file on disk below this resolution, or of unknown resolution.
+    /// Only titles with a file on disk below this resolution, or of unknown resolution.
     #[serde(default)]
     pub below_resolution: Option<Resolution>,
-    /// true: only Titles with a file on disk of unknown resolution.
+    /// true: only titles with a file on disk of unknown resolution.
     #[serde(default)]
     pub resolution_unknown: bool,
-    /// true: only Titles whose Want has a `wants_better_reason`.
+    /// true: only titles whose want has a `wants_better_reason`.
     #[serde(default)]
     pub wants_better: bool,
-    /// Only Titles upgraded with this Profile.
+    /// Only titles upgraded with this profile.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
     /// One with no year is left out.
@@ -1232,16 +1232,16 @@ pub struct TitleListInput {
     /// One with no rating is left out.
     #[serde(default)]
     pub min_rating: Option<Rating>,
-    /// true: only Locked Titles.
+    /// true: only locked titles.
     #[serde(default)]
     pub locked: bool,
-    /// true: only Titles with an open Warning, dismissed or not.
+    /// true: only titles with an open warning, dismissed or not.
     #[serde(default)]
     pub warned: bool,
-    /// true: only Titles never `watched`.
+    /// true: only titles never `watched`.
     #[serde(default)]
     pub unwatched: bool,
-    /// true: only Titles holding every Part of `parts_out_all`, wanted or not; false:
+    /// true: only titles holding every part of `parts_out_all`, wanted or not; false:
     /// only those holding fewer.
     #[serde(default)]
     pub complete: Option<bool>,
@@ -1269,30 +1269,30 @@ fn counts_default() -> bool {
 pub struct TitleListOutput {
     #[serde(flatten)]
     pub page: Page<ListedTitle>,
-    /// Every Media path in order, with how many Titles the filter lists under it with
+    /// Every media path in order, with how many titles the filter lists under it with
     /// `media_path_id` left out.
     pub media_paths: Vec<MediaPathTitles>,
-    /// What `total` is with `media_path_id` left out, Titles under no Media path included;
+    /// What `total` is with `media_path_id` left out, titles under no media path included;
     /// first page only.
     pub all: Option<u32>,
 }
 
-/// A Title as `title_list` lists it.
+/// A title as `title_list` lists it.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedTitle {
     #[serde(flatten)]
     pub summary: TitleSummary,
-    /// The Media path `media_paths` counts it under.
+    /// The media path `media_paths` counts it under.
     pub media_path_id: Option<MediaPathId>,
     /// RFC 3339, UTC: when its newest file arrived; null when it holds none.
     pub added_at: Option<String>,
     /// Of its files on disk: `unread` when one is, else `sdr` when one has none; null with
     /// none on disk.
     pub hdr: Option<HdrSeen>,
-    /// Bytes per hour of its files on disk at the Levels of its Profile they meet, else at the
+    /// Bytes per hour of its files on disk at the levels of its profile they meet, else at the
     /// first, a show's averaged over its episodes; null when none of those has a `target`.
     pub per_hour: Option<u64>,
-    /// Those Levels' `target` in bytes per hour, averaged as `per_hour` is.
+    /// Those levels' `target` in bytes per hour, averaged as `per_hour` is.
     pub target: Option<u64>,
     /// What those files would weigh at their targets, a multi-episode file once.
     pub target_bytes: Option<u64>,
@@ -1300,11 +1300,11 @@ pub struct ListedTitle {
     pub wants_better: bool,
     /// The `warned` filter keeps it.
     pub warned: bool,
-    /// Library Doctor's findings on its held files, by file.
+    /// Library doctor's findings on its held files, by file.
     pub findings: Vec<Finding>,
 }
 
-/// A Media path and how many Titles `title_list` lists under it.
+/// A media path and how many titles `title_list` lists under it.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MediaPathTitles {
     pub media_path_id: MediaPathId,
@@ -1324,10 +1324,10 @@ pub struct TitleList {
 
 impl Operation for TitleList {
     const NAME: &'static str = "title_list";
-    const DESCRIPTION: &'static str = "The Library's Titles with a file on disk (`held` asks for \
-        others), each with its Part counts, Download progress, the `bytes` and lowest \
-        `resolution` of its files on disk, and whether a running Job is `upgrading` one. Filters \
-        narrow together. Titles adopted by library_scan are here without a Want.";
+    const DESCRIPTION: &'static str = "The library's titles with a file on disk (`held` asks for \
+        others), each with its part counts, download progress, the `bytes` and lowest \
+        `resolution` of its files on disk, and whether a running job is `upgrading` one. Filters \
+        narrow together. Titles adopted by library_scan are here without a want.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
     type Output = TitleListOutput;
@@ -1496,13 +1496,13 @@ pub struct TitleReadInput {
     /// This or `want_id`.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// The Title of a Want, as a Job, a Warning or an Event names it.
+    /// The title of a want, as a job, a warning or an event names it.
     #[serde(default)]
     pub want_id: Option<WantId>,
-    /// Serve these seasons' Parts and media files.
+    /// Serve these seasons' parts and media files.
     #[serde(default)]
     pub seasons: Vec<u32>,
-    /// Serve the Parts and media files of every season with a Part held or wanted: one
+    /// Serve the parts and media files of every season with a part held or wanted: one
     /// not `skipped`.
     #[serde(default)]
     pub held_or_wanted: bool,
@@ -1511,7 +1511,7 @@ pub struct TitleReadInput {
     pub file_lists: bool,
 }
 
-/// What a Release's torrent holds, as read to tell whether it is a held file.
+/// What a release's torrent holds, as read to tell whether it is a held file.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ReleaseFiles {
     pub release_id: ReleaseId,
@@ -1521,41 +1521,41 @@ pub struct ReleaseFiles {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleReadOutput {
-    /// As `title_list` gives it, counts and Downloads included.
+    /// As `title_list` gives it, counts and downloads included.
     #[serde(flatten)]
     pub summary: want::TitleSummary,
     /// Its seasons, newest last: every one, or those asked for. A film's one has no season
-    /// and always its Part.
+    /// and always its part.
     pub seasons: Vec<TitleSeason>,
-    /// Live media files of the Parts served, by Part.
+    /// Live media files of the parts served, by part.
     pub media_files: Vec<TitleFile>,
-    /// Its Want, done and canceled too: its Scope, progress, and in `missed` why the last search
+    /// Its want, done and canceled too: its scope, progress, and in `missed` why the last search
     /// of a missing film or episode took nothing.
     pub want: Option<WantDetail>,
-    /// Its running Jobs, last changed first, an upgrade's among them.
+    /// Its running jobs, last changed first, an upgrade's among them.
     pub jobs: Vec<Job>,
-    /// Each served Part a running Job upgrades, with that Job: `upgrading`'s rule, per Part.
+    /// Each served part a running job upgrades, with that job: `upgrading`'s rule, per part.
     pub upgrades: Vec<want::PartUpgrade>,
-    /// Its open `file_gone` Warnings: the Parts whose file went, until someone answers.
+    /// Its open `file_gone` warnings: the parts whose file went, until someone answers.
     pub file_gone: Vec<Warning>,
-    /// Its open `file_incomplete` Warnings: the Parts whose file never finished, until a
+    /// Its open `file_incomplete` warnings: the parts whose file never finished, until a
     /// new one is placed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub file_incomplete: Vec<Warning>,
-    /// Its open `file_longer` Warnings: the films that run half again their listed time.
+    /// Its open `file_longer` warnings: the films that run half again their listed time.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub file_longer: Vec<Warning>,
-    /// A show's other Episode orders, each episode by its `tvdb_id`.
+    /// A show's other episode orders, each episode by its `tvdb_id`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub orders: Vec<EpisodeOrder>,
-    /// The file lists read of its Releases' torrents, when asked for.
+    /// The file lists read of its releases' torrents, when asked for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub file_lists: Vec<ReleaseFiles>,
-    /// Another Media path whose Tags it has: a move to offer. Null when its
+    /// Another media path whose tags it has: a move to offer. Null when its
     /// files are there, or where a person put them.
     pub suggested_media_path_id: Option<MediaPathId>,
-    /// `search_again`: what it wants had to wait for a download to finish or for its Media path
-    /// to be loaded. The Schedule of that name searches for it once it can be.
+    /// `search_again`: what it wants had to wait for a download to finish or for its media path
+    /// to be loaded. The schedule of that name searches for it once it can be.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub flags: Vec<TitleFlag>,
     /// What of it is marked for cleanup, approved or kept.
@@ -1563,28 +1563,28 @@ pub struct TitleReadOutput {
     pub cleanup: Vec<CleanupState>,
 }
 
-/// One season as `title_read` serves it: its counts and bytes, and its Parts when asked.
+/// One season as `title_read` serves it: its counts and bytes, and its parts when asked.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleSeason {
     pub season: Option<u32>,
     #[serde(flatten)]
     pub counts: PartCounts,
-    /// Its Parts, `skipped` ones too.
+    /// Its parts, `skipped` ones too.
     pub parts_total: u32,
     /// Bytes of its live files, a multi-episode file once.
     pub bytes: u64,
-    /// The earliest `out_date` of its Parts; null with none known.
+    /// The earliest `out_date` of its parts; null with none known.
     pub first_out_date: Option<String>,
-    /// The latest `out_date` of its Parts; null with none known.
+    /// The latest `out_date` of its parts; null with none known.
     pub last_out_date: Option<String>,
-    /// Its Want covers it whole, chosen or joined as announced later: title_update's `seasons_wanted` and `seasons_unwanted` change it. A
-    /// film's one is its Want being on.
+    /// Its want covers it whole, chosen or joined as announced later: title_update's `seasons_wanted` and `seasons_unwanted` change it. A
+    /// film's one is its want being on.
     pub wanted: bool,
-    /// Its Parts the Want covers: with `wanted` false, those announced later that joined.
+    /// Its parts the want covers: with `wanted` false, those announced later that joined.
     pub parts_wanted: u32,
-    /// Still airing: taking it out of the Want also stops new episodes.
+    /// Still airing: taking it out of the want also stops new episodes.
     pub airing: bool,
-    /// Every Part, `skipped` ones too; absent unless the season was asked for.
+    /// Every part, `skipped` ones too; absent unless the season was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parts: Option<Vec<DatedPart>>,
 }
@@ -1632,23 +1632,23 @@ impl TitleSeason {
     }
 }
 
-/// A live media file, judged under its Title's Profile as a search judges it.
+/// A live media file, judged under its title's profile as a search judges it.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleFile {
     #[serde(flatten)]
     pub file: MediaFile,
-    /// The Level of the Title's Profile its Part's file meets, 1 the best; null without a
-    /// Profile, or when it meets none.
+    /// The level of the title's profile its part's file meets, 1 the best; null without a
+    /// profile, or when it meets none.
     pub level: Option<u32>,
     /// The minutes its size is measured over: its container's, else the metadata source's, else a
-    /// usual length; of every Part the file holds.
+    /// usual length; of every part the file holds.
     pub measured_minutes: u32,
-    /// Its Want's Profile still looks for better than it: an open Want's for any upgrade,
-    /// a done one's only for a higher Level, from a Feed.
+    /// Its want's profile still looks for better than it: an open want's for any upgrade,
+    /// a done one's only for a higher level, from a feed.
     pub wants_better: bool,
     /// What it looks for in its place; null unless `wants_better`.
     pub seeks: Option<Seeks>,
-    /// Why it is below every Level of the Profile, when it is.
+    /// Why it is below every level of the profile, when it is.
     pub unmet: Option<String>,
     /// Its HDR is not known: no read of its headers has worked, and its name states none.
     /// `quality.hdr` is then null without meaning SDR.
@@ -1661,11 +1661,11 @@ pub struct TitleRead {
 
 impl Operation for TitleRead {
     const NAME: &'static str = "title_read";
-    const DESCRIPTION: &'static str = "One Title with each season's counts, its Want and why its \
-        last search took nothing, its running Jobs and Downloads and its `file_gone` and \
-        `file_incomplete` Warnings. A season's Parts and media files are served only when \
+    const DESCRIPTION: &'static str = "One title with each season's counts, its want and why its \
+        last search took nothing, its running jobs and downloads and its `file_gone` and \
+        `file_incomplete` warnings. A season's parts and media files are served only when \
         `seasons` or `held_or_wanted` asks; a film's always. Each media file has what its \
-        headers say, why it was not read, and how the Title's Profile judges it.";
+        headers say, why it was not read, and how the title's profile judges it.";
     const READ_ONLY: bool = true;
     type Input = TitleReadInput;
     type Output = TitleReadOutput;
@@ -1696,7 +1696,7 @@ impl Operation for TitleRead {
                 let id = match (title_id, want_id) {
                     (Some(title_id), _) => title_id,
                     (None, Some(want_id)) => want::title_of_want(connection, &want_id)?,
-                    (None, None) => return Err(StoreError::NotFound("a Title".to_owned())),
+                    (None, None) => return Err(StoreError::NotFound("a title".to_owned())),
                 };
                 let mut want =
                     want::wants_of_titles(connection, &served, std::slice::from_ref(&id))?
@@ -1910,7 +1910,7 @@ pub struct JobListInput {
     pub want_id: Option<WantId>,
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// Only Jobs in this state.
+    /// Only jobs in this state.
     #[serde(default)]
     pub state: Option<JobState>,
     #[serde(default)]
@@ -1925,65 +1925,65 @@ pub struct JobListOutput {
     pub page: Page<JobSummary>,
 }
 
-/// A Job with what it is for, so a list can name it without reading each Title.
+/// A job with what it is for, so a list can name it without reading each title.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct JobSummary {
     #[serde(flatten)]
     pub job: Job,
     pub title: Title,
-    /// Where its Parts sit in a show, in order; empty for a film.
+    /// Where its parts sit in a show, in order; empty for a film.
     pub part_numbers: Vec<PartNumber>,
-    /// Its Refusals, oldest first, forgotten ones too.
+    /// Its refusals, oldest first, forgotten ones too.
     pub refusals: Vec<job::JobRefusal>,
-    /// What a failed Job came to; null for any other.
+    /// What a failed job came to; null for any other.
     pub outcome: Option<JobOutcome>,
-    /// A Job a person's Cancel and remove ended. It reads Canceled, then who canceled.
+    /// A job a person's Cancel and remove ended. It reads Canceled, then who canceled.
     pub canceled: Option<JobCanceled>,
-    /// A canceled Job whose Parts another Job took (its `step aside` step). It reads Taken
+    /// A canceled job whose parts another job took (its `step aside` step). It reads Taken
     /// over, not Canceled.
     pub taken_over: Option<JobTakenOver>,
     /// Its newest step result other than the bare `needs help` marker and those of
-    /// cross-seeds: what an ended Job ended on, and why.
+    /// cross-seeds: what an ended job ended on, and why.
     pub last_step: Option<StepResult>,
-    /// The chosen Release's Tracker.
+    /// The chosen release's tracker.
     pub indexer_id: Option<IndexerId>,
-    /// The chosen Release's whole size, when the Tracker said.
+    /// The chosen release's whole size, when the tracker said.
     pub release_size: Option<Size>,
-    /// The chosen Release's Quality, as its name says.
+    /// The chosen release's quality, as its name says.
     pub release_quality: Option<Quality>,
     /// The files its placements replaced, as they were: what an upgrade took the place of.
     pub replaced: Vec<ReplacedFile>,
-    /// A succeeded Job's files now; null for any other.
+    /// A succeeded job's files now; null for any other.
     pub placed: Option<Placed>,
 }
 
-/// Who canceled the Download a Job ended on.
+/// Who canceled the download a job ended on.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct JobCanceled {
-    /// Absent when the Caller is no longer known by name.
+    /// Absent when the caller is no longer known by name.
     pub by: Option<CallerName>,
 }
 
-/// What took a canceled Job's Parts.
+/// What took a canceled job's parts.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct JobTakenOver {
-    /// The Job that took them.
+    /// The job that took them.
     pub job_id: JobId,
-    /// A person picked that Job's Release.
+    /// A person picked that job's release.
     pub picked: bool,
-    /// Who picked it; absent when no one did, or the Caller is no longer known by name.
+    /// Who picked it; absent when no one did, or the caller is no longer known by name.
     pub by: Option<CallerName>,
 }
 
-/// What became of the files a succeeded Job placed.
+/// What became of the files a succeeded job placed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Placed {
-    /// A Part it placed has a live file and no later Job placed that Part: in the Library.
+    /// A part it placed has a live file and no later job placed that part: in the library.
     Held,
-    /// A later Job placed its Parts and replaced a file of one.
+    /// A later job placed its parts and replaced a file of one.
     Replaced,
-    /// No Part it placed has a live file: gone from disk.
+    /// No part it placed has a live file: gone from disk.
     Gone,
 }
 
@@ -2129,9 +2129,9 @@ pub struct JobList {
 
 impl Operation for JobList {
     const NAME: &'static str = "job_list";
-    const DESCRIPTION: &'static str = "List Jobs, last changed first, each with its Title, \
-        Parts, chosen Release, the files it replaced (`replaced`), and for a succeeded Job what \
-        became of its files (`placed`: `held`, still in the Library; `replaced` by a later Job; \
+    const DESCRIPTION: &'static str = "List jobs, last changed first, each with its title, \
+        parts, chosen release, the files it replaced (`replaced`), and for a succeeded job what \
+        became of its files (`placed`: `held`, still in the library; `replaced` by a later job; \
         `gone` from disk).";
     const READ_ONLY: bool = true;
     type Input = JobListInput;
@@ -2169,13 +2169,13 @@ pub struct JobGetInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct JobGetOutput {
     pub job: Job,
-    /// What a failed Job came to; null for any other.
+    /// What a failed job came to; null for any other.
     pub outcome: Option<JobOutcome>,
-    /// Every Step, in order: what each plugin did and why.
+    /// Every step, in order: what each plugin did and why.
     pub steps: Vec<StepResult>,
-    /// Its Refusals, oldest first, forgotten ones too.
+    /// Its refusals, oldest first, forgotten ones too.
     pub refusals: Vec<job::JobRefusal>,
-    /// The Releases its Parts' files on disk came from, where known.
+    /// The releases its parts' files on disk came from, where known.
     pub held: Vec<String>,
 }
 
@@ -2185,7 +2185,7 @@ pub struct JobGet {
 
 impl Operation for JobGet {
     const NAME: &'static str = "job_get";
-    const DESCRIPTION: &'static str = "One Job with what each Step did and why. A judged Release \
+    const DESCRIPTION: &'static str = "One job with what each step did and why. A judged release \
         ruled out says why in `ruled_out_words`; a missed choice in its `lead` and `words`.";
     const READ_ONLY: bool = true;
     type Input = JobGetInput;
@@ -2250,17 +2250,17 @@ pub struct TitleDeleteOutput {
     /// Whether removing deletes those files: unless `storage.delete_files_of_removed_titles` is off.
     /// Otherwise they stay on disk.
     pub deletes_files: bool,
-    /// Files the Guard would not delete, each with why: shared with another Title, a
-    /// symlink, outside its Media path. They stay on disk for a person to clear.
+    /// Files the guard would not delete, each with why: shared with another title, a
+    /// symlink, outside its media path. They stay on disk for a person to clear.
     pub kept: Vec<String>,
     /// With deleting, its files not on disk; with apply, after a scan looked for them.
     pub files_not_found: Vec<LibraryPath>,
-    /// To tell the person first: a Tracker likely counts a Download this stops a hit and run.
+    /// To tell the person first: a tracker likely counts a download this stops a hit and run.
     pub hit_and_run: Vec<String>,
     /// False for a plan.
     pub applied: bool,
     /// `removed`, with `n files deleted` when it deleted any; for a plan, what saving would
-    /// log. Null for a Title removed already: nothing is logged.
+    /// log. Null for a title removed already: nothing is logged.
     pub change: Option<String>,
 }
 
@@ -2270,12 +2270,12 @@ pub struct TitleDelete {
 
 impl Operation for TitleDelete {
     const NAME: &'static str = "title_delete";
-    const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden from \
-        lists, its Want is canceled, and a scan no longer takes its files in. Its files are \
+    const DESCRIPTION: &'static str = "Take a film or show out of the library: it is hidden from \
+        lists, its want is canceled, and a scan no longer takes its files in. Its files are \
         deleted unless storage.delete_files_of_removed_titles is off (on by default). The plan \
         says which: tell the person, then apply with its `deletes_files`. When it has files to \
-        delete, it is refused in Shadow and while a Media path of its files is empty or \
-        unreadable, which may be a drive not mounted. title_create brings it back. On a Title \
+        delete, it is refused in shadow and while a media path of its files is empty or \
+        unreadable, which may be a drive not mounted. title_create brings it back. On a title \
         removed already `change` is null.";
     type Input = TitleDeleteInput;
     type Output = TitleDeleteOutput;
@@ -2331,10 +2331,10 @@ pub struct TitleMove {
 
 impl Operation for TitleMove {
     const NAME: &'static str = "title_move";
-    const DESCRIPTION: &'static str = "Move a Title's files to another Media path. Call \
+    const DESCRIPTION: &'static str = "Move a title's files to another media path. Call \
         with plan: true first; apply with the plan's files, which refuses when they changed, \
-        and queues a Task per file. Same filesystem renames, keeping hard links; another \
-        copies, checks, then deletes the old file. With no file, only its Media path changes.";
+        and queues a task per file. Same filesystem renames, keeping hard links; another \
+        copies, checks, then deletes the old file. With no file, only its media path changes.";
     type Input = TitleMoveInput;
     type Output = TitleMoveOutput;
 
@@ -2365,16 +2365,16 @@ impl Operation for TitleMove {
 pub struct MediaPathCheckInput {
     /// As Bowerbird sees it.
     pub path: std::path::PathBuf,
-    /// The Media path being moved to `path`.
+    /// The media path being moved to `path`.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// The Media path's own `download_folder`.
+    /// The media path's own `download_folder`.
     #[serde(default)]
     pub download_folder: Option<std::path::PathBuf>,
     /// `path` is a `download_folder`.
     #[serde(default)]
     pub downloads: bool,
-    /// Every Media path as an edit not saved yet has it. Absent: those saved.
+    /// Every media path as an edit not saved yet has it. Absent: those saved.
     #[serde(default)]
     pub media_paths: Option<Vec<EditedMediaPath>>,
 }
@@ -2408,8 +2408,8 @@ pub struct MediaPathCheck {
 impl Operation for MediaPathCheck {
     const NAME: &'static str = "media_path_check";
     const DESCRIPTION: &'static str = "Say whether a folder is there and what placing a file in it \
-        can do, before it is a Media path. In Active it writes small test files there and removes \
-        them; with `download_folder`, in Shadow too. Saves nothing.";
+        can do, before it is a media path. In active it writes small test files there and removes \
+        them; with `download_folder`, in shadow too. Saves nothing.";
     const CLASS: ToolClass = ToolClass::LiveRead;
     const OPEN_WORLD: bool = false;
     type Input = MediaPathCheckInput;
@@ -2630,7 +2630,7 @@ mod tests {
         }
         assert_eq!(rows.len(), TITLES);
         let judged = judged.load(std::sync::atomic::Ordering::Relaxed);
-        assert!(judged <= TITLES, "{judged} Titles judged for {TITLES}");
+        assert!(judged <= TITLES, "{judged} titles judged for {TITLES}");
 
         let filtered = list
             .call(
@@ -2825,7 +2825,7 @@ mod tests {
             // A page reads its rows' files together, the Titles judged then those not.
             assert!(
                 (1..=2).contains(&(files_read() - before)),
-                "each Title's files read once, a page's together"
+                "each title's files read once, a page's together"
             );
             paged.extend(page.page.items.iter().map(shown));
             counted.push(page.all);
@@ -2856,7 +2856,7 @@ mod tests {
         assert_eq!(
             runs("SELECT title.id, title.body, (SELECT media_file.media_path_id"),
             1,
-            "every Title placed once"
+            "every title placed once"
         );
     }
 
@@ -2991,7 +2991,7 @@ mod tests {
             assert_eq!(
                 runs("FROM want WHERE title_id = ?1"),
                 0,
-                "no Want read per row"
+                "no want read per row"
             );
             assert_eq!(
                 runs(
@@ -2999,7 +2999,7 @@ mod tests {
                      FROM want JOIN title ON title.id = want.title_id WHERE want.title_id IN"
                 ),
                 pages,
-                "each page's Wants in one statement"
+                "each page's wants in one statement"
             );
             assert_eq!(
                 runs("SELECT count(*) FROM title"),
@@ -3199,7 +3199,7 @@ mod tests {
             ] {
                 let per_row: Vec<&String> =
                     ran.iter().filter(|sql| sql.contains(one_title)).collect();
-                assert!(per_row.is_empty(), "read a Title at a time: {per_row:#?}");
+                assert!(per_row.is_empty(), "read a title at a time: {per_row:#?}");
             }
             // Open Warnings by subject: only the download client's, once.
             let subject = ran.iter().filter(|sql| sql.contains("title_id IS ?2"));

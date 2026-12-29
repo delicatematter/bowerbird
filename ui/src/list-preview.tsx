@@ -55,8 +55,8 @@ export function ListPreviewDialog(props: Omit<Asked, "answer"> & { onSave: () =>
           <Progress style="film" label={PREVIEW_WORDS.calculating} />
         ) : (
           <>
-            <ListHead title={name} add={<span className="tone-info">{wholeCountOf(counts.total, "Title")}</span>} />
-            <ActionList groups={countRows(counts).map(({ key, head, titles }) => ({ key, head, figures: [wholeCountOf(titles, "Title")] }))} />
+            <ListHead title={name} add={<span className="tone-info">{wholeCountOf(counts.total, "title")}</span>} />
+            <ActionList groups={countRows(counts).map(({ key, head, titles }) => ({ key, head, figures: [wholeCountOf(titles, "title")] }))} />
           </>
         )}
       </div>

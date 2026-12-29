@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::stall::Limits;
 
-/// Bowerbird only ever removes a Download it added, in its own client category.
+/// Bowerbird only ever removes a download it added, in its own client category.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["client", "stuck_after", "least_daily_progress"]))]

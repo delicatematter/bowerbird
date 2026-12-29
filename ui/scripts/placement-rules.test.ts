@@ -13,7 +13,7 @@ const path = (id: string, kinds: string, ...tags: string[]) => ({
 });
 const ids = (list: { id: string }[]) => list.map((entry) => entry.id);
 
-test("a Tag has the form and the limit Rust gives it", () => {
+test("a tag has the form and the limit Rust gives it", () => {
   const cases = JSON.parse(readFileSync(new URL("../../crates/bowerbird-core/src/tag_forms.json", import.meta.url), "utf8")) as { max_chars: number; forms: [string, string | null][] };
   for (const [raw, form] of cases.forms) assert.equal(tagOf(raw), form ?? "", raw);
   assert.equal(TAG_MAX_CHARS, cases.max_chars);
@@ -21,13 +21,13 @@ test("a Tag has the form and the limit Rust gives it", () => {
   assert.deepEqual([0, 1].map((more) => tagTooLong("𠮷".repeat(cases.max_chars + more))), [false, true]);
 });
 
-test("a Media path moved past another lands just before or just after it", () => {
+test("a media path moved past another lands just before or just after it", () => {
   const order = ["standup", "series", "movies", "kids"];
   assert.deepEqual(movedPast(order, "movies", "standup", -1), ["movies", "standup", "series", "kids"]);
   assert.deepEqual(movedPast(order, "standup", "movies", 1), ["series", "movies", "standup", "kids"]);
 });
 
-test("an arrow moves a Media path past the next one whatever it takes, and is off only at the ends", () => {
+test("an arrow moves a media path past the next one whatever it takes, and is off only at the ends", () => {
   const list = [path("4k", "f", "4k"), path("anime", "s", "anime"), path("kids", "fs", "kids"), path("movies", "f"), path("series", "s"), path("concerts", "")];
   const cases: [string, -1 | 1, string | undefined][] = [
     ["4k", -1, undefined],
@@ -45,7 +45,7 @@ test("an arrow moves a Media path past the next one whatever it takes, and is of
   for (const [id, by, past] of cases) assert.equal(stepPast(list, list.find((one) => one.id === id)!, by)?.past.id, past, `${id} ${by}`);
 });
 
-test("a move that leaves a Media path with no Tag above another asks for one on it", () => {
+test("a move that leaves a media path with no tag above another asks for one on it", () => {
   const list = [path("kids", "fs", "kids"), path("4k", "f", "4k"), path("movies", "f")];
   const [kids, uhd, movies] = list;
   assert.equal(stepPast(list, uhd, 1)?.asks, movies, "the last passed from above");
@@ -53,7 +53,7 @@ test("a move that leaves a Media path with no Tag above another asks for one on 
   assert.equal(stepPast(list, kids, 1)?.asks, undefined);
 });
 
-test("a move past a Media path that shares no Kind asks for no Tag", () => {
+test("a move past a media path that shares no kind asks for no tag", () => {
   const list = [path("movies", "f"), path("series", "s"), path("concerts", "")];
   const [movies, series, concerts] = list;
   assert.deepEqual(stepPast(list, series, -1), { past: movies, asks: undefined });
@@ -61,7 +61,7 @@ test("a move past a Media path that shares no Kind asks for no Tag", () => {
   assert.deepEqual(stepPast(list, series, 1), { past: concerts, asks: undefined });
 });
 
-test("a line shows every Tag that fits, and keeps room for the count and what follows", () => {
+test("a line shows every tag that fits, and keeps room for the count and what follows", () => {
   const tags = [50, 50, 50, 50];
   const line = { gap: 10, more: 40, after: 0 };
   assert.equal(tagsFitting(tags, { ...line, room: 230 }), 4, "all fit, so no count takes room");
@@ -78,7 +78,7 @@ test("a line shows every Tag that fits, and keeps room for the count and what fo
   assert.equal(tagsFitting([], { ...line, room: 100, after: 20 }), 0);
 });
 
-test("a Media path given a Kind goes just above the last of it, so that one still takes the rest", () => {
+test("a media path given a kind goes just above the last of it, so that one still takes the rest", () => {
   const list = [path("standup", "f", "standup"), path("movies", "f"), path("anime", "s", "anime"), path("series", "s")];
   assert.deepEqual(ids(put(list, path("new", "f", "new"))), ["standup", "new", "movies", "anime", "series"]);
   assert.deepEqual(ids(put(list, path("tv", ""))), ["standup", "movies", "anime", "series", "tv"]);
@@ -89,29 +89,29 @@ test("a Media path given a Kind goes just above the last of it, so that one stil
   assert.deepEqual([lastFor(both, "show")?.id, lastFor(both, "film")?.id], ["series", "movies"]);
 });
 
-test("typed Tags are split, normalized and kept once", () => {
+test("typed tags are split, normalized and kept once", () => {
   assert.deepEqual(tagsOf(" comedy, Horror , comedy"), ["comedy", "horror"]);
   assert.deepEqual(tagsOf(" , "), []);
 });
 
-test("suggestions keep what is typed and skip Tags already in it", () => {
+test("suggestions keep what is typed and skip tags already in it", () => {
   assert.deepEqual(tagSuggestions("comedy, h", ["comedy", "horror", "history", "film"]), ["comedy, horror", "comedy, history"]);
-  assert.deepEqual(tagSuggestions("sh", ["film", "show"]), ["show"], "a Kind a rule gave is a Tag like any other");
+  assert.deepEqual(tagSuggestions("sh", ["film", "show"]), ["show"], "a kind a rule gave is a tag like any other");
   assert.deepEqual(tagSuggestions("talk s", ["talk-show", "comedy"]), ["talk show"]);
 });
 
-test("a Tag typed with a space is one Tag, and reads back as one", () => {
+test("a tag typed with a space is one tag, and reads back as one", () => {
   assert.deepEqual(tagsOf("talk show"), ["talk-show"]);
   assert.deepEqual(tagsOf("Stand-Up Comedy, late-night show"), ["stand-up-comedy", "late-night-show"]);
   assert.deepEqual(tagsOf(tagsText(["talk-show", "comedy"])), ["talk-show", "comedy"]);
 });
 
-test("stand-up, standup and stand up are one Tag, the first spelling kept", () => {
+test("stand-up, standup and stand up are one tag, the first spelling kept", () => {
   for (const typed of ["stand-up", "standup", "stand up"]) assert.ok(hasTag(["standup"], typed) && hasTag(["stand-up"], typed), typed);
   assert.deepEqual(tagsOf("stand up, standup, stand-up"), ["stand-up"]);
 });
 
-test("an edited Library counts each Media path edited, added, moved or removed", () => {
+test("an edited library counts each media path edited, added, moved or removed", () => {
   const from = { media_paths: [{ id: "a", path: "/a" }, { id: "b", path: "/b" }, { id: "c", path: "/c" }] };
   const [a, b, c] = from.media_paths;
   assert.deepEqual(libraryChanges(from, { ...from }), { paths: [], count: 0 });
@@ -120,27 +120,27 @@ test("an edited Library counts each Media path edited, added, moved or removed",
   assert.deepEqual(libraryChanges(from, { media_paths: [b, a, c] }), { paths: ["b", "a"], count: 2 });
 });
 
-test("a Kind switched off keeps the Tags, and switched on again is as saved", () => {
+test("a kind switched off keeps the tags, and switched on again is as saved", () => {
   const kids = path("kids", "fs", "kids");
   const off = kindSwitched(kids, "show", false);
   assert.deepEqual(off, path("kids", "f", "kids"));
   assert.deepEqual(kindSwitched(off, "show", true), kids);
 });
 
-test("a Media path needs a Kind, a Tag unless it is the last for all it takes, and a download folder", () => {
+test("a media path needs a kind, a tag unless it is the last for all it takes, and a download folder", () => {
   const above = [path("4k", "f", "4k")];
   const cases: [string, object[], { id: string; download_folder?: string }, ReturnType<typeof lacking>][] = [
     ["takes nothing", [path("a", "")], path("a", ""), ["kind"]],
     ["the last for both", [...above, path("a", "fs")], path("a", "fs"), []],
     ["the last for films alone", [path("a", "fs"), path("series", "s")], path("a", "fs"), ["tags"]],
-    ["the last for films alone, with a Tag", [path("a", "fs", "x"), path("series", "s")], path("a", "fs", "x"), []],
+    ["the last for films alone, with a tag", [path("a", "fs", "x"), path("series", "s")], path("a", "fs", "x"), []],
     ["a blank download folder", [path("a", "f")], { ...path("a", "f"), download_folder: " " }, ["download_folder"]],
     ["no download folder", [path("a", "f")], { ...path("a", "f"), download_folder: undefined }, ["download_folder"]],
   ];
   for (const [name, media_paths, one, lacks] of cases) assert.deepEqual(lacking({ media_paths }, { download_folder: "/dl", ...one }), lacks, name);
 });
 
-test("with a Media path removed the next last takes the rest, and one left alone takes both", () => {
+test("with a media path removed the next last takes the rest, and one left alone takes both", () => {
   const list = [path("4k", "f", "4k"), path("movies", "f"), path("series", "s")];
   const left = libraryWithout({ media_paths: list, keep: 1 }, "movies");
   assert.deepEqual(left, { media_paths: [list[0], list[2]], keep: 1 });

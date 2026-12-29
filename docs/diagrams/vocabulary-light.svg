@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="A Title may have a Want, and has a Profile and its Parts; the Want&#x27;s Scope covers Parts. For a Part that is missing or could be better, a Job searches Trackers, takes the best Release that fits the Profile and downloads it. A good Download becomes a media file that stores the Part; a bad one becomes a Refusal.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="A title may have a want, and has a profile and its parts; the want&#x27;s scope covers parts. For a part that is missing or could be better, a job searches trackers, takes the best release that fits the profile and downloads it. A good download becomes a media file that stores the part; a bad one becomes a refusal.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -33,10 +33,10 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M385,80L385,152" class="l" marker-end="url(#a)"/>
 <text x="393" y="120" class="t">made of</text>
 <path d="M115,80L115,180L297,180" class="l" marker-end="url(#a)"/>
-<text x="127" y="172" class="t">its Scope covers</text>
+<text x="127" y="172" class="t">its scope covers</text>
 <rect x="20" y="290" width="580" height="240" rx="2" class="z"/>
 <text x="32" y="309" class="n">Job</text>
-<text x="588" y="309" class="t" text-anchor="end">one try to get Parts</text>
+<text x="588" y="309" class="t" text-anchor="end">one try to get parts</text>
 <path d="M385,205L385,287" class="l" marker-end="url(#a)"/>
 <text x="393" y="250" class="t">missing, or could be better</text>
 <rect x="40" y="330" width="150" height="50" rx="2" class="b"/>
@@ -51,7 +51,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="385" y="475.5" class="n" text-anchor="middle">Download</text>
 <text x="385" y="491.5" class="t" text-anchor="middle">in your client</text>
 <path d="M385,380L385,452" class="l g" marker-end="url(#g)"/>
-<text x="393" y="420" class="t">best that fits the Profile</text>
+<text x="393" y="420" class="t">best that fits the profile</text>
 <rect x="40" y="455" width="150" height="50" rx="2" class="b"/>
 <text x="115" y="475.5" class="n" text-anchor="middle">Refusal</text>
 <text x="115" y="491.5" class="t" text-anchor="middle">not tried again</text>
@@ -60,7 +60,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="246" y="472" class="t" text-anchor="middle">fails a check</text>
 <rect x="680" y="455" width="160" height="50" rx="2" class="b"/>
 <text x="760" y="475.5" class="n" text-anchor="middle">media file</text>
-<text x="760" y="491.5" class="t" text-anchor="middle">in a Media path</text>
+<text x="760" y="491.5" class="t" text-anchor="middle">in a media path</text>
 <path d="M470,480L677,480" class="l g" marker-end="url(#g)"/>
 <text x="534" y="472" class="t" text-anchor="middle">placed</text>
 <path d="M760,455L760,180L473,180" class="l" marker-end="url(#a)"/>

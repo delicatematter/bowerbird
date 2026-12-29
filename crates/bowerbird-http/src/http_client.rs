@@ -231,7 +231,7 @@ fn proxy_hint(host: &str, proxy: &str, error: &reqwest::Error) -> Option<String>
     let chain = cause_chain(error).to_lowercase();
     // A tunnel that never connected says "tunnel error" too: the cause goes first.
     let hint = if chain.contains("connection refused") {
-        format!("nothing listens at the proxy {proxy}: is it running? check the Tracker's proxy")
+        format!("nothing listens at the proxy {proxy}: is it running? check the tracker's proxy")
     } else if error.is_timeout() || chain.contains("timed out") {
         format!("the proxy {proxy} did not answer in time: is it up?")
     } else if chain.contains("tunnel error") {
@@ -656,7 +656,7 @@ impl HttpClient {
             tracing::debug!(
                 ?key,
                 waited_ms = waited.as_millis(),
-                "waited for the Rate limit"
+                "waited for the rate limit"
             );
         }
         Ok(Turn(CallPurpose::default()))
@@ -767,18 +767,18 @@ impl HttpClient {
         within: &(dyn Fn(&reqwest::Url) -> bool + Sync),
     ) -> Result<FetchedLink, OperationError> {
         let first = reqwest::Url::parse(link.expose()).map_err(|_| {
-            OperationError::new(ErrorKind::InvalidInput, "the Release link is not a URL")
+            OperationError::new(ErrorKind::InvalidInput, "the release link is not a URL")
         })?;
         let mut url = first.clone();
         for _ in 0..=MAX_REDIRECTS {
             if !within(&url) {
                 let origin = url.origin().ascii_serialization();
                 let message = if access.is_in(&origin) {
-                    "the Release link went to a host that holds one of the Tracker's Secrets"
+                    "the release link went to a host that holds one of the tracker's secrets"
                         .to_owned()
                 } else {
                     format!(
-                        "the Release link went to {origin}, which is not one of the Tracker's hosts"
+                        "the release link went to {origin}, which is not one of the tracker's hosts"
                     )
                 };
                 return Err(OperationError::new(ErrorKind::InvalidInput, message));
@@ -808,7 +808,7 @@ impl HttpClient {
                     _ => {
                         return Err(OperationError::new(
                             ErrorKind::InvalidInput,
-                            "the Release link redirected to neither a URL nor a magnet",
+                            "the release link redirected to neither a URL nor a magnet",
                         ));
                     }
                 }
@@ -820,7 +820,7 @@ impl HttpClient {
         }
         Err(OperationError::new(
             ErrorKind::Unavailable,
-            format!("the Release link redirected more than {MAX_REDIRECTS} times"),
+            format!("the release link redirected more than {MAX_REDIRECTS} times"),
         ))
     }
 }
@@ -833,7 +833,7 @@ async fn read_torrent(response: Response) -> Result<FetchedLink, OperationError>
         Err(HttpError::TooLarge { .. }) => Err(OperationError::new(
             ErrorKind::InvalidInput,
             format!(
-                "the Release link gave more than {}, too much for a torrent file",
+                "the release link gave more than {}, too much for a torrent file",
                 Size::from_bytes(MAX_TORRENT_BYTES as u64)
             ),
         )),
@@ -883,12 +883,12 @@ fn link_refused(response: &Response) -> OperationError {
     };
     if refuses_the_key(status) {
         return OperationError::new(ErrorKind::Forbidden, UNAUTHORIZED)
-            .with_hint("check the Tracker's key");
+            .with_hint("check the tracker's key");
     }
     if refused_for_good(status) {
         return OperationError::new(
             ErrorKind::InvalidInput,
-            format!("the Tracker refused the link: {error}"),
+            format!("the tracker refused the link: {error}"),
         );
     }
     error.into()

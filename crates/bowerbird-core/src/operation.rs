@@ -134,15 +134,15 @@ pub struct OperationError {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
-    /// Set by an Indexer for a fault that marks it failing besides `forbidden`, which
+    /// Set by an indexer for a fault that marks it failing besides `forbidden`, which
     /// always does. Never shown: the message says it.
     #[serde(skip)]
     pub indexer_failing: Option<FailingCause>,
-    /// Set when a pause or the Rate limit kept the call from an answer: asking again
+    /// Set when a pause or the rate limit kept the call from an answer: asking again
     /// sooner is refused too. Never shown: the message says it.
     #[serde(skip)]
     pub retry_after: Option<Duration>,
-    /// Set when a Metadata source was not asked, or what came back says nothing of the Title
+    /// Set when a metadata source was not asked, or what came back says nothing of the title
     /// asked for: a wait, or an answer from something in front of the relay. Never shown: the
     /// message says it.
     #[serde(skip)]
@@ -151,7 +151,7 @@ pub struct OperationError {
     /// shown: the message says it.
     #[serde(skip)]
     pub client_state: Option<ClientState>,
-    /// Set by the Placer when the message is the system's own text.
+    /// Set by the placer when the message is the system's own text.
     #[serde(skip)]
     pub disk_fault: Option<DiskFault>,
 }

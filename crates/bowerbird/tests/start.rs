@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const FOLDERS: [&str; 4] = ["state", "secrets", "cache", "key"];
-const MADE: &str = "made a key for Secrets";
+const MADE: &str = "made a key for secrets";
 /// `serve` makes it before it binds, so every first start leaves one Secret.
 const SIGNING_KEY: &str = "auth.session_signing_key.sealed";
 
@@ -218,7 +218,7 @@ fn secrets_without_their_key_refuse_naming_both_and_make_no_key() {
     std::fs::rename(folders.key(), &moved).unwrap();
 
     refused(&folders.start(), &[&folders.key(), &file]);
-    assert!(!folders.key().exists(), "made a key over Secrets");
+    assert!(!folders.key().exists(), "made a key over secrets");
 
     // Another key does not open them either.
     let other = Folders::new();

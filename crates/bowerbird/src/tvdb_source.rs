@@ -111,7 +111,7 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
         .expect("warnings")
         .iter()
         .find(|warning| warning["kind"] == "metadata_unavailable")
-        .unwrap_or_else(|| panic!("no Warning: {warnings}"));
+        .unwrap_or_else(|| panic!("no warning: {warnings}"));
     assert_eq!(unavailable["metadata_source"], "tvdb", "{unavailable}");
 
     // Shows go to TMDB, so TheTVDB never answers to close it. Remove writes null: a
@@ -119,7 +119,7 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
     let moved = json!({"values": {"tvdb.api_key": null, "metadata.shows": "tmdb"}});
     let cleared = ok(&app, "settings_save", moved).await;
     assert_eq!(cleared["errors"], json!([]), "{cleared}");
-    crate::test_router::until("the Warning closes", async || {
+    crate::test_router::until("the warning closes", async || {
         let warnings = ok(&app, "warning_list", json!({})).await;
         let items = warnings["items"].as_array().cloned().unwrap_or_default();
         (!items.iter().any(|w| w["kind"] == "metadata_unavailable")).then_some(())

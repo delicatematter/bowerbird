@@ -7,7 +7,7 @@ use crate::language::Language;
 use crate::plugin::Unchecked;
 use crate::text_enum;
 
-/// What the Parser reads from a Release name.
+/// What the parser reads from a release name.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ParsedRelease {
     /// The primary title first, then alternatives split on `AKA` or ` / `.
@@ -29,19 +29,19 @@ pub struct ParsedRelease {
     /// Numbers within the season, as `Part::number`. Empty for a season pack.
     #[serde(default)]
     pub numbers: Vec<u32>,
-    /// A Part's place counting across all seasons, as anime names it.
+    /// A part's place counting across all seasons, as anime names it.
     #[serde(default)]
     pub absolute_numbers: Vec<u32>,
-    /// A daily show's Part, `YYYY-MM-DD`.
+    /// A daily show's part, `YYYY-MM-DD`.
     #[serde(default)]
     pub air_date: Option<String>,
-    /// The `2` of `S03 Part 2` or `S03 Vol.2`: some of the season's Parts, not which.
+    /// The `2` of `S03 Part 2` or `S03 Vol.2`: some of the season's parts, not which.
     #[serde(default)]
     pub season_part: Option<u32>,
     /// The words between a show's numbering and its tags, read as the episode's name.
     #[serde(default)]
     pub episode_name: Option<String>,
-    /// A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no Part.
+    /// A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no part.
     #[serde(default)]
     pub extras: bool,
 }
@@ -89,7 +89,7 @@ impl ParsedRelease {
     }
 }
 
-/// What a Release or a media file has, as a Profile's Levels read it. `None` where the name
+/// What a release or a media file has, as a profile's levels read it. `None` where the name
 /// or the file does not say.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Quality {
@@ -100,7 +100,7 @@ pub struct Quality {
     pub codec: Option<Codec>,
     #[serde(default)]
     pub hdr: Option<Hdr>,
-    /// Where a Release's or a disc image's `hdr` was read; absent with no HDR.
+    /// Where a release's or a disc image's `hdr` was read; absent with no HDR.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr_from: Option<HdrFrom>,
     #[serde(default)]
@@ -111,11 +111,11 @@ pub struct Quality {
     /// Its name says upscaled, as `UPSCALED`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub upscaled: bool,
-    /// Named with an `i` height, as `1080i`. No Level reads it.
+    /// Named with an `i` height, as `1080i`. No level reads it.
     #[serde(default)]
     pub interlaced: bool,
-    /// Bytes per Part: the film, or one episode of a pack (its size over the Parts it
-    /// holds). A name never gives it; Decide takes it from the Release and the Library from
+    /// Bytes per part: the film, or one episode of a pack (its size over the parts it
+    /// holds). A name never gives it; `decide` takes it from the release and the library from
     /// the file. Levels read it per hour of running time.
     #[serde(default)]
     pub size: Option<u64>,
@@ -233,7 +233,7 @@ impl Default for Revision {
 }
 
 text_enum! {
-    /// A video codec, as a Release's name or a file's headers state it.
+    /// A video codec, as a release's name or a file's headers state it.
     pub enum Codec ("codec") {
         /// MPEG-4 Part 2 by its encoder: a name's `XviD`, a FourCC's `XVID`.
         Xvid = "xvid",
@@ -290,7 +290,7 @@ impl Hdr {
 }
 
 text_enum! {
-    /// Where a Release's HDR is read from: what its name states, or its 2160p disc source,
+    /// Where a release's HDR is read from: what its name states, or its 2160p disc source,
     /// whose base is HDR10.
     pub enum HdrFrom ("hdr_from") {
         Name = "name",
@@ -299,7 +299,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// An audio format, as a Release's name or a file's headers state it. Atmos rides
+    /// An audio format, as a release's name or a file's headers state it. Atmos rides
     /// on TrueHD or E-AC-3 and is not told apart.
     pub enum Audio ("audio") {
         Aac = "aac",
@@ -324,7 +324,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// Where a Release's audio language comes from.
+    /// Where a release's audio language comes from.
     pub enum LanguageFrom ("language_from") {
         Name = "name",
         Category = "category",
@@ -333,7 +333,7 @@ text_enum! {
     }
 }
 
-/// An audio language a Release holds, and where it comes from.
+/// An audio language a release holds, and where it comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ReleaseLanguage {
     pub language: Language,

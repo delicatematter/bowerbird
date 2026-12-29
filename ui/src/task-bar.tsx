@@ -104,7 +104,7 @@ export function Tasks() {
   return (
     <>
       {list.error && <ErrorBox error={list.error} />}
-      {list.items.length === 0 && <Empty title="No Tasks" />}
+      {list.items.length === 0 && <Empty title="No tasks" />}
       {running.length > 0 && <Section title="In progress" tasks={running} />}
       {waiting && queued.length > 0 && (
         <>
@@ -130,7 +130,7 @@ function Section({ title, tasks }: { title: string; tasks: Task[] }) {
 function WaitingHead({ waiting }: { waiting: TasksWaiting }) {
   const { titles, last, kinds } = waiting;
   // Scans are of no Title.
-  const parts: ReactNode[] = [titles > 0 && countOf(titles, "Title"), last != null && <>last <When at={last} due /></>].filter(Boolean);
+  const parts: ReactNode[] = [titles > 0 && countOf(titles, "title"), last != null && <>last <When at={last} due /></>].filter(Boolean);
   return (
     <>
       <ListHead

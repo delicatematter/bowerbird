@@ -9,7 +9,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Download and Library files"
+    reason = "tests lay out their own download and library files"
 )]
 
 use crate::common;
@@ -204,7 +204,7 @@ fn said(warnings: &[Warning]) -> Vec<(String, String, String)> {
             assert_eq!(
                 w.title.as_ref().unwrap().name,
                 "Paper Lantern",
-                "names the Title"
+                "names the title"
             );
             (
                 w.paths.join(", "),
@@ -413,7 +413,7 @@ async fn a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed() 
     );
     let (want_state, part_state) = states(&rig, &want, &part_id).await;
     assert_eq!(part_state, PartState::Missing, "listed at 100 minutes");
-    assert_ne!(want_state, WantState::Available, "the Done Want reopened");
+    assert_ne!(want_state, WantState::Available, "the Done want reopened");
     scan(&rig).await;
     assert_eq!(
         incomplete(&rig).await.len(),
@@ -515,7 +515,7 @@ async fn an_unreadable_library_file_is_not_whole_until_a_read_works() {
                 json!("available")
             ),
         ],
-        "no Want: the Warning and the word are all"
+        "no want: the warning and the word are all"
     );
     assert_ne!(
         states(&rig, &wanted, &part_id).await.0,
@@ -678,7 +678,7 @@ async fn a_want_whose_held_file_is_incomplete_reads_its_running_upgrades_downloa
             json!("available"),
             json!([{ "state": "available", "wants": 1 }])
         ),
-        "placed: the progress is gone with its Job"
+        "placed: the progress is gone with its job"
     );
 }
 

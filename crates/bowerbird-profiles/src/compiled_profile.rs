@@ -73,8 +73,8 @@ impl Unmet {
         let words = match self {
             Self::PreRelease(source) => return words::capitalized(source.as_str()),
             Self::NoLevel(_) | Self::NotRemux(_) => RuledOut::NoLevel.short(None),
-            Self::Over { .. } => "Too big for its Level",
-            Self::Under { .. } => "Too small for its Level",
+            Self::Over { .. } => "Too big for its level",
+            Self::Under { .. } => "Too small for its level",
             Self::Unsized { .. } => "Size unknown",
         };
         words.to_owned()
@@ -111,7 +111,7 @@ pub struct AtTarget {
     pub rate: Option<Rate>,
 }
 
-/// One Level's answer for one release, for `profile_check`.
+/// One level's answer for one release, for `profile_check`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LevelCheck {
     /// 1 is best.
@@ -625,8 +625,8 @@ impl CompiledProfile {
                 format!("not a remux, and {resolution} is remux only")
             }
             Unmet::NotRemux(None) => "not a remux".to_owned(),
-            Unmet::NoLevel(Some(resolution)) => format!("no Level for {resolution}"),
-            Unmet::NoLevel(None) => "of unknown resolution, which no Level takes".to_owned(),
+            Unmet::NoLevel(Some(resolution)) => format!("no level for {resolution}"),
+            Unmet::NoLevel(None) => "of unknown resolution, which no level takes".to_owned(),
             Unmet::Over { max, .. } => format!("{size}max {max}{assumed}"),
             Unmet::Under { min, .. } => format!("{size}min {min}{assumed}"),
             Unmet::Unsized { level } => format!(
@@ -664,7 +664,7 @@ impl CompiledProfile {
                         Size::measured(bytes(target.gb_per_hour() * hours))
                     )
                 } else if fit.is_ok_and(|fit| fit.level < index) {
-                    "a better Level is met first".to_owned()
+                    "a better level is met first".to_owned()
                 } else if !level.takes(quality) {
                     match quality.resolution {
                         _ if level.resolution.takes(quality.resolution, quality.source) => {
@@ -1690,21 +1690,21 @@ mod tests {
             &preferred(1000, 0),
             Kind::Film,
         );
-        assert!(upgrade.better, "a higher Level from any Tracker");
+        assert!(upgrade.better, "a higher level from any tracker");
         let upgrade = profile.upgrade(
             (&hd(), at(3.0), spoken(Hungarian)),
             (&Quality::default(), &on_target, spoken(Original)),
             &preferred(1000, 0),
             Kind::Film,
         );
-        assert!(upgrade.better, "an earlier language from any Tracker");
+        assert!(upgrade.better, "an earlier language from any tracker");
         let done = profile.upgrade(
             (&hd(), at(5.0), ORIGINAL),
             (&Quality::default(), &off_target, ORIGINAL),
             &preferred(0, 1000),
             Kind::Film,
         );
-        assert!(done.better, "a done Want takes 1200 over 1000 too");
+        assert!(done.better, "a done want takes 1200 over 1000 too");
     }
 
     #[test]
@@ -1810,7 +1810,7 @@ mod tests {
             ),
             ("under every min", &two, "Dune 2021 1080p", 0.7, None, None),
             (
-                "a resolution with no Level",
+                "a resolution with no level",
                 &two,
                 "Dune 2021 720p",
                 40.0,
@@ -1847,7 +1847,7 @@ mod tests {
             if over_max.is_some() {
                 assert!(
                     profile.fit(&quality, at(size)).is_err(),
-                    "{case}: a Release"
+                    "{case}: a release"
                 );
             }
         }
@@ -1964,7 +1964,7 @@ mod tests {
                 measured,
             )
             .unwrap_err();
-        assert_eq!(profile.unmet_words(unmet, measured), "no Level for 720p");
+        assert_eq!(profile.unmet_words(unmet, measured), "no level for 720p");
     }
 
     #[test]
@@ -2254,7 +2254,7 @@ mod tests {
                     ..film(0)
                 };
                 let fit = compiled.fit(&release, sized).unwrap();
-                assert_eq!(fit.level, 0, "{id}: the target meets the first Level");
+                assert_eq!(fit.level, 0, "{id}: the target meets the first level");
                 for tenths in 1..=800 {
                     let measured = Measured {
                         bytes: Some(tenths * GB / 5),
@@ -2312,7 +2312,7 @@ mod tests {
             let release = profile.fit(&quality, at(size)).ok().map(|fit| fit.level);
             let over_max =
                 [23.0, 70.0].iter().any(|max| size > *max) && level != Some(0) || size > 70.0;
-            assert_eq!(release, level.filter(|_| !over_max), "{case}: a Release");
+            assert_eq!(release, level.filter(|_| !over_max), "{case}: a release");
             let held = profile.fit_held(&quality, at(size)).ok();
             assert_eq!(held.map(|fit| fit.level), level, "{case}");
             let better = (profile.at_target(&quality, at(size), Kind::Film).unwrap()).better;

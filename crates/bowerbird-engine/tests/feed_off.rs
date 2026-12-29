@@ -92,7 +92,7 @@ async fn a_tracker_is_searched_when_asked_and_never_by_a_timer() {
     let start = now();
     h.engine.follow(start).await;
     h.run(start, 0).await;
-    assert_eq!(h.asked(), (1, 1), "a new Want's first search");
+    assert_eq!(h.asked(), (1, 1), "a new want's first search");
 
     for day in 1..=3 {
         *h.on.down.lock().unwrap() = day % 2 == 1;

@@ -138,7 +138,7 @@ async fn a_mark_is_listed_approved_and_kept() {
         .unwrap();
     let said = |outcome: bowerbird_engine::schedules::Outcome| (outcome.nothing, outcome.said);
     let first = page.engine.enumerate().await.unwrap();
-    assert_eq!(said(first), (false, "1 Title marked".to_owned()));
+    assert_eq!(said(first), (false, "1 title marked".to_owned()));
     let again = page.engine.enumerate().await.unwrap();
     assert_eq!(said(again), (true, "Nothing marked".to_owned()));
 
@@ -269,7 +269,7 @@ async fn a_season_due_before_its_show_has_its_own_row() {
         panic!("season 1 is due by itself: {listed}");
     };
     assert!(season < show, "{listed}");
-    assert_eq!(listed["waiting"], 1, "one Title");
+    assert_eq!(listed["waiting"], 1, "one title");
     let read = dates(&page.got().await["cleanup"]);
     let due = |date: &String| Some(date.clone());
     let says = [

@@ -11,17 +11,17 @@ use serde::Serialize;
 use crate::credential::{self, Claims, NEVER};
 use crate::user::Email;
 
-/// A Token as the list shows it.
+/// A token as the list shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Token {
     pub id: TokenId,
-    /// The agent's name, from its client metadata; a metrics Token's, as typed.
+    /// The agent's name, from its client metadata; a metrics token's, as typed.
     pub name: String,
     /// The user it signs in as, who allowed it.
     pub user: Email,
     /// RFC 3339, UTC.
     pub added_at: String,
-    /// RFC 3339, UTC. MCP login runs again after it. None for a metrics Token that lasts
+    /// RFC 3339, UTC. MCP login runs again after it. None for a metrics token that lasts
     /// until it is removed.
     pub expires_at: Option<String>,
     /// It only reads `/metrics`; no operation takes it.

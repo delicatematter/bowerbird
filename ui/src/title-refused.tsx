@@ -111,7 +111,7 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
       </table>
       {forgets && (
         <div className="refused-foot">
-          <ButtonSecondary disabled={forgetting.pending} confirm={{ title: `Forget ${countOf(rows.length, "refused Release")} and search?`, action: "Forget and search", doing: DOING_LABEL.Search }} onClick={() => forget(mine)}>
+          <ButtonSecondary disabled={forgetting.pending} confirm={{ title: `Forget ${countOf(rows.length, "refused release")} and search?`, action: "Forget and search", doing: DOING_LABEL.Search }} onClick={() => forget(mine)}>
             Forget and search again…
           </ButtonSecondary>
           {unsearched}

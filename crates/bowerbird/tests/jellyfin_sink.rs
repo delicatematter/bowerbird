@@ -138,7 +138,7 @@ async fn a_failed_announce_is_retried_and_shows_as_failing_once() {
         (&json!("jellyfin_sink"), &json!("home"))
     );
     let id = failures[0]["id"].as_str().unwrap();
-    assert!(id.starts_with("event_"), "the Event's own id: {id}");
+    assert!(id.starts_with("event_"), "the event's own id: {id}");
 }
 
 /// `jellyfin_test` against one stand-in that plays a server per path: Jellyfin, Emby, and one

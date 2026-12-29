@@ -390,7 +390,7 @@ async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
     assert_eq!(state, PartState::Searching, "searching");
     assert!(
         h.engine.search(want_id.clone()).await.unwrap().is_empty(),
-        "searching: a Part got a second Job"
+        "searching: a part got a second job"
     );
 
     h.engine.tick().await.unwrap();
@@ -448,7 +448,7 @@ async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
     assert_eq!(
         media_file,
         (path.to_owned(), 6_000_000_000, "fake".to_owned()),
-        "placed: kept with the Tracker it came from"
+        "placed: kept with the tracker it came from"
     );
     let mut published = None;
     while let Ok(logged) = events.try_recv() {
@@ -456,24 +456,24 @@ async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
             published = Some(parts[0].state);
         }
     }
-    assert_eq!(published, Some(PartState::Available), "placed: its Event");
+    assert_eq!(published, Some(PartState::Available), "placed: its event");
 
     let (job, steps) = h.job(&jobs[0]).await;
-    assert_eq!(job.state, JobState::Succeeded, "the Job");
-    assert_eq!(job.release_name.as_deref(), Some(FILM), "the Job");
+    assert_eq!(job.state, JobState::Succeeded, "the job");
+    assert_eq!(job.release_name.as_deref(), Some(FILM), "the job");
     let rejected = (steps.iter())
         .find(|s| s.outcome == StepOutcome::Rejected)
         .unwrap();
     assert_eq!(rejected.release_name.as_deref(), Some("Dune.2021.CAM-X"));
     assert!(
-        rejected.reason.starts_with("meets no Level of hd: CAM"),
-        "the Job: {}",
+        rejected.reason.starts_with("meets no level of hd: CAM"),
+        "the job: {}",
         rejected.reason
     );
     for stage in [Stage::Search, Stage::Decide, Stage::Fetch, Stage::Place] {
         assert!(
             steps.iter().any(|step| step.stage == stage),
-            "the Job: no step result for {stage}: {steps:?}"
+            "the job: no step result for {stage}: {steps:?}"
         );
     }
 
@@ -525,7 +525,7 @@ async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
         h.engine.tick().await.unwrap();
 
         let refusals = h.count("SELECT count(*) FROM refusal").await;
-        assert_eq!(refusals > 0, refuses, "{kind}: {refusals} Refusals");
+        assert_eq!(refusals > 0, refuses, "{kind}: {refusals} refusals");
         let mut said = 0;
         while let Ok(logged) = events.try_recv() {
             if let Event::WarningRaised { warning } = logged.event
@@ -535,7 +535,7 @@ async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
                 said += 1;
             }
         }
-        assert_eq!(said, u32::from(failing), "{kind}: indexer_failing Warnings");
+        assert_eq!(said, u32::from(failing), "{kind}: indexer_failing warnings");
         let feeds = h.engine.feeds().await.unwrap();
         assert_eq!(
             feeds[0].failing.as_deref(),
@@ -545,7 +545,7 @@ async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
         if !failing {
             continue;
         }
-        assert_eq!(h.taken().len(), 1, "the Job waits, not asks every tick");
+        assert_eq!(h.taken().len(), 1, "the job waits, not asks every tick");
         let state = h.part_state(&want_id).await;
         assert_eq!(state, PartState::Searching, "{kind}");
         assert_eq!(h.failing().await, [fake()], "before the removal");
@@ -621,7 +621,7 @@ async fn a_failed_processor_ends_its_job_and_leaves_the_film_missing() {
     assert_eq!(last.step, "processor");
     assert!(last.reason.contains("corrupt archive"), "{}", last.reason);
     let unpack_folder = h.path(format!("films/.bowerbird-unpack-{}", job.id));
-    assert!(!unpack_folder.exists(), "the Unpack folder was left behind");
+    assert!(!unpack_folder.exists(), "the unpack folder was left behind");
 }
 
 /// BEHAVIORS.md 7.1: a film whose file cannot be placed reads failed. No timer searches it again;
@@ -692,7 +692,7 @@ async fn a_search_under_an_unknown_profile_sends_the_part_back_to_missing() {
     let (job, steps) = h.job(&jobs[0]).await;
     assert_eq!(job.state, JobState::Failed);
     let last = &steps.last().unwrap().reason;
-    assert!(last.contains("no Profile named unknown"), "{steps:?}");
+    assert!(last.contains("no profile named unknown"), "{steps:?}");
     let running = "SELECT count(*) FROM job WHERE json_extract(body, '$.state') = 'running'";
     assert_eq!(h.count(running).await, 0);
 }
@@ -806,7 +806,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     }
     assert!(
         !h.path("films").join(old_path).exists(),
-        "the 720p file is still in the Library"
+        "the 720p file is still in the library"
     );
 
     feed.find(vec![sized("Dune.S01E01.1080p.BluRay.REMUX-GROUP", 8 * GB)]);
@@ -990,7 +990,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         "refreshed"
     );
     let wants = h.count("SELECT count(*) FROM want").await;
-    assert_eq!(wants, 1, "refreshed: the same Want, and no other");
+    assert_eq!(wants, 1, "refreshed: the same want, and no other");
     assert_eq!(h.want(&want.id).await.id, want.id, "refreshed");
 }
 
@@ -1115,7 +1115,7 @@ async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
     assert_eq!(
         (again.id, again.state),
         (want.id, WantState::MayReturn),
-        "returned: the same Want throughout"
+        "returned: the same want throughout"
     );
 }
 
@@ -1152,7 +1152,7 @@ async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
 
     h.cancel(&want).await;
     h.engine.tick().await.unwrap();
-    assert_eq!(h.client.removed(), [s03.unwrap()], "canceled: its Job");
+    assert_eq!(h.client.removed(), [s03.unwrap()], "canceled: its job");
     assert_eq!(
         h.parts(&want.title.id).await,
         states(PartState::Skipped),
@@ -1267,7 +1267,7 @@ async fn an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_emp
     assert_eq!(
         planned,
         [(Some(2), Some(4))],
-        "an ask searches a done Want only for a higher Level, never the dropped S02E05"
+        "an ask searches a done want only for a higher level, never the dropped S02E05"
     );
 }
 
@@ -1309,7 +1309,7 @@ async fn a_show_is_looked_up_as_often_as_it_may_change() {
             &[0, 1, 2, 3][..],
         ),
         (
-            "ended, its Want open",
+            "ended, its want open",
             ended,
             [(1, 1, Some("2012-02-18")), (2, 1, Some("2013-02-18"))],
             false,
@@ -1693,13 +1693,13 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
 
     assert!(
         !library.join(one).exists(),
-        "the one file of an unjoined Part is retired"
+        "the one file of an unjoined part is retired"
     );
     assert!(library.join(two).exists(), "a film deleted");
     assert_eq!(
         h.live().await,
         ["films:Dune (2021)/Dune (2021) [WEBDL-1080p].mkv"],
-        "the old file is no longer the Part's"
+        "the old file is no longer the part's"
     );
     let warnings = (h.store).call(|c| bowerbird_wants::warning::list(c));
     let warnings = warnings.await.unwrap();
@@ -1752,7 +1752,7 @@ fn three_trackers_down(down: usize) -> Arc<Indexers> {
 #[tokio::test]
 async fn a_miss_says_how_many_indexers_were_asked() {
     for (indexers, asked, words) in [
-        (no_indexers(), 0, "No Tracker"),
+        (no_indexers(), 0, "No tracker"),
         (indexers(Vec::new()), 1, "Nothing found"),
         (three_trackers_down(1), 2, "Nothing found"),
         (
@@ -1809,8 +1809,8 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
         json!([{ "ruled_out": "no_level", "rule": null, "releases": 2 }])
     );
     assert_eq!(missed["best"]["release_name"], found[1], "{missed}");
-    assert_eq!(missed["best"]["lacked"], "no Level for 1080p", "{missed}");
-    assert_eq!(missed["lead"], "2 found, outside the Profile", "{missed}");
+    assert_eq!(missed["best"]["lacked"], "no level for 1080p", "{missed}");
+    assert_eq!(missed["lead"], "2 found, outside the profile", "{missed}");
 }
 
 /// With no Indexer, `title_search` starts no Job and says why, and `title_create`,
@@ -1869,7 +1869,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
         assert_eq!(
             jobs["total"],
             u32::from(why.is_null()),
-            "a Job only with an Indexer: {jobs}"
+            "a job only with an indexer: {jobs}"
         );
     }
 }

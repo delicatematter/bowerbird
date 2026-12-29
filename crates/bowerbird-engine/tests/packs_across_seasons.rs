@@ -97,7 +97,7 @@ async fn taken(rig: &Rig, case: &str) -> Vec<(String, Vec<String>)> {
     assert_eq!(
         added.iter().collect::<Vec<_>>(),
         names,
-        "{case}: each Job's Release is added once"
+        "{case}: each job's release is added once"
     );
     taken
 }

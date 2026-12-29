@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(kept.len(), PER_TITLE as usize);
         assert_eq!(kept.first().map(String::as_str), Some("Show.S01E204"));
         assert_eq!(kept.last().map(String::as_str), Some("Show.S01E005"));
-        assert_eq!(names(&c, &b), ["Film.2020"], "another Title's stay");
+        assert_eq!(names(&c, &b), ["Film.2020"], "another title's stay");
     }
 
     #[test]

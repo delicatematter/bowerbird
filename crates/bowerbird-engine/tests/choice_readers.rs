@@ -241,7 +241,7 @@ async fn an_upscaled_release_on_target_betters_a_held_4k_file_far_off_target() {
         .find(|step| step["detail"]["name"] == "judged")
         .unwrap();
     for (reader, compared) in [
-        ("the Job's step", &judged["detail"]["compared"][0]),
+        ("the job's step", &judged["detail"]["compared"][0]),
         ("the pick list", &listed),
         ("release_explain", &explained),
     ] {
@@ -396,7 +396,7 @@ async fn a_done_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a
         for at in (0..DAY).step_by(common::LOOK) {
             film.pace(start + at).await;
         }
-        assert_eq!(film.tracker.searches(), 0, "a done Want is not searched");
+        assert_eq!(film.tracker.searches(), 0, "a done want is not searched");
 
         let same = film.feed(start + DAY, vec![offer(OTHER_HUN, 7 * GB)]).await;
         assert!(same.is_empty(), "the same language: {same:?}");

@@ -17,7 +17,7 @@ test("only the picked client's edits are saved", () => {
   assert.deepEqual(pickedOnly({})(typed, secrets), { settings: { "downloads.stuck_after": "3d", ...qbittorrent }, secrets: { "qbittorrent.password": "a" } });
 });
 
-test("a Secret both clients name is kept", () => {
+test("a secret both clients name is kept", () => {
   const saved = { qbittorrent: { password: "shared" }, transmission: { password: "shared" } };
   assert.deepEqual(pickedOnly(saved)({}, { shared: "a" }).secrets, { shared: "a" });
 });
@@ -33,10 +33,10 @@ test("the question names each client left, what it loses and what stays", () => 
   assert.equal(text(deluge, [left(1, 0)]), `${lost} Bowerbird queues it again in Deluge. ${ends}`);
   assert.equal(text(deluge, [left(0, 2)]), `${stay} Bowerbird queues them again in Deluge. ${ends}`);
   assert.equal(text(deluge, [left(1, 2)]), `${lost} ${stay} Bowerbird queues them again in Deluge. ${ends}`);
-  assert.equal(text(deluge, [left(1, 0)], true), `${lost} In Shadow, Bowerbird does not queue it again. ${ends}`);
+  assert.equal(text(deluge, [left(1, 0)], true), `${lost} In shadow, Bowerbird does not queue it again. ${ends}`);
   const elsewhere = "3 downloads in progress are lost: Bowerbird permanently removes them and their files from Transmission.";
   assert.equal(text(deluge, [left(1, 0), left(3, 0, "transmission")]), `${lost} ${elsewhere} Bowerbird queues them again in Deluge. ${ends} ${ends.replace("qBittorrent", "Transmission")}`);
-  const unplaced = "1 finished download not in the Library yet stays in qBittorrent.";
+  const unplaced = "1 finished download not in the library yet stays in qBittorrent.";
   assert.equal(text(deluge, [left(0, 0, "qbittorrent", 1)]), `${unplaced} Bowerbird queues it again in Deluge. ${ends}`);
   assert.equal(switchWords(saved, deluge, [left(0, 2)], false).harmless, true);
   assert.equal(switchWords(saved, deluge, [left(1, 2)], false).harmless, false);

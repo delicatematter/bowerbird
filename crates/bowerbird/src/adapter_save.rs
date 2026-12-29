@@ -13,7 +13,7 @@ use bowerbird_settings::config::{
 };
 use serde_json::Value;
 
-const REACHES_FURTHER: &str = "its Adapter reaches a new host: give this Tracker's Secrets again";
+const REACHES_FURTHER: &str = "its adapter reaches a new host: give this tracker's secrets again";
 
 pub(crate) fn joint_check(indexers: Arc<Indexers>) -> JointCheck {
     Arc::new(move |save: JointSave| {

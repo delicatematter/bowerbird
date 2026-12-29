@@ -53,7 +53,7 @@ impl Profiles {
             .map(|id| id.to_string())
             .collect();
         Err(
-            OperationError::new(ErrorKind::NotFound, format!("no Profile named {id}"))
+            OperationError::new(ErrorKind::NotFound, format!("no profile named {id}"))
                 .with_hint(format!("known: {}", known.join(", "))),
         )
     }

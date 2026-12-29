@@ -729,7 +729,7 @@ async fn a_partial_cross_seed_follows_the_settings() {
     partials.lacks(DownloadState::Paused, TO_FETCH);
     partials.at(HOUR).await;
     assert_eq!(partials.client().started(), [second()]);
-    partials.held_as_before("followed in Shadow");
+    partials.held_as_before("followed in shadow");
 }
 
 /// What Bowerbird did not make is never deleted, and nothing is while it cannot tell.
@@ -786,7 +786,7 @@ async fn only_the_cross_seeds_own_folder_is_ever_deleted() {
     partials.client().forget(&second());
     partials.at(2 * HOUR).await;
     partials.at(3 * HOUR).await;
-    assert!(partials.own_folder().exists(), "it may be in the Library");
+    assert!(partials.own_folder().exists(), "it may be in the library");
     fs::rename(&away, &films).unwrap();
     partials.at(4 * HOUR).await;
     partials.nothing_left("loaded again").await;
@@ -815,7 +815,7 @@ async fn no_folder_is_made_in_a_media_path() {
         partials.own_folder().exists(),
         "nothing is deleted there either"
     );
-    partials.held_as_before("a Media path");
+    partials.held_as_before("a media path");
 }
 
 /// What something else still uses stays when it goes: another torrent, or another Job with the same
@@ -1006,12 +1006,12 @@ async fn a_cross_seed_the_client_moved_goes_from_where_it_is() {
         ("its own", true),
         ("a held one", false),
         ("another torrent's", false),
-        ("in a Media path", false),
+        ("in a media path", false),
     ] {
         let partials = Partials::fetching().await;
         let client = partials.client();
         let to = match case {
-            "in a Media path" => partials.rig.path("films/complete"),
+            "in a media path" => partials.rig.path("films/complete"),
             _ => partials.rig.path("complete"),
         };
         fs::create_dir_all(&to).unwrap();

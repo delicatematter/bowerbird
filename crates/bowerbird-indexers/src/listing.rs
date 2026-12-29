@@ -17,16 +17,16 @@ use crate::variable::USERNAME;
 
 /// One release as a site reports it. Read with unknown fields refused, so a misspelled
 /// field fails the page instead of passing as absent. Every field is optional here: the
-/// contract check, not serde, drops a Listing that lacks a required one.
+/// contract check, not serde, drops a listing that lacks a required one.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Listing {
     #[serde(default)]
     pub name: Option<String>,
-    /// A magnet, or an http(s) URL on the Indexer's hosts. May hold Secret markers.
+    /// A magnet, or an http(s) URL on the indexer's hosts. May hold secret markers.
     #[serde(default)]
     pub link: Option<String>,
-    /// The site's own torrent id; joins the Release id (rule C).
+    /// The site's own torrent id; joins the release id (rule C).
     #[serde(default)]
     pub site_id: Option<SiteText>,
     #[serde(default)]
@@ -36,7 +36,7 @@ pub struct Listing {
     pub seeders: Option<i64>,
     #[serde(default)]
     pub leechers: Option<i64>,
-    /// RFC 3339. Required on a Feed page: the Cursor stops on it.
+    /// RFC 3339. Required on a feed page: the cursor stops on it.
     #[serde(default)]
     pub published_at: Option<String>,
     #[serde(default)]
@@ -44,11 +44,11 @@ pub struct Listing {
     #[serde(default)]
     pub info_url: Option<String>,
     /// 40 hex digits: the v1 info hash, or the v2 one cut to 20 bytes. A fetched torrent
-    /// file whose hash differs refuses the Release.
+    /// file whose hash differs refuses the release.
     #[serde(default)]
     pub info_hash: Option<String>,
     /// The audio language the site's category states, such as a dubbed-audio category's.
-    /// Leave it out when the category says nothing of the audio. A Release holds it beside
+    /// Leave it out when the category says nothing of the audio. A release holds it beside
     /// the languages its name states. `not_english` for a category that says only that.
     #[serde(default)]
     pub language: Option<Language>,
@@ -57,7 +57,7 @@ pub struct Listing {
     pub category: Option<String>,
 }
 
-/// What one Site response yields. `next` is handed back unchanged as the next page's
+/// What one site response yields. `next` is handed back unchanged as the next page's
 /// `next`; absent means no more pages.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -233,17 +233,17 @@ impl Checked {
     }
 }
 
-/// What the contract made of one Listing: the fields it gave, and why it was dropped.
+/// What the contract made of one listing: the fields it gave, and why it was dropped.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct ListingReport {
     pub name: Option<String>,
-    /// The Listing fields the Adapter filled, e.g. `ids.imdb_id`.
+    /// The listing fields the adapter filled, e.g. `ids.imdb_id`.
     pub read: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dropped: Option<ListingDrop>,
 }
 
-/// The field that dropped a Listing and its value, secrets as markers.
+/// The field that dropped a listing and its value, secrets as markers.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct ListingDrop {
     pub reason: DropReason,

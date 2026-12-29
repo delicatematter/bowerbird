@@ -83,13 +83,13 @@ pub struct MetadataSearchInput {
     /// Default: both, ranked together.
     #[serde(default)]
     pub kind: Option<Kind>,
-    /// All or part of it. Or one id, answered with that Title alone: `tt…`, `tmdb:…` (a
+    /// All or part of it. Or one id, answered with that title alone: `tt…`, `tmdb:…` (a
     /// film), `tvdb:…`, or an IMDb, TMDB or TheTVDB link.
     pub name: String,
     /// Narrows the matches.
     #[serde(default)]
     pub year: Option<u16>,
-    /// Ask only what Bowerbird already knows, at once: its Titles and the source's
+    /// Ask only what Bowerbird already knows, at once: its titles and the source's
     /// answers to recent searches.
     #[serde(default)]
     pub local: bool,
@@ -101,45 +101,45 @@ pub struct MetadataSearchInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MetadataSearchOutput {
-    /// Best match first: the name's fit, then the asked year, then a Title Bowerbird has,
+    /// Best match first: the name's fit, then the asked year, then a title Bowerbird has,
     /// then the better known (the source's vote count; none counts as zero). Results that
     /// do not fit the name are left out when any does. The same question gets the same
     /// order.
     pub titles: Vec<Found>,
-    /// Which of them a Title of this name and year on disk is. Null for a `local` search, an id,
+    /// Which of them a title of this name and year on disk is. Null for a `local` search, an id,
     /// or no `kind`.
     pub fit: Option<Fit>,
 }
 
-/// A metadata source's Title, and whether Bowerbird already has it.
+/// A metadata source's title, and whether Bowerbird already has it.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Found {
-    /// A Search row unless the source searches whole: no Parts and no overview. A film found
-    /// by id or looked up for `running` has its whole Part. From a `local` search, a Title's
+    /// A Search row unless the source searches whole: no parts and no overview. A film found
+    /// by id or looked up for `running` has its whole part. From a `local` search, a title's
     /// own fields: no overview or original name.
     pub title: TitleMetadata,
-    /// Set when it is a Title Bowerbird has; title_create would change that Title.
+    /// Set when it is a title Bowerbird has; title_create would change that title.
     pub known: Option<Known>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Known {
     pub title_id: TitleId,
-    /// Its Want, while anything of it is still missing.
+    /// Its want, while anything of it is still missing.
     pub want_id: Option<WantId>,
-    /// In the Library: a file of it is on disk.
+    /// In the library: a file of it is on disk.
     pub held: bool,
     /// Not held, and a file of it went from disk (Gone).
     pub gone: bool,
-    /// Taken out of the Library; title_create brings it back with its kept files.
+    /// Taken out of the library; title_create brings it back with its kept files.
     pub removed: bool,
-    /// Files of a removed Title a scan found on disk.
+    /// Files of a removed title a scan found on disk.
     pub kept: u32,
-    /// Its Want's `state`, by [`WantState::of_title`].
+    /// Its want's `state`, by [`WantState::of_title`].
     pub want_state: Option<WantState>,
     /// While that is `not_matched`, what its last look-up came to.
     pub look_up: Option<AttemptOutcome>,
-    /// A canceled Want's `ask_again`, as title_read serves it.
+    /// A canceled want's `ask_again`, as title_read serves it.
     pub ask_again: Option<Scope>,
 }
 
@@ -191,7 +191,7 @@ impl Operation for MetadataSearch {
     const DESCRIPTION: &'static str = "Search the metadata source for films or shows. Same-named \
         results differ in year and original_name. Pass the chosen one's ids (tmdb_id, or tvdb_id \
         for a show the source knows only by it) to metadata_lookup and title_create. `known` is set \
-        when it is a Title Bowerbird has, and its `held` when it is in the Library.";
+        when it is a title Bowerbird has, and its `held` when it is in the library.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = MetadataSearchInput;
@@ -409,14 +409,14 @@ pub struct MetadataLookupInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MetadataLookupOutput {
     pub title: TitleMetadata,
-    /// Its Tags: the stored Title's when Bowerbird has it, else what Automations make
+    /// Its tags: the stored title's when Bowerbird has it, else what automations make
     /// of it, with the input's `tags` and without its `tags_removed`.
     pub tags: Vec<Tag>,
-    /// Where its files would go, why, and every Media path whose
-    /// Tags take it. Null without a Library, or when no Media path takes it.
+    /// Where its files would go, why, and every media path whose
+    /// tags take it. Null without a library, or when no media path takes it.
     pub media_path_choice: Option<MediaPathChoice>,
-    /// The Media paths title_create may be given for it, in the order offered, each read-only
-    /// or not. Empty without a Library.
+    /// The media paths title_create may be given for it, in the order offered, each read-only
+    /// or not. Empty without a library.
     pub media_paths: Vec<MediaPathOffer>,
     pub known: Option<Known>,
     /// One per `title.parts`, in order: out today (`part::is_out`). Choose lists only
@@ -438,9 +438,9 @@ pub struct MetadataLookup {
 impl Operation for MetadataLookup {
     const NAME: &'static str = "metadata_lookup";
     const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, storing \
-        nothing, before title_create: its episodes and release dates, its Tags, the Media path its \
-        files would go to and why (null when no Media path takes \
-        it), the others title_create may be given, and the Tags the source suggests (`daily`, \
+        nothing, before title_create: its episodes and release dates, its tags, the media path its \
+        files would go to and why (null when no media path takes \
+        it), the others title_create may be given, and the tags the source suggests (`daily`, \
         `anime`). At least one id from metadata_search is needed, flat or in `ids`.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
@@ -570,16 +570,16 @@ impl Operation for MetadataLookup {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleRefreshInput {
-    /// Default: every matched show whose Want may still grow.
+    /// Default: every matched show whose want may still grow.
     #[serde(default)]
     pub title_id: Option<TitleId>,
 }
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct TitleRefreshOutput {
-    /// The Title asked for; empty without `title_id`.
+    /// The title asked for; empty without `title_id`.
     pub refreshed: Vec<RefreshedTitle>,
-    /// Without `title_id`: the shows queued, one `title.refresh` Task each.
+    /// Without `title_id`: the shows queued, one `title.refresh` task each.
     pub refreshing: u32,
 }
 
@@ -590,7 +590,7 @@ pub struct RefreshedTitle {
     /// Parts whose release dates changed; their states did not.
     pub redated: Vec<PartId>,
     /// Parts held on disk the source does not list; their files stay, and a
-    /// `parts_unlisted` Warning names them.
+    /// `parts_unlisted` warning names them.
     pub unlisted: Vec<PartId>,
 }
 
@@ -604,14 +604,14 @@ pub struct TitleRefresh {
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds \
-        newly announced episodes as Parts (skipped unless the Want's Scope takes them) and \
+    const DESCRIPTION: &'static str = "Fetch matched titles again from the metadata source: adds \
+        newly announced episodes as parts (skipped unless the want's scope takes them) and \
         updates release dates. With title_id alone it asks the source itself, not its cache; an \
         answer such as no episodes for a show that has them is refused. Without it, it queues a \
-        title.refresh Task for every matched show whose Want may still grow, and answers how \
-        many. A Title not matched yet is matched here by its ids, else by the one result with \
+        title.refresh task for every matched show whose want may still grow, and answers how \
+        many. A title not matched yet is matched here by its ids, else by the one result with \
         its name and year; when several fit it is refused, and title_update's match_ids picks \
-        one. It can join the Title that already is that entry: the answer's title_id names it.";
+        one. It can join the title that already is that entry: the answer's title_id names it.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;

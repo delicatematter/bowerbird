@@ -2,7 +2,7 @@
 //! every path that can is docs/architecture/file-safety.md.
 #![allow(
     clippy::disallowed_methods,
-    reason = "the one place that deletes a Library file"
+    reason = "the one place that deletes a library file"
 )]
 
 use std::collections::BTreeMap;
@@ -232,7 +232,7 @@ pub fn clear(
     for (other_title, other) in same_file(connection, library, &path, identity, &excluded)? {
         if other_title != title_id {
             return Ok(Clearance::Refused(format!(
-                "{path} is also {other}, a file of another Title"
+                "{path} is also {other}, a file of another title"
             )));
         }
         shared = true;
@@ -530,7 +530,7 @@ pub fn overwrite(
     for (holder_title, holder) in &holders {
         if holder_title != title_id || !parts.contains(&holder.part_id) {
             return Ok(Overwrite::Refused(format!(
-                "{path} is already in the Library as {holder}, which this placement does \
+                "{path} is already in the library as {holder}, which this placement does \
                  not replace; move it, then retry"
             )));
         }
@@ -550,7 +550,7 @@ pub fn overwrite(
         }));
     }
     Ok(Overwrite::Refused(format!(
-        "{path} is already in the Library and is not this Title's file; move it, then retry"
+        "{path} is already in the library and is not this title's file; move it, then retry"
     )))
 }
 
@@ -661,7 +661,7 @@ pub fn keep_files<'a>(
 }
 
 fn inside(file: &Path, id: &MediaPathId) -> String {
-    format!("{} is inside Media path {id}", file.display())
+    format!("{} is inside media path {id}", file.display())
 }
 
 /// Each Media path's folder, or why it does not resolve.
@@ -712,7 +712,7 @@ fn locate(
     }
     let Some(media_path) = guard.library.media_path(media_path_id) else {
         return Err(format!(
-            "{path}: its Media path {media_path_id} is not in config"
+            "{path}: its media path {media_path_id} is not in config"
         ));
     };
     let relative = Path::new(path.as_str());
@@ -720,7 +720,7 @@ fn locate(
         .components()
         .all(|component| matches!(component, Component::Normal(_)));
     let Some(name) = relative.file_name().filter(|_| normal) else {
-        return Err(format!("{path} is not a plain path inside a Media path"));
+        return Err(format!("{path} is not a plain path inside a media path"));
     };
     let media_path_dir = fs::canonicalize(&media_path.path).map_err(|error| {
         format!(
@@ -748,7 +748,7 @@ fn locate(
     };
     if !resolved.starts_with(&media_path_dir) {
         return Err(format!(
-            "{path} leads out of Media path {media_path_id} to {}",
+            "{path} leads out of media path {media_path_id} to {}",
             resolved.display()
         ));
     }
@@ -841,7 +841,7 @@ struct Holder {
 
 impl fmt::Display for Holder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} in Media path {}", self.path, self.media_path_id)
+        write!(f, "{} in media path {}", self.path, self.media_path_id)
     }
 }
 

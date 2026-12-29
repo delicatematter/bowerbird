@@ -27,7 +27,7 @@ const compared = (over: Partial<Comparison>): Comparison => ({
   ...over,
 });
 
-test("a Parts label counts its episodes and names its season", () => {
+test("a parts label counts its episodes and names its season", () => {
   assert.equal(episodesIn("S03E07–E09, S03E11"), 4);
   assert.equal(episodesIn(null), 1);
   assert.equal(seasonsOf("S03E07–E09, S03E11"), "S03");
@@ -62,7 +62,7 @@ test("a film's comparison and a shared file's stay as they are", () => {
   assert.deepEqual(bySeason([film, shared]), [film, shared]);
 });
 
-test("a table shows the deciding fact and what differs, never the Tracker", () => {
+test("a table shows the deciding fact and what differs, never the tracker", () => {
   assert.deepEqual(shownFacts(compared({})), ["score"]);
   assert.deepEqual(
     shownFacts(compared({ decided: "level", reason: "level_up", release: facts({ level: 2, resolution: "1080p", tracker: "tracker-b" }) })),

@@ -250,10 +250,10 @@ async fn a_tried_number_or_profile_ranks_as_it_does_once_saved() {
     assert_eq!(number["saved_best"], CAPTURE, "a number tried: not written");
     let profile = h.rank(json!({ "profiles": { "hd": hd("8GB/h") } })).await;
     let best = (WEB.to_owned(), true, json!(1100));
-    assert_eq!(ranked(&profile)[0], best, "a Profile tried");
+    assert_eq!(ranked(&profile)[0], best, "a profile tried");
     assert_eq!(
         profile["saved_best"], CAPTURE,
-        "a Profile tried: not written"
+        "a profile tried: not written"
     );
 
     h.saving.save("scoring.recorded_from_tv", json!(-800));
@@ -269,10 +269,10 @@ async fn a_tried_number_or_profile_ranks_as_it_does_once_saved() {
     assert_eq!(
         ranked(&saved_profile),
         ranked(&profile),
-        "the Profile saved"
+        "the profile saved"
     );
-    assert_eq!(saved_profile["saved_best"], WEB, "the Profile saved");
-    assert_eq!(h.tracker.searches(), searches, "no Tracker is asked");
+    assert_eq!(saved_profile["saved_best"], WEB, "the profile saved");
+    assert_eq!(h.tracker.searches(), searches, "no tracker is asked");
 }
 
 /// Two Trackers list the same name. A Tracker number that moves the pick to the other
@@ -362,7 +362,7 @@ async fn a_card_searches_a_title_never_searched_once_and_its_search_stands_12_ho
     assert_eq!(
         h.jobs_and_wants().await,
         before,
-        "no Job, no Want changed by the search"
+        "no job, no want changed by the search"
     );
 
     for search in [false, true] {
@@ -410,7 +410,7 @@ async fn only_a_jobs_search_stands_when_a_tracker_failed() {
         }
         let asked = h.tracker.searches();
         assert_eq!(ranked(&h.rank_searched().await), as_saved(), "{by_job}");
-        assert_eq!(h.tracker.searches(), asked + more, "by a Job: {by_job}");
+        assert_eq!(h.tracker.searches(), asked + more, "by a job: {by_job}");
     }
 }
 
@@ -483,10 +483,10 @@ async fn every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own() 
     let answer = h.rank(json!({})).await;
     let rows = answer["releases"].as_array().unwrap();
     let held: Vec<&Value> = rows.iter().filter(|row| row["held"] == true).collect();
-    assert_eq!(held.len(), 1, "no Release named: {rows:#?}");
-    assert_eq!(held[0]["name"], HELD, "no Release named");
-    assert_eq!(held[0]["indexer_id"], Value::Null, "no Release named");
-    assert_eq!(held[0]["bytes"], 15 * GB, "no Release named");
+    assert_eq!(held.len(), 1, "no release named: {rows:#?}");
+    assert_eq!(held[0]["name"], HELD, "no release named");
+    assert_eq!(held[0]["indexer_id"], Value::Null, "no release named");
+    assert_eq!(held[0]["bytes"], 15 * GB, "no release named");
     let at = |name: &str| rows.iter().position(|row| row["name"] == name).unwrap();
     // Below the one taken, above a 720p Release a Level down.
     let own = at(HELD);
@@ -527,7 +527,7 @@ async fn every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own() 
             // Recorded from TV alone: no Level, so no `on_target`.
             json!([SMALL, 4 * GB, null, -200, false, "no_level"]),
         ],
-        "its Release named"
+        "its release named"
     );
     let job = h.world.job_output(&h.engine, &job).await;
     assert_eq!(job["held"], json!([WEB]), "job_get");

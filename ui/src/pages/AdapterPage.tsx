@@ -120,7 +120,7 @@ function AdapterForm({ id }: { id: string }) {
     summary: !(result === checked && checked.pressed) && !result.passes && <span className={pillClass("trouble")}>{adapterCheckWords(result)}</span>,
     side: (clearSave: () => void) => (
       <>
-        {adapter.differs_from_shipped && <ButtonSecondary label={`Restore Default ${name}`} ask={() => (clearSave(), restore())}>Restore Default</ButtonSecondary>}
+        {adapter.differs_from_shipped && <ButtonSecondary label={`Restore default ${name}`} ask={() => (clearSave(), restore())}>Restore default</ButtonSecondary>}
         <ButtonSecondary label={`Check ${name}`} ask={() => (clearSave(), check(true))}>Check</ButtonSecondary>
       </>
     ),

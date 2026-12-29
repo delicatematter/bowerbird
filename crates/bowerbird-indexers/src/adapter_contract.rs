@@ -27,8 +27,8 @@ const GUIDE: &str = include_str!("../../../docs/adapters.md");
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdapterContractInput {
-    /// Answer this Adapter instead of the contract: its Config item, fixtures, check and
-    /// Trackers.
+    /// Answer this adapter instead of the contract: its config item, fixtures, check and
+    /// trackers.
     #[serde(default)]
     pub adapter: Option<AdapterId>,
     /// Answer this one of the contract's `shipped` instead.
@@ -41,12 +41,12 @@ pub struct AdapterContractInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AdapterContractOutput {
-    /// Absent when an Adapter or `text` is asked for.
+    /// Absent when an adapter or `text` is asked for.
     #[serde(flatten)]
     pub contract: Option<AdapterContractParts>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub adapter: Option<AdapterContractAdapter>,
-    /// The Adapter `shipped` asked for, as an `adapter` Config item.
+    /// The adapter `shipped` asked for, as an `adapter` config item.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shipped_item: Option<Adapter>,
     /// The guide, then the contract as JSON. With `adapter`, its YAML, fixtures and problems.
@@ -56,7 +56,7 @@ pub struct AdapterContractOutput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AdapterContractParts {
-    /// How to add an Adapter: `docs/adapters.md` as this build ships it.
+    /// How to add an adapter: `docs/adapters.md` as this build ships it.
     pub guide: &'static str,
     #[serde(flatten)]
     pub contract: AdapterContractBody,
@@ -64,30 +64,30 @@ pub struct AdapterContractParts {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AdapterContractBody {
-    /// The functions an Adapter defines, each taking one input.
+    /// The functions an adapter defines, each taking one input.
     pub functions: Vec<AdapterContractFunction>,
-    /// Everything an Adapter can call besides Rhai's own functions. None reads a file, the
-    /// network, the clock or a Secret.
+    /// Everything an adapter can call besides Rhai's own functions. None reads a file, the
+    /// network, the clock or a secret.
     pub host_functions: Vec<AdapterContractHostFunction>,
-    /// What an Adapter throws to say why a page or sign-in failed, e.g.
+    /// What an adapter throws to say why a page or sign-in failed, e.g.
     /// `throw changed("no torrent table")`.
     pub failures: Vec<AdapterContractFailure>,
-    /// What any other error makes the Tracker read.
+    /// What any other error makes the tracker read.
     pub other_errors: String,
     pub limits: AdapterContractLimits,
-    /// The JSON Schema of an `adapter` Config item: the header, and the Rhai
+    /// The JSON Schema of an `adapter` config item: the header, and the Rhai
     /// `source` defining the functions.
     pub header: Value,
-    /// The Adapters Bowerbird ships. Each was placed in Config once, a person's own to edit and
+    /// The adapters Bowerbird ships. Each was placed in config once, a person's own to edit and
     /// remove from then on, so `adapter_list` says which are there.
     pub shipped: Vec<ShippedAdapter>,
 }
 
-/// The Adapter asked for.
+/// The adapter asked for.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AdapterContractAdapter {
     pub id: AdapterId,
-    /// As an `adapter` Config item: what settings_save takes.
+    /// As an `adapter` config item: what settings_save takes.
     pub item: Adapter,
     /// `text` shows one still as shipped with its comments, so it is not built from `item`.
     #[serde(skip)]
@@ -97,7 +97,7 @@ pub struct AdapterContractAdapter {
     pub check: ListedCheck,
     /// The first 20 of `check`'s problems.
     pub problems: Vec<AdapterProblem>,
-    /// The Trackers naming it, on or off.
+    /// The trackers naming it, on or off.
     pub used_by: Vec<IndexerId>,
 }
 
@@ -123,33 +123,33 @@ pub struct AdapterContractHostFunction {
 pub struct AdapterContractFailure {
     pub name: &'static str,
     pub signature: String,
-    /// What the Adapter says by throwing it.
+    /// What the adapter says by throwing it.
     pub when: &'static str,
     /// What Bowerbird does on it.
     pub reads: &'static str,
 }
 
-/// Every Adapter runs under these alike.
+/// Every adapter runs under these alike.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AdapterContractLimits {
-    /// Each call of an Adapter function.
+    /// Each call of an adapter function.
     pub per_call: ScriptLimits,
-    /// The largest Site response body; a larger one fails the request.
+    /// The largest site response body; a larger one fails the request.
     pub response_body: Size,
-    /// The most Feed pages one poll reads, while paging back to the newest Release the
+    /// The most feed pages one poll reads, while paging back to the newest release the
     /// last poll saw. A first poll reads one.
     pub feed_pages: u32,
-    /// The most pages one search reads, unless the Tracker's `pages_per_search` says otherwise.
+    /// The most pages one search reads, unless the tracker's `pages_per_search` says otherwise.
     pub search_pages: u32,
-    /// The most a Tracker's `pages_per_search` may be.
+    /// The most a tracker's `pages_per_search` may be.
     pub search_pages_max: u32,
-    /// Form sign-ins a Tracker starts in a UTC day.
+    /// Form sign-ins a tracker starts in a UTC day.
     pub sign_ins: Frequency,
     /// Site requests one form sign-in may take; `login` is called once more to read the
     /// last answer.
     pub sign_in_requests: usize,
-    /// A Tracker's Rate limit when neither it nor its Adapter sets one. Every Site
-    /// request, sign-in included, goes under the Tracker's Rate limit.
+    /// A tracker's rate limit when neither it nor its adapter sets one. Every site
+    /// request, sign-in included, goes under the tracker's rate limit.
     pub rate_limit: RateLimit,
     /// Elements nested deeper are left out of `html`.
     pub html_depth: usize,
@@ -180,13 +180,13 @@ pub struct AdapterContract {
 
 impl Operation for AdapterContract {
     const NAME: &'static str = "adapter_contract";
-    const DESCRIPTION: &'static str = "How to write an Adapter for a site none serves: the \
+    const DESCRIPTION: &'static str = "How to write an adapter for a site none serves: the \
         functions it defines, with the JSON Schema of each input and answer, the host functions \
         it can call, the failures it throws, its limits, and the JSON Schema of an `adapter` \
         Config item (`header`). `guide` says how to add one, with a whole example; `shipped` \
-        lists the Adapters Bowerbird ships. Save one with settings_save as an `adapter` Config \
-        item; a Tracker names it in `adapter`. A Tracker's `proxy` carries its Site requests and \
-        link fetches; an Adapter never sees it.";
+        lists the adapters Bowerbird ships. Save one with settings_save as an `adapter` config \
+        item; a tracker names it in `adapter`. A tracker's `proxy` carries its site requests and \
+        link fetches; an adapter never sees it.";
     const READ_ONLY: bool = true;
     type Input = AdapterContractInput;
     type Output = AdapterContractOutput;
@@ -204,7 +204,7 @@ impl Operation for AdapterContract {
             Some(id) => Some(shipped().get(&id).cloned().ok_or_else(|| {
                 OperationError::new(
                     ErrorKind::NotFound,
-                    format!("Bowerbird ships no Adapter {id}"),
+                    format!("Bowerbird ships no adapter {id}"),
                 )
                 .with_hint("`shipped` lists them")
             })?),
@@ -238,7 +238,7 @@ impl Operation for AdapterContract {
 impl AdapterContract {
     async fn adapter(&self, id: AdapterId) -> Result<AdapterContractAdapter, OperationError> {
         let not_found = || {
-            OperationError::new(ErrorKind::NotFound, format!("no Adapter {id}"))
+            OperationError::new(ErrorKind::NotFound, format!("no adapter {id}"))
                 .with_hint("adapter_list shows them")
         };
         let adapter = self.indexers.adapters().get(&id).ok_or_else(not_found)?;
@@ -285,7 +285,7 @@ fn text(answer: &AdapterContractOutput) -> Result<String, OperationError> {
         }
         let yaml = adapter.yaml.trim_end();
         text.push_str(&format!(
-            "# The Adapter {id}\n\nUsed by: {used_by}.\n\n```yaml\n{yaml}\n```\n\n\
+            "# The adapter {id}\n\nUsed by: {used_by}.\n\n```yaml\n{yaml}\n```\n\n\
              ## Fixtures\n\n{fixtures}\n## Problems\n\n```json\n{check}\n```\n",
             id = adapter.id,
             check =

@@ -1,11 +1,11 @@
 # rTorrent answers
 
-Every file here was recorded from a real rTorrent, 0.16.29 and 0.9.8, then put through the Fixture scrubber ([how](../README.md#record-an-answer)). The answers are XML-RPC, kept as the JSON they read as.
+Every file here was recorded from a real rTorrent, 0.16.29 and 0.9.8, then put through the fixture scrubber ([how](../README.md#record-an-answer)). The answers are XML-RPC, kept as the JSON they read as.
 
 Both ran in containers on a private Docker network, with nginx in front. A small announce server on the same machine named their peers, and DHT knew none. The torrents were random bytes, and the fetching side had a speed limit.
 
 - `torrents.json`: a two-file torrent in each state, with the commands the client asks. `magnet` is one without its file list, `checked` a file of 300 MB being hashed, `no folder` one whose download folder is missing.
-- `trackers.json`: what a failing Tracker leaves. `trackers` are the figures the client asks, `errors` is `t.error_message`, which 0.9.8 does not have, and `message` is `d.message`.
+- `trackers.json`: what a failing tracker leaves. `trackers` are the figures the client asks, `errors` is `t.error_message`, which 0.9.8 does not have, and `message` is `d.message`.
 
 Seen on both, and read by the client as-is:
 

@@ -2,14 +2,14 @@
 
 This file says why the pages load, update, word and ask things the way they do. Read it before you add a page or change a shared component in `ui/src`. Without it, a page gets its own way to show a time, an empty list or a delete, and the same thing reads two ways.
 
-Two files hold the rest: [ui-settings.md](ui-settings.md) for Settings and the Tuner, [ui-library.md](ui-library.md) for the Library, search, a Title's page, Wants, Downloads and Activity. How a page must look is in [design-language.md](../design-language.md), and which component to import in [components.md](../components.md).
+Two files hold the rest: [ui-settings.md](ui-settings.md) for Settings and the tuner, [ui-library.md](ui-library.md) for the library, search, a title's page, Wants, Downloads and Activity. How a page must look is in [design-language.md](../design-language.md), and which component to import in [components.md](../components.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/ui-dark.svg">
-  <img src="../diagrams/ui-light.svg" alt="The server sends Events, Nudges and reload down one Live stream, held by a SharedWorker, to every tab. A page reads its operation again when the message names something it shows, and otherwise keeps what it has. A Download's progress goes straight into the bars.">
+  <img src="../diagrams/ui-light.svg" alt="The server sends events, nudges and reload down one live stream, held by a SharedWorker, to every tab. A page reads its operation again when the message names something it shows, and otherwise keeps what it has. A download's progress goes straight into the bars.">
 </picture>
 
-A page never works out new data from a message. It checks if the message names something it shows. If so, it reads its operation again, and the server's counts, states and order replace the old ones. Two things skip the second read: a Download's progress goes straight into the bars, and an Event is a line of its own on Activity.
+A page never works out new data from a message. It checks if the message names something it shows. If so, it reads its operation again, and the server's counts, states and order replace the old ones. Two things skip the second read: a download's progress goes straight into the bars, and an event is a line of its own on Activity.
 
 ## The app
 
@@ -23,11 +23,11 @@ A page never works out new data from a message. It checks if the message names s
 **Chose:** the header holds Library, Wants, Downloads, Activity and Settings.
 
 - Every other page is at `/settings/<page>`. `/settings` opens `FIRST_SETTINGS`.
-- While a Warning is open and not dismissed, the Settings link carries the count and opens `/settings/warnings`.
+- While a warning is open and not dismissed, the Settings link carries the count and opens `/settings/warnings`.
 - `/settings/<page>?key=<setting key>` scrolls to that field and focuses it.
-- In Shadow, Compare takes Activity's place. `/activity` still opens, so links to it work. In Active, `/compare` shows Not found.
+- In shadow, Compare takes Activity's place. `/activity` still opens, so links to it work. In active, `/compare` shows Not found.
 
-**Over:** a sidebar; a nested router; a header entry for Warnings.
+**Over:** a sidebar; a nested router; a header entry for warnings.
 **Because:** the header holds what people use daily. A person looks for running downloads outside Settings, so Downloads is a page and only its settings are at `/settings/downloads`.
 **Revisit if:** a page under Settings becomes a daily one.
 
@@ -43,20 +43,20 @@ A page never works out new data from a message. It checks if the message names s
 **Because:** the look is set in these faces, and the UI fetches nothing from another host but posters. Latin alone keeps the binary small. Other scripts use the system font, letter by letter.
 **Revisit if:** names in other scripts look wrong beside the latin ones; then add that subset's file.
 
-### Posters load from the Metadata source's image host
-**Chose:** a Title stores its poster's full URL as the source gives it, and the browser fetches it there. With no poster, or a failed one, the page draws an empty cover with no name on it.
+### Posters load from the metadata source's image host
+**Chose:** a title stores its poster's full URL as the source gives it, and the browser fetches it there. With no poster, or a failed one, the page draws an empty cover with no name on it.
 **Over:** sending images through Bowerbird, or keeping them.
-**Because:** it takes no storage and no bandwidth, and the image hosts are CDNs. A name drawn on the empty cover read as a genre beside the Title's own name.
+**Because:** it takes no storage and no bandwidth, and the image hosts are CDNs. A name drawn on the empty cover read as a genre beside the title's own name.
 **Revisit if:** the UI must work offline, or the browser should not reach a third party.
 
 ### Scripts come only from Bowerbird; images from any https host
 **Chose:** the Content-Security-Policy (`crates/bowerbird-ui/src/lib.rs`) lets scripts, styles and fonts load only from Bowerbird, and images from any https host. `Referrer-Policy: no-referrer` is set too.
 **Over:** a list of allowed image hosts.
-**Because:** the Session is in local storage, so another host's script could take it. Images must stay open, since each Metadata source has its own image host. Without the referrer policy, a poster's request would tell that host the instance's address.
+**Because:** the session is in local storage, so another host's script could take it. Images must stay open, since each metadata source has its own image host. Without the referrer policy, a poster's request would tell that host the instance's address.
 
-### Each Metadata source's credit stands beside its own logo
-**Chose:** the notice TMDB's terms word, as the last lines of the Metadata subpage. TheTVDB gets a credit there when shows come from it, directly or through the relay. Each stands beside its source's logo. The files (`ui/public/tmdb-logo.svg`, `ui/public/tvdb-logo.png`) are the sources' own, unaltered, and ship in the binary. A Title's page credits both in one line of words, each name a link. No other page has a credit but setup's last step.
-**Over:** a credit on every page that shows Titles; words alone in Settings; a mark drawn after theirs; fetching the logo from their site.
+### Each metadata source's credit stands beside its own logo
+**Chose:** the notice TMDB's terms word, as the last lines of the Metadata subpage. TheTVDB gets a credit there when shows come from it, directly or through the relay. Each stands beside its source's logo. The files (`ui/public/tmdb-logo.svg`, `ui/public/tvdb-logo.png`) are the sources' own, unaltered, and ship in the binary. A title's page credits both in one line of words, each name a link. No other page has a credit but setup's last step.
+**Over:** a credit on every page that shows titles; words alone in Settings; a mark drawn after theirs; fetching the logo from their site.
 **Because:** [TMDB's terms](https://www.themoviedb.org/api-terms-of-use) ask for the logo, less prominent than ours, and its [logo page](https://www.themoviedb.org/about/logos-attribution) offers the files for use in an application. Its [FAQ](https://developer.themoviedb.org/docs/faq) puts them in an About or Credits section, which this subpage is. TheTVDB's [API page](https://thetvdb.com/api-information) asks for a credit with a link for people who view its data, and offers the logo for it. A line on every page is noise, and Sonarr and Radarr have none in their search either. A fetched logo would tell their site this install's address.
 **Revisit if:** a source changes its logo or its terms.
 
@@ -66,43 +66,43 @@ A page never works out new data from a message. It checks if the message names s
 **Because:** `no-cache` on the page helps only a tab that loads one, and an app that changes pages itself never does. Vite's hash changes only with the UI, so an upgrade of the server alone reloads nothing, and the UI build needs no version.
 **Revisit if:** the UI is split into several bundles that load as pages open.
 
-## Reading and the Live stream
+## Reading and the live stream
 
-### Pages follow the Live stream and re-read what a message names
+### Pages follow the live stream and re-read what a message names
 **Chose:** one stream of server-sent events. `useLoad` reads a page once, then again when:
 
-- an Event names something the page shows;
-- a Nudge says a Job moved, or a Download appeared or changed state;
+- an event names something the page shows;
+- a nudge says a job moved, or a download appeared or changed state;
 - the stream says `reload`.
 
-**Over:** a websocket; polling; changing the page's data in the browser from what an Event holds.
+**Over:** a websocket; polling; changing the page's data in the browser from what an event holds.
 **Because:** messages only flow one way, and the stream is a plain authenticated GET. Reading the operation again keeps counts, states and sort order in one place, the server. A copy of that logic in the browser would drift from it.
 **Revisit if:** the extra reads show up in the server's load.
 
 ### Progress goes straight into the bars
-**Chose:** a Download's Nudge carries its progress, and every bar draws it as the client reported it, with how long ago. Nothing moves between Nudges. No page reads again for progress alone. On Activity, an Event is added to the list as it arrives.
+**Chose:** a download's nudge carries its progress, and every bar draws it as the client reported it, with how long ago. Nothing moves between nudges. No page reads again for progress alone. On Activity, an event is added to the list as it arrives.
 **Over:** a read for each step of progress; a bar that guesses ahead.
 **Because:** progress changes too often to read a page for, and a guessed bar shows something nobody reported.
 
 ### Re-reads come at most once a second, shared by key
 **Chose:** the first re-read comes 150 ms after the first change, then at most one a second while changes keep coming (`rereader`). Components with one load key share one read. The last values are kept by key, so a page you come back to draws at once. A failed re-read keeps what is shown.
 **Over:** a read per message.
-**Because:** a scan or an import sends many Events in a row, and each would start a read on every open page.
+**Because:** a scan or an import sends many events in a row, and each would start a read on every open page.
 
-### One Live stream per browser, in a SharedWorker
+### One live stream per browser, in a SharedWorker
 **Chose:** a SharedWorker (`live-worker.ts`) holds the only stream and passes its messages to every tab. It stays open while any tab is signed in, hidden ones too. A browser without SharedWorker, such as Chrome on Android, opens one stream per tab.
 **Over:** a stream per tab; one leader tab that shares through a BroadcastChannel.
 **Because:** a browser allows six HTTP/1.1 connections per host across all tabs, and a stream keeps one. Six tabs would leave none for calls. A SharedWorker ends with the last tab, so nothing is handed over. A leader tab needs an election, and a hidden tab is slowed down. After an upgrade, a tab still on the old bundle keeps the old worker and its stream until it reloads: two of six connections, which is harmless.
 **Revisit if:** the server speaks HTTP/2, which has no such limit.
 
 ### A lost stream says nothing for 15 seconds
-**Chose:** the stream reconnects from the last Event it saw, after 1 s, then twice as long each time, up to 30 s. While it is down every page reads again every 20 s. The line under the header follows this table (`restart-line.ts`):
+**Chose:** the stream reconnects from the last event it saw, after 1 s, then twice as long each time, up to 30 s. While it is down every page reads again every 20 s. The line under the header follows this table (`restart-line.ts`):
 
 | What happened | The line |
 | --- | --- |
 | the stream is down, under 15 s | nothing |
 | down longer | Connecting… |
-| the server said it will restart | a countdown from its Nudges, then Connecting… |
+| the server said it will restart | a countdown from its nudges, then Connecting… |
 | no answer for 60 s | Offline |
 | `system_info` answers | Back online, for 1 s |
 
@@ -114,7 +114,7 @@ A page never works out new data from a message. It checks if the message names s
 ### Words on pages
 **Chose:** the words follow [D1](../design-principles.md#d1-same-thing-same-way), [D2](../design-principles.md#d2-only-what-helps-you-act), [D5](../design-principles.md#d5-facts-not-prose) and [D8](../design-principles.md#d8-controls-say-what-they-do). Beside them:
 
-- A count says what it counts: "0 Wants".
+- A count says what it counts: "0 wants".
 - A fact that would take a sentence becomes a labeled value, a column or a short reason.
 - When no operation gives a value, the page leaves it out, and an issue asks for it.
 - A line never ends on a separator (`dotJoined`). Two times side by side each say what they measure.
@@ -129,14 +129,14 @@ How to word a text is in [writing.md](../conventions/writing.md).
 **Because:** most narration is short, so it got past the limit. The script sees one string at a time, so a sentence built with `+` or `.join` still gets past it.
 
 ### Words a person reads, not the vocabulary
-**Chose:** labels in `ui/src/words.ts`: film, show, season, episode, "In Library". Code and JSON keep Title, Part and the state names.
+**Chose:** labels in `ui/src/words.ts`: film, show, season, episode, "In library". Code and JSON keep title, part and the state names.
 **Over:** showing the vocabulary's own terms.
-**Because:** Part is a word of the model. One file keeps every label in one place.
+**Because:** part is a word of the model. One file keeps every label in one place.
 
 ### One case rule on pages
-**Chose:** sentence case, with product nouns capitalized anywhere ([the words](vocabulary.md#case-on-pages)): "Matched 17 Titles", "3 downloads". A key, a field name and a Tag show as they are, in code font.
-**Over:** every noun in lower case inside a phrase.
-**Because:** the docs, the operations and the refusals already write product nouns with a capital.
+**Chose:** plain sentence case ([rule 81](../design-language.md#words-hints-and-states)). A key, a field name and a tag show as they are, in code font.
+**Over:** a capital on each product noun, anywhere in a phrase.
+**Because:** a capital in the middle of a label reads as broken English.
 
 ### A moment reads one way
 **Chose:** `momentLabel` (`words.ts`) and `When` (`common.tsx`), which ticks and shows the full time on hover:
@@ -149,7 +149,7 @@ How to word a text is in [writing.md](../conventions/writing.md).
 | coming, later | "today 17:33", or its day and clock |
 | waited for, and now past | "now" |
 
-The Cleanup tab counts in days, as the wait it shows does: "9 days ago", "3 weeks ago", "in 5 days" (`daysLabel`). It and a Title's page say where a deletion stands through one function, `deletionWords`. What Approve and Keep lead to is said by `approvalWords` and `keepHint`.
+The Cleanup tab counts in days, as the wait it shows does: "9 days ago", "3 weeks ago", "in 5 days" (`daysLabel`). It and a title's page say where a deletion stands through one function, `deletionWords`. What Approve and Keep lead to is said by `approvalWords` and `keepHint`.
 
 One fact shows once per page. Compare's read-to is the one exception (`clockLabel`): it is a position in history, so it reads as a clock time.
 **Over:** a bare clock time or date; "in 23 hrs".
@@ -157,8 +157,8 @@ One fact shows once per page. Compare's read-to is the one exception (`clockLabe
 **Revisit if:** a page needs exact times, such as a log; then they get a column.
 
 ### A size and a duration read one way
-**Chose:** `durationLabel` shows the largest unit and the next: "2 hrs 11 mins". `spanLabel` reads a Span through it, and `sizeLabel` shows a size in powers of 1,000. `ui/scripts/one-duration-size.test.ts` holds the pages to it.
-**Over:** a Span as served ("2h10m"); minutes alone ("131 mins").
+**Chose:** `durationLabel` shows the largest unit and the next: "2 hrs 11 mins". `spanLabel` reads a span through it, and `sizeLabel` shows a size in powers of 1,000. `ui/scripts/one-duration-size.test.ts` holds the pages to it.
+**Over:** a span as served ("2h10m"); minutes alone ("131 mins").
 **Because:** one page showed both forms side by side. An answer over MCP or the CLI keeps the raw value.
 
 A download's size and its file's size may differ. The download counts the whole torrent, with the sample or `.nfo` that placing leaves out.
@@ -173,7 +173,7 @@ A download's size and its file's size may differ. The download counts the whole 
 | filters hide everything | `NoMatches`: "Nothing matches" and Clear filters |
 | a search with no answer | "Nothing found" |
 
-A list with nothing at all shows no filter, sort or tab. Two pages keep their tabs: the Library, where Import is one, and Wants while a closed Want exists, whose empty tab reads "No open Wants". `FilterChips` offers Clear filters for two chips or more, and only while the list has rows.
+A list with nothing at all shows no filter, sort or tab. Two pages keep their tabs: the Library, where Import is one, and Wants while a closed want exists, whose empty tab reads "No open wants". `FilterChips` offers Clear filters for two chips or more, and only while the list has rows.
 **Over:** a line of each page's own; two Clear controls at once.
 **Because:** the pages read four ways, and a filter over an empty list has nothing to filter.
 
@@ -185,16 +185,16 @@ A list with nothing at all shows no filter, sort or tab. Two pages keep their ta
 ### An explanation shows only from a question mark
 **Chose:** one `Help` (`ui/src/help.tsx`), a `?` after the thing it explains. It opens on hover, keyboard focus or a tap.
 
-- Its text comes from one dictionary, `ui/src/hints.ts`, by a setting's whole key, a Config key after its kind (`tracker.proxy`), or a short dotted name. An id with no entry draws no mark.
+- Its text comes from one dictionary, `ui/src/hints.ts`, by a setting's whole key, a config key after its kind (`tracker.proxy`), or a short dotted name. An id with no entry draws no mark.
 - A fact the page holds, such as the server's reason, is passed as `text`.
 - The tip opens above or below the row, and closes as the pointer leaves the mark. A control it covers stays in reach.
 - The mark stays on the line of what it explains, and its name says what that is: "About Hard link on films".
 
-**Over:** a tooltip on any element; a line of help under each field; a Field's doc comment as its tip.
+**Over:** a tooltip on any element; a line of help under each field; a field's doc comment as its tip.
 **Because:** a page stays free of explanation, and a tooltip never appears where no mark promised one. A doc comment is written for agents, so it cannot leave out a key that explains itself. The cost: a tip's text cannot be selected.
 
 ### A `title` attribute only repeats or names
-**Chose:** the browser's `title` holds the longer form of what is shown (a full time, a path, a hash), an icon button's name, or the words of a count ("3 open Warnings"). `ui/scripts/help.test.ts` fails on a tooltip outside `help.tsx` and on a `title` that explains. `ui/scripts/hints.test.ts` fails on a hint written in a component and on an id nothing reaches.
+**Chose:** the browser's `title` holds the longer form of what is shown (a full time, a path, a hash), an icon button's name, or the words of a count ("3 open warnings"). `ui/scripts/help.test.ts` fails on a tooltip outside `help.tsx` and on a `title` that explains. `ui/scripts/hints.test.ts` fails on a hint written in a component and on an id nothing reaches.
 **Over:** explanations in a `title`.
 **Because:** a `title` shows nothing on keyboard focus or touch, so nothing may be only there.
 
@@ -218,7 +218,7 @@ A list with nothing at all shows no filter, sort or tab. Two pages keep their ta
 | --- | --- |
 | 901 px to 75rem | the search takes a row under the navigation |
 | 900 px and below | the navigation takes its own row, and its entries wrap |
-| 40rem and below, in Shadow 45rem | brand, account and Sign out on one row; search on the next. In Shadow, Sign out is on the account's page instead |
+| 40rem and below, in shadow 45rem | brand, account and Sign out on one row; search on the next. In shadow, Sign out is on the account's page instead |
 
 The search is never narrower than its placeholder. A long account name gives way first.
 **Over:** a navigation row that scrolls sideways; hiding the account name; a shorter placeholder.
@@ -230,7 +230,7 @@ The search is never narrower than its placeholder. A long account name gives way
 **Because:** tabs and Add sat in a different place on each page.
 
 ### A list keeps fixed columns
-**Chose:** `ColumnTable` (`ui/src/columns.tsx`) sets every column's width but one, which takes the rest. Use it for a list drawn as several tables, such as a show's seasons, and for one whose cells change width from row to row, such as Activity's Feeds. Below 900 px a show's episodes stack. From 45rem to 75rem, a list whose set widths leave the last one too little takes its `narrow` widths. At 45rem and below, every `.stack` table shows a row as labeled lines.
+**Chose:** `ColumnTable` (`ui/src/columns.tsx`) sets every column's width but one, which takes the rest. Use it for a list drawn as several tables, such as a show's seasons, and for one whose cells change width from row to row, such as Activity's feeds. Below 900 px a show's episodes stack. From 45rem to 75rem, a list whose set widths leave the last one too little takes its `narrow` widths. At 45rem and below, every `.stack` table shows a row as labeled lines.
 **Over:** columns sized to their content; set widths on every list.
 **Because:** the same button sat at a different place in each season. One table already lines up its own rows, and a set width can cut a value, so other lists do without.
 **Revisit if:** a set width cuts a value people need; then widen that column.
@@ -246,8 +246,8 @@ The search is never narrower than its placeholder. A long account name gives way
 **Because:** a year was mono on a card and sans in search, and sizes between the steps read as mistakes.
 **Revisit if:** a page needs a size between two steps; then a step joins the scale.
 
-### A Release name wraps between its pieces; a path only after a slash
-**Chose:** `ReleaseName` may break after each `.`, `-` and `_`. `PathName` may break only after a `/`. In a Release name, a piece wider than the line still breaks. A folder name wider than the line scrolls inside the path.
+### A release name wraps between its pieces; a path only after a slash
+**Chose:** `ReleaseName` may break after each `.`, `-` and `_`. `PathName` may break only after a `/`. In a release name, a piece wider than the line still breaks. A folder name wider than the line scrolls inside the path.
 **Over:** `word-break: break-all` or `overflow-wrap: anywhere`; cutting the middle of a path.
 **Because:** either CSS rule lets a table column shrink to one letter. A folder name is one name, so it does not break at `-`. A cut path hides the part that tells two apart.
 
@@ -264,7 +264,7 @@ The search is never narrower than its placeholder. A long account name gives way
 ## Color off
 
 ### Every state differs by more than color
-**Chose:** each state differs from its opposite by shape, fill, weight or a glyph. On, pressed and picked are filled, the current entry is underlined, focus is a ring, a Kind is its mark's shape, and fetching is striped. Which color means what is in [design-language.md](../design-language.md).
+**Chose:** each state differs from its opposite by shape, fill, weight or a glyph. On, pressed and picked are filled, the current entry is underlined, focus is a ring, a kind is its mark's shape, and fetching is striped. Which color means what is in [design-language.md](../design-language.md).
 **Over:** a lighter shade for pressed; one color for changed, pressed and current.
 **Because:** a pressed filter looked like an unpressed one in grayscale, and in a high-contrast mode the Switch and the kind mark were not drawn at all.
 
@@ -314,7 +314,7 @@ The search is never narrower than its placeholder. A long account name gives way
 ### A save's edits stay until the page reads them back
 **Chose:** `useSaving` and `SaveButton` (`ui/src/save-cancel.tsx`) draw every save as it runs and ends. A page lets go of its edits after `readBack`: once every load on it has read again, or after 3 seconds.
 **Over:** clearing the edits when the save answers.
-**Because:** edits cleared at the answer showed the old values until the next read. A Tuner save judges every Title before it answers, so with a big library it takes long enough to need a sign.
+**Because:** edits cleared at the answer showed the old values until the next read. A tuner save judges every title before it answers, so with a big library it takes long enough to need a sign.
 **Revisit if:** a save takes long enough to need its progress.
 
 ### A Connect or Check leaves a mark beside its button
@@ -329,26 +329,26 @@ The search is never narrower than its placeholder. A long account name gives way
 
 ## Warnings
 
-### Dismissing a Warning is stored and logged
-**Chose:** `warning_dismiss` records who and when on the Warning, and logs `warning.dismissed`. Raising the Warning again clears it.
-**Over:** a Nudge; hiding it in one browser.
-**Because:** every other change of a Warning is an Event, and pages already re-read on those. A dismissal kept in one browser would show the Warning again on the next device.
+### Dismissing a warning is stored and logged
+**Chose:** `warning_dismiss` records who and when on the warning, and logs `warning.dismissed`. Raising the warning again clears it.
+**Over:** a nudge; hiding it in one browser.
+**Because:** every other change of a warning is an event, and pages already re-read on those. A dismissal kept in one browser would show the warning again on the next device.
 
 ### Dismiss all is one call
-**Chose:** `warning_dismiss` without `warning_id` dismisses every open Warning, and `undo: true` restores them. Each Warning logs its own Event. The page has a Dismissed filter.
-**Over:** a list of ids from the page; one call per Warning; one Event for them all.
-**Because:** the page reads one part of the list at a time, so its ids would leave the rest. A loop can stop halfway. The cost: a Warning raised just before the click is dismissed unseen, and only the Dismissed filter shows it.
+**Chose:** `warning_dismiss` without `warning_id` dismisses every open warning, and `undo: true` restores them. Each warning logs its own event. The page has a Dismissed filter.
+**Over:** a list of ids from the page; one call per warning; one event for them all.
+**Because:** the page reads one part of the list at a time, so its ids would leave the rest. A loop can stop halfway. The cost: a warning raised just before the click is dismissed unseen, and only the Dismissed filter shows it.
 **Revisit if:** the page gets a narrower filter; then the call takes it too.
 
-### A Warning's answers are the same wherever it shows
-**Chose:** one `useAnswers` in `ui/src/pages/Warnings.tsx` draws them, in the list and on the Warning's own page. An answer that asks first, for a Profile or a Release, opens in place. A Warning that takes no answer offers the existing action or page that fixes it.
-**Over:** a link to the Warning's page for answers that ask first.
+### A warning's answers are the same wherever it shows
+**Chose:** one `useAnswers` in `ui/src/pages/Warnings.tsx` draws them, in the list and on the warning's own page. An answer that asks first, for a profile or a release, opens in place. A warning that takes no answer offers the existing action or page that fixes it.
+**Over:** a link to the warning's page for answers that ask first.
 **Because:** the same answer took one click on some rows and two on others.
 
 ## Tests
 
 ### No browser in tests
-**Chose:** `pnpm check` tests plain functions under node ([tests.md](../conventions/tests.md#what-we-do-not-test)). A page is checked by using it in a Local run.
+**Chose:** `pnpm check` tests plain functions under node ([tests.md](../conventions/tests.md#what-we-do-not-test)). A page is checked by using it in a local run.
 **Over:** page tests on happy-dom; measuring in Chrome.
 **Because:** page tests were slow and used much processor time, and the frontend checks must stay quick.
 

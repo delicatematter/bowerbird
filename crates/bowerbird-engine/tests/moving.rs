@@ -325,7 +325,7 @@ async fn a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links() 
     );
     let done = ("done".to_owned(), String::new());
     assert_eq!(lib.tasks().await, [done.clone(), done], "moved");
-    assert_eq!(lib.jobs().await, Vec::new(), "a move is no Job");
+    assert_eq!(lib.jobs().await, Vec::new(), "a move is no job");
     assert_eq!(
         moved["files"], plan["files"],
         "the move did what the plan showed"

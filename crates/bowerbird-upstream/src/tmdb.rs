@@ -642,7 +642,7 @@ mod tests {
         assert_eq!(quarry.year, Some(2021));
         assert_eq!(quarry.ids.tmdb_id, Some(9300001));
         assert_eq!(quarry.ids.imdb_id.as_deref(), Some("tt99300001"));
-        assert_eq!(quarry.parts.len(), 1, "a film is one Part");
+        assert_eq!(quarry.parts.len(), 1, "a film is one part");
         let dates = &quarry.parts[0].release_dates;
         // The festival premiere (type 1) and the TV showing (6) are earlier and do not count.
         assert_eq!(dates.cinema.as_deref(), Some("2021-03-10"));

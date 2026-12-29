@@ -24,7 +24,7 @@ use crate::site_request::{SiteRequest, SiteResponse};
 use crate::variable;
 
 bowerbird_core::text_enum! {
-    /// The Adapter function whose Site request it answered.
+    /// The adapter function whose site request it answered.
     pub enum RequestFunction ("function") {
         FeedRequest = "feed_request",
         SearchRequest = "search_request",
@@ -51,11 +51,11 @@ pub struct RequestAsked {
     pub next: Option<Value>,
 }
 
-/// What the Adapter made of one Site response.
+/// What the adapter made of one site response.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Yield {
-    /// `parse`'s Listing page as the Adapter gave it, and what the Contract check dropped.
+    /// `parse`'s listing page as the adapter gave it, and what the contract check dropped.
     Page {
         listings: Vec<Listing>,
         next: Option<Value>,
@@ -66,9 +66,9 @@ pub enum Yield {
     },
     /// The typed failure thrown: `signed_out`, `site_said`, `changed` or `challenge`.
     Failure { failure: String },
-    /// `login`'s next Site request, `null` once signed in; or the one asked for.
+    /// `login`'s next site request, `null` once signed in; or the one asked for.
     Request { request: Value },
-    /// The Adapter's own error, with its line where Rhai knows it: a Rhai error, a limit
+    /// The adapter's own error, with its line where Rhai knows it: a Rhai error, a limit
     /// hit, a page or request of the wrong shape, or a request to a host not its own.
     Error { error: ScriptError },
 }
@@ -77,10 +77,10 @@ pub enum Yield {
 pub struct TestedResponse {
     pub function: RequestFunction,
     pub yields: Yield,
-    /// What the Adapter said as it threw the failure.
+    /// What the adapter said as it threw the failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
-    /// The Contract check's word on each Listing of the page: the fields read, and for a
+    /// The contract check's word on each listing of the page: the fields read, and for a
     /// dropped one the reason, field and value.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub listings: Vec<ListingReport>,
@@ -137,7 +137,7 @@ pub fn run_recorded(
             Ok(None) => None,
             Err(error) => Some(OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("login: not a Site request: {error}"),
+                format!("login: not a site request: {error}"),
             )),
         };
         return tested(match refused {
@@ -274,7 +274,7 @@ pub(crate) fn run_request(
         .map_err(|error| {
             OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("{function}: not a Site request: {error}"),
+                format!("{function}: not a site request: {error}"),
             )
         })
         .and_then(|request| check_request(&request, &recorded_access(adapter), &hosts));

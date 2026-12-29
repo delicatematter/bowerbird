@@ -12,7 +12,7 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// What an Adapter asks Bowerbird to send. Secret markers stand wherever a value goes;
+/// What an adapter asks Bowerbird to send. Secret markers stand wherever a value goes;
 /// Bowerbird fills them as the request leaves.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -33,21 +33,21 @@ pub struct SiteRequest {
     pub json: Option<serde_json::Value>,
     #[serde(default)]
     pub form: Option<BTreeMap<String, String>>,
-    /// Handed back on the Site response, e.g. the offset `parse` pages from.
+    /// Handed back on the site response, e.g. the offset `parse` pages from.
     #[serde(default)]
     pub state: Option<serde_json::Value>,
-    /// `search_request`'s Search terms, the words or filter the search sends. Never
+    /// `search_request`'s search terms, the words or filter the search sends. Never
     /// sent: a search that finds nothing shows them.
     #[serde(default)]
     pub terms: Option<String>,
 }
 
-/// Every Secret value the Indexer holds reads as its marker, but `username` in the one a
-/// Script gets.
+/// Every secret value the indexer holds reads as its marker, but `username` in the one a
+/// script gets.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SiteResponse {
     pub status: u16,
-    /// The one asked, as the Adapter wrote it, `query` included.
+    /// The one asked, as the adapter wrote it, `query` included.
     pub url: String,
     /// Names lowercased. A `set-cookie` reads `<set-cookie>`.
     pub headers: BTreeMap<String, String>,

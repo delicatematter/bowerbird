@@ -260,7 +260,7 @@ async fn a_pass_stores_each_titles_last_watch_and_how_much_was_watched() {
     assert_eq!(
         synced.watched(&ids["Night Ferry"]).await,
         Value::Null,
-        "a played item no Title's ids match is left alone"
+        "a played item no title's ids match is left alone"
     );
     assert_eq!(synced.listed(&ids["Glass Harbor"]).await, Some(true));
     assert_eq!(synced.listed(&ids["Copper Fields"]).await, Some(false));

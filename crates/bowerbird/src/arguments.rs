@@ -61,10 +61,10 @@ impl Command {
     fn about(self) -> &'static str {
         match self {
             Self::Start => "Finds, fetches and files media: serves REST, MCP and the UI over HTTP.",
-            Self::Secret => "Sets, removes or lists Secrets in the secrets folder",
-            Self::Set => "Seals the value on standard input as the Secret NAME",
-            Self::Remove => "Removes the Secret NAME",
-            Self::List => "Lists every Secret's name",
+            Self::Secret => "Sets, removes or lists secrets in the secrets folder",
+            Self::Set => "Seals the value on standard input as the secret NAME",
+            Self::Remove => "Removes the secret NAME",
+            Self::List => "Lists every secret's name",
         }
     }
 

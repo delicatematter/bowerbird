@@ -118,10 +118,10 @@ async fn each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for() {
     let terms =
         |found| json!({"indexer_id": "tracker", "terms": "Fernhollow S02E01", "releases": found});
     let missed = got["want"]["missed"].as_array().unwrap();
-    assert!(!missed.is_empty(), "the Want: {got}");
+    assert!(!missed.is_empty(), "the want: {got}");
     for one in missed {
-        assert_eq!(one["lead"], "Nothing found", "the Want: {one}");
-        assert_eq!(one["terms"], json!([terms(0)]), "the Want: {one}");
+        assert_eq!(one["lead"], "Nothing found", "the want: {one}");
+        assert_eq!(one["terms"], json!([terms(0)]), "the want: {one}");
     }
 
     let title_id = &got["want"]["title"]["id"];

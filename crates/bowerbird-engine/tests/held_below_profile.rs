@@ -6,7 +6,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Library files"
+    reason = "tests lay out their own library files"
 )]
 
 use crate::common;
@@ -96,5 +96,5 @@ async fn a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at
 
     let input = json!({ "title_id": title_id, "profile_id": "full" });
     rig.call("title_set_profile", input).await;
-    assert_eq!(run().await, 2, "another Profile: searched at once");
+    assert_eq!(run().await, 2, "another profile: searched at once");
 }

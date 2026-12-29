@@ -169,7 +169,7 @@ async fn a_kept_alternative_replaces_a_ruled_out_download_only_while_its_tracker
     let first = ClientDownloadId::new("fake-1");
     (h.client).set_status(&first, DownloadState::Downloading, 0.0, figures);
     set_profile("hd").await;
-    assert_eq!(h.taken(), [BEST], "nothing taken from an off Tracker");
+    assert_eq!(h.taken(), [BEST], "nothing taken from an off tracker");
     assert!(h.client.removed().is_empty(), "the ruled-out one stays");
     assert_eq!(h.refusals().await, 0, "nothing refused");
 

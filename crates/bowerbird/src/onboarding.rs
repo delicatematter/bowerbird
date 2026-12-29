@@ -50,7 +50,7 @@ struct Onboarding {
     metadata_source: Arc<dyn MetadataSource>,
 }
 
-/// A step of Onboarding, before Complete, which ends it.
+/// A step of onboarding, before Complete, which ends it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OnboardingStep {
@@ -63,14 +63,14 @@ pub enum OnboardingStep {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct OnboardingState {
-    /// Media paths the Library has in Config.
+    /// Media paths the library has in config.
     pub media_paths: u32,
-    /// Tracker items in Config that load, on or off.
+    /// Tracker items in config that load, on or off.
     pub trackers: u32,
     pub skipped: bool,
     /// Not ended with onboarding_skip: the web UI opens nothing else.
     pub unfinished: bool,
-    /// Why no Title can be looked up yet, such as a missing key; none when one can.
+    /// Why no title can be looked up yet, such as a missing key; none when one can.
     pub metadata: Option<String>,
     /// The steps gone on from, done or skipped.
     pub passed: Vec<OnboardingStep>,
@@ -153,20 +153,20 @@ pub struct OnboardingGet(Onboarding);
 
 impl Operation for OnboardingGet {
     const NAME: &'static str = "onboarding_get";
-    const DESCRIPTION: &'static str = "Whether Onboarding is unfinished, until onboarding_skip \
+    const DESCRIPTION: &'static str = "Whether onboarding is unfinished, until onboarding_skip \
         ends it. Its steps: Import (import_check counts what Radarr and Sonarr hold; import_run \
-        brings in their Titles; import_get's `offers` name their download client and Trackers); \
-        Download client (settings_save downloads.client, then that client's .url, with .username \
+        brings in their titles; import_get's `offers` name their download client and trackers); \
+        download client (settings_save downloads.client, then that client's .url, with .username \
         and .password, .api_key or neither; download_list's `client` tests it; \
         download_folder_list says where Radarr's films, Sonarr's shows and its other downloads \
-        go); Media paths (settings_save the library Config item's media_paths, each with its \
+        go); media paths (settings_save the library config item's media_paths, each with its \
         download_folder, which scans each; then import_run with no address for the files and \
-        Wants); Scan (import_rescan while import_get lists `unseen` folders; library_adopt or \
+        wants); scan (import_rescan while import_get lists `unseen` folders; library_adopt or \
         library_ignore for each in library_unmatched; import_get's `compared` for what is \
-        missing); Trackers (settings_save a tracker Config item and its access Secrets, which \
-        starts a search for everything missing); Complete (onboarding_skip). A new install runs \
-        in Shadow and downloads nothing until server.mode is active: without Radarr and Sonarr, \
-        save that first. `metadata` says why no Title can be looked up yet, such as an empty \
+        missing); trackers (settings_save a tracker config item and its access secrets, which \
+        starts a search for everything missing); complete (onboarding_skip). A new install runs \
+        in shadow and downloads nothing until server.mode is active: without Radarr and Sonarr, \
+        save that first. `metadata` says why no title can be looked up yet, such as an empty \
         metadata.relay_url or no tmdb.api_key.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -180,7 +180,7 @@ impl Operation for OnboardingGet {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OnboardingSkipInput {
-    /// Only record that this step was gone on from; Onboarding goes on.
+    /// Only record that this step was gone on from; onboarding goes on.
     #[serde(default)]
     pub step: Option<OnboardingStep>,
 }
@@ -197,7 +197,7 @@ pub struct OnboardingSkip(Onboarding);
 
 impl Operation for OnboardingSkip {
     const NAME: &'static str = "onboarding_skip";
-    const DESCRIPTION: &'static str = "End Onboarding, every step done or not: \
+    const DESCRIPTION: &'static str = "End onboarding, every step done or not: \
         onboarding_get stops calling it unfinished. Ended already, `change` is null. With `step`, only that step is passed.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = OnboardingSkipInput;

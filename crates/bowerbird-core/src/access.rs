@@ -148,11 +148,11 @@ impl Access {
                 return Err(OperationError::new(
                     ErrorKind::Forbidden,
                     format!(
-                        "a request or Release link needs the Tracker's {}, which its Config does not give",
+                        "a request or release link needs the tracker's {}, which its config does not give",
                         parsed.map_or_else(|| marker.to_owned(), |parsed| parsed.name)
                     ),
                 )
-                .with_hint("set it in the Tracker's Config"));
+                .with_hint("set it in the tracker's config"));
             };
             out.push_str(&encoding.spell(value));
             rest = &rest[marker.len()..];

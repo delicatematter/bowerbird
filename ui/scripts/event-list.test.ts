@@ -5,7 +5,7 @@ import { eventList } from "../src/event-list.ts";
 
 const of = (...ids: number[]) => ids.map((id) => ({ id: String(id) }));
 
-test("the Events tab counts every Event once: arrived, read and still unread", () => {
+test("the events tab counts every event once: arrived, read and still unread", () => {
   const first = { items: of(4, 3), total: 4 };
   const older = { events: of(5, 4, 3, 2), left: 1 };
   const cases: [string, Parameters<typeof eventList<{ id: string }>>, string, number][] = [

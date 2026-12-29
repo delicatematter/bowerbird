@@ -210,7 +210,7 @@ impl Lib {
         };
         tokio::time::timeout(Duration::from_secs(60), searching)
             .await
-            .expect("a Task says Searching")
+            .expect("a task says Searching")
     }
 
     /// The running Task that says Searching now.
@@ -569,7 +569,7 @@ async fn the_plan_and_the_queue_refuse_what_title_set_profile_refuses_in_its_wor
     let item = &added["items"][0];
     assert_eq!(item["refused"], refusal, "asked: {added}");
     assert_eq!(item["task_ids"], json!([]), "asked: {added}");
-    assert!(lib.states().await.is_empty(), "asked: no Task");
+    assert!(lib.states().await.is_empty(), "asked: no task");
     assert_eq!(lib.jobs_made().await, 0, "asked: no search");
 }
 
@@ -605,7 +605,7 @@ async fn unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned()
 
     assert_eq!(lib.states().await, vec!["done"; 3]);
     assert_eq!(lib.jobs_made().await, 3, "the searches the plan counted");
-    assert_eq!(lib.tracker.calls().len(), 6, "two calls a Title, all gone");
+    assert_eq!(lib.tracker.calls().len(), 6, "two calls a title, all gone");
     for title_id in &titles {
         let got = lib.call("title_read", json!({"title_id": title_id})).await;
         assert_eq!(got["title"]["locked"], false);
@@ -716,7 +716,7 @@ async fn with_tinker_comet_waiting_on_a_paced_tracker_the_tasks_behind_it_finish
     };
     let finished = tokio::time::timeout(Duration::from_secs(60), finished).await;
     assert!(finished.is_ok(), "{:?}", lib.states().await);
-    assert_eq!(lib.tracker.calls(), [], "the Tracker is still shut");
+    assert_eq!(lib.tracker.calls(), [], "the tracker is still shut");
 
     lib.tracker.open();
     running.await.unwrap();

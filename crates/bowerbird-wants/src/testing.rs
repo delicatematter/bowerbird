@@ -28,7 +28,7 @@ pub fn no_ask_again() -> crate::want::AskAgainOf {
         Box::pin(async {
             Err(bowerbird_core::OperationError::new(
                 bowerbird_core::ErrorKind::Internal,
-                "this test has no engine to change a Profile or search",
+                "this test has no engine to change a profile or search",
             ))
         })
     })
@@ -66,7 +66,7 @@ pub fn no_picks() -> crate::want::PickOf {
         Box::pin(async {
             Err(bowerbird_core::OperationError::new(
                 bowerbird_core::ErrorKind::Internal,
-                "this test has no engine to pick a Release",
+                "this test has no engine to pick a release",
             ))
         })
     }
@@ -131,7 +131,7 @@ pub fn shipped_automations() -> Vec<(
 )> {
     (bowerbird_automations::SHIPPED.iter())
         .map(|(id, yaml)| {
-            let one = serde_saphyr::from_str(yaml).expect("a shipped Automation reads");
+            let one = serde_saphyr::from_str(yaml).expect("a shipped automation reads");
             (bowerbird_core::id::AutomationId::new(*id), one)
         })
         .collect()

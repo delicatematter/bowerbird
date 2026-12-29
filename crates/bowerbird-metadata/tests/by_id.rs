@@ -46,7 +46,7 @@ impl MetadataSource for OneShow {
                 ..TitleMetadata::new(kind, "Copper Street", Some(2001))
             })
         } else {
-            Err(OperationError::new(ErrorKind::NotFound, "no such Title"))
+            Err(OperationError::new(ErrorKind::NotFound, "no such title"))
         };
         future::ready(answer).boxed()
     }
@@ -95,7 +95,7 @@ async fn an_imdb_id_is_looked_up_as_a_film_then_a_show() {
 
     let (found, calls) = search(&source, json!({"name": SHOW_IMDB, "kind": "show"})).await;
     assert_eq!(found["titles"].as_array().map(Vec::len), Some(1));
-    assert_eq!(calls, ["lookup show"], "the asked Kind alone");
+    assert_eq!(calls, ["lookup show"], "the asked kind alone");
 
     let (found, calls) = search(&source, json!({"name": "tt0900002"})).await;
     assert_eq!(found["titles"], json!([]), "nothing found");
@@ -103,7 +103,7 @@ async fn an_imdb_id_is_looked_up_as_a_film_then_a_show() {
 
     let link = "https://www.themoviedb.org/tv/900003-a-name";
     let (_, calls) = search(&source, json!({"name": link})).await;
-    assert_eq!(calls, ["lookup show"], "the link names its Kind");
+    assert_eq!(calls, ["lookup show"], "the link names its kind");
 
     let (_, calls) = search(&source, json!({"name": SHOW_IMDB, "local": true})).await;
     assert_eq!(calls, Vec::<String>::new(), "local asks no one");

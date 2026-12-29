@@ -12,7 +12,7 @@ test("only a stored address is a connection, so the add form offers Prowlarr aga
   for (const values of [{}, { prowlarr: { url: "" } }, { prowlarr: { url: removed["prowlarr.url"] } }]) assert.equal(prowlarrUrl(values), undefined);
 });
 
-test("removing it names no key, or its Secret would stay with no address and refuse the save", () => {
+test("removing it names no key, or its secret would stay with no address and refuse the save", () => {
   assert.deepEqual(PROWLARR_REMOVED.values, { "prowlarr.url": null, "prowlarr.api_key": null });
 });
 
@@ -22,7 +22,7 @@ test("another pick after Prowlarr leaves nothing of it in the save", () => {
   assert.notEqual(newTrackerId("Prowlarr", "torznab", []), PICKED_PROWLARR);
 });
 
-test("a Tracker on the same Adapter set up by hand is not Prowlarr's", () => {
+test("a tracker on the same adapter set up by hand is not Prowlarr's", () => {
   assert.equal(throughProwlarr({ adapter: "torznab", prowlarr: 3 }), true);
   assert.equal(throughProwlarr({ adapter: "torznab" }), false);
 });

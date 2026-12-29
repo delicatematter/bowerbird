@@ -97,14 +97,14 @@ pub struct ItemNote {
 /// What a save says of an item it wrote, past the write itself.
 #[derive(Debug, Clone, Default, Serialize, JsonSchema)]
 pub struct SaveNote {
-    /// An Adapter's hosts this save added: Trackers using it may now send their keys there.
+    /// An adapter's hosts this save added: trackers using it may now send their keys there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts_added: Vec<String>,
-    /// An Adapter saved though `adapter_check` fails, as it answers them: no Tracker that is
+    /// An adapter saved though `adapter_check` fails, as it answers them: no tracker that is
     /// on uses it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Value>,
-    /// A Profile's running Downloads its edited Levels rule out: each is replaced once another
+    /// A profile's running downloads its edited levels rule out: each is replaced once another
     /// that fits is found.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ruled_out: u32,
@@ -149,7 +149,7 @@ pub struct ConfigSchemaInput {
 pub struct ConfigSchemaOutput {
     /// JSON Schema (draft 2020-12) of one item, by kind.
     pub kinds: BTreeMap<String, Value>,
-    /// The same as Fields, one per top-level key, by kind.
+    /// The same as fields, one per top-level key, by kind.
     pub fields: BTreeMap<String, Vec<Field>>,
 }
 
@@ -171,7 +171,7 @@ impl Config {
 
 impl Operation for ConfigSchema {
     const NAME: &'static str = "config_schema";
-    const DESCRIPTION: &'static str = "JSON Schema and Fields of a Config kind's items, or of \
+    const DESCRIPTION: &'static str = "JSON Schema and fields of a config kind's items, or of \
         every kind. Change an item only by sending it whole in settings_save's `config`, never \
         on disk.";
     const READ_ONLY: bool = true;
@@ -217,7 +217,7 @@ pub struct ConfigList(Config);
 
 impl Operation for ConfigList {
     const NAME: &'static str = "config_list";
-    const DESCRIPTION: &'static str = "Every Config kind, or one, with each item as data and the \
+    const DESCRIPTION: &'static str = "Every config kind, or one, with each item as data and the \
         errors that keep any from loading, by field. A key no field names and the value of a \
         field with an error are left out of `item`, and the item's next save drops them. Send \
         an edited `item` whole in settings_save's `config`.";
@@ -239,7 +239,7 @@ impl Operation for ConfigList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsSaveInput {
-    /// Dotted key to its new value, e.g. `{"pruning.keep_jobs": "30d"}`. A Secret's
+    /// Dotted key to its new value, e.g. `{"pruning.keep_jobs": "30d"}`. A secret's
     /// field takes its name. A key no field names is refused.
     #[serde(default)]
     pub values: BTreeMap<String, Value>,
@@ -255,7 +255,7 @@ pub struct SettingsSaveInput {
     pub config: Vec<Change>,
     /// By name: lower case letters, digits, `.`, `_` and `-`, e.g.
     /// `tracker.alpha.api_key`. Trailing line endings are dropped; never shown again.
-    /// Bowerbird's own Secrets are never set.
+    /// Bowerbird's own secrets are never set.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub secrets: BTreeMap<SecretName, Plaintext>,
@@ -271,16 +271,16 @@ pub struct SettingsSaveInput {
     pub test_client: bool,
 }
 
-/// Why one value was refused: a setting, a Config item's field or a Secret.
+/// Why one value was refused: a setting, a config item's field or a secret.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SaveFieldError {
-    /// Set for a Config item.
+    /// Set for a config item.
     pub kind: Option<String>,
     pub id: Option<ConfigItemId>,
-    /// Dotted path, or a Secret's name; empty for the whole item.
+    /// Dotted path, or a secret's name; empty for the whole item.
     pub field: String,
     pub message: String,
-    /// An Adapter refused for its check: `adapter_check`'s problems.
+    /// An adapter refused for its check: `adapter_check`'s problems.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Value>,
 }
@@ -311,7 +311,7 @@ pub struct ReplacementFile {
     pub score: i64,
 }
 
-/// A held file a known Release would replace.
+/// A held file a known release would replace.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct LikelyReplacement {
     pub title_id: String,
@@ -321,7 +321,7 @@ pub struct LikelyReplacement {
     pub parts: Option<String>,
     pub held: Option<ReplacementFile>,
     pub release: ReplacementFile,
-    /// RFC 3339, UTC: the search the Release is from.
+    /// RFC 3339, UTC: the search the release is from.
     pub searched_at: String,
 }
 
@@ -344,30 +344,30 @@ pub struct SettingsSaveOutput {
     /// Seconds until that restart begins; absent when `restarting` is false.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restart_in: Option<u32>,
-    /// The Config items written: they apply at once. An item saved as it was is left out.
+    /// The config items written: they apply at once. An item saved as it was is left out.
     pub config: Vec<Written>,
-    /// The Secrets whose value changed.
+    /// The secrets whose value changed.
     pub secrets: Vec<SecretName>,
-    /// The Secrets deleted: the save left nothing naming them.
+    /// The secrets deleted: the save left nothing naming them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub secrets_removed: Vec<SecretName>,
-    /// What it saved, e.g. `2 settings · 1 Config item · 1 Secret`; null when it saved
+    /// What it saved, e.g. `2 settings · 1 config item · 1 secret`; null when it saved
     /// nothing.
     pub change: Option<String>,
     /// Titles the save judges anew: with `search` each is searched, else `library_search` may.
     #[serde(skip_serializing_if = "is_zero")]
     pub searches: u32,
-    /// With `plan`, an estimate from each Title's last search, however old: the held files a
-    /// Release of it would now replace. No Tracker is asked.
+    /// With `plan`, an estimate from each title's last search, however old: the held files a
+    /// release of it would now replace. No tracker is asked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub replacements: Vec<LikelyReplacement>,
     /// With `plan`, those of `searches` never searched.
     #[serde(skip_serializing_if = "is_zero")]
     pub unknown: u32,
-    /// Running Downloads its Profiles rule out, each replaced once another that fits is found.
+    /// Running downloads its profiles rule out, each replaced once another that fits is found.
     #[serde(skip_serializing_if = "is_zero")]
     pub ruled_out: u32,
-    /// With `plan`: Downloads in progress in another client than the one the save chooses, or at
+    /// With `plan`: downloads in progress in another client than the one the save chooses, or at
     /// another address. Each is queued again in the chosen one.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_behind: Vec<ClientLeft>,
@@ -379,8 +379,8 @@ pub struct SettingsSaveOutput {
 fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String> {
     let words: Vec<String> = [
         (settings, "setting"),
-        (config, "Config item"),
-        (secrets, "Secret"),
+        (config, "config item"),
+        (secrets, "secret"),
     ]
     .into_iter()
     .filter(|(n, _)| *n > 0)
@@ -407,7 +407,7 @@ fn foreign_setting_secret(
         )));
     }
     (kept.iter().any(|(kept, _)| kept == name))
-        .then(|| refuse(format!("{name} is Bowerbird's own Secret: name another")))
+        .then(|| refuse(format!("{name} is Bowerbird's own secret: name another")))
 }
 
 pub struct SettingsSave(Uses);
@@ -419,23 +419,23 @@ fn config_item_words(config: &Config, key: &str, message: String) -> String {
     if message != NO_SUCH_SETTING || config.schema(kind).is_err() {
         return message;
     }
-    format!("{message}: {kind} is a Config item, sent whole in config (config_schema describes it)")
+    format!("{message}: {kind} is a config item, sent whole in config (config_schema describes it)")
 }
 
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all \
+    const DESCRIPTION: &'static str = "The one write for settings, config items and secrets, all \
         or nothing: a refusal names every refused value by its key. `values` and `reset` change \
         settings (settings_get describes each key) at once, unless a changed key has `restarts`: \
         then `serve` restarts itself, and calls are refused until it listens again (system_info \
-        `started_at` changes). `config` takes whole Config items (config_list holds them, \
-        config_schema describes them); a new or moved Media path's folder must exist and be \
-        readable. `secrets` sets Secrets, in force at once; a setting or Config field names a \
-        Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one \
+        `started_at` changes). `config` takes whole config items (config_list holds them, \
+        config_schema describes them); a new or moved media path's folder must exist and be \
+        readable. `secrets` sets secrets, in force at once; a setting or config field names a \
+        secret, never its value: a config item only one under `<kind>.<id>.`, a setting only one \
         under its section (`qbittorrent.`). An address that moves to another scheme, host or \
-        port needs its Secrets given again. A Secret nothing names once saved is deleted; one \
+        port needs its secrets given again. A secret nothing names once saved is deleted; one \
         named but not given stays. A changed `naming` is for new files only. Only a person's \
-        Session changes the keys and Secrets of `auth`, `server.public_url`, \
+        session changes the keys and secrets of `auth`, `server.public_url`, \
         `server.lets_encrypt` and `server.lets_encrypt_email`.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
@@ -606,9 +606,9 @@ impl Operation for SettingsSave {
         // A Secret field is never pinned, also inside a pinned group.
         for (name, value) in &input.secrets {
             let message = if own.iter().any(|(own, _)| own == name) {
-                format!("{name} is Bowerbird's own Secret: it is never set")
+                format!("{name} is Bowerbird's own secret: it is never set")
             } else if value.is_empty() {
-                "a Secret's value is empty".to_owned()
+                "a secret's value is empty".to_owned()
             } else {
                 continue;
             };

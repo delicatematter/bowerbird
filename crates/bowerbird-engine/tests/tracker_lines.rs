@@ -122,7 +122,7 @@ impl Lib {
         assert_eq!(
             jobs.len(),
             usize::try_from(seasons).unwrap(),
-            "a Job a season"
+            "a job a season"
         );
     }
 
@@ -277,7 +277,7 @@ async fn a_feed_poll_is_chosen_while_a_search_waits_at_a_paced_tracker() {
     assert_eq!(
         lib.paced.calls_for("Birch Lane"),
         0,
-        "a Feed's find asks no Tracker"
+        "a feed's find asks no tracker"
     );
     worker.abort();
 }

@@ -184,7 +184,7 @@ async fn the_plan_lists_each_title_with_files_its_profile_would_replace() {
 
     let of = |id: &TitleId| json!({ "title_id": id });
     let one = library.call("shadow_plan", of(&show)).await;
-    assert_eq!(one["unmet"], json!([row]), "one Title reads as in the list");
+    assert_eq!(one["unmet"], json!([row]), "one title reads as in the list");
     for (profile, bytes) in [("large", 12 * GB), ("p", 6 * GB)] {
         let set = json!({ "title_id": small, "profile_id": profile });
         library.call("title_set_profile", set).await;
@@ -227,7 +227,7 @@ async fn queue_lock_and_skip_leave_active_the_missing_and_their_own_share_of_the
         library.run(now()).await;
         library.run(now() + 60).await;
         let all = sorted(&[FILM, MISSING, EPISODE, EPISODE_3]);
-        assert_eq!(library.choices().await, all, "{choice}: picked in Shadow");
+        assert_eq!(library.choices().await, all, "{choice}: picked in shadow");
         let plan = library.plan().await;
         assert_eq!(plan["missing_titles"], 2, "{choice}: 2 of one show");
 
@@ -261,7 +261,7 @@ async fn queue_lock_and_skip_leave_active_the_missing_and_their_own_share_of_the
         let upgraded = library.taken().len() > missing.len();
         assert_eq!(
             upgraded, later,
-            "{choice}: a Feed's better Release, {film} {show}"
+            "{choice}: a feed's better release, {film} {show}"
         );
     }
 }
@@ -281,7 +281,7 @@ async fn lock_changes_nothing_while_a_title_listed_is_moving_in() {
         .call(move |c| {
             let sql = "UPDATE job SET body = json_set(body, '$.stage', 'process',
                  '$.client_download_id', 'hash') WHERE title_id = ?1";
-            assert_eq!(c.execute(sql, [&moving])?, 1, "one running Job");
+            assert_eq!(c.execute(sql, [&moving])?, 1, "one running job");
             Ok(())
         })
         .await
@@ -409,7 +409,7 @@ async fn a_queued_upgrade_run_now_waits_only_for_its_tracker() {
     *library.tracker.paused_until.lock().unwrap() = Some(until);
     library.call("task_run", run(2)).await;
     library.work(60).await;
-    assert_eq!(searched(), 2, "its Tracker is held");
+    assert_eq!(searched(), 2, "its tracker is held");
     let held = library.queued().await;
     let held = (held.iter()).find(|task| task["id"] == run(2)["task_id"]);
     assert_eq!(held.unwrap()["waits"]["until"], date::timestamp(until));

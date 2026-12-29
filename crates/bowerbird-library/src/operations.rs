@@ -75,7 +75,7 @@ pub struct TitleListTagsInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListTagsOutput {
-    /// By Tag, those taken away too, each with where it came from.
+    /// By tag, those taken away too, each with where it came from.
     pub tags: Vec<TitleTag>,
 }
 
@@ -85,7 +85,7 @@ pub struct TitleListTags {
 
 impl Operation for TitleListTags {
     const NAME: &'static str = "title_list_tags";
-    const DESCRIPTION: &'static str = "A Title's Tags with where each came from: an Automation, \
+    const DESCRIPTION: &'static str = "A title's tags with where each came from: an automation, \
         or a person who added or removed it.";
     const READ_ONLY: bool = true;
     type Input = TitleListTagsInput;
@@ -113,9 +113,9 @@ pub struct TitleExplainPlacementInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleExplainPlacementOutput {
     pub title: Title,
-    /// Null when no Media path takes the Title.
+    /// Null when no media path takes the title.
     pub choice: Option<MediaPathChoice>,
-    /// Where a new Title of its Kind and Tags goes: each Media path that takes its Kind,
+    /// Where a new title of its kind and tags goes: each media path that takes its kind,
     /// top to bottom, then the default.
     pub by_rules: ByRules,
 }
@@ -127,9 +127,9 @@ pub struct TitleExplainPlacement {
 
 impl Operation for TitleExplainPlacement {
     const NAME: &'static str = "title_explain_placement";
-    const DESCRIPTION: &'static str = "Which Media path a Title's files go to and why: the one \
+    const DESCRIPTION: &'static str = "Which media path a title's files go to and why: the one \
         its files are in, else the one picked at title_create, else the first that takes its \
-        Kind and whose Tags it has (`rule`), else the last that takes its Kind. `choice` is null \
+        kind and whose tags it has (`rule`), else the last that takes its kind. `choice` is null \
         only while none takes it.";
     const READ_ONLY: bool = true;
     type Input = TitleExplainPlacementInput;

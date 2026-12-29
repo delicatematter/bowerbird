@@ -207,7 +207,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     assert_eq!(value(&scrape, "bowerbird_live_streams"), 1.0);
     for stage in ["search", "decide", "fetch", "process", "place"] {
         let series = format!(r#"bowerbird_jobs_oldest_age_seconds{{stage="{stage}"}}"#);
-        assert_eq!(value(&scrape, &series), 0.0, "no Job runs");
+        assert_eq!(value(&scrape, &series), 0.0, "no job runs");
     }
     assert_eq!(value(&scrape, "bowerbird_want_placed_seconds_count"), 0.0);
 

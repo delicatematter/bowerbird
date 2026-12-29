@@ -29,8 +29,8 @@ pub(crate) struct WebhookSend;
 struct WebhookSendChange {
     #[allow(dead_code, reason = "wake_put_off reads it")]
     automation_id: AutomationId,
-    /// As it was when this was queued: the Task outlives its Automation.
-    #[allow(dead_code, reason = "names the Task in a list")]
+    /// As it was when this was queued: the task outlives its automation.
+    #[allow(dead_code, reason = "names the task in a list")]
     automation_name: String,
     webhook_id: WebhookId,
 }

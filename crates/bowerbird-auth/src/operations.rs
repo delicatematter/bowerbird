@@ -52,7 +52,7 @@ fn by_a_person(context: &CallContext, what: &str) -> Result<(), OperationError> 
         Caller::User(_) | Caller::OidcUser(_) => Ok(()),
         Caller::Token { .. } => Err(OperationError::new(
             ErrorKind::Forbidden,
-            format!("an agent's Token cannot {what}"),
+            format!("an agent's token cannot {what}"),
         )
         .with_hint("sign in to the web UI")),
     }
@@ -134,8 +134,8 @@ pub struct UserAdd {
 impl Operation for UserAdd {
     const NAME: &'static str = "user_add";
     const DESCRIPTION: &'static str = "Add a user who signs in with their email, and a password \
-        or OIDC. Users made by OIDC sign-in need no adding. A person's Session only: an agent's \
-        Token is refused.";
+        or OIDC. Users made by OIDC sign-in need no adding. A person's session only: an agent's \
+        token is refused.";
     const CLASS: ToolClass = ToolClass::Person;
     type Input = UserAddInput;
     type Output = User;
@@ -229,7 +229,7 @@ pub struct UserSetInput {
     #[serde(default)]
     #[schemars(length(max = DISPLAY_NAME_MAX))]
     pub display_name: Option<String>,
-    /// The caller's own. Ends their Sessions and revokes their Tokens.
+    /// The caller's own. Ends their sessions and revokes their tokens.
     #[serde(default)]
     #[schemars(length(min = PASSWORD_MIN), extend("writeOnly" = true))]
     pub password: Option<String>,
@@ -251,7 +251,7 @@ pub struct UserSet {
 impl Operation for UserSet {
     const NAME: &'static str = "user_set";
     const DESCRIPTION: &'static str = "Change a user's display name, or your own password. Only \
-        a person's Session may set a password, never an agent's Token. Its current display name \
+        a person's session may set a password, never an agent's token. Its current display name \
         changes nothing: `change` null.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = UserSetInput;
@@ -358,8 +358,8 @@ pub struct UserRemove {
 
 impl Operation for UserRemove {
     const NAME: &'static str = "user_remove";
-    const DESCRIPTION: &'static str = "Remove a user with their Sessions and Tokens; never the \
-        last. A person's Session only: an agent's Token is refused.";
+    const DESCRIPTION: &'static str = "Remove a user with their sessions and tokens; never the \
+        last. A person's session only: an agent's token is refused.";
     const CLASS: ToolClass = ToolClass::Person;
     const DESTRUCTIVE: bool = true;
     type Input = UserRemoveInput;
@@ -394,8 +394,8 @@ pub struct TokenList {
 
 impl Operation for TokenList {
     const NAME: &'static str = "token_list";
-    const DESCRIPTION: &'static str = "Every valid Token: its agent, the user it signs in as, \
-        and when it ends; and `mcp_url`, the MCP address. An agent's Token comes only from MCP \
+    const DESCRIPTION: &'static str = "Every valid token: its agent, the user it signs in as, \
+        and when it ends; and `mcp_url`, the MCP address. An agent's token comes only from MCP \
         login, which a signed-in person allows in a browser. A `metrics_only` one is a \
         scraper's: it only reads /metrics.";
     const READ_ONLY: bool = true;
@@ -429,7 +429,7 @@ pub struct TokenAddInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TokenAddOutput {
     pub token: Token,
-    /// The Token to send as `Authorization: Bearer`. Answered this once; Bowerbird keeps no
+    /// The token to send as `Authorization: Bearer`. Answered this once; Bowerbird keeps no
     /// copy.
     pub value: String,
 }
@@ -440,9 +440,9 @@ pub struct TokenAdd {
 
 impl Operation for TokenAdd {
     const NAME: &'static str = "token_add";
-    const DESCRIPTION: &'static str = "Make a Token that only reads /metrics, for a Prometheus \
+    const DESCRIPTION: &'static str = "Make a token that only reads /metrics, for a Prometheus \
         scraper. It lasts for `lifetime`, else until token_remove. `value` is answered this once. A person's \
-        Session only: an agent's Token is refused.";
+        session only: an agent's token is refused.";
     const CLASS: ToolClass = ToolClass::Person;
     type Input = TokenAddInput;
     type Output = TokenAddOutput;
@@ -452,7 +452,7 @@ impl Operation for TokenAdd {
         context: CallContext,
         input: TokenAddInput,
     ) -> Result<TokenAddOutput, OperationError> {
-        by_a_person(&context, "make a Token")?;
+        by_a_person(&context, "make a token")?;
         let name = short_name("name", &input.name)?;
         if input.lifetime.is_some_and(Span::is_zero) {
             return Err(OperationError::new(
@@ -484,8 +484,8 @@ pub struct TokenRemove {
 
 impl Operation for TokenRemove {
     const NAME: &'static str = "token_remove";
-    const DESCRIPTION: &'static str = "Revoke a Token. Requests using it fail from now on. \
-        A person's Session only: an agent's Token is refused.";
+    const DESCRIPTION: &'static str = "Revoke a token. Requests using it fail from now on. \
+        A person's session only: an agent's token is refused.";
     const CLASS: ToolClass = ToolClass::Person;
     const DESTRUCTIVE: bool = true;
     type Input = TokenRemoveInput;
@@ -496,7 +496,7 @@ impl Operation for TokenRemove {
         context: CallContext,
         input: TokenRemoveInput,
     ) -> Result<Token, OperationError> {
-        by_a_person(&context, "revoke a Token")?;
+        by_a_person(&context, "revoke a token")?;
         let now = self.auth.now();
         let (token, logged) = self
             .auth

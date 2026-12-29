@@ -1,6 +1,6 @@
 use bowerbird_core::{Size, Span};
 
-/// Limits every Script runs under.
+/// Limits every script runs under.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct ScriptLimits {
     /// Rhai operations per call; the main guard against runaway loops, and the only bound on

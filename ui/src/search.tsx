@@ -621,7 +621,7 @@ export function AddDialog(props: {
           {waits && !none && <span className="muted">{waits}</span>}
           {/* Files already in a read-only Media path: its pill is the reason, though others may be writable. */}
           {unwritable
-            ? !offered?.fixed && <FieldError aside>No writable Media path</FieldError>
+            ? !offered?.fixed && <FieldError aside>No writable media path</FieldError>
             : error &&
               !adding && (
                 <FieldError aside role="alert">{errorWords(error)}</FieldError>
@@ -673,7 +673,7 @@ export function AddDialog(props: {
                     ))}
                   </select>
                   {placing.status === "loading" && media_path === undefined && (
-                    <Spinner label="Reading the Media path" />
+                    <Spinner label="Reading the media path" />
                   )}
                 </div>
               ) : (

@@ -10,7 +10,7 @@ const includesCases: { scope: Scope; part: PartNumber; in: boolean }[] = JSON.pa
   readFileSync(new URL("../../crates/bowerbird-core/src/scope-includes.cases.json", import.meta.url), "utf8"),
 );
 
-test("no Want or a canceled one asks again through the Add dialog", () => {
+test("no want or a canceled one asks again through the Add dialog", () => {
   assert.equal(asks({ state: "canceled" }), true);
   assert.equal(asks(null), true);
   assert.equal(asks({ state: "missing" }), false);
@@ -23,7 +23,7 @@ test("inScope agrees with the server's Scope::includes", () => {
   }
 });
 
-test("turning a season on or off in the picker keeps the seasonless Parts", () => {
+test("turning a season on or off in the picker keeps the seasonless parts", () => {
   const scope: Scope = { selection: { seasons: [2], seasonless: true }, future: false };
   const on = seasonToggled(scope, 1, true);
   assert.deepEqual(on.selection, { seasons: [1, 2], seasonless: true });

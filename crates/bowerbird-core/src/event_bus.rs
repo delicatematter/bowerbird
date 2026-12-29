@@ -9,7 +9,7 @@ use crate::id::{ConfigItemId, EventId, IndexerId, JobId, MediaPathId, ScheduleId
 use crate::plugin::DownloadProgress;
 use crate::refusal_cause::RefusalCause;
 
-/// An Event as the event log holds it. What the bus carries and Sinks send.
+/// An event as the event log holds it. What the bus carries and sinks send.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct LoggedEvent {
     pub id: EventId,
@@ -19,30 +19,30 @@ pub struct LoggedEvent {
     pub event: Event,
 }
 
-/// Something changed that is not worth an Event: a hint for what a live page re-reads.
+/// Something changed that is not worth an event: a hint for what a live page re-reads.
 /// Never logged, so lost when nobody listens.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Nudge {
-    /// A running Download's progress, as Fetch just stored it. A page not showing it yet
+    /// A running download's progress, as `fetch` just stored it. A page not showing it yet
     /// re-reads.
     Download { download: Box<DownloadProgress> },
-    /// Every running Download's progress as the client just reported it, every 2 s while a
-    /// Live stream is open. Not stored: pages only show it.
+    /// Every running download's progress as the client just reported it, every 2 s while a
+    /// live stream is open. Not stored: pages only show it.
     Downloads { downloads: Vec<DownloadProgress> },
-    /// A Job started or moved; only some moves write an Event.
+    /// A job started or moved; only some moves write an event.
     Job { job_id: JobId },
-    /// An Indexer's Feed was read, or its link failure cleared.
+    /// An indexer's feed was read, or its link failure cleared.
     Feed { indexer_id: IndexerId },
-    /// A Title's metadata was read again: its Parts, dates, Tags or poster may differ.
+    /// A title's metadata was read again: its parts, dates, tags or poster may differ.
     Title { title_id: TitleId },
-    /// A Library scan of the Media path started, or ended (`media_path.scanned` follows unless it
-    /// refused the Media path).
+    /// A library scan of the media path started, or ended (`media_path.scanned` follows unless it
+    /// refused the media path).
     Scan {
         media_path_id: MediaPathId,
         running: bool,
     },
-    /// What files placed in a Media path take, as `media_path_list` says, changed.
+    /// What files placed in a media path take, as `media_path_list` says, changed.
     CopyCheck,
     /// How far a running scan is, about twice a second: `files` found so far, and how many of them
     /// it is `done` with once every folder is listed. Not stored: pages only show it.
@@ -56,10 +56,10 @@ pub enum Nudge {
     Import { running: bool },
     /// Shadow's poller kept new records from Sonarr's or Radarr's history.
     Compare,
-    /// A Sink's state in `sink_list` changed without a `sink.failed`: it sent again, or
+    /// A sink's state in `sink_list` changed without a `sink.failed`: it sent again, or
     /// fell back to a full refresh.
     Sink { kind: String, id: ConfigItemId },
-    /// A Schedule's run started, or ended without a `schedule.ran` (it did nothing).
+    /// A schedule's run started, or ended without a `schedule.ran` (it did nothing).
     Schedule {
         schedule_id: ScheduleId,
         running: bool,
@@ -67,18 +67,18 @@ pub enum Nudge {
     /// `serve` restarts to apply a save in `seconds`: sent each second of the hold, to
     /// every open page.
     Restarting { seconds: u32 },
-    /// A user's New Want Profile changed: every open page re-reads `profile_list`, other
+    /// A user's new want profile changed: every open page re-reads `profile_list`, other
     /// users' too, which is harmless because each read answers the caller's own.
     NewWantProfile,
     /// An agent's report about Bowerbird was sent.
     Feedback,
-    /// A Task was queued, started, ended or canceled.
+    /// A task was queued, started, ended or canceled.
     Task,
     /// Why something approved for cleanup is not deleted, as `cleanup_list` says, changed.
     Cleanup,
-    /// The Tuner's search of the Title ended, kept or failed.
+    /// The tuner's search of the title ended, kept or failed.
     TunerSearch { title_id: TitleId },
-    /// A Tracker answered a list Choose asked for with `progress`, or that list ended.
+    /// A tracker answered a list Choose asked for with `progress`, or that list ended.
     ReleaseList,
 }
 

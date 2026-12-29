@@ -181,7 +181,7 @@ function Board({ live, files, fields, tolerance, removeRefused, shipped }: Board
   const head = (
     <PageHead
       title="Tuner"
-      summary={known.length > 0 && `${differing} of ${countOf(known.length, "Title")} ${known.length === 1 ? "differs" : "differ"}`}
+      summary={known.length > 0 && `${differing} of ${countOf(known.length, "title")} ${known.length === 1 ? "differs" : "differ"}`}
       actions={
         <>
           {/* The count stands before Preview, as every Settings page's stands before Save, and grows leftward (rule 34). */}
@@ -346,7 +346,7 @@ function TrackerPriority({ files, draft, saved, edit, refusalAt }: SectionProps 
       <ListHead
         title={
           <>
-            Tracker Priority <Help about="Tracker Priority" tip="tuner.trackers" />
+            Tracker priority <Help about="Tracker priority" tip="tuner.trackers" />
           </>
         }
       />
@@ -460,7 +460,7 @@ function Profiles({
         }
         add={
           <button type="button" onClick={() => setAdding(true)}>
-            Add Profile
+            Add profile
           </button>
         }
       />
@@ -503,7 +503,7 @@ function Profiles({
                 <ItemTrouble file={file} />
               </span>
               <span className="tuner-profile-actions">
-                {!removed && <BinButton what={`Profile ${file.id}`} onDelete={() => edit((d) => void (d.profiles[file.id] = null))} />}
+                {!removed && <BinButton what={`profile ${file.id}`} onDelete={() => edit((d) => void (d.profiles[file.id] = null))} />}
               </span>
             </div>
           </section>
@@ -578,7 +578,7 @@ function ProfilePanel(props: {
           </span>
         )}
         <span className="tuner-profile-actions">
-          {removal !== "nothing" && <BinButton what={`Profile ${called}`} refused={removal === "remove" ? undefined : refusalWords(removal.why)} onDelete={props.onRemove} />}
+          {removal !== "nothing" && <BinButton what={`profile ${called}`} refused={removal === "remove" ? undefined : refusalWords(removal.why)} onDelete={props.onRemove} />}
         </span>
       </div>
       {headRefused.map((message) => (
@@ -607,7 +607,7 @@ function ProfilePanel(props: {
                 </th>
               ))}
               <th>
-                <ButtonSecondary label={`Add Level to ${id}`} onClick={() => edit((p) => void p.levels.push({ resolution: "1080p" }))}>
+                <ButtonSecondary label={`Add level to ${id}`} onClick={() => edit((p) => void p.levels.push({ resolution: "1080p" }))}>
                   Add
                 </ButtonSecondary>
               </th>
@@ -662,7 +662,7 @@ function LevelRow(props: {
   edit: (change: (profile: Profile) => void) => void;
 }) {
   const { id, index, level, range, edit } = props;
-  const name = `${id} Priority ${index + 1}`;
+  const name = `${id} priority ${index + 1}`;
   const set = (change: (level: Level) => void) => edit((p) => change(p.levels[index]));
   const rate = (end: "min" | "target" | "max", label: string) => (
     <td data-label={label} className={props.refusalAt(end) ? "invalid" : undefined}>
@@ -703,7 +703,7 @@ function LevelRow(props: {
         </td>
       ))}
       <td>
-        <BinButton what={`Priority ${index + 1} (${resolutionWord(level.resolution)}) of Profile ${props.called}`} onDelete={() => edit((p) => void p.levels.splice(index, 1))} />
+        <BinButton what={`priority ${index + 1} (${resolutionWord(level.resolution)}) of profile ${props.called}`} onDelete={() => edit((p) => void p.levels.splice(index, 1))} />
       </td>
     </TableRow>
   );
@@ -731,7 +731,7 @@ function AddProfile({ draft, saved, shipped, onClose, onAdd }: { draft: Draft; s
   };
   return (
     <Modal
-      label="Add Profile"
+      label="Add profile"
       onClose={onClose}
       onSubmit={(event) => {
         event.preventDefault();
@@ -739,7 +739,7 @@ function AddProfile({ draft, saved, shipped, onClose, onAdd }: { draft: Draft; s
       }}
     >
       <FormHold hold={hold}>
-        <h2>Add Profile</h2>
+        <h2>Add profile</h2>
         <NewName id={id} refusal={nameRefusal(id, draft, saved)} onChange={setId} />
         <div className="field">
           <label className="field-key" htmlFor="tuner-new-from">
@@ -765,7 +765,7 @@ function AddProfile({ draft, saved, shipped, onClose, onAdd }: { draft: Draft; s
           </div>
         </div>
         <div className="actions">
-          <SubmitButton>Add Profile</SubmitButton>
+          <SubmitButton>Add profile</SubmitButton>
           <button type="button" onClick={onClose}>
             Close
           </button>
@@ -939,7 +939,7 @@ function TitleRow(props: {
         {rank && rank.searched_at !== null && (
           <span className="muted num">
             {rank.releases.length > TOP && `Top ${TOP} of `}
-            {countOf(rank.releases.length, "Release")}
+            {countOf(rank.releases.length, "release")}
           </span>
         )}
         {/* Locked takes no upgrade: where its files are held, its list marks no row to take. */}

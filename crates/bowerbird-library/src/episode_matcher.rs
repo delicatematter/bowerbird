@@ -300,7 +300,7 @@ mod tests {
         assert_eq!(
             matched(&[part(1, 1, 1)], &lone),
             [(1, "/dl/x/severance.mkv".to_owned())],
-            "one Part, one video: whatever its name"
+            "one part, one video: whatever its name"
         );
         let two = [
             file("/dl/S01/Severance.S01E01.1080p.mkv", 100),
@@ -464,7 +464,7 @@ mod tests {
                 Some("names the show \"Loud Meadow-Severance\", not \"Severance\""),
             ),
             (
-                "numbers for a Part known by air date",
+                "numbers for a part known by air date",
                 &aired,
                 "Severance.S01E04.mkv",
                 None,
@@ -491,7 +491,7 @@ mod tests {
                 Overruled::default()
             ),
             None,
-            "Decide took the Release's name for the Part"
+            "Decide took the release's name for the part"
         );
         let long = Title {
             name: "The Big Bang Theory".into(),

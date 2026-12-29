@@ -108,7 +108,7 @@ import { HINTS } from "../src/hints.ts";
 import { STATES } from "../src/states.ts";
 import { numbersIn } from "./numbers-in.ts";
 
-test("a Span reads as the server reads it", () => {
+test("a span reads as the server reads it", () => {
   assert.equal(spanSeconds("1w2d"), 9 * 86_400);
   assert.equal(spanSeconds("2h15s"), 7_215);
   assert.equal(spanSeconds("1d"), spanSeconds("24h"));
@@ -116,12 +116,12 @@ test("a Span reads as the server reads it", () => {
   for (const wrong of ["", "7", "-1d", "1.5h", "1y", "1h1d", "1d1d", "1D", "4294967296s"]) assert.equal(spanSeconds(wrong), null, wrong);
 });
 
-test("a Frequency reads as the server reads it", () => {
+test("a frequency reads as the server reads it", () => {
   for (const text of ["4/h", "10/m", "1000/d", "1/2h", "0/h", "3/1h30m"]) assert.ok(isFrequency(text), text);
   for (const wrong of ["", "4", "4/", "/h", "4/0s", "-4/h", "4.5/h", "4/x", "4/H", "4/h1d", "4294967296/h"]) assert.ok(!isFrequency(wrong), wrong);
 });
 
-test("a Size, Rate and Percent read as the server reads them", () => {
+test("a size, rate and percent read as the server reads them", () => {
   assert.equal(sizeBytes("700MB"), 7e8);
   assert.equal(sizeBytes("1.5TB"), 1.5e12);
   assert.equal(sizeBytes("2.222222222GB"), 2_222_222_222);
@@ -135,7 +135,7 @@ test("a Size, Rate and Percent read as the server reads them", () => {
   for (const wrong of ["10", "-1%", "1e2%", ".5%", "10 %"]) assert.equal(percentValue(wrong), null, wrong);
 });
 
-test("a Warning's word is its cause's where it has one", () => {
+test("a warning's word is its cause's where it has one", () => {
   for (const client of ["off", "down", "refused"] as const) {
     assert.equal(warningWord({ kind: "client_unavailable", client }), CLIENT_STATE_WORDS[client]);
   }
@@ -143,7 +143,7 @@ test("a Warning's word is its cause's where it has one", () => {
   assert.equal(warningWord({ kind: "file_incomplete" }), WARNING_KIND_LABEL.file_incomplete);
 });
 
-test("a held film shows Upgrading while a Job upgrades it, a Download's percent once it downloads", () => {
+test("a held film shows Upgrading while a job upgrades it, a download's percent once it downloads", () => {
   const film = {
     title: { kind: "film" } as Title,
     parts_out: 1,
@@ -160,7 +160,7 @@ test("a held film shows Upgrading while a Job upgrades it, a Download's percent 
   assert.equal(titleState({ ...film, upgrading: true, downloads: [download] }).word, `${STATES.downloading.word} 40%`);
 });
 
-test("a Library card reads its Want's word, a film's too", () => {
+test("a library card reads its want's word, a film's too", () => {
   const card = {
     title: { kind: "film" } as Title,
     parts_out: 1,
@@ -175,13 +175,13 @@ test("a Library card reads its Want's word, a film's too", () => {
   assert.equal(titleState({ ...card, want_state: "canceled" }).word, STATES.canceled.word);
 });
 
-test("a card on Wants reads its Want's own word, with the percent only while it downloads", () => {
+test("a card on Wants reads its want's own word, with the percent only while it downloads", () => {
   const download = { state: "downloading", progress: 0.4, bytes: null } as Parameters<typeof wantCardState>[1]["downloads"][number];
   const card = (downloads: (typeof download)[] = []) => ({ downloads, look_up: null });
   assert.equal(wantCardState("may_return", card()).word, STATES.may_return.word);
   assert.equal(wantCardState("downloading", card([download])).word, `${STATES.downloading.word} 40%`);
-  assert.equal(wantCardState("downloading", card()).word, STATES.downloading.word, "the list is older than the Download's end");
-  assert.deepEqual(wantCardState("no_place", card([download])), STATES.no_place, "trouble comes before a Download");
+  assert.equal(wantCardState("downloading", card()).word, STATES.downloading.word, "the list is older than the download's end");
+  assert.deepEqual(wantCardState("no_place", card([download])), STATES.no_place, "trouble comes before a download");
 });
 
 test("a show's last search says its word only when it took nothing", () => {
@@ -191,7 +191,7 @@ test("a show's last search says its word only when it took nothing", () => {
   assert.equal(lastSearchWord(undefined), undefined, "never searched");
 });
 
-test("a show with everything out held reads In Library", () => {
+test("a show with everything out held reads In library", () => {
   const show = {
     title: { kind: "show" } as Title,
     parts_out: 9,
@@ -210,7 +210,7 @@ test("a show with everything out held reads In Library", () => {
   assert.equal(titleState({ ...show, parts_out: 0, parts_available: 0, want_state: "unreleased" }).word, STATES.unreleased.word, "nothing held");
 });
 
-test("a show with no Parts reads its Want's word, Not wanted without one", () => {
+test("a show with no parts reads its want's word, Not wanted without one", () => {
   const show = { parts_out: 0, parts_available: 0, parts_unreleased: 0, title: { kind: "show" } as Title, downloads: [], upgrading: false, unchecked: null };
   assert.equal(titleState({ ...show, want_state: "unreleased" }).word, STATES.unreleased.word);
   // A match kept apart from another Title waits on a person, not on a lookup.
@@ -218,7 +218,7 @@ test("a show with no Parts reads its Want's word, Not wanted without one", () =>
   assert.equal(titleState({ ...show, want_state: null }).tone, "off");
 });
 
-test("a held film whose file is not whole reads why, not In Library", () => {
+test("a held film whose file is not whole reads why, not In library", () => {
   const film = {
     title: { kind: "film" } as Title,
     parts_out: 1,
@@ -231,7 +231,7 @@ test("a held film whose file is not whole reads why, not In Library", () => {
   };
   assert.deepEqual(titleState(film), { word: UNCHECKED_LABEL.unreadable, tone: "trouble" });
   assert.equal(titleState({ ...film, unchecked: "cut_short" }).word, UNCHECKED_LABEL.cut_short);
-  assert.equal(titleState({ ...film, want_state: "missing" }).word, STATES.missing.word, "a Want's word first");
+  assert.equal(titleState({ ...film, want_state: "missing" }).word, STATES.missing.word, "a want's word first");
   assert.equal(titleState({ ...film, title: { kind: "show" } as Title }).word, STATES.available.word, "one episode is not the show");
 });
 
@@ -251,13 +251,13 @@ const progress = (more: Partial<WantProgress>): WantProgress => ({
 const line = (state: WantState, more: Partial<Parameters<typeof wantLine>[0]> = {}) =>
   wantLine({ state, matched: true, progress: progress({}), out_date: null, refusals: 0, title: { kind: "show" }, ...more });
 
-test("a Want's second line: what is missing, to upgrade and next", () => {
+test("a want's second line: what is missing, to upgrade and next", () => {
   const counts = (state: WantState, more: Partial<Parameters<typeof wantLine>[0]>) => line(state, more).words.map(numbersIn);
   const p = progress({ parts: 20, available: 15, missing: 2, unreleased: 3, wants_better: 3 });
   assert.deepEqual(counts("unreleased", { progress: p, out_date: "2027-01-14" }), [["2"], ["3"], ["14", "2027"]]);
   const all = progress({ parts: 24, available: 24, wants_better: 6 });
   assert.deepEqual(counts("may_return", { progress: all }), [["6"]]);
-  assert.deepEqual(counts("available", { progress: all }), [], "a done Want says no count, the card says 24 of 24, and it upgrades nothing");
+  assert.deepEqual(counts("available", { progress: all }), [], "a done want says no count, the card says 24 of 24, and it upgrades nothing");
   const off = progress({ parts: 24, available: 24, wants_better: 6, off_target: 2 });
   assert.deepEqual(counts("off_target", { progress: off }), [["2"]], "only the files off target");
   assert.deepEqual(counts("canceled", { progress: all }), []);
@@ -265,13 +265,13 @@ test("a Want's second line: what is missing, to upgrade and next", () => {
   assert.deepEqual(counts("unreleased", { title: { kind: "film" }, out_date: "2027-03-02" }), [["2", "2027"]]);
 });
 
-test("a missing Want's line counts what is missing and how many were refused", () => {
+test("a missing want's line counts what is missing and how many were refused", () => {
   const got = line("missing", { progress: progress({ parts: 10, available: 8, missing: 2 }), refusals: 3 });
   assert.deepEqual([got.words.map(numbersIn), got.refused], [[["2"]], 3]);
   assert.equal(line("downloading", { refusals: 3 }).refused, 0, "only while nothing runs for it");
 });
 
-test("a Scope's line names the seasonless Parts it takes", () => {
+test("a scope's line names the seasonless parts it takes", () => {
   const scope = (seasons: number[], seasonless: boolean) => scopeLabel({ selection: { seasons, seasonless }, future: false }, "show");
   assert.equal(scope([2], true), `${scope([2], false)}, ${scope([], true)}`);
 });
@@ -284,12 +284,12 @@ test("seasons newest first, an unnumbered group after them, Specials last", () =
   );
 });
 
-test("the one Library is named once; other Config items by kind and id", () => {
+test("the one library is named once; other config items by kind and id", () => {
   assert.equal(configItemWords("library", "library"), configKindOne("library"));
   assert.equal(configItemWords("profile", "hd"), `${configKindOne("profile")} hd`);
 });
 
-test("a Tracker's file is in trouble when it does not load, not while it only waits for a Secret", () => {
+test("a tracker's file is in trouble when it does not load, not while it only waits for a secret", () => {
   const unset = { field: "api_key", message: "Secret is not set" };
   const refused = { field: "rate_limit.calls", message: "required" };
   assert.equal(trackerTroubleWord({ item: {}, errors: [] }), null);
@@ -303,7 +303,7 @@ test("a typed name becomes one a file can have", () => {
   for (const [typed, name] of Object.entries(cases)) assert.equal(typedName(typed), name, typed);
 });
 
-test("a Tracker's state: unset unlisted, then off, sign-in stopped, refused, paused, failing, down, working, not checked", () => {
+test("a tracker's state: unset unlisted, then off, sign-in stopped, refused, paused, failing, down, working, not checked", () => {
   const listed = (more: Partial<ListedTracker> = {}) =>
     ({ id: "site", rate_limit: { calls: "10/m", at_once: 5 }, standing: "none", ...more }) as ListedTracker;
   const feed = (more: Partial<Feed>) => ({ polled_at: "2026-12-13T04:00:00Z", worked_at: "2026-12-13T04:00:00Z", error: null, failing: null, ...more }) as Feed;
@@ -324,9 +324,9 @@ test("a Tracker's state: unset unlisted, then off, sign-in stopped, refused, pau
   assert.equal(trackerState(listed({ standing: "working" }), feed({}), true), "working");
   assert.equal(trackerState(listed(), feed({}), true), "working");
   assert.equal(trackerState(listed(), undefined, true), "not_read", "never called");
-  assert.equal(trackerState(listed(), feed({ polled_at: null, worked_at: null }), true), "not_read", "its Feed never polled");
+  assert.equal(trackerState(listed(), feed({ polled_at: null, worked_at: null }), true), "not_read", "its feed never polled");
   assert.equal(trackerState(listed(), feed({ worked_at: null, error: "y" }), true), "not_read", "a poll that failed did not work");
-  assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null }), true), "working", "a search answered, no Feed, no Access");
+  assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null }), true), "working", "a search answered, no feed, no access");
   // A Tracker Config leaves out reads Invalid, not Not checked beside Invalid.
   assert.equal(trackerState(undefined, undefined, true, true), "ignored");
   assert.equal(trackerState(undefined, undefined, true), "unset");
@@ -334,7 +334,7 @@ test("a Tracker's state: unset unlisted, then off, sign-in stopped, refused, pau
   assert.equal(trackerOn("off"), false);
 });
 
-test("a Part reads as its Want counts it: Choosing while its Job collects, Queued until its Download starts", () => {
+test("a part reads as its want counts it: Choosing while its job collects, Queued until its download starts", () => {
   assert.equal(partState({ state: "searching", choosing: true, queued: false }), "choosing");
   assert.equal(partState({ state: "searching", choosing: false, queued: true }), "queued");
   assert.equal(partState({ state: "searching", choosing: false, queued: false }), "searching");
@@ -350,12 +350,12 @@ test("an episode's percent rounds down, and shows only once the client reports a
 
 const stuck = (kind: "not_started" | "stalled") => ({ kind, since: "2026-12-01T00:00:00Z" });
 
-test("a running Download reads one word, from its state as served, in the Want's order", () => {
+test("a running download reads one word, from its state as served, in the want's order", () => {
   const moving = { state: "downloading", stopping: false, stuck: null } as const;
   assert.equal(downloadWord(moving), STATES.downloading.word);
   const complete = { ...moving, state: "completed" } as const;
   assert.equal(downloadWord(complete), STATES.processing.word);
-  assert.equal(downloadWord({ ...complete, moving: false }), STATES.completed.word, "no Job places it");
+  assert.equal(downloadWord({ ...complete, moving: false }), STATES.completed.word, "no job places it");
   for (const kind of ["not_started", "stalled"] as const) {
     assert.equal(downloadWord({ ...moving, stuck: stuck(kind) }), STATES[kind].word);
   }
@@ -363,7 +363,7 @@ test("a running Download reads one word, from its state as served, in the Want's
   assert.equal(downloadWord({ ...moving, stopping: true, stuck: stuck("stalled") }), STATES.stopping.word);
 });
 
-test("several Downloads read as moving only once every one is complete", () => {
+test("several downloads read as moving only once every one is complete", () => {
   const one = (over: Partial<DownloadProgress>) =>
     ({ state: "downloading", stopping: false, stuck: null, progress: 0.5, bytes: null, ...over }) as DownloadProgress;
   const complete = one({ state: "completed", progress: 1 });
@@ -372,17 +372,17 @@ test("several Downloads read as moving only once every one is complete", () => {
   assert.equal(downloadsLabel([complete, one({})], false), STATES.downloading.word);
 });
 
-test("a running Job in Fetch reads its Download's word", () => {
+test("a running job in Fetch reads its download's word", () => {
   const job = { state: "running", stage: "fetch", shadowed_at: null } as const;
   const download = { state: "downloading", stopping: false, stuck: stuck("not_started") } as const;
   assert.equal(jobWord(job, download).word, downloadWord(download));
-  assert.equal(jobWord(job).word, STATES.fetch.word, "no Download read yet");
+  assert.equal(jobWord(job).word, STATES.fetch.word, "no download read yet");
   assert.equal(jobWord({ ...job, no_room: "disk_full · no room" }).word, STATES.queued.word, "waits for room");
   assert.equal(jobWord({ ...job, client_download_id: null }).word, STATES.queued.word, "not in the client yet");
-  assert.equal(jobWord({ ...job, stage: "process" }, download).word, STATES.process.word, "a done Download stays in the client");
+  assert.equal(jobWord({ ...job, stage: "process" }, download).word, STATES.process.word, "a done download stays in the client");
 });
 
-test("a Library card reads a stuck Download as the Want does, and Client down before it", () => {
+test("a library card reads a stuck download as the want does, and client down before it", () => {
   const download = (over: object) => ({ state: "downloading", stopping: false, stuck: null, progress: 0, bytes: null, ...over });
   const card = {
     title: { kind: "show" } as Title,
@@ -396,11 +396,11 @@ test("a Library card reads a stuck Download as the Want does, and Client down be
   } as unknown as Parameters<typeof titleState>[0];
   assert.equal(titleState(card).word, STATES.not_started.word);
   const both = { ...card, downloads: [...card.downloads, download({ stuck: stuck("stalled") })] } as typeof card;
-  assert.equal(titleState(both).word, STATES.stalled.word, "the Want's order");
+  assert.equal(titleState(both).word, STATES.stalled.word, "the want's order");
   assert.equal(titleState({ ...card, want_state: "client_down" }).word, STATES.client_down.word);
 });
 
-test("a Library card reads a paused or failed Download as the Want does, in the Want's order", () => {
+test("a library card reads a paused or failed download as the want does, in the want's order", () => {
   const download = (over: object) => ({ state: "downloading", stopping: false, stuck: null, progress: 0.5, bytes: null, ...over });
   const card = {
     title: { kind: "show" } as Title,
@@ -414,17 +414,17 @@ test("a Library card reads a paused or failed Download as the Want does, in the 
   } as unknown as Parameters<typeof titleState>[0];
   assert.deepEqual(titleState(card), { word: STATES.paused.word, tone: STATES.paused.tone });
   const stalled = { ...card, downloads: [...card.downloads, download({ stuck: stuck("stalled") })] } as typeof card;
-  assert.equal(titleState(stalled).word, STATES.stalled.word, "the Want's order");
+  assert.equal(titleState(stalled).word, STATES.stalled.word, "the want's order");
   const failed = { ...stalled, downloads: [...stalled.downloads, download({ state: "error" })] } as typeof card;
   assert.deepEqual(titleState(failed), { word: STATES.error.word, tone: STATES.error.tone });
 });
 
-test("a Shadow choice's Job reads Would take, never Downloading", () => {
+test("a shadow choice's job reads Would take, never Downloading", () => {
   const job = { state: "running", stage: "fetch", shadowed_at: "2026-12-14T10:00:00Z" } as const;
   assert.equal(jobWord(job).word, SHADOWED_LABEL);
 });
 
-test("a Title's Download line: which of its states wins, and what it counts", () => {
+test("a title's download line: which of its states wins, and what it counts", () => {
   const now = Date.parse("2026-12-22T12:00:00Z");
   type Args = Parameters<typeof wantedWords>;
   const part = (more: object) => ({ id: "part_1", state: "missing", release_dates: {}, ...more }) as unknown as Args[1][number];
@@ -458,19 +458,19 @@ test("a Title's Download line: which of its states wins, and what it counts", ()
   assert.equal(say({ ...none, ...future }, []), waits, "New episodes alone");
 });
 
-test("a season says what runs for it, its furthest Job first, and no Shadow choice", () => {
+test("a season says what runs for it, its furthest job first, and no shadow choice", () => {
   const job = (stage: Stage, more: object = {}) => ({ stage, part_ids: ["part_1"], shadowed_at: null, ...more }) as Parameters<typeof seasonRuns>[0][number];
   const parts = [{ id: "part_1" }] as Parameters<typeof seasonRuns>[1];
   assert.equal(seasonRuns([job("search")], parts)?.state, "searching");
   assert.equal(seasonRuns([job("search"), job("fetch")], parts)?.state, "downloading");
   const waits = { state: "queued", stopping: false, stuck: null } as unknown as DownloadProgress;
   assert.equal(seasonRuns([job("fetch", { download: waits })], parts)?.label, STATES.queued.word, "as its episode reads");
-  assert.equal(seasonRuns([job("fetch")], [{ id: "part_1", queued: true }])?.state, "queued", "taken, with no Download yet");
+  assert.equal(seasonRuns([job("fetch")], [{ id: "part_1", queued: true }])?.state, "queued", "taken, with no download yet");
   assert.equal(seasonRuns([job("place")], parts)?.state, "processing");
   assert.equal(seasonRuns([job("fetch", { shadowed_at: "2026-12-14T10:00:00Z" }), job("fetch", { part_ids: ["part_2"] })], parts), undefined);
 });
 
-test("files that seek different sizes seek better ones, and a Tracker's limit bars nothing", () => {
+test("files that seek different sizes seek better ones, and a tracker's limit bars nothing", () => {
   assert.equal(seeksOf([{ seeks: "smaller" }, { seeks: null }, { seeks: "smaller" }]), "smaller");
   assert.equal(seeksOf([{ seeks: "smaller" }, { seeks: "larger" }]), "better");
   assert.equal(seeksOf([{ seeks: null }]), null);
@@ -479,7 +479,7 @@ test("files that seek different sizes seek better ones, and a Tracker's limit ba
 
 const running = (more: object) => ({ part_ids: ["part_1"], state: "downloading", progress: 0.61, seconds_left: 240, stuck: null, stopping: false, ...more }) as unknown as DownloadProgress;
 
-test("under a Title's state: how far its Download is, or when it comes out", () => {
+test("under a title's state: how far its download is, or when it comes out", () => {
   const now = Date.parse("2026-12-22T12:00:00Z");
   const note = (got: object, parts: object[] = []) => stateNote({ title: { kind: "film" }, media_files: [], downloads: [], jobs: [], ...got } as unknown as Parameters<typeof stateNote>[0], parts as Parameters<typeof stateNote>[1], now);
   assert.deepEqual(numbersIn(note({ downloads: [running({})] })), ["61", "4"], "percent, then minutes left");
@@ -488,7 +488,7 @@ test("under a Title's state: how far its Download is, or when it comes out", () 
   assert.ok(better && numbersIn(better).length === 0, "an upgrade says so, not how far");
   const dated = { release_dates: { digital: "2026-12-29" } } as Parameters<typeof outWords>[0];
   assert.equal(note({}, [dated as object]), outWords(dated, now, true));
-  const jobs = [{ state: "running", no_room: "disk_full · no room on Media path films: needs 20 GB, has 12 GB" }];
+  const jobs = [{ state: "running", no_room: "disk_full · no room on media path films: needs 20 GB, has 12 GB" }];
   assert.deepEqual(numbersIn(note({ jobs })), ["20", "12"], "waits for room: needed, then free");
   assert.deepEqual(numbersIn(note({ jobs, downloads: [running({})] })), ["61", "4"], "another download runs");
   const show = note({ title: { kind: "show" }, downloads: [running({})] }, [{ id: "part_1", state: "missing" }, { id: "part_2", state: "missing" }, { id: "part_3", state: "missing" }]);
@@ -526,7 +526,7 @@ test("Proper and Repack only for a redone release", () => {
   assert.equal(revisionWord({ version: 2, repack: true }), "Repack");
 });
 
-test("a measured Rate rounds away from the end it misses", () => {
+test("a measured rate rounds away from the end it misses", () => {
   const level = {
     resolution: "1080p",
     two_hours: { min: "1.8GB", max: "20GB", target: null },
@@ -543,13 +543,13 @@ test("a far moment reads today and its clock, its day this year, its year when f
   assert.equal(momentLabel(at(2038, 3, 10, 0, 1), now), "10 Apr 2038, 00:01");
 });
 
-test("a range of Rates reads as saved, never rounded", () => {
+test("a range of rates reads as saved, never rounded", () => {
   assert.equal(sizeRange(perHour("4.44GB"), perHour("4.62GB"), "/h"), "2.22 GB/h to 2.31 GB/h");
   assert.equal(sizeRange(null, perHour("4.246913578GB"), "/h"), "up to 2.123456789 GB/h", "to the byte");
   assert.equal(sizeRange(perHour("0B"), perHour("400GB"), "/h"), "up to 200 GB/h");
 });
 
-test("a Release's Rate reads on the side of its Level's range it is on", () => {
+test("a release's rate reads on the side of its level's range it is on", () => {
   const level = {
     resolution: "1080p",
     two_hours: { min: "3GB", max: "4.46GB", target: null },
@@ -582,16 +582,16 @@ test("a scan's news and its result name only what is not zero", () => {
   assert.deepEqual(numbersIn(scanWords({ adopted: 0, known: 46, unmatched: 1, gone: 0 })), ["46", "1"]);
 });
 
-test("an Adapter says who saved it and when; one placed at setup does not", () => {
+test("an adapter says who saved it and when; one placed at setup does not", () => {
   const now = new Date(2026, 11, 13, 9, 0).getTime();
   const savedAt = new Date(2026, 11, 13, 8, 15).toISOString();
   assert.equal(adapterSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada · 45 mins ago");
   assert.equal(adapterSavedWords({}, now), null);
 });
 
-test("a Tracker's seeding rule reads as its settings decide it", () => {
+test("a tracker's seeding rule reads as its settings decide it", () => {
   const unmanaged = seedingWords({ enabled: false });
-  assert.equal(seedingWords({ enabled: false, ratio: 2, seed_time: "5d" }), unmanaged, "conditions saved under Unmanaged are not followed");
+  assert.equal(seedingWords({ enabled: false, ratio: 2, seed_time: "5d" }), unmanaged, "conditions saved under unmanaged are not followed");
   const rule = (more: object) => seedingWords({ enabled: true, ...more });
   assert.deepEqual(numbersIn(rule({ ratio: 2, seed_time: "5d", remove_when: "any" })), ["2", "5"]);
   assert.notEqual(rule({ ratio: 2, seed_time: "5d", remove_when: "any" }), rule({ ratio: 2, seed_time: "5d", remove_when: "all" }));
@@ -606,7 +606,7 @@ test("a Tracker's seeding rule reads as its settings decide it", () => {
   assert.equal(rule({ ratio: 2, seed_time: "0s", remove_when: "all" }), rule({ ratio: 2 }));
 });
 
-test("an ended Job reads what became of its files", () => {
+test("an ended job reads what became of its files", () => {
   const ended = (placed: "held" | "replaced" | "gone" | null) => jobWord({ state: "succeeded", stage: "place", placed }).word;
   assert.equal(ended("held"), STATES.available.word);
   assert.equal(ended(null), STATES.available.word);
@@ -616,7 +616,7 @@ test("an ended Job reads what became of its files", () => {
   assert.equal(jobWord({ state: "failed", stage: "fetch", outcome: "canceled" }).word, JOB_OUTCOME_LABEL.canceled);
 });
 
-test("a miss names the Trackers not searched only when none answered", () => {
+test("a miss names the trackers not searched only when none answered", () => {
   const lead = "Not searched: juniperbay";
   const read = (asked: number) => missedLead({ releases: 0, asked, unsearched: ["juniperbay"], lead } as unknown as Missed, () => "Juniper Bay");
   assert.match(read(0), /Juniper Bay$/);
@@ -641,7 +641,7 @@ test("a name that carries its year shows the year once", () => {
 });
 
 // A served measured value carries its unit in the value, not the key.
-test("a served Size and Span read as a page writes them", () => {
+test("a served size and span read as a page writes them", () => {
   assert.equal(sizeTextLabel("450.412345678GB"), "450 GB");
   assert.equal(sizeTextLabel(null), "");
   assert.equal(spanMinutes("2h11m"), 131);
@@ -701,7 +701,7 @@ test("a Quality reads as the server writes it, an interlaced height with i", () 
   }
 });
 
-test("a comparison's cells read as the server writes them, a Level by its Priority", () => {
+test("a comparison's cells read as the server writes them, a level by its Priority", () => {
   const cases: { comparison: Comparison; line: string; cells: Record<Fact, [string, string]> }[] = JSON.parse(
     readFileSync(new URL("../../crates/bowerbird-core/src/comparison-line.cases.json", import.meta.url), "utf8"),
   );
@@ -716,7 +716,7 @@ test("a comparison's cells read as the server writes them, a Level by its Priori
   }
 });
 
-test("a comparison's Difference is Release minus held, the score with the minimum it had to pass", () => {
+test("a comparison's Difference is release minus held, the score with the minimum it had to pass", () => {
   const side = { beside_another: false, bytes_per_hour: 2_000_000_000, hdr: "sdr", language: "original", level: 2, resolution: "1080p", source: "web_dl", target: null, tracker: null } as const;
   const comparison: Comparison = {
     better: true,
@@ -733,12 +733,12 @@ test("a comparison's Difference is Release minus held, the score with the minimu
   assert.equal(differenceCell("size", comparison), "+1.2 GB/h");
   assert.equal(differenceCell("size", swapped), "−1.2 GB/h");
   assert.deepEqual(numbersIn(differenceCell("level", comparison)), ["1"]);
-  assert.notEqual(differenceCell("level", comparison), differenceCell("level", swapped), "Level 1 is higher than Level 2");
+  assert.notEqual(differenceCell("level", comparison), differenceCell("level", swapped), "Level 1 is higher than level 2");
   assert.equal(differenceCell("source", comparison), undefined);
   assert.deepEqual(numbersIn(comparisonWords(comparison)), ["541", "712"]);
 });
 
-test("a Difference and a lit row show only where the engine says the Release would replace the file", () => {
+test("a Difference and a lit row show only where the engine says the release would replace the file", () => {
   const side = { beside_another: false, hdr: "sdr", language: "original", resolution: "1080p", source: "web_dl", target: null, tracker: null } as const;
   const against = (over: Partial<Comparison>): Comparison => ({
     better: false,
@@ -753,10 +753,10 @@ test("a Difference and a lit row show only where the engine says the Release wou
   // The numbers are the same in every row: only the engine's answer differs.
   const rows: [string, Comparison, Fact | null][] = [
     ["below the threshold", against({}), null],
-    ["a lower Level", against({ reason: "level_down", decided: "level" }), null],
-    ["a Locked Title", against({ reason: "locked", decided: null }), null],
+    ["a lower level", against({ reason: "level_down", decided: "level" }), null],
+    ["a locked title", against({ reason: "locked", decided: null }), null],
     ["past the threshold", against({ better: true, reason: "score_up" }), "score"],
-    ["a higher Level", against({ better: true, reason: "level_up", decided: "level", min_increase: null }), "level"],
+    ["a higher level", against({ better: true, reason: "level_up", decided: "level", min_increase: null }), "level"],
   ];
   for (const [name, comparison, lit] of rows) {
     assert.equal(litFact(comparison), lit, name);
@@ -768,7 +768,7 @@ test("a reason's constant is put in words where it opens a line or follows other
   assert.doesNotMatch(reasonWords("measured WEB-DL 1080p: score_short · 675 → 560"), /score_short|·/);
   assert.doesNotMatch(reasonWords("sample · runs 2 mins · shortest 3 mins"), /sample|·/);
   const short = "a.mkv: runs 45 mins 12 secs, under half the film's 1 hr 40 mins";
-  assert.deepEqual(numbersIn(reasonWords(short)), ["45", "1", "40"], "no seconds, as in its Warning");
+  assert.deepEqual(numbersIn(reasonWords(short)), ["45", "1", "40"], "no seconds, as in its warning");
   assert.deepEqual(numbersIn(reasonWords("runs 1 hr 2 mins, under half the film's 3 hrs")), ["1", "2", "3"]);
   const other = (listed: string) => reasonWords(`other_length · held 58 mins · new 1 hr 35 mins · listed ${listed}`);
   assert.deepEqual(numbersIn(other("1 hr")), ["58", "1", "35", "1"]);
@@ -778,7 +778,7 @@ test("a reason's constant is put in words where it opens a line or follows other
   assert.equal(reasonWords("a plain reason"), "a plain reason");
 });
 
-test("a Media path Step shows no code, and leaves the path alone", () => {
+test("a media path step shows no code, and leaves the path alone", () => {
   for (const reason of ["already_there", "picked", "rule", "default"]) {
     const said = mediaPathWords(`rule · /media/default · ${reason}`);
     assert.ok(said.startsWith("rule · /media/default · "));
@@ -877,7 +877,7 @@ test("a flagged subtitle and audio track read their kind once, named or not", ()
 });
 
 // The server says expected before found; the page says found first.
-test("a Doctor finding gives what was found, then what it should be, and only a cut file's sizes read as Incomplete", () => {
+test("a doctor finding gives what was found, then what it should be, and only a cut file's sizes read as Incomplete", () => {
   const finding = (kind: Finding["kind"], more: Partial<Finding> = {}) => findingWords({ kind, ...more } as Finding);
   assert.deepEqual(numbersIn(finding("long", { found_minutes: 90, listed_minutes: 57 })), ["1", "30", "57"]);
   assert.deepEqual(numbersIn(finding("short", { found_minutes: 59, listed_minutes: 142 })), ["59", "2", "22"]);
@@ -904,34 +904,34 @@ test("a stored failure reads in plain words with its host or free room, never it
   });
   assert.equal(new Set(plain).size, 4, "each failure has its own words");
   assert.equal(shownError("disk_full · no room for 3 GB"), "no room for 3 GB");
-  assert.equal(shownError("Ruled out · Level"), "Ruled out · Level");
+  assert.equal(shownError("Ruled out · level"), "Ruled out · level");
   for (const text of ["signed out", "signed out: banned", "signed out: sign-in refused: banned"]) assert.equal(shownError(text), UNAUTHORIZED, "as older builds stored it");
   assert.equal(shownError("signed out: the site asks for a CAPTCHA"), "the site asks for a CAPTCHA");
   assert.equal(shownError(null), undefined);
 });
 
-test("a failing Tracker's Warning says all its message holds past the Tracker's id; another's says its reason", () => {
+test("a failing tracker's warning says all its message holds past the tracker's id; another's says its reason", () => {
   const warning = { kind: "indexer_failing", indexer_id: "north", reason: "signed out" } as const;
   assert.equal(warningReason({ ...warning, message: "north: signed out: the site asks for a CAPTCHA" }), "the site asks for a CAPTCHA");
   assert.equal(warningReason({ ...warning, reason: UNAUTHORIZED, message: `north: ${UNAUTHORIZED}` }), UNAUTHORIZED);
   assert.equal(warningReason({ ...warning, kind: "tracker_unavailable", reason: "links refused", message: "north: links refused: more" }), "links refused");
 });
 
-test("a Sign-in hold reads as its why and what the site did, past the message's kind prefixes", () => {
+test("a sign-in hold reads as its why and what the site did, past the message's kind prefixes", () => {
   assert.equal(holdWords({ why: "refused", message: "signed out: the site asks for a CAPTCHA" }), `${HOLD_WHY_WORDS.refused}: the site asks for a CAPTCHA`);
   for (const message of [UNAUTHORIZED, "signed out: sign-in refused: the form came back"]) assert.equal(holdWords({ why: "refused", message }), UNAUTHORIZED);
   assert.equal(holdWords({ why: "unanswered", message: "" }), HOLD_WHY_WORDS.unanswered);
 });
 
-test("a Level's number reads as its Priority, in a stored name or a reason, and a name with those words is kept; a Feed's error drops its Tracker lead", () => {
+test("a level's number reads as its Priority, in a stored name or a reason, and a name with those words is kept; a feed's error drops its tracker lead", () => {
   assert.equal(priorityWords("level 2, 1080p"), "Priority 2, 1080p");
   assert.equal(priorityWords("Level 1, 2160p"), "Priority 1, 2160p");
   assert.equal(reasonWords("Level 2, 720p, revision 2"), "Priority 2, 720p, revision 2");
-  assert.equal(reasonWords("fits another film: Level 1 Harbor"), "fits another film: Level 1 Harbor");
+  assert.equal(reasonWords("fits another film: level 1 Harbor"), "fits another film: level 1 Harbor");
   assert.equal(feedError("example", "Tracker example: daily quota of 100 spent"), "daily quota of 100 spent");
 });
 
-test("a held file's facts on its Title's page", () => {
+test("a held file's facts on its title's page", () => {
   const tracks: Tracks = {
     video: { codec: "h265", bit_depth: 10 },
     audio: [
@@ -971,21 +971,21 @@ test("a date to come, in days from today", () => {
   assert.equal(daysAhead("2026-12-21", now), undefined);
 });
 
-test("a refused Task never shows a bare cause", () => {
+test("a refused task never shows a bare cause", () => {
   for (const [cause, word] of Object.entries(MOVE_REFUSED_LABEL)) assert.ok(taskRefusalWords(cause).includes(word));
   assert.equal(taskRefusalWords("dune is moving already"), "dune is moving already");
   const several = taskRefusalWords("shadow; no_room: needs 3 GB, 1 GB free; loose");
   assert.equal(several.split("; ").length, 3);
-  assert.ok(several.includes("needs 3 GB, 1 GB free") && !/no_room|shadow;|loose/.test(several));
+  assert.ok(several.includes("needs 3 GB, 1 GB free") && !/no_room|(^|; )shadow|loose/.test(several));
 });
 
 test("a failed run's outcome says failed once, a stored one too", () => {
-  assert.equal(failedRunWords("1 Feed failed, 2 waiting"), "1 Feed, 2 waiting");
-  assert.equal(failedRunWords("3 Feeds failed"), "3 Feeds");
-  assert.equal(failedRunWords("2 Feeds read, 1 failed"), "2 Feeds read, 1 failed");
+  assert.equal(failedRunWords("1 feed failed, 2 waiting"), "1 feed, 2 waiting");
+  assert.equal(failedRunWords("3 feeds failed"), "3 feeds");
+  assert.equal(failedRunWords("2 feeds read, 1 failed"), "2 feeds read, 1 failed");
 });
 
-test("why Choose recommends nothing names the score a Release needs", () => {
+test("why Choose recommends nothing names the score a release needs", () => {
   const why = (reason: string, min_increase?: number) =>
     ({ reason, min_increase, decided: reason === "score_short" ? "score" : null, parts: "S01E01", held: { score: { total: 288 } }, release: { score: { total: 304 } } }) as unknown as Comparison;
   const needed = noneRecommendedWords(why("score_short", 100));

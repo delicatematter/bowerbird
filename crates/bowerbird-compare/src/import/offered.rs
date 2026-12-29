@@ -217,13 +217,13 @@ impl Offered {
     }
 }
 
-/// The download client and Trackers Radarr and Sonarr use. Nothing is saved, and none of them
+/// The download client and trackers Radarr and Sonarr use. Nothing is saved, and none of them
 /// asked, until a person saves them. Their password and key fields are not here.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ImportOffers {
     /// Radarr's where the two differ.
     pub client: Option<ClientOffer>,
-    /// The Prowlarr their indexers come through: once it is connected, each is a Tracker.
+    /// The Prowlarr their indexers come through: once it is connected, each is a tracker.
     pub prowlarr: Option<ProwlarrOffer>,
     /// Their other Torznab indexers.
     pub trackers: Vec<TrackerOffer>,
@@ -249,7 +249,7 @@ pub struct ProwlarrOffer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct TrackerOffer {
     pub name: String,
-    /// For a Tracker on the `torznab` Adapter, with `path` its variable of that name.
+    /// For a tracker on the `torznab` adapter, with `path` its variable of that name.
     pub url: String,
     pub path: String,
     /// The source has a key for it, which it never gives.

@@ -21,14 +21,14 @@ pub struct ProfileCheckInput {
     /// One `profile_list` lists. Give this or `draft`.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// An unsaved Profile.
+    /// An unsaved profile.
     #[serde(default)]
     pub draft: Option<Profile>,
     /// A release or file name. Give this or `quality`.
     #[serde(default)]
     pub release_name: Option<String>,
     /// Shaped as the answer's `quality`; `release_name` is then ignored. Its `size` is
-    /// per Part.
+    /// per part.
     #[serde(default)]
     // The answer's schema spells the shape out; here it would cost tools/list 2 KB.
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
@@ -52,38 +52,38 @@ pub struct ProfileCheckInput {
     /// The film's or show's own languages.
     #[serde(default)]
     pub own_languages: Option<Vec<Language>>,
-    /// The language its Tracker's Category states, beside those the name states.
+    /// The language its tracker's category states, beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
-    /// Its Adapter's `added_dub`.
+    /// Its adapter's `added_dub`.
     #[serde(default)]
     pub added_dub: Option<Language>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ProfileCheckOutput {
-    /// What the Levels were given, size per Part.
+    /// What the levels were given, size per part.
     pub quality: Quality,
     pub running: Running,
-    /// A Rate, `17.5GB/h`, to the places its Level's ends have; absent when the size is
+    /// A rate, `17.5GB/h`, to the places its level's ends have; absent when the size is
     /// unknown.
     pub per_hour: Option<String>,
-    /// The Level it meets, 1 being best; absent when the Profile would refuse it.
+    /// The level it meets, 1 being best; absent when the profile would refuse it.
     pub level: Option<usize>,
     pub on_target: bool,
-    /// When it meets no Level, why.
+    /// When it meets no level, why.
     pub lacked: Option<String>,
-    /// The reason sentence of the first Rule that reads only `release_name` and turns it
+    /// The reason sentence of the first rule that reads only `release_name` and turns it
     /// down, as a search's `rule chain` step gives it: its language, burned-in subtitles
     /// or 3D.
     pub rule_reason: Option<String>,
     /// False when its language was not judged: no `title_id` or `own_languages`, and the
-    /// name or Category names a language or `engine.languages` lacks `original`. Also false
-    /// for a Check of a `quality`, which no Rule reads.
+    /// name or category names a language or `engine.languages` lacks `original`. Also false
+    /// for a check of a `quality`, which no rule reads.
     pub language_judged: bool,
-    /// Every Level, best first.
+    /// Every level, best first.
     pub levels: Vec<LevelCheck>,
-    /// About the Profile, not this quality: a Level that a Level before it makes unreachable.
+    /// About the profile, not this quality: a level that a level before it makes unreachable.
     pub warnings: Vec<String>,
 }
 
@@ -164,9 +164,9 @@ impl ProfileCheck {
 impl Operation for ProfileCheck {
     const NAME: &'static str = "profile_check";
     const DESCRIPTION: &'static str = "Judge a release name, or a quality, and its size against \
-        a Profile: the Level it meets and whether it is on target, or what it lacked, with every \
-        Level's answer in GB per hour and for the running time. A name's language is judged only \
-        when a Title or its own languages are given, or it names none.";
+        a profile: the level it meets and whether it is on target, or what it lacked, with every \
+        level's answer in GB per hour and for the running time. A name's language is judged only \
+        when a title or its own languages are given, or it names none.";
     const READ_ONLY: bool = true;
     type Input = ProfileCheckInput;
     type Output = ProfileCheckOutput;
@@ -255,7 +255,7 @@ mod tests {
     }
 
     fn no_title() -> TitleOf {
-        std::sync::Arc::new(|_| Box::pin(async { Err(invalid("no Title here")) }))
+        std::sync::Arc::new(|_| Box::pin(async { Err(invalid("no title here")) }))
     }
 
     /// The Level a one-hour 1080p WEB-DL episode of `bytes` meets.

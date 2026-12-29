@@ -97,36 +97,36 @@ text_enum! {
 pub struct Job {
     pub id: JobId,
     pub title_id: TitleId,
-    /// The Want it was started for; none for an upgrade of a Title with no Want. The Want
+    /// The want it was started for; none for an upgrade of a title with no want. The want
     /// may be gone since.
     pub want_id: Option<WantId>,
-    /// The Parts it searches for until Decide, then the Parts its Release holds.
+    /// The parts it searches for until `decide`, then the parts its release holds.
     pub part_ids: Vec<PartId>,
-    /// The Stage it is in, or ended in.
+    /// The stage it is in, or ended in.
     pub stage: Stage,
     pub state: JobState,
-    /// The chosen Release's id and name.
+    /// The chosen release's id and name.
     pub release_id: Option<ReleaseId>,
     pub release_name: Option<String>,
     pub client_download_id: Option<ClientDownloadId>,
-    /// The Download's latest progress while the Job is running and the client has it.
+    /// The download's latest progress while the job is running and the client has it.
     pub download: Option<DownloadProgress>,
-    /// Searches it stands for. A search that fails with nothing chosen for the same Parts
-    /// as this Job did folds into it, so a Part nothing finds keeps one Job, not one a day.
+    /// Searches it stands for. A search that fails with nothing chosen for the same parts
+    /// as this job did folds into it, so a part nothing finds keeps one job, not one a day.
     pub searches: u32,
-    /// RFC 3339, UTC. A folded Job's first search, and its last.
+    /// RFC 3339, UTC. A folded job's first search, and its last.
     pub started_at: String,
     pub updated_at: String,
-    /// RFC 3339, UTC: when it chooses among the Releases it collects, set once something
-    /// better than what is held appeared. A running Job in Search or Decide with this set
+    /// RFC 3339, UTC: when it chooses among the releases it collects, set once something
+    /// better than what is held appeared. A running job in `search` or `decide` with this set
     /// is choosing.
     pub choose_at: Option<String>,
-    /// RFC 3339, UTC: when its Shadow choice was recorded, not fetched. A running Job at
+    /// RFC 3339, UTC: when its shadow choice was recorded, not fetched. A running job at
     /// Fetch with this set waits.
     pub shadowed_at: Option<String>,
-    /// A person picked its Release (Choose): nothing replaces it, and a refusal ends the Job.
+    /// A person picked its release (Choose): nothing replaces it, and a refusal ends the job.
     pub picked: bool,
-    /// Why it waits at Fetch: its Media path has no room for the Release.
+    /// Why it waits at `fetch`: its media path has no room for the release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_room: Option<String>,
 }
@@ -548,7 +548,7 @@ impl JobRecord {
     }
 }
 
-/// The recorded outcome and reason of one Step.
+/// The recorded outcome and reason of one step.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StepResult {
     pub stage: Stage,
@@ -557,10 +557,10 @@ pub struct StepResult {
     pub outcome: StepOutcome,
     /// For a person: never prefixed with an error kind, which is `error_kind`.
     pub reason: String,
-    /// The kind of the error a plugin answered, when the Step failed on one.
+    /// The kind of the error a plugin answered, when the step failed on one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_kind: Option<ErrorKind>,
-    /// The Release the Step was about, when it was about one.
+    /// The release the step was about, when it was about one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -578,33 +578,33 @@ pub(crate) struct StepRecord {
     pub step: StepResult,
 }
 
-/// The facts of a Search or Decide Step, so a reader can group Releases and say why one
+/// The facts of a `search` or `decide` step, so a reader can group releases and say why one
 /// was chosen without parsing `reason`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum StepDetail {
-    /// What one Indexer's search returned, or what Feeds offered.
+    /// What one indexer's search returned, or what feeds offered.
     Searched {
         indexer_ids: Vec<IndexerId>,
         releases: usize,
         feed: bool,
-        /// The Search terms the search sent.
+        /// The search terms the search sent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terms: Option<String>,
-        /// Why the search failed; absent on a Step stored by an older build.
+        /// Why the search failed; absent on a step stored by an older build.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         failed: Option<SearchFailure>,
     },
-    /// One Release Decide judged.
+    /// One release `decide` judged.
     Judged {
         indexer_id: IndexerId,
-        /// The Level it meets, 1 being best; absent when it meets none.
+        /// The level it meets, 1 being best; absent when it meets none.
         level: Option<usize>,
         /// `Level 1, 2160p`.
         level_name: Option<String>,
         #[serde(default)]
         on_target: bool,
-        /// A Rate, `17.5GB/h`, to the places its Level's ends have; absent when the size is
+        /// A rate, `17.5GB/h`, to the places its level's ends have; absent when the size is
         /// unknown.
         #[serde(default)]
         per_hour: Option<String>,
@@ -612,24 +612,24 @@ pub enum StepDetail {
         /// without a `per_hour`.
         #[serde(default)]
         running_assumed: bool,
-        /// How many Parts it holds: more than one is a season pack or multi-episode file.
+        /// How many parts it holds: more than one is a season pack or multi-episode file.
         parts: usize,
         /// 2 and up for a PROPER or REPACK.
         revision: u8,
-        /// Absent when the Indexer did not say.
+        /// Absent when the indexer did not say.
         seeders: Option<u32>,
-        /// Bytes per Part it holds, the whole Release when it holds none; absent when the
-        /// Indexer did not say.
+        /// Bytes per part it holds, the whole release when it holds none; absent when the
+        /// indexer did not say.
         size: Option<u64>,
         /// Absent when accepted.
         ruled_out: Option<RuledOut>,
-        /// Every Rule's Decision, rejects included.
+        /// Every rule's decision, rejects included.
         rules: Vec<RuleDecision>,
-        /// Against each held file it would replace, Parts that share a verdict as one.
+        /// Against each held file it would replace, parts that share a verdict as one.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         compared: Vec<Comparison>,
         // The rest of what its Tracker said.
-        /// Its Tracker's own torrent id is part of it, so its name alone does not give it;
+        /// Its tracker's own torrent id is part of it, so its name alone does not give it;
         /// absent on a step stored by an older build.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         release_id: Option<ReleaseId>,
@@ -641,7 +641,7 @@ pub enum StepDetail {
         category_language: Option<Language>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         added_dub: Option<Language>,
-        /// The Tracker category it was listed under, as the Tracker names it; absent when it
+        /// The tracker category it was listed under, as the tracker names it; absent when it
         /// gave none, and on a step stored before categories were kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         category: Option<String>,
@@ -653,11 +653,11 @@ pub enum StepDetail {
         #[serde(default, skip_deserializing)]
         ruled_out_words: Option<String>,
     },
-    /// The Release Decide chose, and what set it above the next best.
+    /// The release `decide` chose, and what set it above the next best.
     Chosen {
-        /// Every Release judged, each Indexer's sighting counted.
+        /// Every release judged, each indexer's sighting counted.
         found: usize,
-        /// Distinct names among `found`: a Release two Indexers offered counts once.
+        /// Distinct names among `found`: a release two indexers offered counts once.
         #[serde(default)]
         distinct: usize,
         /// Distinct names among the accepted, the chosen included.
@@ -665,10 +665,10 @@ pub enum StepDetail {
         /// 1 is best.
         level: usize,
         level_name: String,
-        /// Levels in the Profile.
+        /// Levels in the profile.
         levels: usize,
         on_target: bool,
-        /// Its Level takes the largest in range (`Level::takes_largest`: no target): say so, not closeness to a target.
+        /// Its level takes the largest in range (`Level::takes_largest`: no target): say so, not closeness to a target.
         #[serde(default)]
         largest: bool,
         // A retired one is a word an older build ranked by.
@@ -680,31 +680,31 @@ pub enum StepDetail {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next_score: Option<Score>,
     },
-    /// Something better than what is held appeared: the Job collects what else appears
+    /// Something better than what is held appeared: the job collects what else appears
     /// and chooses at `choose_at`.
     // Stored in `step_result` under its old name, which stays.
     #[serde(rename = "collecting")]
     Choosing {
         /// RFC 3339, UTC.
         choose_at: String,
-        /// Distinct Releases that meet a Level and are better, collected so far.
+        /// Distinct releases that meet a level and are better, collected so far.
         releases: usize,
-        /// The best of them so far, and the Level it meets.
+        /// The best of them so far, and the level it meets.
         best: String,
         level_name: String,
     },
     /// Decide took nothing: why, by cause, and the best that missed.
     Missed { missed: Missed },
-    /// Written by an older build, when a Part gave up after too many Refusals in a row: the
-    /// Releases, newest first.
+    /// Written by an older build, when a part gave up after too many refusals in a row: the
+    /// releases, newest first.
     NeedsHelp { release_names: Vec<String> },
-    /// On the refuse step of a person's cancel: the Caller who canceled.
+    /// On the refuse step of a person's cancel: the caller who canceled.
     Canceled { by: String },
     /// On the refuse step of a video refused after download for a cause one of its facts
     /// decides: it against the held file.
     FileCompared { compared: FileComparison },
-    /// On a `step aside` step: the Job that took the Part, and the Caller who picked its
-    /// Release when a person did.
+    /// On a `step aside` step: the job that took the part, and the caller who picked its
+    /// release when a person did.
     TakenOver {
         job_id: JobId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -712,11 +712,11 @@ pub enum StepDetail {
     },
     /// On a `placer` step the disk failed: the system's own words, behind the reason.
     NotPlaced { error: String },
-    /// On a [`CROSS_SEED_STEP`]: the other Tracker.
+    /// On a [`CROSS_SEED_STEP`]: the other tracker.
     CrossSeeded { indexer_id: IndexerId },
-    /// On a [`QUOTA_STEP`]: when the first of its Trackers' spent quotas resets, RFC 3339, UTC.
+    /// On a [`QUOTA_STEP`]: when the first of its trackers' spent quotas resets, RFC 3339, UTC.
     QuotaSpent { resets_at: String },
-    /// On a [`RATE_LIMIT_STEP`]: when the first of its Trackers takes a search again, RFC 3339, UTC.
+    /// On a [`RATE_LIMIT_STEP`]: when the first of its trackers takes a search again, RFC 3339, UTC.
     RateLimited { until: String },
 }
 
@@ -1720,7 +1720,7 @@ fn apply_transition(
             let clearance = match &guard {
                 Some(guard) => guard::clear(transaction, guard, &old.id, &old.part_id, &ids)?,
                 None => {
-                    Clearance::Refused(format!("{}: its Media path changed meanwhile", old.path))
+                    Clearance::Refused(format!("{}: its media path changed meanwhile", old.path))
                 }
             };
             match clearance {
@@ -1860,7 +1860,7 @@ fn taken_over_reason(picked: bool, label: &str) -> String {
     if picked {
         format!("a pick takes {label}")
     } else {
-        format!("another Job takes {label}")
+        format!("another job takes {label}")
     }
 }
 
@@ -2844,12 +2844,12 @@ pub(crate) fn list(
     Ok((jobs, total))
 }
 
-/// A Refusal recorded by a Job.
+/// A refusal recorded by a job.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct JobRefusal {
     pub release_name: String,
     pub reason: String,
-    /// No Refusal of this Job names the Release now, so Decide may take it again.
+    /// No refusal of this job names the release now, so `decide` may take it again.
     pub forgotten: bool,
 }
 
@@ -3734,7 +3734,7 @@ mod tests {
         assert_eq!(
             file.info_hash.as_ref().map(InfoHash::as_str),
             Some("0123456789abcdef0123456789abcdef01234567"),
-            "the Tracker's hash, not the client's id"
+            "the tracker's hash, not the client's id"
         );
         assert_eq!(
             file.info_url.as_deref(),
@@ -4034,7 +4034,7 @@ mod tests {
             ("no longer seeding", own(""), false),
             ("let go of", out("Dune.Taken", ""), true),
             (
-                "let go of before this Release",
+                "let go of before this release",
                 out("Dune.Earlier", ""),
                 false,
             ),

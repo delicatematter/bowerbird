@@ -11,9 +11,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 text_enum! {
-    /// Where a List is read.
+    /// Where a list is read.
     #[derive(PartialOrd, Ord)]
-    pub enum ListSource ("kind of List") {
+    pub enum ListSource ("kind of list") {
         PlexWatchlist = "plex_watchlist",
         Trakt = "trakt",
         Address = "address",
@@ -21,7 +21,7 @@ text_enum! {
 }
 
 /// A list a person follows, defined in `config/lists/<id>.yaml`. Each film and show on it that
-/// Bowerbird does not have becomes a wanted Title.
+/// Bowerbird does not have becomes a wanted title.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["kind", "token", "client_id", "user", "list", "url", "profile", "tags", "enabled"]))]
@@ -53,9 +53,9 @@ pub struct List {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "https://mdblist.com/lists/harbor/sunday-films/json")]
     pub url: Option<String>,
-    /// The Profile a new Title from it gets.
+    /// The profile a new title from it gets.
     pub profile: ProfileId,
-    /// Tags a new Title from it gets.
+    /// Tags a new title from it gets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(example = ["kids"])]
     pub tags: Vec<Tag>,
@@ -147,7 +147,7 @@ impl ConfigKind for List {
         if let Some((field, name)) = self.secret()
             && !name.as_str().ends_with(&format!(".{field}"))
         {
-            refuse(field, &format!("its Secret's name ends in .{field}"));
+            refuse(field, &format!("its secret's name ends in .{field}"));
         }
         match self.kind {
             // Off, it waits for its key: setup brings a list over without one.
@@ -193,7 +193,7 @@ pub fn validate_list(
             Some(InSave::Saved(_) | InSave::Refused) => return Vec::new(),
             Some(InSave::Deleted) => format!("uses {}, which this save removes", list.profile),
             None if profiles.get(&list.profile).is_ok() => return Vec::new(),
-            None => "no such Profile".to_owned(),
+            None => "no such profile".to_owned(),
         };
         vec![ValidationError::new("profile", message)]
     }

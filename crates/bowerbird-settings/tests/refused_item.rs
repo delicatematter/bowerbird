@@ -152,7 +152,7 @@ async fn a_refused_items_secret_field_is_not_answered() {
     assert!(logged.contains("hooks/key.yaml"), "{logged}");
     assert!(!logged.contains(TYPED), "{logged}");
     let last = store.call(|c| event_log::last_id(c)).await.unwrap();
-    assert_eq!(last, None, "a load logged an Event");
+    assert_eq!(last, None, "a load logged an event");
 
     // What the person fixing the file needs: the item, the field and why.
     let items: BTreeMap<&str, &Item> = listed[0]
@@ -164,7 +164,7 @@ async fn a_refused_items_secret_field_is_not_answered() {
         items["key"].errors,
         [ValidationError::new(
             "key",
-            "not a Secret's name under hook.key."
+            "not a secret's name under hook.key."
         )]
     );
     assert_eq!(
@@ -175,7 +175,7 @@ async fn a_refused_items_secret_field_is_not_answered() {
         items["header"].errors,
         [ValidationError::new(
             "headers.X-Token",
-            "not a Secret's name under hook.header."
+            "not a secret's name under hook.header."
         )]
     );
     assert_eq!(

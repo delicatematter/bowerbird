@@ -914,7 +914,7 @@ mod tests {
                 ("/movies/", 5, Some("movies")),
                 ("/standup/", 3, Some("comedy")),
             ],
-            "the input's Media path over the one at /standup; no Media path at /animation or /documentaries"
+            "the input's media path over the one at /standup; no media path at /animation or /documentaries"
         );
     }
 
@@ -991,7 +991,7 @@ mod tests {
                     let bus = EventBus::default();
                     let day = "2026-12-13";
                     // Each is monitored, so its Want takes the first match.
-                    let held = want::of_title(connection, &title.id)?.expect("its Want");
+                    let held = want::of_title(connection, &title.id)?.expect("its want");
                     want::match_title(
                         connection,
                         &bus,
@@ -1245,7 +1245,7 @@ mod tests {
         assert_eq!(
             wanted("The Adventures of Prince Achmed (1926)"),
             None,
-            "held outside every Media path"
+            "held outside every media path"
         );
         assert_eq!((first.wants_added, first.locked), (10, 3), "{first:?}");
         assert_eq!(

@@ -433,7 +433,7 @@ async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
         Some(
             r#"torrents {"episode": "5", "limit": "50", "page": "2", "query": "Mecanajje", "season": "2", "type": "tv"}"#
         ),
-        "the Adapter's next page and its query"
+        "the adapter's next page and its query"
     );
 }
 
@@ -619,7 +619,7 @@ async fn a_feed_page_out_of_order_in_itself_fails() {
     assert!(
         error
             .message
-            .contains("Feed not newest first: Newer.2024.1080p is newer than the Listing above it"),
+            .contains("Feed not newest first: Newer.2024.1080p is newer than the listing above it"),
         "{error:?}"
     );
 }
@@ -685,7 +685,7 @@ async fn an_adapter_never_sees_a_secret_value() {
     let received = serde_json::to_string(&page.next).unwrap();
     let link = page.releases[0].link.as_str().to_owned();
     for (place, text) in [
-        ("what the Adapter received", &received),
+        ("what the adapter received", &received),
         ("the link", &link),
     ] {
         assert!(!text.contains(KEY), "{place}: {text}");
@@ -1309,7 +1309,7 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
             GARBAGE,
             ErrorKind::Unavailable,
             Some(FailingCause::MostlyDropped),
-            "more than half its Listings dropped (1 no_name, 1 no_published_at)",
+            "more than half its listings dropped (1 no_name, 1 no_published_at)",
         ),
         (
             UNSORTED,
@@ -1376,7 +1376,7 @@ async fn a_broken_adapter_names_the_field_and_value() {
         ),
         (
             misdated,
-            r#"Adapter other: parse: more than half its Listings dropped (2 bad_published_at); first: bad_published_at published_at: "1733510620""#,
+            r#"Adapter other: parse: more than half its listings dropped (2 bad_published_at); first: bad_published_at published_at: "1733510620""#,
         ),
     ];
     for (adapter, message) in cases {
@@ -1412,7 +1412,7 @@ async fn a_link_redirect_off_the_hosts_is_not_followed() {
         away.message.contains("http://localhost:")
             && away
                 .message
-                .contains("which is not one of the Tracker's hosts"),
+                .contains("which is not one of the tracker's hosts"),
         "{away:?}"
     );
     let magnet = other.fetch_link(&page.releases[1]).await.unwrap();
@@ -2070,7 +2070,7 @@ fn a_date_ahead_of_now_is_now_and_an_info_url_off_the_hosts_is_left_out() {
     let at = bowerbird_core::date::seconds(releases[0].published_at.as_deref().unwrap()).unwrap();
     assert!((now - 60..=now).contains(&at), "{releases:?}");
     let ahead = std::collections::HashSet::from([releases[0].id.clone()]);
-    assert_eq!(checked.ahead, ahead, "told apart for the Cursor");
+    assert_eq!(checked.ahead, ahead, "told apart for the cursor");
     assert_eq!(
         releases[1].published_at.as_deref(),
         Some("2024-12-06T18:43:40Z")
@@ -2162,7 +2162,7 @@ async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
     assert_eq!(kept.len(), 2);
     assert_eq!(kept[0]["function"], "search_request");
     assert!(run.indexers.get(&IndexerId::new("draft")).is_none());
-    assert!(events.try_recv().is_err(), "no Event");
+    assert!(events.try_recv().is_err(), "no event");
 }
 
 /// BEHAVIORS 9.7: a test sends a saved Tracker's Secrets to its own site only.
@@ -2271,14 +2271,14 @@ async fn an_unsaved_indexer_is_sent_only_the_values_given_with_it() {
             keyed(own, json!({})),
             json!({
                 "field": "tracker.api_key",
-                "message": "saved Secret tracker.draft.key not sent: only a saved Tracker's Secrets are sent. Give its value in `secrets`, or save first",
+                "message": "saved secret tracker.draft.key not sent: only a saved tracker's secrets are sent. Give its value in `secrets`, or save first",
             }),
         ),
         (
             keyed(own, json!({ own: KEY, "tracker.draft.other": "x" })),
             json!({
                 "field": "secrets.tracker.draft.other",
-                "message": "the Tracker names no such Secret",
+                "message": "the tracker names no such secret",
             }),
         ),
     ] {
@@ -2373,7 +2373,7 @@ async fn a_secret_goes_to_its_trackers_own_port_only() {
         ("other", KEYED),
     ])
     .await;
-    let not_the_address = "http://127.0.0.1, which is not the Tracker's address";
+    let not_the_address = "http://127.0.0.1, which is not the tracker's address";
     for id in ["keyed", "tokened"] {
         let error = run.indexer(id).feed_page(None).await.unwrap_err();
         assert!(error.message.contains(not_the_address), "{id}: {error:?}");
@@ -2433,7 +2433,7 @@ async fn a_saved_indexers_feed_page_not_newest_first_fails_as_the_poll_does() {
     assert!(
         error
             .message
-            .contains("Feed not newest first: Newer.2024.1080p is newer than the Listing above it"),
+            .contains("Feed not newest first: Newer.2024.1080p is newer than the listing above it"),
         "{error:?}"
     );
 }
@@ -2528,9 +2528,9 @@ async fn a_look_as_another_tracker_keeps_the_learned_link_keys() {
         "{release:?}"
     );
     for (case, adapter) in [
-        ("an unknown Adapter", "not-written-yet"),
-        ("another Adapter", "public-json"),
-        ("its Adapter, no key", "other"),
+        ("an unknown adapter", "not-written-yet"),
+        ("another adapter", "public-json"),
+        ("its adapter, no key", "other"),
     ] {
         let look = json!({
             "indexer_id": "other",

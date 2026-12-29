@@ -171,16 +171,16 @@ async fn films_and_shows_of_one_name_rank_by_votes_not_by_turns() {
     assert_eq!(
         ids(&found),
         [CARTOON, ART_FILM, OLD_DRAMA, UNVOTED],
-        "votes across Kinds; no votes counts as none"
+        "votes across kinds; no votes counts as none"
     );
-    assert_eq!(source.searches.load(Ordering::Relaxed), 2, "one per Kind");
+    assert_eq!(source.searches.load(Ordering::Relaxed), 2, "one per kind");
 
     let film_only = json!({"kind": "film", "name": "paper moons"});
     let found = call(&registry, "metadata_search", film_only).await;
     assert_eq!(
         ids(&found),
         [ART_FILM, UNVOTED],
-        "a Kind asked is that Kind alone"
+        "a kind asked is that kind alone"
     );
     assert_eq!(source.searches.load(Ordering::Relaxed), 3);
 }
@@ -282,7 +282,7 @@ async fn a_show_without_votes_ranks_by_the_languages_it_is_named_in() {
 
     let found = call(&registry, "metadata_search", json!({"name": "night ferry"})).await;
     assert_eq!(ids(&found), ranked);
-    assert_eq!(source.searches.load(Ordering::Relaxed), 2, "one per Kind");
+    assert_eq!(source.searches.load(Ordering::Relaxed), 2, "one per kind");
 
     // Local search ranks the answers it kept by the same rule, with no call.
     let typed = json!({"local": true, "name": "night ferry"});

@@ -48,7 +48,7 @@ pub const SESSION_USE: &str = "session";
     reason = "a constant, and session_key_is_a_secret_name checks it"
 )]
 pub fn session_key() -> SecretName {
-    SecretName::try_new(SESSION_KEY).expect("a valid Secret name")
+    SecretName::try_new(SESSION_KEY).expect("a valid secret name")
 }
 
 impl SigningKey {

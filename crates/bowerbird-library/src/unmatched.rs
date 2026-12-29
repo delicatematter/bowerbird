@@ -78,7 +78,7 @@ pub(crate) fn check_path(path: &LibraryPath) -> Result<(), OperationError> {
     } else {
         Err(OperationError::new(
             ErrorKind::InvalidInput,
-            format!("{path:?} is not a path inside the Media path"),
+            format!("{path:?} is not a path inside the media path"),
         )
         .with_hint("pass a path as library_unmatched lists it"))
     }
@@ -99,10 +99,10 @@ fn media_path_dir(
 #[serde(deny_unknown_fields)]
 pub struct LibraryAdoptInput {
     pub media_path_id: MediaPathId,
-    /// A video file, or the folder of a `not_imported` show, relative to the Media path as
+    /// A video file, or the folder of a `not_imported` show, relative to the media path as
     /// library_unmatched lists it.
     pub path: LibraryPath,
-    /// What it is looked for and upgraded with. A Title already asked for keeps its own.
+    /// What it is looked for and upgraded with. A title already asked for keeps its own.
     pub profile_id: ProfileId,
     pub kind: Kind,
     /// The film's or show's name.
@@ -110,14 +110,14 @@ pub struct LibraryAdoptInput {
     /// Required for a film.
     #[serde(default)]
     pub year: Option<u16>,
-    /// The Title with these ids is the one, whatever its name.
+    /// The title with these ids is the one, whatever its name.
     #[serde(default)]
     pub ids: ExternalIds,
     /// The episode a file holds. Default: what its name says.
     #[serde(default)]
     pub episode: Option<PartNumber>,
     /// Seasons of a show to want whole, 0 the specials. Default: each one with a file here. They
-    /// join those of the show's other folders imported before; a Want a person set keeps its own.
+    /// join those of the show's other folders imported before; a want a person set keeps its own.
     #[serde(default)]
     pub seasons: Option<BTreeSet<u32>>,
     /// Whether seasons announced later are wanted. Default: true for a show.
@@ -128,7 +128,7 @@ pub struct LibraryAdoptInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibraryAdoptOutput {
     pub title: Title,
-    /// One per Part a file holds. A file whose film or episode has another file already is
+    /// One per part a file holds. A file whose film or episode has another file already is
     /// not in it: library_unmatched lists it `extra_video`.
     pub adopted: Vec<Adopted>,
 }
@@ -144,9 +144,9 @@ pub struct LibraryAdopt {
 impl Operation for LibraryAdopt {
     const NAME: &'static str = "library_adopt";
     const DESCRIPTION: &'static str = "Import a film or show a scan found, or say which one a \
-        video file it could not match is: the files become that Title's, creating the Title if \
-        the Library has none with these ids (or name and year). Pass the kind, name, year and ids \
-        of a metadata_search result. The Title is then wanted: a film, or a show's \
+        video file it could not match is: the files become that title's, creating the title if \
+        the library has none with these ids (or name and year). Pass the kind, name, year and ids \
+        of a metadata_search result. The title is then wanted: a film, or a show's \
         `seasons` and `new_episodes`. Never moves or renames a file, and searches for nothing.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = LibraryAdoptInput;
@@ -208,15 +208,15 @@ impl LibraryAdopt {
         if outside {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("{} leads out of its Media path", input.path),
+                format!("{} leads out of its media path", input.path),
             )
             .with_hint(
-                "a symlink out of a Media path is not followed; put the file itself there",
+                "a symlink out of a media path is not followed; put the file itself there",
             ));
         }
         let bytes = found.map_err(|e| {
             OperationError::new(ErrorKind::NotFound, format!("{}: {e}", input.path))
-                .with_hint("scan the Media path again")
+                .with_hint("scan the media path again")
         })?;
         if !bytes.is_file() || !is_main_video(Path::new(input.path.as_str())) {
             return Err(OperationError::new(
@@ -364,7 +364,7 @@ impl LibraryAdopt {
                 ErrorKind::NotFound,
                 format!("the files of {} are not there any more", input.path),
             )
-            .with_hint("scan the Media path again"));
+            .with_hint("scan the media path again"));
         }
         let by = context.caller.to_string();
         let bus = self.bus.clone();
@@ -420,7 +420,7 @@ fn picked(
     let name = input.name.trim();
     want::picked_title(connection, input.kind, name, input.year, &input.ids)?.ok_or_else(|| {
         StoreError::Conflict(format!(
-            "{name} was removed from the Library; title_create brings it back"
+            "{name} was removed from the library; title_create brings it back"
         ))
     })
 }
@@ -900,7 +900,7 @@ pub(crate) fn settle(
 #[serde(deny_unknown_fields)]
 pub struct LibraryIgnoreInput {
     pub media_path_id: MediaPathId,
-    /// Relative to the Media path; a folder covers everything in it.
+    /// Relative to the media path; a folder covers everything in it.
     pub path: LibraryPath,
     /// Take back a path ignored before, as library_unmatched's `ignored` lists it.
     #[serde(default)]
@@ -926,7 +926,7 @@ pub struct LibraryIgnore {
 
 impl Operation for LibraryIgnore {
     const NAME: &'static str = "library_ignore";
-    const DESCRIPTION: &'static str = "Say a file or folder in a Media path is not media: no \
+    const DESCRIPTION: &'static str = "Say a file or folder in a media path is not media: no \
         library_scan lists or adopts it, or anything under it, again. Changes nothing on disk. \
         Refused for a path that is a media file. A path under an ignored folder comes back only \
         with that folder.";
@@ -958,7 +958,7 @@ impl Operation for LibraryIgnore {
                     if !media_file::titles_at(&transaction, media_path_id, &input.path)?.is_empty()
                     {
                         return Err(StoreError::Conflict(format!(
-                            "{} is a media file; title_delete takes it out of the Library",
+                            "{} is a media file; title_delete takes it out of the library",
                             input.path
                         )));
                     }

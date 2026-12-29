@@ -21,17 +21,17 @@ use crate::their_nothing;
 pub struct LibraryCompared {
     /// Those with anything to count.
     pub media_paths: Vec<MediaPathCompared>,
-    /// Open Wants not matched yet: `missing` counts theirs once they are.
+    /// Open wants not matched yet: `missing` counts theirs once they are.
     pub not_matched: u32,
-    /// Whether an Import read all a Radarr or a Sonarr holds. Until then nothing here is
+    /// Whether an import read all a Radarr or a Sonarr holds. Until then nothing here is
     /// theirs.
     pub read: bool,
 }
 
-/// One Media path's films and episodes.
+/// One media path's films and episodes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct MediaPathCompared {
-    /// Null for what no Title here holds: its files lie under no Media path.
+    /// Null for what no title here holds: its files lie under no media path.
     pub media_path_id: Option<MediaPathId>,
     /// Those Radarr or Sonarr has a file for.
     pub theirs: u32,

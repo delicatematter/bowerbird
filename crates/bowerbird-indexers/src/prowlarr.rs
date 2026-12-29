@@ -33,7 +33,7 @@ const LONGEST_NAME: usize = 100;
 const URL: &str = "prowlarr.url";
 const API_KEY: &str = "prowlarr.api_key";
 
-/// The Prowlarr whose indexers Bowerbird uses as Trackers. Both set, or both
+/// The Prowlarr whose indexers Bowerbird uses as trackers. Both set, or both
 /// null.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -525,7 +525,7 @@ pub struct ProwlarrTestInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ProwlarrTestOutput {
-    /// Null for none stored, or one whose key Secret is unset.
+    /// Null for none stored, or one whose key secret is unset.
     pub prowlarr: Option<Reached>,
 }
 

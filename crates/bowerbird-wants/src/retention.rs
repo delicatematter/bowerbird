@@ -428,7 +428,7 @@ mod tests {
             .await
             .unwrap();
         let (count, holding, not_yet) = left;
-        assert_eq!(count, 3, "the cursor's Event and those after it stay");
+        assert_eq!(count, 3, "the cursor's event and those after it stay");
         assert_eq!(holding, ["jellyfin_sink/home"]);
         assert!(not_yet.is_empty(), "{not_yet:?}");
     }
@@ -552,17 +552,17 @@ mod tests {
         assert_eq!(jobs.len(), 17, "{jobs:?}");
         assert!(
             jobs.iter().any(|job| job == "job_8a"),
-            "a Download seeding out its rule keeps its Job"
+            "a download seeding out its rule keeps its job"
         );
         assert!(
             jobs.iter().any(|job| job == "job_9a"),
-            "a cross-seed's folder keeps the Job that deletes it"
+            "a cross-seed's folder keeps the job that deletes it"
         );
         assert!(
             jobs.iter().any(|job| job == "job_7a"),
-            "a placing row keeps its Job"
+            "a placing row keeps its job"
         );
-        assert_eq!(rows, jobs, "no step result or job_part outlives its Job");
+        assert_eq!(rows, jobs, "no step result or job_part outlives its job");
     }
 
     #[tokio::test]
@@ -977,7 +977,7 @@ mod tests {
             };
             assert_eq!(title, expected, "{case}, a day after");
             assert_eq!(!orders.is_empty(), keeps_status, "{case}, its orders");
-            assert_eq!(parts, whole.2, "{case}, its Parts");
+            assert_eq!(parts, whole.2, "{case}, its parts");
         }
     }
 
@@ -997,7 +997,7 @@ mod tests {
         });
         let (gone, again, filled) = asking.await.unwrap();
         assert!(gone.is_empty(), "nothing looks up a removed show: {gone:?}");
-        assert_eq!(again.title.id, id, "the same Title comes back");
+        assert_eq!(again.title.id, id, "the same title comes back");
         let due = (filled.iter())
             .any(|(title, at)| title.id == id && *at + METADATA_UNREFRESHED_LIMIT <= later);
         assert!(due, "due for a refresh by age at once: {filled:?}");

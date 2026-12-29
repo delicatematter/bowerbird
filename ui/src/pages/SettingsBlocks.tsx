@@ -677,8 +677,9 @@ export function ConfigList({ kind }: { kind: string }) {
   const [saves, setSaves] = useState(0);
   const one = configKindOne(kind) ?? kind;
   const many = configKindMany(kind) ?? kind;
+  const heading = capitalized(many);
   const tip = `connections.${kind}`;
-  const head = <ListHead title={tipText(tip) ? <>{many} <Help tip={tip} about={many} /></> : many} add={<ButtonPrimary onClick={() => setOpen({})}>{`Add ${one}`}</ButtonPrimary>} />;
+  const head = <ListHead title={tipText(tip) ? <>{heading} <Help tip={tip} about={heading} /></> : heading} add={<ButtonPrimary onClick={() => setOpen({})}>{`Add ${one}`}</ButtonPrimary>} />;
   if (list.status !== "ready") {
     return (
       <>
@@ -959,7 +960,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const drafted = draft.items[`${kind}/${id}`];
   const dirty = adding ? name !== "" || (fields !== undefined && !same(drafted?.item, start)) : draft.changes > 0;
   const ready = !!fields && id !== "";
-  const named = configItemWords(kind, id) ?? id;
+  const named = capitalized(configItemWords(kind, id) ?? id);
   const label = adding ? `Add ${one}` : named;
   const submit = adding ? (`Add ${one}` as const) : "Save";
   const list_item = (drafted?.item ?? file?.item ?? start) as Partial<List> | undefined;
@@ -1077,7 +1078,7 @@ export function MediaPaths(props: {
   const failed = [loaded, list, schema].find((load) => load.status === "failed");
   // An unreadable Library file is fixed on disk, not here.
   const addable = list.status === "ready" && schema.status === "ready" && savedItem?.item !== null;
-  const add = addable && <ButtonPrimary onClick={() => setOpen({})}>Add Media path</ButtonPrimary>;
+  const add = addable && <ButtonPrimary onClick={() => setOpen({})}>Add media path</ButtonPrimary>;
   const changes = held && libraryChanges(held.from, held.item);
   const body = () => {
     if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
@@ -1153,7 +1154,7 @@ export function MediaPaths(props: {
       <>
         {refused && <ErrorBox error={refused} />}
         {ids.length === 0 ? (
-          <Empty title="No Media paths" />
+          <Empty title="No media paths" />
         ) : (
           <PathTable
             placed={placed}
@@ -1331,7 +1332,7 @@ function PathTable(props: {
                 <td className="row-actions">
                   {ordered && <MoveArrows name={id} movable={editable} up={props.move(one, -1)} down={props.move(one, 1)} moved={props.moving?.id === id ? props.moving : undefined} onFocused={props.onFocused} />}
                   {edit && (
-                    <button type="button" aria-label={`Edit Media path ${id}`} onClick={edit}>
+                    <button type="button" aria-label={`Edit media path ${id}`} onClick={edit}>
                       Edit
                     </button>
                   )}
@@ -1403,7 +1404,7 @@ function PathTags({ one, last }: { one: Placed; last: RuleKind[] }) {
       ))}
       {more.length > 0 && (
         <span className="nowrap type-small">
-          <Help text={more.join(", ")} about={one.id} head={shown > 0 ? `+${more.length} more` : countOf(more.length, "Tag")} label={`${countOf(more.length, shown > 0 ? "more Tag" : "Tag")} on ${one.id}`} />
+          <Help text={more.join(", ")} about={one.id} head={shown > 0 ? `+${more.length} more` : countOf(more.length, "tag")} label={`${countOf(more.length, shown > 0 ? "more tag" : "tag")} on ${one.id}`} />
         </span>
       )}
       {last.length > 0 && (
@@ -1439,10 +1440,10 @@ function RemovePath({ entry, others, held, onRemove }: { entry: Placed; others: 
   const { status } = entry;
   // The one left alone takes everything.
   const untaken = others.length === 1 ? [] : RULE_KINDS.filter((kind) => takes(entry, kind) && !others.some((other) => takes(other, kind)));
-  const refused = held ? untaken.map((kind) => `no Media path takes ${kindsWord(kind)}`) : (status?.remove_refused ?? []);
+  const refused = held ? untaken.map((kind) => `no media path takes ${kindsWord(kind)}`) : (status?.remove_refused ?? []);
   const has = status && status.held.files > 0 ? status.held : undefined;
   return (
-    <BinButton word="Remove" what={`Media path ${entry.id}`} refused={refused.length > 0 ? refusalWords(refused) : undefined} text={has && `${countOf(has.titles, "Title")} · on disk · in Library · not scanned`} onDelete={onRemove} />
+    <BinButton word="Remove" what={`media path ${entry.id}`} refused={refused.length > 0 ? refusalWords(refused) : undefined} text={has && `${countOf(has.titles, "title")} · on disk · in library · not scanned`} onDelete={onRemove} />
   );
 }
 
@@ -1582,9 +1583,9 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const folderReady = folder !== "" && (savedHere || (checks[folder]?.folder === true && !overlaps));
   return (
     <DraftDialog
-      label={adding ? "Add Media path" : id}
+      label={adding ? "Add media path" : id}
       dirty={adding ? !same(added, blank) : draft.changes > 0}
-      submit={adding ? "Add Media path" : "Save"}
+      submit={adding ? "Add media path" : "Save"}
       ready={id !== "" && folderReady && downloadsReady && lacking(current, value ?? {}).length === 0}
       onClose={() => props.onDone(false)}
     >
@@ -1695,14 +1696,14 @@ function PathTagsRow({ tags, known, needed, told, changed, error, onChange }: { 
             return (
               <li key={words} className="tag">
                 {words}
-                <ButtonLink label={`Remove Tag ${words}`} confirm={deleteOf(`Tag ${words}`, "Remove")} onClick={() => onChange(tags.filter((other) => other !== entry))}>
+                <ButtonLink label={`Remove tag ${words}`} confirm={deleteOf(`tag ${words}`, "Remove")} onClick={() => onChange(tags.filter((other) => other !== entry))}>
                   ×
                 </ButtonLink>
               </li>
             );
           })}
           <li className="tag-add">
-            <TagsBox label="Add Tag" placeholder="Add Tag" typed={typed} known={known} has={(tag) => has([tag])} invalid={tooLong} onType={setTyped} onEnter={add} />
+            <TagsBox label="Add tag" placeholder="Add tag" typed={typed} known={known} has={(tag) => has([tag])} invalid={tooLong} onType={setTyped} onEnter={add} />
           </li>
         </ul>
         {shown && <FieldError>{shown}</FieldError>}

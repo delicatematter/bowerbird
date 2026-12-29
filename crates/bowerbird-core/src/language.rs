@@ -13,7 +13,7 @@ pub struct LanguagePoints {
     /// The language, or `original` for the film's or show's own.
     #[schemars(schema_with = "chosen_language")]
     pub language: Language,
-    /// Added to the score of a Release or file in this language.
+    /// Added to the score of a release or file in this language.
     #[serde(default = "LanguagePoints::default_points")]
     pub points: i32,
 }

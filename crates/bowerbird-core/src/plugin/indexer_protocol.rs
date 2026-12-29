@@ -81,8 +81,8 @@ pub trait IndexerProtocol: Send + Sync {
     ) -> BoxFuture<'a, Result<FetchedLink, OperationError>>;
 }
 
-/// Where the next Feed page starts, as the Indexer said: an offset, a page number or a
-/// site's own token. Only the Indexer that gave it reads it.
+/// Where the next feed page starts, as the indexer said: an offset, a page number or a
+/// site's own token. Only the indexer that gave it reads it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct PageToken(pub serde_json::Value);
@@ -122,13 +122,13 @@ impl FailingCause {
             Self::LinkRefused => "links refused",
             Self::Refused => "signed out",
             Self::Changed => "site changed",
-            Self::MostlyDropped => "most Listings dropped",
+            Self::MostlyDropped => "most listings dropped",
         }
     }
 }
 
 crate::text_enum! {
-    /// Why the contract check dropped a Listing.
+    /// Why the contract check dropped a listing.
     #[derive(PartialOrd, Ord)]
     pub enum DropReason ("drop reason") {
         /// No `name`, or an empty one.
@@ -177,7 +177,7 @@ impl fmt::Debug for TorrentFile {
     }
 }
 
-/// What the Search stage asks every Indexer. A protocol uses the ids when its Indexer
+/// What the search stage asks every indexer. A protocol uses the ids when its indexer
 /// supports them and falls back to the name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SearchQuery {
@@ -190,10 +190,10 @@ pub struct SearchQuery {
     pub season: Option<u32>,
     #[serde(default)]
     pub number: Option<u32>,
-    /// A daily show's Part, `YYYY-MM-DD`, searched instead of its season and number.
+    /// A daily show's part, `YYYY-MM-DD`, searched instead of its season and number.
     #[serde(default)]
     pub air_date: Option<String>,
-    /// An anime Part's number counting across seasons.
+    /// An anime part's number counting across seasons.
     #[serde(default)]
     pub absolute: Option<u32>,
 }

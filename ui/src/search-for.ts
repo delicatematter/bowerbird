@@ -25,4 +25,4 @@ export function writeSearchFor({ on, tags }: SearchFor, served: readonly string[
 }
 
 /** What the row refuses, in words; the save waits for it. */
-export const searchForRefusal = ({ on, tags }: SearchFor) => (on.length === 0 ? "films, shows or both" : tags?.length === 0 ? "at least one Tag" : undefined);
+export const searchForRefusal = ({ on, tags }: SearchFor) => (on.length === 0 ? "films, shows or both" : tags?.length === 0 ? "at least one tag" : undefined);

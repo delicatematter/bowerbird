@@ -147,7 +147,7 @@ export function Library() {
       <section>
         <PageHead
           title="Library"
-          summary={whole && countOfWhole(whole.length, undefined, "Title")}
+          summary={whole && countOfWhole(whole.length, undefined, "title")}
           actions={
             <>
               <ScanHead mediaPath="" />
@@ -167,7 +167,7 @@ export function Library() {
   if (filters.profile) profiles.add(filters.profile);
   // With no Title at all there is nothing to filter or sort.
   const none = total === 0 && !chipped;
-  const summary = total !== undefined && countOfWhole(total, filtered ? whole?.length : undefined, "Title");
+  const summary = total !== undefined && countOfWhole(total, filtered ? whole?.length : undefined, "title");
   // A sort only Organize or watch data has reads as the default without it.
   const sortKept = filters.sort === FINDINGS_SORT.value ? filters.organize : watching || filters.sort !== WATCHED_SORT.value;
   const sortShown = sortKept ? filters.sort : SORTS[0].value;
@@ -182,11 +182,11 @@ export function Library() {
               <Choice label="State" value={filters.state} options={STATES} onChange={(state) => setFilters({ state })} />
               <TextFilter
                 label="Tag"
-                placeholder="Any Tag"
+                placeholder="Any tag"
                 value={tagsText(filters.tags)}
                 onChange={(tags) => setFilters({ tags: tagsOf(tags) })}
                 read={(text) => (whole ? knownTagsOf(text, knownTags) : tagsText(tagsOf(text)))}
-                takes="a Tag some Title has"
+                takes="a tag some title has"
                 suggest={(typed) => tagSuggestions(typed, knownTags)}
               />
               <Choice
@@ -198,7 +198,7 @@ export function Library() {
               <Choice
                 label="Profile"
                 value={filters.profile}
-                options={[{ label: "Any Profile", value: "" }, ...[...profiles].map((id) => ({ label: id, value: id }))]}
+                options={[{ label: "Any profile", value: "" }, ...[...profiles].map((id) => ({ label: id, value: id }))]}
                 onChange={(profile) => setFilters({ profile })}
               />
               <TextFilter
@@ -308,7 +308,7 @@ function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | und
     <section>
       {head}
       {props.bar}
-      {empty && (props.clear ? <NoMatches clear={props.clear} /> : <Empty title="No Titles" />)}
+      {empty && (props.clear ? <NoMatches clear={props.clear} /> : <Empty title="No titles" />)}
       <ul className="grid">
         {cards.map((summary) => (
           <TitleCard key={summary.title.id} summary={summary} noMatch={props.noMatch.has(summary.title.id)} />
@@ -329,13 +329,13 @@ function OrganizeLibrary(props: Shared & { onDoctor: () => void }) {
   return (
     <section className="organizer-page fill-window">
       <PageHead
-        title="Organize Library"
+        title="Organize library"
         summary={props.summary}
         actions={
           <>
             <ScanHead key={props.mediaPath} mediaPath={props.mediaPath} scan={false} />
             <button type="button" onClick={() => props.setFilters({ organize: false })}>
-              Back to Library
+              Back to library
             </button>
           </>
         }

@@ -480,7 +480,7 @@ impl Settings {
             let mut errors: Vec<SettingsError> = (not_names.iter())
                 .map(|key| SettingsError::Invalid {
                     origin: self.origin_of(key),
-                    message: format!("not a Secret's name under {own}"),
+                    message: format!("not a secret's name under {own}"),
                     key: key.clone(),
                 })
                 .collect();

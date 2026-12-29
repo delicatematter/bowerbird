@@ -71,7 +71,7 @@ impl MetadataSource for FakeMetadataSource {
         });
         let result = found
             .cloned()
-            .ok_or_else(|| OperationError::new(ErrorKind::NotFound, "no Title with these ids"));
+            .ok_or_else(|| OperationError::new(ErrorKind::NotFound, "no title with these ids"));
         future::ready(result).boxed()
     }
 
@@ -213,7 +213,7 @@ pub fn magnet_link(release: &Release) -> BoxFuture<'_, Result<FetchedLink, Opera
     } else {
         Err(OperationError::new(
             ErrorKind::InvalidInput,
-            "this Tracker cannot fetch a torrent link",
+            "this tracker cannot fetch a torrent link",
         ))
     };
     future::ready(fetched).boxed()

@@ -161,7 +161,7 @@ export function levelRefusals(draft: Draft): Record<string, string> {
   const refused: Record<string, string> = {};
   for (const [id, profile] of Object.entries(draft.profiles)) {
     if (profile?.tolerance != null && percentValue(profile.tolerance) === null) refused[`profile/${id}/tolerance`] = A_NUMBER;
-    if (profile?.levels.length === 0) refused[`profile/${id}/levels`] = "at least one Level";
+    if (profile?.levels.length === 0) refused[`profile/${id}/levels`] = "at least one level";
     profile?.levels.forEach(({ min, target, max }, index) => {
       const at = `profile/${id}/levels.${index}`;
       for (const [end, rate] of Object.entries({ min, target, max })) if (rate != null && rateBytes(rate) === null) refused[`${at}.${end}`] = A_NUMBER;
@@ -185,7 +185,7 @@ export function refusedValue(draft: Draft, { kind, id, field }: SaveFieldError):
 export function removalOf(id: string, draft: Draft, saved: Saved, refused: string[]): "nothing" | "remove" | { why: string[] } {
   if (draft.profiles[id] === null) return "nothing";
   const isDefault = draft.default === id || saved.draft.default === id;
-  const why = [...(isDefault ? ["the default Profile"] : []), ...refused];
+  const why = [...(isDefault ? ["the default profile"] : []), ...refused];
   return why.length > 0 ? { why } : "remove";
 }
 

@@ -19,20 +19,20 @@ use crate::job;
 pub struct Refusal {
     pub id: RefusalId,
     pub part_id: PartId,
-    /// The Job that refused it; its step results say more.
+    /// The job that refused it; its step results say more.
     pub job_id: JobId,
     pub release_id: ReleaseId,
     pub release_name: String,
-    /// The Download's id in the client, a torrent's info hash; absent when it never got one.
+    /// The download's id in the client, a torrent's info hash; absent when it never got one.
     pub client_download_id: Option<ClientDownloadId>,
     pub reason: String,
     /// RFC 3339, UTC.
     pub refused_at: String,
-    /// Blocked: who canceled its Download, or picked another over it; `bowerbird` when stuck. Best skips it
-    /// for the whole Title, and a pick may still take it.
+    /// Blocked: who canceled its download, or picked another over it; `bowerbird` when stuck. Best skips it
+    /// for the whole title, and a pick may still take it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<String>,
-    /// A season pack whose file list is Unsure. Best skips it, and a pick may
+    /// A season pack whose file list is unsure. Best skips it, and a pick may
     /// still take it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsure: bool,
@@ -271,8 +271,8 @@ mod tests {
         assert_eq!(
             names(&parts[0]),
             ["pack", "short"],
-            "the Part it was refused for"
+            "the part it was refused for"
         );
-        assert_eq!(names(&parts[1]), ["pack"], "another Part of the Title");
+        assert_eq!(names(&parts[1]), ["pack"], "another part of the title");
     }
 }

@@ -52,7 +52,7 @@ fn config(dir: &Path, store: &Store) -> Config {
         secrets,
     );
     let own_folders =
-        bowerbird_library::OwnFolders::state(dir).with("the Config folder", config_dir);
+        bowerbird_library::OwnFolders::state(dir).with("the config folder", config_dir);
     config.kind::<bowerbird_core::Profile>().unwrap();
     config
         .kind_checked(
@@ -264,7 +264,7 @@ async fn a_refused_items_typed_value_is_never_shown_back() {
         assert!(!refused.contains(NUMBER), "{text}\n{refused}");
 
         let last = store.call(|c| event_log::last_id(c)).await.unwrap();
-        assert_eq!(last, None, "a refusal logged an Event");
+        assert_eq!(last, None, "a refusal logged an event");
     }
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("ignoring invalid config item"), "{logged}");

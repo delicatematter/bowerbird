@@ -73,7 +73,7 @@ impl Engine {
                 let engine = engine.clone();
                 tokio::spawn(async move {
                     if let Err(error) = engine.judged_library().await {
-                        tracing::warn!(%error, "judging the Library for the next page");
+                        tracing::warn!(%error, "judging the library for the next page");
                     }
                 });
             }

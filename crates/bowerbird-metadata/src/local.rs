@@ -486,7 +486,7 @@ mod tests {
         assert_eq!(later.len(), 8);
         assert!(
             later.iter().any(|found| found.known.is_some()),
-            "the Library row is still listed"
+            "the library row is still listed"
         );
     }
 

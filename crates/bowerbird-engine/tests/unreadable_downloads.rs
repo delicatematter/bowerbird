@@ -192,7 +192,7 @@ async fn a_download_bowerbird_cannot_see_refuses_nothing_and_is_placed_once_it_c
         h.engine.tick().await.unwrap();
         assert_eq!(h.taken(), [NAME], "{file}: mapped, not sent again");
         let removed = h.client.removed();
-        assert_eq!(removed, Vec::new(), "{file}: mapped, the Download stays");
+        assert_eq!(removed, Vec::new(), "{file}: mapped, the download stays");
         let state = part_state(&h, &part).await;
         assert_eq!(state, PartState::Available, "{file}: mapped");
         assert_eq!(h.files().len(), 1, "{file}: mapped: {:?}", h.files());
@@ -219,6 +219,6 @@ async fn a_damaged_file_bowerbird_can_read_still_refuses_its_release() {
                 .any(|s| s.starts_with(&format!("{step} Rejected: "))),
             "{file}: {steps:#?}"
         );
-        assert_eq!(h.taken().len(), 2, "{file}: the next Release is taken");
+        assert_eq!(h.taken().len(), 2, "{file}: the next release is taken");
     }
 }

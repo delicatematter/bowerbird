@@ -1124,7 +1124,7 @@ async fn with_no_document_the_built_in_defaults_hold() {
         1,
         "asked again only after a minute"
     );
-    assert_eq!(relay.seen().len(), 1, "then the File cache");
+    assert_eq!(relay.seen().len(), 1, "then the file cache");
     let keys = tmdb_keys.lock().expect("keys").clone();
     assert_eq!(keys, [RELAY_TMDB_KEY], "every path served, as before");
 }
@@ -1173,7 +1173,7 @@ async fn a_relay_that_says_bowerbird_is_too_old_is_not_asked_again_and_one_warni
     assert_eq!(
         keys,
         [OWN_TMDB_KEY],
-        "then the own key, then its File cache"
+        "then the own key, then its file cache"
     );
     let warnings = ok(&app, "warning_list", json!({})).await;
     let raised = too_old(&warnings);

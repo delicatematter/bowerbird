@@ -4,7 +4,7 @@ Each folder holds answers recorded from one download client. Its README says wha
 
 ## Record an answer
 
-Put every new answer through the Fixture scrubber, which writes it into the folder you name:
+Put every new answer through the fixture scrubber, which writes it into the folder you name:
 
 ```
 cargo run -p bowerbird-http --features testing --example scrub -- crates/bowerbird-indexers/tests/fixtures/<client>/recorded-<version> <answer.json>...

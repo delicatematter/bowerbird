@@ -11,14 +11,14 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// A Title's plays, as pages read them.
+/// A title's plays, as pages read them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WatchData {
     /// RFC 3339, UTC: the latest play by any user; null when it was marked played with no
     /// play.
     #[serde(default)]
     pub at: Option<String>,
-    /// Its held Parts played: 1 for a watched film; for a show, of its `parts_available`.
+    /// Its held parts played: 1 for a watched film; for a show, of its `parts_available`.
     #[serde(default)]
     pub parts: u32,
 }

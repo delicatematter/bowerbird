@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { A_NUMBER, everyError } from "../src/words.ts";
 import { numbersIn } from "./numbers-in.ts";
 
-test("a minute and up is a Schedule's time; less, or not a length of time, is refused", () => {
+test("a minute and up is a schedule's time; less, or not a length of time, is refused", () => {
   for (const when of ["1m", "15m", "6h", "1d", "60s", "1w2d"]) assert.equal(everyError(when), undefined, when);
   const tooShort = everyError("59s");
   const tooLong = everyError("366d");

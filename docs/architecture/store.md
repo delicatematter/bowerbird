@@ -17,18 +17,18 @@ The start takes a lock, checks the tables, adds what is missing, and rewrites a 
 **Because:** the database stays small and easy to back up, and a cache can be deleted without a thought.
 
 ### File cache expiry by modification time
-**Chose:** each File cache has one time to live, checked against each file's modification time. A sweep every 10 minutes enforces the size cap and deletes the oldest files first.
+**Chose:** each file cache has one time to live, checked against each file's modification time. A sweep every 10 minutes enforces the size cap and deletes the oldest files first.
 **Over:** an expiry header in each file; an index; eviction on every write.
 **Because:** a read needs only `stat`, the sweep never opens a file, and a crash leaves nothing to repair. The cost: a cache can go over its cap until the next sweep.
 **Revisit if:** a source needs its own lifetime per response (`Cache-Control`), or a cache grows so fast between sweeps that it matters.
 
-### No Backups of its own
+### No backups of its own
 **Chose:** whatever backs up the machine backs up Bowerbird (BEHAVIORS.md 9.5).
 
 - The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm`, `config/` and the settings files. The cache folder can be lost.
 - A snapshot (ZFS, btrfs, LVM) must take all three database files at one instant.
 
-**Over:** a `backup` Schedule and its operations.
+**Over:** a `backup` schedule and its operations.
 **Because:** it is not a core job. A copy of a live database, or of its three files at different moments, can be broken.
 **Revisit if:** people run Bowerbird where nothing backs up the disk.
 
@@ -54,7 +54,7 @@ Each document kind has its own read and write functions, over `record::get` and 
 **Over:** a wipe at each shape change; no upgrade test.
 **Because:** an upgrade must never cost people their state. The fixture stands in for their stores: capturing it again hides the very change that would refuse them.
 
-A key in a Config item or in `settings.yaml` is not a stored record: a removed or renamed one refuses the start unless the start rewrites it ([settings.md](settings.md#a-key-no-field-names-refuses-the-start)).
+A key in a config item or in `settings.yaml` is not a stored record: a removed or renamed one refuses the start unless the start rewrites it ([settings.md](settings.md#a-key-no-field-names-refuses-the-start)).
 
 ### Open refuses a store whose tables differ
 **Chose:** at open, the files run in a fresh in-memory database, and each table there is compared with the store's by what SQLite's pragmas report.
@@ -70,17 +70,17 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 **Revisit if:** a CHECK or trigger change needs catching: the pragmas show neither.
 
 ### Append-only enforced by triggers
-**Chose:** triggers on `event` abort every update, and every delete of an Event less than a day old.
-**Over:** a convention; no delete trigger, for Retention's sake.
+**Chose:** triggers on `event` abort every update, and every delete of an event less than a day old.
+**Over:** a convention; no delete trigger, for retention's sake.
 **Because:** it costs nothing and catches the mistake where it is made. Retention keeps at least a day (`pruning.keep_activity`), so it can still delete.
 
-### The Job state `cancelled` is rewritten as `canceled` at open
-**Chose:** each open rewrites the Job state `cancelled` an older build wrote.
+### The job state `cancelled` is rewritten as `canceled` at open
+**Chose:** each open rewrites the job state `cancelled` an older build wrote.
 **Over:** an alias that takes both spellings.
 **Because:** an alias would keep two spellings of one word forever.
 
-### No UNIQUE index on a Title's external ids
-**Chose:** `find_title` and the insert run in one store call, so creating a Title never doubles an external id. When a match or refresh learns an id another Title holds, it takes that Title in or leaves the id off ([matching.md](matching.md)).
+### No UNIQUE index on a title's external ids
+**Chose:** `find_title` and the insert run in one store call, so creating a title never doubles an external id. When a match or refresh learns an id another title holds, it takes that title in or leaves the id off ([matching.md](matching.md)).
 **Over:** a UNIQUE index per id source on `title`.
 **Because:** there is one writing connection, so nothing runs between the find and the insert. [`one_title.rs`](../../crates/bowerbird-engine/tests/one_title.rs) races `title_create` against itself, a scan and an import.
 **Revisit if:** the store gains a second connection that writes.
@@ -90,7 +90,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 ### One process opens the store
 **Chose:** `serve` takes an exclusive system lock on `bowerbird.lock` in the state folder before it touches anything there. A second `serve` on the folder exits at once. The database is opened and checked at start, so a bad path or an outdated store fails the start. There is no busy timeout and no `IMMEDIATE` open.
 **Over:** a pid file, which is stale after a crash; waiting for the lock; a lock inside SQLite.
-**Because:** two Bowerbirds on one folder would both take Tasks, run Schedules and write the database. The system drops the lock when the process dies.
+**Because:** two Bowerbirds on one folder would both take tasks, run schedules and write the database. The system drops the lock when the process dies.
 **Revisit if:** the state folder sits on a network file system whose locks do not hold across machines.
 
 ### One writer connection, and four readers for long reads
@@ -103,28 +103,28 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 | `Store::read` | the first free of four `query_only` ones; each call sees one snapshot | what a page reads, like `title_list`, `title_read` and `release_rank` |
 
 **Over:** one connection for everything; one reader; a pool (`r2d2`); `tokio-rusqlite`.
-**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. The sign-in check has its own, or every small call waits for the slowest write. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side. Four, because a Title's page sends several reads at once. The cost: a fifth waits.
+**Because:** with one connection, every request waited for the library's list, even the check that signs a request in. The sign-in check has its own, or every small call waits for the slowest write. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the library reads its list in two pages side by side. Four, because a title's page sends several reads at once. The cost: a fifth waits.
 **Revisit if:** five long reads often run at once.
 
-### What the whole Library is judged from is kept until it changes
-**Chose:** `Store::read_kept` returns its last answer while every table it read is as it was. `Store::call_kept` does the same for a round that writes. SQLite's authorizer names the tables, an update hook on the writer counts changes to each, and a key holds what is not in the store, such as the Profiles.
-- The engine keeps each Want's Parts and judged files this way. The Wants page, one Want and the worker's searches share one read.
-- A Library page takes what is up to date and never waits. When something is out of date it reads its own rows and starts the judging, so the next page finds it.
+### What the whole library is judged from is kept until it changes
+**Chose:** `Store::read_kept` returns its last answer while every table it read is as it was. `Store::call_kept` does the same for a round that writes. SQLite's authorizer names the tables, an update hook on the writer counts changes to each, and a key holds what is not in the store, such as the profiles.
+- The engine keeps each want's parts and judged files this way. The Wants page, one want and the worker's searches share one read.
+- A library page takes what is up to date and never waits. When something is out of date it reads its own rows and starts the judging, so the next page finds it.
 - The hook does not see a `DELETE` with no `WHERE`, or a write by another process.
 
 **Over:** judging every file on each request; a time limit on the answer; a list of tables kept by hand.
-**Because:** opening one Want judged every Want's files to forecast its next search, about a second on a library of some hundreds of Titles. A Library mostly does not change between two requests. An answer kept for a time would show old states, and a list by hand misses a table one day.
-**Revisit if:** the Parts change so often that most requests judge again.
+**Because:** opening one want judged every want's files to forecast its next search, about a second on a library of some hundreds of titles. A library mostly does not change between two requests. An answer kept for a time would show old states, and a list by hand misses a table one day.
+**Revisit if:** the parts change so often that most requests judge again.
 
 ### `/health` does not wait for the writer
 **Chose:** `/health` counts a busy writer as answering. A poisoned store, or one that fails a query, still answers 503.
 **Over:** a query that waits its turn on the writer.
-**Because:** after a start, the choices waiting in Shadow are judged again on the writer. The readiness probe timed out behind them for minutes, and a proxy in front served 404.
+**Because:** after a start, the choices waiting in shadow are judged again on the writer. The readiness probe timed out behind them for minutes, and a proxy in front served 404.
 
 ### Each reader keeps 16 MB of the database in memory
 **Chose:** `PRAGMA cache_size` of 16 MB on the `query_only` connections. The writer keeps SQLite's 2 MB.
 **Over:** SQLite's 2 MB everywhere; 64 MB, which was no faster.
-**Because:** a Library page walks the same Parts and files once a statement, and a used database scatters them over more than 2 MB. On a well-used database, reading a few hundred Titles took 49 ms with 2 MB and 36 ms with 16. The cost: up to 80 MB across the five connections.
+**Because:** a library page walks the same parts and files once a statement, and a used database scatters them over more than 2 MB. On a well-used database, reading a few hundred titles took 49 ms with 2 MB and 36 ms with 16. The cost: up to 80 MB across the five connections.
 **Revisit if:** memory is short, or a page of a larger library slows down again.
 
 ### SQLite's temporary storage is in memory
@@ -135,7 +135,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 
 ## Indexes
 
-A query uses an expression index only when it spells the expression exactly as the index does. Unless an entry says otherwise, the times are from a made store of 5,000 Titles, 50,000 Parts and 60,000 files.
+A query uses an expression index only when it spells the expression exactly as the index does. Unless an entry says otherwise, the times are from a made store of 5,000 titles, 50,000 parts and 60,000 files.
 
 ### A media file's liveness is read from expression indexes
 **Chose:** expression indexes on "not replaced and not gone" ([tables.sql](../../crates/bowerbird-library/tables.sql)).
@@ -151,20 +151,20 @@ A query uses an expression index only when it spells the expression exactly as t
 
 **Revisit if:** EXPLAIN QUERY PLAN shows a busy `media_file` query reading the body.
 
-### The Library's rare marks are read from partial indexes
-**Chose:** `media_file_live_arrived` holds when each Part's live files arrived, so the Recently added order of every Title reads no table row. `media_file_live_not_found`, `media_file_live_unchecked` and `part_download` hold only the few rows with a mark: files marked not found, unfinished files, and Parts in a Download.
-**Over:** reading every file's and Part's body for a mark few carry.
-**Because:** a `title_list` page of 500 shows read 35,000 bodies for them, 15 to 32 ms per mark. With the indexes each takes under 5 ms. `media_file_live_unchecked` keeps the order of `media_file_live_bytes`, which decides the reason a Title with several unfinished files shows. The cost: a write that sets or clears a mark updates its index.
+### The library's rare marks are read from partial indexes
+**Chose:** `media_file_live_arrived` holds when each part's live files arrived, so the Recently added order of every title reads no table row. `media_file_live_not_found`, `media_file_live_unchecked` and `part_download` hold only the few rows with a mark: files marked not found, unfinished files, and parts in a download.
+**Over:** reading every file's and part's body for a mark few carry.
+**Because:** a `title_list` page of 500 shows read 35,000 bodies for them, 15 to 32 ms per mark. With the indexes each takes under 5 ms. `media_file_live_unchecked` keeps the order of `media_file_live_bytes`, which decides the reason a title with several unfinished files shows. The cost: a write that sets or clears a mark updates its index.
 **Revisit if:** most files carry a mark.
 
-### A Media path's Titles are counted from a third liveness index
-**Chose:** `media_file_live_media_path_part`: live files by Media path with their Part, for `media_path_list`'s `held`.
+### A media path's titles are counted from a third liveness index
+**Chose:** `media_file_live_media_path_part`: live files by media path with their part, for `media_path_list`'s `held`.
 **Over:** the two other liveness indexes alone.
-**Because:** neither has both `media_path_id` and `part_id`, so every live file's row was read: 64 ms, against 36 ms with this index. What is left is the Part join and finding the distinct pairs, which are worked out once for both counts. The cost: one more index entry per file written.
+**Because:** neither has both `media_path_id` and `part_id`, so every live file's row was read: 64 ms, against 36 ms with this index. What is left is the part join and finding the distinct pairs, which are worked out once for both counts. The cost: one more index entry per file written.
 **Revisit if:** `held` passes 50 ms.
 
-### An Event's Title is read from an expression index
-**Chose:** `event_title`, for `event_list`'s `title_id`. It covers the Title's id wherever an Event keeps it (`title`, `want.title` or `warning.title`), then `seq`.
+### An event's title is read from an expression index
+**Chose:** `event_title`, for `event_list`'s `title_id`. It covers the title's id wherever an event keeps it (`title`, `want.title` or `warning.title`), then `seq`.
 **Over:** a `title_id` column on `event`; no index.
-**Because:** a column would change a kept table and be null on every older row, while the expression covers those too. On 200,000 Events of 0.7 KB, one Title's page took 340 ms without the index and 0.1 ms with it. Building it there took 0.2 s and 4.6 MB. The cost: the three paths are spelled out in `event_log::TITLE_ID`, in `tables.sql` and in `titleIdOf` in `Activity.tsx`. An Event kind that keeps its Title elsewhere is not found.
-**Revisit if:** an Event names a Title under another key.
+**Because:** a column would change a kept table and be null on every older row, while the expression covers those too. On 200,000 events of 0.7 KB, one title's page took 340 ms without the index and 0.1 ms with it. Building it there took 0.2 s and 4.6 MB. The cost: the three paths are spelled out in `event_log::TITLE_ID`, in `tables.sql` and in `titleIdOf` in `Activity.tsx`. An event kind that keeps its title elsewhere is not found.
+**Revisit if:** an event names a title under another key.

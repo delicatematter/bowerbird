@@ -1,5 +1,5 @@
 bowerbird_core::text_enum! {
-    /// A service an Import reads.
+    /// A service an import reads.
     #[derive(PartialOrd, Ord)]
     pub enum ImportSource ("import source") {
         Radarr = "radarr",

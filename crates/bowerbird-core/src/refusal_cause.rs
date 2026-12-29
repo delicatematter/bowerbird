@@ -1,8 +1,8 @@
 use crate::text_enum;
 
 text_enum! {
-    /// Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
-    /// The Refusal's reason says the rest.
+    /// Why a release was refused, as one word: what `bowerbird_refusals_total` counts by.
+    /// The refusal's reason says the rest.
     pub enum RefusalCause ("refusal cause") {
         /// The download client would not add it.
         NotAdded = "not_added",

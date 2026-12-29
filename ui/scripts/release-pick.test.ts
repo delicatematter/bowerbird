@@ -24,7 +24,7 @@ test("a film or one season can be picked for; a whole show or more cannot", () =
   assert.equal(pickAtOf("show", chosen(), episodes), undefined);
 });
 
-test("a file's Parts pick at their episode, their one season, or the whole Title", () => {
+test("a file's parts pick at their episode, their one season, or the whole title", () => {
   assert.deepEqual(pickAtParts(film(true)), {});
   assert.deepEqual(pickAtParts(episodes.slice(1, 2)), { season: 1, episode: 2 });
   assert.deepEqual(pickAtParts(episodes.slice(0, 2)), { season: 1 });
@@ -49,7 +49,7 @@ test("with nothing to pick, Choose falls back to Best and Add works", () => {
   }
 });
 
-test("Add waits only while Releases are listed, or coming, and none is picked", () => {
+test("Add waits only while releases are listed, or coming, and none is picked", () => {
   const some = ready(false, true);
   assert.equal(some, "some");
   assert.equal(canAdd("best", some, undefined), true);
@@ -78,7 +78,7 @@ test("a second click unchooses, and one on another row moves the choice", () => 
   assert.equal(clicked(a, "a"), undefined);
 });
 
-test("with none recommended, the reason is that of the Release that came closest", () => {
+test("with none recommended, the reason is that of the release that came closest", () => {
   const row = (ruled_out: string | null, reason?: string, best = false) => ({ best, ruled_out, reason: reason ? "not_upgrade" : null, compared: reason ? [{ better: false, reason }] : [] }) as unknown as ListedRelease;
   const short = row("Not better", "score_short");
   const picked = row("Not better", "picked");
@@ -89,8 +89,8 @@ test("with none recommended, the reason is that of the Release that came closest
     ["no rows", [], undefined],
     ["one reason", [picked, picked], "picked"],
     ["the best ranked of two", [short, picked], "score_short"],
-    ["one a Rule refuses comes after", [seeders, short], "score_short"],
-    ["only refused by Rules", [seeders, row("Outside the Profile")], "Few seeders"],
+    ["one a rule refuses comes after", [seeders, short], "score_short"],
+    ["only refused by rules", [seeders, row("Outside the profile")], "Few seeders"],
     ["one that runs", [running], "Running"],
     ["none ruled out", [row(null)], null],
   ] as const) {

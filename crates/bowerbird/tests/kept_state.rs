@@ -586,13 +586,13 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
                 false
             ]),
         ],
-        "no Profile (Harbour Lights, The Quiet Orchard) or removed (Night Ferry): no Want"
+        "no profile (Harbour Lights, The Quiet Orchard) or removed (Night Ferry): no want"
     );
     let kept: Vec<(&String, &String)> = before.iter().map(|(name, id, _)| (name, id)).collect();
     for (name, id) in kept {
         assert!(
             wants.iter().any(|(n, i, _)| n == name && i == id),
-            "{name} keeps its Want"
+            "{name} keeps its want"
         );
     }
 
@@ -620,7 +620,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
             ("Glass Harbour", &Value::Null),
             ("Copper Fields", &Value::Null),
         ],
-        "title.requested with no by, in Title id order"
+        "title.requested with no by, in title id order"
     );
     let fulfilled: i64 = store
         .query_row(
@@ -629,7 +629,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(fulfilled, 0, "a Want done at once logs no title.completed");
+    assert_eq!(fulfilled, 0, "a want done at once logs no title.completed");
     let follow: i64 = store
         .query_row(
             "SELECT count(*) FROM title WHERE json_type(body, '$.follow') IS NOT NULL",
@@ -637,7 +637,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(follow, 0, "every Title's follow is gone");
+    assert_eq!(follow, 0, "every title's follow is gone");
 
     // A due run the first process had not begun is owed to the second, which logs its
     // `schedule.ran`.
@@ -657,7 +657,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     assert_eq!(
         stored_wants(&store),
         wants,
-        "a second start changes no Want"
+        "a second start changes no want"
     );
     let after: i64 = store
         .query_row("SELECT count(*) FROM event", [], |row| row.get(0))
@@ -768,7 +768,7 @@ async fn a_newer_build_reads_every_kept_row() {
             json!(["The Quiet Orchard", "movies", "already_there"]),
             json!(["Salt Meridian", "movies", "default"]),
         ],
-        "every Title goes where it went"
+        "every title goes where it went"
     );
     let salt_meridian = titles["items"]
         .as_array()
@@ -882,7 +882,7 @@ async fn a_newer_build_reads_every_kept_row() {
     assert_eq!(
         warnings.len() + 1,
         count(&store, "warning"),
-        "every Warning: {warnings:?}"
+        "every warning: {warnings:?}"
     );
     for warning in warnings {
         bowerbird
@@ -898,7 +898,7 @@ async fn a_newer_build_reads_every_kept_row() {
     assert_eq!(
         feeds,
         ["schedule_0VdiXwsR4M03zYMwF"],
-        "a Schedule stored as new_releases"
+        "a schedule stored as new_releases"
     );
     let scan = schedules["schedules"]
         .as_array()
@@ -906,7 +906,7 @@ async fn a_newer_build_reads_every_kept_row() {
         .iter()
         .find(|schedule| schedule["name"] == "library_scan")
         .unwrap();
-    assert_eq!(scan["when"], "7h", "a Schedule stored as every and unit");
+    assert_eq!(scan["when"], "7h", "a schedule stored as every and unit");
 
     let config = bowerbird.call("config_list", json!({})).await;
     let mut items = Vec::new();
@@ -970,7 +970,7 @@ async fn a_newer_build_reads_every_kept_row() {
     assert_eq!(
         kept["item"]["levels"],
         json!([{"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h", "target": "5GB/h"}]),
-        "a Profile written with min_gb_per_hour and the like"
+        "a profile written with min_gb_per_hour and the like"
     );
 
     // Its one saved setting, `downloads.give_up_after_minutes`, is gone: the file
@@ -1043,7 +1043,7 @@ async fn a_newer_build_reads_every_kept_row() {
         .filter(|line| {
             [
                 "the store needs a wipe",
-                "stored Rate limit cannot be read",
+                "stored rate limit cannot be read",
                 "the import a restart stopped cannot go on",
             ]
             .iter()
@@ -1115,7 +1115,7 @@ async fn schedules_settled(bowerbird: &Bowerbird) {
             return;
         }
     }
-    panic!("a Schedule still running or due after 30 s");
+    panic!("a schedule still running or due after 30 s");
 }
 
 /// The open Warnings once no Media path's scan is refused: the start queues that scan only after
@@ -1148,7 +1148,7 @@ async fn tasks_settled(bowerbird: &Bowerbird) {
             return;
         }
     }
-    panic!("a Task still queued or running after 30 s");
+    panic!("a task still queued or running after 30 s");
 }
 
 /// Each `title.shadow_matched` as (Release, the pick it replaces), and each running Job as
@@ -1281,7 +1281,7 @@ async fn starts_with_trackers(dir: &Path) {
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|name| name.starts_with("indexer."))
         .collect();
-    assert_eq!(old_secrets, Vec::<String>::new(), "old Secret files");
+    assert_eq!(old_secrets, Vec::<String>::new(), "old secret files");
 
     let config = bowerbird.call("config_list", json!({})).await;
     let mut trackers = Vec::new();
@@ -1306,7 +1306,7 @@ async fn starts_with_trackers(dir: &Path) {
             "tracker/alpha",
             "tracker/example"
         ],
-        "Trackers in Config"
+        "Trackers in config"
     );
 
     let secrets = bowerbird.call("secret_list", json!({})).await;
@@ -1504,7 +1504,7 @@ fn seal_moved_session(dir: &Path) {
             [body.to_string()],
         )
         .unwrap();
-    assert_eq!(sealed_again, 1, "the fixture holds one Site session");
+    assert_eq!(sealed_again, 1, "the fixture holds one site session");
 }
 
 /// The same store after [`hand_edited`] keeps its Trackers, their Adapter,
@@ -1559,7 +1559,7 @@ async fn the_hand_edits_keep_the_trackers_secrets_and_sessions() {
     drop(bowerbird);
 
     let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
-    assert_eq!(count(&store, "indexer_site_session"), 1, "the Site session");
+    assert_eq!(count(&store, "indexer_site_session"), 1, "the site session");
 }
 
 /// What each mix of the old `downloads` seeding settings becomes on every Tracker, as

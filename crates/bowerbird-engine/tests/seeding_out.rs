@@ -376,7 +376,7 @@ async fn refused_or_canceled_after_completing_goes_as_its_tracker_s_rule_says() 
         saved.set(None);
         rig.engine.tick_at(start + 30 * DAY).await.unwrap();
         let removed = rig.client.removed();
-        assert_eq!(removed, [], "canceled {canceled}: its Tracker removed");
+        assert_eq!(removed, [], "canceled {canceled}: its tracker removed");
     }
 }
 
@@ -525,7 +525,7 @@ async fn a_seeding_out_download_its_job_fetches_again_waits_for_every_rule() {
     let job = job(&rig).await;
     assert_eq!(job["state"], "running", "fetching: {job}");
     assert_eq!(job["client_download_id"], "fake-1", "fetching: {job}");
-    assert_eq!(rig.client.removed(), [], "the running Job's Download");
+    assert_eq!(rig.client.removed(), [], "the running job's download");
     assert!(job.get("seeding_out").is_none(), "forgotten: {job}");
 
     let (rig, want_id, start) = refused_then_twin(8 * GB, true, hours(0)).await;

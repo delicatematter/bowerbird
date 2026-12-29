@@ -459,7 +459,7 @@ impl Show {
         assert_eq!(
             self.files_under("downloads"),
             [format!("{CHOSEN}/gravel.harbor.s01e01.zip")],
-            "{case}: the Download keeps seeding"
+            "{case}: the download keeps seeding"
         );
     }
 }
@@ -480,7 +480,7 @@ async fn a_restart_between_adding_and_saving_the_id_keeps_one_download() {
     assert_eq!(
         s.taken(),
         [CHOSEN, CHOSEN],
-        "added once more, the same Release"
+        "added once more, the same release"
     );
     let held = s.client.list().await.unwrap();
     assert_eq!(held.len(), 1, "{held:?}");
@@ -538,7 +538,7 @@ async fn a_restart_while_unpacking_verifying_or_placing_places_the_episode_once(
             assert_eq!(
                 (shows.adopted, shows.unmatched),
                 (0, 0),
-                "{case}: the placed file is the Job's: {scanned:#?}"
+                "{case}: the placed file is the job's: {scanned:#?}"
             );
             assert!(s.media_files().await.is_empty(), "{case}: scanned");
         }

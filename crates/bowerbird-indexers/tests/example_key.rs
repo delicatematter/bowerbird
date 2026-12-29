@@ -204,7 +204,7 @@ async fn the_api_key_reaches_the_site_and_nothing_else() {
             }
             Err(error) => serde_json::to_string(&error).unwrap(),
         };
-        texts.push(("a Feed poll", polled));
+        texts.push(("a feed poll", polled));
     }
 
     let ours = IndexerId::new("ours");

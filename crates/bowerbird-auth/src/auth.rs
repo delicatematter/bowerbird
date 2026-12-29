@@ -43,7 +43,7 @@ pub enum AuthError {
     TooMany(u64),
     #[error("auth task: {0}")]
     Task(#[from] tokio::task::JoinError),
-    #[error("the Session signing key: {0}")]
+    #[error("the session signing key: {0}")]
     Key(#[from] KeyError),
     #[error("minting a JWT: {0}")]
     Mint(#[from] serde_json::Error),

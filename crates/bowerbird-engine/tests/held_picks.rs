@@ -324,7 +324,7 @@ async fn a_pick_that_ends_unplaced_leaves_the_held_file_as_it_was() {
             .await
             .unwrap();
         assert_eq!(state, PartState::Available, "{ends:?}");
-        assert_eq!(upgradable, 1, "{ends:?}: a Feed may upgrade it");
+        assert_eq!(upgradable, 1, "{ends:?}: a feed may upgrade it");
         let states = json!({ "states": ["available", "may_return"] });
         let wants = lib.call("title_list_wanted", states).await;
         let want = &wants["items"][0];
@@ -542,7 +542,7 @@ async fn a_list_asked_with_progress_tells_each_trackers_answer_as_it_comes() {
     row(&done, HELD);
     assert_eq!(done["terms"].as_array().unwrap().len(), 2, "{done:#}");
     let asked = (lib.tracker.searches(), slow.asked().len());
-    assert_eq!(asked, (1, 1), "each Tracker once");
+    assert_eq!(asked, (1, 1), "each tracker once");
 }
 
 /// A failed search is no answer: a list asked for anew asks that Tracker again, and it alone. The
@@ -577,7 +577,7 @@ async fn a_list_asked_anew_asks_only_the_trackers_that_failed_again() {
     };
     let stands = ask(true).await;
     assert_eq!(stands["unsearched"], json!(["flaky"]), "{stands:#}");
-    assert_eq!(asked(), once, "following asks no Tracker");
+    assert_eq!(asked(), once, "following asks no tracker");
 
     let anew = ask(false).await;
     assert_eq!(anew["asking"], json!(["flaky"]), "{anew:#}");

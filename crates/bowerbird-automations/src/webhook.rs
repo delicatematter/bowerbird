@@ -13,8 +13,8 @@ use crate::automation::Trigger;
 use crate::event::{AutomationEvent, ReleaseValues};
 use crate::webhook_key::SIGNATURE_HEADER;
 
-/// Where an Automation's `webhook_send()` goes. A field of the item and not an argument of the
-/// function: a Secret stays with the address it was given for, and code can be anything.
+/// Where an automation's `webhook_send()` goes. A field of the item and not an argument of the
+/// function: a secret stays with the address it was given for, and code can be anything.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["url", "headers"]))]
@@ -22,7 +22,7 @@ pub struct Webhook {
     /// Where it is sent.
     #[schemars(example = "https://home.example/hook")]
     pub url: String,
-    /// More headers to send, each value a Secret.
+    /// More headers to send, each value a secret.
     ///
     /// Names are lower case.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -78,7 +78,7 @@ fn refused_name(name: &str) -> Option<&'static str> {
 /// Why code may not send this header.
 pub(crate) fn refused_in_code(name: &str, value: &str) -> Option<&'static str> {
     if CREDENTIALS.contains(&name) {
-        return Some("is a Secret: fill it in under Headers");
+        return Some("is a secret: fill it in under headers");
     }
     if value.contains(char::is_control) {
         return Some("holds a line break or another control character");
@@ -100,11 +100,11 @@ pub struct WebhookBody {
     pub title: TitleValues,
     /// `null` but at `season.enumerated`.
     pub season: Option<SeasonValues>,
-    /// `null` before a Release is chosen.
+    /// `null` before a release is chosen.
     pub release: Option<ReleaseValues>,
 }
 
-/// One request an Automation asked for.
+/// One request an automation asked for.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct WebhookRequest {
     /// Those the script set.

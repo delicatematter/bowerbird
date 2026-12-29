@@ -22,7 +22,7 @@ impl SecretName {
             Ok(Self(raw))
         } else {
             Err(format!(
-                "a Secret's name is 1 to {} lowercase letters, digits, '.', '_' or '-', starting with a letter or digit",
+                "a secret's name is 1 to {} lowercase letters, digits, '.', '_' or '-', starting with a letter or digit",
                 Self::MAX_LENGTH
             ))
         }

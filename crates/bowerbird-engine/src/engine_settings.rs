@@ -14,18 +14,18 @@ use crate::storage_settings::StorageSettings;
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["languages"]))]
 pub struct EngineSettings {
-    /// Constant: how often the worker looks at unfinished Jobs when nothing wakes it.
+    /// Constant: how often the worker looks at unfinished jobs when nothing wakes it.
     #[serde(skip)]
     pub poll_interval_seconds: u64,
-    /// Constant: the first wait before a Want or adopted Title that failed to match is tried
+    /// Constant: the first wait before a want or adopted title that failed to match is tried
     /// again; it doubles with every failed try.
     #[serde(skip)]
     pub match_interval_minutes: u64,
     /// Constant: the longest that wait grows to.
     #[serde(skip)]
     pub match_max_interval_minutes: u64,
-    /// Constant: the least time between two searches for missing Parts, so many Wants never
-    /// burst at the Indexers.
+    /// Constant: the least time between two searches for missing parts, so many wants never
+    /// burst at the indexers.
     #[serde(skip)]
     pub start_spacing_seconds: u64,
     /// Audio languages to take, each with its points.

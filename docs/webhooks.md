@@ -29,7 +29,7 @@ X-BB-Sig: eyJhbGciOiJFUzI1NiIsImtpZCI6...
 | `trigger` | The step: `title.requested`, `title.identified`, `title.metadata_refreshed`, `title.matched`, `title.download_started`, `title.download_stalled`, `title.placed`, `title.enumerated` or `season.enumerated` |
 | `automation` | The automation's name |
 | `title` | The film or show, as a script reads it. What is not known at the trigger is `null` or empty. |
-| `season` | The season, at `season.enumerated`: its number, whether it is ongoing, and what is held and played of it, with the episodes in the Library and in total. `null` at the others. |
+| `season` | The season, at `season.enumerated`: its number, whether it is ongoing, and what is held and played of it, with the episodes in the library and in total. `null` at the others. |
 | `release` | The release, at `title.matched`, `title.placed` and the two of a download. `null` at the others. |
 
 The body has these fields at every trigger. **Test** on the automation's page shows the whole body and sends nothing.
@@ -76,7 +76,7 @@ Rotate in Settings > Advanced makes a new key. Bowerbird signs with it from then
 
 ## What to answer
 
-Answer with a 2xx status within 10 seconds. Anything else counts as failed, a redirect too. The automation then shows Failed, and a Warning says why. Bowerbird sends the same webhook again after 5 minutes, then after 10, and so on up to an hour apart, until your receiver takes it. When it takes one, the others of that automation that wait are sent at once, oldest first. The Warning closes when a later webhook is taken.
+Answer with a 2xx status within 10 seconds. Anything else counts as failed, a redirect too. The automation then shows Failed, and a warning says why. Bowerbird sends the same webhook again after 5 minutes, then after 10, and so on up to an hour apart, until your receiver takes it. When it takes one, the others of that automation that wait are sent at once, oldest first. The warning closes when a later webhook is taken.
 
 The body stays the same at each try, with its `id` and `at`. The signature is new, so its `iat` is the time of that try. Webhooks can arrive out of order.
 

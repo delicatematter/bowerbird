@@ -1,7 +1,7 @@
 // What a form tests and does in words, the same on every page that lists it.
 import { Fragment, type ReactNode } from "react";
 import { ACTIONS, type AutomationForm } from "./automations";
-import { factInfo, tagFactWord, takesOne, testWord, valueWord, type Rule } from "./conditions";
+import { factInfo, factInside, tagFactWord, takesOne, testWord, valueWord, type Rule } from "./conditions";
 import { TAG_MAX_CHARS } from "./placement-rules";
 import { NOT_ADDED_LABEL } from "./words";
 
@@ -24,12 +24,12 @@ export const TagFact = ({ fact }: { fact: string }) => (
 
 export function RuleIf({ rule }: { rule: Rule }) {
   const conditions = rule.conditions ?? [];
-  if (conditions.length === 0) return <Quiet>Every Title</Quiet>;
+  if (conditions.length === 0) return <Quiet>Every title</Quiet>;
   return (
     <span className="rule-lines">
       {conditions.map(({ fact, test, values }, at) => (
         <span key={at}>
-          <Quiet>{`${at === 0 ? "" : rule.match === "any" ? "or " : "and "}${factInfo(fact)?.word ?? (fact || "No fact")} ${takesOne(test) ? "" : `${testWord(test)} `}`}</Quiet>
+          <Quiet>{`${at === 0 ? (factInfo(fact)?.word ?? (fact || "No fact")) : `${rule.match === "any" ? "or" : "and"} ${factInside(fact) ?? (fact || "no fact")}`} ${takesOne(test) ? "" : `${testWord(test)} `}`}</Quiet>
           {values.map((value, index) => (
             <Fragment key={index}>
               {index > 0 && <Quiet> or </Quiet>}

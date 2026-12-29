@@ -28,7 +28,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <rect x="45" y="240" width="170" height="62" rx="2" class="b"/>
 <text x="130" y="259.5" class="n" text-anchor="middle">item valid?</text>
 <text x="130" y="275.5" class="t" text-anchor="middle">its own check</text>
-<text x="130" y="289.5" class="t" text-anchor="middle">its Secrets are set</text>
+<text x="130" y="289.5" class="t" text-anchor="middle">its secrets are set</text>
 <path d="M130,110L130,147" class="l" marker-end="url(#a)"/>
 <path d="M130,200L130,237" class="l g" marker-end="url(#g)"/>
 <rect x="270" y="150" width="140" height="48" rx="2" class="b"/>
@@ -66,7 +66,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <rect x="45" y="385" width="640" height="62" rx="2" class="b"/>
 <text x="365" y="404.5" class="n" text-anchor="middle">receivers</text>
 <text x="365" y="420.5" class="t" text-anchor="middle">the items that passed, in the order the kinds were claimed:</text>
-<text x="365" y="434.5" class="t" text-anchor="middle">Profiles, Library, Adapters, Trackers, media servers</text>
+<text x="365" y="434.5" class="t" text-anchor="middle">Profiles, library, adapters, trackers, media servers</text>
 <path d="M130,304L130,382" class="l g" marker-end="url(#g)"/>
 <path d="M580,330L580,382" class="l g" marker-end="url(#g)"/>
 <path d="M730,405h40" class="l g"/>

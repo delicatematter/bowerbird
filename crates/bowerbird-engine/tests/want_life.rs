@@ -7,7 +7,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests write their Downloads and read the Media path"
+    reason = "tests write their downloads and read the media path"
 )]
 
 use crate::common;
@@ -154,7 +154,7 @@ impl Life {
         let got = self
             .call("title_read", json!({"want_id": self.want_id}))
             .await;
-        assert_eq!(got["want"]["id"], self.want_id, "the same Want");
+        assert_eq!(got["want"]["id"], self.want_id, "the same want");
         let word = got["want"]["state"].as_str().unwrap().to_owned();
         let listed = |input: Value| {
             let word = word.clone();
@@ -272,7 +272,7 @@ impl Life {
         logged
             .into_iter()
             .map(|(name, want, change)| {
-                assert_eq!(want.as_deref(), Some(id), "{name} names another Want");
+                assert_eq!(want.as_deref(), Some(id), "{name} names another want");
                 match change {
                     Some(change) => format!("{name}: {change}"),
                     None => name,
@@ -376,7 +376,7 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     life.feed(&[&s01[0], &s01[1]]).await;
     let mut taken = life.taken();
     taken.sort();
-    assert_eq!(taken, s01, "a Feed finds them");
+    assert_eq!(taken, s01, "a feed finds them");
     assert_eq!(life.word().await, "queued");
     life.downloading().await;
     assert_eq!(life.word().await, "downloading");
@@ -450,7 +450,7 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     assert_eq!(
         once.len(),
         added.len(),
-        "each Release added once: {added:?}"
+        "each release added once: {added:?}"
     );
     assert_eq!(life.logged("title.placed").await, 5);
     assert_eq!(

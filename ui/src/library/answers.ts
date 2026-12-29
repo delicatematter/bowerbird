@@ -162,7 +162,7 @@ const SCHEDULES: Schedule[] = [
   schedule("new_releases", "15m", run("2 new")),
   schedule("metadata_refresh", "1h", run("the site answered 503", { failed: true })),
   schedule("library_scan", "6h", run("0 new"), { running_since: AGO }),
-  schedule("enumerate", "4h", run("3 Titles marked")),
+  schedule("enumerate", "4h", run("3 titles marked")),
   schedule("pruning", "1d", undefined, { enabled: false, next_run_at: null }),
 ];
 

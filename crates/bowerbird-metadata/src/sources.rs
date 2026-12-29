@@ -75,7 +75,7 @@ impl Routing {
                 .call(move |connection| routing.close_unrouted(connection, &bus))
                 .await;
             if let Err(error) = closed {
-                tracing::warn!(%error, "metadata Warnings not closed");
+                tracing::warn!(%error, "metadata warnings not closed");
             }
             if !chosen.changed().await {
                 return;
@@ -290,7 +290,7 @@ impl Watched {
             })
             .await;
         if let Err(error) = written {
-            tracing::warn!(%error, source = %name, "metadata Warning not written");
+            tracing::warn!(%error, source = %name, "metadata warning not written");
         }
     }
 }

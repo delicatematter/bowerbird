@@ -504,12 +504,12 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "setup works once: {body}");
 
         let (status, body) = send(&router, operation("system_info", Some(&session))).await;
-        assert_eq!(status, StatusCode::OK, "a Session calls REST: {body}");
+        assert_eq!(status, StatusCode::OK, "a session calls REST: {body}");
         let (status, body) = send(&router, mcp_call("system_info", Some(&session))).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "but not MCP: {body}");
         let token = token_of(&router, &session).await;
         let (status, body) = send(&router, operation("system_info", Some(&token))).await;
-        assert_eq!(status, StatusCode::OK, "a Token calls REST: {body}");
+        assert_eq!(status, StatusCode::OK, "a token calls REST: {body}");
         let page = Request::get("/").body(Body::empty()).unwrap();
         assert_eq!(
             send(&router, page).await.0,
@@ -604,7 +604,7 @@ pub(crate) mod tests {
         let mut kept_stream = open_live(&router, &kept).await;
         assert!(
             !ends_within(&mut kept_stream, tick * 3).await,
-            "a valid Session's stream stays open across ticks"
+            "a valid session's stream stays open across ticks"
         );
 
         let mut stream = open_live(&router, signed_out).await;
@@ -634,7 +634,7 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(
             ends_within(&mut kept_stream, tick).await,
-            "a new password ends every Session"
+            "a new password ends every session"
         );
     }
 
@@ -659,7 +659,7 @@ pub(crate) mod tests {
         let (_, body) = send(&router, mcp_call("system_info", None)).await;
         assert!(body.contains("MCP login"), "{body}");
         assert!(
-            body.contains("POST /api/v1/operations/<name> takes a Session from POST /auth/sign-in"),
+            body.contains("POST /api/v1/operations/<name> takes a session from POST /auth/sign-in"),
             "{body}"
         );
     }
@@ -740,7 +740,7 @@ pub(crate) mod tests {
         let answer: serde_json::Value = serde_json::from_str(&refused).unwrap();
         assert_eq!(
             answer["errors"][0]["message"],
-            "no such setting: library is a Config item, sent whole in config (config_schema \
+            "no such setting: library is a config item, sent whole in config (config_schema \
              describes it)",
             "{refused}"
         );
@@ -872,7 +872,7 @@ pub(crate) mod tests {
         let served = list.to_string();
         for removed in [
             "narrowest",
-            "default Media path",
+            "default media path",
             "default_media_path",
             "`holds`",
         ] {
@@ -982,7 +982,7 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(
             nudged_within(&mut stream, "new_want_profile", Duration::from_secs(10)).await,
-            "no new_want_profile Nudge"
+            "no new_want_profile nudge"
         );
     }
 
@@ -1085,7 +1085,7 @@ pub(crate) mod tests {
         assert_eq!(saved_at.elapsed().as_millis() / 100, 30, "nor after");
         assert!(
             ends_within(&mut stream, second).await,
-            "the Live stream ends"
+            "the live stream ends"
         );
     }
 
@@ -1285,7 +1285,7 @@ pub(crate) mod tests {
         assert_eq!(
             kinds,
             cases.keys().copied().collect::<Vec<_>>(),
-            "each Config kind has a case here"
+            "each config kind has a case here"
         );
 
         let id = "made-up";

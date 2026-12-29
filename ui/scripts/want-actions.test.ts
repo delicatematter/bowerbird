@@ -12,7 +12,7 @@ const part = (state: DatedPart["state"], choosing = false, out = true) => ({ id:
 const season = (more: Partial<TitleSeason> = {}) => ({ season: 1, wanted: false, parts_available: 3, parts_out_all: 3, parts_processing: 0, parts_wanted: 0, first_out_date: "2020-01-01", ...more }) as TitleSeason;
 const says = (state: keyof typeof STATES) => ({ text: STATES[state].word });
 
-test("the page's Search is off with a reason: nothing wanted, a bar, a search running, not out, or Locked", () => {
+test("the page's Search is off with a reason: nothing wanted, a bar, a search running, not out, or locked", () => {
   const off = (its: ReturnType<typeof at>, parts = [part("available")], wanted = true) => searchOff(its, parts, wanted);
   assert.equal(off(at("missing"), [part("missing")]), undefined);
   assert.equal(off(at("choosing", { running: ["part_1"] }), [part("searching", true)]), undefined, "asking ends the wait");
@@ -41,7 +41,7 @@ test("a season nobody wants can be searched and chosen for, whatever is held, on
   assert.deepEqual(seasonPickOff(at("processing"), season({ wanted: true, parts_processing: 3 }), NOW), says("processing"));
 });
 
-test("a season's Search waits for its Save and its running search, and Locked leaves it what is missing", () => {
+test("a season's Search waits for its Save and its running search, and locked leaves it what is missing", () => {
   const parts = [part("searching")] as DatedPart[];
   assert.ok(seasonSearchOff(at(), season(), true, NOW));
   assert.ok(seasonSearchOff(at("searching", { running: ["part_1"] }), season({ wanted: true, parts }), false, NOW));
@@ -69,7 +69,7 @@ test("what is marked for cleanup offers no Search and no Choose until it is kept
   assert.deepEqual(offs(kept), Array(4).fill(undefined));
 });
 
-test("a season's Delete is off with no files and in Shadow", () => {
+test("a season's Delete is off with no files and in shadow", () => {
   assert.equal(deleteOff(season({ wanted: true }), false), undefined);
   assert.ok(deleteOff(season(), true));
   assert.notDeepEqual(deleteOff(season({ parts_available: 0 }), true), deleteOff(season(), true));

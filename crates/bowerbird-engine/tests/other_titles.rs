@@ -65,7 +65,7 @@ async fn another_shows_releases_are_never_the_closest() {
     let rows = listed["releases"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "listed: {rows:#?}");
     for row in rows {
-        assert_eq!(row["ruled_out"], "Other Title", "listed: {row:#}");
+        assert_eq!(row["ruled_out"], "Other title", "listed: {row:#}");
         assert_eq!(row["best"], false, "listed: {row:#}");
     }
 }

@@ -5,15 +5,15 @@ use bowerbird_settings::{Need, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The stored Sonarr and Radarr. Unlike the Import's, the key is kept, as a Secret: Shadow
+/// The stored Sonarr and Radarr. Unlike the import's, the key is kept, as a secret: shadow
 /// reads them again every few minutes.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["sonarr", "radarr"]))]
 pub struct CompareSettings {
-    /// The Sonarr to compare Shadow's show picks with.
+    /// The Sonarr to compare shadow's show picks with.
     pub sonarr: Connection,
-    /// The Radarr to compare Shadow's film picks with.
+    /// The Radarr to compare shadow's film picks with.
     pub radarr: Connection,
 }
 

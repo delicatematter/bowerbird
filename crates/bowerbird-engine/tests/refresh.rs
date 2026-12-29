@@ -230,7 +230,7 @@ async fn refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went(
     assert_eq!(
         source.lookups(&running),
         0,
-        "nothing looked up before a Task runs"
+        "nothing looked up before a task runs"
     );
 
     gated.gate.add_permits(2);

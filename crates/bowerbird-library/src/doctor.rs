@@ -54,13 +54,13 @@ pub struct Finding {
     pub path: LibraryPath,
     /// `short` and `long`: the minutes the file runs.
     pub found_minutes: Option<u32>,
-    /// `short` and `long`: the minutes listed for the Parts it holds.
+    /// `short` and `long`: the minutes listed for the parts it holds.
     pub listed_minutes: Option<u32>,
     /// `unreadable` and `no_audio`: what was found, as `no audio track`.
     pub reason: Option<String>,
-    /// `duplicate`: the other Title's name and year.
+    /// `duplicate`: the other title's name and year.
     pub other: Option<String>,
-    /// `duplicate`: this file, then the other Title's files for the same film or episode.
+    /// `duplicate`: this file, then the other title's files for the same film or episode.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<FileCopy>,
     /// A person set the file's findings aside; it no longer counts.
@@ -72,17 +72,17 @@ pub struct Finding {
 pub struct FileCopy {
     pub media_path_id: MediaPathId,
     pub path: LibraryPath,
-    /// The Title it is a file of; none for a video the Library does not hold.
+    /// The title it is a file of; none for a video the library does not hold.
     pub title_id: Option<TitleId>,
     pub bytes: u64,
     pub resolution: Option<Resolution>,
     /// Why its resolution is not known; none for a file no scan read since this was kept.
     pub no_resolution: Option<Unchecked>,
-    /// None without a Profile to read it under.
+    /// None without a profile to read it under.
     pub hdr: Option<HdrSeen>,
     /// The language it is heard in, as a comparison reads it.
     pub language: Option<Language>,
-    /// Its Score under its Title's Profile, as a held file ranks against a Release.
+    /// Its score under its title's profile, as a held file ranks against a release.
     pub score: Option<i64>,
 }
 
@@ -408,7 +408,7 @@ pub(crate) fn replace_asked_of_part(
     )?)
 }
 
-/// One the Library holds or a video beside it.
+/// One the library holds or a video beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FileAt {
@@ -438,7 +438,7 @@ pub async fn read_kept(
     let media_path = (library.as_ref()).and_then(|library| library.media_path(&kept.media_path_id));
     match media_path {
         Some(media_path) => FileRead::of(reader, &media_path.path, &kept.path).await,
-        None => FileRead::failed("no such Media path"),
+        None => FileRead::failed("no such media path"),
     }
 }
 
@@ -493,7 +493,7 @@ pub fn keep(
         dropped_rows.extend(rows);
     }
     let Some(first) = kept_rows.first().or(dropped_rows.first()) else {
-        return Ok(Err("neither file is in the Library".to_owned()));
+        return Ok(Err("neither file is in the library".to_owned()));
     };
     let part = want::part(connection, &first.part_id)?;
     let (title_id, spot) = (part.title_id.clone(), Spot::of(&part));
@@ -618,7 +618,7 @@ fn kept_on_disk(library: &Library, kept: &FileAt) -> Result<Metadata, String> {
         confined::leads_outside(&media_path.path, &media_path.path.join(path.as_str()))
     };
     if library.media_path(&kept.media_path_id).is_some_and(outside) {
-        return Err(format!("{path} leads out of its Media path"));
+        return Err(format!("{path} leads out of its media path"));
     }
     match metadata(library, kept) {
         Ok(Some(found)) if !found.is_file() => Err(format!("{path} is not a file")),

@@ -70,7 +70,7 @@ test("an edit is told by the column it changed, and counted once for each row", 
   assert.deepEqual(nameChanges([rule("news", daily.format), anime], SHIPPED).rows[0], { was: daily, changed: true }, "known by its name");
 });
 
-test("setup puts a daily or anime name into the rule for that Tag", () => {
+test("setup puts a daily or anime name into the rule for that tag", () => {
   const anime: SourceName = { name: "anime_episode_file", format: "{title} {absolute} S{season}E{episode}", theirs: "theirs", without: [], other_ids: [] };
   const found = { radarr: null, sonarr: { names: [anime] } } as unknown as ImportCheckOutput;
   const settings = (rules: NameRule[], origins: Record<string, string> = {}) =>

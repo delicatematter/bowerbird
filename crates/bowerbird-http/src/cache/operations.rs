@@ -44,7 +44,7 @@ pub struct CacheStats {
 impl Operation for CacheStats {
     const NAME: &'static str = "cache_stats";
     const DESCRIPTION: &'static str =
-        "Entries, size, time-to-live, hits and misses of every Memory cache and File cache.";
+        "Entries, size, time-to-live, hits and misses of every memory cache and file cache.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = CacheStatsOutput;
@@ -79,7 +79,7 @@ pub struct CacheClear {
 impl Operation for CacheClear {
     const NAME: &'static str = "cache_clear";
     const DESCRIPTION: &'static str =
-        "Empty one cache, or all. The next metadata_refresh looks every Title up.";
+        "Empty one cache, or all. The next metadata_refresh looks every title up.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = CacheClearInput;
     type Output = CacheClearOutput;

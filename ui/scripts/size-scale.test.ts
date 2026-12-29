@@ -12,7 +12,7 @@ const web: LevelSummary = {
 const open: LevelSummary = { resolution: "1080p", two_hours: { min: null, max: null, target: null, on_target_min: null, on_target_max: null } };
 const file = (more: Partial<TitleFile>) => ({ part_id: "a", bytes: 3 * G, measured_minutes: 60, media_path_id: "films", path: `${more.part_id}/${more.piece}/${more.bytes}`, level: 1, piece: null, ...more }) as TitleFile;
 
-test("a Level's sizes for a running time, by the hour", () => {
+test("a level's sizes for a running time, by the hour", () => {
   assert.deepEqual(sizesAt(web, 3600), { min: 4 * G, max: 45 * G, target: 10 * G, onTarget: { from: 8 * G, to: 12 * G } });
   assert.deepEqual(sizesAt(open, 3600), { min: null, max: null, target: null, onTarget: null });
 });
@@ -27,7 +27,7 @@ test("the track runs a little past the largest size on it", () => {
   assert.deepEqual(placedOn(100 * G, sizesAt(open, 7200), 50 * G), { range: { from: 0, to: 100 }, target: null, at: 50 });
 });
 
-test("the Level is the one the file meets, else the first", () => {
+test("the level is the one the file meets, else the first", () => {
   assert.equal(levelOf([web, open], file({ level: 2 })), open);
   assert.equal(levelOf([web, open], file({ level: null })), web);
   assert.equal(levelOf([], undefined), undefined);
@@ -51,7 +51,7 @@ test("pieces add up over the whole film, a second copy does not, and a file of t
   ]);
 });
 
-test("a show's average episode takes the Level most files meet", () => {
+test("a show's average episode takes the level most files meet", () => {
   const one = (bytes: number, level: number | null) => ({ bytes, seconds: 1800, level });
   assert.deepEqual(averageOf([one(2 * G, 2), one(4 * G, 1), one(3 * G, 1)]), { bytes: 3 * G, seconds: 1800, level: 1 });
   assert.equal(averageOf([]), undefined);

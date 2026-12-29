@@ -305,7 +305,7 @@ impl RTorrent {
         let here = folder.to_owned();
         if !blocking(move || here.is_dir()).await? {
             return Err(trouble(format!("no folder there: {}", folder.display()))
-                .with_hint("make it, or correct the Media path's download_folder"));
+                .with_hint("make it, or correct the media path's download_folder"));
         }
         Ok(())
     }

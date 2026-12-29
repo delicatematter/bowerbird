@@ -109,7 +109,7 @@ mod tests {
     fn library(item: &Value) -> Library {
         let mut item = rewrite(item).expect("rewritten");
         Library::rename_old_keys(&mut item);
-        serde_json::from_value(item).expect("a Library")
+        serde_json::from_value(item).expect("a library")
     }
 
     /// The Media paths `kept_state` holds.

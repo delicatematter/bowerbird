@@ -37,7 +37,7 @@ pub(crate) fn has_public_url(values: &Map<String, Value>) -> bool {
 /// Who may sign in, and where they do, is a person's call: an agent could otherwise let
 /// itself or someone else in.
 const TOKEN_CHANGES: &str =
-    "a Token cannot change who signs in or where: a person does, in the web UI";
+    "a token cannot change who signs in or where: a person does, in the web UI";
 
 /// Settings a Token never changes: all of `auth`, and the address people open with its
 /// certificate. No save changes `server.listen`.
@@ -103,10 +103,10 @@ pub(crate) fn joint_check() -> JointCheck {
             match save.caller {
                 Caller::OidcUser(_) if oidc_off => refuse(
                     OIDC_KEY,
-                    "needs a Session made with a password: sign in with a password first",
+                    "needs a session made with a password: sign in with a password first",
                 ),
                 Caller::User(_) if password_off => {
-                    refuse(KEY, "needs a Session made by OIDC: sign in with OIDC first");
+                    refuse(KEY, "needs a session made by OIDC: sign in with OIDC first");
                 }
                 Caller::Token { .. } => {
                     let keys = PERSONS
@@ -267,7 +267,7 @@ mod tests {
         );
         let refused = save_off(&app, &token).await;
         assert!(
-            refused.len() == 1 && refused[0].contains("a Token"),
+            refused.len() == 1 && refused[0].contains("a token"),
             "{refused:?}"
         );
         assert!(password_signs_in(&app).await, "nothing saved");
@@ -510,7 +510,7 @@ mod tests {
         assert_eq!(saved["errors"], json!([]), "{saved}");
         assert_eq!(button().await, OidcButton::Absent, "no account");
         ada(&app).await;
-        assert_eq!(button().await, OidcButton::Absent, "no Media path");
+        assert_eq!(button().await, OidcButton::Absent, "no media path");
         let media = dir.path().join("media");
         std::fs::create_dir_all(&media).expect("made");
         crate::onboarding_steps::save_media_paths(&app.registry, &[("media", &media)]).await;

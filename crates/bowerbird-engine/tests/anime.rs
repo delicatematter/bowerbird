@@ -136,7 +136,7 @@ async fn a_season_of_an_anime_is_one_search_by_name_and_each_file_is_placed_on_i
         search(&rig).await;
         let queries = asked(tracker.queries());
         assert_eq!(queries, [(None, None, None)], "{names:?}: one search");
-        assert_eq!(taken(&rig), names, "one Download per Release");
+        assert_eq!(taken(&rig), names, "one download per release");
 
         for (index, files) in downloads.into_iter().enumerate() {
             let files = (files.into_iter())
@@ -270,7 +270,7 @@ async fn a_show_with_its_anime_tag_taken_off_is_searched_by_season_and_episode()
         let anime = Tag::new("anime").unwrap();
         bowerbird_wants::tag::set(c, &want.title.id, &anime, TagOrigin::Removed)
     };
-    assert!(rig.store.call(off).await.unwrap(), "it had the Tag");
+    assert!(rig.store.call(off).await.unwrap(), "it had the tag");
     search(&rig).await;
 
     // Finding nothing, the episode is then asked as its season, as any show's is.

@@ -57,7 +57,7 @@ export function Trackers() {
   const feeds = useFeeds();
   const head = (count?: ReactNode) => (
     <>
-      <PageHead title="Trackers" summary={count} actions={<ButtonPrimary onClick={() => navigate(trackerPage())}>Add Tracker</ButtonPrimary>} />
+      <PageHead title="Trackers" summary={count} actions={<ButtonPrimary onClick={() => navigate(trackerPage())}>Add tracker</ButtonPrimary>} />
     </>
   );
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;
@@ -81,7 +81,7 @@ export function Trackers() {
     <section>
       {head()}
       {saved.length === 0 ? (
-        <Empty title="No Trackers" />
+        <Empty title="No trackers" />
       ) : (
         <table className="stack">
           <thead>

@@ -31,7 +31,7 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
   const methods = useLoad("session:methods", session, false);
   return (
     <section>
-      <PageHead title="Sign-in and Tokens" summary={user.email} />
+      <PageHead title="Sign-in and tokens" summary={user.email} />
       {methods.status === "loading" && <Loading />}
       {methods.status === "failed" && <ErrorBox error={methods.error} />}
       {methods.status === "ready" && (
@@ -217,7 +217,7 @@ function Users({ user }: { user: User }) {
             Users <Help tip="users" about="Users" />
           </>
         }
-        add={<ButtonPrimary onClick={() => setAdding(true)}>Add User</ButtonPrimary>} />
+        add={<ButtonPrimary onClick={() => setAdding(true)}>Add user</ButtonPrimary>} />
       {remove.error && <ErrorBox error={remove.error} />}
       {people.status === "loading" && <Loading />}
       {people.status === "failed" && <ErrorBox error={people.error} />}
@@ -247,7 +247,7 @@ function Users({ user }: { user: User }) {
                 </td>
                 <td className="row-actions">
                   {person.id !== user.id && (
-                    <BinButton what={`User ${person.email}`} onDelete={() => call<User>("user_remove", { email: person.email })} />
+                    <BinButton what={`user ${person.email}`} onDelete={() => call<User>("user_remove", { email: person.email })} />
                   )}
                 </td>
               </TableRow>
@@ -271,8 +271,8 @@ function AddUserDialog({ passwordNeeded, passwords, onClose }: { passwordNeeded:
   const taken = error?.kind === "conflict" ? error.message : undefined;
   return (
     <Dialog
-      label="Add User"
-      submit="Add User"
+      label="Add user"
+      submit="Add user"
       dirty={email !== "" || password !== "" || again !== ""}
       busy={pending}
       actions={error && !taken && <ErrorBox error={error} />}
@@ -325,7 +325,7 @@ function Tokens() {
       <SettingValues
         page="account"
         only={[TOKEN_LIFETIME]}
-        add={<ButtonPrimary onClick={() => setAdding(true)}>Add metrics Token</ButtonPrimary>}
+        add={<ButtonPrimary onClick={() => setAdding(true)}>Add metrics token</ButtonPrimary>}
         title={
           <>
             Tokens <Help tip="tokens" about="Tokens" />
@@ -351,7 +351,7 @@ function Tokens() {
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
         (loaded.value.tokens.length === 0 ? (
-          <Empty title="No Tokens" />
+          <Empty title="No tokens" />
         ) : (
           <table className="stack account-list">
             <thead>
@@ -377,7 +377,7 @@ function Tokens() {
                     {token.expires_at ? <When at={token.expires_at} /> : NEVER}
                   </td>
                   <td className="row-actions">
-                    <BinButton word="Revoke" what={`Token ${token.name}`} onDelete={() => call<Token>("token_remove", { token_id: token.id })} />
+                    <BinButton word="Revoke" what={`token ${token.name}`} onDelete={() => call<Token>("token_remove", { token_id: token.id })} />
                   </td>
                 </TableRow>
               ))}
@@ -397,8 +397,8 @@ function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) 
   const add = () => call<TokenAddOutput>("token_add", { name, lifetime }).then(onAdded);
   return (
     <Dialog
-      label="Add metrics Token"
-      submit="Add metrics Token"
+      label="Add metrics token"
+      submit="Add metrics token"
       dirty={name !== "" || lifetime !== undefined}
       busy={pending}
       actions={error && <ErrorBox error={error} />}

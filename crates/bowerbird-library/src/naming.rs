@@ -49,7 +49,7 @@ pub fn placed_path(
     existing: Option<&ExistingFolder>,
 ) -> Result<LibraryPath, NamingError> {
     let Some(part) = parts.first() else {
-        return Err(NamingError(format!("no Part of {} to name", title.name)));
+        return Err(NamingError(format!("no part of {} to name", title.name)));
     };
     let format = naming.file_format(title, parts, |format| {
         file_stem(format, title, parts, parsed)
@@ -894,7 +894,7 @@ mod tests {
                 Ok("Die Hard/Die Hard [Remux-2160p].mkv"),
             ),
             (
-                "a film loose in the Media path stays loose",
+                "a film loose in the media path stays loose",
                 &title("Die Hard", Some(1988)),
                 part(None, None),
                 &film,
@@ -1370,7 +1370,7 @@ mod tests {
                     .to_owned(),
             ),
             (
-                "no Tag",
+                "no tag",
                 &shipped,
                 &untagged,
                 vec![dated],

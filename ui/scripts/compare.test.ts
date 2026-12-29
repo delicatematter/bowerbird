@@ -36,7 +36,7 @@ const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): Bow
 const theirs = (at: string, event: TheirLine["event"] = "grabbed", source: TheirLine["source"] = "radarr"): TheirLine => ({
   at,
   event,
-  indexer: "Made-up Tracker",
+  indexer: "Made-up tracker",
   seen: null,
   grabbed_from: null,
   score: null,
@@ -89,7 +89,7 @@ const ROWS = {
         cause: "ruled_out",
         by: { kind: "job", job_id: "job_07" },
         judged_at: "2026-12-12T03:00:00Z",
-        reason: "below the Profile's lowest Level",
+        reason: "below the profile's lowest level",
         beaten_by: null,
       },
     },
@@ -101,9 +101,9 @@ const ROWS = {
   }),
 };
 
-test("in Shadow the header shows Compare and not Activity; in Active the reverse", () => {
+test("in shadow the header shows Compare and not Activity; in active the reverse", () => {
   assert.equal(inShadow("shadow"), true);
-  assert.equal(inShadow("active"), false, "/compare is not found in Active");
+  assert.equal(inShadow("active"), false, "/compare is not found in active");
 });
 
 test("a count filters the rows, All clears it, and the address reads back the same", () => {
@@ -185,7 +185,7 @@ test("an empty list blames the connections only with neither stored and no filte
   assert.equal(emptyOf({ sonarr: false, radarr: false }, { outcome: "matched" }), "no_matches");
 });
 
-test("opening a row shows the Job behind Bowerbird's nothing, else behind its latest pick", () => {
+test("opening a row shows the job behind Bowerbird's nothing, else behind its latest pick", () => {
   assert.equal(openedJob(ROWS.bowerbirdNothing), "job_07");
   assert.equal(openedJob(ROWS.release), "job_06");
   assert.equal(openedJob(ROWS.theirNothing), "job_19");

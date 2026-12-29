@@ -22,7 +22,7 @@ const row = (over: Partial<UnmetTitle>): UnmetTitle => ({
   ...over,
 });
 
-test("a remux is said only where the Level is Remux only", () => {
+test("a remux is said only where the level is Remux only", () => {
   const cases: [HeldQuality[], UnmetTitle["target_resolution"], boolean, string, string][] = [
     [[held("720p")], "1080p", false, "720p", "1080p"],
     [[held("480p"), held("720p")], "1080p", false, "480p and 720p", "1080p"],
@@ -37,7 +37,7 @@ test("a remux is said only where the Level is Remux only", () => {
     assert.deepEqual(qualityWords(row({ qualities, target_resolution, target_remux_only })), { yours, target });
 });
 
-test("a Title judged since the list was read replaces its row, or leaves it once it meets its Profile", () => {
+test("a title judged since the list was read replaces its row, or leaves it once it meets its profile", () => {
   const plan = { titles: 9, missing_titles: 0, unmet: [row({}), row({ title_id: "title_b", bytes: 48 })] };
   const now = (at: number, again?: UnmetTitle) => rowsNow(plan, 10, new Map([["title_b", { at, row: again }]]));
   assert.deepEqual(now(20, row({ title_id: "title_b", bytes: 3 })).map((one) => one.bytes), [1, 3]);
@@ -45,7 +45,7 @@ test("a Title judged since the list was read replaces its row, or leaves it once
   assert.deepEqual(now(5), plan.unmet);
 });
 
-test("every line and button counts Titles, and the third button counts nothing", () => {
+test("every line and button counts titles, and the third button counts nothing", () => {
   const rows = [row({}), row({ title_id: "title_b", kind: "show" })];
   assert.deepEqual(choicesOf(rows).map(({ upgrades, words, button }) => [upgrades, numbersIn(words), numbersIn(button)]), [
     ["queue", ["2"], ["2"]],

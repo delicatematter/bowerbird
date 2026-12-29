@@ -11,7 +11,7 @@ use crate::webhook::Webhook;
 use crate::{code, run, samples};
 
 text_enum! {
-    /// A step an Automation runs at.
+    /// A step an automation runs at.
     #[derive(PartialOrd, Ord)]
     pub enum Trigger ("trigger") {
         /// A new Want was asked for. Only its name, kind, year, Lists and Tags are known.
@@ -103,7 +103,7 @@ pub struct AutomationForm {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(example = ["family"])]
     pub add: Vec<Tag>,
-    /// Facts to add as Tags.
+    /// Facts to add as tags.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub add_facts: Vec<TagFact>,
     /// Tags to remove.
@@ -160,7 +160,7 @@ impl AutomationForm {
             refuse("cleanup_mark", run::MARKS_AT);
         }
         if self.add.iter().any(|tag| self.remove.contains(tag)) {
-            refuse("remove", "a Tag it does not add");
+            refuse("remove", "a tag it does not add");
         }
         for (field, tags) in [("add", &self.add), ("remove", &self.remove)] {
             if let Err(error) = Tag::check_added(tags) {

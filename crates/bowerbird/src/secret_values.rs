@@ -66,7 +66,7 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
     let view = call(&crate::app_in(empty.path()), "settings_get", json!({})).await;
     let mut keys = Vec::new();
     secret_keys(&view["fields"], &mut keys);
-    assert!(!keys.is_empty(), "no Secret field in {}", view["fields"]);
+    assert!(!keys.is_empty(), "no secret field in {}", view["fields"]);
 
     let mut started = 0;
     for key in &keys {

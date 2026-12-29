@@ -125,7 +125,7 @@ fn one_part_per_episode(title: &TitleMetadata) {
     assert_eq!(keys, sorted, "{}: sorted and unique", title.name);
     assert!(
         keys.iter().all(|(s, n)| s.is_some() && n.is_some()),
-        "{}: every Part numbered",
+        "{}: every part numbered",
         title.name
     );
 }
@@ -283,7 +283,7 @@ async fn a_film_with_only_a_tvdb_id_is_not_found_with_no_call() {
     };
     let miss = find(&replay.tmdb, &film, &[]).await.unwrap_err();
     assert!(miss.not_found(), "{}", miss.reason);
-    assert_eq!(miss.ids_tried, ["tvdb:9700002"], "the Warning names it");
+    assert_eq!(miss.ids_tried, ["tvdb:9700002"], "the warning names it");
     assert_eq!(replay.tmdb.requests_sent(), 0);
 }
 

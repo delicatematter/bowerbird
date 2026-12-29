@@ -129,7 +129,7 @@ fn all_parsed(profiles: &[(&str, &str)]) -> BTreeMap<ProfileId, Profile> {
     reason = "embedded at compile time; the tests parse every one"
 )]
 fn parsed(yaml: &str) -> Profile {
-    serde_saphyr::from_str(yaml).expect("shipped Profile is valid YAML")
+    serde_saphyr::from_str(yaml).expect("shipped profile is valid YAML")
 }
 
 #[cfg(test)]

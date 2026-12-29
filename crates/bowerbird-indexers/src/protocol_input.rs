@@ -9,16 +9,16 @@ use serde_json::Value;
 use crate::site_request::SiteResponse;
 use crate::variable::Variables;
 
-/// What `feed_request` gets, once per Feed page.
+/// What `feed_request` gets, once per feed page.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct FeedInput {
-    /// The Indexer's `url`.
+    /// The indexer's `url`.
     pub url: String,
     /// `null` for the first page, else the last page's `next` unchanged.
     pub next: Option<Value>,
     /// Every category in the header.
     pub categories: Vec<String>,
-    /// The Tracker's value of each of the header's `variables`, by name: its own, else the
+    /// The tracker's value of each of the header's `variables`, by name: its own, else the
     /// default. A secret one is its marker, as `access(name)` gives. `null` for an optional one
     /// left out.
     pub variables: Variables,
@@ -29,7 +29,7 @@ pub struct FeedInput {
 pub struct SearchInput {
     #[serde(flatten)]
     pub query: SearchQuery,
-    /// The Indexer's `url`.
+    /// The indexer's `url`.
     pub url: String,
     /// The header's categories mapped to the query's `kind`; empty when `indexer_test`
     /// asks with `every_category`.
@@ -42,7 +42,7 @@ pub struct SearchInput {
     pub variables: Variables,
 }
 
-/// What `parse` gets: the Site response.
+/// What `parse` gets: the site response.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ParseInput {
     #[serde(flatten)]
@@ -54,7 +54,7 @@ pub struct ParseInput {
 /// What `login` gets, once per step of a form sign-in.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LoginInput {
-    /// The Indexer's `url`.
+    /// The indexer's `url`.
     pub url: String,
     /// The answer to the request `login` last returned; `null` on the first step.
     pub response: Option<SiteResponse>,

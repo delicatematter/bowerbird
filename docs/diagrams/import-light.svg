@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 850" width="880" height="850" role="img" aria-label="One film or show from Radarr or Sonarr. With no id, or removed here before, it is skipped. Each of its files is sorted: on disk under a Media path is adopted, missing on disk can be wanted, under no Media path or on one not mounted is left alone and not wanted. The item then finds its Title by ids, else by the files a Title holds, else a new one. A monitored item gets a Want or widens the one it has. A canceled Want or a Locked Title stays as it is. A held item the source does not monitor is set Locked.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 850" width="880" height="850" role="img" aria-label="One film or show from Radarr or Sonarr. With no id, or removed here before, it is skipped. Each of its files is sorted: on disk under a media path is adopted, missing on disk can be wanted, under no media path or on one not mounted is left alone and not wanted. The item then finds its title by ids, else by the files a title holds, else a new one. A monitored item gets a want or widens the one it has. A canceled want or a locked title stays as it is. A held item the source does not monitor is set Locked.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -32,16 +32,16 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="368" y="179" class="t">yes</text>
 <rect x="36" y="236" width="190" height="46" rx="2" class="b"/>
 <text x="131" y="254.5" class="n" text-anchor="middle">on disk</text>
-<text x="131" y="270.5" class="t" text-anchor="middle">under a Media path</text>
+<text x="131" y="270.5" class="t" text-anchor="middle">under a media path</text>
 <rect x="242" y="236" width="190" height="46" rx="2" class="b"/>
 <text x="337" y="254.5" class="n" text-anchor="middle">not on disk</text>
-<text x="337" y="270.5" class="t" text-anchor="middle">the Media path is mounted</text>
+<text x="337" y="270.5" class="t" text-anchor="middle">the media path is mounted</text>
 <rect x="448" y="236" width="190" height="46" rx="2" class="b"/>
 <text x="543" y="254.5" class="n" text-anchor="middle">not mounted</text>
-<text x="543" y="270.5" class="t" text-anchor="middle">its Media path is absent</text>
+<text x="543" y="270.5" class="t" text-anchor="middle">its media path is absent</text>
 <rect x="654" y="236" width="190" height="46" rx="2" class="b"/>
 <text x="749" y="254.5" class="n" text-anchor="middle">outside</text>
-<text x="749" y="270.5" class="t" text-anchor="middle">under no Media path</text>
+<text x="749" y="270.5" class="t" text-anchor="middle">under no media path</text>
 <rect x="36" y="316" width="190" height="46" rx="2" class="b"/>
 <text x="131" y="334.5" class="n" text-anchor="middle">adopted</text>
 <text x="131" y="350.5" class="t" text-anchor="middle">never moved on disk</text>
@@ -50,7 +50,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="337" y="350.5" class="t" text-anchor="middle">so it can be wanted</text>
 <rect x="448" y="316" width="190" height="46" rx="2" class="b"/>
 <text x="543" y="334.5" class="n" text-anchor="middle">held</text>
-<text x="543" y="350.5" class="t" text-anchor="middle">raises a Warning</text>
+<text x="543" y="350.5" class="t" text-anchor="middle">raises a warning</text>
 <rect x="654" y="316" width="190" height="46" rx="2" class="b"/>
 <text x="749" y="334.5" class="n" text-anchor="middle">counted</text>
 <text x="749" y="350.5" class="t" text-anchor="middle">the first 20 listed</text>
@@ -59,9 +59,9 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M543,282L543,314" class="l" marker-end="url(#a)"/>
 <path d="M749,282L749,314" class="l" marker-end="url(#a)"/>
 <rect x="230" y="420" width="260" height="74" rx="2" class="b"/>
-<text x="360" y="445.5" class="n" text-anchor="middle">find its Title</text>
+<text x="360" y="445.5" class="n" text-anchor="middle">find its title</text>
 <text x="360" y="461.5" class="t" text-anchor="middle">by ids, else by its files,</text>
-<text x="360" y="475.5" class="t" text-anchor="middle">else a new Title</text>
+<text x="360" y="475.5" class="t" text-anchor="middle">else a new title</text>
 <path d="M360,378L360,418" class="l" marker-end="url(#a)"/>
 <text x="506" y="452" class="t">Its ids win over a scan&#x27;s guess.</text>
 <text x="506" y="468" class="t">A file placed by hand stays put.</text>
@@ -85,7 +85,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M658,655V671" class="l rs"/>
 <text x="574" y="656" class="t" text-anchor="middle">yes</text>
 <rect x="230" y="744" width="260" height="74" rx="2" class="b"/>
-<text x="360" y="769.5" class="n" text-anchor="middle">one Want</text>
+<text x="360" y="769.5" class="n" text-anchor="middle">one want</text>
 <text x="360" y="785.5" class="t" text-anchor="middle">added, or widened, never narrowed</text>
 <text x="360" y="799.5" class="t" text-anchor="middle">leaves out files it cannot see</text>
 <path d="M360,686L360,742" class="l g" marker-end="url(#g)"/>

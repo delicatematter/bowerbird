@@ -36,7 +36,7 @@ export function MatchList(props: ReturnType<typeof useMatchSearch> & { picked?: 
                 <span>
                   <span className="type-control">{withoutYear(title.name, title.year)}</span>
                   <span className="type-small tone-info">
-                    {[`${kindWord(title.kind)} ${title.year ?? ""}`.trim(), now ? MATCHED_NOW : known && !known.removed && (known.held ? "in the Library" : "wanted")].filter(Boolean).join(", ")}
+                    {[`${kindWord(title.kind)} ${title.year ?? ""}`.trim(), now ? MATCHED_NOW : known && !known.removed && (known.held ? "in the library" : "wanted")].filter(Boolean).join(", ")}
                   </span>
                   {held && listed ? (
                     <span className="type-small tone-info">

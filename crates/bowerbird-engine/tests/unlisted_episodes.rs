@@ -60,7 +60,7 @@ async fn a_feed_release_not_listed_yet_looks_the_show_up_hourly_until_it_is_and_
         assert_eq!(source.lookups(&unlisted), lookups, "{why}");
     }
     let past = source.past_the_cache.load(Ordering::Relaxed);
-    assert_eq!(past, 2, "the File cache holds the answer that lacked them");
+    assert_eq!(past, 2, "the file cache holds the answer that lacked them");
     let kept = ["S01E03", "S01E02", "S01E01"].map(|episode| (name(episode), true));
     assert_eq!(rejects().await, kept, "still not listed");
     assert!(rig.taken().is_empty(), "still not listed");

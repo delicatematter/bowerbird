@@ -49,10 +49,10 @@ use crate::{episode_matcher, folder_id};
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryScanInput {
-    /// Default: every Media path.
+    /// Default: every media path.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Mark a Media path's files gone when none of them is there. Check it is mounted first.
+    /// Mark a media path's files gone when none of them is there. Check it is mounted first.
     #[serde(default)]
     pub confirm_gone: bool,
     /// Only one no scan has ended in yet; none is no error.
@@ -117,7 +117,7 @@ pub struct Unmatched {
 pub struct LibraryScanStarted {
     /// RFC 3339, UTC.
     pub started_at: String,
-    /// The Media paths it scans.
+    /// The media paths it scans.
     pub media_paths: Vec<MediaPathId>,
 }
 
@@ -224,7 +224,7 @@ fn scanned<'a>(
 
 /// What every operation that needs the Library answers when there is none.
 pub(crate) fn no_library() -> OperationError {
-    OperationError::new(ErrorKind::NotFound, "no Library is configured").with_hint(format!(
+    OperationError::new(ErrorKind::NotFound, "no library is configured").with_hint(format!(
         "create the {} item {} with settings_save; config_list with kind library shows its errors",
         <Library as ConfigKind>::KEY,
         Library::ID
@@ -234,8 +234,8 @@ pub(crate) fn no_library() -> OperationError {
 /// What every operation that names a Media path answers when the Library has no such Media path.
 pub(crate) fn no_media_path(library: &Library, id: &MediaPathId) -> OperationError {
     let names: Vec<&str> = library.media_path_ids().map(MediaPathId::as_str).collect();
-    OperationError::new(ErrorKind::NotFound, format!("no Media path {id}"))
-        .with_hint(format!("the Media paths are {}", names.join(", ")))
+    OperationError::new(ErrorKind::NotFound, format!("no media path {id}"))
+        .with_hint(format!("the media paths are {}", names.join(", ")))
 }
 
 impl LibraryScan {
@@ -336,7 +336,7 @@ impl LibraryScan {
             })
             .await;
         if let Err(error) = closed {
-            tracing::error!(%error, "closing the Warnings of Media paths no longer configured");
+            tracing::error!(%error, "closing the warnings of media paths no longer configured");
         }
     }
 
@@ -378,7 +378,7 @@ impl LibraryScan {
             .await
             .map_err(OperationError::from)?;
         for re_added::TakenOver { from, to, rows } in taken {
-            tracing::info!(%from, %to, rows, "a Media path added again took over its folder's records");
+            tracing::info!(%from, %to, rows, "a media path added again took over its folder's records");
         }
         // Config refused this at load; a symlink changed since is caught here.
         let overlaps = {
@@ -449,7 +449,7 @@ impl LibraryScan {
                 && let Err(error) =
                     unmatched::settle_same_files(&self.store, &self.bus, &library).await
             {
-                tracing::error!(%error, "taking files a Title holds off the Import tab");
+                tracing::error!(%error, "taking files a title holds off the Import tab");
             }
             // Only now: its Nudge has the Library page read media_path_list again.
             drop(in_scan);
@@ -754,7 +754,7 @@ impl LibraryScan {
                 // off.
                 if removed(&library_config, &id) {
                     let gone =
-                        OperationError::new(ErrorKind::NotFound, format!("no Media path {id}"));
+                        OperationError::new(ErrorKind::NotFound, format!("no media path {id}"));
                     return Ok(Err(Stopped::Recorded(ScanRefusal::failed(&gone))));
                 }
                 // Under the store's lock: a placement's file is in flight from before the rename
@@ -1133,7 +1133,7 @@ pub(crate) fn counted(unmatched: &[Unmatched]) -> u32 {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryUnmatchedInput {
-    /// Only this Media path's.
+    /// Only this media path's.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
     /// Default: every reason that waits on a person, so not `removed`.
@@ -1151,16 +1151,16 @@ pub struct LibraryUnmatchedInput {
     pub limit: Limit,
 }
 
-/// An `Unmatched` with its Media path, as library_unmatched lists it.
+/// An `Unmatched` with its media path, as library_unmatched lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MediaPathUnmatched {
     pub media_path_id: MediaPathId,
     pub path: LibraryPath,
     pub reason: Unmatchable,
-    /// For a `removed` file, the Title it was kept from. Read when listed, never stored.
+    /// For a `removed` file, the title it was kept from. Read when listed, never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_id: Option<TitleId>,
-    /// For an `extra_video`, the Parts already holding its film or episode, as its scan
+    /// For an `extra_video`, the parts already holding its film or episode, as its scan
     /// found them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(skip)]
@@ -1203,7 +1203,7 @@ impl MediaPathUnmatched {
 pub struct LibraryUnmatchedOutput {
     #[serde(flatten)]
     pub page: Page<MediaPathUnmatched>,
-    /// Each Media path's count of the rows `reasons` (or its default) lists, whatever
+    /// Each media path's count of the rows `reasons` (or its default) lists, whatever
     /// `media_path_id`; one with none is absent.
     pub media_paths: BTreeMap<MediaPathId, u32>,
     /// Each reason's count within `media_path_id`, whatever `reasons`; one with none is
@@ -1211,7 +1211,7 @@ pub struct LibraryUnmatchedOutput {
     pub reasons: BTreeMap<Unmatchable, u32>,
     /// Within `media_path_id`, those that wait on a person: what the default `reasons` lists.
     pub waiting: u32,
-    /// What library_ignore set aside, by Media path of the Library, whatever the filters.
+    /// What library_ignore set aside, by media path of the library, whatever the filters.
     pub ignored: BTreeMap<MediaPathId, Vec<LibraryPath>>,
 }
 
@@ -1224,8 +1224,8 @@ pub struct LibraryUnmatched {
 
 impl Operation for LibraryUnmatched {
     const NAME: &'static str = "library_unmatched";
-    const DESCRIPTION: &'static str = "What each Media path's last library_scan could not match \
-        and why, with counts by Media path and by reason, and the paths library_ignore set aside \
+    const DESCRIPTION: &'static str = "What each media path's last library_scan could not match \
+        and why, with counts by media path and by reason, and the paths library_ignore set aside \
         (`ignored`).";
     const READ_ONLY: bool = true;
     type Input = LibraryUnmatchedInput;
@@ -3520,7 +3520,7 @@ mod tests {
         );
         assert_eq!(
             adoption.adopted[0].title_id, wanted.title.id,
-            "Dune reuses the Want's Title"
+            "Dune reuses the want's title"
         );
         let unmatched: Vec<(&str, Unmatchable)> = unmatched
             .iter()
@@ -3595,7 +3595,7 @@ mod tests {
                 "Heat (1995)/Heat (1995) [DVD].avi",
                 "Home Videos/birthday.mp4",
             ],
-            "a rescan replaces the Library's list"
+            "a rescan replaces the library's list"
         );
     }
 
@@ -3652,7 +3652,7 @@ mod tests {
             "Media paths count within the reasons asked"
         );
         assert_eq!(under.reasons[&Unmatchable::ExtraVideo], 3);
-        assert_eq!(under.waiting, 4, "a removed Title's file waits on nobody");
+        assert_eq!(under.waiting, 4, "a removed title's file waits on nobody");
 
         let slashed = read(LibraryUnmatchedInput {
             under: Some(LibraryPath::new("Heat (1995)/")),
@@ -3679,7 +3679,7 @@ mod tests {
         assert_eq!(
             (first.page.total, first.page.next_offset),
             (4, Some(2)),
-            "a removed Title's file is listed only when asked"
+            "a removed title's file is listed only when asked"
         );
         assert_eq!(
             paths(&first),
@@ -3831,12 +3831,12 @@ mod tests {
                 (Unmatchable::ExtraVideo, 1),
                 (Unmatchable::Removed, 1),
             ]),
-            "reasons count within the Media path asked"
+            "reasons count within the media path asked"
         );
         assert_eq!(
             films.ignored,
             BTreeMap::from([(MediaPathId::new("shows"), vec![LibraryPath::new("Extras")])]),
-            "every Media path's ignores"
+            "every media path's ignores"
         );
         let removed = read(Some("films"), vec![Unmatchable::Removed]).await;
         assert_eq!(removed.page.total, films.reasons[&Unmatchable::Removed]);
@@ -3958,7 +3958,7 @@ mod tests {
             .into_iter()
             .map(|w| w.title.unwrap().name)
             .collect();
-        assert_eq!(left, ["Fargo"], "Dune's Warning closed itself");
+        assert_eq!(left, ["Fargo"], "Dune's warning closed itself");
         let names: Vec<&str> = std::iter::from_fn(|| events.try_recv().ok())
             .map(|e| e.event.name())
             .collect();
@@ -4098,7 +4098,7 @@ mod tests {
         );
         assert!(
             open_warnings(&store).await.is_empty(),
-            "a removed Title raises none"
+            "a removed title raises none"
         );
     }
 
@@ -5135,7 +5135,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(states, ["available"], "no Want: the Warning is all");
+        assert_eq!(states, ["available"], "no want: the warning is all");
 
         fs::remove_file(media_path.join("Paper Lantern (2011)/Paper Lantern (2011).mkv")).unwrap();
         let confirmed = LibraryScanInput {
@@ -5147,7 +5147,7 @@ mod tests {
         assert_eq!(
             incomplete().await,
             both[1..],
-            "a gone file's closes, and another Media path's stays"
+            "a gone file's closes, and another media path's stays"
         );
     }
 
@@ -5603,7 +5603,7 @@ mod tests {
             assert_eq!(
                 unreadable().await,
                 warned,
-                "one Warning, however many scans"
+                "one warning, however many scans"
             );
 
             let id = warned[0].0.clone();
@@ -5615,7 +5615,7 @@ mod tests {
                 assert_eq!(opens(&store, &media_path, &reader).await, 1);
             }
             let dismissed = unreadable().await;
-            assert_eq!(dismissed.len(), 1, "no new Warning after a dismiss");
+            assert_eq!(dismissed.len(), 1, "no new warning after a dismiss");
             assert!(dismissed[0].2, "and the dismissed one stays dismissed");
 
             *reader.finds.lock().unwrap() = Finds::Picture;
@@ -6645,7 +6645,7 @@ mod tests {
         assert_eq!(
             adoption.adopted.len(),
             5,
-            "S01E02E03 is one file for two Parts"
+            "S01E02E03 is one file for two parts"
         );
 
         let day = "2026-12-11";
@@ -7434,7 +7434,7 @@ mod tests {
             inside.ignored && inside.change.is_none(),
             "comes back with its folder"
         );
-        assert_eq!(events().await.unwrap(), logged, "no Event");
+        assert_eq!(events().await.unwrap(), logged, "no event");
 
         let undone = call("Heimvideos", true).await.unwrap();
         assert!(!undone.ignored && undone.change.as_deref() == Some("ignore taken back"));
@@ -7444,7 +7444,7 @@ mod tests {
         assert_eq!(back.page.total, 1, "listed again before any scan");
         let undone_again = call("Heimvideos", true).await.unwrap();
         assert!(!undone_again.ignored && undone_again.change.is_none());
-        assert_eq!(events().await.unwrap(), logged + 1, "no Event");
+        assert_eq!(events().await.unwrap(), logged + 1, "no event");
         let scanned = scanner
             .scan_taking(LibraryScanInput::default())
             .await

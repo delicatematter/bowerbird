@@ -44,7 +44,7 @@ test("an item edit counts one change per row it marks; a new item counts one", (
   assert.equal(itemChanges(draftItem({}, "tracker", "new", { adapter: "made-up" }, undefined)["tracker/new"]), 1);
 });
 
-test("the count is of rows: the Relay switch's two keys are one, and so is a Secret with the setting that names it", () => {
+test("the count is of rows: the Relay switch's two keys are one, and so is a secret with the setting that names it", () => {
   const off = draftSetting(draftSetting({}, "metadata.films", "tmdb", "relay"), "metadata.shows", "tvdb", "relay");
   assert.equal(settingChanges(off, {}), 1);
   assert.equal(settingChanges(draftSetting({}, "metadata.shows", "relay", "tvdb"), {}), 1);
@@ -58,7 +58,7 @@ test("a choice drafts the option picked, and the empty option unsets it", () => 
   assert.deepEqual(settings(picked), { values: { "server.log_level": "debug" }, reset: [], was: {}, config: [], secrets: {} });
 });
 
-test("a Span is sent as typed, trimmed; typed back to the saved value it is no change, and a reset resets", () => {
+test("a span is sent as typed, trimmed; typed back to the saved value it is no change, and a reset resets", () => {
   const jobs = field("pruning.keep_jobs", "span", { default: "90d" });
   const typed = draftSetting({}, jobs.key, fromText(jobs, " 30d "), "90d");
   assert.deepEqual(settings(typed).values, { "pruning.keep_jobs": "30d" });
@@ -67,14 +67,14 @@ test("a Span is sent as typed, trimmed; typed back to the saved value it is no c
   assert.deepEqual(settings(reset), { values: {}, reset: ["pruning.keep_jobs"], was: {}, config: [], secrets: {} });
 });
 
-test("a Frequency is sent as typed; emptied, a nullable one is unset", () => {
+test("a frequency is sent as typed; emptied, a nullable one is unset", () => {
   const calls = field("tmdb.rate_limit.calls", "frequency", { default: "40/m" });
   assert.deepEqual(settings(draftSetting({}, calls.key, fromText(calls, "10/m"), "40/m")).values, { "tmdb.rate_limit.calls": "10/m" });
   const quota = field("tmdb.rate_limit.daily", "frequency", { nullable: true });
   assert.equal(fromText(quota, " "), null);
 });
 
-test("a size per hour in a new list row drafts the Profile whole", () => {
+test("a size per hour in a new list row drafts the profile whole", () => {
   const level = field("", "group", {
     fields: [field("resolution", "choice", { choices: ["720p", "1080p", "2160p"], required: true }), field("target", "rate", { nullable: true })],
   });

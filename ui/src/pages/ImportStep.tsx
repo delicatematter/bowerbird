@@ -105,7 +105,7 @@ function TheirRules(props: { app: string; rows: ReturnType<typeof automationsSho
         <TableRow rowStyle="head">
           <th>Automation</th>
           <th>If</th>
-          <th>Add Tag</th>
+          <th>Add tag</th>
           <th>Import</th>
         </TableRow>
       </thead>
@@ -114,7 +114,7 @@ function TheirRules(props: { app: string; rows: ReturnType<typeof automationsSho
           <TableRow rowStyle={left_out ? "off" : "plain"} key={id}>
             <td>{name}</td>
             <td data-label="If">{left_out ? <span className="tag type-small tone-bad">{RULE_LEFT_OUT[left_out]}</span> : <RuleIf rule={{ ...form, conditions: form?.conditions?.filter(({ fact }) => fact !== "kind") }} />}</td>
-            <td data-label="Add Tag">
+            <td data-label="Add tag">
               <span className="media-line">
                 <RuleTags tags={form?.add ?? []} />
               </span>
@@ -401,7 +401,7 @@ export function ImportStep(props: {
       {!ended && (
         <p>
           Welcome to Bowerbird. Give it Radarr, Sonarr or both, and it brings in their films and shows.
-          {shadow && " You start in Shadow Mode: Bowerbird picks Releases and downloads nothing until you turn it off in the last step."}
+          {shadow && " You start in shadow mode: Bowerbird picks releases and downloads nothing until you turn it off in the last step."}
         </p>
       )}
       <div className="import-sources">

@@ -166,7 +166,7 @@ export function seasonNote(group: TitleSeason, edit: SeasonEdit, profiled = true
   const missing = Math.max(0, group.parts_out_all - have);
   const its = have === 1 ? "Its file" : `Its ${have} files`;
   if (edit.delete) return `${its} ${have === 1 ? "is" : "are"} deleted`;
-  if (!profiled && (edit.wanted || edit.release)) return "Needs a Profile";
+  if (!profiled && (edit.wanted || edit.release)) return "Needs a profile";
   if (edit.release) return edit.release.name;
   if (edit.wanted === false) return have > 0 ? `${its} ${have === 1 ? "stays" : "stay"}` : "Not wanted";
   if (!edit.wanted) return undefined;

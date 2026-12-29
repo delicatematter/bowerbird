@@ -1,4 +1,4 @@
-Compressed RAR sets from libarchive's test suite (`libarchive/test/*.rar.uu` in libarchive 3.8.11, decoded, names and bytes unchanged), as rar-reader 0.1.0 ships them. A compressed RAR cannot be written without RARLAB's `rar`, and RAR 7 writes no RAR 4. The tests rename the member to a video name in memory, fixing the header CRC, since Unpack extracts only videos and archives.
+Compressed RAR sets from libarchive's test suite (`libarchive/test/*.rar.uu` in libarchive 3.8.11, decoded, names and bytes unchanged), as rar-reader 0.1.0 ships them. A compressed RAR cannot be written without RARLAB's `rar`, and RAR 7 writes no RAR 4. The tests rename the member to a video name in memory, fixing the header CRC, since `unpack` extracts only videos and archives.
 
 | File | What it is |
 |---|---|

@@ -16,8 +16,8 @@ This doc records how Bowerbird works with Transmission, and what Transmission re
 **Over:** working it out before the add, as for qBittorrent.
 **Because:** the answer names it. A hybrid torrent is listed by its v1 hash here and by its v2 hash in qBittorrent. Bowerbird still checks before the add that a file is a torrent and a magnet has a hash, since Transmission reads any other `filename` as a URL or a file of its own.
 
-### Only an unreadable torrent refuses the Release
-**Chose:** `unrecognized info` and `invalid or corrupt torrent file` refuse the Release.
+### Only an unreadable torrent refuses the release
+**Chose:** `unrecognized info` and `invalid or corrupt torrent file` refuse the release.
 **Because:** Transmission answers 200 with a sentence for every fault. These two are about the torrent, v2-only ones among them.
 **Revisit if:** Transmission adds v2-only torrents, or gives its faults codes.
 
@@ -36,7 +36,7 @@ This doc records how Bowerbird works with Transmission, and what Transmission re
 
 ### Only a local error is the client's fault
 **Chose:** `error` 3 maps to `error`, whatever `status` says. Errors 1 and 2 change no state.
-**Because:** 3 is a full disk or missing files, and Transmission then says stopped with nothing left. 1 and 2 are a Tracker's words. A Stuck reason comes from `trackerStats`.
+**Because:** 3 is a full disk or missing files, and Transmission then says stopped with nothing left. 1 and 2 are a tracker's words. A stuck reason comes from `trackerStats`.
 
 ## Seeding files already there
 

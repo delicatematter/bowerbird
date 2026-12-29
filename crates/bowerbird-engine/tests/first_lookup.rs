@@ -130,7 +130,7 @@ impl Lookups {
         let tasks = self.tasks().await;
         let id = serde_json::from_value(tasks[0]["id"].clone()).unwrap();
         let queued = self.rig.engine.run_task_now(id).await.unwrap();
-        assert!(queued, "its Task waits");
+        assert!(queued, "its task waits");
         self.look_up(at).await;
     }
 
@@ -218,7 +218,7 @@ async fn a_miss_waits_in_its_task_through_a_restart() {
         assert_eq!(l.queued(tried_at).await, waits, "not sooner");
         tried_at += wait;
     }
-    assert_eq!(l.tasks().await.len(), 1, "the same Task");
+    assert_eq!(l.tasks().await.len(), 1, "the same task");
 }
 
 /// The Task worker puts a miss off with its reason. Canceled, the film gets no other look-up

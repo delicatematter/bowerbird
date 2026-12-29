@@ -87,7 +87,7 @@ async fn one_warning_follows_the_client_from_off_to_down_to_refused_until_it_ans
     rig.engine.tick().await.unwrap();
     let refused = open(&rig).await;
     assert_eq!(refused.len(), 1, "login refused");
-    assert_eq!(refused[0].id, off[0].id, "login refused: the same Warning");
+    assert_eq!(refused[0].id, off[0].id, "login refused: the same warning");
     assert_eq!(refused[0].client, Some(ClientState::Refused));
     assert_eq!(refused[0].reason.as_deref(), Some("wrong password"));
 
@@ -163,7 +163,7 @@ async fn a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back(
     rig.engine.tick().await.unwrap();
     let kept = open(&rig).await;
     assert_eq!(kept.len(), 1, "restarted");
-    assert_eq!(kept[0].id.to_string(), id, "restarted: the same Warning");
+    assert_eq!(kept[0].id.to_string(), id, "restarted: the same warning");
     assert!(kept[0].dismissed.is_some(), "restarted: still dismissed");
     assert_eq!(shown(&rig).await, none, "restarted");
     let events = warning_events(&rig, before).await;

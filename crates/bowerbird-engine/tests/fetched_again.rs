@@ -7,7 +7,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Download and Library files"
+    reason = "tests lay out their own download and library files"
 )]
 
 use crate::common;
@@ -85,7 +85,7 @@ impl Library {
         }
         let owner = rig.person("Owner").await;
         let Caller::User(user_id) = owner.clone() else {
-            unreachable!("a person is a User")
+            unreachable!("a person is a user")
         };
         rig.store
             .call(move |c| {
@@ -159,7 +159,7 @@ impl Library {
                      WHERE id = ?1",
                     (&title_id, &profile, common::matched_id().to_string()),
                 )?;
-                assert!(want::of_title(c, &title_id)?.is_none(), "no Want");
+                assert!(want::of_title(c, &title_id)?.is_none(), "no want");
                 Ok(title_id)
             })
             .await
@@ -314,7 +314,7 @@ async fn an_imported_film_that_never_finished_is_fetched_again_under_its_profile
         assert_eq!(
             (&warning["answers"], &warning["title_want"]["id"]),
             (&json!([]), &answered["want_id"]),
-            "{profile:?}: open until the new file is in, its Want shown"
+            "{profile:?}: open until the new file is in, its want shown"
         );
 
         library.tick().await;
@@ -489,7 +489,7 @@ async fn a_canceled_want_leaves_the_broken_files_warning_until_fetched_gone_or_w
         assert_eq!(
             library.offered().await,
             (json!(["want"]), Value::Null, json!("canceled")),
-            "{end}: canceled: open with no Want, want offered"
+            "{end}: canceled: open with no want, want offered"
         );
         let short = library.path("films").join(SHORT_FILM);
         match end {

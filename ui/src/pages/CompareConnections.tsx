@@ -49,14 +49,14 @@ export function CompareConnections() {
             Compare connections <Help tip="connections.compare" about="Compare connections" />
           </>
         }
-        add={!loaded && missing.length > 0 && <ButtonPrimary onClick={() => setOpen({})}>Add Compare connection</ButtonPrimary>}
+        add={!loaded && missing.length > 0 && <ButtonPrimary onClick={() => setOpen({})}>Add compare connection</ButtonPrimary>}
       />
       {loaded?.status === "failed" ? (
         <ErrorBox error={loaded.error} />
       ) : loaded ? (
         <Loading />
       ) : stored.length === 0 ? (
-        <Empty title="No Compare connections" />
+        <Empty title="No compare connections" />
       ) : (
         <ColumnTable columns={CONNECTION_COLUMNS} className="stack config-rows">
           <thead>
@@ -146,7 +146,7 @@ function ConnectionDialog(props: { source?: Source; missing: Source[]; onClose: 
     setSource(next);
   };
   return (
-    <DraftDialog label={adding ? "Add Compare connection" : name} submit={adding ? "Add Compare connection" : "Save"} onClose={props.onClose}>
+    <DraftDialog label={adding ? "Add compare connection" : name} submit={adding ? "Add compare connection" : "Save"} onClose={props.onClose}>
       {adding && (
         <div className="field" data-key="app">
           <FieldKey plain name="App" htmlFor={choices.length > 1 ? "compare-connection-app" : undefined} />

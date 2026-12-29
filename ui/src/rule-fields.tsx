@@ -7,7 +7,7 @@ import { call } from "./api";
 import { ErrorBox, Spinner, useLoad, useMediaPaths } from "./common";
 import { deleteOf } from "./confirm";
 import { ACTION_NAMES, ACTIONS, barredAt, doesAction, isSwitch, type ActionName, type Actions } from "./automations";
-import { addedAndRemoved, FACTS, factInfo, offered, SIZE_WORDS, tagFactWord, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
+import { addedAndRemoved, FACTS, factInfo, factInside, offered, SIZE_WORDS, tagFactWord, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
 import { FieldError } from "./fields";
 import { PlayerNote } from "./player-note";
 import { LIST } from "./lists";
@@ -62,7 +62,7 @@ export function RuleChanges(props: { rule: Actions; triggers: Trigger[]; /** Wha
               <Help tip="automation.cleanup_mark" about={ACTIONS.cleanup_mark} />
             </span>
           ) : (
-            <TagChips word={change === "add" ? "Add Tag" : "Tag"} facts={change === "add" ? { held: rule.add_facts ?? [], was: was && (was.add_facts ?? []), onChange: (add_facts) => onChange({ add_facts }) } : undefined} tags={rule[change] ?? []} isNew={was && ((tag) => !was[change]?.includes(tag))} onChange={(tags) => onChange({ [change]: tags })} />
+            <TagChips word={change === "add" ? "Add tag" : "Tag"} facts={change === "add" ? { held: rule.add_facts ?? [], was: was && (was.add_facts ?? []), onChange: (add_facts) => onChange({ add_facts }) } : undefined} tags={rule[change] ?? []} isNew={was && ((tag) => !was[change]?.includes(tag))} onChange={(tags) => onChange({ [change]: tags })} />
           )}
           <BinButton
             remove
@@ -117,7 +117,7 @@ export function Conditions(props: { match?: Rule["match"]; conditions: Condition
             ))}
           </select>
           <Values condition={condition} isNew={was && ((value) => !was.some((one) => one.fact === condition.fact && one.values.includes(value)))} onChange={(values) => set(at, { ...condition, values })} />
-          {(!only || conditions.length > 1) && <BinButton remove word="Remove" what={`condition ${factInfo(condition.fact)?.word ?? at + 1}`} onDelete={() => onChange({ conditions: conditions.filter((_, index) => index !== at) })} />}
+          {(!only || conditions.length > 1) && <BinButton remove word="Remove" what={`condition ${factInside(condition.fact) ?? at + 1}`} onDelete={() => onChange({ conditions: conditions.filter((_, index) => index !== at) })} />}
           {PLAY_FACTS.includes(condition.fact) && <PlayerNote className="condition-note" />}
           {condition.cleared && <FieldError>{condition.cleared}</FieldError>}
           {props.refusedAt(at).map((error) => (
@@ -144,7 +144,7 @@ type IsNew = (value: string) => boolean;
 function Values({ condition, isNew, onChange }: { condition: Condition; isNew?: IsNew; onChange: (values: string[]) => void }) {
   const { fact, test, values } = condition;
   const info = factInfo(fact);
-  if (info?.words) return <WordChips values={values} isNew={isNew} of={info.word} words={Object.fromEntries(info.words.map((word) => [word, valueWord(fact, word)]))} add={`Add ${info.word}`} or onChange={onChange} />;
+  if (info?.words) return <WordChips values={values} isNew={isNew} of={factInside(fact) ?? "value"} words={Object.fromEntries(info.words.map((word) => [word, valueWord(fact, word)]))} add={`Add ${factInside(fact)}`} or onChange={onChange} />;
   if (info?.holds === "list") return <ListChips values={values} isNew={isNew} onChange={onChange} />;
   const one = takesOne(test);
   return <ValueChips fact={fact} values={values} isNew={isNew} full={one && values.length > 0} onChange={onChange} />;
@@ -213,8 +213,8 @@ function ListChips({ values, isNew, onChange }: { values: string[]; isNew?: IsNe
   if (lists.status === "loading") return <Spinner />;
   if (lists.status === "failed") return <ErrorBox error={lists.error} />;
   const ids = (lists.value.kinds[0]?.items ?? []).map(({ id }) => id);
-  if (ids.length + values.length === 0) return <span className="muted">No Lists</span>;
-  return <WordChips values={values} isNew={isNew} of="List" words={Object.fromEntries(ids.map((id) => [id, id]))} add="Add List" or onChange={onChange} />;
+  if (ids.length + values.length === 0) return <span className="muted">No lists</span>;
+  return <WordChips values={values} isNew={isNew} of="list" words={Object.fromEntries(ids.map((id) => [id, id]))} add="Add list" or onChange={onChange} />;
 }
 
 /** Enter adds what is typed, and so does leaving the box, so Done never drops a value. */
@@ -224,7 +224,7 @@ function ValueChips({ fact, values, isNew, full, onChange }: { fact: string; val
   const list = useId();
   const info = factInfo(fact);
   const number = info?.holds === "number" || (info?.holds === "held" && !info.words);
-  const label = `Add ${info?.word ?? "value"}`;
+  const label = `Add ${factInside(fact) ?? "value"}`;
   const mediaPaths = useMediaPaths();
   const known = offered(fact, mediaPaths.status === "ready" ? mediaPaths.value.tags : []);
   const add = () => {
@@ -233,7 +233,7 @@ function ValueChips({ fact, values, isNew, full, onChange }: { fact: string; val
     if (value !== "" && !values.includes(value)) onChange([...values, value]);
   };
   return (
-    <Chips values={values} isNew={isNew} of={info?.word ?? "value"} word={(value) => valueWord(fact, value)} or onRemove={(value) => onChange(without(values, value))}>
+    <Chips values={values} isNew={isNew} of={factInside(fact) ?? "value"} word={(value) => valueWord(fact, value)} or onRemove={(value) => onChange(without(values, value))}>
       {!full && (
         // Not on the way to the unit, which says what the number is.
         <div className={number ? "unit-input" : "toolbar"} onBlur={(event) => event.currentTarget.contains(event.relatedTarget) || afterPress(add)}>
@@ -283,7 +283,7 @@ function TagChips({ word, tags, isNew, facts, onChange }: { word: string; tags: 
     </Chip>
   ));
   return (
-    <Chips values={tags} isNew={isNew} of="Tag" word={(tag) => tag} more={factChips} onRemove={(tag) => onChange(without(tags, tag))}>
+    <Chips values={tags} isNew={isNew} of="tag" word={(tag) => tag} more={factChips} onRemove={(tag) => onChange(without(tags, tag))}>
       <TagAdder has={tags} word={word} facts={facts && { held: facts.held, onAdd: (fact) => facts.onChange([...facts.held, fact]) }} onAdd={(tag) => onChange([...without(tags, tag), tag])} />
     </Chips>
   );

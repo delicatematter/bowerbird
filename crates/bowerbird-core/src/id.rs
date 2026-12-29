@@ -253,7 +253,7 @@ pub fn is_file_stem(raw: &str, max: usize) -> bool {
         && raw.len() <= max
 }
 
-/// A Config item's id: lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit.
+/// A config item's id: lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub struct ConfigItemId(String);
@@ -336,13 +336,13 @@ entity_id! {
     WarningId = "warning",
     /// A `schedule_` id.
     ScheduleId = "schedule",
-    /// A `schedule_run_` id: one run of a Schedule.
+    /// A `schedule_run_` id: one run of a schedule.
     ScheduleRunId = "schedule_run",
     /// A `task_` id.
     TaskId = "task",
     /// A `feedback_` id: one report an agent sent about Bowerbird.
     FeedbackId = "feedback",
-    /// A `webhook_` id: one request an Automation sends.
+    /// A `webhook_` id: one request an automation sends.
     WebhookId = "webhook",
 }
 
@@ -395,24 +395,24 @@ impl ReleaseId {
 }
 
 config_id! {
-    /// A Tracker's Config item name.
+    /// A tracker's config item name.
     IndexerId,
-    /// Its Config item's name.
+    /// Its config item's name.
     AdapterId,
-    /// Its Config item's name.
+    /// Its config item's name.
     ProfileId,
     /// The Library's id: its Config item's name.
     LibraryId,
     /// As media_path_list names it.
     MediaPathId,
-    /// Its Config item's name.
-    /// Its Config item's name.
+    /// Its config item's name.
+    /// Its config item's name.
     AutomationId,
     /// A Jellyfin sink's id: its Config item's name.
     JellyfinSinkId,
     /// A Plex server's id: its Config item's name.
     PlexServerId,
-    /// A List's id: its Config item's name.
+    /// A list's id: its config item's name.
     ListId,
 }
 
@@ -517,7 +517,7 @@ mod tests {
         let job = JobId::generate();
         assert!(
             job.as_str().parse::<WantId>().is_err(),
-            "a job id where a Want id belongs"
+            "a job id where a want id belongs"
         );
         for bad in [
             "",
@@ -534,7 +534,7 @@ mod tests {
         }
         assert!(
             "want_h9F30sfGp2yTnMpq0".parse::<WantId>().is_ok(),
-            "a Want's id"
+            "a want's id"
         );
         assert!(serde_json::from_str::<WantId>("7").is_err(), "an integer");
         assert!(

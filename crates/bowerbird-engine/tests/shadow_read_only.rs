@@ -147,7 +147,7 @@ async fn in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_unde
         }
     })
     .await
-    .expect("Decide picks the Release");
+    .expect("Decide picks the release");
     // Past the Probe's ten-minute retry of a read-only Media path.
     tokio::time::advance(Duration::from_secs(601)).await;
     tokio::task::yield_now().await;

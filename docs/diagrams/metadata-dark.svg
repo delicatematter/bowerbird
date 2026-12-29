@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 600" width="880" height="600" role="img" aria-label="A search or lookup goes to the source the settings name: the relay by default, or an own key for TMDB or TheTVDB. When the relay refuses or does not answer, the own key is asked. Each source reads its File cache first, then waits for its Rate limit, then calls. An answer becomes facts in one shape and fills the Title. A refusal, or no key to fall back on, raises one metadata_unavailable Warning and the Title keeps what it has.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 600" width="880" height="600" role="img" aria-label="A search or lookup goes to the source the settings name: the relay by default, or an own key for TMDB or TheTVDB. When the relay refuses or does not answer, the own key is asked. Each source reads its file cache first, then waits for its rate limit, then calls. An answer becomes facts in one shape and fills the title. A refusal, or no key to fall back on, raises one metadata_unavailable warning and the title keeps what it has.">
 <style>
 .b{fill:none;stroke:#e6edf3;stroke-width:1}
 .z{fill:none;stroke:#8b949e;stroke-width:1}
@@ -59,8 +59,8 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="350" y="569.5" class="n" text-anchor="middle">Title filled</text>
 <rect x="720" y="310" width="140" height="116" rx="2" class="b"/>
 <text x="790" y="349.5" class="n" text-anchor="middle">refused</text>
-<text x="790" y="365.5" class="t" text-anchor="middle">one Warning</text>
-<text x="790" y="379.5" class="t" text-anchor="middle">the Title keeps</text>
+<text x="790" y="365.5" class="t" text-anchor="middle">one warning</text>
+<text x="790" y="379.5" class="t" text-anchor="middle">the title keeps</text>
 <text x="790" y="393.5" class="t" text-anchor="middle">what it has</text>
 <path d="M662,375L717,375" class="l r"/>
 <path d="M717,367V383" class="l rs"/>

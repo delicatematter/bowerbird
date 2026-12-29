@@ -162,7 +162,7 @@ async fn a_tvdb_link_by_slug_finds_its_show_by_its_id_never_by_name() {
         json!({"name": SLUG_LINK, "local": true}),
     )
     .await;
-    assert_eq!(found["titles"], json!([]), "no Title stores a slug");
+    assert_eq!(found["titles"], json!([]), "no title stores a slug");
     assert_eq!(asked(&relay), Vec::<String>::new(), "local asks no one");
 
     let found = ok(&app, "metadata_search", json!({"name": SLUG_LINK})).await;

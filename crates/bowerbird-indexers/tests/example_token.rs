@@ -386,7 +386,7 @@ fn the_post() -> BTreeMap<String, String> {
 async fn the_recorded_form_is_posted_to_its_action_with_its_token_and_cookie() {
     let run = Run::new(Mode::SignsIn).await;
     let page = run.indexer().feed_page(None).await.unwrap();
-    assert_eq!(page.releases.len(), 4, "the Feed");
+    assert_eq!(page.releases.len(), 4, "the feed");
 
     let asked = run.asked();
     let steps: Vec<(Method, &str)> = (asked.iter())
@@ -780,7 +780,7 @@ async fn a_trackers_debug_lines_hold_no_access_cookie_or_query() {
     adapter.search_releases(&mecanajje(), false).await.unwrap();
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
 
-    for said in ["signed in to a Tracker", "called a Tracker"] {
+    for said in ["signed in to a tracker", "called a tracker"] {
         assert!(logged.contains(said), "{said}: {logged}");
     }
     let cookie = "fedcba9876543210fedcba";

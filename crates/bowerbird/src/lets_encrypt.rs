@@ -538,7 +538,7 @@ impl LetsEncrypt {
     }
 
     async fn keep(&self, name: &str, value: &impl Serialize) -> Result<(), String> {
-        let name = secret(name).ok_or("an invalid Secret name")?;
+        let name = secret(name).ok_or("an invalid secret name")?;
         let value = serde_json::to_string(value).map_err(|error| error.to_string())?;
         (self.0.secrets.set(name, Plaintext::new(value)).await).map_err(|error| error.to_string())
     }

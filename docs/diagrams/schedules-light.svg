@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img" aria-label="A Schedule starts when it is due, when a person presses Run now, or when something it follows changes, like a new Feed. A Schedule that is off starts only by Run now. One that already runs is not started again. The next run then counts from this start, and the work runs. Every run is kept in the store, and only a run that failed or changed something logs an Event.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img" aria-label="A schedule starts when it is due, when a person presses Run now, or when something it follows changes, like a new feed. A schedule that is off starts only by Run now. One that already runs is not started again. The next run then counts from this start, and the work runs. Every run is kept in the store, and only a run that failed or changed something logs an event.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -21,7 +21,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="125" y="90.5" class="t" text-anchor="middle">once if it was missed</text>
 <rect x="36" y="128" width="178" height="46" rx="2" class="b"/>
 <text x="125" y="146.5" class="n" text-anchor="middle">something changed</text>
-<text x="125" y="162.5" class="t" text-anchor="middle">like a new Feed</text>
+<text x="125" y="162.5" class="t" text-anchor="middle">like a new feed</text>
 <rect x="36" y="200" width="178" height="46" rx="2" class="b"/>
 <text x="125" y="218.5" class="n" text-anchor="middle">Run now</text>
 <text x="125" y="234.5" class="t" text-anchor="middle">a person or an agent</text>
@@ -54,7 +54,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="780" y="260.5" class="t" text-anchor="middle">last 10 of each</text>
 <path d="M780,182L780,226" class="l" marker-end="url(#a)"/>
 <rect x="700" y="326" width="160" height="46" rx="2" class="b"/>
-<text x="780" y="344.5" class="n" text-anchor="middle">log an Event</text>
+<text x="780" y="344.5" class="n" text-anchor="middle">log an event</text>
 <text x="780" y="360.5" class="t" text-anchor="middle">shows in Activity</text>
 <path d="M780,272L780,326" class="l" marker-end="url(#a)"/>
 <text x="770" y="303" class="t" text-anchor="end">failed or changed something</text>

@@ -37,8 +37,8 @@ pub struct RootFolderFound {
     pub path: String,
     /// Its films or shows.
     pub titles: u32,
-    /// The Media path it matches: its Titles are picked for it. None: its Kind and
-    /// Tags choose.
+    /// The media path it matches: its titles are picked for it. None: its kind and
+    /// tags choose.
     pub media_path_id: Option<MediaPathId>,
 }
 
@@ -56,7 +56,7 @@ impl RootFolders {
         for (folder, media_path_id) in given {
             if !media_paths.contains_key(&media_path_id) {
                 return Err(refused(format!(
-                    "{field}: {folder}: no Media path {media_path_id}"
+                    "{field}: {folder}: no media path {media_path_id}"
                 )));
             }
             let place = Place {
@@ -370,7 +370,7 @@ pub(crate) mod tests {
                 ("movies".into(), MediaPathReason::Picked, false),
                 ("movies".into(), MediaPathReason::Default, false),
             ],
-            "/animation has no Media path, so the rules choose"
+            "/animation has no media path, so the rules choose"
         );
         let named = imported(
             given(&[("/standup", "comedy")]),
@@ -380,7 +380,7 @@ pub(crate) mod tests {
         assert_eq!(
             named,
             [("comedy".into(), MediaPathReason::Picked, false)],
-            "the input's Media path over the one at /standup"
+            "the input's media path over the one at /standup"
         );
     }
 
@@ -457,7 +457,7 @@ pub(crate) mod tests {
         let picks = |folder: &str| later.media_path(Path::new(folder)).map(MediaPathId::as_str);
         assert_eq!(picks("/data"), Some("movies"));
         assert_eq!(picks("/live"), Some("comedy"), "the input's wins");
-        assert_eq!(picks("/old"), None, "its Media path is gone");
+        assert_eq!(picks("/old"), None, "its media path is gone");
     }
 
     #[test]
@@ -471,7 +471,7 @@ pub(crate) mod tests {
         assert_eq!(refused.kind, ErrorKind::InvalidInput);
         assert_eq!(
             refused.message,
-            "radarr_root_folders: /standup: no Media path nope"
+            "radarr_root_folders: /standup: no media path nope"
         );
     }
 }

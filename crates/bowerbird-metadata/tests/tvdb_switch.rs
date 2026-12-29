@@ -171,7 +171,7 @@ async fn switching_a_show_between_sources_keeps_its_title_and_says_what_it_canno
     assert_eq!(
         numbered(&after, 1, 1),
         pilot,
-        "a held file stays on its Part"
+        "a held file stays on its part"
     );
     assert_eq!(numbered(&after, 2, 1), late);
     let titles = world
@@ -186,7 +186,7 @@ async fn switching_a_show_between_sources_keeps_its_title_and_says_what_it_canno
         .call(move |c| want::get(c, &want_id))
         .await
         .unwrap();
-    assert_eq!(still.title.id, title_id, "the Want keeps its Title");
+    assert_eq!(still.title.id, title_id, "the want keeps its title");
     assert_eq!(still.title.ids.tvdb_id, Some(900001));
 
     // An episode only TheTVDB numbers is held, and shows switch back to TMDB.

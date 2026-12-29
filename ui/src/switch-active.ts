@@ -13,23 +13,23 @@ export const rowsNow = (plan: ShadowPlanOutput, began: number, judged: ReadonlyM
     return !again || again.at < began ? [row] : again.row ? [again.row] : [];
   });
 
-/** "200 of 650 Titles do not meet their selected Profile". */
+/** "200 of 650 titles do not meet their profile". */
 export function leadWords(unmet: number, titles: number): string {
-  if (unmet > 0) return `${wholeNumber(unmet)} of ${wholeCountOf(titles, "Title")} ${unmet === 1 ? "does not meet its" : "do not meet their"} selected Profile`;
-  return titles === 1 ? "1 Title meets its selected Profile" : `All ${wholeNumber(titles)} Titles meet their selected Profile`;
+  if (unmet > 0) return `${wholeNumber(unmet)} of ${wholeCountOf(titles, "title")} ${unmet === 1 ? "does not meet its" : "do not meet their"} profile`;
+  return titles === 1 ? "1 title meets its profile" : `All ${wholeNumber(titles)} titles meet their profile`;
 }
 
 /** Unset when nothing is missing. */
 export const missingWords = (titles: number): string | undefined =>
-  titles > 0 ? `Switching also downloads missing files for ${wholeCountOf(titles, "Title")}.` : undefined;
+  titles > 0 ? `Switching also downloads missing files for ${wholeCountOf(titles, "title")}.` : undefined;
 
 /** The three tiles, in their order. */
 export function choicesOf(rows: UnmetTitle[]): { upgrades: LeaveUpgrades; title: string; words: string; button: string }[] {
-  const titles = wholeCountOf(rows.length, "Title");
+  const titles = wholeCountOf(rows.length, "title");
   return [
     { upgrades: "queue", title: "Queue up upgrades", words: `Upgrade ${titles}. Searches will be spaced out`, button: `Queue ${titles}` },
     { upgrades: "lock", title: "Lock in current quality", words: `Do not upgrade ${titles}. Missing episodes still get downloaded`, button: `Lock ${titles}` },
-    { upgrades: "skip", title: "Skip upgrades", words: "Do nothing. Upgrades may happen over time as Trackers receive new uploads", button: "Do nothing" },
+    { upgrades: "skip", title: "Skip upgrades", words: "Do nothing. Upgrades may happen over time as trackers receive new uploads", button: "Do nothing" },
   ];
 }
 

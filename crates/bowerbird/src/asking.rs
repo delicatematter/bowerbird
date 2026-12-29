@@ -121,12 +121,12 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
     assert_eq!(
         (&known["want_id"], &known["held"]),
         (&want_id, &json!(false)),
-        "opens its Want: {first}"
+        "opens its want: {first}"
     );
     let listed = rest(&router, &session, "profile_list", json!({})).await;
     assert_eq!(
         listed["new_want_profile_id"], "2160p-compressed",
-        "an ask naming a Profile leaves the default"
+        "an ask naming a profile leaves the default"
     );
 }
 
@@ -185,7 +185,7 @@ async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {
     assert_eq!(
         waiting["seasons"],
         json!([]),
-        "no Part, so nothing to search"
+        "no part, so nothing to search"
     );
 
     let found = call(
@@ -247,7 +247,7 @@ async fn a_removed_film_is_found_as_removed_and_asked_for_again() {
     }
 
     let again = rest(&router, &session, "title_create", ask).await;
-    assert_eq!(again["title"]["id"], title_id, "the same Title comes back");
+    assert_eq!(again["title"]["id"], title_id, "the same title comes back");
     let first = rest(&router, &session, "metadata_search", typed).await;
     let known = &first["titles"][0]["known"];
     assert_eq!(

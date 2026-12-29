@@ -15,11 +15,11 @@ async function asked(trackers: TrackerNow[], ...down: string[]) {
   return [calls, failing];
 }
 
-test("each of a person's own Trackers not Working yet is asked, and one that fails holds Next", async () => {
+test("each of a person's own trackers not Working yet is asked, and one that fails holds Next", async () => {
   assert.deepEqual(await asked([one("a", "working"), one("b", "failing"), one("c", "down"), one("d", "off")], "b"), [["b", "c"], ["b"]]);
 });
 
-test("of a Prowlarr's Trackers one that works is enough", async () => {
+test("of a Prowlarr's trackers one that works is enough", async () => {
   const theirs = ["a", "b", "c"].map((id) => one(id, "down", true));
   assert.deepEqual(await asked(theirs, "a"), [["a", "b"], []]);
   assert.deepEqual(await asked([...theirs, one("d", "working", true)]), [[], []], "one works already");

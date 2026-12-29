@@ -253,7 +253,7 @@ pub(crate) fn same_title(a: &ExternalIds, b: &ExternalIds) -> bool {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleListReleasesInput {
-    /// A Title in the Library, with or without a Want.
+    /// A title in the library, with or without a want.
     #[serde(default)]
     pub title_id: Option<TitleId>,
     /// For one not added.
@@ -261,13 +261,13 @@ pub struct TitleListReleasesInput {
     pub kind: Option<Kind>,
     #[serde(default)]
     pub ids: ExternalIds,
-    /// The Profile it would be added with.
+    /// The profile it would be added with.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
     /// For one not added. `daily` searches by air date.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// For one not added: what Automations would add, taken off.
+    /// For one not added: what automations would add, taken off.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
     /// Required for a show: it is listed one season, or one episode, at a time.
@@ -276,33 +276,33 @@ pub struct TitleListReleasesInput {
     /// One episode of `season`.
     #[serde(default)]
     pub episode: Option<u32>,
-    /// Answer at once and search on: a `release_list` Nudge tells to ask again while `asking`
-    /// names a Tracker.
+    /// Answer at once and search on: a `release_list` nudge tells to ask again while `asking`
+    /// names a tracker.
     #[serde(default)]
     pub progress: bool,
-    /// Ask again after that Nudge: the answers as they stand. Any other ask searches the
-    /// Trackers whose search failed once more.
+    /// Ask again after that nudge: the answers as they stand. Any other ask searches the
+    /// trackers whose search failed once more.
     #[serde(default)]
     pub follow: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListReleasesOutput {
-    /// With `progress`, the Trackers still asked: `releases` is empty until none is.
+    /// With `progress`, the trackers still asked: `releases` is empty until none is.
     pub asking: Vec<IndexerId>,
-    /// One row per Release name, best first: the one Best would take, the rest it
+    /// One row per release name, best first: the one Best would take, the rest it
     /// accepts, then those ruled out.
     pub releases: Vec<ListedRelease>,
     /// Trackers whose search failed: what they have is not listed.
     pub unsearched: Vec<IndexerId>,
-    /// What each search asked, and how many Releases it brought or why it failed.
+    /// What each search asked, and how many releases it brought or why it failed.
     pub terms: Vec<SearchTerms>,
-    /// False when nothing asked for is out yet: no Tracker was asked, and there is nothing
+    /// False when nothing asked for is out yet: no tracker was asked, and there is nothing
     /// to pick.
     pub out: bool,
-    /// The Release a running Download holds everything asked for with: a pick replaces it.
+    /// The release a running download holds everything asked for with: a pick replaces it.
     pub running_release: Option<String>,
-    /// To tell the person before a pick replaces it: its Tracker likely counts that a hit and
+    /// To tell the person before a pick replaces it: its tracker likely counts that a hit and
     /// run.
     pub hit_and_run: Option<String>,
     /// What is held of what was asked for, as one row scored as the rest. Null when nothing is.
@@ -314,39 +314,39 @@ pub struct ListedRelease {
     pub name: String,
     /// Its name gives a season and no single episodes: a season pack, or its extras.
     pub pack: bool,
-    /// The Tracker of the copy a pick fetches; another Tracker's copy of the same name is
-    /// the same Release.
+    /// The tracker of the copy a pick fetches; another tracker's copy of the same name is
+    /// the same release.
     pub indexer_id: IndexerId,
     pub quality: Quality,
     /// Its whole size.
     pub size: Option<Size>,
-    /// A Rate, `17.5GB/h`: `size` over the running time of the Parts it holds, as the Profile
+    /// A rate, `17.5GB/h`: `size` over the running time of the parts it holds, as the profile
     /// judges it. Null without a size or a known running time.
     pub per_hour: Option<String>,
     pub seeders: Option<u32>,
     /// Its points, ruled out or not. Against a held file, those that count against it: the
-    /// score `compared` gives, which leaves out `full_season`, and the Tracker's when the
+    /// score `compared` gives, which leaves out `full_season`, and the tracker's when the
     /// file's is not known.
     pub score: i64,
     /// The one Best would take.
     pub best: bool,
-    /// Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
-    /// `Blocked`: its Download was canceled, or another picked over it, and a pick may still take it. `Unsure`: its
+    /// Why the profile or a rule rules it out, in a word or two; null when nothing does.
+    /// `Blocked`: its download was canceled, or another picked over it, and a pick may still take it. `Unsure`: its
     /// numbers read as several episodes, and a pick settles it for this one.
     pub ruled_out: Option<String>,
-    /// The Rule that rules it out, like `min_seeders`; null when no Rule does.
+    /// The rule that rules it out, like `min_seeders`; null when no rule does.
     pub rule: Option<String>,
-    /// `ruled_out` in full, as the search's judged step says it: `meets no Level of hd: …`.
+    /// `ruled_out` in full, as the search's judged step says it: `meets no level of hd: …`.
     /// Null when `ruled_out` is null, and for Running and Not wanted.
     pub reason: Option<String>,
-    /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not a
-    /// disc image not placed, other episodes, a Release refused before or a shared file. Only a
+    /// A pick may overrule the profile and the rules on seeders, dubs and subtitles, but not a
+    /// disc image not placed, other episodes, a release refused before or a shared file. Only a
     /// person's may take one read as another film or show, or as extras.
     pub pickable: bool,
-    /// A held file of a Part asked for came from it. False when unknown, as for an adopted
+    /// A held file of a part asked for came from it. False when unknown, as for an adopted
     /// file.
     pub held: bool,
-    /// Against each held file it would replace, Parts that share a verdict as one. Absent
+    /// Against each held file it would replace, parts that share a verdict as one. Absent
     /// when it replaces none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(default)]
@@ -379,7 +379,7 @@ pub(crate) struct ChosenPick {
 
 const RUNNING: &str = "Running";
 const DOWNLOAD_RUNNING: &str = "a download is already running for it";
-const HOLDS_NONE_ASKED: &str = "it holds no Part asked for";
+const HOLDS_NONE_ASKED: &str = "it holds no part asked for";
 
 impl Subject {
     /// What Decide judges a pick or a Job for `job_parts` by.
@@ -938,7 +938,7 @@ fn chosen(
     if judged.is_empty() {
         return Err(OperationError::new(
             ErrorKind::NotFound,
-            format!("no Tracker lists {name} for {} now", subject.title.name),
+            format!("no tracker lists {name} for {} now", subject.title.name),
         ));
     }
     let mut why_not = None;
@@ -1118,7 +1118,7 @@ impl Engine {
             {
                 return Err(OperationError::new(
                     ErrorKind::Conflict,
-                    format!("the Want of {title_id} is not matched"),
+                    format!("the want of {title_id} is not matched"),
                 )
                 .with_hint("title_update's match_ids matches it"));
             }
@@ -1462,7 +1462,7 @@ impl Engine {
         if subject.title.removed {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                format!("{} is removed from the Library", subject.title.name),
+                format!("{} is removed from the library", subject.title.name),
             ));
         }
         // As the list judged it.
@@ -1614,7 +1614,7 @@ impl Engine {
                     match engine.described(kind, &ids).await {
                         Ok(metadata) => metadata,
                         Err(error) => {
-                            tracing::warn!(%error, "could not read what gives a Title its Tags");
+                            tracing::warn!(%error, "could not read what gives a title its tags");
                             None
                         }
                     }
@@ -1659,7 +1659,7 @@ impl Engine {
         if ids.is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "release_name needs the Title's ids",
+                "release_name needs the title's ids",
             ));
         }
         let parsed = bowerbird_profiles::parser::for_kind(kind).parse(&name);
@@ -1825,7 +1825,7 @@ impl Engine {
         let Some(caller) = caller.cloned() else {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                format!("{} has no Profile", title.name),
+                format!("{} has no profile", title.name),
             ));
         };
         let profiles = self.inner.plugins.profiles.clone();
@@ -2036,13 +2036,13 @@ impl Engine {
         if indexers.is_empty() {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                "no Tracker to search: add one in Settings",
+                "no tracker to search: add one in Settings",
             ));
         }
         if !indexers.values().any(|indexer| indexer.searched_for(title)) {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                "no Tracker is searched for this Title: widen a Tracker's Used for in Settings, or add one whose site has a search",
+                "no tracker is searched for this title: widen a tracker's Used for in Settings, or add one whose site has a search",
             ));
         }
         Ok(())

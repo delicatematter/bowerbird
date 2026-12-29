@@ -28,7 +28,7 @@ const TITLES: usize = 2;
 const LEVELS: usize = 3;
 
 const NO_FOLDER: &str = "no such folder";
-const IN_NO_MEDIA_PATH: &str = "in no Media path";
+const IN_NO_MEDIA_PATH: &str = "in no media path";
 const NOTHING_THERE: &str = "none of the files are in this folder";
 const OTHER_SIZES: &str = "most of the files have another size here";
 const ANOTHERS: &str = "another film or show has files here";

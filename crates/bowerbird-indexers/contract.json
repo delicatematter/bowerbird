@@ -760,7 +760,7 @@
         ],
         "type": "object"
       },
-      "required": "when the header's `search` names a Kind"
+      "required": "when the header's `search` names a kind"
     }
   },
   "header": {

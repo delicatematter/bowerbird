@@ -144,7 +144,7 @@ async fn a_save_that_needs_a_restart_runs_the_same_process_again() {
     assert_eq!(
         bowerbird.mode(&session).await,
         "shadow",
-        "the saved value, with the Session from before"
+        "the saved value, with the session from before"
     );
 }
 
@@ -175,6 +175,6 @@ async fn a_refused_restart_exits_saying_why_and_the_next_start_runs_the_saved_va
     assert_eq!(
         again.mode(&session).await,
         "shadow",
-        "the saved value, with the Session from before"
+        "the saved value, with the session from before"
     );
 }

@@ -71,32 +71,32 @@ pub struct Title {
     pub kind: Kind,
     pub name: String,
     pub year: Option<u16>,
-    /// Empty until a metadata source matches the Title.
+    /// Empty until a metadata source matches the title.
     pub ids: ExternalIds,
     /// An image URL from the metadata source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poster: Option<String>,
     /// Other names the metadata source knows it by: the original title and alternative
-    /// titles. A Release under any of them is the Title's.
+    /// titles. A release under any of them is the title's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
-    /// The Aliases and translations the source tags with a language or country; see
-    /// [`Title::names_counted`]. A stored Title gains them at its next refresh.
+    /// The aliases and translations the source tags with a language or country; see
+    /// [`Title::names_counted`]. A stored title gains them at its next refresh.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub language_names: Vec<LanguageName>,
-    /// What it is looked for and upgraded with. A Want sets it and it stays after the Want
-    /// is gone; `None` for a Title only adopted from disk, whose files nothing replaces.
+    /// What it is looked for and upgraded with. A want sets it and it stays after the want
+    /// is gone; `None` for a title only adopted from disk, whose files nothing replaces.
     pub profile_id: Option<ProfileId>,
     /// Locked: no upgrades. A held file is not replaced, and what is missing is still searched
-    /// for. An Event stored before the rename holds it as `never_upgrade`.
+    /// for. An event stored before the rename holds it as `never_upgrade`.
     #[serde(alias = "never_upgrade")]
     pub locked: bool,
-    /// Taken out of the Library: hidden from lists, and a scan does not take its files in.
+    /// Taken out of the library: hidden from lists, and a scan does not take its files in.
     pub removed: bool,
-    /// Several of the metadata source's Titles fit its name and the source's first does not
+    /// Several of the metadata source's titles fit its name and the source's first does not
     /// settle it: nothing matches it on its own until someone picks one.
     pub needs_pick: bool,
-    /// What Automations and people added, without what people removed.
+    /// What automations and people added, without what people removed.
     pub tags: Vec<Tag>,
     /// See ShowType; as of the last match or refresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -119,8 +119,8 @@ pub struct Title {
     pub original_language: Option<Language>,
 }
 
-/// Where the metadata source placed a Title among the results sharing its Kind, name and
-/// year. A folder Bowerbird makes for any but the first carries the Title's id.
+/// Where the metadata source placed a title among the results sharing its kind, name and
+/// year. A folder Bowerbird makes for any but the first carries the title's id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Namesakes {
     /// 1 for the source's first.
