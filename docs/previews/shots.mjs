@@ -12,8 +12,8 @@ const HIGH = 697 / 1512;
 const from = (top) => `() => ({ x: 0, y: ${top}, width: 1512, height: ${1512 * HIGH} })`;
 /** The width of a page of Settings without its menu. */
 const SETTINGS = 1214;
-/** From the heading `word` down, without the menu of Settings. */
-const heading = (word) => `() => { const { left, top } = [...document.querySelectorAll("main h1, main h2")].find((one) => one.textContent.startsWith("${word}")).parentElement.getBoundingClientRect(); return { x: left - 28, y: top + scrollY - 28, width: ${SETTINGS}, height: ${SETTINGS * HIGH} }; }`;
+/** From `above` px over the heading `word` down, without the menu of Settings. */
+const heading = (word, above = 28) => `() => { const { left, top } = [...document.querySelectorAll("main h1, main h2")].find((one) => one.textContent.startsWith("${word}")).parentElement.getBoundingClientRect(); return { x: left - 28, y: top + scrollY - ${above}, width: ${SETTINGS}, height: ${SETTINGS * HIGH} }; }`;
 
 /** The Automations a person made, by id, with the URL that takes their webhooks. */
 const automationsOf = (home) => ({
@@ -61,20 +61,11 @@ export const ready = {
 const type = (field, text) => `(() => { const box = document.querySelector('${field}'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(box, ${JSON.stringify(text)}); box.dispatchEvent(new Event("input", { bubbles: true })); })()`;
 const press = (word) => `[...document.querySelectorAll("button")].find((one) => one.textContent.trim() === "${word}").click()`;
 
-/** Tests an Automation on a film and a show of the Library, and leaves out the test events that come with Bowerbird. */
-async function tryOn(on) {
-  const names = ["The Velvet Locksmith", "Low Orbit Diner"];
-  const row = (name) => `[...document.querySelectorAll("main tbody tr")].find((one) => one.textContent.includes("${name}"))`;
-  for (const name of names) {
-    await on.until(`!!document.querySelector('[aria-label="Add Title"]')`, "the test events");
-    await on.run(type('[aria-label="Add Title"]', name));
-    await on.until(`[...document.querySelectorAll("datalist option")].some((one) => one.value.startsWith("${name}"))`, name);
-    await on.run(`document.querySelector('[aria-label="Add Title"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
-    await on.until(`!!${row(name)}`, `the test event of ${name}`);
-  }
-  await on.run(press("Test"));
-  await on.until(`${row(names[0])}.textContent.includes("Send webhook")`, "the test");
-  await on.run(`for (const one of document.querySelectorAll("main tbody tr")) one.hidden = !one.textContent.includes("From your Library")`);
+/** Leaves out what stands between the Tuner's head and its Profiles, so one picture shows both. */
+async function headOverProfiles(on) {
+  const first = `[...document.querySelectorAll(".tuner-fields > *")].findIndex((one) => one.textContent.startsWith("Profiles"))`;
+  await on.until(`${first} > 0`, "the Profiles");
+  await on.run(`{ const first = ${first}; [...document.querySelectorAll(".tuner-fields > *")].slice(0, first).forEach((one) => one.style.setProperty("display", "none")); }`);
 }
 
 async function connect(on) {
@@ -94,11 +85,10 @@ export const LEFT_OUT = 'header a[href="/downloads"], .media-paths :is(col, th, 
 export const SHOTS = [
   { name: "library", published: true, path: "/", height: 1006, window: true },
   { name: "organize", published: true, path: "/?organize", clip: from(120) },
-  { name: "profiles", published: true, path: "/settings/tuner", width: SETTINGS, clip: heading("Profiles") },
+  { name: "profiles", published: true, path: "/settings/tuner", width: SETTINGS, prepare: headOverProfiles, clip: heading("Tuner", 12) },
   { name: "title", published: true, path: titled("Tidewatch County"), clip: from(110) },
   { name: "media-paths", published: true, path: "/settings/storage", width: SETTINGS, clip: heading("Storage") },
   { name: "automations", published: true, path: "/settings/automations", width: SETTINGS, clip: heading("Automations") },
-  { name: "automation", published: true, path: "/settings/automations/now-downloading", prepare: tryOn, clip: from(205) },
   { name: "wants", path: "/wants", clip: page() },
   { name: "activity", path: "/activity", clip: page() },
   { name: "compare", mode: "shadow", path: "/compare", clip: page() },
