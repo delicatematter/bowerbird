@@ -1,6 +1,6 @@
 name: Stand-up
 enabled: true
-priority: 5
+priority: 2
 triggers: [title.identified, title.metadata_refreshed]
 form:
   match: all

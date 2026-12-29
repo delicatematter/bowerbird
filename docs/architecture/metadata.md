@@ -259,8 +259,8 @@ A Part is searched only once it is out. The first day (`part::out_day`) of each 
 **Because:** TMDB lists dozens per film, mostly other scripts and case variants. Release names use Latin script, so the rest never match and only make every answer bigger.
 **Revisit if:** Trackers whose release names use another script are added.
 
-### A show's type is Tags, nothing more
-**Chose:** TMDB's `type` becomes a Show type, which the shipped Automations read. They tag a show with it unless it is scripted, a talk or news show also `daily`, and a show from Japan whose genre is Anime or Animation `anime`.
+### A show's type is a fact for Automations, nothing more
+**Chose:** TMDB's `type` becomes a Show type, which the shipped Automations read. They tag a talk or news show `daily`. A show from Japan whose genre is Anime or Animation they tag `anime`.
 **Over:** only suggesting the two when a person adds a show; a miniseries without season folders.
 **Because:** a person can see what gives them, take the Tag off or turn it off.
 **Revisit if:** shows tagged `anime` whose Releases are named `S01E01` are found less often with the Tag.

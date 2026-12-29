@@ -91,7 +91,7 @@ async fn a_download_is_saved_in_the_folder_of_its_titles_media_path() {
     }
 }
 
-/// A film the source calls a family one, which the built-in rules tag `kids`, or a drama.
+/// A film of one genre, which a shipped Automation adds as a Tag.
 pub(crate) fn film(at: usize, genre: &str) -> TitleMetadata {
     let (name, year) = FILMS[at];
     TitleMetadata {
@@ -124,7 +124,7 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
     let tracker = Answering::new(move |_| releases.clone());
     let rig = Rig::with(own_folders(), hd(), |plugins| {
         plugins.metadata_source = Arc::new(FakeMetadataSource {
-            titles: vec![film(0, "Drama"), film(1, "Family"), film(2, "Drama")],
+            titles: vec![film(0, "Drama"), film(1, "Kids"), film(2, "Drama")],
         });
         plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
     });

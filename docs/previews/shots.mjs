@@ -28,7 +28,7 @@ const automationsOf = (home) => ({
   "new-shows": { name: "New shows", triggers: ["title.requested"], form: { conditions: [{ fact: "kind", test: "is", values: ["show"] }], webhook: true }, webhook: { url: `${home}/shows` } },
 });
 
-/** Puts them after the first of the ten that come with Bowerbird. */
+/** Puts them after the first of those that come with Bowerbird. */
 async function automate({ call, others }) {
   const { kinds } = await call("config_list", { kind: "automation" });
   const made = Object.entries(automationsOf(others.home)).map(([id, item], at) => ({ kind: "automation", id, item: { ...item, priority: at + 2 } }));

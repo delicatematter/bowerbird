@@ -1,6 +1,0 @@
-name: Decade
-enabled: true
-priority: 3
-triggers: [title.identified, title.metadata_refreshed]
-form:
-  add_facts: [decade]

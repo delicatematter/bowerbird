@@ -404,33 +404,12 @@ fn the_shipped_automations_tag_what_a_title_is() {
             Some(of(&[], &["stand-up comedy"])),
             &["standup"],
         ),
-        (film, None, Some(of(&["Family"], &[])), &["family", "kids"]),
-        (show, None, Some(of(&[], &["children's"])), &["kids"]),
-        (show, None, Some(of(&[], &["docuseries"])), &["documentary"]),
-        (
-            film,
-            None,
-            Some(of(&["Documentary"], &[])),
-            &["documentary"],
-        ),
-        (film, None, Some(of(&[], &["anime"])), &["animation"]),
         // A keyword alone makes no anime, whatever the country.
-        (
-            show,
-            None,
-            Some(from("JP", of(&[], &["anime"]))),
-            &["animation"],
-        ),
+        (show, None, Some(from("JP", of(&[], &["anime"]))), &[]),
         (
             show,
             None,
             Some(from("JP", of(&["Animation"], &[]))),
-            &["animation", "anime"],
-        ),
-        (
-            show,
-            None,
-            Some(from("JP", of(&["Anime"], &[]))),
             &["animation", "anime"],
         ),
         (
@@ -445,20 +424,9 @@ fn the_shipped_automations_tag_what_a_title_is() {
             Some(from("JP", of(&["Animation"], &[]))),
             &["animation"],
         ),
-        (show, None, Some(typed(ShowType::Scripted)), &[]),
-        (
-            show,
-            None,
-            Some(typed(ShowType::Miniseries)),
-            &["miniseries"],
-        ),
-        (
-            show,
-            None,
-            Some(typed(ShowType::TalkShow)),
-            &["daily", "talk-show"],
-        ),
-        (show, None, Some(typed(ShowType::News)), &["daily", "news"]),
+        (show, None, Some(typed(ShowType::Miniseries)), &[]),
+        (show, None, Some(typed(ShowType::TalkShow)), &["daily"]),
+        (show, None, Some(typed(ShowType::News)), &["daily"]),
     ] {
         let known = Known {
             kind,
