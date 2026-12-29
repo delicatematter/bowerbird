@@ -322,7 +322,10 @@ pub enum Selection {
 
 /// Selection as written: the word `all` or an object.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "selection takes \"all\" or the seasons, such as {\"seasons\": [1, 2]}"
+)]
 enum SelectionText {
     All(AllWord),
     Chosen(Chosen),

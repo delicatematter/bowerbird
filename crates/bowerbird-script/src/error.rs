@@ -91,7 +91,17 @@ impl ScriptError {
             inner = *wrapped;
         }
         let position = inner.take_position();
-        let message = inner.to_string();
+        let message = match &inner {
+            // Rhai's own signature lists every type tried.
+            EvalAltResult::ErrorFunctionNotFound(signature, _)
+                if signature.starts_with(|c: char| c.is_alphabetic() || c == '_') =>
+            {
+                let name = signature.split(" (").next().unwrap_or(signature);
+                format!("no function {name} for this call")
+            }
+            EvalAltResult::ErrorPropertyNotFound(name, _) => format!("no field {name}"),
+            _ => inner.to_string(),
+        };
         let thrown = match &inner {
             EvalAltResult::ErrorRuntime(value, _) if !nests_deeper(value, MAX_VALUE_DEPTH) => {
                 rhai::serde::from_dynamic(value).ok()

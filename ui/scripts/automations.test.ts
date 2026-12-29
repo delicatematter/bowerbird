@@ -190,8 +190,16 @@ test("a header's value goes to its secret beside the item, never into it", () =>
 
 test("a header without a value, or with a name that cannot be sent, holds the save", () => {
   assert.ok(!areWholeHeaders([{ name: "x-team", typed: "" }]));
-  for (const name of ["", "x team", "host", "x-bb-sig", "X-BB-Sig", "é"]) assert.ok(headerRefusal([{ name, typed: "a" }], 0), name);
-  assert.ok(headerRefusal([{ name: "x-a", typed: "a" }, { name: "x-a", typed: "b" }], 1));
+  for (const name of ["", "x team", "host", "x-bb-sig", "X-BB-Sig", "Content-Type", "é"]) assert.ok(headerRefusal([{ name, typed: "a" }], 0), name);
+  for (const name of ["x-a", "X-A"]) assert.ok(headerRefusal([{ name: "x-a", typed: "a" }, { name, typed: "b" }], 1), name);
+});
+
+test("a header's name can have capitals, and its secret has none", () => {
+  const rows = [{ name: "X-Pass", typed: "a" }];
+  assert.ok(areWholeHeaders(rows));
+  const { automation, secrets } = withHeaders(tell, rows, "tell");
+  assert.deepEqual(automation.webhook?.headers, { "X-Pass": "automation.tell.webhook.headers.x-pass" });
+  assert.deepEqual(secrets, { "automation.tell.webhook.headers.x-pass": "a" });
 });
 
 test("an exported webhook holds its header names, and an import asks for each value", () => {

@@ -104,6 +104,8 @@ static HOST: LazyLock<ScriptHost> = LazyLock::new(|| {
     (host.engine_mut())
         // A wrong variable name fails when the code is read, not when its line runs.
         .set_strict_variables(true)
+        // Else a misspelled field reads as an empty one.
+        .set_fail_on_invalid_map_property(true)
         .register_fn("tag_add", move |tags: Dynamic| on_tags("tag_add", &tags))
         .register_fn("tag_remove", move |tags: Dynamic| {
             on_tags("tag_remove", &tags)
@@ -293,6 +295,8 @@ pub struct Run {
     pub id: AutomationId,
     pub name: String,
     pub error: Option<ScriptError>,
+    /// The Tags it added and removed.
+    pub changed_tags: BTreeSet<Tag>,
     /// It marks the film, show or season of the event.
     pub cleanup_mark: bool,
     /// Of a fact's Tags, those not added.
@@ -352,18 +356,22 @@ impl Step {
                 Err(error) => (Vec::new(), Some(error)),
             };
             let (mut webhook, mut cleanup_mark, mut too_long) = (None, false, Vec::new());
+            let mut changed_tags = BTreeSet::new();
             for action in done_to(tags, true, actions) {
                 match action {
                     Action::WebhookSend { request } => webhook = Some(*request),
                     Action::CleanupMark => cleanup_mark = true,
                     Action::TagTooLong { tag } => too_long.push(tag),
-                    Action::TagAdd { .. } | Action::TagRemove { .. } => {}
+                    Action::TagAdd { tag } | Action::TagRemove { tag } => {
+                        changed_tags.insert(tag);
+                    }
                 }
             }
             runs.push(Run {
                 id: id.clone(),
                 name: automation.name.clone(),
                 error,
+                changed_tags,
                 cleanup_mark,
                 too_long,
                 webhook,

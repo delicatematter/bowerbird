@@ -474,7 +474,7 @@ function titleChange(event: LoggedEvent): { id: string; change: string }[] {
 }
 
 function runKey(event: LoggedEvent): string | undefined {
-  return FOLDS[event.name] ? `${event.name} ${"automation" in event ? event.automation : (byOf(event) ?? "")}` : undefined;
+  return FOLDS[event.name] ? `${event.name} ${automationOf(event) ?? byOf(event) ?? ""}` : undefined;
 }
 
 /** "Updated 17 Titles" at the newest one's time, opening to each; one Title reads as its line and a count. */
@@ -504,7 +504,7 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
                 lead(byOf(newest), titleRunLabel(run.flatMap(titleChange)), who)
               ) : (
                 <>
-                  {lead(byOf(newest), FOLDS[newest.name] ?? EVENTS[newest.name].label, who)} {countOf(titles.size, "title")}
+                  {lead(byOf(newest), FOLDS[newest.name] ?? EVENTS[newest.name].label, doerOf(newest, who))} {countOf(titles.size, "title")}
                 </>
               )}
             </span>
@@ -699,6 +699,15 @@ function byOf(event: LoggedEvent): string | null | undefined {
   return "by" in event ? event.by : undefined;
 }
 
+/** The name of the Automation that did it, or of several. */
+const automationOf = (event: LoggedEvent): string | null | undefined => ("automation" in event ? event.automation : undefined);
+
+/** `who`, but an Automation by its name. */
+function doerOf(event: LoggedEvent, who: Who): Who {
+  const automation = automationOf(event);
+  return automation ? () => <b>{automation}</b> : who;
+}
+
 /** "root wanted", "Bowerbird chose": every line that does something says who did it. */
 function lead(by: string | null | undefined, verb: string, who: Who): ReactNode {
   const lower = verb.charAt(0).toLowerCase() + verb.slice(1);
@@ -709,7 +718,8 @@ function lead(by: string | null | undefined, verb: string, who: Who): ReactNode 
   );
 }
 
-function describe(event: LoggedEvent, who: Who) {
+function describe(event: LoggedEvent, caller: Who) {
+  const who = doerOf(event, caller);
   switch (event.name) {
     case "title.requested":
       return <>{lead(event.by, "Wanted", who)} <TitleName title={event.want.title} /></>;
@@ -773,7 +783,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "season.cleanup_marked":
       return (
         <>
-          <b>{event.automation}</b> marked <CleanupOf event={event} /> for cleanup
+          {who(event.by)} marked <CleanupOf event={event} /> for cleanup
         </>
       );
     case "title.cleanup_approved":
@@ -1049,7 +1059,7 @@ function CleanupRun({ newest, titles, who }: { newest: LoggedEvent; titles: numb
   if (!("title" in newest)) return null;
   return (
     <>
-      {"automation" in newest ? <b>{newest.automation}</b> : who(byOf(newest))} {FOLDS[newest.name]} {newest.name.startsWith("season.") && "seasons of "}
+      {doerOf(newest, who)(byOf(newest))} {FOLDS[newest.name]} {newest.name.startsWith("season.") && "seasons of "}
       {titles === 1 ? <TitleName title={newest.title} /> : countOf(titles, "title")} for cleanup
     </>
   );

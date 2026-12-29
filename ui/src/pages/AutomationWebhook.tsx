@@ -78,7 +78,7 @@ function Header({ rows, at, errors, add, onChange, onRemove }: { rows: HeaderRow
     <>
       {/* A stored value stays with its name. */}
       {secret === undefined ? (
-        <input type="text" className="type-entry" aria-label="Header name" placeholder="Name" value={name} aria-invalid={!!badName || undefined} onBlur={leaveName} onChange={(event) => onChange({ ...row, name: event.target.value.trim().toLowerCase() })} />
+        <input type="text" className="type-entry" aria-label="Header name" placeholder="Name" value={name} aria-invalid={!!badName || undefined} onBlur={leaveName} onChange={(event) => onChange({ ...row, name: event.target.value.trim() })} />
       ) : (
         <code>{name}</code>
       )}
@@ -106,7 +106,7 @@ function Header({ rows, at, errors, add, onChange, onRemove }: { rows: HeaderRow
 export function WebhookSent({ request, url, rows }: { request: WebhookRequest; url: string; rows: HeaderRow[] }) {
   const [open, setOpen] = useState(false);
   const { at, trigger, automation, title, season, release } = request.body;
-  const own = new Set(rows.map(({ name }) => name));
+  const own = new Set(rows.map(({ name }) => name.toLowerCase()));
   const headers = [[SIGNATURE_HEADER, SECRET_MASK], ...rows.map(({ name }) => [name, SECRET_MASK]), ...Object.entries(request.headers).filter(([name]) => !own.has(name))];
   return (
     <>

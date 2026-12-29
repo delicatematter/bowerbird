@@ -13,8 +13,9 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::automation::By;
+use crate::want;
 use crate::want::UnplaceableOf;
-use crate::{automation, want};
 
 /// One `cleanup` row. All default, it is not stored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -497,17 +498,17 @@ pub(crate) fn mark(
         ..Cleanup::default()
     };
     write(connection, title_id, season, marked)?;
-    let by = automation::BY;
+    let by = By::Automation(automation);
     let title = want::title(connection, title_id)?;
     let automation = automation.to_owned();
     let event = match season {
         None => Event::TitleCleanupMarked {
-            by: by.to_owned(),
+            by: by.id().to_owned(),
             title,
             automation,
         },
         Some(season) => Event::SeasonCleanupMarked {
-            by: by.to_owned(),
+            by: by.id().to_owned(),
             title,
             season,
             automation,
@@ -938,7 +939,7 @@ fn named(title: &Title, season: Option<u32>) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use bowerbird_core::EventBus;
-    use bowerbird_core::id::{MediaFileId, ProfileId};
+    use bowerbird_core::id::{JobId, MediaFileId, ProfileId};
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
     use bowerbird_core::want::Selection;
     use bowerbird_core::{ExternalIds, Kind, Scope};
@@ -1273,18 +1274,36 @@ pub(crate) mod tests {
             assert_eq!(wants(c, &title), (vec![Some(2), Some(3)], true));
             marked(c, &title, Some(3), NOW);
             assert_eq!(wants(c, &title), (vec![Some(2)], false));
-            assert_eq!(
-                crate::testing::ids(
-                    c,
-                    "SELECT json_extract(payload, '$.by') FROM event
-                     WHERE name IN ('title.scope_updated', 'title.request_canceled')
-                         AND json_extract(payload, '$.by') = 'automation'",
-                )
-                .len(),
-                3,
-                "each is logged"
-            );
+            assert_eq!(narrowed(c), ["title.scope_updated Old"; 2]);
         });
+    }
+
+    /// What marks logged of a Want, each with its automation.
+    fn narrowed(c: &Connection) -> Vec<String> {
+        crate::testing::ids(
+            c,
+            "SELECT name || ' ' || (payload ->> 'automation') FROM event
+             WHERE name IN ('title.scope_updated', 'title.request_canceled')
+                 AND payload ->> 'by' = 'automation' ORDER BY seq",
+        )
+    }
+
+    #[test]
+    fn a_mark_logs_a_cancel_only_of_what_ran() {
+        for (state, logged) in [("done", 0), ("running", 1)] {
+            with(|c| {
+                let title = wanted_show(c);
+                c.execute(
+                    "INSERT INTO job (id, title_id, body) VALUES (?1, ?2, json_object('state', ?3))",
+                    (JobId::generate(), &title, state),
+                )
+                .unwrap();
+                marked(c, &title, None, NOW);
+                assert_eq!(wants(c, &title), (vec![], false), "{state}");
+                let expected = vec!["title.request_canceled Old"; logged];
+                assert_eq!(narrowed(c), expected, "{state}");
+            });
+        }
     }
 
     #[test]

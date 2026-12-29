@@ -518,6 +518,7 @@ mod tests {
             },
             Event::TitleRequestCanceled {
                 by: "user_a".into(),
+                automation: None,
                 want,
             },
             Event::WarningClosed {

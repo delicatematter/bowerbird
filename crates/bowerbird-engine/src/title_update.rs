@@ -923,14 +923,14 @@ fn write(
             } else {
                 Scope::nothing()
             };
-            let asked = want::ask_scope(c, &title_id, &scope, today, by)?;
+            let asked = want::ask_scope(c, &title_id, &scope, today, by.as_str())?;
             want::refuse_to_stop_moving(c, &engine.unplaceable_of(), &title_id)?;
             return Ok(asked);
         }
         let Some(change) = input.seasons() else {
             return Ok((None, Vec::new()));
         };
-        let asked = want::change_seasons(c, &title_id, &change, today, by)?;
+        let asked = want::change_seasons(c, &title_id, &change, today, by.as_str())?;
         want::refuse_to_stop_moving(c, &engine.unplaceable_of(), &title_id)?;
         Ok(asked)
     })?;

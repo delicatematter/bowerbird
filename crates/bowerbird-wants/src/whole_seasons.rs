@@ -130,6 +130,7 @@ fn round_one(connection: &Connection, id: &WantId, old: Stored) -> Result<(), St
     }
     let event = Event::TitleScopeUpdated {
         by: None,
+        automation: None,
         want: get(connection, id)?,
         unskipped: Vec::new(),
         skipped: Vec::new(),

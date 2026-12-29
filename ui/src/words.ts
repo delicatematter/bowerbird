@@ -2093,7 +2093,7 @@ export function failedAutomation(message: string): { name: string; error: string
   return { name: message.slice(0, at), error: runError(message.slice(at + 2)) };
 }
 
-/** An Automation's error, its place as its page writes it: "4:67 no such function". */
+/** An Automation's error, its place as its page writes it: "4:67 no field nme". */
 export const runError = (error: string) => shownError(error.replace(/^line (\d+)(?:, column (\d+))?: /, (_, line, column) => (column ? `${line}:${column} ` : `${line} `)));
 
 /** Why its last run failed, and its last webhook. */

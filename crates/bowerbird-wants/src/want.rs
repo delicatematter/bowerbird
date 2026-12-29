@@ -36,7 +36,7 @@ use schemars::JsonSchema;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::automation;
+use crate::automation::{self, By};
 use crate::cleanup;
 use crate::other_order;
 use crate::tag;
@@ -835,7 +835,12 @@ pub fn ask_again(
     if !tagged.is_empty() {
         let change = tagged.join(" · ");
         said.push(change.clone());
-        events.push(Event::TitleTagsUpdated { by, title, change });
+        events.push(Event::TitleTagsUpdated {
+            by,
+            automation: None,
+            title,
+            change,
+        });
     }
     let mut logged = (events.iter())
         .map(|event| event_log::append(&transaction, event))
@@ -3682,7 +3687,14 @@ pub fn widen_in(
     by: Option<&str>,
 ) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
     let widened = |before: &Scope| before.widened(asked);
-    change_scope_in(transaction, id, widened, today, (Moves::Unskip, &[]), by)
+    change_scope_in(
+        transaction,
+        id,
+        widened,
+        today,
+        (Moves::Unskip, &[]),
+        by.map(By::Caller),
+    )
 }
 
 /// A pick is an ask: the Title's one Want widened to the seasons picked for, which reopens a
@@ -3711,12 +3723,12 @@ pub fn ask_pick(
 
 /// [`Scope::with_seasons`] for a show's Want, or a new one of those seasons. Refused for a
 /// season it does not list, or one not matched, which lists none.
-pub fn change_seasons(
+pub fn change_seasons<'a>(
     transaction: &Connection,
     title_id: &TitleId,
     change: &SeasonChange,
     today: &str,
-    by: &str,
+    by: impl Into<By<'a>>,
 ) -> Result<(Option<String>, Vec<LoggedEvent>), StoreError> {
     let title = title(transaction, title_id)?;
     if !title.kind.is_show() {
@@ -3748,19 +3760,19 @@ pub fn change_seasons(
         .filter(|part| !part.season.is_some_and(changed))
         .map(|part| part.id)
         .collect();
-    ask_scope_but(transaction, title_id, &scope, &kept, today, by)
+    ask_scope_but(transaction, title_id, &scope, &kept, today, by.into())
 }
 
 /// Sets the Scope of the Title's Want whole: an empty one cancels it, any other reopens it, or
 /// makes the Title one. Answers what changed in words, and the Events to publish after commit.
-pub fn ask_scope(
+pub fn ask_scope<'a>(
     transaction: &Connection,
     title_id: &TitleId,
     scope: &Scope,
     today: &str,
-    by: &str,
+    by: impl Into<By<'a>>,
 ) -> Result<(Option<String>, Vec<LoggedEvent>), StoreError> {
-    ask_scope_but(transaction, title_id, scope, &[], today, by)
+    ask_scope_but(transaction, title_id, scope, &[], today, by.into())
 }
 
 /// [`ask_scope`], leaving the Parts `kept` in the Want unless it is canceled.
@@ -3770,7 +3782,7 @@ fn ask_scope_but(
     scope: &Scope,
     kept: &[PartId],
     today: &str,
-    by: &str,
+    by: By<'_>,
 ) -> Result<(Option<String>, Vec<LoggedEvent>), StoreError> {
     let scope = &fitted(title(transaction, title_id)?.kind, scope)?;
     let id = held_by(transaction, title_id, None)?;
@@ -3798,7 +3810,7 @@ fn ask_scope_but(
             "not matched yet: change its match first".into(),
         ));
     }
-    let logged = new_want_of(transaction, title_id, scope, today, by)?;
+    let logged = new_want_of(transaction, title_id, scope, today, by.id())?;
     Ok((Some("wanted".into()), vec![logged]))
 }
 
@@ -3834,7 +3846,7 @@ fn change_scope_in(
     scope_of: impl FnOnce(&Scope) -> Scope,
     today: &str,
     moves: (Moves, &[PartId]),
-    by: Option<&str>,
+    by: Option<By<'_>>,
 ) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
     let before = get(transaction, id)?;
     let scope = fitted(before.title.kind, &scope_of(&before.scope))?;
@@ -3853,7 +3865,8 @@ fn change_scope_in(
     let mut logged = vec![event_log::append(
         transaction,
         &Event::TitleScopeUpdated {
-            by: by.map(str::to_owned),
+            by: by.map(|by| by.id().to_owned()),
+            automation: by.and_then(|by| by.automation()),
             want,
             unskipped: unskipped.clone(),
             skipped: skipped.clone(),
@@ -4378,7 +4391,7 @@ pub fn cancel_unless_moving(
     id: &WantId,
     by: &str,
 ) -> Result<(Want, Vec<LoggedEvent>), StoreError> {
-    let (want, logged) = cancel_in(transaction, id, by)?;
+    let (want, logged) = cancel_in(transaction, id, By::Caller(by))?;
     if !logged.is_empty() {
         refuse_to_stop_moving(transaction, unplaceable_of, &want.title.id)?;
     }
@@ -4395,16 +4408,25 @@ pub fn cancel(
     by: &str,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let (want, logged) = cancel_in(&transaction, id, by)?;
+    let (want, logged) = cancel_in(&transaction, id, By::Caller(by))?;
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
 }
 
+fn has_running_job(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM job
+             WHERE title_id = ?1 AND json_extract(body, '$.state') = 'running')",
+        [title_id],
+        |row| row.get(0),
+    )?)
+}
+
 pub(crate) fn cancel_in(
     connection: &Connection,
     id: &WantId,
-    by: &str,
+    by: By<'_>,
 ) -> Result<(Want, Vec<LoggedEvent>), StoreError> {
     let before = get(connection, id)?;
     if before.scope.is_empty() {
@@ -4412,13 +4434,16 @@ pub(crate) fn cancel_in(
     }
     let mut logged = let_go(connection, id, &before.title.id)?;
     let want = get(connection, id)?;
-    logged.push(event_log::append(
-        connection,
-        &Event::TitleRequestCanceled {
-            by: by.to_owned(),
+    let automation = by.automation();
+    // A mark's own Event says that nothing more is wanted.
+    if automation.is_none() || has_running_job(connection, &want.title.id)? {
+        let event = Event::TitleRequestCanceled {
+            by: by.id().to_owned(),
+            automation,
             want: want.clone(),
-        },
-    )?);
+        };
+        logged.push(event_log::append(connection, &event)?);
+    }
     logged.extend(fulfill(connection, &want.title.id)?);
     Ok((want, logged))
 }
@@ -4525,7 +4550,7 @@ pub fn remove_title(
     logged.extend(warning::close_not_merged_of(connection, id)?);
     cleanup::forget(connection, id)?;
     if let Some(want_id) = held_by(connection, id, None)? {
-        logged.extend(cancel_in(connection, &want_id, by)?.1);
+        logged.extend(cancel_in(connection, &want_id, By::Caller(by))?.1);
     }
     let mut title = read_title(connection, id)?;
     title.removed_at = title
@@ -11516,7 +11541,15 @@ mod tests {
         scope: Scope,
     ) -> Result<Rescoped, StoreError> {
         let both = (Moves::Both, &[][..]);
-        Ok(change_scope_in(connection, id, |_| scope, TODAY, both, Some("local"))?.0)
+        Ok(change_scope_in(
+            connection,
+            id,
+            |_| scope,
+            TODAY,
+            both,
+            Some(By::Caller("local")),
+        )?
+        .0)
     }
 
     #[tokio::test]

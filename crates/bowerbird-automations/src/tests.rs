@@ -740,17 +740,33 @@ fn a_save_refuses_what_a_test_event_fails() {
             r#"fn run(event) { if event.title.kind == "show" { oops() } else { [] } }"#,
             false,
         ),
+        (
+            "misspelled field on a show only",
+            changed,
+            r#"fn run(event) { if event.title.kind == "show" { [tag_add(event.title.nme)] } else { [] } }"#,
+            false,
+        ),
+        (
+            "a fact not known yet",
+            Trigger::TitleRequested,
+            "fn run(event) { [tag_add(event.title.genre)] }",
+            true,
+        ),
     ] {
         let errors = code(trigger, source).validate();
         assert_eq!(errors.is_empty(), passes, "{name}: {errors:?}");
     }
-    let fails = "fn run(event) {\n  if event.title.kind == \"show\" { oops() } else { [] }\n}";
-    let outcomes = test(&code(changed, fails), samples(&[changed].into())).unwrap();
-    let lines: Vec<_> = outcomes
-        .iter()
-        .map(|one| one.error.as_ref().and_then(|e| e.line))
-        .collect();
-    assert_eq!(lines, [None, None, Some(2), Some(2)]);
+    for fails in ["oops()", "event.title.nme"] {
+        let source = format!(
+            "fn run(event) {{\n  if event.title.kind == \"show\" {{ {fails} }} else {{ [] }}\n}}"
+        );
+        let outcomes = test(&code(changed, &source), samples(&[changed].into())).unwrap();
+        let lines: Vec<_> = outcomes
+            .iter()
+            .map(|one| one.error.as_ref().and_then(|e| e.line))
+            .collect();
+        assert_eq!(lines, [None, None, Some(2), Some(2)], "{fails}");
+    }
 }
 
 /// What a mark needs is known where each film, show and season has its turn.
@@ -1017,6 +1033,18 @@ fn a_save_refuses_a_webhook_that_could_not_be_sent() {
         (
             "upper case",
             json!({"url": url, "headers": {"X-Team": secret}}),
+            sends,
+            None,
+        ),
+        (
+            "one header in two cases",
+            json!({"url": url, "headers": {"X-Team": secret, "x-team": secret}}),
+            sends,
+            Some("webhook.headers"),
+        ),
+        (
+            "Bowerbird's own in upper case",
+            json!({"url": url, "headers": {"Content-Type": secret}}),
             sends,
             Some("webhook.headers"),
         ),

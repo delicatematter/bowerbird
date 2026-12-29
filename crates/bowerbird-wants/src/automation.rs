@@ -24,6 +24,39 @@ use crate::{cleanup, enumerate, warning};
 /// Who an Event names when an Automation changed Tags.
 pub const BY: &str = "automation";
 
+/// Who changes a Want.
+#[derive(Debug, Clone, Copy)]
+pub enum By<'a> {
+    /// As [`Caller`](bowerbird_core::Caller) displays.
+    Caller(&'a str),
+    /// By its name.
+    Automation(&'a str),
+}
+
+impl<'a> From<&'a str> for By<'a> {
+    fn from(caller: &'a str) -> Self {
+        Self::Caller(caller)
+    }
+}
+
+impl By<'_> {
+    /// An Event's `by`.
+    pub(crate) fn id(&self) -> &str {
+        match self {
+            Self::Caller(id) => id,
+            Self::Automation(_) => BY,
+        }
+    }
+
+    /// An Event's `automation`.
+    pub(crate) fn automation(&self) -> Option<String> {
+        match self {
+            Self::Caller(_) => None,
+            Self::Automation(name) => Some((*name).to_owned()),
+        }
+    }
+}
+
 /// When an automation last ran, and what its open warnings say.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LastRun {
@@ -441,16 +474,29 @@ pub fn fire(
     if !change.is_empty() {
         want::write_title(connection, &title)?;
         if title.removed_at.is_none() {
-            let event = Event::TitleTagsUpdated {
-                by: Some(BY.to_owned()),
-                title: after,
-                change: change.join(" · "),
-            };
+            let event = tags_updated(&runs, &before, after, &change);
             logged.push(event_log::append(connection, &event)?);
         }
     }
     logged.extend(note_runs(connection, runs)?);
     Ok(logged)
+}
+
+/// The Event of the Tags that `runs` changed, naming each Automation whose change is in it.
+pub(crate) fn tags_updated(runs: &[Run], before: &Title, after: Title, change: &[String]) -> Event {
+    let changed = |tag: &Tag| before.tags.contains(tag) != after.tags.contains(tag);
+    let mut names: Vec<&str> = Vec::new();
+    for run in runs {
+        if run.changed_tags.iter().any(changed) && !names.contains(&run.name.as_str()) {
+            names.push(&run.name);
+        }
+    }
+    Event::TitleTagsUpdated {
+        by: Some(BY.to_owned()),
+        automation: Some(names.join(", ")),
+        change: change.join(" · "),
+        title: after,
+    }
 }
 
 /// Fires `title.metadata_refreshed` for a Title about to be written with its new details. Its Tags
