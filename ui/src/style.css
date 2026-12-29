@@ -4768,7 +4768,7 @@ select {
   white-space: nowrap;
 }
 
-.field-value:has(> .pinned-value) {
+.field-value:has(> .pinned-value):not(:has(> .field-example)) {
   flex-wrap: nowrap;
 }
 
@@ -8453,6 +8453,9 @@ button.bin-button:active {
 .page-head-save .save-asked > .asked-mark {
   position: absolute;
   right: calc(100% - 6.5rem + var(--space-4));
+}
+
+:is(.page-head-save, .head-actions) .save-asked .asked-why {
   white-space: nowrap;
 }
 
