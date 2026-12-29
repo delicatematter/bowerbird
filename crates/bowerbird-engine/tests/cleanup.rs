@@ -178,10 +178,8 @@ async fn a_shows_approval_is_of_its_seasons_too() {
     let page = Page::new().await;
     page.mark_all().await;
     assert_eq!(page.approve(Some(1)).await["change"], "approved");
-    assert_eq!(page.pending().await, [(None, false)], "the show is one row");
-
     assert_eq!(page.approve(None).await["change"], "approved");
-    assert_eq!(page.pending().await, [(None, true)]);
+    assert_eq!(page.pending().await, [(None, true)], "the show is one row");
     let all = [(None, true), (Some(1), true), (Some(2), true)];
     let stands: Vec<_> = (page.stands().await.into_iter())
         .map(|(season, _, approved, _)| (season, approved))
@@ -190,8 +188,59 @@ async fn a_shows_approval_is_of_its_seasons_too() {
     let listed = page.call("cleanup_list", json!({})).await;
     assert_eq!(listed["waiting"], 0);
     assert_eq!(page.approve(Some(2)).await["change"], Value::Null);
+}
 
-    page.save(json!({"seasons_kept": [2]})).await.unwrap();
+/// Nothing is up for deletion without a row that says so: a season that stands otherwise than its
+/// show has its own, which the show's size leaves out.
+#[tokio::test(start_paused = true)]
+async fn a_season_that_differs_from_its_show_has_its_own_row() {
+    let page = Page::new().await;
+    page.mark_all().await;
+    // Season, bytes, approved and kept of each row, and how many Titles wait.
+    let listed = async || {
+        let listed = page.call("cleanup_list", json!({})).await;
+        let rows: Vec<_> = (listed["items"].as_array().unwrap().iter())
+            .map(|row| {
+                let bytes = row["bytes"].as_u64().unwrap();
+                let approved = row["approved_at"].is_string();
+                assert_ne!(row["marked_at"].is_string(), row["keep"] == true, "{row}");
+                (row["season"].as_u64(), bytes, approved, row["keep"] == true)
+            })
+            .collect();
+        (rows, listed["waiting"].as_u64().unwrap())
+    };
+    let (rows, waiting) = listed().await;
+    let [(None, all, false, false)] = rows[..] else {
+        panic!("all of it waits: {rows:?}");
+    };
+    assert_eq!(waiting, 1);
+
+    page.approve(Some(1)).await;
+    let (rows, waiting) = listed().await;
+    let [(None, rest, false, false), (Some(1), first, true, false)] = rows[..] else {
+        panic!("season 1 is approved, its show waits: {rows:?}");
+    };
+    assert_eq!((rest + first, waiting), (all, 1));
+
+    page.save(json!({"seasons_kept": [1]})).await.unwrap();
+    let kept = (Some(1), first, false, true);
+    assert_eq!(listed().await, (vec![(None, rest, false, false), kept], 1));
+    page.approve(None).await;
+    assert_eq!(listed().await, (vec![(None, rest, true, false), kept], 0));
+
+    page.save(json!({"keep": true})).await.unwrap();
+    assert_eq!(listed().await, (vec![], 0), "Keep on the show is of all");
+}
+
+/// With every season approved on its own, the show's row would hold nothing.
+#[tokio::test(start_paused = true)]
+async fn a_show_with_each_season_approved_is_its_seasons() {
+    let page = Page::new().await;
+    page.mark_all().await;
+    page.approve(Some(1)).await;
+    page.approve(Some(2)).await;
+    assert_eq!(page.pending().await, [(Some(1), true), (Some(2), true)]);
+    page.approve(None).await;
     assert_eq!(page.pending().await, [(None, true)]);
 }
 

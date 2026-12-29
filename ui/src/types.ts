@@ -3497,7 +3497,7 @@ export type PartUpgrade = {
   part_id: PartId;
 };
 
-/** A film, show or season that is marked and has files. */
+/** A film, show or season that is marked and has files, or a season kept under a marked show. */
 export type Pending = {
   /** RFC 3339, UTC: when its newest file came. */
   added_at: string;
@@ -3505,9 +3505,12 @@ export type Pending = {
   approved_at: string | null;
   /** When the timer approves it; null once approved and while the timer is off. */
   approves_at: string | null;
-  /** Of its files, without a show's kept seasons. */
+  /** Of its files, without those of a show's seasons that have a row of their own. */
   bytes: number;
-  marked_at: string;
+  /** A kept season, which its show's mark leaves out. */
+  keep: boolean;
+  /** Null for what is kept. */
+  marked_at: string | null;
   /** Room is needed, and why the last look did not delete it all the same. Null otherwise. */
   not_deleted: NotDeleted | null;
   /** Null for the film or the whole show. */

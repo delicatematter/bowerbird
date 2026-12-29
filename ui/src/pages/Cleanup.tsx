@@ -11,7 +11,7 @@ import { Link } from "../router";
 import { TableRow } from "../table-row";
 import type { CleanupListOutput, EventListOutput, LimitUsed, LoggedEvent, Pending, Title } from "../types";
 import { useKeep } from "../use-keep";
-import { cleanupName, cleanedUpWhy, dateLabel, daysLabel, deletionWords, notDeletedWords, seasonLabel, sizeLabel, timeLabel } from "../words";
+import { cleanupName, cleanedUpWhy, dateLabel, daysLabel, deletionWords, KEPT_FROM_CLEANUP, notDeletedWords, seasonLabel, sizeLabel, timeLabel } from "../words";
 
 const CHANGES: LoggedEvent["name"][] = ["title.placed", "title.removed", "title.match_updated", "season.deleted", "media_path.scanned", "config.updated"];
 
@@ -56,6 +56,25 @@ export function Cleanup() {
   // One whose every file stayed deleted nothing.
   const cleaned = done.items.filter(isDone).filter(({ files }) => files.length > 0);
   if (pending.items.length === 0 && cleaned.length === 0) return <Empty title="Nothing marked for cleanup" />;
+  const table = (
+    <ColumnTable columns={COLUMNS} className="stack">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>Title</th>
+          <th>Size</th>
+          <Th tip="cleanup.added">Added</Th>
+          <th>Marked for cleanup</th>
+          <Th tip="cleanup.keep">Deletion</Th>
+          <th />
+        </TableRow>
+      </thead>
+      <tbody>
+        {pending.items.map((one) => (
+          <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} limit={pending.last?.limit ?? null} />
+        ))}
+      </tbody>
+    </ColumnTable>
+  );
   return (
     <>
       <ListHead
@@ -67,26 +86,13 @@ export function Cleanup() {
       />
       {pending.items.length === 0 ? (
         <Empty title="Nothing marked for cleanup" />
+      ) : cleaned.length > 0 ? (
+        <ScrollBox list={pending.scroll}>{table}</ScrollBox>
       ) : (
-        <ScrollBox list={pending.scroll}>
-          <ColumnTable columns={COLUMNS} className="stack">
-            <thead>
-              <TableRow rowStyle="head">
-                <th>Title</th>
-                <th>Size</th>
-                <Th tip="cleanup.added">Added</Th>
-                <th>Marked for cleanup</th>
-                <Th tip="cleanup.keep">Deletion</Th>
-                <th />
-              </TableRow>
-            </thead>
-            <tbody>
-              {pending.items.map((one) => (
-                <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} limit={pending.last?.limit ?? null} />
-              ))}
-            </tbody>
-          </ColumnTable>
-        </ScrollBox>
+        <>
+          {table}
+          <MoreOnScroll list={pending.scroll} />
+        </>
       )}
       {cleaned.length > 0 && (
         <>
@@ -171,20 +177,22 @@ function Row({ one, limit }: { one: Pending; limit: LimitUsed | null }) {
           <td data-label="Size">{sizeLabel(bytes)}</td>
           <td data-label="Added">{dateLabel(added_at)}</td>
           <td data-label="Marked for cleanup">
-            <time dateTime={marked_at} title={timeLabel(marked_at)}>
-              {daysLabel(marked_at, now)}
-            </time>
+            {marked_at && (
+              <time dateTime={marked_at} title={timeLabel(marked_at)}>
+                {daysLabel(marked_at, now)}
+              </time>
+            )}
           </td>
         </>
       )}
       {(!keep.refused || one.not_deleted) && (
         <td data-label="Deletion">
-          {deletionWords(one, now)}
+          {one.keep ? <span className="tone-info">{KEPT_FROM_CLEANUP}</span> : deletionWords(one, now)}
           {one.not_deleted && <div className="cell-note">{notDeletedWords(one.not_deleted, limit)}</div>}
         </td>
       )}
       <td className="row-actions">
-        {!approved_at && (
+        {!approved_at && !one.keep && (
           <ButtonSecondary
             label={`Approve ${name}…`}
             confirm={{ title: `Approve ${name} for cleanup?`, text: `Deletes nothing by itself. When room is needed, now or later, its files, ${sizeLabel(bytes)}, are deleted permanently`, action: "Approve", doing: "Approving…" }}
@@ -193,7 +201,7 @@ function Row({ one, limit }: { one: Pending; limit: LimitUsed | null }) {
             Approve…
           </ButtonSecondary>
         )}
-        <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>
+        {!one.keep && <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>}
       </td>
     </TableRow>
   );

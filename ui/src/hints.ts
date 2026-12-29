@@ -262,7 +262,7 @@ export const HINTS: Record<string, string> = {
   "cleanup.delete_at_most": "Counted over all disks.",
   "cleanup.auto_approve.enabled": "Off, each mark waits for you.",
   "cleanup.auto_approve.after": "Counted from the mark.",
-  "cleanup.pending": "What an automation marked for cleanup and is not deleted.",
+  "cleanup.pending": "Marked by an automation, and kept seasons of marked shows.",
   "cleanup.done": "Deleted to make room, listed as long as its Event is kept.",
   "cleanup.added": "When its newest file came.",
   "cleanup.keep": "Keep is for good: Wanted on, no automation marks it again.",

@@ -43,10 +43,10 @@ pub struct CleanupList {
 
 impl Operation for CleanupList {
     const NAME: &'static str = "cleanup_list";
-    const DESCRIPTION: &'static str = "What automations marked for cleanup and nobody keeps, the \
-        one added first on top: films, whole shows and seasons, none of them wanted any more. A \
-        show marked whole is one row, its marked seasons included. title_update's `keep` and \
-        `seasons_kept` keep one.";
+    const DESCRIPTION: &'static str = "What automations marked for cleanup, the one added first \
+        on top: films, whole shows and seasons, none of them wanted any more. A show marked whole \
+        is one row, with a row beside it for each season that is approved while the show waits, or \
+        kept. title_update's `keep` and `seasons_kept` keep one.";
     const READ_ONLY: bool = true;
     type Input = CleanupListInput;
     type Output = CleanupListOutput;
@@ -61,7 +61,7 @@ impl Operation for CleanupList {
         let mut pending = store.read(move |c| cleanup::pending(c, after)).await?;
         let limit = self.engine.note_not_deleted(&mut pending);
         let waiting = (pending.iter())
-            .filter(|one| one.approved_at.is_none())
+            .filter(|one| one.approved_at.is_none() && !one.keep)
             .map(|one| &one.title.id)
             .collect::<BTreeSet<_>>()
             .len();

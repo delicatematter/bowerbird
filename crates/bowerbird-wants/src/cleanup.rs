@@ -45,21 +45,24 @@ pub struct CleanupState {
     pub keep: bool,
 }
 
-/// A film, show or season that is marked and has files.
+/// A film, show or season that is marked and has files, or a season kept under a marked show.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Pending {
     pub title: Title,
     /// Null for the film or the whole show.
     pub season: Option<u32>,
-    /// Of its files, without a show's kept seasons.
+    /// Of its files, without those of a show's seasons that have a row of their own.
     pub bytes: u64,
     /// RFC 3339, UTC: when its newest file came.
     pub added_at: String,
-    pub marked_at: String,
+    /// Null for what is kept.
+    pub marked_at: Option<String>,
     /// Null until a person or the timer approves it.
     pub approved_at: Option<String>,
     /// When the timer approves it; null once approved and while the timer is off.
     pub approves_at: Option<String>,
+    /// A kept season, which its show's mark leaves out.
+    pub keep: bool,
     /// Room is needed, and why the last look did not delete it all the same. Null otherwise.
     pub not_deleted: Option<NotDeleted>,
 }
@@ -829,8 +832,18 @@ pub(crate) fn moved(
     settle(connection, title_id)
 }
 
-/// What is marked, the one added first on top; a show marked whole is one row. `after`: the timer's
-/// wait in seconds, `None` while it is off.
+/// Whether `season` stands otherwise than its marked show: kept, or approved while the show waits.
+fn differs_from_show(rows: &Rows, season: Option<u32>) -> bool {
+    let show = rows.get(&None).filter(|show| show.marked_at.is_some());
+    let own = season.and_then(|_| rows.get(&season));
+    (show.zip(own)).is_some_and(|(show, own)| {
+        own.keep || (own.approved_at.is_some() && show.approved_at.is_none())
+    })
+}
+
+/// What is marked, the one added first on top. A show marked whole is one row, and each season that
+/// [`differs_from_show`] one of its own. `after`: the timer's wait in seconds, `None` while it is
+/// off.
 pub fn pending(connection: &Connection, after: Option<i64>) -> Result<Vec<Pending>, StoreError> {
     let all = all(connection)?;
     let marked: Vec<&TitleId> = (all.iter())
@@ -841,15 +854,20 @@ pub fn pending(connection: &Connection, after: Option<i64>) -> Result<Vec<Pendin
     let mut pending = Vec::new();
     for title_id in marked {
         let (rows, held) = (&all[title_id], held.remove(title_id).unwrap_or_default());
-        let show = rows.get(&None).and_then(|row| row.marked_at);
+        let show_marked = rows.get(&None).is_some_and(|row| row.marked_at.is_some());
         for (&season, row) in rows {
-            // The show's row is its seasons' too.
-            let Some(marked_at) = row.marked_at.filter(|_| season.is_none() || show.is_none())
-            else {
-                continue;
+            let has_row = match season {
+                Some(_) if show_marked => differs_from_show(rows, season),
+                _ => row.marked_at.is_some(),
             };
+            if !has_row {
+                continue;
+            }
             let files: Vec<&Held> = (held.iter())
-                .filter(|file| covers(rows, season, file))
+                .filter(|file| match season {
+                    None => !differs_from_show(rows, file.season),
+                    season => file.season == season,
+                })
                 .collect();
             let Some(added_at) = newest_of(files.iter().copied()) else {
                 continue;
@@ -859,9 +877,10 @@ pub fn pending(connection: &Connection, after: Option<i64>) -> Result<Vec<Pendin
                 season,
                 bytes: bytes_of(files.iter().copied()),
                 added_at: added_at.to_owned(),
-                marked_at: date::timestamp(marked_at),
+                marked_at: row.marked_at.map(date::timestamp),
                 approved_at: approved_at(rows, season).map(date::timestamp),
                 approves_at: approves_at(rows, season, after),
+                keep: row.keep,
                 not_deleted: None,
             });
         }
@@ -1121,7 +1140,7 @@ pub(crate) mod tests {
                     (Some(1), Some(2), true, false)
                 ]
             );
-            assert_eq!(waiting(c), [None], "the show's row is its season's too");
+            assert_eq!(waiting(c), [None, Some(1)], "approved while its show waits");
             assert_eq!(
                 names(c),
                 [
@@ -1424,7 +1443,14 @@ pub(crate) mod tests {
             let row = |name: &str, season, gb| (name.to_owned(), season, gb);
             assert_eq!(rows(c), [row("Salt", None, 3), row("Marrow", None, 5)]);
             keeps(c, &title, Some(1));
-            assert_eq!(rows(c), [row("Salt", None, 3), row("Marrow", None, 3)]);
+            assert_eq!(
+                rows(c),
+                [
+                    row("Salt", None, 3),
+                    row("Marrow", None, 3),
+                    row("Marrow", Some(1), 3)
+                ]
+            );
             keeps(c, &title, Some(2));
             assert_eq!(
                 rows(c),
