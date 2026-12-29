@@ -9121,7 +9121,7 @@ button.bin-button:active {
   justify-items: start;
 }
 
-/* Kept whole, so "stand-up" does not break at its hyphen. */
+/* Kept whole, so "stand-up" does not break at its hyphen, nor "at least 90" before its number. */
 .rule-value {
   display: inline-block;
 }

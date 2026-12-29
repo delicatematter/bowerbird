@@ -1,7 +1,7 @@
 // What a form tests and does in words, the same on every page that lists it.
 import { Fragment, type ReactNode } from "react";
 import { ACTIONS, type AutomationForm } from "./automations";
-import { factInfo, tagFactWord, testWord, valueWord, type Rule } from "./conditions";
+import { factInfo, tagFactWord, takesOne, testWord, valueWord, type Rule } from "./conditions";
 
 const Quiet = ({ children }: { children: string }) => <span className="tone-info">{children}</span>;
 
@@ -27,11 +27,14 @@ export function RuleIf({ rule }: { rule: Rule }) {
     <span className="rule-lines">
       {conditions.map(({ fact, test, values }, at) => (
         <span key={at}>
-          <Quiet>{`${at === 0 ? "" : rule.match === "any" ? "or " : "and "}${factInfo(fact)?.word ?? (fact || "No fact")} ${testWord(test)} `}</Quiet>
+          <Quiet>{`${at === 0 ? "" : rule.match === "any" ? "or " : "and "}${factInfo(fact)?.word ?? (fact || "No fact")} ${takesOne(test) ? "" : `${testWord(test)} `}`}</Quiet>
           {values.map((value, index) => (
             <Fragment key={index}>
               {index > 0 && <Quiet> or </Quiet>}
-              <span className="rule-value">{valueWord(fact, value)}</span>
+              <span className="rule-value">
+                {takesOne(test) && <Quiet>{`${testWord(test)} `}</Quiet>}
+                {valueWord(fact, value)}
+              </span>
             </Fragment>
           ))}
         </span>
