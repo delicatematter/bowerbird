@@ -89,6 +89,20 @@ impl Page {
             .unwrap();
     }
 
+    /// The season's own mark set `days` ago.
+    async fn age_season(&self, season: u32, days: i64) {
+        self.store
+            .call(move |c| {
+                let at = bowerbird_core::date::timestamp(crate::common::now() - days * DAY);
+                let set = "UPDATE cleanup SET body = json_set(body, '$.marked_at', ?1)
+                     WHERE season = ?2";
+                c.execute(set, (at, season))?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
     async fn events(&self, like: &'static str) -> Vec<(String, Option<String>)> {
         self.store
             .call(move |c| {
@@ -230,6 +244,54 @@ async fn a_season_that_differs_from_its_show_has_its_own_row() {
 
     page.save(json!({"keep": true})).await.unwrap();
     assert_eq!(listed().await, (vec![], 0), "Keep on the show is of all");
+}
+
+/// A season marked before its show is approved and deleted sooner, so its row says so. One marked
+/// after it goes with its show.
+#[tokio::test(start_paused = true)]
+async fn a_season_due_before_its_show_has_its_own_row() {
+    let page = Page::new().await;
+    page.mark_all().await;
+    page.age_marks(2).await;
+    page.age_season(1, 14).await;
+    page.age_season(2, 1).await;
+    let dates = |rows: &Value| -> Vec<_> {
+        (rows.as_array().unwrap().iter())
+            .map(|row| {
+                let due = row["approves_at"].as_str().map(str::to_owned);
+                (row["season"].as_u64(), due)
+            })
+            .collect()
+    };
+    let listed = page.call("cleanup_list", json!({})).await;
+    let rows = dates(&listed["items"]);
+    let [(None, Some(show)), (Some(1), Some(season))] = &rows[..] else {
+        panic!("season 1 is due by itself: {listed}");
+    };
+    assert!(season < show, "{listed}");
+    assert_eq!(listed["waiting"], 1, "one Title");
+    let read = dates(&page.got().await["cleanup"]);
+    let due = |date: &String| Some(date.clone());
+    let says = [
+        (None, due(show)),
+        (Some(1), due(season)),
+        (Some(2), due(show)),
+    ];
+    assert_eq!(read, says, "the show's page says the same");
+
+    page.engine.approve_marks().await.unwrap();
+    assert_eq!(page.pending().await, [(None, false), (Some(1), true)]);
+
+    // With the timer off nothing is due, so nothing is sooner.
+    let mut page = Page::new().await;
+    page.mark_all().await;
+    page.age_season(1, 14).await;
+    let mut settings = CleanupSettings::default();
+    settings.auto_approve.enabled = false;
+    page.restart_with(settings);
+    assert_eq!(page.pending().await, [(None, false)]);
+    page.approve(Some(1)).await;
+    assert_eq!(page.pending().await, [(None, false), (Some(1), true)]);
 }
 
 /// With every season approved on its own, the show's row would hold nothing.

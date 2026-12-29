@@ -2,7 +2,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { ButtonSecondary } from "./button";
 import { CancelDownload } from "./cancel-download";
-import { isSeasonKept, seasonMark, titleMark } from "./cleanup-state";
+import { hasOwnKeep, isSeasonKept, seasonMark } from "./cleanup-state";
 import { ErrorBox, Loading, PartPill, ReleaseName, StatePill } from "./common";
 import { FieldError } from "./fields";
 import { Checkbox } from "./checkbox";
@@ -151,7 +151,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
             {deletion && (
               <span className="season-mark">
                 <span className="type-small tone-attention">{deletionWords(deletion, now)}</span>
-                {!titleMark(got) && <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>}
+                {hasOwnKeep(got, season) && <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>}
               </span>
             )}
             {group.parts_available > 0 && isSeasonKept(got, season) && <span className="season-mark type-small tone-info">{KEPT_FROM_CLEANUP}</span>}

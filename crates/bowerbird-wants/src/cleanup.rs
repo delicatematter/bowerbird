@@ -832,13 +832,18 @@ pub(crate) fn moved(
     settle(connection, title_id)
 }
 
-/// Whether `season` stands otherwise than its marked show: kept, or approved while the show waits.
-fn differs_from_show(rows: &Rows, season: Option<u32>) -> bool {
+/// Whether `season` says otherwise than the row of its marked show: kept, or approved while the
+/// show waits, or approved sooner by the timer. `after` as [`pending`]'s.
+fn differs_from_show(rows: &Rows, season: Option<u32>, after: Option<i64>) -> bool {
     let show = rows.get(&None).filter(|show| show.marked_at.is_some());
     let own = season.and_then(|_| rows.get(&season));
-    (show.zip(own)).is_some_and(|(show, own)| {
-        own.keep || (own.approved_at.is_some() && show.approved_at.is_none())
-    })
+    let says = |at| {
+        (
+            approved_at(rows, at).is_some(),
+            approves_at(rows, at, after),
+        )
+    };
+    show.is_some() && own.is_some_and(|own| own.keep || says(season) != says(None))
 }
 
 /// What is marked, the one added first on top. A show marked whole is one row, and each season that
@@ -857,7 +862,7 @@ pub fn pending(connection: &Connection, after: Option<i64>) -> Result<Vec<Pendin
         let show_marked = rows.get(&None).is_some_and(|row| row.marked_at.is_some());
         for (&season, row) in rows {
             let has_row = match season {
-                Some(_) if show_marked => differs_from_show(rows, season),
+                Some(_) if show_marked => differs_from_show(rows, season, after),
                 _ => row.marked_at.is_some(),
             };
             if !has_row {
@@ -865,7 +870,7 @@ pub fn pending(connection: &Connection, after: Option<i64>) -> Result<Vec<Pendin
             }
             let files: Vec<&Held> = (held.iter())
                 .filter(|file| match season {
-                    None => !differs_from_show(rows, file.season),
+                    None => !differs_from_show(rows, file.season, after),
                     season => file.season == season,
                 })
                 .collect();

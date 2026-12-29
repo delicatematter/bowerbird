@@ -45,8 +45,8 @@ impl Operation for CleanupList {
     const NAME: &'static str = "cleanup_list";
     const DESCRIPTION: &'static str = "What automations marked for cleanup, the one added first \
         on top: films, whole shows and seasons, none of them wanted any more. A show marked whole \
-        is one row, with a row beside it for each season that is approved while the show waits, or \
-        kept. title_update's `keep` and `seasons_kept` keep one.";
+        is one row, with a row beside it for each season that is kept, or approved \
+        before the show or due sooner. title_update's `keep` and `seasons_kept` keep one.";
     const READ_ONLY: bool = true;
     type Input = CleanupListInput;
     type Output = CleanupListOutput;

@@ -19,5 +19,11 @@ export const hasMark = (got: Got): boolean => got.cleanup?.some(marked) ?? false
 export const seasonMark = (got: Got, season: number | null): CleanupState | undefined =>
   rowOf(got, season)?.keep ? undefined : (marked(rowOf(got, season)) ?? titleMark(got));
 
+/** Whether a season has a Keep of its own: not where the show's row says the same of it. */
+export function hasOwnKeep(got: Got, season: number | null): boolean {
+  const [show, mark] = [titleMark(got), seasonMark(got, season)];
+  return !!mark && (!show || !mark.approved_at !== !show.approved_at || mark.approves_at !== show.approves_at);
+}
+
 /** Kept by itself; under a kept show the Cleanup row says it once. */
 export const isSeasonKept = (got: Got, season: number | null): boolean => !isTitleKept(got) && (rowOf(got, season)?.keep ?? false);
