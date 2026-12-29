@@ -28,7 +28,7 @@ Only the owner adds, changes or removes a rule here or in [`INVARIANTS.md`](INVA
 ## Before you build
 
 - **Read first:** [`INVARIANTS.md`](INVARIANTS.md), the parts of [`BEHAVIORS.md`](BEHAVIORS.md) you will touch, the note for your area in [`docs/architecture/`](docs/architecture/README.md), and [`lessons.md`](docs/conventions/lessons.md), which is what has bitten us.
-- **Know the principles.** Every agent, a reviewer too, reads [`design-principles.md`](docs/design-principles.md) and [`behavior-principles.md`](docs/behavior-principles.md) before work, and cites a principle by its label, like D3 or B1.
+- **Know the principles.** Every agent, a reviewer too, reads [`design-principles.md`](docs/design-principles.md), [`behavior-principles.md`](docs/behavior-principles.md) and [`engineering-principles.md`](docs/engineering-principles.md) before work, and cites a principle by its label, like D3 or B1.
 - **Build what was asked, and only that.** No extra setting, rule, limit, guard, tool or redesign. Anything else worth doing goes in an issue.
 - **Do not guess a behavior.** If neither the request nor `BEHAVIORS.md` settles what a person will see or what Bowerbird will do, ask whoever gave you the task, with one real case. Build the rest meanwhile. Technical choices are yours: decide and go on.
 - **The architecture notes guide; they do not bind.** Do what is practical.
