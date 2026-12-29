@@ -155,7 +155,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `FieldEditor` (`.field.changed`); the color is `--pending` (`style.css`), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (`fields.tsx`) and `SaveCancel` (`save-cancel.tsx`).
 - **57. A Save or Apply says how its request goes.** Every such button does it the same way.
   - The button reads `Saving…` or `Applying…` and cannot be pressed until the request answers.
-  - Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` with `Not saved` stays until the next try. The reason stands under the refused field.
+  - Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` with `Not saved` stays until the next try, or until a press of a button in the same row that can leave a mark of its own, such as Check, Connect or Restore Default. The reason stands under the refused field.
   - The mark takes the free end of the row: left of a right-aligned bar, right of the buttons elsewhere. No button moves.
   - An edit reads as pending until the page shows it saved, and never after.
 

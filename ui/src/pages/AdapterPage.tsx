@@ -118,10 +118,10 @@ function AdapterForm({ id }: { id: string }) {
     title: name,
     // A Check's own cross says it (rule 25).
     summary: !(result === checked && checked.pressed) && !result.passes && <span className={pillClass("trouble")}>{adapterCheckWords(result)}</span>,
-    side: (
+    side: (clearSave: () => void) => (
       <>
-        {adapter.differs_from_shipped && <ButtonSecondary label={`Restore Default ${name}`} ask={restore}>Restore Default</ButtonSecondary>}
-        <ButtonSecondary label={`Check ${name}`} ask={() => check(true)}>Check</ButtonSecondary>
+        {adapter.differs_from_shipped && <ButtonSecondary label={`Restore Default ${name}`} ask={() => (clearSave(), restore())}>Restore Default</ButtonSecondary>}
+        <ButtonSecondary label={`Check ${name}`} ask={() => (clearSave(), check(true))}>Check</ButtonSecondary>
       </>
     ),
     back: { to: ADAPTERS_LIST, label: "Adapters" },

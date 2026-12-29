@@ -145,7 +145,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     </>
   );
   const edited = draft.changes > 0;
-  const side = !adding && (
+  const side = (clearSave: () => void) => (
     <ConnectButton
       name={title}
       typed={edited ? [draft.items, draft.secrets] : undefined}
@@ -154,14 +154,14 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       form
       disabled={draft.saving || !(edited ? switchedOn(item) : trackerOn(state))}
       known={edited ? undefined : known}
-      connect={async () => (!edited ? trackerAsked(id) : (await draft.check()) ? trackerAsked(id, { tracker: item, secrets: secretsOf(item, draft.secrets) }) : undefined)}
+      connect={async () => (clearSave(), !edited ? trackerAsked(id) : (await draft.check()) ? trackerAsked(id, { tracker: item, secrets: secretsOf(item, draft.secrets) }) : undefined)}
     />
   );
   return (
     <DraftPage
       title={title}
       summary={summary}
-      side={side}
+      side={adding ? undefined : side}
       back={{ to: "/settings/trackers", label: "Trackers" }}
       submit={adding ? "Add Tracker" : "Save"}
       ready={ready}
