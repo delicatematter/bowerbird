@@ -68,7 +68,7 @@ Text takes a type style and a tone from [Styles](design-language.md#styles).
 | Season ticks | Which seasons of a show are wanted, a row each | `SeasonTable` from `title-seasons.tsx` |
 | Size slider | A file's size against its Profile's Target and Allowed; read only | `SizeSlider` from `size-slider.tsx` |
 | Segmented tabs | One of a few views or filters; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` |
-| Range track | A Level's smallest, target and largest size, and the Band around the target, on one scale | `RangeTrack`, `RangeScale` from `range-track.tsx` |
+| Range track | A Level's smallest, target and largest size, and the tolerance around the target, on one scale | `RangeTrack`, `RangeScale` from `range-track.tsx` |
 
 ## Buttons
 

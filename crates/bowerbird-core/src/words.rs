@@ -252,15 +252,15 @@ mod tests {
     #[test]
     fn a_measured_rate_reads_on_the_side_of_the_range_it_is_on() {
         let rate = |text: &str| text.parse::<Rate>().ok();
-        let band = (rate("1.5GB/h"), rate("2.23GB/h"));
+        let range = (rate("1.5GB/h"), rate("2.23GB/h"));
         let shown = |bytes, ends| per_hour(bytes, ends).to_string();
-        assert_eq!(shown(2_234_000_000, band), "2.24GB/h");
-        assert_eq!(shown(2_240_000_000, band), "2.24GB/h");
+        assert_eq!(shown(2_234_000_000, range), "2.24GB/h");
+        assert_eq!(shown(2_240_000_000, range), "2.24GB/h");
         assert_eq!(shown(1_130_000_000, (rate("1.14GB/h"), None)), "1.13GB/h");
-        assert_eq!(shown(2_230_000_000, band), "2.23GB/h");
-        assert_eq!(shown(2_230_000_001, band), "2.23GB/h");
-        assert_eq!(shown(2_226_000_000, band), "2.23GB/h");
-        assert_eq!(shown(1_499_000_000, band), "1.49GB/h");
+        assert_eq!(shown(2_230_000_000, range), "2.23GB/h");
+        assert_eq!(shown(2_230_000_001, range), "2.23GB/h");
+        assert_eq!(shown(2_226_000_000, range), "2.23GB/h");
+        assert_eq!(shown(1_499_000_000, range), "1.49GB/h");
         assert_eq!(shown(28_040_000_000, (None, rate("28GB/h"))), "28.1GB/h");
         assert_eq!(shown(699_950_000, (rate("700MB/h"), None)), "699MB/h");
         assert_eq!(shown(17_530_000_000, (None, None)), "17.5GB/h");

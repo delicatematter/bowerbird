@@ -345,9 +345,9 @@ async fn every_reader_gives_a_canceled_download_s_job_one_outcome() {
     assert!(row["canceled"].is_object(), "who canceled: {row:#}");
 }
 
-/// The band: an episode held at 3 GB/h under a target of 5 GB/h and a band of 0.5 GB/h.
+/// The tolerance: an episode held at 3 GB/h under a target of 5 GB/h and a tolerance of 0.5 GB/h.
 /// `(name, GB/h in tenths, replaces the file)`.
-const BAND: [(&str, u64, bool); 4] = [
+const RELEASES: [(&str, u64, bool); 4] = [
     ("Glass.Harbor.S01E01.1080p.WEB-DL-A", 33, false),
     ("Glass.Harbor.S01E01.1080p.WEB-DL-B", 38, true),
     ("Glass.Harbor.S01E01.1080p.WEB-DL-C", 50, true),
@@ -363,17 +363,17 @@ fn two_hours_at(tenths: u64) -> u64 {
 /// verdict and one reason constant for a Release nearer the target, and the Check places it at the
 /// same Level and on or off target.
 #[tokio::test]
-async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
-    let listed = BAND.map(|(name, tenths, _)| Release {
+async fn every_reader_gives_one_verdict_and_reason_for_the_tolerance() {
+    let listed = RELEASES.map(|(name, tenths, _)| Release {
         bytes: Some(two_hours_at(tenths)),
         ..sized(name)
     });
-    let band = json!({"hd": {
+    let profiles = json!({"hd": {
         "levels": [{ "resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h",
                      "target": "5GB/h" }],
         "tolerance": "10%",
     }});
-    let rig = Rig::new(band, &FakeFeed::finding(listed.into()));
+    let rig = Rig::new(profiles, &FakeFeed::finding(listed.into()));
     let want = rig
         .matched_show("Glass Harbor", 2019, "hd", &[(1, 1)], Some(120))
         .await;
@@ -395,7 +395,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
     let list = rig.call("title_list_releases", input).await;
     let steps = search(&rig, &title_id).await;
 
-    for (name, tenths, replaces) in BAND {
+    for (name, tenths, replaces) in RELEASES {
         let judged = judged(&steps, name);
         let search = judged["reason"].as_str().unwrap();
         assert_eq!(
@@ -453,7 +453,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
     let input = json!({
         "profile_id": "hd", "name": "Glass Harbor", "kind": "show", "running": "2h",
         "on_disk_name": on_disk,
-        "releases": [{ "name": BAND[0].0, "bytes": two_hours_at(BAND[0].1) }],
+        "releases": [{ "name": RELEASES[0].0, "bytes": two_hours_at(RELEASES[0].1) }],
     });
     let size_unknown = explain(&rig, input).await;
     let upgrade = &size_unknown["upgrade"];
@@ -464,7 +464,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
 
 /// A fulfilled Want's files that want better are judged by the done rule, a
 /// higher Level or, off target, one nearer it (BEHAVIORS 2.9), by every reader. Of three
-/// two-hour episodes, one is a Level below the top, one at the top above its band (10 GB/h
+/// two-hour episodes, one is a Level below the top, one at the top above its tolerance (10 GB/h
 /// against 9 ± 10%), one on target.
 #[tokio::test]
 async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {

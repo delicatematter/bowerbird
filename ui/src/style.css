@@ -8201,7 +8201,7 @@ table.file-copies td {
   }
 }
 
-/* A Level's sizes as a picture (range-track.tsx): bar, band around the target, target. */
+/* A Level's sizes as a picture (range-track.tsx): bar, tolerance around the target, target. */
 .range-track {
   position: relative;
   display: block;

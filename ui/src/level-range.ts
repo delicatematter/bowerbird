@@ -3,7 +3,7 @@ import type { Level } from "./types.ts";
 import { rateBytes } from "./words.ts";
 
 /** What a Level takes, a missing end filled from its target as `Level::ends` does. Null: no limit, or nothing to aim for. */
-export type LevelRange = { min: number | null; aim: number | null; max: number | null; /** The band's half width; 0 where the largest wins, which has no band. */ band: number };
+export type LevelRange = { min: number | null; aim: number | null; max: number | null; /** How far from `aim` is on target; 0 where the largest wins, which has no tolerance. */ tolerance: number };
 
 export function levelRange(level: Level, tolerancePercent: number): LevelRange {
   const rate = (text: string | null | undefined) => (text == null ? null : rateBytes(text));
@@ -11,7 +11,7 @@ export function levelRange(level: Level, tolerancePercent: number): LevelRange {
   const min = rate(level.min) ?? (target === null ? null : target / 2);
   const max = rate(level.max) ?? (target === null ? null : target * 2);
   // No target: the largest wins (`Level::takes_largest`).
-  return { min, aim: target ?? max, max, band: target === null ? 0 : (target * tolerancePercent) / 100 };
+  return { min, aim: target ?? max, max, tolerance: target === null ? 0 : (target * tolerancePercent) / 100 };
 }
 
 /**
@@ -32,14 +32,14 @@ export const MEASURES = [1, 2, 5, 10, 20, 50].map((gb) => ({ gb, at: placeOn(gb 
 
 type Span = { from: number; to: number };
 
-/** The bar, the band inside it and the tick, in percent of the track. No lower limit starts at its left edge, no upper one ends at its right. */
-export function trackOf(range: LevelRange): { bar: Span; band: Span | null; tick: number | null } {
+/** The bar, the tolerance inside it and the tick, in percent of the track. No lower limit starts at its left edge, no upper one ends at its right. */
+export function trackOf(range: LevelRange): { bar: Span; tolerance: Span | null; tick: number | null } {
   const bar = { from: range.min === null ? 0 : placeOn(range.min), to: range.max === null ? 100 : placeOn(range.max) };
   bar.to = Math.max(bar.from, bar.to);
-  if (range.aim === null) return { bar, band: null, tick: null };
+  if (range.aim === null) return { bar, tolerance: null, tick: null };
   const inside = (size: number) => Math.min(bar.to, Math.max(bar.from, placeOn(size)));
-  const band = range.band > 0 ? { from: inside(range.aim - range.band), to: inside(range.aim + range.band) } : null;
-  return { bar, band, tick: placeOn(range.aim) };
+  const tolerance = range.tolerance > 0 ? { from: inside(range.aim - range.tolerance), to: inside(range.aim + range.tolerance) } : null;
+  return { bar, tolerance, tick: placeOn(range.aim) };
 }
 
 /** The bytes of a file `minutes` long at each of a Level's sizes. */

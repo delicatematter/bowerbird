@@ -115,7 +115,7 @@ const STEP_MARKS: Partial<Record<Step, { mark: StepMark; word?: string }>> = {
   client: { mark: "failed", word: CLIENT_STATE_WORDS.down },
 };
 
-const RANGE = { min: 4 * GB, aim: 10 * GB, max: 45 * GB, band: 2 * GB };
+const RANGE = { min: 4 * GB, aim: 10 * GB, max: 45 * GB, tolerance: 2 * GB };
 
 const SIDE = { beside_another: false, bytes_per_hour: 2 * GB, hdr: "sdr", language: "original", level: 1, resolution: "1080p", source: "web_dl", target: null, tracker: null } as const;
 

@@ -385,7 +385,7 @@ impl CompiledProfile {
             (Some(target), Some(bytes)) => {
                 #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
                 let off = bytes.abs_diff(self::bytes(target)) as f64 / BYTES_PER_GB;
-                off <= self.band(target) + EPSILON
+                off <= self.tolerance(target) + EPSILON
             }
             _ => false,
         };
@@ -407,8 +407,8 @@ impl CompiledProfile {
         }
     }
 
-    /// The file meets a Level whose band it could be in, and is outside it: its Want is not
-    /// done, only fulfilled. A Level with no target, or one no size in range is on
+    /// The file meets a Level it could be on target for, and is outside the tolerance: its Want
+    /// is not done, only fulfilled. A Level with no target, or one no size in range is on
     /// target for, has nothing to be off.
     pub fn off_target(&self, on_disk: &Quality, measured: Measured) -> bool {
         self.fit_held(on_disk, measured)
@@ -595,15 +595,15 @@ impl CompiledProfile {
         })
     }
 
-    /// The Level's target and the band around it; none with no target there.
+    /// The Level's target and the tolerance around it; none with no target there.
     fn target(&self, level: usize) -> Option<Target> {
         (self.levels.get(level)?.target)
             .zip(Percent::new(self.tolerance_percent))
             .map(|(rate, tolerance)| Target { rate, tolerance })
     }
 
-    /// The band's width: how far from `target_gb` still counts as on target.
-    fn band(&self, target_gb: f64) -> f64 {
+    /// How far from `target_gb` still counts as on target.
+    fn tolerance(&self, target_gb: f64) -> f64 {
         target_gb * self.tolerance_percent / 100.0
     }
 
@@ -1329,7 +1329,7 @@ mod tests {
     #[test]
     fn a_done_wants_file_takes_one_scoring_higher_by_the_minimum_increase() {
         let profile = four_k();
-        // Target 20 GB/h, band 16 to 24: film(22) is 11 GB/h, film(40) 20, film(31) 15.5.
+        // Target 20 GB/h, on target from 16 to 24: film(22) is 11 GB/h, film(40) 20, film(31) 15.5.
         let wants = |gb| profile.wants_better(&uhd(), film(gb));
         assert!(wants(22), "off target");
         assert!(!wants(40), "on target");
@@ -1607,10 +1607,10 @@ mod tests {
         assert_eq!(judged(100).min_increase, Some(100));
     }
 
-    /// 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4
-    /// to 6 GB/h. A Release scoring higher by the upgrade threshold replaces the file.
+    /// 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: 4 to 6
+    /// GB/h is on target. A Release scoring higher by the upgrade threshold replaces the file.
     #[test]
-    fn outside_the_band_a_release_scoring_higher_by_the_margin_replaces() {
+    fn outside_the_tolerance_a_release_scoring_higher_by_the_margin_replaces() {
         let level = |target: Option<&str>| {
             let mut level = json!({ "resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h" });
             if let Some(target) = target {
@@ -2155,7 +2155,7 @@ mod tests {
         assert_eq!(totals(&level(false)), [0, 0, 0]);
     }
 
-    /// Each side of a comparison reads its own Level's target and band, held and
+    /// Each side of a comparison reads its own Level's target and tolerance, held and
     /// Release, as the score measured it.
     fn targets(held: (&str, f64), offered: (&str, f64)) -> [Option<(String, String)>; 2] {
         let profile = (crate::Profiles::older())

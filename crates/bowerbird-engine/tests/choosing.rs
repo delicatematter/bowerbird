@@ -2577,7 +2577,7 @@ fn reads_sdr() -> Reads {
 
 /// BEHAVIORS.md 2.6: a Release claiming HDR whose file has none is not refused for the mismatch:
 /// it is placed with nothing held, and over a held SDR file it is nearer the target than, by
-/// more than the band as measured.
+/// more than the tolerance as measured.
 #[tokio::test(start_paused = true)]
 async fn a_release_claiming_hdr_whose_file_has_none_is_judged_as_measured() {
     for held in [None, Some(30)] {

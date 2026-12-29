@@ -184,7 +184,7 @@ pub struct Facts {
     pub over_max: Option<Rate>,
 }
 
-/// A Level's target and the band around it that counts as on target.
+/// A Level's target and the tolerance around it that counts as on target.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Target {
     pub rate: Rate,

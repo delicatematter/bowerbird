@@ -810,7 +810,7 @@ fn the_release_nearest_the_target_or_else_the_largest_in_range_is_taken() {
 /// choosing.md's held rows: sizes in tenths of a GB/h.
 #[test]
 fn a_file_is_replaced_by_a_score_higher_by_the_threshold() {
-    let band = |target: bool| {
+    let at_1080p = |target: bool| {
         let mut level = json!({ "resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h" });
         if target {
             level["target"] = json!("5GB/h");
@@ -824,13 +824,13 @@ fn a_file_is_replaced_by_a_score_higher_by_the_threshold() {
         (choosing(true), "2160p", 110, 115, false),
         // No target: a larger copy scores no more.
         (choosing(false), "2160p", 130, 275, false),
-        (band(true), "1080p", 20, 35, true),
-        (band(true), "1080p", 30, 33, false),
-        (band(true), "1080p", 53, 50, false),
-        (band(true), "1080p", 50, 54, false),
+        (at_1080p(true), "1080p", 20, 35, true),
+        (at_1080p(true), "1080p", 30, 33, false),
+        (at_1080p(true), "1080p", 53, 50, false),
+        (at_1080p(true), "1080p", 50, 54, false),
         // A smaller copy, nearer.
-        (band(true), "1080p", 90, 60, true),
-        (band(false), "1080p", 30, 80, false),
+        (at_1080p(true), "1080p", 90, 60, true),
+        (at_1080p(false), "1080p", 30, 80, false),
     ] {
         let copy = |group, tenths: u64| {
             let name = format!("Glass.Orchard.2019.{resolution}.BluRay.x265-{group}");
