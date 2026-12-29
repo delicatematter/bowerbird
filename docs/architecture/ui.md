@@ -119,8 +119,7 @@ A page never works out new data from a message. It checks if the message names s
 - When no operation gives a value, the page leaves it out, and an issue asks for it.
 - A line never ends on a separator (`dotJoined`). Two times side by side each say what they measure.
 - Two things stay sentences: an error a person must act on, and what a destructive action will do.
-- An error shows its whole message, and a link where the page knows the fix. An operation's name and an error's `hint` are for agents, so no page shows them.
-- An error beside a control has no room. It shows its kind, with the message behind a question mark (`errorWords`).
+- An error shows its whole message as text, beside a control too, and never behind a question mark ([D9](../design-principles.md#d9-answers-in-place)). It has a link where the page knows the fix. An operation's name and an error's `hint` are for agents, so no page shows them.
 
 How to word a text is in [writing.md](../conventions/writing.md).
 
