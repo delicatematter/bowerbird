@@ -41,14 +41,14 @@ A crate describes a kind, and the binary claims it. From then on the crate holds
 **Because:** two pages open on one item each keep what they changed. The cost: an agent that sends no `was` overwrites a hand edit made since its `config_list`.
 
 ### A removed key or a renamed kind is rewritten once, before load
-**Chose:** a start changes old files before Config loads them, and nothing reads the old name after.
+**Chose:** a start changes old files before Config loads them. `ConfigKind::rename_old_keys` also reads a few keys renamed earlier, in memory at each load.
 
 - `rewrite_before_load` rewrites a file into the new shape, atomically.
 - `move_before_load` moves a renamed kind's files into its new folder, and the start renames its Secret files to match (`indexer` to `tracker`). If an old and a new file of one name differ, the start stops.
 - Each step is safe to run again, so the next start finishes one that crashed.
 
 **Over:** an alias or `#[serde(alias)]` beside the new key.
-**Because:** an alias is a second name for one idea that every reader must know forever. One rewrite leaves one shape. A key with no rewrite refuses the start ([settings.md](settings.md#a-renamed-key-has-no-alias)).
+**Because:** one rewrite leaves one shape. A key with no rewrite refuses the start ([settings.md](settings.md#a-renamed-key-has-no-alias)).
 **Revisit if:** Config is managed by GitOps, where a rewritten file fights the source of truth.
 
 ## Kinds and their checks

@@ -64,17 +64,15 @@ The packages hold `bowerbird.asc`, so an update brings a machine the next subkey
 | --- | --- | --- | --- |
 | `latest` | the newest release | each release | always |
 | `v0` | the newest release of a major version | each release of it | always |
-| `v0.14` | the newest release of a minor version | each release of it | always |
-| `v0.14.0` | one release | never | 90 days |
+| `v0.19` | the newest release of a minor version | each release of it | always |
+| `v0.19.9` | one release | never | 90 days |
 | `main` | the newest merge that passed its checks, to try before its release | each merge | always |
-
-- Someone who does not use `latest` should stay on `v0` or `v0.14`.
 
 ### How long an image stays
 
-`prune-images.yml` deletes old images each day, scheduled half an hour after the release. You can also run it by hand: that is a dry run unless you turn `dry_run` off. It logs each one. The numbers are at the top of the workflow.
+`prune-images.yml` deletes old images each day, scheduled half an hour after the release, and logs each one. A run by hand is a dry run, as above. The numbers are at the top of the workflow.
 
-- **A patch release** goes 90 days after its build, unless `latest`, `v0`, `v0.14` or `main` still names it. Pulling it then fails with `manifest unknown`, by digest too. A container that already has the image keeps running. The GitHub release and its binaries stay.
+- **A patch release** goes 90 days after its build, unless `latest`, `v0`, `v0.19` or `main` still names it. Pulling it then fails with `manifest unknown`, by digest too. A container that already has the image keeps running. The GitHub release and its binaries stay.
 - **An image `main` has left**, never released, goes 2 days after its build. A deploy that pins `main` by digest has that long to move on.
 - **`bowerbird-ci` and `bowerbird-relay`**, both private, keep their 10 newest tagged images, the pinned CI image and the relay's `main`.
 
@@ -97,7 +95,7 @@ It fails if the image was not built here. For a release's binary, unpack the arc
 GitHub also signs which files a release has. For a file you downloaded:
 
 ```sh
-gh release verify-asset v0.14.0 bowerbird-linux-amd64.deb -R delicatematter/bowerbird
+gh release verify-asset v0.19.9 bowerbird-linux-amd64.deb -R delicatematter/bowerbird
 ```
 
 What the image contains is signed too, as a CycloneDX list:
@@ -121,7 +119,7 @@ To start a new minor or major, edit `version` under `[workspace.package]` in `Ca
 | changed to `1.0.0` | that commit | `1.0.0` |
 
 - The third number in `Cargo.toml` is always 0, and no crate sets its own version. `the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant` refuses anything else.
-- `.github/version.sh` counts. `image.yml` and `relay.yml` give its answer to the compiler as `BOWERBIRD_VERSION`, and the image is labeled with it. A line rewritten with the same value resets nothing.
+- `.github/version.sh` counts, and the image is labeled with its answer. How it gets into the binary is in [build.md](architecture/build.md#the-version-is-counted-by-ci-and-compiled-in). A line rewritten with the same value resets nothing.
 - A plain `cargo build` reads `X.Y.0+unstamped`, and a build of a commit off main `X.Y.0+branch`. Against a relay's `min_version` both count as `X.Y.0`. The hosted relay's count of installs leaves both out.
 - The relay's `/about` `version` is that of its last Relay build, so it is behind main's count until the relay next changes.
 

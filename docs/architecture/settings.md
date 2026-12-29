@@ -38,7 +38,7 @@ A start merges the sources and builds each crate's section from them. A save doe
 
 The error lists every one, with its file or variable and the known key it resembles: the nearest by letters changed, at most a third of them. `settings_save` refuses such a key in its input. One that gets into a file while Bowerbird runs has no effect, and the next save of that file drops it.
 **Over:** leaving the key out with a Warning; a table of old names; refusing every `BOWERBIRD_*` name, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
-**Because:** a key left out reads as unset, and that can act on the library. An old `serve.mode: shadow` read as unset started Active. A Warning is seen only after. The cost: a build that removes or renames a key must rewrite `settings.yaml` at start, or an install that saved the key does not start.
+**Because:** a key left out reads as unset, and that can act on the library. An old `serve.mode: shadow` read as unset started Active. A Warning is seen only after. The cost: an install that saved a key does not start once a build renames it, or removes it without [a step that drops it](../conventions/rust.md#settings).
 
 ### A setting that is only missing never stops the start
 **Chose:** `SettingsSection::needs` lists what each feature that is on lacks. A start goes on with the feature off, and a `setting_needed` Warning names each key. A save that adds a need is refused; one there before refuses no save about something else. `validate` holds only what a value may be, and still stops a start.
@@ -59,11 +59,6 @@ The error lists every one, with its file or variable and the known key it resemb
 **Chose:** `SettingsSection::PINNED` lists the keys no operation may change, each with a reason. A key set by the environment or a flag is pinned too, since a saved value would not apply. A page shows a pinned key's value as text, and a pinned group says so once.
 **Over:** one list in the settings crate.
 **Because:** the crate knows which of its keys could lock a person out.
-
-### Relative paths start in the state folder
-**Chose:** a section that holds a path of Bowerbird's own joins a relative one onto the state folder in `SettingsSection::resolve_paths`. No section holds one now: the paths under `qbittorrent`, `transmission`, `deluge` and `rtorrent` are the client's own and stay as written.
-**Over:** each crate resolving paths at startup.
-**Because:** the image starts Bowerbird in `/`.
 
 ### YAML through serde-saphyr
 **Chose:** `serde-saphyr`: pure safe Rust, actively maintained, and its syntax errors carry line and column.
@@ -95,7 +90,7 @@ The error lists every one, with its file or variable and the known key it resemb
 - A setting is under its section in `settings.yaml`.
 - A Tracker's key is plain under `tracker.` (`tracker.url`, `tracker.search_for`). Only `rate_limit`, `seeding` and `cross_seeding` are groups. The page's headings are not in the keys.
 - A Tracker's sign-in values are plain keys too (`api_key`, `username`), named by its Adapter's `access`. An Adapter may not name one a Tracker already has. `config_schema` serves them as one Field, `*`. A switch, a list or a group there is an unknown key.
-- The Library, a Profile, an Adapter, a Jellyfin server and a Plex server are each edited as one form. Their keys are bare; whether they get a prefix is open.
+- The Library, a Profile, an Adapter, a Jellyfin server and a Plex server are each edited as one form. Their keys are bare.
 
 **Over:** bare keys on a page beside prefixed ones; a middle level named after the page's heading (`tracker.access.api_key`).
 **Because:** one rule for every key is easy to guess from.
@@ -111,28 +106,13 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** a person who learned one switch knows them all.
 
 ### A renamed key has no alias
-**Chose:** an old key works nowhere, and one that the table below does not list stops the start ([what a rename does](../conventions/rust.md#settings)). An environment variable is not rewritten: an old name there refuses the start. The code reads or rewrites these old spellings only:
+**Chose:** a key has one name, and a start stops on an old one ([what a rename does](../conventions/rust.md#settings)). Older spellings are read or rewritten in these places only:
 
-| Old | Becomes | When |
-|---|---|---|
-| `BOWERBIRD_SERVE__LISTEN`, `BOWERBIRD_SERVE__MODE`, `BOWERBIRD_AUTH__PUBLIC_URL` | `server.listen`, `server.mode`, `server.public_url` | always (`KEPT_ENV`) |
-| Section `indexers` in `settings.yaml` | `trackers` | rewritten at start |
-| `downloads.after_placing`, `remove_at_ratio`, `remove_after_days` | each Tracker's `seeding` | rewritten at start |
-| A Rate limit's `per_minute`, `per_day`, and `burst` beside them | `calls`, `daily`, `at_once` | rewritten at start |
-| `engine.points`, `engine.min_increase`, and names alone in `engine.languages` | `scoring`, and points per language | rewritten at start |
-| `server.metrics` as one switch | `server.metrics.enabled`, which `BOWERBIRD_SERVER__METRICS` still sets | rewritten at start |
-| `schedules.search_every`, `compare.lock_never_upgraded`, `downloads.replace_not_started_after`, `qbittorrent.save_path` | nothing: no such setting now | dropped at start |
-| `downloads.replace_stalled_after` | `downloads.stuck_after` | rewritten at start |
-| `matching.skip_names_in_other_languages` | `matching.refuse_names_in_other_languages` | rewritten at start |
-| A Profile's `min_gb_per_hour`, `max_gb_per_hour`, `target_gb_per_hour`, `tolerance_percent` | `min`, `max`, `target`, `tolerance` | rewritten at start |
-| A stored Schedule named `feed_poll`, or with `when: {every, unit}` | `new_releases`, a Span | when read |
-| `on` in a Tracker and a stored Schedule | `enabled` | when read |
-| `must_finish_at` in a Tracker and an Adapter | `hit_and_run_threshold` | when read |
-| A stored Schedule named `needs_upgrading` | `search_again` | when read |
-| A Title's stored flags `needs_upgrading` and `search_when_loaded` | `search_again`, about the Parts of both | when read |
-| A stored scan refusal's `max_gone_percent` | `max_gone` | when read |
+- `KEPT_ENV`: variables that deploys already set.
+- `older_state::rewrite` and the `rewrite_before_load` calls in `main.rs`: files, once at a start.
+- `ConfigKind::rename_old_keys`: a Config item, in memory at each load.
+- `was` in `text_enum!`, `#[serde(alias)]` and `schedule::read_when`: stored records, when read.
 
-A Profile's old number becomes the Rate nearest to it in bytes, which reads back as the same number, so the Profile judges every file as before.
 **Over:** aliases; new environment names, which an install's image and manifest would have to change with the build.
 **Because:** an alias is a second name everyone must know forever. A rewrite at start kept the values a person set. Before v1 a new rename has none: the pull request names both keys.
 
@@ -154,14 +134,9 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 | `Frequency` | a count per Span | `6/m`, `1/2h` | limits on calls |
 
 ### A length of time is a Span; no key names its unit
-**Chose:** a `Span` is whole numbers with units, largest first (`1w2d`, `5d12h`, `2h15s`, `0s`). A week is 7 days and a day 24 hours. It keeps its parts as written, so `7d` reads back `7d`. Two Spans are equal by length. A bare number, a fraction, a negative or an unknown letter is refused.
+**Chose:** how often something runs is a Span too, the time between two runs; a Frequency is only a limit on calls. A `Span` is whole numbers with units, largest first (`1w2d`, `5d12h`, `2h15s`, `0s`). A week is 7 days and a day 24 hours. It keeps its parts as written, so `7d` reads back `7d`. Two Spans are equal by length. A bare number, a fraction, a negative or an unknown letter is refused.
 **Over:** one fixed form (`7d` shown as `1w`, `90d` as `12w6d`); the unit in the key; seconds as a bare number.
 **Because:** one time format everywhere: Go's duration, extended with days and weeks. Only keeping the parts lets both `7d` and `1w2d` read back as written.
-
-### A cadence is a Span, never a count per time
-**Chose:** how often something runs is the Span between two runs: a Schedule's `when`.
-**Over:** a count per hour.
-**Because:** "every 15 minutes" needs no division. A Frequency is only ever a limit on calls.
 
 ### A size, a size per hour and a share name no unit in the key
 **Chose:** a `Size` or `Rate` is written in the largest unit it fills, so `1500GB` reads back `1.5TB` and `0.7GB/h` reads back `700MB/h`. A space, a lowercase or binary unit (`GiB`) and anything finer than a byte are refused.
@@ -236,7 +211,7 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 **Because:** restarts are kept to a minimum, and what still needs one is an explicit list with reasons. Sessions, the Live stream and Jobs survive the `exec`. It needs only `/proc` and `execve`, which work with no capabilities and no new privileges (`crates/bowerbird/tests/restart.rs`; [ci.md](ci.md) runs it on the published image). If the `exec` fails, the process exits non-zero after the save is written, so a restart policy is the fallback.
 **Revisit if:** a restart key starts to change often.
 
-Every key below needs a restart or is pinned; every other key applies live. A key an environment variable sets is pinned as well, and no save changes it; a Secret field is never pinned.
+These keys need a restart or are pinned:
 
 | Key | Applies | Why |
 |---|---|---|

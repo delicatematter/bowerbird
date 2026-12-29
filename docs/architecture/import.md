@@ -94,15 +94,8 @@ In setup a folder not seen is asked about ([above](#in-setup-a-run-waits-while-a
 **Revisit if:** a Media path is legitimately empty while Radarr or Sonarr name files in it. Until then such a Media path opens the Warning at each Shadow Import and a scan closes it, which is expected.
 
 ### A source's root folder picks its Titles' Media path
-**Chose:** each film's and show's `rootFolderPath` is matched to a Media path, which becomes the Title's pick (`picked_media_path_id`) unless it has one, so a Want goes where the source kept it. No Tag is added. `import_check` lists each root folder with its count and Media path.
-
-| Root folder | Media path |
-| --- | --- |
-| named in `radarr_root_folders` or `sonarr_root_folders` | the one named, wherever it is |
-| at the path of a Media path (a trailing `/` aside) | that Media path |
-| neither | none, listed so: Tags and order choose |
-
-**Over:** the Tag the Media path held (`holds`, since removed); the folder's name as a Tag (`/standup` → `standup`); a Media path guessed from a similar path.
+**Chose:** each film's and show's `rootFolderPath` is matched to a Media path, which becomes the Title's pick (`picked_media_path_id`) unless it has one, so a Want goes where the source kept it. No Tag is added. A folder named in `radarr_root_folders` or `sonarr_root_folders` takes the Media path named there, and one at the path of a Media path takes that one. With neither, Tags and order choose. `import_check` lists each root folder with its count and Media path.
+**Over:** the Media path's own Tag; the folder's name as a Tag (`/standup` → `standup`); a Media path guessed from a similar path.
 **Because:** a Radarr or Sonarr may sort by root folder and use no tags. A pick says where the source kept a Title without inventing a Tag the rules would then have to name. The folder's name is the source's word. `import_run` keeps the names its input gives in the table `import_root_folder`, so Shadow's hourly run follows them.
 **Revisit if:** sources' root folders stop lining up with Media paths one to one.
 
@@ -121,12 +114,9 @@ In setup a folder not seen is asked about ([above](#in-setup-a-run-waits-while-a
 **Revisit if:** the scan learns ids for certain too (`.nfo`), so a scan and an import can disagree with both sure.
 
 ### A run only adds
-**Chose:** what is here already stays:
-- A Title's Profile or Locked stays, and its Want only widens.
+**Chose:** what a person decided here stays (BEHAVIORS.md 8.7), and so does what is here already:
 - A path the Library has any row for, gone ones too, is left, unless a Title of other ids holds it (see [The source's ids win over a scan's guess](#the-sources-ids-win-over-a-scans-guess)).
-- A Tag is added only where the Title has no row for it, so one a person removed stays removed.
-- A removed Title is skipped. It is found by its ids or, for a scan's Title with none, by the files it holds.
-- A monitored Title set Locked with no Profile keeps its files, and gets no Want and no Profile.
+- A removed Title is found by its ids or, for a scan's Title with none, by the files it holds.
 - An item without a TMDB, TVDB or IMDb id is skipped.
 
 Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
@@ -137,13 +127,9 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 ## Wants and Profiles
 
 ### Every monitored item gets its one Want
-**Chose:** each monitored film or show gets its one Want, whatever it holds.
-- Its Scope is the seasons the source monitors whole, less those with a file outside every Media path.
-- Its Profile is the one its quality profile maps to; a Profile a person chose stands.
-- A Title with a Want widens it; a canceled one stays canceled.
-- A file not on disk under a mounted Media path is missing, not held: a monitored film of it is wanted, as an episode is.
+**Chose:** each monitored film or show gets its one Want, whatever it holds (BEHAVIORS.md 8.7). Its Scope is the seasons the source monitors whole, less those with a file outside every Media path.
 
-**Over:** a Want only for what is missing, and a Profile with no Want for what is held (what ran before one Want per Title).
+**Over:** a Want only for what is missing, and a Profile with no Want for what is held.
 **Because:** a held Title with no Want had nothing saying why it was or was not finished, and a done Want blocked the import from asking for episodes outside its Scope. A person's cancel is a decision about this Title, as a chosen Profile is. A file outside every Media path is still the person's, and wanting it would fetch a second copy. A Want a person narrowed without canceling widens back to what the source monitors: telling a narrowing from a Scope that was never wider needs a record of who set it, which nothing keeps.
 **Revisit if:** people ask for what lies outside to be fetched into a Media path, want an import to undo a cancel, or complain a re-import undid their narrowing.
 
@@ -152,24 +138,13 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Because:** Locked only means no upgrades, so a Title needs its Profile like any other. A Locked Title with no Profile, from an older build, stays as it is: nothing records who set it.
 
 ### Upgrades off at the source locks nothing
-**Chose:** an item whose quality profile has upgrades off comes in as any other: its Want under the mapped Profile, not Locked. Only what is monitored decides Locked. A Locked an earlier Import set for it stays.
+**Chose:** an item whose quality profile has upgrades off comes in as any other: its Want under the mapped Profile, not Locked. Only what is monitored decides Locked.
 **Over:** a switch for the whole import that locks them; Locked beside the mapped Profile, following the source's switch at each run.
 **Because:** Bowerbird looks only at monitored or not. An earlier Import's Locked stays, since a person may have come to rely on it; Organize unlocks many at once.
 **Revisit if:** people import and are surprised by the upgrades.
 
 ### Each quality profile maps to a Profile by its name, and a person confirms it
-**Chose:** a quality profile's name picks its Profile. Setup shows each one with its count, and a person can change it before Import.
-
-| The name says | Profile | Older install |
-|---|---|---|
-| 4K: `2160`, `4K`, `UHD` or `Ultra HD` | `2160p-compressed` | `4k-web` |
-| 4K, and a disc: `Bluray`, `disc` or `remux` | `2160p-lossless` | `4k-web` |
-| `1080`, and a disc | `1080p-lossless` | `1080p-web` |
-| no resolution, and `remux` | `2160p-lossless` | `4k-web` |
-| no resolution, and `Bluray` or `disc` without `remux` | `2160p-compressed` | `4k-web` |
-| anything else | `1080p-compressed` | `1080p-web` |
-
-`HD` and `SD` count as a resolution.
+**Chose:** a quality profile's name picks its Profile, by the rule in BEHAVIORS.md 8.7. Setup shows each one with its count, and a person can change it before Import. An older install without these Profiles takes `4k-web` for a 2160p one and `1080p-web` for a 1080p one.
 
 - **Kept:** an `import_run` keeps the Profiles its input names (`radarr_profiles`, `sonarr_profiles`) by source and name, in the table `import_profile`. A later run that names none takes them, so Shadow's hourly run follows what was confirmed. Setup in Shadow can go on without an import, and then calls it with `keep_only`, before it saves the addresses: Shadow imports from its next poll on. A quality profile first seen by such a run takes its name's.
 - **Fallback:** `profile_id` is used for an item with no quality profile, or where the Profile was removed here.
@@ -188,23 +163,7 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 
 ### Their names are offered as formats, and a person saves them
 **Chose:** `import_check` reads `/api/v3/config/naming` and lists each name with the format it becomes under `naming` (`source_name.rs`), or a fixed reason. Setup saves the ticked ones through `settings_save`. A part with no value here is left out of the format and listed.
-
-| Theirs | Here |
-|---|---|
-| Title, clean title, title with its article last, title without year | `{title}` |
-| Title with its year | `{title} ({year})` |
-| Release year, year | `{year}` |
-| Full quality | `{quality} {revision}` |
-| Quality title; proper | `{quality}`; `{revision}` |
-| Dynamic range | `{hdr}` |
-| Video codec, audio codec, both | `{codec}`, `{audio}`, `{codec} {audio}` |
-| Edition, release group | `{edition}`, `{group}` |
-| Season with two digits, with one | `{season}`, `{season_short}` |
-| Episode, absolute number, air date, episode title | `{episode}`, `{absolute}`, `{air_date}`, `{episode_name}` |
-| An id or edition in a media server's form | `{id}`, `{plex_id}`, `{plex_edition}` |
-
-The daily and anime formats go into the `naming.rules` rule for that Tag, or a new first rule where it is gone. An id of another service (`{imdb-…}`) becomes ours and is listed in `other_ids`. What no setting changes here, a colon, another forbidden character and the numbers of several episodes, is listed with what Bowerbird writes (`fixed`) where the source writes it otherwise. The names and the Automations are kept in `import_found` alone, never beside the items an import waits with.
-
+The names and the Automations are kept in `import_found` alone, never beside the items an import waits with.
 **Over:** the import saving them itself; keeping their syntax as ours.
 **Because:** an import that runs again would undo what a person set. Two syntaxes would need two checks.
 **Revisit if:** many formats come over with the same part missing.

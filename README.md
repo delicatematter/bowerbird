@@ -29,6 +29,8 @@ See the size of each title against its target.
 
 ## Install
 
+Bowerbird needs every library folder and every download folder, where qBittorrent, Transmission, Deluge or rTorrent saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`. In setup, each media path names its download folder.
+
 <details open>
 <summary>Docker</summary>
 
@@ -39,7 +41,7 @@ mkdir state secrets cache key
 sudo chown -R 1000:1000 state secrets cache key
 ```
 
-Bowerbird needs every library folder and every download folder, where qBittorrent, Transmission, Deluge or rTorrent saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so one mount of `/mnt` gives it all three and lets it hardlink. From one mount to another it copies each file. The client must see its download folder at the same path, or you set `path_mappings` in Settings > Downloads. In setup, each media path names its download folder.
+One mount of `/mnt` gives Bowerbird all three folders and lets it hardlink. From one mount to another it copies each file. The client must see its download folder at the same path, or you set `path_mappings` in Settings > Downloads.
 
 #### Docker Compose
 
@@ -96,7 +98,7 @@ docker run -d --name bowerbird --restart unless-stopped \
 
 To update, run `docker pull ghcr.io/delicatematter/bowerbird:latest`, `docker stop bowerbird` and `docker rm bowerbird`, then the command above again.
 
-There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.14`. A single release, like `v0.14.0`, is kept for 90 days only.
+There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.19`. A single release, like `v0.19.9`, is kept for 90 days only.
 
 </details>
 
@@ -164,7 +166,7 @@ To update, run it again without `useradd`, then `sudo systemctl daemon-reload` a
 
 #### Name your folders and start it
 
-Bowerbird needs every library folder and every download folder, where qBittorrent, Transmission, Deluge or rTorrent saves. In these steps films are in `/mnt/films`, shows in `/mnt/shows` and downloads in `/mnt/downloads`, so the line `BindPaths=/mnt` gives it all three and lets it hardlink. From one `BindPaths` line to another it copies each file. It can change only the folders named there and its own. In setup, each media path names its download folder.
+The line `BindPaths=/mnt` gives Bowerbird all three folders and lets it hardlink. From one `BindPaths` line to another it copies each file. It can change only the folders named there and its own.
 
 Run `sudo systemctl edit bowerbird` and add this. Change `1000` to the ids of the user that owns your media, which `id` prints.
 

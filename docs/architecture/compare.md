@@ -13,7 +13,7 @@ The poller fills the store: their history, and one search for some of their grab
 
 ### The poller is the crate's own loop, not a Schedule
 **Chose:** `Poller` runs only in Shadow, started from `main.rs`. It reads history every 15 minutes, imports what was added since, and runs the whole Import every hour.
-**Over:** a sixth Schedule.
+**Over:** one more Schedule.
 **Because:** Schedules are a fixed list shown in both modes. One that only Shadow runs would need a mode check in Schedules (invariant 7). The cost: no "run now".
 **Revisit if:** people want to read their history on demand.
 
@@ -39,8 +39,7 @@ A grab before it is no row and is not searched for. A film or episode whose only
 
 A grab of a Part whose first search still waits is no row until that search has run. `first_searches` reads it from the Part's `title.search_missing` Task and `last_search_result`, so nothing more is stored.
 **Over:** when its history was first read; a mark on each record or Title; working the time out from the Event log at each call.
-**Because:** the history is read before the first Import has run, so weeks of grabs read Not wanted or Not seen, though Bowerbird was not there or did not know the Title. `compare_list` checks the time as it reads, so the records an older build kept need no change. The costs:
-- A store from before this begins at the first such poll after the update, so its older rows go.
+**Because:** the history is read before the first Import has run, so weeks of grabs read Not wanted or Not seen, though Bowerbird was not there or did not know the Title. The costs:
 - With no Tracker whose Feed is read, Compare stays empty.
 - While first searches run, one a minute, a Part they grabbed has no row, even one Bowerbird already chose from a Feed.
 
@@ -87,26 +86,13 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 ## Searching for their grab
 
 ### Compare searches for a grab Bowerbird has no choice for
-**Chose:** one search per grab: a film, an episode, or a pack's episodes of one season. It goes through `Engine::list_releases_held_at`, the Release list's own operation, judged against the file held at their grab. A grab is searched for only when all of these hold:
-- Bowerbird holds a file for it now.
-- Its Want looks for better than the file held at their grab, or no file was held then.
-- Bowerbird made no Shadow choice for it from a day before the grab on.
-- The grab came after [the source is compared](#a-source-is-compared-from-one-stored-moment), and within the last day.
-
-The answer is kept per record in `compare_search`, so no grab is searched twice.
+**Chose:** one search per grab: a film, an episode, or a pack's episodes of one season. It goes through `Engine::list_releases_held_at`, the Release list's own operation, judged against the file held at their grab. BEHAVIORS.md 5.25 says which grabs. The answer is kept per record in `compare_search`, so no grab is searched twice.
 **Over:** leaving it to the engine; a ranking of Compare's own; searching every grab Bowerbird chose nothing for.
-**Because:** a film added there is grabbed within a minute, and its file is often there before the next poll. The engine then never searches it, and Bowerbird's side has nothing to compare. A Part still missing is the engine's own to search: a Compare search there would ask the Trackers twice. A Title not matched yet has no episode Parts, so its grab waits for a later poll. Grabs from before that are no rows, so a search for them would be wasted.
+**Because:** a film added there is grabbed within a minute, and its file is often there before the next poll. The engine then never searches it, and Bowerbird's side has nothing to compare. A Part still missing is the engine's own to search: a Compare search there would ask the Trackers twice. A Title not matched yet has no episode Parts, so its grab waits for a later poll.
 **Revisit if:** the engine is often slower than their download, so a missing film's row has neither side's choice.
 
 ### A search that takes nothing is why Bowerbird chose nothing
-**Chose:** the search's answer becomes the cause:
-
-| Their Release was | The row reads |
-|---|---|
-| among the answers | Ruled out `by` `search`, with the reason it was ruled out |
-| not among them, and every Tracker answered | Not seen, on the row and on their line (`seen: false`) |
-| not among them, and the search was refused or a Tracker failed | its other cause; `seen` is null |
-
+**Chose:** the search's answer becomes the cause (BEHAVIORS.md 5.25). When it lacks their Release and was refused or a Tracker failed, the row keeps its other cause and `seen` is null.
 **Over:** matching their indexer's name to one of Bowerbird's Trackers.
 **Because:** whether the search listed their name is what Bowerbird can measure. It keeps a Release only they could see from reading as a fault of the choice. A Tracker that did not answer may carry it, so only a full answer says Not seen.
 
@@ -127,7 +113,7 @@ The answer is kept per record in `compare_search`, so no grab is searched twice.
 ## What a row says
 
 ### Two outcomes, and what differs as fields
-**Chose:** a row is Matched when the latest choice and their latest grab have the same name, case aside. It is also Matched when a Job judged their Release no better than the file held (`not_upgrade`), since both sides then keep the same file. Otherwise it is Differed, and `differs` lists the release, the quality, the HDR, the Tracker, the size, or the side that chose nothing. Each cell says why:
+**Chose:** a row is Matched or Differed, and `differs` lists what differs (BEHAVIORS.md 5.12). Each cell says why:
 - Theirs: their history's quality, indexer, source and score, or why they chose nothing.
 - Bowerbird's: Decide's Level, its reason and what the choice replaces, or why Bowerbird chose nothing.
 
@@ -174,12 +160,12 @@ The answer is kept per record in `compare_search`, so no grab is searched twice.
 
 ## Why Bowerbird chose nothing
 
-The first cause that holds is given. A kept search that would take nothing then replaces it ([its table](#a-search-that-takes-nothing-is-why-bowerbird-chose-nothing)), but a row already Not seen keeps its verdict.
+The first cause that holds is given. A kept search that would take nothing then replaces it ([above](#a-search-that-takes-nothing-is-why-bowerbird-chose-nothing)), but a row already Not seen keeps its verdict.
 
 | Order | Cause | When |
 |---|---|---|
 | 1 | Not wanted | no Title has the ids, the Want is canceled, or its Scope leaves the Part out |
-| 2 | Not matched | the Want waits for a metadata match |
+| 2 | Looking up | the Want waits for a metadata match |
 | 3 | Not listed | no Part has the episode yet |
 | 4 | Not wanted | the Want looked for nothing better than the file held at their grab |
 | 5 | Refused | one of the Part's Refusals names their Release |
