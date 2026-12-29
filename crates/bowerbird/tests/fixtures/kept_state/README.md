@@ -13,9 +13,8 @@ The folders and the store were made in two parts, both 9e687df6's own code. 4d7c
 
 ## Add a row
 
-- **A new table needs a row.** Write it by hand at the end of `store.sql`, in the shape the function that stores it writes, about the made-up Titles already there.
+- **A new table needs a row.** When an operation writes it, run `capture/extend.sh` with a build that has the table. Its copy has no Trackers and default settings. Otherwise write the row by hand at the end of `store.sql`, in the shape the function that stores it writes, about the made-up Titles already there.
 - **A new Event kind needs none.** The Event rows keep the names their builds wrote, and this build shows none of them.
-- `capture/extend.sh` adds the rows a build writes when its operations are called. It does not work with today's builds: they refuse to start on the retired setting `downloads.give_up_after_minutes` in the fixture's `settings.yaml`.
 
 ## Rows that are not what they seem
 
