@@ -9,7 +9,7 @@ This page takes an agent from a site Bowerbird does not know to a working Tracke
 
 An Adapter converts; Bowerbird does the rest. The Adapter describes each request and turns the site's answer into Listings. Bowerbird sends the requests, holds the keys, and keeps to the Rate limit. Steps 1 to 3 call no site. Step 5 calls it for one page. Nothing polls the site until step 6 saves.
 
-Every JSON block below is the input of the operation named above it, or its answer. `ADAPTER` stands for the Adapter of step 2, sent as JSON. A test, [`adding_an_adapter.rs`](../crates/bowerbird/src/adding_an_adapter.rs), runs the blocks in order against a site of its own, so this page stays true.
+Every JSON block below is the input of the operation named above it, or its answer. `ADAPTER` stands for the Adapter of step 2, sent as JSON.
 
 ## 1. Read the contract
 
@@ -17,18 +17,7 @@ Call `adapter_contract`. It gives the functions an Adapter defines, what each ge
 
 First look in `adapter_list` for one that fits the site: an Adapter serves any number of Trackers. `adapter_contract` with `{"adapter": "<id>"}` gives that Adapter alone: its Config item (`item`), its fixtures, its check and the Trackers that use it. Step 2 has a whole Adapter for a JSON API. To learn from another, read `unit3d` for a larger JSON API, or `torznab` for XML. Add `"text": true` to get either answer as one Markdown document, with the comments of a shipped Adapter.
 
-Setup adds the six below.
-
-| Adapter | For | What to know |
-|---|---|---|
-| Torznab | A site or indexer manager with a Torznab address | The URL is the address up to its last part, and `path` that last part, most often `api`. For Prowlarr, set `prowlarr.url` and `prowlarr.api_key` instead, with its redirect option off. Jackett: `<address>/api/v2.0/indexers/<name>/results/torznab/`. |
-| UNIT3D | A site that runs UNIT3D | Needs the API key and the RSS key, which the site puts in its links. |
-| NexusPHP | A site that runs NexusPHP 1.9 or later | Needs an API token with the `torrent:list` ability, and the passkey, which the site must take in its links. A site that hides its API does not work. |
-| Arcadia | A site that runs Arcadia | Needs an API key with the Torrents scope. Arcadia has not released its 1.0.0: the Adapter is written against commit [`5707ce2`](https://github.com/Arcadia-Solutions/arcadia/tree/5707ce2) of its API. |
-| RSS Feed | A site that gives each member an RSS feed with a key in its address | Brings the newest Releases only: it has no search. Needs the feed's address, with download links, and the key in it by itself. |
-| RSS Feed with Search | A site that runs NexusPHP up to 1.9.6 | Needs the same as RSS Feed, and can also be searched. Later versions ignore the search and send their newest Releases. For those, use RSS Feed. |
-
-Each site numbers its own categories. UNIT3D and NexusPHP ask for them, with the software's own numbers as the default.
+Setup adds six general Adapters. [ADD_TRACKER.md](../ADD_TRACKER.md#step-1-does-an-adapter-already-fit) says which site each fits and what it needs.
 
 ## 2. Write the Adapter
 
@@ -107,19 +96,7 @@ source: |
   }
 ```
 
-`variables` is what differs from one Tracker to the next: its keys, and here the header's name. So a second site of the same kind needs only a Tracker. Each variable is a row on the Tracker's page:
-
-| Key | What it says |
-|---|---|
-| `name` | How the Script and the Tracker name it: lowercase letters, digits and `_`. |
-| `label` | What the page calls it. |
-| `help` | One line of help. |
-| `secret` | A key or password. The Tracker names its Secret, and the Script gets a marker. |
-| `optional` | A Tracker may leave it out. The Script then gets `()`. |
-| `choices` | The only values it takes, as a list. |
-| `default` | The value when a Tracker gives none. |
-| `example` | A value of the right form. The empty field shows it, and a check on recorded answers uses it. |
-| `found` | The site tells it, so no page asks for it. It needs a `default`. |
+`variables` is what differs from one Tracker to the next: its keys, and here the header's name. So a second site of the same kind needs only a Tracker. Each variable is a row on the Tracker's page. The contract's `header` describes its keys.
 
 A plain variable needs one of `optional`, `choices`, `default` or `example`. A secret one takes no `choices` or `default`. There is no other type: the Script splits a list, `"a,b".split(",")`, and reads a number with `number()`.
 
@@ -127,15 +104,11 @@ A `found` variable is what the site can say of itself, such as which ids it sear
 
 What is easy to miss:
 
-- Every function gets the Tracker's values in `variables`. A secret one there, or `access("api_key")`, is a marker. Bowerbird puts the key in as the request leaves. In the answer it puts the marker back before `parse` sees it, but for the user name (below).
+- Every function gets the Tracker's values in `variables`. A secret one there, or `access("api_key")`, is a marker. Bowerbird puts the key in as the request leaves, and the marker back before `parse` sees the answer.
 - The variable `username` is the one Secret whose value `parse` and `login` read in an answer as it is: a short user name is often part of Release names. `indexer_response` and a kept fixture hold its marker.
-- A site that shows only "2 hours ago" is read with `response.ago(text)`, which counts back from `received_at`, when the answer came.
 - The Script's own functions see only what they are passed: hand `variables` on.
-- A request's `state` comes back as `response.state`. `next` comes back to `feed_request` or `search_request` as `next` for the following page.
 - A Feed page lists the newest first, and each Listing has a `published_at`. A poll stops at the newest Release it saw last time.
 - A link's query values are markers, or are named in `plain_params`. Any other value drops the Listing, so a key can never be stored.
-- A Category that states the audio language, such as a dubbed one, sets the Listing's `language`. A Release holds it beside the languages its name states.
-- Where the site marks a dub but does not say the original is there too, the header's `added_dub` names that language. A Release stating it alone, by name or Category, holds the original too.
 - Throw a failure when the page is not a list of torrents. The contract says how Bowerbird reads each failure.
 
 ## 3. Check on a recorded answer
@@ -285,7 +258,7 @@ Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply
 - **When a Tracker no longer fits** a changed or removed Adapter, the save is refused and names that Tracker. Change or remove the Tracker in the same save.
 - **A new version of Bowerbird** changes no saved Adapter. `differs_from_shipped` says that one is not what Bowerbird ships, and `not_in_config` lists the shipped ones that are missing. `adapter_contract` with `{"shipped": "<id>"}` gives either as `shipped_item`, to save under that id.
 
-An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the page, and the Tracker is failing (`changed`). The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
+An Adapter states no seeding rule. The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
 
 ### Keep fixtures
 
@@ -396,7 +369,7 @@ Bowerbird never answers one.
 2. Bowerbird holds the sign-in. The hold is stored, so a restart keeps it. It sends no more sign-ins for this Tracker.
 3. Its Feed polls and searches fail: `signed out: the site asks for a CAPTCHA`. The Tracker is failing, with an `indexer_failing` Warning. `tracker_list` shows the hold.
 4. A person signs in to the site in a browser and, if the site allows it, turns off the CAPTCHA or second factor for the account.
-5. They clear the hold: Clear hold on the Tracker's page in Settings > Trackers, or `sign_in_hold_clear`. Changing the Tracker's password clears it too.
+5. They clear the hold: Retry sign-in on the Tracker's page in Settings > Trackers, or `sign_in_hold_clear`. Changing the Tracker's password clears it too.
 6. The next poll or search signs in once.
 
 A wrong password is held the same way, after one try. If the site asks for a CAPTCHA at every sign-in, a person can sign in with their own browser and give the Tracker the cookie: [A site where only a person can sign in](../ADD_TRACKER.md#a-site-where-only-a-person-can-sign-in).

@@ -7,7 +7,7 @@ How Bowerbird gets and renews its own HTTPS certificate, for an install with a p
   <img src="../diagrams/lets-encrypt-light.svg" alt="The certificate Schedule asks when no certificate is served or a third of its life is left, unless a failure's back-off still runs. Let's Encrypt checks the name on port 443. Success stores the certificate; failure stores a longer back-off. On the same port, the first byte tells plain HTTP from TLS, and a TLS hello for the check gets the challenge certificate. Plain HTTP is redirected to HTTPS once there is a certificate.">
 </picture>
 
-`server.lets_encrypt.enabled` turns it on. With none stored, it is on while `server.lets_encrypt_email` is set, since an older build stored the email alone. On, it needs the email, and `server.public_url` must be `https://` with a DNS name. Port 443 of that name must reach `server.listen`.
+`server.lets_encrypt.enabled` turns it on. On, it needs `server.lets_encrypt_email`, and `server.public_url` must be `https://` with a DNS name. Port 443 of that name must reach `server.listen`.
 
 ### The check is answered on Bowerbird's own port
 **Chose:** TLS-ALPN-01, answered on `server.listen`. The listener reads each connection's first byte. A TLS hello is served TLS, and anything else is plain HTTP. A hello that offers `acme-tls/1` gets the challenge certificate and is then closed.
@@ -17,7 +17,7 @@ How Bowerbird gets and renews its own HTTPS certificate, for an install with a p
 
 ### Plain HTTP is only redirected, once there is a certificate
 **Chose:** while a certificate for the DNS name is served, every plain HTTP request gets a 307 to the same path at `server.public_url`. Until then plain HTTP is served.
-**Over:** serving both (the first build); a 308; the redirect from the moment the switch is on.
+**Over:** serving both; a 308; the redirect from the moment the switch is on.
 **Because:** a password or Token sent over plain HTTP can be read on the way. Browsers keep a 308, which would shut people out after the switch goes off. Before the first certificate HTTPS answers nobody, so a redirect would hide why it failed. The check needs no plain HTTP.
 
 ### A failure waits longer each time, across restarts
@@ -39,4 +39,4 @@ How Bowerbird gets and renews its own HTTPS certificate, for an install with a p
 ### Tests use a stand-in, and no start input names another server
 **Chose:** tests run against a stand-in for Let's Encrypt in the code. No flag or setting names another ACME directory or a root to trust.
 **Over:** a start input that points at Pebble or Let's Encrypt's staging server.
-**Because:** everyone who runs Bowerbird would see that input. One check by hand against Pebble found two faults, and both are now tests on the stand-in.
+**Because:** everyone who runs Bowerbird would see that input.
