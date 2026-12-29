@@ -2,7 +2,7 @@
 
 This file says why the pages load, update, word and ask things the way they do. Read it before you add a page or change a shared component in `ui/src`. Without it, a page gets its own way to show a time, an empty list or a delete, and the same thing reads two ways.
 
-Two files hold the rest: [ui-settings.md](ui-settings.md) for Settings and the Tuner, [ui-library.md](ui-library.md) for the Library, search, a Title's page, Wants, Downloads and Activity. How a page must look is in [design-language.md](../design-language.md), and which component to import in [components.md](../components.md). The principles behind both are in [design-principles.md](../design-principles.md).
+Two files hold the rest: [ui-settings.md](ui-settings.md) for Settings and the Tuner, [ui-library.md](ui-library.md) for the Library, search, a Title's page, Wants, Downloads and Activity. How a page must look is in [design-language.md](../design-language.md), and which component to import in [components.md](../components.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/ui-dark.svg">
@@ -26,7 +26,6 @@ A page never works out new data from a message. It checks if the message names s
 - While a Warning is open and not dismissed, the Settings link carries the count and opens `/settings/warnings`.
 - `/settings/<page>?key=<setting key>` scrolls to that field and focuses it.
 - In Shadow, Compare takes Activity's place. `/activity` still opens, so links to it work. In Active, `/compare` shows Not found.
-- `ui/src/nav.ts` is the one UI file that asks the mode.
 
 **Over:** a sidebar; a nested router; a header entry for Warnings.
 **Because:** the header holds what people use daily. A person looks for running downloads outside Settings, so Downloads is a page and only its settings are at `/settings/downloads`.
@@ -56,7 +55,7 @@ A page never works out new data from a message. It checks if the message names s
 **Because:** the Session is in local storage, so another host's script could take it. Images must stay open, since each Metadata source has its own image host. Without the referrer policy, a poster's request would tell that host the instance's address.
 
 ### Each Metadata source's credit stands beside its own logo
-**Chose:** the notice TMDB's terms word, as the last lines of the Metadata subpage. TheTVDB gets a credit there when shows come from it, directly or through the relay. Each stands beside its source's logo. The files (`ui/public/tmdb-logo.svg`, `ui/public/tvdb-logo.png`) are the sources' own, unaltered, and ship in the binary. A Title's page ends its left column with one line in words that credits both, each name a link, because TheTVDB asks that its credit be shown to people viewing its data. No other page has a credit but setup's last step.
+**Chose:** the notice TMDB's terms word, as the last lines of the Metadata subpage. TheTVDB gets a credit there when shows come from it, directly or through the relay. Each stands beside its source's logo. The files (`ui/public/tmdb-logo.svg`, `ui/public/tvdb-logo.png`) are the sources' own, unaltered, and ship in the binary. A Title's page credits both in one line of words, each name a link. No other page has a credit but setup's last step.
 **Over:** a credit on every page that shows Titles; words alone in Settings; a mark drawn after theirs; fetching the logo from their site.
 **Because:** [TMDB's terms](https://www.themoviedb.org/api-terms-of-use) ask for the logo, less prominent than ours, and its [logo page](https://www.themoviedb.org/about/logos-attribution) offers the files for use in an application. Its [FAQ](https://developer.themoviedb.org/docs/faq) puts them in an About or Credits section, which this subpage is. TheTVDB's [API page](https://thetvdb.com/api-information) asks for a credit with a link for people who view its data, and offers the logo for it. A line on every page is noise, and Sonarr and Radarr have none in their search either. A fetched logo would tell their site this install's address.
 **Revisit if:** a source changes its logo or its terms.
@@ -126,14 +125,7 @@ A page never works out new data from a message. It checks if the message names s
 How to word a text is in [writing.md](../conventions/writing.md).
 
 ### A script checks the words
-**Chose:** `ui/scripts/copy-check.mjs` runs in `pnpm check` and fails on:
-
-- a string over twelve words that `copy-allow.json` does not list with a reason;
-- a string of three words or more that reads as prose;
-- an operation's name, a `hint`, or a key such as `media_path` outside `<code>`;
-- a word, or a tooltip's length, that breaks [writing.md](../conventions/writing.md#the-check).
-
-`--max 5 --list` prints every string of six words or more.
+**Chose:** `ui/scripts/copy-check.mjs` runs in `pnpm check`. What it fails on is in [writing.md](../conventions/writing.md#the-check). `--max 5 --list` prints every string of six words or more.
 **Over:** the length limit alone.
 **Because:** most narration is short, so it got past the limit. The script sees one string at a time, so a sentence built with `+` or `.join` still gets past it.
 
@@ -143,10 +135,9 @@ How to word a text is in [writing.md](../conventions/writing.md).
 **Because:** Part is a word of the model. One file keeps every label in one place.
 
 ### One case rule on pages
-**Chose:** sentence case for every label, state word, heading and sentence. A product noun ([vocabulary.md](vocabulary.md#case-on-pages)) keeps its capital anywhere: "Matched 17 Titles", "No Tracker". A plain word is lower case inside a phrase: "3 downloads". A key, a field name and a Tag show as they are, in code font. `copy-check.mjs` fails on a product noun in lower case, on a page or in a tooltip.
+**Chose:** sentence case, with product nouns capitalized anywhere ([the words](vocabulary.md#case-on-pages)): "Matched 17 Titles", "3 downloads". A key, a field name and a Tag show as they are, in code font.
 **Over:** every noun in lower case inside a phrase.
 **Because:** the docs, the operations and the refusals already write product nouns with a capital.
-**Revisit if:** a page needs a product noun as an everyday word.
 
 ### A moment reads one way
 **Chose:** `momentLabel` (`words.ts`) and `When` (`common.tsx`), which ticks and shows the full time on hover:
@@ -188,7 +179,7 @@ A list with nothing at all shows no filter, sort or tab. Two pages keep their ta
 ### A page's one `h1` is its name, and the browser title follows it
 **Chose:** `ui/src/page-name.ts` writes the browser title from the `h1`, then its `data-page` or the lit header link, then Bowerbird: `Library · Settings · Bowerbird`. Not found has an `h1` too. The header marks its lit link with `aria-current="page"`, and its look comes from that.
 **Over:** a table of route names.
-**Because:** a table is a second place for a page's name. Before this, every tab read "Bowerbird".
+**Because:** a table is a second place for a page's name.
 
 ### An explanation shows only from a question mark
 **Chose:** one `Help` (`ui/src/help.tsx`), a `?` after the thing it explains. It opens on hover, keyboard focus or a tap.
@@ -209,13 +200,13 @@ A list with nothing at all shows no filter, sort or tab. Two pages keep their ta
 ## Layout
 
 ### Laptop first; on a phone everything works
-**Chose:** a page must look good 1512 and 1728 CSS pixels wide. On a phone every page and action works, and does not have to look good ([D12](../design-principles.md#d12-laptop-first-phones-work)).
+**Chose:** [D12](../design-principles.md#d12-laptop-first-phones-work).
 **Over:** a design for each page at 390 px.
 **Because:** work spent on a phone's layout is taken from the desktop one, where the wide tables are used.
 **Revisit if:** most use comes from phones.
 
 ### Only `main` caps a page's width
-**Chose:** `main` stops at `--max`, and a page's content fills it. Only a small form, such as sign-in, has a cap of its own.
+**Chose:** design rule 55. Only a small form, such as sign-in, has a cap of its own.
 **Over:** a cap per page.
 **Because:** a form's own cap left an empty band beside it while the header ran the full width.
 
@@ -233,7 +224,7 @@ The search is never narrower than its placeholder. A long account name gives way
 **Because:** a phone had no way to the account page, and the placeholder was cut. A scrolling row hid Settings and its count with no sign that more was there.
 
 ### Every page's head is one layout
-**Chose:** `PageHead` (`ui/src/page-head.tsx`) puts one summary beside the heading, the actions at its right and tabs on the line below. `ListHead` draws a section's heading with its add control at the end of the line. A Title's page and Sign-in have heads of their own.
+**Chose:** `PageHead` and `ListHead` (`ui/src/page-head.tsx`) draw what BEHAVIORS 9.25 describes.
 **Over:** each page placing its count, tabs and Add.
 **Because:** tabs and Add sat in a different place on each page.
 
@@ -249,7 +240,7 @@ The search is never narrower than its placeholder. A long account name gives way
 **Because:** some columns had a name on a phone and none on a desktop.
 
 ### One type scale; figures in the text's face
-**Chose:** the eight `--type-*` steps in `style.css`, and `--type-code` for mono inside text. A year, a count or a size is a `.figure`: the text's face with digits of equal width. Mono is only for keys, ids and file facts. Years go through `Year` and kinds through `KindMark` or `KindTag`.
+**Chose:** the eight `--type-*` steps in `style.css`, and the class `.type-code` for mono inside text. A year, a count or a size is a `.figure`: the text's face with digits of equal width. Mono is only for keys, ids and file facts. Years go through `Year` and kinds through `KindMark` or `KindTag`.
 **Over:** a size picked per rule; mono for every number.
 **Because:** a year was mono on a card and sans in search, and sizes between the steps read as mistakes.
 **Revisit if:** a page needs a size between two steps; then a step joins the scale.
@@ -268,7 +259,6 @@ The search is never narrower than its placeholder. A long account name gives way
 **Chose:** `MoreOnScroll` at the end of every list read a page at a time. It reads the next page 800 px before the end comes into view. A list with another below it sits in a `ScrollBox`, 60vh tall, and grows only as that box scrolls.
 **Over:** Previous and Next; a Show more button; two lists that both grow with the page.
 **Because:** nothing has to be pressed. If the upper list grew with the page, the lower one could never be reached.
-**Revisit if:** a box that scrolls inside the page is awkward on a phone.
 
 ## Color off
 
@@ -285,10 +275,9 @@ The search is never narrower than its placeholder. A long account name gives way
 ## Asking and answering
 
 ### Every dangerous action asks in one dialog
-**Chose:** a button is marked with `confirm`, its question and button names, and the dialog comes with it (`ui/src/confirm.tsx`). The action runs only once confirmed. Focus starts on the way out, so a second Enter by mistake loses nothing. The dialog stays open while the action runs, and shows a refusal inside. `BinButton` is always marked, so a bin that does not ask cannot be drawn. What a button cannot ask by itself, such as leaving a page, draws the same `ConfirmDialog`.
+**Chose:** a button is marked with `confirm`, its question and button names, and the dialog comes with it (`ui/src/confirm.tsx`). Focus starts on the way out, so a second Enter by mistake loses nothing. The dialog stays open while the action runs, and shows a refusal inside. `BinButton` is always marked, so a bin that does not ask cannot be drawn. What a button cannot ask by itself, such as leaving a page, draws the same `ConfirmDialog`.
 **Over:** asking in the row; the browser's `confirm()`; an Undo; one dialog for deletes and a question in place for the rest.
 **Because:** most of these cannot be undone. When each place asked in its own way, some did not ask, and the safe word changed from page to page. A question in a row also needed room of its own in every table.
-**Revisit if:** people delete many things one by one in a visit.
 
 ### A dialog holds the keyboard until it closes
 **Chose:** one `Modal` (`ui/src/modal.tsx`) under every dialog. The page behind is inert, Tab stays inside, and Escape and Back close it. Focus then returns to what opened it. When two are open, the top one takes the keys.
@@ -310,7 +299,6 @@ The search is never narrower than its placeholder. A long account name gives way
 **Chose:** with `loading` set, `Dialog` shows only the backdrop and a Loading line. It opens whole when its reads answer.
 **Over:** a Loading line inside the open dialog; a placeholder of its final layout.
 **Because:** the add dialog opened small, then grew under the pointer. A placeholder would need the show's seasons before they are read.
-**Revisit if:** the reads take so long that the backdrop looks broken.
 
 ### A link inside a dialog opens a new tab
 **Chose:** `Modal` sets `InDialog`, and a `Link` inside it opens a new tab.
@@ -318,10 +306,9 @@ The search is never narrower than its placeholder. A long account name gives way
 **Because:** a dialog's choices are in the page that opened it, and following a link lost them.
 
 ### No message pops up after an action
-**Chose:** the page is the sign that an action worked: its row, its value, or the check beside Save. What the page cannot show, such as why a search started nothing, stands beside the button that was pressed.
+**Chose:** design rule 75.
 **Over:** one notice at the bottom of the window, faded by CSS.
 **Because:** nearly every notice repeated what the page had just shown, and a failure in it faded before it was read.
-**Revisit if:** an action's result can be seen on no page.
 
 ### A save's edits stay until the page reads them back
 **Chose:** `useSaving` and `SaveButton` (`ui/src/save-cancel.tsx`) draw every save as it runs and ends. A page lets go of its edits after `readBack`: once every load on it has read again, or after 3 seconds.
@@ -330,10 +317,9 @@ The search is never narrower than its placeholder. A long account name gives way
 **Revisit if:** a save takes long enough to need its progress.
 
 ### A Connect or Check leaves a mark beside its button
-**Chose:** every place that tests a thing at an address is a `ConnectButton` (`ui/src/connect-button.tsx`); a Check of a page's own content is a `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it runs, a spinner covers its word at the button's own size, and the button is busy, not disabled. Its answer is a check, or a cross with the reason: beside a Connect in words, behind a `?` for a Check. A Connect's mark follows what the page itself knows (`known`), also before any click, and goes when what is typed (`typed`) changes. It is then the one place the state shows.
+**Chose:** every place that tests a thing at an address is a `ConnectButton` (`ui/src/connect-button.tsx`); a Check of a page's own content is a `ButtonSecondary` with `ask` (`ui/src/button.tsx`). It looks as design rule 25 says, and while it runs it is busy, not disabled. A Connect's mark follows what the page itself knows (`known`), also before any click, and goes when what is typed (`typed`) changes. It is then the one place the state shows.
 **Over:** the row's state word alone; a pop-up message; the word changing to Testing.
 **Because:** an answer often comes too fast to see, and an unchanged state word reads as if nothing happened. A longer word would resize the button. A disabled button looks unavailable.
-**Revisit if:** an answer needs more than passed or failed.
 
 ### A Switch shows its new value at once
 **Chose:** a tick or Switch that saves on its click is a `SavedCheckbox`. It shows the new value at once and is `busy` until the save answers. `disabled` is only for one that cannot change. Hover draws a ring and never changes the color.
@@ -346,7 +332,6 @@ The search is never narrower than its placeholder. A long account name gives way
 **Chose:** `warning_dismiss` records who and when on the Warning, and logs `warning.dismissed`. Raising the Warning again clears it.
 **Over:** a Nudge; hiding it in one browser.
 **Because:** every other change of a Warning is an Event, and pages already re-read on those. A dismissal kept in one browser would show the Warning again on the next device.
-**Revisit if:** dismissals crowd Activity.
 
 ### Dismiss all is one call
 **Chose:** `warning_dismiss` without `warning_id` dismisses every open Warning, and `undo: true` restores them. Each Warning logs its own Event. The page has a Dismissed filter.
@@ -362,7 +347,7 @@ The search is never narrower than its placeholder. A long account name gives way
 ## Tests
 
 ### No browser in tests
-**Chose:** `pnpm check` in `ui/` runs the type check, the build, the source checks and tests of plain functions, under node, in seconds. A page is checked by using it in a Local run.
+**Chose:** `pnpm check` tests plain functions under node ([tests.md](../conventions/tests.md#what-we-do-not-test)). A page is checked by using it in a Local run.
 **Over:** page tests on happy-dom; measuring in Chrome.
 **Because:** page tests were slow and used much processor time, and the frontend checks must stay quick.
 
@@ -370,7 +355,6 @@ The search is never narrower than its placeholder. A long account name gives way
 **Chose:** `ui/scripts/run.ts` gives each test process a heap limit, a timeout per test and a cap on files at once. A watchdog thread in each process (`watchdog.ts`) ends it when it passes a memory cap, outlives the timeout or loses its runner. The values are in `limits.ts`. The relay Worker's tests run this way too.
 **Over:** the heap limit and timeout alone; a watchdog on the test's own thread; a cap on the whole run.
 **Because:** a loop that never yields grew past 3 GB in 2 s under a 512 MB heap limit, and no timer on its own thread could fire. The runner watches its own parent, so when `pnpm` dies the tests end too.
-**Revisit if:** a test nears its limit.
 
 ### A test process ends on its own, and the runner counts its results
 **Chose:** `run.ts` does not use `forceExit`. It fails, and names the file, when a test process sent no summary or fewer results than the tests it registered.

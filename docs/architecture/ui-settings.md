@@ -9,7 +9,7 @@ What every page shares is in [ui.md](ui.md). How the server stores and applies s
   <img src="../diagrams/ui-settings-light.svg" alt="An edited value waits in the page's one Draft. The page checks what it can know by itself, and a wrong value holds Save. Save sends every edit in one call, and the server checks each value and writes all of them or none. A refusal goes back under its own field. After a save the page reads the values back, then lets go of the edits.">
 </picture>
 
-Nothing on a Settings page is written until Save, except what saves on its own click (an `On` tick, a move of a card, a confirmed Remove). The Draft holds only what differs from the stored values. So a value set back to what it was drops out, and a save does not undo what someone else saved meanwhile.
+Nothing on a Settings page is written until Save, except what saves on its own click (an Enabled tick, a move of a Media path, a confirmed Remove). The Draft holds only what differs from the stored values. So a value set back to what it was drops out, and a save does not undo what someone else saved meanwhile.
 
 ## The Draft and Save
 
@@ -31,7 +31,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** a settings save may restart the server, so nothing can follow it.
 
 ### Save and Cancel are one control
-**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save with Cancel beside it. On a page both are off until something changed (`cancelOff`). In a dialog Cancel stays on, as it is the way out. The bar at the top stays, idle, when nothing changed; the one at the bottom shows only with edits. On Storage they stand on the heading of the first group they save (`inHead`), since its Media paths save at once. A page's Cancel empties the Draft without asking. A dialog's asks once when something is unsaved, since Escape and a click beside it close it too.
+**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save with Cancel beside it. When each is off (`cancelOff`): BEHAVIORS 9.14. The bar at the top stays, idle, when nothing changed; the one at the bottom shows only with edits. On Storage they stand on the heading of the first group they save (`inHead`), since its Media paths save at once.
 **Over:** a Cancel added page by page.
 **Because:** a page showed Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view.
 
@@ -69,7 +69,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** placeholder gray also marks an example and a disabled field. A default written into an item stops following the default when that changes.
 
 ### An empty input shows an example
-**Chose:** every typed Field serves an `example`, and its empty input shows it. A Span, Rate, Percent or Frequency has its shape's own. A text or a number has its key's `#[schemars(example = …)]`, which agents read too. `every_typed_key_has_an_example` fails on a key without one.
+**Chose:** every typed Field but a number serves an `example`, and its empty input shows it. A Span, Size, Rate, Percent or Frequency has its shape's own. A text has its key's `#[schemars(example = …)]`, which agents read too. `every_typed_key_has_an_example` fails on a key without one.
 **Over:** `unset` as the placeholder; a line of help under the field.
 **Because:** a blank field says nothing about the form it takes.
 
@@ -79,12 +79,12 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** a key with a default or a pin has its value already.
 
 ### A Secret is one masked field
-**Chose:** the one Secret field ([design-language.md](../design-language.md)). A typed value replaces the stored one. Saving the dots untouched keeps it. Emptying the field removes it where the key may be empty. Stored Secrets are listed only under Advanced (`ui/src/pages/Secrets.tsx`). A password typed to sign in or to change it is a plain password input.
+**Chose:** the one Secret field (design rules 19 and 20, BEHAVIORS 9.19). A password typed to sign in or to change it is a plain password input.
 **Over:** Set, Replace and Remove as separate controls; a mask as long as the value.
 **Because:** `secret_list` serves only if a Secret is set, which a mask of fixed length needs and no more. The mask's length tells nothing.
 
 ### Each group's keys set its own column
-**Chose:** the key column is as wide as the group's widest key and its marks, measured by `useKeyColumn`. On a phone the key stands above its control. A key breaks only after a `.` (`FieldKey`), with its marks on its last line. A select is at most 16rem wide and cuts a long option.
+**Chose:** the key column is as wide as the group's widest key and its marks, measured by `useKeyColumn`. On a phone the key stands above its control. A key breaks only after a `.` (`FieldKey`), with its marks on its last line.
 **Over:** one fixed column, or one for all pages; a break at `_`.
 **Because:** a key that wrapped in a fixed column read as two keys. One column for every page left short keys far from their values. A break at `_` cuts a name in two.
 
@@ -94,15 +94,14 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** a person saw their name edited and then still refused. A dropped bracket loses nothing.
 
 ### A list of choices adds by a typed pick
-**Chose:** a list of choices (`engine.languages`) adds through a box that offers what is not in the list, narrowed as you type. Nothing is added until one is picked. A list of groups with one choice that must be given adds the same way, its other fields at their defaults.
+**Chose:** a list of choices (`engine.languages`) adds as BEHAVIORS 9.14 says. A list of groups with one choice that must be given adds the same way, its other fields at their defaults.
 **Over:** Add appending a row set to the first choice.
 **Because:** the first choice is a guess, often one already in the list.
-**Revisit if:** the order of a choice list matters.
 
 ## Refusals
 
 ### A refused value is one `FieldError`, under its input
-**Chose:** `FieldError` draws every refused value, on pages, in dialogs, on sign-in and in a typed filter. It stands under its input and moves no column or chip. A list row's refusal stands on its row; a list drawn as raw JSON lists each refusal below the input with its key. Every form with a required input sets `noValidate`. No count of refusals stands beside Save.
+**Chose:** `FieldError` draws every refused value where design rule 60 and BEHAVIORS 9.29 say, in a typed filter too. It moves no column or chip. Every form with a required input sets `noValidate`. No count of refusals stands beside Save.
 **Over:** a place per form; the browser's bubbles; "N not saved".
 **Because:** one refusal read three ways across forms. `settings_save` names the row or its key (`levels.0`), so the page can put it there.
 
@@ -117,13 +116,13 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** a Rust type's name tells a person nothing, and an agent should get the words a person sees.
 
 ### A refusal of an unchanged value goes at any edit of its item
-**Chose:** after a refused save, a refusal of a value the person changed stays until that value changes. A refusal of a value they did not change goes at the next edit of its item.
+**Chose:** what BEHAVIORS 9.29 says.
 **Over:** each refusal waiting for its own value; all going at any edit.
 **Because:** an unchanged value passed before, so its refusal is about how it fits an edit. A Media path that another now lies inside is one. The cost: a refusal that is still true hides until the next save names it again.
 **Revisit if:** `settings_save` names the value a refusal relates to.
 
 ### A Config item left out is one `ItemTrouble`
-**Chose:** a Config item the running process leaves out reads Invalid, or Not valid YAML, through `ItemTrouble` (`ui/src/common.tsx`), with its refusals behind a `?`. With a State column it is the state, alone. Elsewhere it follows the name, and brings its own space.
+**Chose:** `ItemTrouble` (`ui/src/common.tsx`) draws what BEHAVIORS 9.31 says, and brings its own space.
 **Over:** each row drawing the word.
 **Because:** four rows each drew it against the word before it, so two words read as one.
 
@@ -133,7 +132,6 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Chose:** `ui/src/settings-homes.json` lists each subpage's key prefixes and Config kinds. A key lives on the page with its longest matching prefix. A Rust test, `settings_homes`, fails on a key or a Config kind with no home, and on a prefix used twice.
 **Over:** a list of every key in TypeScript; a home per section alone.
 **Because:** a whole section goes to a page with one prefix, and a new key under it needs no edit. JSON is what both sides can read.
-**Revisit if:** a key's page needs more than its prefix says.
 
 ### A subpage has one heading, its name in the side list
 **Chose:** every heading under it names what it holds, never "Settings", and no two share a name.
@@ -145,14 +143,11 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ### Media paths are one table in their order
 **Chose:** `MediaPaths` draws a row for each Media path, in Config's order.
 
-- The Kinds it takes are glyphs before its name. Its Tags are one list, two at most, then a count that opens to the rest. Any marks the last of a Kind.
+- The Kinds it takes are glyphs before its name. Its Tags are one list. Any marks the last of a Kind.
 - ↑ and ↓ move a row past the next one that shares a Kind with it (`stepPast`), since only between those two does order decide anything. A move saves at once. One that leaves a Media path in need of a Tag opens its editor on the moved Library instead.
-- What is wrong stands in red in the cell it is about, on a row with a red edge (`invalid`).
-- With no Kind shared there are no numbers and no arrows.
 
 **Over:** a column of cards for each Kind, each ending in its default; a column of Tags for each Kind.
 **Because:** a Media path in two columns showed twice, and its download folder had no room. One row holds all of it, and the order reads top to bottom, as placing works ([placement.md](placement.md)). Arrows work by keyboard and on a phone.
-**Revisit if:** the list gets longer than a screen.
 
 ### Setup's step is the same table
 **Chose:** setup's Media paths step draws `MediaPaths`. After an Import it passes a Library not saved yet (`held`), made from the root folders (`libraryFilled`). Every change goes to that Library, and Next saves it. The dialog asks `settings_save` with `plan` first, and shows only what it refuses of the Media path being edited, since another may still have no folder here.
@@ -167,17 +162,16 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ## Schedules
 
 ### A Schedule edits in its row
-**Chose:** each row has an `On` tick and an `Every` field, under the Schedule's raw name in code. A Schedule that follows another shows its state as text. An edit joins the page's Draft, and Escape puts the row back. A time that is wrong or outside the bounds is refused in the row (`everyError`).
+**Chose:** each row has an Enabled tick and an Every field, under the Schedule's raw name in code. A Schedule that follows another shows its state as text. An edit joins the page's Draft, and Escape puts the row back. A time that is wrong or outside the bounds is refused in the row (`everyError`).
 **Over:** an Edit dialog or a Save per row.
 **Because:** a Schedule has only two values, so a dialog would be a longer way to them. One Draft keeps one Save for the page.
 
 ## Trackers and Adapters
 
 ### A Tracker opens on its own page
-**Chose:** Settings > Trackers is rows, and the `On` tick in a row saves at once. A row opens `/settings/trackers/<id>`, and Add opens the same page at `/settings/trackers/new`, whose first field picks the Adapter. The page is one Draft in sections. `ui/src/tracker-sections.json` names each section's keys in order, and `every_tracker_field_has_one_section_on_its_page` fails on a key it leaves out. A Tracker's points are edited in the Tuner alone.
+**Chose:** Settings > Trackers is rows, and the Enabled tick in a row saves at once. A row opens `/settings/trackers/<id>`, and Add opens the same page at `/settings/trackers/new`, whose first field picks the Adapter. The page is one Draft in sections. `ui/src/tracker-sections.json` names each section's keys in order, and `every_tracker_field_has_one_section_on_its_page` fails on a key it leaves out. A Tracker's points are edited in the Tuner alone.
 **Over:** a page drawn from the Field list in order; a dialog.
 **Because:** a Tracker has many settings. Named sections keep the sign-in, the Rate limit and seeding apart as more arrive.
-**Revisit if:** one section grows longer than all the others together.
 
 ### Any number of Trackers may use one Adapter
 **Chose:** Add offers every Adapter that has a name, used or not. The new Tracker's id comes from its name, else from its Adapter.
@@ -199,7 +193,6 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Chose:** every Adapter has a row under the Adapters heading of Settings > Trackers. `/settings/adapters` goes to `/settings/trackers#adapters`; one Adapter's page is `/settings/adapters/<id>`. The bin works only on an Adapter no Tracker uses. Add lists the shipped Adapters that are missing. A file the load refused has a row of its own.
 **Over:** a subpage for Adapters.
 **Because:** Trackers pick from them, so they belong together. A refused file runs as no Adapter, so `adapter_list` alone would hide it, and nobody could remove it.
-**Revisit if:** the list outgrows the page.
 
 ## Connections
 
@@ -210,7 +203,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Revisit if:** another setting's connection needs a test of its unsaved values.
 
 ### Compare connections are rows, tested when the page opens
-**Chose:** Settings > Connections has one row per stored Sonarr or Radarr and calls `compare_test` as it opens. Add and Edit open one dialog for the address and the key together. Jellyfin and Plex rows do the same with `jellyfin_test` and `plex_test`. `ui/src/reach.tsx` holds the test for all of them, and runs it again after each save. A Prowlarr has the same row under Settings > Trackers once it is connected. It is added from the add form's Adapter field, because a person looks there for new Trackers.
+**Chose:** Settings > Connections has a row per server and tests each as it opens (BEHAVIORS 9.13), with `compare_test`, `jellyfin_test` or `plex_test`. Add and Edit open one dialog for the address and the key together. `ui/src/reach.tsx` holds the test for all of them, and runs it again after each save. A Prowlarr has the same row under Settings > Trackers once it is connected. It is added from the add form's Adapter field, because a person looks there for new Trackers.
 **Over:** the section's Fields under the page's Save; a test only on a click; the state from `sink_list`'s last send, which says nothing until a file is placed.
 **Because:** an address and its key only work together, so apart they read as broken. The test only reads, one status call to each program, so showing the state unasked costs little. It is the mark beside Connect.
 **Revisit if:** Compare holds more than one Sonarr or Radarr.
@@ -227,7 +220,6 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Chose:** every row in Scoring, Languages and General shows its whole key, as every Settings row does. A score's parts use the same keys.
 **Over:** words for the points.
 **Because:** with words in one place and keys in another, a person cannot match a score to the setting that made it.
-**Revisit if:** the keys no longer fit.
 
 ### A Profile's Levels are a table of values
 **Chose:** Levels are edited in the Tuner as number fields, one row per Level. Everywhere else `ProfileLevels` (`ui/src/profile-levels.tsx`) shows them: `Level | Smallest | Target | Largest`, the values in force, with None for a missing end. A film shows sizes for its running time, a show rates per hour. A Title's page says only the first Level beside its select (`levelBrief`), since its size bar shows the rest.
@@ -235,7 +227,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** bars and sliders are hard to set to an exact value.
 
 ### The Tuner's Levels take a second line in a narrow box
-**Chose:** in a box under 1160 px, Prefer HDR, Range and the two sizes move to a second line, each with its name.
+**Chose:** in a box under 1080 px, Prefer HDR, Range and the two sizes move to a second line, each with its name.
 **Over:** scrolling inside the box; narrower columns.
 **Because:** the side list and the key column take room even on a wide screen, and the number fields need the rest.
 

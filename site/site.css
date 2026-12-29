@@ -1,4 +1,4 @@
-/* The product's look: values from the Tokens in docs/design-language.md. */
+/* The product's look: colors from ui/src/themes.json, the rest from ui/src/style.css. */
 
 @font-face {
   font-family: "Inter Tight";

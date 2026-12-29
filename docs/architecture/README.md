@@ -1,6 +1,6 @@
 # Architecture notes
 
-These notes keep the reasons behind Bowerbird's design. Agents write them for the next agent. Read the note for an area before you change it: the code shows what it does, but not which other ways were tried, or which limit of an outside service it works around. Without that, a change brings an old fault back. The notes guide; they do not bind ([AGENTS.md](../../AGENTS.md)). The principles behind every area are in [design-principles.md](../design-principles.md), [behavior-principles.md](../behavior-principles.md) and [engineering-principles.md](../engineering-principles.md).
+These notes keep the reasons behind Bowerbird's design. Agents write them for the next agent. Read the note for an area before you change it: the code shows what it does, but not which other ways were tried, or which limit of an outside service it works around. Without that, a change brings an old fault back. The notes guide; they do not bind ([AGENTS.md](../../AGENTS.md)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/architecture-dark.svg">
@@ -70,10 +70,7 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 
 ## What goes in
 
-- A decision and its trade-off: what we chose, what we gave up, and why.
-- A limit the code cannot show: an outside service's quirk, a measurement, a hard rule.
-
-Leave out what the code does (read the code), plans for things not built (those are issues), and history (git has it). No note quotes or mentions a person, a private library or a server.
+A decision with its trade-off, or a limit the code cannot show: an outside service's quirk, a measurement, a hard rule. The rest stays out ([E14](../engineering-principles.md#e14-docs-say-why-code-says-what)): the code shows what it does, plans are issues, and git has the history. No note quotes or mentions a person, a private library or a server.
 
 ## The shape of a note
 
@@ -91,7 +88,7 @@ One file per area, made when the area has its first real decision. In this order
 **Revisit if:** …
 ```
 
-Leave out a "Revisit if" that would say nothing. When a note gets long, cut it or split it by topic, and add the new file to the list above. When a decision changes, rewrite or delete its entry in the same pull request.
+Leave out a "Revisit if" that would say nothing. When a note gets long, cut it or split it by topic, and add the new file to the list above.
 
 ## The diagram
 
@@ -101,14 +98,7 @@ It explains the logic: what decides, what happens in what order, what is refused
 - Thin outlined boxes with no fill and corners of 2, on a transparent background. A gray outline groups boxes.
 - The system's monospace font: 13 px for a name, 11 px for the line under it.
 - Straight lines with square turns. A label sits beside its line, never on it.
-- Green is allowed or passed. Dashed red ending in a bar is refused or blocked. Everything else is ink or gray, and a legend names green and red when they are used.
+- Green is allowed or passed. Dashed red ending in a bar is refused or blocked. Everything else is ink or gray, and a legend names green and red when they are used. The light colors: ink `#24292f`, gray `#57606a`, green `#1a7f37`, red `#cf222e`.
 - At most 880 px wide, 6 to 15 boxes, two to four words a line. If it needs more, the note covers two subjects.
-
-| | Light | Dark |
-|---|---|---|
-| Ink | `#24292f` | `#e6edf3` |
-| Gray | `#57606a` | `#8b949e` |
-| Green | `#1a7f37` | `#3fb950` |
-| Red | `#cf222e` | `#f85149` |
 
 A change to the logic changes its drawing in the same pull request. Look at both files before it lands.
