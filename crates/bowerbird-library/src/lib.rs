@@ -91,6 +91,16 @@ pub struct FileMatch {
     pub piece: Option<(Joined, u32)>,
 }
 
+/// What a person's pick overruled in its Release's name (BEHAVIORS.md 4.8): its videos' names
+/// are then not refused for the same.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Overruled {
+    /// It reads as another film's or show's.
+    pub other_title: bool,
+    /// It reads as extras.
+    pub extras: bool,
+}
+
 /// The Matcher: a Download's files to the Title's Parts, a film's by `film_matcher`, every
 /// show Kind's by `episode_matcher`. Files no Part claims (samples, extras, NFOs) are left
 /// out; a Part with no file is one the Download did not deliver. `all_parts` is all the
@@ -103,13 +113,15 @@ pub fn match_files(
     all_parts: &[Part],
     files: &[DownloadFile],
     read_as: &[(PartId, PartNumber)],
+    overruled: Overruled,
 ) -> Vec<FileMatch> {
+    let videos = film_matcher::videos(files, overruled);
     match title.kind {
-        Kind::Film => film_matcher::match_files(parts, files),
+        Kind::Film => film_matcher::match_files(parts, videos),
         Kind::Show => {
             let absolutes = (title.numbering() == Numbering::Absolute)
                 .then(|| AbsoluteNumbers::from_parts(all_parts));
-            episode_matcher::match_files(absolutes.as_ref(), parts, files, read_as)
+            episode_matcher::match_files(absolutes.as_ref(), parts, &videos, read_as)
         }
     }
 }
@@ -147,10 +159,13 @@ pub fn names_another(
     release: &str,
     file_name: &str,
     read_as: &[(PartId, PartNumber)],
+    overruled: Overruled,
 ) -> Option<String> {
     match title.kind {
         Kind::Film => None,
-        Kind::Show => episode_matcher::names_another(title, parts, release, file_name, read_as),
+        Kind::Show => {
+            episode_matcher::names_another(title, parts, release, file_name, read_as, overruled)
+        }
     }
 }
 

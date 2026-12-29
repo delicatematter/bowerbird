@@ -50,7 +50,7 @@ Before a change that reaches many Titles or cannot be undone, Bowerbird shows wh
 
 What a person decides stands over what Bowerbird would do.
 
-- **Means:** A Release you pick is taken even when its score is lower, and it stays. A Locked Title is not upgraded until you unlock it. A film you removed does not come back with an import.
+- **Means:** A Release you pick is taken even when its score is lower or its name reads as another film, and it stays. A Locked Title is not upgraded until you unlock it. A film you removed does not come back with an import.
 - **Not:** A rule that quietly undoes a choice. A block with no way past it for a person who knows better.
 
 ## B8. Works without you
@@ -80,6 +80,7 @@ An agent acts under the same rules as a person, and each limit on it is written 
 
 - **Means:** An agent's pick counts as a person's pick. An agent can write an Adapter for a new Tracker with no change to Bowerbird. Only a person can change who may sign in.
 - **Not:** A feature that works only on a page or only for agents, with no reason given. Old names kept alive for agents.
+- **Exception:** Only a person's pick takes a Release that reads as another film or show, or as extras. A person can know what the file is. An agent reads the same name Bowerbird did, so it knows no better.
 
 ## B12. Easy on other services
 

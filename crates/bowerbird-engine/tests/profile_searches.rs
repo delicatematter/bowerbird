@@ -16,16 +16,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, TitleId, TokenId, UserId};
+use bowerbird_core::id::{IndexerId, TitleId};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, ExternalIds, Frequency, Kind, Nudge, OperationError, PartState,
-    Registry, Span,
+    ErrorKind, ExternalIds, Frequency, Kind, Nudge, OperationError, PartState, Registry, Span,
 };
 use bowerbird_engine::{Engine, OWN};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
 use bowerbird_wants::want;
-use common::{Answering, Rig, World, levels};
+use common::{Answering, Rig, World, agent, levels};
 use futures::FutureExt;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -34,15 +33,6 @@ use tokio::time::Instant;
 
 fn tracker_key() -> RateLimitKey {
     RateLimitKey::Indexer(IndexerId::new("tracker"))
-}
-
-fn agent() -> CallContext {
-    CallContext {
-        caller: Caller::Token {
-            user: UserId::generate(),
-            token: TokenId::generate(),
-        },
-    }
 }
 
 /// When each call went, and for which Title.

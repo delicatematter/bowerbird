@@ -50,6 +50,14 @@ impl Caller {
             Self::User(user) | Self::OidcUser(user) | Self::Token { user, .. } => user,
         }
     }
+
+    /// Signed in themselves. A Token's call is an agent's.
+    pub fn is_person(&self) -> bool {
+        match self {
+            Self::User(_) | Self::OidcUser(_) => true,
+            Self::Token { .. } => false,
+        }
+    }
 }
 
 /// Per-call input that is not the operation's arguments. Long-lived handles (store,

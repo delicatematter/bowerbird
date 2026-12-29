@@ -257,6 +257,7 @@ impl Operation for TitleCreate {
                     tags: input.tags.clone(),
                     tags_removed: input.tags_removed.clone(),
                     name: name.clone(),
+                    by_person: context.caller.is_person(),
                 };
                 match (self.pick_of.listed)(check).await? {
                     want::PickAnswer::Take => Some(name),

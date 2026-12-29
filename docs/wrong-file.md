@@ -41,7 +41,7 @@ A refusal at stages 1 to 3 leaves the held file as it was, and the next Release 
 | No video at all, or one that cannot be read | after download | nothing can be placed (5.4) |
 | A film of another length, over a held one | at replacement | over 40% off both times (5.42) |
 
-A Release you pick yourself skips the audio checks, the 40% check and the check of its level (4.8). It never skips the check for another film. The checks a person may want off have a switch in Settings > Advanced > Matching ([which ones](architecture/process.md#which-checks-get-a-matching-switch)).
+A Release you pick yourself skips the audio checks, the 40% check and the check of its level (4.8). The pick of a person, not of an agent, also takes a Release read as another film or show, or as extras. The video's own name is then not refused for that, but the other checks after download still run. The checks a person may want off have a switch in Settings > Advanced > Matching ([which ones](architecture/process.md#which-checks-get-a-matching-switch)).
 
 ## What still gets through
 

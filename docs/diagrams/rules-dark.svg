@@ -20,7 +20,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <rect x="40" y="48" width="380" height="44" rx="2" class="b"/>
 <text x="230" y="65.5" class="n" text-anchor="middle">right Title, not a pack of extras</text>
 <text x="230" y="81.5" class="t" text-anchor="middle">the Tracker&#x27;s id first, else name and year</text>
-<text x="628" y="74" class="t" text-anchor="end">never overrules it</text>
+<text x="628" y="74" class="t" text-anchor="end">overrules it, an agent&#x27;s does not</text>
 <path d="M230,94L230,106" class="l g" marker-end="url(#g)"/>
 <rect x="40" y="108" width="380" height="44" rx="2" class="b"/>
 <text x="230" y="125.5" class="n" text-anchor="middle">only wanted episodes</text>

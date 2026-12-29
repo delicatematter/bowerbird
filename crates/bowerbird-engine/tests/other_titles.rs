@@ -21,7 +21,7 @@ const OTHER_UHD: &str = "Lantern.Hill.S01E01.2160p.WEB-DL-GROUP";
 /// counts both as another title and names no closest, and the pick list labels both Other
 /// Title.
 #[tokio::test(start_paused = true)]
-async fn another_shows_releases_are_never_the_closest_and_never_pickable() {
+async fn another_shows_releases_are_never_the_closest() {
     let episodes = [(1, 1, "2021-03-01")];
     let lantern = TitleMetadata {
         status: None,
@@ -66,7 +66,6 @@ async fn another_shows_releases_are_never_the_closest_and_never_pickable() {
     assert_eq!(rows.len(), 2, "listed: {rows:#?}");
     for row in rows {
         assert_eq!(row["ruled_out"], "Other Title", "listed: {row:#}");
-        assert_eq!(row["pickable"], false, "listed: {row:#}");
         assert_eq!(row["best"], false, "listed: {row:#}");
     }
 }
