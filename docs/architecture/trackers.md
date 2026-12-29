@@ -54,7 +54,7 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 **Revisit if:** switching a Tracker off and on often refuses Releases that someone wanted.
 
 ### A Tracker's state is read from what Bowerbird holds
-**Chose:** `tracker_list` gives `standing`, `sign_in_hold` and `refused_until`. They come from the Site session, its stored hold, the site's last answer to a key, and the Rate limit. Settings adds the Feed's `failing`, `unanswered_since` and `worked_at`, and picks one word ([vocabulary.md](vocabulary.md), Tracker state). A session made with an older Access counts as none. So does one that a sign-in has locked.
+**Chose:** `tracker_list` works out the state ([vocabulary.md](vocabulary.md), Standing) with no call to the site, and Settings adds what the Feed knows. A session made with an older Access counts as none. So does one that a sign-in has locked.
 **Over:** a test call per Tracker; one state worked out in `bowerbird-indexers`; waiting for the session's lock.
 **Because:** a call made to show a page spends quota and can lock an account. The Feed lives in the engine, which the indexers crate cannot name. A sign-in holds the lock across requests and Rate limit waits, so waiting for it could stall the page for minutes.
 **Revisit if:** a state needs a fact that only a call to the site gives.
@@ -64,12 +64,12 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 ### Bowerbird signs in with the form `login` describes
 **Chose:** a header with `sign_in: [form]` wants a user name and password. With none listed, the secret `variables` are the whole sign-in: Bowerbird fills their markers, and a person fixes a wrong key on the Tracker's page.
 
-For a form, `login` returns one request at a time. It typically gets the form for its token, posts `access("username")` and `access("password")`, and returns `()` on the redirect. Bowerbird sends each request, to the Hosts only and under the Rate limit, and holds every cookie.
+For a form, `login` returns [one request at a time](../adapters.md#a-site-with-a-sign-in-form). Bowerbird sends each request, to the Hosts only and under the Rate limit, and holds every cookie.
 
 - **When.** Bowerbird signs in when it has no Site session. When `parse` throws `signed_out`, it signs in again once and sends the request again. A link fetch does not sign in again, so a grab after the site ended the session fails until the next poll.
 - **Proof.** `session_cookie` names the cookie that proves the sign-in. `()` signs in only if the site set it. Without a `session_cookie`, any cookie will do.
 - **Cookies.** The Adapter sees each as a marker, `⟦access:session.<cookie>⟧`, filled only on its own Site requests. So a site that sets its form token as a cookie too can get it back.
-- **Limit.** At most `SIGN_INS_PER_DAY` (3) a UTC day, besides the first after each start.
+- **Limit.** `SIGN_INS_PER_DAY`, counted by UTC day ([how](#the-first-sign-in-after-a-start-is-not-counted)).
 
 How a sign-in ends decides what it costs:
 
@@ -91,15 +91,15 @@ How a sign-in ends decides what it costs:
 - A second factor or a CAPTCHA asks for a person, so Bowerbird never tries one.
 - The day's limit stops a site that ends every session from turning each poll into a sign-in.
 
-A site that asks for a CAPTCHA at every sign-in gets no form. A person signs in with their own browser and pastes the cookie into a secret variable, which the Adapter sends in its Cookie header. They renew it by hand when it expires, so it is only for a site with no other way in.
+A site that asks for a CAPTCHA at every sign-in gets no form: a person [pastes a cookie](../../ADD_TRACKER.md#a-site-where-only-a-person-can-sign-in) from their browser. They renew it by hand when it expires, so it is only for a site with no other way in.
 
 `sign_in` stays a list because stored Adapters hold one ([rust.md](../conventions/rust.md#stored-records)).
 **Revisit if:** a site sets its session through script on the page, or needs a field that `login` cannot see, such as a token worked out in JavaScript.
 
 ### A Sign-in hold is stored, and only a person ends it
-**Chose:** a held form sign-in is stored in `indexer_sign_in_hold`: since when, why, and the error that calls fail with. Why is `refused`, or `unexpected` for an answer that is no sign-in. An older build's `unanswered` is lifted at the first use. A hold ends in one of two ways:
+**Chose:** a held form sign-in is stored in `indexer_sign_in_hold`: since when, why, and the error that calls fail with. Why is `refused`, or `unexpected` for an answer that is no sign-in. A hold ends in one of two ways:
 
-- `sign_in_hold_clear`, which is Clear hold on the Tracker's page. It is logged with its Caller and signs in nothing itself. The next poll or search signs in once.
+- `sign_in_hold_clear`, which is Retry sign-in on the Tracker's page. It is logged with its Caller and signs in nothing itself. The next poll or search signs in once.
 - A change of the Tracker's Access, even one made while Bowerbird was stopped. The record keeps an Argon2 hash of the Access it was made with. A hash that cannot be read counts as another Access.
 
 A Tracker that is removed and added back with the same id and Access is still held.
@@ -110,7 +110,7 @@ A Tracker that is removed and added back with the same id and Access is still he
 ### A Site session lives in memory alone
 **Chose:** the cookies of a form sign-in live in `SiteSessions`, per Tracker, and nowhere else. After a start, the first call that needs the Tracker signs in under the session's lock. Calls that wait on the lock share that one sign-in.
 **Over:** the cookies sealed in the store across a restart.
-**Because:** every start signs in from scratch, so no session outlives the process. The day's limit still bounds what restarts cost a site. A row in which an older build sealed cookies is never opened for them, and the next count replaces it.
+**Because:** every start signs in from scratch, so no session outlives the process. The day's limit still bounds what restarts cost a site.
 **Revisit if:** a site locks accounts that sign in once per start.
 
 ### The day's sign-ins are stored before the sign-in
@@ -122,7 +122,7 @@ A Tracker that is removed and added back with the same id and Access is still he
 ### The first sign-in after a start is not counted
 **Chose:** the first sign-in after a start uses none of the day's three. Every later one in the run does. Once the three are spent, a start signs in nothing until 00:00 UTC.
 **Over:** counting every sign-in; counting only those for sessions the site ended, which means keeping the cause of each.
-**Because:** the limit guards against a site that ends every session. When every sign-in counted, a few restarts locked Trackers out with sessions the site had never ended. With one free per start, such a site sees three a day plus one per start until the three are spent, then none.
+**Because:** the limit guards against a site that ends every session. If every sign-in counted, a few restarts would lock a Tracker out with sessions the site never ended. With one free per start, such a site sees three a day plus one per start until the three are spent, then none.
 **Revisit if:** a site locks an account for the sign-ins that a burst of restarts makes.
 
 ## When a Tracker fails
@@ -194,7 +194,7 @@ Metadata sources and Import sources stay in memory. A site's Retry-After is obey
 **Revisit if:** several Bowerbird processes share one account, since each reads the row once; or crashes are so frequent that 5 calls each matter to a small `daily`.
 
 ### A daily quota resets at 00:00 UTC and refuses at once
-**Chose:** `rate_limit.daily` (`100/d`) counts a Tracker's calls of every kind from 00:00 UTC: Feed, search, sign-in and each hop of a link. Once it is spent, a call fails at once and says when it resets. A Feed that meets it waits: `quota_resets_at` in `feed_list` and on the `new_releases` run, and no `error`. `tracker_list` gives `used`, `reserved`, `left`, `kept_for_feed` and `resets_at`.
+**Chose:** `rate_limit.daily` (`100/d`) counts a Tracker's calls of every kind from 00:00 UTC: Feed, search, sign-in and each hop of a link. Once it is spent, a call fails at once and says when it resets. A Feed that meets it waits: `quota_resets_at` in `feed_list` and on the `new_releases` run, and no `error`.
 **Over:** a rolling 24 hours; queueing the call until the reset.
 **Because:** a fixed reset needs one count and one day number. A rolling day would need a time for every call. A wait of hours would hold up a poll or a round that has other work, and both already try again on their own.
 **Revisit if:** a site counts a rolling day and Bowerbird runs close to its quota. Until then, set `daily` one `at_once` below the site's number.
@@ -223,7 +223,7 @@ Metadata sources and Import sources stay in memory. A site's Retry-After is obey
 **Revisit if:** a site counts a connection that failed in TLS.
 
 ### After a crash, calls charged ahead read as `reserved`
-**Chose:** the row also keeps `quota_made`, the calls really made by that write. After a crash, `used` is that count and `reserved` is the rest of the charge. Both count against `left`. The Tracker's page says "lost to a crash". A clean restart reserves none, but keeps what a crash that day reserved.
+**Chose:** the row also keeps `quota_made`, the calls really made by that write. After a crash, `used` is that count and `reserved` is the rest of the charge. Both count against `left`. Only `tracker_list` tells them apart. A clean restart reserves none, but keeps what a crash that day reserved.
 **Over:** showing the whole charge as `used`; a write on every call.
 **Because:** the charge must stay, since a restart never grants a call. But a reader must not be told of calls that never happened. A call made after the last write is not in the row and reads as reserved, so `used` plus `reserved` never misses one.
 **Revisit if:** someone needs the exact count across a crash in mid-burst.

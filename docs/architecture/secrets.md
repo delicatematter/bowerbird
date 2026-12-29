@@ -98,13 +98,12 @@ How Bowerbird keeps keys and passwords, so that [invariant 6](../../INVARIANTS.m
 ## Where a Secret may be sent
 
 ### A moved address needs its Secret again
-**Chose:** `settings_save` refuses a save that would send a stored Secret to another scheme, host or port, unless the save gives the Secret again (`config/secret_address.rs`). For plain http, another proxy counts as a move. `indexer_test` sends no Secret past what the saved Tracker reaches, nor to another address of its own host ([indexers.md](indexers.md)). `settings_save` with `test_client` asks the download client only when it refuses nothing, and reads the Secrets given with it from memory (`Secrets::with_given`).
+**Chose:** `settings_save` refuses a save that would send a stored Secret to another scheme, host or port, unless the save gives the Secret again (`config/secret_address.rs`). For plain http, another proxy counts as a move. `indexer_test` sends no Secret past what the saved Tracker reaches, nor to another address of its own host ([indexers.md](indexers.md)).
 
 A stored Secret that has no address yet may get one from a person. A Token has to give the Secret again, or it could clear the address in one save and set its own in the next. A new Tracker is the exception (`ConfigKind::SECRETS_FIRST`), because an agent stores a Tracker's keys before it adds the Tracker ([adapters.md](../adapters.md)).
 A Token also gives a Tracker's Secrets again when its save lets the Tracker reach a new host: the Tracker's Adapter gains one, or the Tracker moves to an Adapter that lists one. `Indexers::reaching_further` compares what each saved Tracker reaches before and after the save, on or off, as `indexer_test` does.
 **Over:** clearing the Secret on a move; asking a Token alone; comparing an Adapter's `hosts` only when that Adapter is saved, which misses a Tracker that moves to another one.
 **Because:** whoever may save an address could otherwise have the stored Secret sent to theirs.
-The cost: an agent that adds a host to a working Adapter asks the person for the keys, or has them save it.
 **Not covered:** a person's own save sends the keys to the hosts it adds. Its answer and Activity name them.
 **Revisit if:** agents often stop here for a host the site plainly owns.
 
@@ -121,7 +120,7 @@ The cost: an agent that adds a host to a working Adapter asks the person for the
 
 ## Secrets sealed with age
 
-An install from before `.sealed` files holds `<key>/key.txt` and `<secrets>/<name>.age`. Bowerbird does not read them. The start logs one warning with their count and goes on with those Secrets unset. Move each by hand with the `age` tool. The value goes straight from `age` into `bowerbird`, so it never touches a disk or a terminal:
+An install from before `.sealed` files holds `<key>/key.txt` and `<secrets>/<name>.age`. Bowerbird does not read them: the start logs one warning with their count and leaves those Secrets unset. Move each with the `age` tool. The value never touches a disk or a terminal:
 
 ```sh
 for file in /secrets/*.age; do

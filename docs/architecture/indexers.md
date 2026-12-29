@@ -14,13 +14,13 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 ## What an Adapter is
 
 ### A Tracker is read through an Adapter, and nothing else
-**Chose:** a Tracker names its `adapter`. There is no choice of protocol. The `tracker` kind lives in `bowerbird-indexers`. A file that still has `protocol`, `api_key` or `categories` is refused for an unknown field.
+**Chose:** a Tracker names its `adapter`. There is no choice of protocol. The `tracker` kind lives in `bowerbird-indexers`.
 **Over:** Torznab as a protocol of its own beside Adapters; the kind in core.
 **Because:** Torznab is an Adapter too, like UNIT3D and NexusPHP. A second protocol costs a crate, fields hidden per protocol in Settings, and checks that keep each protocol's fields off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
 **Revisit if:** an Adapter cannot describe a site's answers.
 
 ### Adapters convert, Bowerbird fetches
-**Chose:** an Adapter is pure functions. `feed_request(feed)` and `search_request(query)` describe a Site request. `parse(response)` returns a Listing page. Its header is data, checked when the Config item is saved. The Adapter says only if there is a `next` page. Bowerbird reads at most 10 pages a poll, and the Tracker's `pages_per_search` a search.
+**Chose:** an Adapter is pure functions. `feed_request(feed)` and `search_request(query)` describe a Site request. `parse(response)` returns a Listing page. Its header is data, checked when the Config item is saved. The Adapter says only if there is a `next` page. Bowerbird [decides how many it reads](trackers.md#a-feed-is-paged-back-to-a-cursor).
 **Over:** an Adapter that fetches through a host function; a declarative format like Cardigann's.
 **Because:** an Adapter that never sends cannot break the Rate limit, loop over a site or see a Secret. A fetch inside a Script would also escape its wall-time check ([plugins.md](plugins.md#wall-time-is-checked-between-operations)).
 **Revisit if:** a site needs a conversation that a request and its answer cannot describe. A form sign-in is one, and `login` describes it one request at a time ([trackers.md](trackers.md#signing-in)).
@@ -69,7 +69,7 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 ### Agents add Adapters through operations alone
 **Chose:** an agent reads `adapter_contract`, checks with `adapter_check` on recorded answers, tests one page live with `indexer_test`, and saves an `adapter` Config item. The Adapter runs on the same host and under the same limits as a shipped one. [adapters.md](../adapters.md) walks through it with a made-up site, and a test runs every block on that page.
 **Over:** shipped Adapters only; a store or folder of its own for added ones; a version field.
-**Because:** a person can then use any site without waiting for a new Bowerbird. Config already has one write path, which logs its Caller. The contract only grows, so there is no version to check. The guide's site is made up, so it proves nothing about a real site, only that the page matches the operations.
+**Because:** a person can then use any site without waiting for a new Bowerbird. Config already has one write path, which logs its Caller. The contract only grows, so there is no version to check.
 **Revisit if:** a site needs what the contract lacks, such as a host function or a sign-in `login` cannot describe. Add it to the contract.
 
 ### Who saved an Adapter is read from the event log
@@ -142,7 +142,7 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 ### Every show is searched as `show`
 **Chose:** a Search query's `kind` is `film` or `show`, and a header's `search` lists those two. A show tagged `daily` or `anime` says so through `air_date` or `absolute`. An Adapter reads those, and `episode_tag` does it for them.
 **Over:** a header field for the numberings a site can search by; Kinds for daily shows and anime.
-**Because:** every shipped Adapter already turns `air_date` and `absolute` into words, and a site that cannot use them still finds the name. While `anime` was a Kind of its own, no header listed it, so no Tracker was ever asked for one.
+**Because:** every shipped Adapter already turns `air_date` and `absolute` into words, and a site that cannot use them still finds the name.
 **Revisit if:** a site answers a search by air date or Absolute number with junk that costs its quota.
 
 ### An Adapter names its Search terms
@@ -226,14 +226,7 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Revisit if:** a recorded test must prove a host that only the Tracker's `url` allows.
 
 ### A save checks the Adapter before the store's write
-**Chose:** `check_save` runs the fixtures before `Config::save` takes the store's one connection. It judges the Trackers as the same save leaves them.
-
-| The save | A header or source problem | A failing fixture |
-|---|---|---|
-| Changes an Adapter that a Tracker that is on uses | refused | refused |
-| Changes any other Adapter | refused | saved, with its `problems` in the answer |
-| Turns a Tracker on, or moves one that is on to this Adapter | refused | refused, on the Tracker's `adapter` |
-| Edits a Tracker already on over it | not checked | not checked |
+**Chose:** `check_save` runs the fixtures before `Config::save` takes the store's one connection. It judges the Trackers as the same save leaves them. [adapters.md](../adapters.md#what-a-save-checks) says what it refuses. A Tracker already on over the Adapter is not checked when it is edited.
 
 Activity reads the hosts a save added from the `values` of `config.updated`.
 **Over:** running fixtures inside the save's store call; checking every Tracker that is on; a stored field for added hosts.
@@ -251,13 +244,13 @@ Activity reads the hosts a save added from the `values` of `config.updated`.
 **Revisit if:** agents test many ids they throw away, and the leftover limits clutter `rate_limit_keys`.
 
 ### A look gets a page with no Adapter
-**Chose:** `indexer_test` takes `look`, a path below the Tracker's `url`. It goes out as an Adapter's request does: same hosts, Rate limit, quota, size limit and sign-in, no redirect followed, a marker in it filled. A Tracker whose `adapter` does not exist gets a stand-in with no variables, sign-in or other hosts, so it is asked as a stranger. The page is kept as an answer to `feed_request`, which `adapter_check` and `adapter_fixture_keep` take.
+**Chose:** `indexer_test` takes `look`, a path below the Tracker's `url`. It goes out as [an Adapter's request does](../adapters.md#look-at-a-page-before-there-is-an-adapter), with a marker in it filled. A Tracker whose `adapter` does not exist gets a stand-in with no variables, sign-in or other hosts, so it is asked as a stranger. The page is kept as an answer to `feed_request`, which `adapter_check` and `adapter_fixture_keep` take.
 **Over:** a tool of its own; a full address; an Adapter that throws on purpose, whose test reads as a failure.
 **Because:** an agent must see a sign-in form and a list before it can write `login` and `parse`. The path is joined as `url(base, path)` joins it, so it cannot name another host.
 **Revisit if:** agents need a page on another of the site's hosts before the Adapter exists.
 
 ### The last Site responses stay in memory, for repair
-**Chose:** each Adapter Indexer keeps its last 4 Site requests and responses, with bodies cut at 256 KB. `indexer_response` reads them: all, one with `index`, or a part of each body with `offset` and `length`. `indexer_test` adds the fields read for each Listing, and for a dropped one its reason, field and value. A page that fails names the Adapter, `parse`, the field and the value. `date` hands back text it cannot read, so the Listing is dropped as `bad_published_at` with that text shown.
+**Chose:** each Adapter Indexer keeps its last 4 Site requests and responses, with bodies cut at 256 KB. [`indexer_response`](../adapters.md#look-at-a-page-before-there-is-an-adapter) reads them. `indexer_test` adds the fields read for each Listing, and for a dropped one its reason, field and value. A page that fails names the Adapter, `parse`, the field and the value. `date` hands back text it cannot read, so the Listing is dropped as `bad_published_at` with that text shown.
 **Over:** storing responses; `date` returning `()`, which drops the Listing with no value to show.
 **Because:** a repair needs what `parse` saw, and a stored copy would outlive its use. Responses are marked before anything sees them. What is kept also has every parameter with a secret-like name redacted (`passkey=`, `rsskey=`), since a page, or a request as it was written, can carry a key that Bowerbird was never given. Once an Adapter or Tracker names such a key, the kept answers are marked again before they are read. A key under any other name can still be there, so a fixture still goes through the scrubber.
 **Revisit if:** a repair needs a response from before a restart.
