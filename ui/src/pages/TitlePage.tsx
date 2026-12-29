@@ -8,7 +8,6 @@ import { FormHold } from "../form-hold";
 import { FileCopies } from "../file-copies";
 import { keepChange } from "../file-keep";
 import { Help, tipText } from "../help";
-import { leastWait } from "../least-wait";
 import { named, touchesTitle, type LiveMessage } from "../live";
 import { duplicateOf } from "../organizer";
 import { isWantable } from "../rematch";
@@ -16,15 +15,14 @@ import { Link, redirect, useLocation } from "../router";
 import type { Before } from "../save-cancel";
 import { asks } from "../scope-adding";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
-import { TitleSizes, useAim } from "../size-slider";
+import { TitleSizes } from "../size-slider";
 import { TableRow } from "../table-row";
-import { MatchDialog, MoveDialog, RemoveDialog, useRoots } from "../title-dialogs";
-import { changesOf, draftedWords, editName, pending, seasonPicked, settingsOf, unsent, wantedAfter, type EditKey, type TitleEdits } from "../title-draft";
+import { DeleteSeasonsDialog, MatchDialog, MoveDialog, RemoveDialog, useRoots } from "../title-dialogs";
+import { changesOf, deletesFiles, pending, seasonPicked, stillRefused, unsent, wantedAfter, type Refused as RefusedEdits, type TitleEdits } from "../title-draft";
 import { TitleName, useAttempt, useSearchPlan, type HeadPanel } from "../title-head";
 import { TitleLines } from "../title-lines";
 import { TitlePick } from "../title-pick";
-import { TitlePreviewDialog } from "../title-preview";
-import { planSave, saveTitle, type Refused as RefusedEdits, useLooks } from "../title-save";
+import { planDeletes, saveTitle, useLooks, usePlanned } from "../title-save";
 import { SeasonTable } from "../title-seasons";
 import { Refused } from "../title-refused";
 import { TitleSide } from "../title-side";
@@ -128,20 +126,18 @@ function Removed({ got }: { got: TitleReadOutput }) {
   );
 }
 
-const editAt = (edits: TitleEdits, key: EditKey) => (key.startsWith("season.") ? edits.seasons?.[Number(key.slice("season.".length))] : edits[key as keyof TitleEdits]);
-
-/** The page over its draft: nothing is sent until Preview's Save, but for Search, Cancel…, Want it again and Remove…. */
+/** The page over its draft: nothing is sent until Save, but for Search, Cancel…, Want it again and Remove…. */
 function Drafted({ got }: { got: TitleReadOutput }) {
   const { title, seasons, media_files: files, want } = got;
   const show = isShow(title.kind);
   const [typed, setTyped] = useState<TitleEdits>({});
   const edits = pending(got, typed);
-  const [refused, setRefused] = useState<RefusedEdits>({});
+  const [saveRefused, setRefused] = useState<RefusedEdits>({});
+  const planned = usePlanned(got, edits);
+  const refused = { ...planned.refused, ...saveRefused };
   const [panel, setPanel] = useState<HeadPanel>();
-  // With the edits it was asked for: the Live stream may settle one meanwhile.
-  const [previewing, setPreviewing] = useState<{ of: TitleEdits; plan?: TitleUpdateOutput; refused?: [string, string][]; answer: (go: boolean) => void }>();
+  const [deleting, setDeleting] = useState<{ deleted: TitleUpdateOutput["deleted"]; answer: (go: boolean) => void }>();
   const roots = useRoots();
-  const aim = useAim(got);
   const close = () => setPanel(undefined);
   // `?pick=`, a season and episode as `2.5`: a cancel's Choose another, from this page or another.
   const { path, query } = useLocation();
@@ -154,27 +150,20 @@ function Drafted({ got }: { got: TitleReadOutput }) {
   }, [askedToPick, path]);
   const setEdits = (next: TitleEdits) => {
     setTyped(next);
-    // A refusal is about the value it was given.
-    setRefused((now) => Object.fromEntries(Object.entries(now).filter(([key]) => editAt(next, key as EditKey) === editAt(edits, key as EditKey))));
+    setRefused((now) => stillRefused(now, edits, next));
   };
   const edit = (change: TitleEdits) => setEdits({ ...edits, ...change });
-  /** Answers whether to save, once the person has read what that does. */
-  const preview: Before = async (shown) => {
-    let answer = (_go: boolean) => {};
-    const answered = new Promise<boolean>((resolve) => (answer = resolve));
-    setPreviewing({ of: edits, answer });
-    // Cancel answers before the plan does.
-    const asked = await Promise.race([answered.then(() => undefined), leastWait(planSave(got, edits))]);
-    if (!asked) return false;
-    const { plan, refused: said } = asked;
-    setRefused(said);
-    if (!plan) {
-      setPreviewing({ of: edits, refused: Object.entries(said).map(([key, why]) => [editName(edits, key as EditKey), why ?? ""]), answer });
+  /** A Save that deletes files asks first; every other goes at once. */
+  const confirm: Before = async (shown) => {
+    if (!deletesFiles(edits)) return true;
+    const asked = await planDeletes(got, edits);
+    if ("refused" in asked) {
+      setRefused(asked.refused);
       return "refused";
     }
+    if (asked.deleted.length === 0) return true;
     shown();
-    setPreviewing({ of: edits, plan, answer });
-    return answered;
+    return new Promise<boolean>((answer) => setDeleting({ deleted: asked.deleted, answer }));
   };
   const save = async () => {
     const { saved, refused: said } = await saveTitle(got, edits);
@@ -193,14 +182,9 @@ function Drafted({ got }: { got: TitleReadOutput }) {
     setTyped({});
     setRefused({});
   };
-  const answer = (go: boolean) => {
-    previewing?.answer(go);
-    setPreviewing(undefined);
-  };
   const parts = seasons.flatMap((group) => group.parts ?? []);
   const again = wantableAgain(got.file_incomplete);
   const gone = !show && parts[0]?.state === "skipped" ? got.file_gone.find((warning) => warning.parts.some(({ id }) => id === parts[0].id)) : undefined;
-  const film = edits.move?.folder && !show && edits.move.files.length === 1 ? edits.move.files[0].path.slice(edits.move.folder.length + 1) : undefined;
   const profileId = edits.profile ?? title.profile_id;
   const wanted = wantedAfter(got, edits);
   const looks = useLooks(got, edits);
@@ -227,8 +211,7 @@ function Drafted({ got }: { got: TitleReadOutput }) {
         <DraftProvider
           edits={{
             changes: changesOf(edits).length,
-            submit: "Preview",
-            before: preview,
+            before: confirm,
             save,
             cancel,
           }}
@@ -252,7 +235,7 @@ function Drafted({ got }: { got: TitleReadOutput }) {
           )}
           <TitleSizes got={got} profileId={profileId} />
           {show && seasonTable}
-          <TitleLines got={got} edits={edits} looks={looks} refused={refused} again={again} onEdit={edit} onPanel={setPanel} />
+          <TitleLines got={got} edits={edits} looks={looks} refused={refused} planned={planned} again={again} onEdit={edit} onPanel={setPanel} />
           {/* None of these is part of the draft: a refused field here holds no Save. */}
           <FormHold>
             {want && <Refused title={title} parts={parts} want={want} />}
@@ -267,11 +250,17 @@ function Drafted({ got }: { got: TitleReadOutput }) {
           </div>
         </DraftProvider>
       </div>
-      {previewing && (
-        <TitlePreviewDialog plan={previewing.plan} refused={previewing.refused} settings={previewing.plan ? settingsOf(got, previewing.of, previewing.plan, aim) : []}
-          // As the Download line: a running Download or a picked Release stands there instead.
-          looks={!previewing.plan || previewing.of.release || got.downloads.length > 0 ? undefined : draftedWords(got, previewing.of, previewing.plan.looks)}
-          deletes={Object.values(previewing.of.seasons ?? {}).some((season) => season.delete)} film={film} copies={previewing.of.move?.copies} onSave={() => answer(true)} onCancel={() => answer(false)} />
+      {deleting && (
+        <DeleteSeasonsDialog
+          title={title}
+          deleted={deleting.deleted}
+          onConfirm={() => deleting.answer(true)}
+          onClose={() => {
+            // After a confirm this answers nothing.
+            deleting.answer(false);
+            setDeleting(undefined);
+          }}
+        />
       )}
       {panel && "pick" in panel && (
         <TitlePick

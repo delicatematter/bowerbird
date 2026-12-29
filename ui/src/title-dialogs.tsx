@@ -1,4 +1,4 @@
-// The dialogs a Title's page and its Want's page open: Move to, Change match and Remove.
+// The dialogs a Title's page and its Want's page open: Move to, Change match, Remove, and the one before a save that deletes.
 import { useEffect, useState } from "react";
 import { call } from "./api";
 import { ButtonPrimary, ButtonSecondary } from "./button";
@@ -9,10 +9,10 @@ import { MatchList, useMatchSearch } from "./match-list";
 import { Modal } from "./modal";
 import { heldRunningSeconds } from "./rematch";
 import { navigate } from "./router";
-import { movedAs } from "./title-draft";
+import { movedAs, seasonsSaid } from "./title-draft";
 import { placesOf } from "./title-places";
-import type { Found, OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleDeleteOutput } from "./types";
-import { DELETING_LABEL, countOf, filesMoved, isShow, saveRefusalWords, removeWords, sizeLabel, withoutYear, shownError } from "./words";
+import type { Found, OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleDeleteOutput, TitleUpdateOutput } from "./types";
+import { DELETING_LABEL, countOf, filesMoved, isShow, saveRefusalWords, removeWords, seasonLabel, sizeLabel, withoutYear, shownError } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
 
@@ -200,6 +200,24 @@ export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; 
       )}
       {plan && <HitAndRuns lines={plan.hit_and_run} />}
       {refused && TRANSIENT.includes(refused.kind) && <ErrorBox error={refused} />}
+    </ConfirmDialog>
+  );
+}
+
+/** Asked before a save that deletes files of seasons, and only about those. */
+export function DeleteSeasonsDialog({ title, deleted, onConfirm, onClose }: { title: Pick<Title, "name" | "year">; deleted: TitleUpdateOutput["deleted"]; onConfirm: () => void; onClose: () => void }) {
+  return (
+    <ConfirmDialog title={`Delete ${seasonsSaid(deleted.map(({ season }) => season))} of ${withoutYear(title.name, title.year)}?`} className="remove-dialog" action="Save and delete" onConfirm={onConfirm} onClose={onClose}>
+      <div className="dialog-scroll">
+        {deleted.map(({ season, folder, files, bytes }) => (
+          <div key={season} className="remove-files">
+            <p>
+              Permanently deletes {seasonLabel(season).toLowerCase()}, {countOf(files, "file")}, {sizeLabel(bytes)}:
+            </p>
+            <PathName path={folder} />
+          </div>
+        ))}
+      </div>
     </ConfirmDialog>
   );
 }

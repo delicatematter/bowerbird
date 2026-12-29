@@ -176,4 +176,4 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Tag Preview | Which Titles a save of Tag rules changes, for all Titles or new ones only, with a switch that moves files. `TagLine` is one Title's Tags as they change ([rule 78](design-language.md#lists-and-tables)) | `useTagPreview`, `saveOf`, `TagLine` from `tag-preview.tsx` |
 | Why these Tags | What gave or removed each of a Title's Tags | `WhyTags` from `title-tags-why.tsx` |
 | List Preview | How many Titles a List would ask for, and why the rest are left | `useListPreview`, `ListPreviewDialog` from `list-preview.tsx` |
-| Title Preview | What a Title page's save will do, and nothing it will not; red Save and delete when files go | `TitlePreviewDialog` from `title-preview.tsx` |
+| Delete seasons | Asked before a Title page's save that deletes files: the seasons, their folders and the size, with a red Save and delete | `DeleteSeasonsDialog` from `title-dialogs.tsx` |
