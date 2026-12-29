@@ -368,30 +368,3 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Over:** storing the last reading; a total of free space.
 **Because:** a stored reading is stale the moment a download lands, and a hung mount must not hang the page. Two Media paths on one filesystem or one ZFS pool report the same free bytes, and datasets have different filesystem ids, so a sum would count the room twice.
 **Revisit if:** people want one free figure for the Library; it needs the pool, not the path.
-
-## Tags
-
-### Every Tag comes from an Automation or a person
-**Chose:** `TitleRecord` maps each Tag to its origin, `automation`, `added` or `removed`. What gives them is in [automations.md](automations.md#what-a-run-leaves). The record keeps the source's facts, so a run needs no lookup. `removed` hides a Tag an Automation would give. `classifier` and `rule` are what older builds stored, and read as an Automation's.
-**Over:** a fixed Classifier in code; a plain list of Tags.
-**Because:** a person can read what gives a Tag and turn it off, and a person's correction must outlast every refresh.
-**Revisit if:** Tags need history.
-
-### Tags say what a Title is, not where it comes from or who made it
-**Chose:** no shipped Automation tags a country, studio, network or Kind. A person's can.
-**Over:** showing them apart.
-**Because:** beside `documentary` or `standup`, `us` and a studio name read as noise. A Media path and a Tracker already tell films from shows by their Kind.
-**Revisit if:** many people write an Automation for the same network or country.
-
-### A field a Title gains from the source fills at its next refresh
-**Chose:** a new `TitleRecord` field the source serves, such as `genre`, is empty on stored Titles until their next match or refresh. A released film, or a show whose Want is done with `future` off, is refreshed only when a person asks.
-**Over:** filling it at open; a lookup per stored Title.
-**Because:** stored records only grow, and a read must take the old shape as it is. A lookup per Title would spend a metadata call on each.
-**Except:** `facts`, which conditions read. `want::due_at_any_age` makes each Title without them due once, at the pace of the other refreshes.
-**Revisit if:** a field must be there for every Title at once.
-
-### A Tag a person adds holds at most 40 characters, checked only where it is added
-**Chose:** `title_update` and `title_create` refuse a Tag over 40 characters in its saved form. Reading a Tag, an Import's labels and a fact a rule adds are not limited. One case file, `tag_forms.json`, holds the page's `tagOf` and limit to Rust's.
-**Over:** the limit inside `Tag::new`; the page sending what was typed and showing the saved form after.
-**Because:** a check on read would stop a stored longer Tag from decoding, and an Import refusing a label would drop the item. Showing the saved form before Add is the only way a person sees the rewrite in time, and asking the server on every key costs a round trip per key. The case file catches a difference only where it holds a case, so each place JavaScript and Rust differ gets one (a final `Σ`).
-**Revisit if:** a longer Tag from an Import or a fact is a problem in practice, or the page's form and the saved one differ for a Tag in use.

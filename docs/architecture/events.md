@@ -7,7 +7,7 @@ Everything that happens in Bowerbird is one Event in one log, and Activity, othe
   <img src="../diagrams/events-light.svg" alt="A change writes an Event to the log and wakes the bus. Three readers then read the log in order, each from its own cursor: a Sink tells Jellyfin or Plex and moves its cursor only once that server took it, the Live stream sends Events to the browser, and an agent pages through event_list. Progress goes past the log as a Nudge, to the browser only. A Nudge that is lost makes the browser reload its pages.">
 </picture>
 
-The log is the source; the bus only says "look again". Every reader keeps its own place in the log (a cursor), so a restart or a slow receiver loses nothing. Progress that nobody needs later is a Nudge: it goes to open pages and is never logged.
+The log is the source; the bus only says "look again". Every reader keeps its own place in the log (a cursor), so a restart or a slow receiver loses nothing.
 
 ## Reading the log
 
@@ -20,7 +20,6 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Chose:** each Sink keeps a cursor in `sink_cursor` and reads Events from the log in order. The bus and a 10 s poll wake it. Each Event is delivered at least once.
 **Over:** sending straight from bus messages.
 **Because:** Events written just before a restart still go out. The cost: one cursor write per batch read.
-**Revisit if:** there are so many Events that the cursor writes show.
 
 ### The Live stream reads the log, like a Sink
 **Chose:** `GET /api/v1/live`, behind sign-in, reads the log after its cursor (`after` or `Last-Event-ID`).
@@ -38,10 +37,9 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Chose:** every 10 s a stream runs its Session or Token through `Auth::verify`, the check every request passes, and ends when it fails. The browser's reconnect then gets 401 and the tab goes to Sign-in.
 **Over:** a check before each Event; closing a User's streams from sign-out, a new password, `user_remove` and `token_remove`.
 **Because:** it is one store read per stream every 10 s. With one check for everything, a new way to end a credential cannot miss the stream. The cost: Events from the last 10 s or less still reach it.
-**Revisit if:** that window matters.
 
 ### An Event that does not decode is skipped
-**Chose:** a row this build cannot decode is skipped, with an error in the program's log each time. `event_list`, the Live stream and Sinks never see it. `event_list`'s `total` and offsets still count it. An Event kind this build renamed before v1 is neither read nor counted: a name without a dot is an older build's.
+**Chose:** a row this build cannot decode is skipped, with an error in the program's log each time. `event_list`, the Live stream and Sinks never see it. `event_list`'s `total` and offsets still count it.
 **Over:** failing the read; serving the row as an `unreadable` Event every reader must handle.
 **Because:** one bad row once failed every `event_list` page and stopped every Sink at that row for good. Skipping limits the damage of a mistake; it does not allow one. An Event embeds whole served structs, so a required field added to `Title`, `Want`, `Part` or `Warning` breaks every older Event ([rust.md](../conventions/rust.md#stored-records)).
 
@@ -95,7 +93,6 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 - A revoked or expired Token: from its `credential` row, kept as long as Events are ([auth.md](auth.md#one-table-of-credentials)).
 - A removed User: from the `user.removed` Event, the one Event that stores a name on purpose, because no row is left.
 - That User's Tokens, removed with them: from `token.added`.
-- A User removed before `user.removed` existed shows by id.
 
 ### Who an Event names is who asked, not what followed
 **Chose:** an Event an operation logs carries its Caller as `by`, for everything the call itself did. A Warning answered `remove` names the person on its `title.removed` too. What Bowerbird does later on its own names no one: a refresh's rename, a scan adding files, the worker's matches. So `by` is an `Option` only on the kinds Bowerbird also logs when it acts alone.
@@ -120,14 +117,10 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 ## What was watched
 
 ### Watch data is one whole pass, matched by ids
-**Chose:** the `watch_sync` Schedule runs every 6 hours, and at once when a server's `sync_watch_data` turns on. It replaces the `watched` table whole, and only when every call worked.
+**Chose:** each `watch_sync` run reads everything and replaces the `watched` table, by the rules in BEHAVIORS.md 8.44.
 
 - For Jellyfin it calls `GET /Users`, then per user `GET /Items` for films and episodes, played or not, 500 a page, then `GET /Items?Ids=` for the shows those episodes belong to.
-- A Title matches an item by the ids both hold, none differing.
 - An episode matches by TheTVDB's id when both hold one, else by season and number.
-- A pass that goes past 1,000 pages for one user stops as failed.
-- A Title a player lists and nobody played has a row that says so. Automations read it; pages count it as not watched.
-- Plex gives the plays of every account to the token of its owner.
 
 **Over:** reading each Title's item on its own; merging a pass into the rows before; keeping the rows a failed pass did not reach.
 **Because:** one paged read per user is a few calls for any Library. Only a whole pass removes a play someone took back in the player, and a half-read pass would read as never watched. Names collide; ids do not.

@@ -179,7 +179,7 @@ The first cause that holds is given. A kept search that would take nothing then 
 | Order | Cause | When |
 |---|---|---|
 | 1 | Not wanted | no Title has the ids, the Want is canceled, or its Scope leaves the Part out |
-| 2 | Not matched | the Want waits for a metadata match |
+| 2 | Looking up | the Want waits for a metadata match |
 | 3 | Not listed | no Part has the episode yet |
 | 4 | Not wanted | the Want looked for nothing better than the file held at their grab |
 | 5 | Refused | one of the Part's Refusals names their Release |

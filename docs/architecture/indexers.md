@@ -195,12 +195,6 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Because:** on some sites a file named for the dub alone holds the original audio too, and the name does not say so. The file's audio tracks decide after the download. Only the parser reads the languages in a name, so the Adapter cannot tell per Listing.
 **Revisit if:** many such downloads are refused as `wrong_language`.
 
-### A Release's id holds the site's own id
-**Chose:** `ReleaseId::with_site_id` hashes the Tracker's id, the name and, when the Listing has one, its `site_id`. Without one, or with one over 8,192 bytes, the hash is exactly `ReleaseId::of`'s. The code calls this rule C.
-**Over:** Tracker and name alone; Tracker and `site_id` alone.
-**Because:** every distinct torrent needs its own id. By name alone, a new upload under the same name reads as already seen. By `site_id` alone, a renamed torrent keeps its old verdict, and a reused id hides a new torrent for 14 days.
-**Revisit if:** a site changes the id of the same torrent.
-
 ## Fixtures and checks
 
 ### A fixture is a Site response with what it should yield

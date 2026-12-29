@@ -7,7 +7,7 @@ An operation is one thing Bowerbird can do, defined once and served as both REST
   <img src="../diagrams/operations-light.svg" alt="Each crate registers its operations in one registry, and the registry is served twice, as REST and as MCP. A call names its Caller, then its input is checked: an unknown field is refused by name. Then the operation runs. A read answers one page. A write that changed something says what it did, and logs an Event. A write that changed nothing answers change null and logs nothing.">
 </picture>
 
-Each crate registers its operations in one registry, and REST and MCP both read it. A call is checked against the operation's schema, then run. A read answers a page. A write says what it did, or that there was nothing to do.
+Each crate registers its operations in one registry, and REST and MCP both read it. A call is checked against the operation's schema, then run.
 
 ## One registry, two surfaces
 
@@ -26,7 +26,6 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Chose:** an operation holds what it needs (store, clients) as fields. `CallContext` holds only what belongs to one call.
 **Over:** one `App` struct with every handle, passed to every call.
 **Because:** core cannot name types from crates that depend on it, and every pull request would edit that struct.
-**Revisit if:** many operations need the same long list of handles.
 
 ### Surfaces outside core
 **Chose:** `bowerbird_http::rest` and `bowerbird::mcp`, outside core.
@@ -110,11 +109,9 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Revisit if:** an agent picks the wrong tool because a moved sentence no longer tells two apart: put that sentence back.
 
 ### Each tool has a class
-**Chose:** every operation has a `ToolClass`: Read, Live read, Settings, Download, Files or Person. The MCP hints follow from it.
+**Chose:** every operation has a `ToolClass`: Read, Live read, Settings, Download, Files or Person. The MCP hints follow from it ([how](../agents.md#every-tool)).
 
 - A write that names no class is Files, the most dangerous.
-- `destructiveHint` is true for Download and Files, and for the few others that delete for good, such as `secret_remove`.
-- `openWorldHint` is true where the call, or what it starts, reaches another service.
 - [The guide for agents](../agents.md) lists every tool under its class. A test compares its table with the registry.
 
 **Over:** `readOnlyHint` alone; the class in each description.
@@ -163,8 +160,8 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 
 ### Events leave by `event_list`, not pushed
 **Chose:** a reader of every Event follows `event_list` and keeps its own cursor, as the operation's description says.
-**Over:** a Sink that POSTs each Event to a receiver, signed, with retries.
-**Because:** a reader that pulls needs no receiver, signing, retries or delivery state in Bowerbird. An agent reads the log the same way.
+**Over:** a Sink that POSTs each Event to a receiver.
+**Because:** a reader that pulls needs no receiver, and its cursor is the only delivery state. An agent reads the log the same way. To be told of one step, a person sends a webhook from an Automation ([automations.md](automations.md#webhooks)).
 
 ## Writes
 
@@ -181,7 +178,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Revisit if:** a repeat must redo something, such as retrying a match: give that its own operation.
 
 ### A search that would search nothing says why
-**Chose:** `title_search` on a Title it cannot search starts nothing and answers `not_searched`, the reason word (`no_tracker`, `not_matched`, `read_only`, `not_loaded`, `no_place`, `canceled`, `quota_spent`, `rate_limited`). It does so for a plan too. Each Want as served carries the same word from the same rule (`NotSearched::of`), and the pages read it.
+**Chose:** `title_search` on a Title it cannot search starts nothing and answers `not_searched`, the reason word (`NotSearched`). It does so for a plan too. Each Want as served carries the same word from the same rule (`NotSearched::of`), and the pages read it.
 **Over:** a 409; a Job started only to fail; a page that works it out from `tracker_list` or the Media path's state.
 **Because:** an agent that asked why nothing downloads had to piece it together from four other operations. A search that cannot run is a state with a name, not a failure.
 **Revisit if:** an answer must say which Parts it would search once the reason clears.

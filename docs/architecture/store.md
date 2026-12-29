@@ -23,13 +23,12 @@ The start takes a lock, checks the tables, adds what is missing, and rewrites a 
 **Revisit if:** a source needs its own lifetime per response (`Cache-Control`), or a cache grows so fast between sweeps that it matters.
 
 ### No Backups of its own
-**Chose:** whatever backs up the machine backs up Bowerbird.
+**Chose:** whatever backs up the machine backs up Bowerbird (BEHAVIORS.md 9.5).
 
-- Back up the state folder and the secrets folder. Back up the key folder apart from them.
 - The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm`, `config/` and the settings files. The cache folder can be lost.
-- Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant.
+- A snapshot (ZFS, btrfs, LVM) must take all three database files at one instant.
 
-**Over:** a `backup` Schedule and its operations (removed).
+**Over:** a `backup` Schedule and its operations.
 **Because:** it is not a core job. A copy of a live database, or of its three files at different moments, can be broken.
 **Revisit if:** people run Bowerbird where nothing backs up the disk.
 
@@ -49,14 +48,10 @@ Each document kind has its own read and write functions, over `record::get` and 
 **Revisit if:** a needed change is one no reader rule can read.
 
 ### A newer build keeps the stored state
-**Chose:** what may change, and how:
-
-- A stored struct changes by the reader rules in [rust.md](../conventions/rust.md#stored-records).
-- A `tables.sql` only adds: an index, or a table that reads sensibly while empty on an older store.
-- A change to an existing table's columns or keys, or one Rust cannot read, is agreed with the maintainers before it is written.
+**Chose:** stored structs and `tables.sql` change only by the rules in [rust.md](../conventions/rust.md#stored-records).
 
 `crates/bowerbird/tests/kept_state.rs` guards this. It starts the current binary on the [fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md), a store an older build wrote, and reads it through REST. When it fails, the reader is wrong, not the fixture. The fixture is captured again only at a planned, announced reset.
-**Over:** numbered migrations; a wipe at each shape change; no upgrade test.
+**Over:** a wipe at each shape change; no upgrade test.
 **Because:** an upgrade must never cost people their state. The fixture stands in for their stores: capturing it again hides the very change that would refuse them.
 
 A key in a Config item or in `settings.yaml` is not a stored record: a removed or renamed one refuses the start unless the start rewrites it ([settings.md](settings.md#a-key-no-field-names-refuses-the-start)).
@@ -108,7 +103,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 | `Store::read` | the first free of four `query_only` ones; each call sees one snapshot | what a page reads, like `title_list`, `title_read` and `release_rank` |
 
 **Over:** one connection for everything; one reader; a pool (`r2d2`); `tokio-rusqlite`.
-**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. The sign-in check has its own, or every small call waits for the slowest write. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side. Four, because a Title's page sends several reads at once. The cost: a fifth waits. A test that traces statements beside background reads traces every connection (`Store::on_each_connection`), as its read may take any reader.
+**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. The sign-in check has its own, or every small call waits for the slowest write. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side. Four, because a Title's page sends several reads at once. The cost: a fifth waits.
 **Revisit if:** five long reads often run at once.
 
 ### What the whole Library is judged from is kept until it changes

@@ -23,13 +23,13 @@ A Want is the standing request. It points at one Title, the film or show. A Titl
 
 The event log orders by its own `seq`, not by id, so a Sink's cursor never skips an Event committed after one with a later id. Jobs, Refusals and Media files order by id. A wall clock that steps back across a restart sorts their newer rows before older ones. That is rare, and only display order and which Job counts as a Part's last suffer.
 
-### A Release id is a hash of Tracker and name
-**Chose:** `ReleaseId::of`: SHA-256 of the Tracker's id and the file name as the site gives it, the first 101 bits in base 62.
-**Over:** the info hash; a hash of the link.
-**Because:** the same Release has the same id in Search results, on a Job, in a Refusal and in Events with nothing stored, and the name is known before the client is asked. The info hash is known only for some Releases and only after the client has the file. Links carry API keys and change.
+### A Release id is a hash of Tracker, name and the site's own id
+**Chose:** `ReleaseId::with_site_id`: SHA-256 of the Tracker's id, the file name as the site gives it and, when the site gives one, its own id of the torrent (`site_id`). The first 101 bits in base 62. The code calls this rule C.
+**Over:** the info hash; a hash of the link; Tracker and name alone; Tracker and `site_id` alone.
+**Because:** the same Release has the same id in Search results, on a Job, in a Refusal and in Events with nothing stored, and the name is known before the client is asked. The info hash is known only for some Releases and only after the client has the file. Links carry API keys and change. By name alone, a new upload under an old name reads as already seen. By `site_id` alone, a renamed torrent keeps its old verdict, and a reused id hides a new torrent for 14 days.
 
-A name is unique only on one Tracker, so the Tracker is in the hash. The same upload on two Trackers then has two ids, which is why Refusals still match by name across Trackers, and by the client's info hash. The cost: two different uploads with one name on one Tracker share an id. That is rare, since trackers refuse duplicate names, and a Refusal that matches both errs toward skipping.
-**Revisit if:** a Tracker lists distinct uploads under one name.
+A name is unique only on one Tracker, so the Tracker is in the hash. The same upload on two Trackers then has two ids, which is why Refusals still match by name across Trackers, and by the client's info hash. The cost: where the site gives no id, two uploads with one name share one, and a Refusal that matches both errs toward skipping.
+**Revisit if:** a site changes the id of the same torrent.
 
 ### Model types live in core
 **Chose:** `Want`, `Title`, `Part`, `Kind`, `Scope`, the states and `Event` in `bowerbird-core`. The store sits there too, behind the `sqlite` feature. `bowerbird-wants` maps them to rows.
@@ -49,14 +49,13 @@ A name is unique only on one Tracker, so the Tracker is in the hash. The same up
 **Chose:** `is_same` in `want.rs`, for `title_create`, match and `library_scan`:
 1. A TMDB, IMDb or TVDB id both sides carry decides alone.
 2. Without one, the year must be equal and the names must be equal under `bowerbird_core::title::comparable_without_year`, which drops a trailing "(2018)" that repeats the year. A show's year counts only when both sides have one.
-3. Show Kinds count as one.
 
-A Want reuses the Title, film or show, whatever Wants held it before, and sets its Kind.
+A Want reuses the Title, film or show, whatever Wants held it before.
 **Over:** name alone; refusing a Want whose Title is already on disk; a new show Title per Want.
 **Because:**
 - An id outlasts translated and changed names. Without one, only the year tells remakes apart, so a film Want without a year reuses nothing until a match gives it.
 - Reusing keeps the adopted files and Parts, so the Want is fulfilled by what the Library holds. A new show Title would download every episode again into the same folders.
-- A scan can only guess a show's Kind, and Sonarr's default folder name has no year. TheTVDB adds the year to a name it shares with an older show, and the folder parses without it.
+- Sonarr's default folder name has no year. TheTVDB adds the year to a name it shares with an older show, and the folder parses without it.
 
 **Revisit if:** remade shows whose folders carry no year get merged.
 
@@ -69,7 +68,6 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 ### New episodes join the one Want
 **Chose:** `future` is stored on the Want. A Want whose Scope may still grow (`Scope::closed`) stays while everything is held, and a refresh adds the new Parts to it. A Title with no Want takes no new Part.
 - A done Want stays, and so does a canceled one. A canceled one's Scope is empty (`Scope::nothing`), its held Parts stay `available` and the rest go `skipped`.
-- `title_read` finds the Title of a Want deleted before Wants stayed by that Want's id, from its last `title.completed` or `title.request_canceled`.
 - The Profile stays on the Title. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
 
 **Over:** `follow` on the Title, with a new Want for each batch of new episodes.
@@ -84,7 +82,7 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 **Revisit if:** two Wants need to share one Title.
 
 ### A Selection names whole seasons
-**Chose:** a Selection is every Part, or season numbers (and `seasonless`). An ask naming single episodes is refused. A stored `parts` list is read and dropped: `whole_seasons::round_down` rewrites those Wants once at open. A season wanted in every episode stays. One wanted in part goes, and its files stay.
+**Chose:** a Selection is every Part, or season numbers (and `seasonless`). An ask naming single episodes is refused. Older Wants that name episodes are rewritten once at open (BEHAVIORS.md 1.3).
 **Over:** single Part numbers beside the seasons; rounding up to the whole season; leaving the stored lists to be read forever.
 **Because:** people ask for a full season or nothing. Rounding up would download what nobody asked for, and a list read forever keeps the per-episode code. They are season numbers, not ids, since a Want can be scoped before any Part exists.
 **Revisit if:** people need one episode of a season often enough to ask for it.
@@ -120,7 +118,7 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 **Because:** a refresh writes the body whole, and a season has no body.
 
 ### "Locked" is a flag beside the Profile
-**Chose:** `title.locked`: no upgrades, as BEHAVIORS.md 2.10 defines it. `title_set_profile` sets the Profile and `title_update` Locked, each leaving the other, so the Title page shows two controls. `title.locked_chosen` marks one a person set, which an Import then leaves alone. `title_create` keeps it, because an ask names Parts and a Profile, not whether held files may be replaced. An Import sets it only for what Radarr or Sonarr hold unmonitored, with no Profile ([import.md](import.md)).
+**Chose:** `title.locked`: no upgrades, as BEHAVIORS.md 2.10 defines it. `title_set_profile` sets the Profile and `title_update` Locked, each leaving the other, so the Title page shows two controls. `title.locked_chosen` marks one a person set, which an Import then leaves alone. `title_create` keeps it, because an ask names Parts and a Profile, not whether held files may be replaced.
 **Over:** a `profile_decided` flag that also marks a chosen Profile; a reserved Profile id meaning none.
 **Because:** a Profile says what to download, Locked says not to upgrade what is held, and a person needs both. A reserved id would leak into every place that compiles or lists Profiles.
 **Revisit if:** something must tell a Profile a person chose from one a scan gave.

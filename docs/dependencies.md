@@ -18,7 +18,7 @@ What checks this:
 - `deny.toml` holds the allowed licenses and the banned crates.
 - `advisories.yml` checks for known vulnerabilities each day.
 
-The Risk column says who can publish it, and how many other crates or packages it pulls in, directly or not. Crates share most of those, so the numbers do not add up. The whole workspace links 282 crates on Linux, our own 17 included, counted in December 2026. Feature choices and their reasons are beside each crate in the root `Cargo.toml`.
+The Risk column says who can publish it, and how many other crates or packages it pulls in, directly or not. Crates share most of those, so the numbers do not add up. The whole workspace is 287 crates on Linux, our own 20 and those only tests use included (`cargo tree --workspace`, December 2026). Feature choices and their reasons are beside each crate in the root `Cargo.toml`.
 
 ## Rust crates
 
@@ -28,7 +28,7 @@ The Risk column says who can publish it, and how many other crates or packages i
 | `argon2` | Hashes passwords | Never write our own password hashing | RustCrypto team. 17 |
 | `aws-lc-rs` | TLS, OIDC signature checks, sealing Secrets, signing webhooks | Never write our own cryptography | AWS. C and assembly inside, built from source. 16 |
 | `axum` | The HTTP server | REST, MCP and the UI all sit on it | Tokio team. 63, most shared with `reqwest` |
-| `base64` | Session keys, PKCE, tokens | Small, but its edge cases sit in sign-in code | Two maintainers. 0 |
+| `base64` | Session keys, PKCE, tokens, webhook signatures | Small, but its edge cases sit in sign-in code | Two maintainers. 0 |
 | `bytes` | The body type in `instant-acme`'s client trait | The trait names this type, so ours would not fit | Tokio team. 0. axum links it already, so it adds nothing |
 | `flate2` | Gzip answers in the relay, and in tests | Compression is easy to get subtly wrong | Rust project. 6 |
 | `futures` | Streams, and waiting for many futures at once | Hand-written polling code is a source of hangs | Rust project. 15 |
@@ -47,7 +47,7 @@ The Risk column says who can publish it, and how many other crates or packages i
 | `rcgen` | The Let's Encrypt key, its request and the check's answer. The relay's test certificates | Certificates are DER, painful to write by hand | rustls team. 52 |
 | `regex` | Parses release names and folder names | Safe on hostile input: its time is bounded | Rust project. 4 |
 | `reqwest` | The HTTP client for trackers, download clients and metadata | TLS, proxies, redirects and pooling | One main maintainer (seanmonstar), used everywhere. 143, of which 14 are its own |
-| `rhai` | Runs Adapters | Agents add a site without a new build. A sandboxed language is a project of its own | Three publishers, a small team. 38, of which 16 are its own |
+| `rhai` | Runs Adapters and Automations | Agents add a site without a new build. A sandboxed language is a project of its own | Three publishers, a small team. 38, of which 16 are its own |
 | `rmcp` | The MCP server | The protocol still changes. This is its official Rust SDK | MCP project. New major versions come often. 70, of which 6 are its own |
 | `rusqlite` | The store, with SQLite built in | SQLite is the store. This is the safe way to call it | Two maintainers. SQLite is C. 19 |
 | `rustix` | Free disk space, filesystem type, renames that never overwrite, no core dumps | std has none of these, and calling libc needs `unsafe` | Bytecode Alliance. 4 |
@@ -99,6 +99,8 @@ Actions are pinned to a commit. Downloaded tools are pinned to a version and a c
 | `Swatinem/rust-cache` | Keeps compiled crates between runs | Knowing what to keep and prune is most of the work | **One maintainer.** What it restores goes into the build. Pinned to a commit, so a new version comes only through a pull request |
 | `cargo-deny` | Checks advisories, licenses and banned crates | It reads the RustSec database | Embark Studios |
 | `actions/upload-artifact`, `actions/download-artifact` | Hand each architecture's binary to the job that joins them | GitHub's artifact API is only for its actions | GitHub. See the binaries that ship |
+| `actions/attest` | Signs how the image was built and what it contains | The signature is made with the identity GitHub gives the run | GitHub. People check a release by what it signs |
+| `actions/configure-pages`, `actions/upload-pages-artifact`, `actions/deploy-pages` | Publish the site on GitHub Pages | They follow the API of Pages | GitHub. They carry the page people read |
 | `crane` | Builds and pushes images without Docker | Registry protocols and image formats | Google. Sees the registry token |
 | `nfpm` | Builds the deb and the rpm of a release | Two package formats, from one description | GoReleaser. Packs the binary that ships |
 | `createrepo_c`, `rpm` | Write the list of packages that dnf reads, and sign the rpm files | The formats are theirs | The distribution's packages |

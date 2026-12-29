@@ -161,6 +161,33 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 **Because:** a person can read, change and delete each one, and no page has to tell two kinds apart.
 **Given up:** an install that has them takes no later change to them.
 
+## Tags
+
+### Every Tag comes from an Automation or a person
+**Chose:** `TitleRecord` maps each Tag to its origin, `automation`, `added` or `removed`. The record keeps the source's facts, so a run needs no lookup. `removed` hides a Tag an Automation would give. `classifier` and `rule` are what older builds stored, and read as an Automation's.
+**Over:** a fixed Classifier in code; a plain list of Tags.
+**Because:** a person can read what gives a Tag and turn it off, and a person's correction must outlast every refresh.
+**Revisit if:** Tags need history.
+
+### Tags say what a Title is, not where it comes from or who made it
+**Chose:** no shipped Automation tags a country, studio, network or Kind. A person's can.
+**Over:** showing them apart.
+**Because:** beside `documentary` or `standup`, `us` and a studio name read as noise. A Media path and a Tracker already tell films from shows by their Kind.
+**Revisit if:** many people write an Automation for the same network or country.
+
+### A field a Title gains from the source fills at its next refresh
+**Chose:** a new `TitleRecord` field the source serves, such as `genre`, is empty on stored Titles until their next match or refresh.
+**Over:** filling it at open; a lookup per stored Title.
+**Because:** stored records only grow, and a read must take the old shape as it is. A lookup per Title would spend a metadata call on each.
+**Except:** `facts`, which conditions read. `want::due_at_any_age` makes each Title without them due once, at the pace of the other refreshes.
+**Revisit if:** a field must be there for every Title at once.
+
+### A Tag a person adds holds at most 40 characters, checked only where it is added
+**Chose:** `title_update`, `title_create`, a List and an Automation refuse a Tag over 40 characters in its saved form. Reading a Tag and an Import's labels are not limited. The page's `tagOf` writes the same form as Rust's `Tag::new`.
+**Over:** the limit inside `Tag::new`; the page sending what was typed and showing the saved form after.
+**Because:** a check on read would stop a stored longer Tag from decoding, and an Import refusing a label would drop the item. Showing the saved form before Add is the only way a person sees the rewrite in time, and asking the server on every key costs a round trip per key.
+**Revisit if:** a longer Tag from an Import is a problem in practice, or the page's form and the saved one differ for a Tag in use.
+
 ## The form
 
 ### The form's Script is made from it each time
