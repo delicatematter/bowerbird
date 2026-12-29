@@ -30,8 +30,8 @@ export type Saving = {
   run: (work: () => Promise<boolean>, before?: Before) => Promise<void>;
 };
 
-/** One save's state, for every button that sends it. */
-export function useSaving(): Saving {
+/** One save's state, for every button that sends it. `clear` takes a finished one's mark away. */
+export function useSaving(): Saving & { clear: () => void } {
   const [now, setNow] = useState<Saving["now"]>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -53,7 +53,7 @@ export function useSaving(): Saving {
     if (!saved) return;
     timer.current = setTimeout(() => setNow(undefined), CHECK_MS);
   };
-  return { now, run };
+  return { now, run, clear: () => setNow((last) => (typeof last === "object" ? undefined : last)) };
 }
 
 /**

@@ -105,7 +105,7 @@ function DialogScroll({ children }: { children: ReactNode }) {
   );
 }
 
-type PageParts = { title: ReactNode; summary?: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean; /** False: only the head's Save and Cancel, so a page draws one set. */ bottom?: boolean; /** Its Delete, last in the head. */ remove?: ReactNode };
+type PageParts = { title: ReactNode; summary?: ReactNode; /** Its button that can leave a mark calls `clearSave` when pressed: that mark would push the save's aside (rule 34). */ side?: (clearSave: () => void) => ReactNode; back: { to: string; label: string }; top?: boolean; /** False: only the head's Save and Cancel, so a page draws one set. */ bottom?: boolean; /** Its Delete, last in the head. */ remove?: ReactNode };
 
 /**
  * A thing with sections, on its own address: back to its list above the heading; Escape goes back there, and so does
@@ -146,7 +146,7 @@ export function FormPage(props: FormProps & PageParts & { changed: boolean; rese
           actions={
             (props.side || props.top || props.remove) && (
               <>
-                {props.side}
+                {props.side?.(saving.clear)}
                 {props.top && <Buttons {...props} saving={saving} actions={undefined} className="page-head-save" onCancel={cancel} />}
                 {props.remove}
               </>

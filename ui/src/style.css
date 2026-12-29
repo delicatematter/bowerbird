@@ -4399,12 +4399,9 @@ td .download .bar {
   gap: var(--space-4);
 }
 
-/* A Connect may stand before it: the save's mark has its own room, always held, for a cross and "Not saved". */
+/* Part of the head's row, so the save's mark takes the free room left of the whole row (rule 57). */
 .page-head-save {
-  position: relative;
-  margin-left: auto;
-  padding-left: 6.5rem;
-  align-self: center;
+  display: contents;
 }
 
 /* Room for its longest label, so a tick moves nothing beside it. */
@@ -8527,13 +8524,7 @@ button.bin-button:active {
   order: -1;
 }
 
-/* Beside Save, never beside what stands before it. */
-.page-head-save .save-asked > .asked-mark {
-  position: absolute;
-  right: calc(100% - 6.5rem + var(--space-4));
-}
-
-:is(.page-head-save, .head-actions) .save-asked .asked-why {
+.head-actions .save-asked .asked-why {
   white-space: nowrap;
 }
 
@@ -9263,15 +9254,6 @@ button.bin-button:active {
 .automation-page .head-summary {
   display: flex;
   gap: var(--space-5);
-}
-
-/* Save is the row's first button: its mark takes the free room left of it. */
-.automation-page .page-head-save {
-  display: contents;
-}
-
-.automation-page .page-head-save .save-asked > .asked-mark {
-  position: static;
 }
 
 .automation-page .settings-form {
