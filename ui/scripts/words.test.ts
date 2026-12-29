@@ -1017,4 +1017,5 @@ test("a mark reads as approved, as approving itself on its day, or as waiting", 
   const approved = deletionWords({ approved_at: at(-1), approves_at: null }, now);
   assert.equal(new Set([waits, timed, approved]).size, 3);
   assert.deepEqual([waits, timed, approved].map(numbersIn), [[], ["10"], []]);
+  assert.equal(deletionWords({ approved_at: null, approves_at: at(0) }, now), approved, "due, it is approved within the hour");
 });

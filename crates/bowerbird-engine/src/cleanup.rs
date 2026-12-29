@@ -39,7 +39,7 @@ pub struct CleanupList {
 
 impl Operation for CleanupList {
     const NAME: &'static str = "cleanup_list";
-    const DESCRIPTION: &'static str = "What Automations marked for cleanup and nobody keeps, the \
+    const DESCRIPTION: &'static str = "What automations marked for cleanup and nobody keeps, the \
         one added first on top: films, whole shows and seasons, none of them wanted any more. A \
         show marked whole and a season of it marked too are two rows. title_update's `keep` and \
         `seasons_kept` keep one.";

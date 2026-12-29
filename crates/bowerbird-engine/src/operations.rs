@@ -895,8 +895,8 @@ impl Operation for TitleSearch {
         held file goes only once the new one passes Verify. Follow it with job_get. With no \
         Tracker, a read-only Media path or none that takes it, it starts nothing and answers \
         `not_searched`. A canceled Want searches nothing and answers `canceled`: title_create \
-        asks for it again. A season nobody wants, named, and a film marked for cleanup are \
-        wanted again by it. To take one Release, title_set_pick.";
+        asks for it again. A season nobody wants, named, is wanted by it. What is marked \
+        for cleanup is refused until it is kept. To take one Release, title_set_pick.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleSearchInput;
     type Output = TitleSearchOutput;
@@ -906,12 +906,14 @@ impl Operation for TitleSearch {
         context: CallContext,
         input: TitleSearchInput,
     ) -> Result<TitleSearchOutput, OperationError> {
-        let asks = input.season.is_some() || self.engine.is_marked_film(&input.title_id).await?;
-        let ask = asks.then(|| SeasonAsk {
-            season: input.season,
+        let ask = input.season.map(|season| SeasonAsk {
+            season,
             by: context.caller.to_string(),
         });
         if !input.plan {
+            if ask.is_none() {
+                self.engine.refuse_marked_search(&input.title_id).await?;
+            }
             return self.engine.search_asked_title(input.title_id, ask).await;
         }
         if ask.is_none() && self.engine.is_canceled(&input.title_id).await? {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { call } from "./api";
 import { toOperationError } from "./common";
+import { HINTS } from "./hints";
 import { cleanupName, shownError } from "./words";
 
 /** Keep on a mark for cleanup: it acts at once, and `refused` says why it did not. */
@@ -15,5 +16,5 @@ export function useKeep(title: { id: string; name: string }, season: number | nu
     }
     return undefined;
   };
-  return { refused, button: { label: `Keep ${cleanupName(title.name, season)}`, ask } };
+  return { refused, button: { label: `Keep ${cleanupName(title.name, season)}`, title: HINTS["cleanup.keep"], ask } };
 }

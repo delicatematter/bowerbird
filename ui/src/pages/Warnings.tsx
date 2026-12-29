@@ -25,6 +25,7 @@ import { deleteOf } from "../confirm";
 import type { LiveMessage } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Help } from "../help";
+import type { Off } from "../want-actions";
 import { useFocusBack } from "../panel";
 import { ProfileSelect } from "../profile-select";
 import { pickAtParts } from "../release-pick";
@@ -587,13 +588,21 @@ function useAnswers(warning: WarningDetail) {
 }
 
 /** `want` on a `file_incomplete`, beside its file on the Title page. */
-export function WantFileAgain({ warning, about }: { warning: Warning; about?: string }) {
+export function WantFileAgain({ warning, about, off }: { warning: Warning; about?: string; /** Why it cannot be wanted. */ off?: Off }) {
   const action = useAction();
+  const label = about && `${WARNING_ANSWER_LABEL.want} ${about}`;
+  if (off) {
+    return (
+      <ButtonSecondary label={label} off={off}>
+        {WARNING_ANSWER_LABEL.want}
+      </ButtonSecondary>
+    );
+  }
   return (
     <>
       <button
         type="button"
-        aria-label={about && `${WARNING_ANSWER_LABEL.want} ${about}`}
+        aria-label={label}
         disabled={action.pending}
         onClick={() => action.run(() => call("warning_answer", { warning_id: warning.id, answer: "want" }))}
       >

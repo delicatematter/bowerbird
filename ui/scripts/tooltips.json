@@ -83,7 +83,7 @@
   "profile: levels.target": "Size to aim for, per hour of running time.",
   "profile: tolerance": "How far off target a file may be.",
   "schedule: certificate": "Gets and renews the Let's Encrypt certificate.",
-  "schedule: enumerate": "Runs Automations on each film, show and season.",
+  "schedule: enumerate": "Runs automations on each film, show and season.",
   "schedule: library_scan": "Finds files added or removed outside Bowerbird.",
   "schedule: list_sync": "Reads each List and asks for what is new on it.",
   "schedule: metadata_refresh": "Looks each Title up again, the newest ones most often.",

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadState};
-use bowerbird_core::{ExternalIds, Kind, PartState, Release, Want, WantState};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, PartState, Release, Want, WantState};
 use bowerbird_wants::want;
 use common::{GB, Rig, now, release_gb as release};
 use serde_json::{Value, json};
@@ -337,43 +337,35 @@ async fn a_canceled_wants_running_upgrade_stops_and_its_held_file_stays() {
     assert_eq!(h.state(&title_id).await, WantState::Canceled);
 }
 
-/// A mark for cleanup stops a film's upgrade and takes no other. A Search asks for the film again,
-/// as Keep does.
+/// A mark for cleanup stops a film's upgrade and takes no other, by a Search neither.
 #[tokio::test(start_paused = true)]
-async fn a_marked_film_gets_no_upgrade_until_asked_for() {
-    for keep in [true, false] {
-        let h = Harness::new();
-        let start = now();
-        let (_, title_id) = h.done_film().await;
-        let upgrade = h.upgrading(&title_id, start, HIGHER).await;
-        h.automate(
-            "old",
-            json!({"name": "Old", "triggers": ["title.enumerated"],
-                "code": "fn run(event) { [cleanup_mark()] }"}),
-        )
-        .await;
-        h.engine.enumerate().await.unwrap();
-        h.pace(start + 2 * MINUTE).await;
-        assert_eq!(h.client.removed(), [upgrade], "its Job stopped");
-        h.feed(start + HOUR, vec![release(HIGHER, 20)]).await;
-        assert_eq!(h.taken().len(), 1, "a Feed brings none");
+async fn a_marked_film_gets_no_upgrade_until_kept() {
+    let h = Harness::new();
+    let start = now();
+    let (_, title_id) = h.done_film().await;
+    let upgrade = h.upgrading(&title_id, start, HIGHER).await;
+    h.automate(
+        "old",
+        json!({"name": "Old", "triggers": ["title.enumerated"],
+            "code": "fn run(event) { [cleanup_mark()] }"}),
+    )
+    .await;
+    h.engine.enumerate().await.unwrap();
+    h.pace(start + 2 * MINUTE).await;
+    assert_eq!(h.client.removed(), [upgrade], "its Job stopped");
+    h.feed(start + HOUR, vec![release(HIGHER, 20)]).await;
+    assert_eq!(h.taken().len(), 1, "a Feed brings none");
 
-        let input = json!({ "title_id": title_id });
-        if keep {
-            let kept = json!({ "title_id": title_id, "keep": true });
-            h.call("title_update", kept).await;
-            assert_ne!(h.state(&title_id).await, WantState::Canceled);
-        } else {
-            let plan = json!({ "title_id": title_id, "plan": true });
-            let plan = h.call("title_search", plan).await;
-            assert_eq!(plan["not_searched"], Value::Null, "{plan}");
-            assert_eq!(h.state(&title_id).await, WantState::Canceled, "a plan");
-        }
-        let searched = h.call("title_search", input.clone()).await;
-        assert_eq!(searched["jobs"].as_array().unwrap().len(), 1, "{searched}");
-        let got = h.call("title_read", input).await;
-        assert_eq!(got["cleanup"][0]["marked_at"].is_null(), keep, "{got}");
-    }
+    let input = json!({ "title_id": title_id });
+    let refused = h.try_call("title_search", input.clone()).await;
+    assert_eq!(refused.unwrap_err().kind, ErrorKind::Conflict);
+    assert_eq!(h.state(&title_id).await, WantState::Canceled);
+
+    let kept = json!({ "title_id": title_id, "keep": true });
+    h.call("title_update", kept).await;
+    assert_ne!(h.state(&title_id).await, WantState::Canceled);
+    let searched = h.call("title_search", input).await;
+    assert_eq!(searched["jobs"].as_array().unwrap().len(), 1, "{searched}");
 }
 
 /// An open Want chases the target within a Level too, by its Feeds alone: a copy on target

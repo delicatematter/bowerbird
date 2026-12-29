@@ -25,12 +25,13 @@ import { deleteOff, seasonPickOff, seasonSearchOff } from "./want-actions";
 import type { DatedPart, DownloadProgress, Job, SaveLooks, TitleFile, TitleReadOutput, TitleSeason, Warning } from "./types";
 import {
   GONE_LABEL,
+  KEEP_FIRST,
+  KEEP_WANTS,
   KEPT_FROM_CLEANUP,
   NOT_FOUND,
   RELEASE_CHOICE_LABEL,
   UNCHECKED_WORD,
   UNSURE_LABEL,
-  UP_FOR_CLEANUP,
   WANTED_LABEL,
   dayLabel,
   deletionWords,
@@ -104,12 +105,12 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
   const partly = edit?.wanted === undefined && !edit?.release ? partlyWanted(group) : undefined;
   const { title } = got;
   const planned = useSearchPlan(title);
-  const at = titleAt(got, planned.status === "ready" ? planned.value : undefined);
+  const mark = seasonMark(got, season);
+  const at = { ...titleAt(got, planned.status === "ready" ? planned.value : undefined), marked: !!mark };
   const now = useNow();
   const parts = group.parts ?? [];
   const search = useSearch(title, got.want?.state, group.wanted && parts.some((part) => at.planned.includes(part.id)), season ?? undefined);
   const mode = useMode();
-  const mark = seasonMark(got, season);
   // With no file there is nothing to delete.
   const deletion = group.parts_available > 0 ? mark : undefined;
   const keep = useKeep(title, season);
@@ -121,7 +122,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
       <TableRow rowStyle={edit && error ? "invalid" : edit ? "changed" : deletion ? "finding" : "plain"} opens>
         <td>
           {season !== null && (
-            <Checkbox type="inside-table-row" label={`${name} wanted`} on={wanted} disabled={!wantable || !!mark} title={mark && UP_FOR_CLEANUP} onChange={(on) => onEdits(seasonSelected(got, edits, group, on))} />
+            <Checkbox type="inside-table-row" label={`${name} wanted`} on={wanted} disabled={!wantable || !!mark} title={mark && KEEP_WANTS} onChange={(on) => onEdits(seasonSelected(got, edits, group, on))} />
           )}
         </td>
         <td>
@@ -153,7 +154,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
                 {!titleMark(got) && <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>}
               </span>
             )}
-            {isSeasonKept(got, season) && <span className="season-mark type-small tone-info">{KEPT_FROM_CLEANUP}</span>}
+            {group.parts_available > 0 && isSeasonKept(got, season) && <span className="season-mark type-small tone-info">{KEPT_FROM_CLEANUP}</span>}
           </div>
         </td>
         <td className="num">{group.bytes > 0 && sizeLabel(group.bytes)}</td>
@@ -167,7 +168,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
                 <OrUndo changed={!!edit?.release}>{RELEASE_CHOICE_LABEL.pick}…</OrUndo>
               </ButtonSecondary>
               <ButtonSecondary label={`${edit?.delete ? "Undo" : "Delete"} ${name}`} off={deleteOff(group, mode !== undefined && inShadow(mode))} onClick={edit?.delete ? undo : () => onEdits(seasonDeleted(got, edits, group))}>
-                <OrUndo changed={!!edit?.delete}>Delete</OrUndo>
+                <OrUndo changed={!!edit?.delete}>Delete…</OrUndo>
               </ButtonSecondary>
             </div>
           )}
@@ -250,7 +251,7 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
               </Fragment>
             ))}
             {upgrade?.release_name && <ReleaseName name={upgrade.release_name} className="muted" />}
-            {warning && <WantFileAgain warning={warning} about={code} />}
+            {warning && <WantFileAgain warning={warning} about={code} off={seasonMark(got, part.season) && { text: KEEP_FIRST }} />}
           </td>
           <td className="num">{its.length > 0 ? sizeLabel(its.reduce((sum, file) => sum + file.bytes, 0)) : download && <InClient download={download} />}</td>
           <td>

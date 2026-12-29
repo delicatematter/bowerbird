@@ -2848,7 +2848,7 @@ table:not(.rows) > tbody > tr.current .tag.edited {
 }
 
 .seasons th:nth-child(2) {
-  width: 21.5%;
+  width: 20%;
 }
 
 .seasons th:nth-child(3) {
@@ -2867,11 +2867,15 @@ table:not(.rows) > tbody > tr.current .tag.edited {
 /* Something up for cleanup stands beside the count, with its Keep; the room stays once kept, so no column moves. */
 @media (min-width: 85rem) {
   .seasons.up-for-cleanup th:nth-child(2) {
-    width: 14.5%;
+    width: 12%;
+  }
+
+  .seasons.up-for-cleanup th:nth-child(3) {
+    width: 6%;
   }
 
   .seasons.up-for-cleanup th:nth-child(4) {
-    width: 36%;
+    width: 38%;
   }
 }
 
@@ -2903,7 +2907,7 @@ table:not(.rows) > tbody > tr.current .tag.edited {
 
 /* Its three buttons on one line. */
 .seasons th:nth-child(6) {
-  width: 24.5%;
+  width: 26%;
 }
 
 /* No room for a season's row beside the poster. */
@@ -9274,6 +9278,13 @@ button.bin-button:active {
 .automation-page .rule-change > .bin-button,
 .automation-page .rule-change > :has(> .bin-button) {
   grid-column: -2;
+}
+
+/* Its mark stands on the line of the menu. */
+.rule-change > .action-help {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
 }
 
 /* Values that take a second line move neither the menus nor the bin off the first. */

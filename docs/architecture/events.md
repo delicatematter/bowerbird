@@ -127,14 +127,14 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 - An episode matches by TheTVDB's id when both hold one, else by season and number.
 - A pass that goes past 1,000 pages for one user stops as failed.
 - A Title a player lists and nobody played has a row that says so. Automations read it; pages count it as not watched.
-- Plex gives the plays of one account, the token's.
+- Plex gives the plays of every account to the token of its owner.
 
 **Over:** reading each Title's item on its own; merging a pass into the rows before; keeping the rows a failed pass did not reach.
 **Because:** one paged read per user is a few calls for any Library. Only a whole pass removes a play someone took back in the player, and a half-read pass would read as never watched. Names collide; ids do not.
 **Revisit if:** a Library's history takes minutes to read.
 
-### Plex counts the token's account, read from each section's items
-**Chose:** a Plex pass calls `GET /library/sections`, then reads each film and show section's items (`type=1` or `4`, `includeGuids=1`), 500 a page, and keeps those with a `viewCount`. Then `GET /library/metadata/<ids>` reads the shows of played episodes. Played means played by the token's account.
-**Over:** `GET /status/sessions/history/all`, which lists every account's plays but no ids, so each entry needs one more read; asking plex.tv for each account's token.
-**Because:** Plex keeps watch state per account. An item's own `viewCount` and `lastViewedAt` are what Plex's pages show that account.
-**Revisit if:** a household's other accounts need their plays counted.
+### Plex counts every account, from its history and each section's items
+**Chose:** a Plex pass reads `GET /status/sessions/history/all`, 500 a page, then `GET /library/sections` and each film and show section's items (`type=1` or `4`, `includeGuids=1`). Then `GET /library/metadata/<ids>` reads the shows of the episodes. An item is played when its own `viewCount` says so or the history has a play of its `ratingKey` by an account other than the owner's, and the latest play wins.
+**Over:** the token's account alone, where a film only a family member watches reads as never played; asking plex.tv for each account's token; the owner's plays from the history too, where one taken back stays.
+**Because:** an item's `viewCount` and `lastViewedAt` are of the token's account. The history is one more paged read, and its keys are those of the items the pass reads anyway.
+**Revisit if:** Plex says what the other accounts took back.

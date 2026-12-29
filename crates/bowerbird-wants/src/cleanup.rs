@@ -1,4 +1,4 @@
-//! What is marked for cleanup, approved and kept. Automations mark, a person or the timer
+//! What is marked for cleanup, approved and kept. An automation marks, a person or the timer
 //! approves, and Keep ends both. A mark is of a film, a whole show or one season, and takes it off
 //! what is wanted; Keep wants it again.
 
@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::want::SeasonChange;
+use bowerbird_core::want::{Announced, SeasonChange};
 use bowerbird_core::{Event, LoggedEvent, Scope, Title, date};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -40,7 +40,7 @@ pub struct CleanupState {
     pub approved_at: Option<String>,
     /// When the timer approves it; null once approved and while the timer is off.
     pub approves_at: Option<String>,
-    /// No Automation marks it any more.
+    /// No automation marks it any more.
     pub keep: bool,
 }
 
@@ -201,11 +201,6 @@ fn is_marked(rows: &Rows, season: Option<u32>) -> bool {
     marked(&season) || (marked(&None) && !is_kept(rows, season))
 }
 
-/// Whether the film or whole show is marked.
-pub fn is_marked_whole(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
-    Ok(is_marked(&rows_of(connection, title_id)?, None))
-}
-
 /// Whether the Title has files, and marks cover them all.
 pub fn is_all_marked(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     let rows = rows_of(connection, title_id)?;
@@ -242,7 +237,7 @@ pub fn of_title(
         .collect())
 }
 
-/// Whether the Automations may mark it: it has a file, and is not marked or kept.
+/// Whether the automations may mark it: it has a file, and is not marked or kept.
 pub(crate) fn can_mark(
     connection: &Connection,
     title_id: &TitleId,
@@ -322,6 +317,63 @@ pub(crate) fn mark(
     };
     logged.extend(changed);
     Ok(logged)
+}
+
+/// Refuses `scope` for the Title's Want where it takes in what is marked: Keep comes first.
+pub(crate) fn refuse_scope(
+    connection: &Connection,
+    title_id: &TitleId,
+    scope: &Scope,
+) -> Result<(), StoreError> {
+    if scope.is_empty() || rows_of(connection, title_id)?.is_empty() {
+        return Ok(());
+    }
+    let listed = want::parts(connection, title_id)?;
+    let seasons: BTreeSet<Option<u32>> = listed.iter().map(|part| part.season).collect();
+    let taken = (seasons.into_iter())
+        .filter(|season| scope.includes_season(*season, Announced::Before))
+        // New episodes are of the whole show.
+        .chain(scope.future.then_some(None));
+    refuse_marked(connection, title_id, taken)
+}
+
+/// `scope` without what is marked: an import is no Keep.
+pub fn without_marked(
+    connection: &Connection,
+    title_id: &TitleId,
+    scope: &Scope,
+) -> Result<Scope, StoreError> {
+    let rows = rows_of(connection, title_id)?;
+    if rows.is_empty() {
+        return Ok(scope.clone());
+    }
+    let title = want::title(connection, title_id)?;
+    if !title.kind.is_show() {
+        return Ok(match is_marked(&rows, None) {
+            true => Scope::nothing(),
+            false => scope.clone(),
+        });
+    }
+    let listed = want::parts(connection, title_id)?;
+    let unwanted = (listed.iter().filter_map(|part| part.season))
+        .filter(|season| is_marked(&rows, Some(*season)))
+        .collect();
+    let change = SeasonChange {
+        unwanted,
+        ..SeasonChange::default()
+    };
+    Ok(Scope {
+        future: scope.future && !is_marked(&rows, None),
+        ..scope.with_seasons(&change, &listed, title.status, &date::today())
+    })
+}
+
+/// Refuses a search of a Title marked whole that wants nothing, no kept season either.
+pub fn refuse_search(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+    if want::of_title(connection, title_id)?.is_some_and(|want| !want.scope.is_empty()) {
+        return Ok(());
+    }
+    refuse_marked(connection, title_id, [None])
 }
 
 /// Refuses to want the film (`None`), a season or, with `None` of a show, its new episodes while a
@@ -411,7 +463,7 @@ fn approve_row(
     event_log::append(connection, &event)
 }
 
-/// Keeps the marked film, show or season: its marks and approvals end, no Automation marks it
+/// Keeps the marked film, show or season: its marks and approvals end, no automation marks it
 /// again, and it is wanted, a show by the seasons that have files. A Title with no Profile, or
 /// with no Want and no match, wants nothing yet. Refused with no mark on it, and nothing where it is kept already.
 /// Runs in the caller's transaction, which publishes the Events; answers whether it is wanted
@@ -1032,8 +1084,16 @@ pub(crate) mod tests {
             };
             assert!(refused(&[Some(1), Some(2)]));
             assert!(!refused(&[Some(1), None]), "new episodes are of the show");
+            let all = Scope::seasons(BTreeSet::from([1, 2, 3]), true);
+            let imported = without_marked(c, &title, &all).unwrap();
+            assert_eq!(imported, Scope::seasons(BTreeSet::from([1, 3]), true));
+            assert!(refuse_scope(c, &title, &all).is_err());
+            refuse_scope(c, &title, &imported).unwrap();
             marked(c, &title, None, NOW);
             assert!(refused(&[Some(1)]) && refused(&[None]));
+            assert!(without_marked(c, &title, &all).unwrap().is_empty());
+            let later = Scope::seasons(BTreeSet::new(), true);
+            assert!(refuse_scope(c, &title, &later).is_err());
             assert!(is_all_marked(c, &title).unwrap());
             let any = ProfileId::new("any");
             assert!(

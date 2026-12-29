@@ -1,0 +1,10 @@
+{
+  "MediaContainer": {
+    "size": 3, "totalSize": 5, "offset": 0,
+    "Metadata": [
+      {"historyKey": "/status/sessions/history/5", "key": "/library/metadata/102", "ratingKey": "102", "librarySectionID": "1", "title": "Paper Moon Road", "type": "movie", "viewedAt": 1796587200, "accountID": 2, "deviceID": 4},
+      {"historyKey": "/status/sessions/history/4", "key": "/library/metadata/103", "ratingKey": "103", "librarySectionID": "1", "title": "Copper Fields", "type": "movie", "viewedAt": 1796500800, "accountID": 1, "deviceID": 3},
+      {"historyKey": "/status/sessions/history/3", "librarySectionID": "1", "title": "Gone Since", "type": "movie", "viewedAt": 1796414400, "accountID": 2, "deviceID": 4}
+    ]
+  }
+}

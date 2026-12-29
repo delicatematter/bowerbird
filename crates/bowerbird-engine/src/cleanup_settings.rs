@@ -3,7 +3,7 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// What happens to what an Automation marked for cleanup.
+/// What happens to what an automation marked for cleanup.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["auto_approve"]))]
@@ -21,8 +21,6 @@ pub struct AutoApproveSettings {
     /// Off, a mark waits for a person. What is approved stays approved.
     pub enabled: bool,
     /// How long after its mark.
-    ///
-    /// Taking Keep off starts it over.
     pub after: Span,
 }
 

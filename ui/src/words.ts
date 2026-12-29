@@ -1494,16 +1494,23 @@ export function daysLabel(rfc3339: string, now: number, due = false): string {
 
 /** Where a mark for cleanup stands, the same words on every page. */
 export function deletionWords({ approved_at, approves_at }: Pick<CleanupState, "approved_at" | "approves_at">, now: number): string {
-  if (approved_at) return "Deleted when room is needed";
-  return approves_at ? `Deletion approves itself ${daysLabel(approves_at, now, true)}` : "Deletion waits for approval";
+  if (!approved_at && !approves_at) return "Deleted if approved and room is needed";
+  // The timer's approval is due within the hour once its day has come.
+  const wait = !approved_at && approves_at ? /^in (.*)$/.exec(daysLabel(approves_at, now, true)) : null;
+  return wait ? `Deleted after ${wait[1]} if room is needed` : "Deleted when room is needed";
 }
 
 export const KEPT_FROM_CLEANUP = "Kept from cleanup";
 
 export const KEPT_FOR_GOOD = "Kept. No automation marks it for cleanup again.";
 
-/** Beside a tick or switch that Keep gives back. */
-export const UP_FOR_CLEANUP = "Up for cleanup";
+/** Why a button or switch of what is marked for cleanup is off. */
+export const KEEP_FIRST = "In cleanup: Keep it first";
+
+/** Why its Wanted tick is off. */
+export const KEEP_WANTS = "In cleanup: Keep turns it on";
+
+export const NO_UPGRADES = "No upgrades";
 
 /** A marked film, show or season in a sentence: "Heroes Season 3". */
 export const cleanupName = (name: string, season: number | null): string => (season === null ? name : `${name} ${seasonLabel(season)}`);

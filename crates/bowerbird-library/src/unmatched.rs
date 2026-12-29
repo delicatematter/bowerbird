@@ -16,7 +16,7 @@ use bowerbird_core::{
 };
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
-use bowerbird_wants::{tag, warning};
+use bowerbird_wants::{cleanup, tag, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -466,6 +466,7 @@ fn ask_for(
             want::imported_scope(&title, &held, new_episodes)
         }
     };
+    let scope = cleanup::without_marked(connection, title_id, &scope)?;
     if want::of_title(connection, title_id)?.is_some() {
         let today = bowerbird_core::date::today();
         logged.extend(want::widen_from_disk(

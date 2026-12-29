@@ -2,10 +2,10 @@
 //! `watch_sync`, its watch history. Calls as in Plex's server API documentation
 //! (developer.plex.tv/pms): the token in `X-Plex-Token`, JSON by `Accept`; `GET /` for the
 //! Test, and `GET /library/sections` when it has path mappings; that and `GET /library/sections/<key>/refresh?path=` to
-//! announce; each film and show section's items paged, and `GET /library/metadata/<ids>` for
-//! the shows of played episodes.
+//! announce; `GET /status/sessions/history/all` for what other accounts played, each film and
+//! show section's items, both paged, and `GET /library/metadata/<ids>` for the shows of episodes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::PlexServerId;
@@ -45,12 +45,11 @@ pub struct PlexServer {
     pub url: String,
     /// The `X-Plex-Token` of the server's owner.
     ///
-    /// `sync_watch_data` reads that account's plays.
+    /// With another account's token, `sync_watch_data` reads that account's plays alone.
     pub token: SecretName,
     /// Reads what was watched in Plex.
     ///
-    /// The `watch_sync` Schedule reads the plays of the token's account: Plex keeps watched
-    /// state per account.
+    /// The `watch_sync` Schedule reads the plays of every account.
     #[serde(default)]
     pub sync_watch_data: bool,
     /// Bowerbird tells Plex which folders changed, by Bowerbird's paths. If Plex runs in its own
@@ -184,6 +183,30 @@ struct Item {
     last_viewed_at: Option<i64>,
 }
 
+/// The server's owner, by Plex's own number for that account.
+const OWNER: u64 = 1;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Plays {
+    #[serde(rename = "Metadata", default)]
+    plays: Vec<Play>,
+    total_size: Option<usize>,
+}
+
+/// One play in the server's history. `rating_key` is none once its item was deleted.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Play {
+    rating_key: Option<String>,
+    #[serde(rename = "accountID")]
+    account_id: Option<u64>,
+    viewed_at: Option<i64>,
+}
+
+/// The last play by an account other than the owner, by the item's `rating_key`.
+type OthersPlays = HashMap<String, Option<i64>>;
+
 #[derive(Deserialize)]
 struct Guid {
     id: String,
@@ -204,10 +227,13 @@ impl Item {
         ids
     }
 
-    /// Whether it was played, and when, if Plex knows.
-    fn played(&self) -> (bool, Option<i64>) {
-        let played = self.view_count > 0;
-        (played, self.last_viewed_at.filter(|_| played))
+    /// Whether anyone played it, and when last, if Plex knows. Its own fields say it of the
+    /// token's account.
+    fn played(&self, others: &OthersPlays) -> (bool, Option<i64>) {
+        let own = self.view_count > 0;
+        let other = others.get(&self.rating_key);
+        let at = self.last_viewed_at.filter(|_| own);
+        (own || other.is_some(), at.max(other.copied().flatten()))
     }
 }
 
@@ -254,9 +280,38 @@ impl Plex {
         })
     }
 
-    /// Adds the token account's played films and episodes, of every film and show section,
-    /// to `into`. A failed call fails it whole.
+    /// The plays of every account but the owner's, whose items say themselves whether they are
+    /// played: a play taken back stays in this history.
+    async fn others_plays(&self) -> Result<OthersPlays, String> {
+        let mut others = OthersPlays::new();
+        let mut start = 0;
+        for _ in 0..MAX_PAGES {
+            let query = [
+                ("sort", "viewedAt:desc".to_owned()),
+                ("X-Plex-Container-Start", start.to_string()),
+                ("X-Plex-Container-Size", PAGE.to_string()),
+            ];
+            let page: Plays = self.get("/status/sessions/history/all", &query).await?;
+            let read = page.plays.len();
+            for play in page.plays {
+                let Some(key) = play.rating_key.filter(|_| play.account_id != Some(OWNER)) else {
+                    continue;
+                };
+                let last = others.entry(key).or_default();
+                *last = (*last).max(play.viewed_at);
+            }
+            start += read;
+            if read == 0 || (page.total_size).map_or(read < PAGE, |total| start >= total) {
+                return Ok(others);
+            }
+        }
+        Err(format!("more than {} plays", MAX_PAGES * PAGE))
+    }
+
+    /// Adds every film and episode of every film and show section to `into`, played when any
+    /// account played it. A failed call fails it whole.
     pub(crate) async fn watch_history(&self, into: &mut WatchHistory) -> Result<(), String> {
+        let others = self.others_plays().await?;
         let sections = self.sections().await?;
         let mut shows: BTreeMap<String, Vec<WatchedEpisode>> = BTreeMap::new();
         for section in sections {
@@ -285,7 +340,7 @@ impl Plex {
                 let items: Items = self.get(&path, &query).await?;
                 let read = items.items.len();
                 for item in items.items {
-                    let (played, at) = item.played();
+                    let (played, at) = item.played(&others);
                     match (kind, &item.grandparent_rating_key) {
                         ("1", _) => into.films.push(WatchedFilm {
                             ids: item.ids(),

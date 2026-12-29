@@ -803,7 +803,7 @@ export type CleanupState = {
   approved_at: string | null;
   /** When the timer approves it; null once approved and while the timer is off. */
   approves_at: string | null;
-  /** No Automation marks it any more. */
+  /** No automation marks it any more. */
   keep: boolean;
   /** RFC 3339, UTC. */
   marked_at: string | null;
@@ -2719,14 +2719,14 @@ export type LoggedEvent = {
   seasons: number[];
   title: Title;
 } | {
-  /** The name of the Automation. */
+  /** The name of the automation. */
   automation: string;
   /** `automation`. */
   by: string;
   name: "title.cleanup_marked";
   title: Title;
 } | {
-  /** The name of the Automation. */
+  /** The name of the automation. */
   automation: string;
   /** `automation`. */
   by: string;
@@ -8451,7 +8451,7 @@ export type TitleSetProfileInput = {
 
 export type TitleUpdateInput = {
   /**
-   * Keep the film or show marked for cleanup: its marks end, no Automation marks it again, and
+   * Keep the film or show marked for cleanup: its marks end, no automation marks it again, and
    * it is wanted, a show by the seasons that have files. For good.
    */
   keep?: boolean;

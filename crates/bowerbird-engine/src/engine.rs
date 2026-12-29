@@ -3569,18 +3569,11 @@ impl Engine {
             .await
     }
 
-    /// Whether it is a film a mark for cleanup canceled: asked to search, it is wanted again, as a
-    /// season nobody wants is.
-    pub(crate) async fn is_marked_film(&self, title_id: &TitleId) -> Result<bool, StoreError> {
+    /// [`cleanup::refuse_search`].
+    pub(crate) async fn refuse_marked_search(&self, title_id: &TitleId) -> Result<(), StoreError> {
         let id = title_id.clone();
-        self.inner
-            .store
-            .call(move |c| {
-                Ok(!want::title(c, &id)?.kind.is_show()
-                    && want::is_canceled(c, &id)?
-                    && cleanup::is_marked_whole(c, &id)?)
-            })
-            .await
+        let store = &self.inner.store;
+        store.read(move |c| cleanup::refuse_search(c, &id)).await
     }
 
     /// Why a search for the Title would start nothing, if it would not.
@@ -11409,13 +11402,13 @@ pub(crate) fn holds_nothing_asked(title: &Title) -> StoreError {
     StoreError::Conflict(format!("{} holds {missing}", title.name))
 }
 
-/// One season asked for alone, or a film marked for cleanup (`None`), and who asks.
+/// One season asked for alone, and who asks.
 pub(crate) struct SeasonAsk {
-    pub(crate) season: Option<u32>,
+    pub(crate) season: u32,
     pub(crate) by: String,
 }
 
-/// Makes what `ask` names wanted, as a pick does ([`want::ask_pick`]). Answers its Parts, none
+/// Makes the season of `ask` wanted, as a pick does ([`want::ask_pick`]). Answers its Parts, none
 /// with no `ask`, and the Events to publish after commit.
 fn want_season(
     transaction: &rusqlite::Connection,
@@ -11438,14 +11431,12 @@ fn want_season(
         ));
     }
     let mut parts = want::parts(transaction, title_id)?;
-    if let Some(season) = season {
-        parts.retain(|part| part.season == Some(*season));
-        if parts.is_empty() {
-            return Err(StoreError::NotFound(format!(
-                "{} has no season {season}",
-                title.name
-            )));
-        }
+    parts.retain(|part| part.season == Some(*season));
+    if parts.is_empty() {
+        return Err(StoreError::NotFound(format!(
+            "{} has no season {season}",
+            title.name
+        )));
     }
     let (_, logged) = want::ask_pick(transaction, title_id, &parts, by)?;
     let only = parts.into_iter().map(|part| part.id).collect();

@@ -2,6 +2,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { BinButton } from "./bin";
 import { ButtonLink, ButtonSecondary } from "./button";
+import { Help } from "./help";
 import { call } from "./api";
 import { ErrorBox, Spinner, useLoad, useMediaPaths } from "./common";
 import { deleteOf } from "./confirm";
@@ -50,7 +51,9 @@ export function RuleChanges(props: { rule: Changes; actions: ActionName[]; /** W
           {change === "webhook" ? (
             <div className="action-fields">{props.webhook}</div>
           ) : change === "cleanup_mark" ? (
-            <span />
+            <span className="action-help">
+              <Help tip="automation.cleanup_mark" about={ACTIONS.cleanup_mark} />
+            </span>
           ) : change === "add_facts" ? (
             <WordChips values={rule.add_facts ?? []} isNew={was && ((fact) => !was.add_facts?.includes(fact))} of="fact" words={TAG_FACTS} add="Add fact" onChange={(add_facts) => onChange({ add_facts })} />
           ) : (

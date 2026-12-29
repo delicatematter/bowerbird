@@ -200,23 +200,23 @@ pub enum Event {
         /// Files the Guard refused to delete, each with why; they stay on disk.
         kept: Vec<String>,
     },
-    /// An Automation marked a film or a whole show for cleanup.
+    /// An automation marked a film or a whole show for cleanup.
     #[serde(rename = "title.cleanup_marked")]
     TitleCleanupMarked {
         /// `automation`.
         by: String,
         title: Title,
-        /// The name of the Automation.
+        /// The name of the automation.
         automation: String,
     },
-    /// An Automation marked a season for cleanup.
+    /// An automation marked a season for cleanup.
     #[serde(rename = "season.cleanup_marked")]
     SeasonCleanupMarked {
         /// `automation`.
         by: String,
         title: Title,
         season: u32,
-        /// The name of the Automation.
+        /// The name of the automation.
         automation: String,
     },
     /// A marked film or show was approved for cleanup.

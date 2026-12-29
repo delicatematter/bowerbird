@@ -25,7 +25,7 @@ use bowerbird_profiles::{
     TITLE_MATCH, TrackerOrder, Unmet,
 };
 use bowerbird_settings::Live;
-use bowerbird_wants::{automation, want};
+use bowerbird_wants::{automation, cleanup, want};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -516,6 +516,26 @@ fn asked(
             .collect(),
     };
     Ok(picked)
+}
+
+/// Refuses a pick of `name` for what is marked for cleanup. One that names nothing the Title has
+/// passes: taking it says why it cannot.
+pub(crate) fn refuse_marked(
+    connection: &rusqlite::Connection,
+    title_id: &TitleId,
+    name: &str,
+) -> Result<(), StoreError> {
+    let title = want::title(connection, title_id)?;
+    let parts = want::parts(connection, title_id)?;
+    let orders = want::orders(connection, title_id)?;
+    let Ok((asked, _)) = named(&title, &parts, &orders, name) else {
+        return Ok(());
+    };
+    let seasons: BTreeSet<Option<u32>> = (parts.iter())
+        .filter(|part| asked.contains(&part.id))
+        .map(|part| part.season)
+        .collect();
+    cleanup::refuse_marked(connection, title_id, seasons)
 }
 
 /// Whether one of `asked` is out (`part::is_out`), so a Release can exist. An unsaved
@@ -1402,6 +1422,11 @@ impl Engine {
         name: String,
         caller: &Caller,
     ) -> Result<(Job, Vec<PartNumber>), OperationError> {
+        let (id, named) = (title_id.clone(), name.clone());
+        // Before a Tracker is asked.
+        (self.inner.store)
+            .read(move |c| refuse_marked(c, &id, &named))
+            .await?;
         let chosen = self.choose_pick(&title_id, name, caller).await?;
         self.take_pick(title_id, chosen, caller).await
     }

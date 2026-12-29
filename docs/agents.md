@@ -100,7 +100,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `adapter_fixture_keep` | Settings | Stores a site response as a test for an Adapter. | `adapter_fixture_remove` | `adapter_fixture_list` |
 | `adapter_fixture_remove` | Settings | Deletes a stored test response. | No | `adapter_fixture_list` |
 | `cache_clear` | Settings | Empties one cache, or all. The next read asks the source, and the next `metadata_refresh` looks every Title up again. | Not needed | `cache_stats` |
-| `cleanup_approve` | Settings | Approves one film, show or season that an Automation marked for cleanup. Deletes nothing. | `title_update` with `keep` or `seasons_kept` | `cleanup_list` |
+| `cleanup_approve` | Settings | Approves one film, show or season that an automation marked for cleanup. Deletes nothing. | `title_update` with `keep` or `seasons_kept` | `cleanup_list` |
 | `feedback_add` | Settings | Sends a report about Bowerbird to its makers. Show your user the text and ask first. | No | None |
 | `indexer_test` | Settings | Calls a Tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
 | `install_rotate` | Settings | Gives this install a new id. The old id is lost. | No | None |
@@ -138,7 +138,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `automation_check` | Read | Tests an Automation on test events. Does nothing for real. | Nothing to undo | None |
 | `automation_list` | Read | Automations in the order they run, and when each last ran. | Nothing to undo | None |
 | `cache_stats` | Read | Size and use of each cache. | Nothing to undo | None |
-| `cleanup_list` | Read | What Automations marked for cleanup, and what is approved. | Nothing to undo | None |
+| `cleanup_list` | Read | What automations marked for cleanup, and what is approved. | Nothing to undo | None |
 | `compare_list` | Read | Bowerbird's choices beside Radarr's and Sonarr's. | Nothing to undo | None |
 | `config_list` | Read | Config items and their errors. | Nothing to undo | None |
 | `config_schema` | Read | The fields of each Config kind. | Nothing to undo | None |

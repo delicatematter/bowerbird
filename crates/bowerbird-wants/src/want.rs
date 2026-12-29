@@ -629,6 +629,7 @@ pub fn ask_in(
             })
         }
         None => {
+            cleanup::refuse_scope(transaction, &title_id, &scope)?;
             // A matched Title's Want takes its match: matching again would be an unasked
             // refresh, replacing its poster, facts and Tags. Stamped now, not with
             // `metadata_at` as first_start does: `missed` reads `matched_at` as the cutoff
@@ -3863,7 +3864,7 @@ fn want_title(connection: &Connection, id: &WantId) -> Result<TitleId, StoreErro
 }
 
 /// Stores the Want's Scope and, once it is matched, moves its Parts to fit ([`rescope_parts`]),
-/// all but those named beside `moves`.
+/// all but those named beside `moves`. Refused where the Scope takes in what is marked for cleanup.
 fn set_scope(
     connection: &Connection,
     id: &WantId,
@@ -3872,6 +3873,7 @@ fn set_scope(
     (moves, except): (Moves, &[PartId]),
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
     let mut want = read_want(connection, id)?;
+    cleanup::refuse_scope(connection, &want.title_id, scope)?;
     let before = want.scope();
     // A canceled Want holds no Part, though its cancel left the held ones `available`: they
     // join only when this Scope names them.

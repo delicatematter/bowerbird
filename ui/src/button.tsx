@@ -11,6 +11,8 @@ type Props = {
   children: ReactNode;
   /** The accessible name, where the words alone do not say what it acts on (`Add user`). */
   label?: string;
+  /** What its press does, where the word alone does not say it. */
+  title?: string;
   disabled?: boolean;
   ref?: Ref<HTMLButtonElement>;
   /** Asked first, in a dialog with these words: `onClick` runs once it is confirmed. */
@@ -24,7 +26,7 @@ const button = (className: string | undefined) =>
     const { press, dialog } = useConfirm(props.confirm, props.onClick);
     return (
       <>
-        <button ref={props.ref} type="button" className={className} aria-label={props.label} disabled={props.disabled} onClick={press}>
+        <button ref={props.ref} type="button" className={className} aria-label={props.label} title={props.title} disabled={props.disabled} onClick={press}>
           {props.children}
         </button>
         {dialog}
@@ -82,6 +84,7 @@ export function AskingButton(props: Omit<Props, "confirm"> & { waits: boolean })
       type="button"
       className="asking-button"
       aria-label={props.label}
+      title={props.title}
       aria-busy={props.waits || undefined}
       disabled={props.disabled}
       onClick={props.onClick}
@@ -105,7 +108,7 @@ export function ButtonSecondary(props: Props & { /** Never rejects; undefined le
   if (!ask) {
     return (
       <>
-        <button ref={props.ref} type="button" className={props.pending ? "pending" : undefined} aria-label={props.label} aria-pressed={props.pending} disabled={props.disabled} onClick={press}>
+        <button ref={props.ref} type="button" className={props.pending ? "pending" : undefined} aria-label={props.label} title={props.title} aria-pressed={props.pending} disabled={props.disabled} onClick={press}>
           {props.children}
         </button>
         {dialog}
@@ -125,7 +128,7 @@ export function ButtonSecondary(props: Props & { /** Never rejects; undefined le
   return (
     <span className="asked">
       {asked && !asking && <AskedMark asked={asked} />}
-      <AskingButton ref={props.ref} label={props.label} waits={asking} disabled={props.disabled} onClick={run}>
+      <AskingButton ref={props.ref} label={props.label} title={props.title} waits={asking} disabled={props.disabled} onClick={run}>
         {props.children}
       </AskingButton>
     </span>

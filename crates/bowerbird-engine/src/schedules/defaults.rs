@@ -64,12 +64,12 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 11] = [
     },
     ScheduleDefault {
         name: ScheduleName::Enumerate,
-        description: "Runs Automations on each film, show and season.",
+        description: "Runs automations on each film, show and season.",
         enabled: true,
         when: Span::hours(4),
         follows: None,
         fixed: false,
-        waits_at_launch: true,
+        waits_at_launch: false,
     },
     ScheduleDefault {
         name: ScheduleName::MetadataRefresh,

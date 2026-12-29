@@ -1,4 +1,4 @@
-// Activity > Cleanup: what Automations marked, with its approval and Keep.
+// Activity > Cleanup: what automations marked, with its approval and Keep.
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
@@ -24,7 +24,7 @@ export function useCleanupWaiting(): number {
 }
 
 /** Its mark first, then the name; the state holds the longest wait, the last the two buttons. */
-const COLUMNS: Columns = { name: "cleanup", widths: [null, "110px", "140px", "180px", "clamp(180px, 19vw, 290px)", "178px"] };
+const COLUMNS: Columns = { name: "cleanup", widths: [null, "110px", "140px", "180px", "clamp(180px, 21vw, 330px)", "178px"] };
 
 export function Cleanup() {
   const list = usePagedList<Pending, CleanupListOutput>({

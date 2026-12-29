@@ -376,6 +376,16 @@
   },
   {
     "file": "src/words.ts",
+    "text": "Deleted after x if room is needed",
+    "reason": "Both conditions of the deletion that waits, which no state's word says."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Deleted if approved and room is needed",
+    "reason": "The same with no timer."
+  },
+  {
+    "file": "src/words.ts",
     "text": "Kept. No automation marks it for cleanup again.",
     "reason": "What Keep did, for good, in the one row that says it."
   }

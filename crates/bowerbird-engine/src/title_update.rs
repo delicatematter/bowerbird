@@ -30,7 +30,7 @@ use crate::engine::{
 };
 use crate::job::{self, Job};
 use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
-use crate::pick::ChosenPick;
+use crate::pick::{ChosenPick, refuse_marked};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -72,7 +72,7 @@ pub struct TitleUpdateInput {
     /// Whether seasons announced later are wanted.
     #[serde(default)]
     pub new_episodes: Option<bool>,
-    /// Keep the film or show marked for cleanup: its marks end, no Automation marks it again, and
+    /// Keep the film or show marked for cleanup: its marks end, no automation marks it again, and
     /// it is wanted, a show by the seasons that have files. For good.
     #[serde(default)]
     pub keep: bool,
@@ -917,9 +917,6 @@ fn write(
                     "a show is wanted by its seasons".into(),
                 ));
             }
-            if on {
-                cleanup::refuse_marked(c, &title_id, [None])?;
-            }
             let scope = if on {
                 Scope::default()
             } else {
@@ -932,12 +929,12 @@ fn write(
         let Some(change) = input.seasons() else {
             return Ok((None, Vec::new()));
         };
-        let wanted = change.wanted.iter().copied().map(Some);
-        let new_episodes = (change.new_episodes == Some(true)).then_some(None);
-        cleanup::refuse_marked(c, &title_id, wanted.chain(new_episodes))?;
         let asked = want::change_seasons(c, &title_id, &change, today, by)?;
         want::refuse_to_stop_moving(c, &engine.unplaceable_of(), &title_id)?;
         Ok(asked)
+    })?;
+    part(transaction, &mut written, SavePart::Release, |c| {
+        (input.release_names.iter()).try_for_each(|name| refuse_marked(c, &title_id, name))
     })?;
     if let Some((said, logged)) = asked {
         written.said.extend(said);

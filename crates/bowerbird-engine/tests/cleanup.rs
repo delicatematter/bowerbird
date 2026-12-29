@@ -217,19 +217,47 @@ async fn keep_searches_for_what_is_missing() {
     assert_eq!(page.jobs_made().await, jobs + 1);
 }
 
-/// A Search of a marked season wants it, as of any season nobody wants, and the mark stays.
+/// A search, a pick and a new ask are refused as the tick is, before a Tracker is asked.
 #[tokio::test(start_paused = true)]
-async fn a_marked_season_is_searched_as_an_unwanted_one() {
+async fn nothing_but_keep_wants_what_is_marked() {
     let page = Page::new().await;
     page.mark_all().await;
-    let input = json!({"title_id": page.title, "season": 2});
-    page.call("title_search", input).await;
-    let seasons = page.seasons().await;
-    assert_eq!(
-        seasons,
-        [(1, false, false), (2, true, false), (3, false, true)]
-    );
+    let (jobs, seasons) = (page.jobs_made().await, page.seasons().await);
+    let title = &page.title;
+    let name = "Marrow.S02.1080p.WEB-DL.H.264-NTb";
+    for (tool, input) in [
+        ("title_search", json!({"title_id": title})),
+        ("title_search", json!({"title_id": title, "season": 2})),
+        (
+            "title_search",
+            json!({"title_id": title, "season": 2, "plan": true}),
+        ),
+        (
+            "title_set_pick",
+            json!({"title_id": title, "release_name": name}),
+        ),
+        (
+            "title_update",
+            json!({"title_id": title, "release_names": [name]}),
+        ),
+        (
+            "title_create",
+            json!({"kind": "show", "name": "Marrow", "year": 2024, "profile_id": "any"}),
+        ),
+    ] {
+        let refused = page.try_call(tool, input.clone()).await.unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::Conflict, "{tool} {input}");
+        assert!(refused.message.contains("keep it first"), "{refused:?}");
+    }
+    let plan = json!({"title_id": title, "plan": true});
+    let plan = page.call("title_search", plan).await;
+    assert_eq!(plan["not_searched"], "canceled");
+    assert_eq!(page.jobs_made().await, jobs);
+    assert_eq!(page.seasons().await, seasons);
     assert_eq!(page.pending().await.len(), 3);
+
+    page.save(json!({"seasons_kept": [2]})).await.unwrap();
+    page.call("title_search", json!({"title_id": title})).await;
 }
 
 /// Nothing stops a Download moving into the Library, so its season waits for the next pass.
