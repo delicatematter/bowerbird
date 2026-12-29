@@ -83,7 +83,8 @@ export function pickOff(at: At, film: { out: boolean; moving: boolean; replacing
   if (film.moving) return word("processing");
   if (film.replacing) return { tip: "title.better_downloading" };
   if (!film.out) return word("unreleased");
-  return at.state && !offers(at.state, "pick") ? word(at.state) : undefined;
+  // Canceled and not barred, it is up for cleanup, where a pick asks for it again.
+  return at.state && at.state !== "canceled" && !offers(at.state, "pick") ? word(at.state) : undefined;
 }
 
 /** Why a season's Choose is off. */

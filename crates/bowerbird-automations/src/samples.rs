@@ -58,6 +58,8 @@ struct Facts {
     release: (&'static str, f64, u8),
     /// Wanted, played, days since the last play and since it was added.
     held: (bool, bool, Option<u32>, u32),
+    /// Every episode listed; 1 for a film.
+    total: u32,
 }
 
 const FACTS: [Facts; 4] = [
@@ -74,6 +76,7 @@ const FACTS: [Facts; 4] = [
         detail: "",
         release: ("Toy.Story.1995.1080p.BluRay.x264-GROUP", 9.0, 1),
         held: (false, true, Some(200), 700),
+        total: 1,
     },
     Facts {
         kind: Kind::Film,
@@ -88,6 +91,7 @@ const FACTS: [Facts; 4] = [
         detail: "2160p",
         release: ("Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX-GROUP", 62.0, 1),
         held: (true, false, None, 30),
+        total: 1,
     },
     Facts {
         kind: Kind::Show,
@@ -102,6 +106,7 @@ const FACTS: [Facts; 4] = [
         detail: "Ended",
         release: ("Friends.S01.1080p.BluRay.x264-GROUP", 140.0, 24),
         held: (false, true, Some(20), 900),
+        total: 236,
     },
     Facts {
         kind: Kind::Show,
@@ -116,32 +121,60 @@ const FACTS: [Facts; 4] = [
         detail: "Continuing",
         release: ("Severance.S02E01.2160p.WEB-DL.H.265-GROUP", 5.0, 1),
         held: (true, true, Some(2), 5),
+        total: 19,
     },
 ];
 
-/// A season of one of [`FACTS`]'s shows: its show, number, whether it finished airing, its episodes
-/// and GB, and as `Facts::held`.
+/// A season of one of [`FACTS`]'s shows: its show, number, whether it is ongoing, its episodes
+/// in the Library and in all, its GB, and as `Facts::held`.
 type SeasonFacts = (
     &'static str,
     u32,
     bool,
-    u32,
+    (u32, u32),
     f64,
     (bool, bool, Option<u32>, u32),
 );
 
 const SEASONS: [SeasonFacts; 4] = [
-    ("Friends", 1, true, 24, 140.0, (false, true, Some(412), 900)),
-    ("Friends", 10, true, 18, 105.0, (false, true, Some(20), 900)),
-    ("Severance", 1, true, 9, 45.0, (false, false, None, 400)),
-    ("Severance", 2, false, 1, 5.0, (true, true, Some(2), 5)),
+    (
+        "Friends",
+        1,
+        false,
+        (24, 24),
+        140.0,
+        (false, true, Some(412), 900),
+    ),
+    (
+        "Friends",
+        10,
+        false,
+        (18, 18),
+        105.0,
+        (false, true, Some(20), 900),
+    ),
+    (
+        "Severance",
+        1,
+        false,
+        (9, 9),
+        45.0,
+        (false, false, None, 400),
+    ),
+    ("Severance", 2, true, (1, 10), 5.0, (true, true, Some(2), 5)),
 ];
 
-fn held(of: (bool, bool, Option<u32>, u32), episodes: u32, size_gb: f64) -> HeldValues {
+fn held(
+    of: (bool, bool, Option<u32>, u32),
+    (episodes, total): (u32, u32),
+    size_gb: f64,
+) -> HeldValues {
     let (wanted, played, days_since_played, days_since_added) = of;
     let count = |here: bool| Some(if here { episodes } else { 0 });
     HeldValues {
         wanted: Some(wanted),
+        episodes_in_library: Some(episodes),
+        episodes_total: Some(total),
         episodes_played: count(played),
         episodes_unplayed: count(!played),
         days_since_played,
@@ -154,8 +187,8 @@ fn held(of: (bool, bool, Option<u32>, u32), episodes: u32, size_gb: f64) -> Held
 /// of the plays where no player lists it.
 pub fn held_words(event: &AutomationEvent) -> String {
     let (came, held) = match &event.season {
-        Some(season) if season.finished_airing => ("finished airing", &season.held),
-        Some(season) => ("airing", &season.held),
+        Some(season) if season.ongoing => ("ongoing", &season.held),
+        Some(season) => ("finished airing", &season.held),
         None => (
             event.title.status.as_deref().unwrap_or_default(),
             &event.title.held,
@@ -272,7 +305,7 @@ fn samples_at(trigger: Trigger) -> Vec<Sample> {
                 .collect(),
             new_episodes: (trigger.is_enumerated() && show).then_some(facts.status != "ended"),
             held: if trigger.is_enumerated() {
-                held(facts.held, episodes.into(), size_gb)
+                held(facts.held, (episodes.into(), facts.total), size_gb)
             } else {
                 HeldValues::default()
             },
@@ -316,10 +349,10 @@ fn samples_at(trigger: Trigger) -> Vec<Sample> {
     let seasons = made.flat_map(|sample| {
         let of_it = SEASONS.iter().filter(|season| season.0 == sample.name);
         let of_it: Vec<_> = of_it
-            .map(|&(_, number, finished_airing, episodes, size_gb, of)| {
+            .map(|&(_, number, ongoing, episodes, size_gb, of)| {
                 let event = sample.event.clone().of_season(SeasonValues {
                     number,
-                    finished_airing,
+                    ongoing,
                     held: held(of, episodes, size_gb),
                 });
                 Sample {

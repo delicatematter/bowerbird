@@ -56,7 +56,7 @@ const isEnumerated = (trigger: Trigger) => trigger === "title.enumerated" || tri
 /** As `Trigger::knows`. */
 function knows(trigger: Trigger, fact: string): boolean {
   if (trigger === "title.requested") return ["kind", "year", "tag", "list"].includes(fact);
-  if (fact === "finished_airing") return trigger === "season.enumerated";
+  if (fact === "ongoing") return trigger === "season.enumerated";
   if (fact === "new_episodes") return trigger === "title.enumerated";
   return isEnumerated(trigger) || factInfo(fact)?.holds !== "held";
 }

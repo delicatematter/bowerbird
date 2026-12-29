@@ -2785,7 +2785,8 @@ const ADOPTED_UNMATCHED: &str = concat!("NOT ", matched_title!(), " AND ", in_li
 /// Gives a Title with no Want, or a canceled one, its Want over what it holds whole, under
 /// `profile_id`; a show's `future` is `follow`. A canceled Want is asked again, not made anew:
 /// it is the Title's one for life (1.4). A new one's `title.requested` is to publish after commit.
-/// `None` when that is nothing: an empty Scope would read Canceled.
+/// `None` when that is nothing, as when all of it is marked for cleanup: an empty Scope would read
+/// Canceled.
 pub fn ask_held_in(
     transaction: &Connection,
     id: &TitleId,
@@ -2796,7 +2797,8 @@ pub fn ask_held_in(
     let now = date::timestamp(date::now_seconds());
     let mut title = read_title(transaction, id)?;
     let listed = parts(transaction, id)?;
-    let held = |part: &Part| part.state == PartState::Available;
+    let marked = cleanup::marked_of(transaction, id)?;
+    let held = |part: &Part| part.state == PartState::Available && !marked(part.season);
     if !listed.iter().any(held) {
         return Ok(None);
     }
@@ -3079,6 +3081,7 @@ fn merge_parts(
     let absolutes = AbsoluteNumbers::from_metadata(&metadata.parts);
     let mut taken = HashSet::new();
     let mut refreshed = Refreshed::default();
+    let marked = cleanup::marked_of(connection, title_id)?;
     for part in &metadata.parts {
         let absolute = absolutes.of(part.season, part.number);
         let same_number = |p: &&Part| (p.season, p.number) == (part.season, part.number);
@@ -3098,7 +3101,12 @@ fn merge_parts(
                 part,
                 &metadata.parts,
                 ReleaseDates::film_year(metadata.kind, metadata.year),
-                announced,
+                // `future` takes none of a season marked for cleanup.
+                if marked(part.season) {
+                    Announced::Before
+                } else {
+                    announced
+                },
                 today,
             )?);
             continue;
@@ -6379,7 +6387,7 @@ pub const MOVING: &str = "its download is moving into the Library";
 pub struct Moving {
     pub job_id: JobId,
     picked: bool,
-    part_ids: Vec<PartId>,
+    pub(crate) part_ids: Vec<PartId>,
 }
 
 /// The Title's Jobs nothing may cancel (BEHAVIORS.md 5.15). None while no Media path takes the

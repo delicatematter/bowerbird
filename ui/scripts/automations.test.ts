@@ -83,9 +83,9 @@ test("what is held is tested, and marked, only where every trigger is of one thi
   const at = (...triggers: Trigger[]) => factsAt(triggers);
   assert.ok(at("title.enumerated").includes("days_since_played") && at("season.enumerated").includes("size_gb"));
   assert.ok(!at("title.enumerated", "title.placed").includes("days_since_played"));
-  assert.ok(at("season.enumerated").includes("finished_airing") && !at("season.enumerated").includes("new_episodes"));
-  assert.ok(at("title.enumerated").includes("new_episodes") && !at("title.enumerated").includes("finished_airing"));
-  assert.ok(!at("title.enumerated", "season.enumerated").some((fact) => fact === "finished_airing" || fact === "new_episodes"));
+  assert.ok(at("season.enumerated").includes("ongoing") && !at("season.enumerated").includes("new_episodes"));
+  assert.ok(at("title.enumerated").includes("new_episodes") && !at("title.enumerated").includes("ongoing"));
+  assert.ok(!at("title.enumerated", "season.enumerated").some((fact) => fact === "ongoing" || fact === "new_episodes"));
   assert.deepEqual(at("title.requested", "title.enumerated"), at("title.requested"));
   assert.ok(actionsAt(["title.enumerated", "season.enumerated"]).includes("cleanup_mark"));
   assert.ok(!actionsAt(["title.enumerated", "title.placed"]).includes("cleanup_mark"));

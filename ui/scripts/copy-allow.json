@@ -368,5 +368,15 @@
     "file": "src/pages/Cleanup.tsx",
     "text": "Its files, x , are deleted permanently when room is needed",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Deleted when room is needed",
+    "reason": "When the files of an approved mark go, which no state's word says."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Kept. No automation marks it for cleanup again.",
+    "reason": "What Keep did, for good, in the one row that says it."
   }
 ]

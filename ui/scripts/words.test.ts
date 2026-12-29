@@ -38,6 +38,7 @@ import {
   missedLead,
   momentLabel,
   daysLabel,
+  deletionWords,
   nameAndYear,
   newestFirst,
   NOT_FOUND,
@@ -1006,4 +1007,14 @@ test("a wait of days reads in days, then in weeks, and nearer than a day in hour
   assert.deepEqual([-30, -9 * 24 - 5, -14 * 24, -36 * 24].map(away), ["1 day ago", "9 days ago", "2 weeks ago", "5 weeks ago"]);
   assert.deepEqual([24, 4 * 24 + 19, 20.5, -3].map(away), ["in 1 day", "in 5 days", "in 21 hrs", "3 hrs ago"]);
   assert.equal(daysLabel(new Date(now - 60_000).toISOString(), now, true), "now");
+});
+
+test("a mark reads as approved, as approving itself on its day, or as waiting", () => {
+  const now = Date.parse("2026-12-29T12:00:00Z");
+  const at = (days: number) => new Date(now + days * 86_400_000).toISOString();
+  const waits = deletionWords({ approved_at: null, approves_at: null }, now);
+  const timed = deletionWords({ approved_at: null, approves_at: at(10) }, now);
+  const approved = deletionWords({ approved_at: at(-1), approves_at: null }, now);
+  assert.equal(new Set([waits, timed, approved]).size, 3);
+  assert.deepEqual([waits, timed, approved].map(numbersIn), [[], ["10"], []]);
 });

@@ -72,16 +72,13 @@ pub struct TitleUpdateInput {
     /// Whether seasons announced later are wanted.
     #[serde(default)]
     pub new_episodes: Option<bool>,
-    /// Keep the film, or every season of the show, one marked for cleanup later too. False keeps it
-    /// no more: its marks start over, not approved.
+    /// Keep the film or show marked for cleanup: its marks end, no Automation marks it again, and
+    /// it is wanted, a show by the seasons that have files. For good.
     #[serde(default)]
-    pub keep: Option<bool>,
-    /// Seasons to keep: neither the timer nor a person approves their marks.
+    pub keep: bool,
+    /// Seasons marked for cleanup to keep: each is wanted, and never marked again.
     #[serde(default)]
     pub seasons_kept: BTreeSet<u32>,
-    /// Seasons to keep no more: their marks start over, and the show's.
-    #[serde(default)]
-    pub seasons_not_kept: BTreeSet<u32>,
     /// Move its files there. With none, its next file goes there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
@@ -109,9 +106,6 @@ impl TitleUpdateInput {
         }
         if !self.seasons_wanted.is_disjoint(&self.seasons_unwanted) {
             return invalid("a season is in both seasons_wanted and seasons_unwanted");
-        }
-        if !self.seasons_kept.is_disjoint(&self.seasons_not_kept) {
-            return invalid("a season is in both seasons_kept and seasons_not_kept");
         }
         Ok(())
     }
@@ -316,6 +310,8 @@ struct Written {
     logged: Vec<LoggedEvent>,
     /// It took another match.
     matched: bool,
+    /// Something it kept is wanted again.
+    kept_anew: bool,
     cleared: Vec<Cleared>,
     deleted: Vec<SeasonDeletion>,
     kept: Vec<String>,
@@ -411,7 +407,7 @@ impl Engine {
             not_searched = changed.not_searched;
         }
         let matched = written.matched;
-        if matched || input.searches() {
+        if matched || written.kept_anew || input.searches() {
             match self.not_searched(&title_id).await? {
                 Some(why) => not_searched = Some(why),
                 None => jobs.extend(self.search_saved(&title_id, matched).await?),
@@ -607,7 +603,7 @@ impl Engine {
                     search_now(&transaction, &profiles, &title)?
                 } else {
                     let mut groups = Vec::new();
-                    if written.matched || asked.searches() {
+                    if written.matched || written.kept_anew || asked.searches() {
                         groups = search_asked_now(&transaction, &title, written.matched)?;
                         // The Release taken is what a film would be searched for.
                         if !asked.release_names.is_empty() && !title.kind.is_show() {
@@ -901,6 +897,14 @@ fn write(
             }
         }
     }
+    let kept = part(transaction, &mut written, SavePart::Keep, |c| {
+        keep(c, input, &title_id, by)
+    })?;
+    if let Some((said, logged, anew)) = kept {
+        written.said.extend(said);
+        written.logged.extend(logged);
+        written.kept_anew = anew;
+    }
     let profiled =
         input.profile_id.is_some() || want::title(transaction, &title_id)?.profile_id.is_some();
     let asked = part(transaction, &mut written, SavePart::Wanted, |c| {
@@ -912,6 +916,9 @@ fn write(
                 return Err(StoreError::Conflict(
                     "a show is wanted by its seasons".into(),
                 ));
+            }
+            if on {
+                cleanup::refuse_marked(c, &title_id, [None])?;
             }
             let scope = if on {
                 Scope::default()
@@ -925,6 +932,9 @@ fn write(
         let Some(change) = input.seasons() else {
             return Ok((None, Vec::new()));
         };
+        let wanted = change.wanted.iter().copied().map(Some);
+        let new_episodes = (change.new_episodes == Some(true)).then_some(None);
+        cleanup::refuse_marked(c, &title_id, wanted.chain(new_episodes))?;
         let asked = want::change_seasons(c, &title_id, &change, today, by)?;
         want::refuse_to_stop_moving(c, &engine.unplaceable_of(), &title_id)?;
         Ok(asked)
@@ -936,43 +946,33 @@ fn write(
     if !input.seasons_deleted.is_empty() {
         delete_seasons(transaction, input, engine, &title_id, by, &mut written)?;
     }
-    let kept = part(transaction, &mut written, SavePart::Keep, |c| {
-        keep(c, input, &title_id, by)
-    })?;
-    for (said, logged) in kept.into_iter().flatten() {
-        written.said.push(said);
-        written.logged.push(logged);
-    }
     Ok((title_id, written))
 }
 
-/// Keep, of the Title and of its seasons: what each change did, in words and as its Event.
+/// Keeps what is named, in words and as its Events, and whether any of it is wanted anew.
 fn keep(
     transaction: &Connection,
     input: &TitleUpdateInput,
     title_id: &TitleId,
     by: &str,
-) -> Result<Vec<(String, LoggedEvent)>, StoreError> {
-    let seasons = |of: &BTreeSet<u32>, keep| {
-        of.iter()
-            .map(move |season| (Some(*season), keep))
-            .collect::<Vec<_>>()
-    };
-    let changes = (input.keep.iter().map(|keep| (None, *keep)))
-        .chain(seasons(&input.seasons_not_kept, false))
-        .chain(seasons(&input.seasons_kept, true));
-    let now = date::now_seconds();
-    let mut done = Vec::new();
-    for (season, keep) in changes {
-        let logged = cleanup::set_keep(transaction, title_id, season, keep, now, by)?;
-        let word = if keep { "kept" } else { "not kept" };
-        let said = match season {
-            Some(season) => format!("season {season} {word}"),
-            None => word.to_owned(),
-        };
-        done.extend(logged.map(|logged| (said, logged)));
+) -> Result<(Vec<String>, Vec<LoggedEvent>, bool), StoreError> {
+    let title = input.keep.then_some(None);
+    let (mut said, mut logged, mut anew) = (Vec::new(), Vec::new(), false);
+    for season in title
+        .into_iter()
+        .chain(input.seasons_kept.iter().copied().map(Some))
+    {
+        let (events, wanted) = cleanup::keep(transaction, title_id, season, by)?;
+        if !events.is_empty() {
+            said.push(season.map_or_else(
+                || "kept".to_owned(),
+                |season| format!("season {season} kept"),
+            ));
+        }
+        logged.extend(events);
+        anew |= wanted;
     }
-    Ok(done)
+    Ok((said, logged, anew))
 }
 
 /// The match step, by where the Title stands; none when it is that entry already, as when the

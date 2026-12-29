@@ -799,7 +799,11 @@ export type ChosenWhy = {
 
 /** What `title_read` says of one mark or Keep. */
 export type CleanupState = {
+  /** Null until a person or the timer approves it. */
   approved_at: string | null;
+  /** When the timer approves it; null once approved and while the timer is off. */
+  approves_at: string | null;
+  /** No Automation marks it any more. */
   keep: boolean;
   /** RFC 3339, UTC. */
   marked_at: string | null;
@@ -1017,7 +1021,7 @@ export type Condition = {
    * What to compare it with: any one is enough.
    * 
    * A kind, show_type or status takes its word, a country its two-letter code, a language its
-   * code or English name, `finished_airing`, `wanted` and `new_episodes` `yes` or `no`.
+   * code or English name, `ongoing`, `wanted` and `new_episodes` `yes` or `no`.
    */
   values: string[];
 };
@@ -2754,17 +2758,6 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "title.keep_removed";
-  title: Title;
-} | {
-  /** The Caller, as `Caller` displays. */
-  by: string;
-  name: "season.keep_removed";
-  season: number;
-  title: Title;
-} | {
-  /** The Caller, as `Caller` displays. */
-  by: string;
   /** Copied to another file system, then the old files deleted; else one rename. */
   copied: boolean;
   /** 0 when it had none: only its Media path changed. */
@@ -3460,7 +3453,7 @@ export type PartUpgrade = {
   part_id: PartId;
 };
 
-/** A film, show or season that is marked, has files and is not kept. */
+/** A film, show or season that is marked and has files. */
 export type Pending = {
   /** RFC 3339, UTC: when its newest file came. */
   added_at: string;
@@ -3936,7 +3929,7 @@ export type RuleDecision = {
   verdict: Verdict;
 };
 
-export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "list" | "tag" | "episodes_unplayed" | "size_gb" | "finished_airing" | "wanted" | "new_episodes" | "episodes_played" | "days_since_played" | "days_since_added";
+export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "list" | "tag" | "episodes_unplayed" | "size_gb" | "ongoing" | "wanted" | "new_episodes" | "episodes_in_library" | "episodes_total" | "episodes_played" | "days_since_played" | "days_since_added";
 
 /** What a source's rule tests that a form cannot. */
 export type RuleLeftOut = "quality_profile" | "root_folder" | "monitored" | "runtime" | "other";
@@ -4278,13 +4271,17 @@ export type SeasonValues = {
   days_since_added: number | null;
   /** Whole days; `null` when no play has a date. */
   days_since_played: number | null;
+  /** 1 for a film held. */
+  episodes_in_library: number | null;
   /** Held ones; 1 for a film played. `null` unless a player lists it. */
   episodes_played: number | null;
+  /** Every one listed, Specials and those not out yet included; 1 for a film. */
+  episodes_total: number | null;
   /** Held ones; 1 for a film not played. `null` unless a player lists it. */
   episodes_unplayed: number | null;
-  /** None of its episodes is still to come. */
-  finished_airing: boolean;
   number: number;
+  /** More episodes of it may still come: the show has not ended, and no later season is listed. */
+  ongoing: boolean;
   size_gb: number | null;
   /** Any of it is. */
   wanted: boolean | null;
@@ -5323,8 +5320,12 @@ export type TitleValues = {
   /** Whole days; `null` when no play has a date. */
   days_since_played: number | null;
   decade: string;
+  /** 1 for a film held. */
+  episodes_in_library: number | null;
   /** Held ones; 1 for a film played. `null` unless a player lists it. */
   episodes_played: number | null;
+  /** Every one listed, Specials and those not out yet included; 1 for a film. */
+  episodes_total: number | null;
   /** Held ones; 1 for a film not played. `null` unless a player lists it. */
   episodes_unplayed: number | null;
   /** Its files in the Library. */
@@ -6125,7 +6126,7 @@ export type CleanupListOutput = {
   next_offset: number | null;
   /** Across every page. */
   total: number;
-  /** How many are not approved yet, across every page. */
+  /** How many films and shows have something not approved yet, across every page. */
   waiting: number;
 };
 
@@ -8450,10 +8451,10 @@ export type TitleSetProfileInput = {
 
 export type TitleUpdateInput = {
   /**
-   * Keep the film, or every season of the show, one marked for cleanup later too. False keeps it
-   * no more: its marks start over, not approved.
+   * Keep the film or show marked for cleanup: its marks end, no Automation marks it again, and
+   * it is wanted, a show by the seasons that have files. For good.
    */
-  keep?: boolean | null;
+  keep?: boolean;
   /**
    * True: only file.replace replaces a held file, and no scan changes the Profile; missing
    * Parts are still fetched. False searches for better files, and an Import then leaves it as
@@ -8476,10 +8477,8 @@ export type TitleUpdateInput = {
   release_names?: string[];
   /** Of the seasons not wanted once saved: delete their files. */
   seasons_deleted?: number[];
-  /** Seasons to keep: neither the timer nor a person approves their marks. */
+  /** Seasons marked for cleanup to keep: each is wanted, and never marked again. */
   seasons_kept?: number[];
-  /** Seasons to keep no more: their marks start over, and the show's. */
-  seasons_not_kept?: number[];
   /** Seasons to want no more. Their files stay. One still airing stops new episodes too. */
   seasons_unwanted?: number[];
   /** Seasons to want whole; those named in no list stay as they are. */

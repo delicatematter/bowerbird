@@ -34,7 +34,7 @@ pub struct Condition {
     /// What to compare it with: any one is enough.
     ///
     /// A kind, show_type or status takes its word, a country its two-letter code, a language its
-    /// code or English name, `finished_airing`, `wanted` and `new_episodes` `yes` or `no`.
+    /// code or English name, `ongoing`, `wanted` and `new_episodes` `yes` or `no`.
     #[schemars(example = ["Anime"])]
     pub values: Vec<String>,
 }
@@ -63,12 +63,16 @@ text_enum! {
         Votes = "votes",
         List = "list",
         Tag = "tag",
-        /// A season's: none of its episodes is still to come.
-        FinishedAiring = "finished_airing",
+        /// A season's: more episodes of it may still come.
+        Ongoing = "ongoing",
         /// Any of it is wanted.
         Wanted = "wanted",
         /// A show's: episodes announced later are wanted.
         NewEpisodes = "new_episodes",
+        /// A film counts as one.
+        EpisodesInLibrary = "episodes_in_library",
+        /// Every one listed, Specials and those not out yet included.
+        EpisodesTotal = "episodes_total",
         /// Held ones, empty unless a player lists it; a film counts as one.
         EpisodesPlayed = "episodes_played",
         EpisodesUnplayed = "episodes_unplayed",
@@ -121,10 +125,7 @@ impl RuleMatch {
 impl RuleFact {
     /// Whether it is yes or no.
     pub fn is_yes_or_no(self) -> bool {
-        matches!(
-            self,
-            Self::FinishedAiring | Self::Wanted | Self::NewEpisodes
-        )
+        matches!(self, Self::Ongoing | Self::Wanted | Self::NewEpisodes)
     }
 
     /// Whether only the `enumerated` triggers know it.
@@ -135,7 +136,9 @@ impl RuleFact {
     fn is_count_of_held(self) -> bool {
         matches!(
             self,
-            Self::EpisodesPlayed
+            Self::EpisodesInLibrary
+                | Self::EpisodesTotal
+                | Self::EpisodesPlayed
                 | Self::EpisodesUnplayed
                 | Self::DaysSincePlayed
                 | Self::DaysSinceAdded
@@ -171,7 +174,7 @@ impl RuleFact {
             Self::Kind => return word(raw, Kind::ALL.iter().map(|kind| kind.as_str())),
             Self::ShowType => return word(raw, ShowType::ALL.iter().map(|word| word.as_str())),
             Self::Status => return word(raw, ShowStatus::ALL.iter().map(|word| word.as_str())),
-            Self::FinishedAiring | Self::Wanted | Self::NewEpisodes => {
+            Self::Ongoing | Self::Wanted | Self::NewEpisodes => {
                 return word(raw, ["yes", "no"].into_iter());
             }
             Self::Tag => (Tag::new(raw).is_some(), "a Tag"),
@@ -189,6 +192,8 @@ impl RuleFact {
             ),
             Self::Year
             | Self::Votes
+            | Self::EpisodesInLibrary
+            | Self::EpisodesTotal
             | Self::EpisodesPlayed
             | Self::EpisodesUnplayed
             | Self::DaysSincePlayed
@@ -290,8 +295,8 @@ pub struct TitleValues {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct SeasonValues {
     pub number: u32,
-    /// None of its episodes is still to come.
-    pub finished_airing: bool,
+    /// More episodes of it may still come: the show has not ended, and no later season is listed.
+    pub ongoing: bool,
     #[serde(flatten)]
     pub held: HeldValues,
 }
@@ -302,6 +307,10 @@ pub struct SeasonValues {
 pub struct HeldValues {
     /// Any of it is.
     pub wanted: Option<bool>,
+    /// 1 for a film held.
+    pub episodes_in_library: Option<u32>,
+    /// Every one listed, Specials and those not out yet included; 1 for a film.
+    pub episodes_total: Option<u32>,
     /// Held ones; 1 for a film played. `null` unless a player lists it.
     pub episodes_played: Option<u32>,
     /// Held ones; 1 for a film not played. `null` unless a player lists it.

@@ -38,10 +38,10 @@ text_enum! {
 impl Trigger {
     /// Whether its event carries `fact`. `factsAt` in `ui/src/automations.ts` is the same.
     pub fn knows(self, fact: RuleFact) -> bool {
-        use RuleFact::{FinishedAiring, Kind, List, NewEpisodes, Tag, Year};
+        use RuleFact::{Kind, List, NewEpisodes, Ongoing, Tag, Year};
         match (self, fact) {
             (Self::TitleRequested, _) => matches!(fact, Kind | Year | List | Tag),
-            (_, FinishedAiring) => self == Self::SeasonEnumerated,
+            (_, Ongoing) => self == Self::SeasonEnumerated,
             (_, NewEpisodes) => self == Self::TitleEnumerated,
             _ => self.is_enumerated() || !fact.is_of_what_is_held(),
         }

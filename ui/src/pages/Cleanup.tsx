@@ -1,29 +1,29 @@
 // Activity > Cleanup: what Automations marked, with its approval and Keep.
-import { useState } from "react";
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
-import { Empty, ErrorBox, KindMark, Loading, toOperationError, useLoad } from "../common";
+import { Empty, ErrorBox, KindMark, Loading, useLoad } from "../common";
 import { type LiveMessage, useNow } from "../live";
 import { ListHead } from "../page-head";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { TableRow } from "../table-row";
 import type { CleanupListOutput, LoggedEvent, Pending } from "../types";
-import { cleanupName, dateLabel, daysLabel, seasonLabel, shownError, sizeLabel, timeLabel } from "../words";
+import { useKeep } from "../use-keep";
+import { cleanupName, dateLabel, daysLabel, deletionWords, seasonLabel, sizeLabel, timeLabel } from "../words";
 
 const CHANGES: LoggedEvent["name"][] = ["title.placed", "title.removed", "title.match_updated", "season.deleted", "media_path.scanned", "config.updated"];
 
-const cleanupChanged = ({ kind, ...change }: LiveMessage) => kind === "event" && "event" in change && (/\.(cleanup_\w+|kept|keep_removed)$/.test(change.event.name) || CHANGES.includes(change.event.name));
+const cleanupChanged = ({ kind, ...change }: LiveMessage) => kind === "event" && "event" in change && (/\.(cleanup_\w+|kept)$/.test(change.event.name) || CHANGES.includes(change.event.name));
 
-/** How many marks nobody approved yet. */
+/** How many Titles have a mark nobody approved yet. */
 export function useCleanupWaiting(): number {
   const list = useLoad("cleanup_list:waiting", () => call<CleanupListOutput>("cleanup_list", { limit: 1 }), cleanupChanged);
   return list.status === "ready" ? list.value.waiting : 0;
 }
 
 /** Its mark first, then the name; the state holds the longest wait, the last the two buttons. */
-const COLUMNS: Columns = { name: "cleanup", widths: [null, "110px", "150px", "150px", "clamp(180px, 17vw, 260px)", "178px"] };
+const COLUMNS: Columns = { name: "cleanup", widths: [null, "110px", "140px", "180px", "clamp(180px, 19vw, 290px)", "178px"] };
 
 export function Cleanup() {
   const list = usePagedList<Pending, CleanupListOutput>({
@@ -44,8 +44,8 @@ export function Cleanup() {
             <th>Title</th>
             <th>Size</th>
             <Th tip="cleanup.added">Added</Th>
-            <th>Marked</th>
-            <th>Approval</th>
+            <th>Marked for cleanup</th>
+            <th>Deletion</th>
             <th />
           </TableRow>
         </thead>
@@ -63,16 +63,8 @@ export function Cleanup() {
 function Row({ one }: { one: Pending }) {
   const { title, season, bytes, added_at, marked_at, approved_at } = one;
   const name = cleanupName(title.name, season);
-  const [refused, setRefused] = useState<string>();
-  const keep = async () => {
-    try {
-      await call("title_update", { title_id: title.id, ...(season === null ? { keep: true } : { seasons_kept: [season] }) });
-      setRefused(undefined);
-    } catch (error) {
-      setRefused(shownError(toOperationError(error).message));
-    }
-    return undefined;
-  };
+  const now = useNow();
+  const keep = useKeep(title, season);
   return (
     <TableRow rowStyle="plain" opens>
       <td>
@@ -86,19 +78,21 @@ function Row({ one }: { one: Pending }) {
         </span>
       </td>
       {/* In the room of the four, so the row keeps its height (rule 34). */}
-      {refused ? (
+      {keep.refused ? (
         <td colSpan={4} className="tone-error" role="alert">
-          {refused}
+          {keep.refused}
         </td>
       ) : (
         <>
           <td data-label="Size">{sizeLabel(bytes)}</td>
           <td data-label="Added">{dateLabel(added_at)}</td>
-          <td data-label="Marked">
-            <Days at={marked_at} />
+          <td data-label="Marked for cleanup">
+            <time dateTime={marked_at} title={timeLabel(marked_at)}>
+              {daysLabel(marked_at, now)}
+            </time>
           </td>
-          <td data-label="Approval" className={approved_at ? "tone-info" : undefined}>
-            <Approval one={one} />
+          <td data-label="Deletion">
+            {deletionWords(one, now)}
           </td>
         </>
       )}
@@ -112,23 +106,8 @@ function Row({ one }: { one: Pending }) {
             Approve…
           </ButtonSecondary>
         )}
-        <ButtonSecondary label={`Keep ${name}`} ask={keep}>
-          Keep
-        </ButtonSecondary>
+        <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>
       </td>
     </TableRow>
-  );
-}
-
-function Approval({ one: { approved_at, approves_at } }: { one: Pending }) {
-  if (approved_at) return <>Approved <Days at={approved_at} /></>;
-  return approves_at ? <>By itself <Days at={approves_at} due /></> : "Waits for you";
-}
-
-function Days({ at, due }: { at: string; due?: boolean }) {
-  return (
-    <time dateTime={at} title={timeLabel(at)}>
-      {daysLabel(at, useNow(), due)}
-    </time>
   );
 }

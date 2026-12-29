@@ -52,7 +52,8 @@ test("a season's Search waits for its Save and its running search, and Locked le
 test("a film's Choose is off while canceled, moving, not out, or while a better file downloads", () => {
   const film = { out: true, moving: false, replacing: false };
   assert.equal(pickOff(at("available"), film), undefined);
-  assert.deepEqual(pickOff(at("canceled"), film), says("canceled"));
+  assert.deepEqual(pickOff(at("canceled", { notSearched: "canceled" }), film), says("canceled"));
+  assert.equal(pickOff(at("canceled"), film), undefined, "one up for cleanup is not barred");
   assert.deepEqual(pickOff(at(), { ...film, moving: true }), says("processing"));
   assert.deepEqual(pickOff(at(), { ...film, out: false }), says("unreleased"));
   assert.ok(pickOff(at(), { ...film, replacing: true }));

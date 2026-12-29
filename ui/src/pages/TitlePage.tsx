@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
 import { Empty, ErrorBox, Loading, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, whyWords, type Loaded } from "../common";
+import { hasMark } from "../cleanup-state";
 import { NotFound } from "../not-found";
 import { DraftProvider } from "../fields";
 import { FormHold } from "../form-hold";
@@ -217,7 +218,7 @@ function Drafted({ got }: { got: TitleReadOutput }) {
           }}
         >
           <header>
-            <TitleName title={title} minutes={spanMinutes(parts[0]?.running)} />
+            <TitleName title={title} minutes={spanMinutes(parts[0]?.running)} cleanup={hasMark(got)} />
             {!want && <Unmatched title={title} />}
           </header>
           {gone && (

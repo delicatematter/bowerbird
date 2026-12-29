@@ -1,6 +1,8 @@
 //! Cleanup as people and agents use it, the timer that approves, and the pass of the `enumerate`
 //! Schedule. What a mark is: `bowerbird_wants::cleanup`.
 
+use std::collections::BTreeSet;
+
 use bowerbird_core::id::TitleId;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
@@ -27,7 +29,7 @@ pub struct CleanupListInput {
 pub struct CleanupListOutput {
     #[serde(flatten)]
     pub page: Page<Pending>,
-    /// How many are not approved yet, across every page.
+    /// How many films and shows have something not approved yet, across every page.
     pub waiting: u32,
 }
 
@@ -38,8 +40,9 @@ pub struct CleanupList {
 impl Operation for CleanupList {
     const NAME: &'static str = "cleanup_list";
     const DESCRIPTION: &'static str = "What Automations marked for cleanup and nobody keeps, the \
-        one added first on top: films, whole shows and seasons. A show marked whole and a season \
-        of it marked too are two rows. title_update's `keep` and `seasons_kept` keep one.";
+        one added first on top: films, whole shows and seasons, none of them wanted any more. A \
+        show marked whole and a season of it marked too are two rows. title_update's `keep` and \
+        `seasons_kept` keep one.";
     const READ_ONLY: bool = true;
     type Input = CleanupListInput;
     type Output = CleanupListOutput;
@@ -54,7 +57,9 @@ impl Operation for CleanupList {
         let pending = store.read(move |c| cleanup::pending(c, after)).await?;
         let waiting = (pending.iter())
             .filter(|one| one.approved_at.is_none())
-            .count();
+            .map(|one| &one.title.id)
+            .collect::<BTreeSet<_>>()
+            .len();
         Ok(CleanupListOutput {
             waiting: u32::try_from(waiting).unwrap_or(u32::MAX),
             page: Page::of(pending, input.offset, input.limit),
@@ -85,7 +90,7 @@ pub struct CleanupApprove {
 impl Operation for CleanupApprove {
     const NAME: &'static str = "cleanup_approve";
     const DESCRIPTION: &'static str = "Approve one marked film, show or season for cleanup. \
-        Refused when it is not marked, or is kept. title_update's `keep` takes it back.";
+        Refused when it is not marked. title_update's `keep` and `seasons_kept` take it back.";
     // Nothing is deleted by it.
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = CleanupApproveInput;
@@ -116,7 +121,7 @@ impl Operation for CleanupApprove {
 }
 
 impl Engine {
-    /// Approves each mark older than `cleanup.auto_approve.after` that is not kept, in Shadow too.
+    /// Approves each mark older than `cleanup.auto_approve.after`, in Shadow too.
     pub async fn approve_marks(&self) -> Result<(), StoreError> {
         let Some(after) = self.inner.cleanup.get().approves_after() else {
             return Ok(());
@@ -151,12 +156,18 @@ impl Engine {
             .await?;
         let (mut marked, mut runs) = (0_usize, Vec::new());
         for title_id in title_ids {
-            let steps = steps.clone();
+            let (steps, unplaceable_of) = (steps.clone(), self.unplaceable_of());
             let done = store
                 .call(move |c| {
                     let transaction = c.transaction()?;
                     let now = date::now_seconds();
-                    let done = enumerate::enumerate(&transaction, &steps, &title_id, now)?;
+                    let done = enumerate::enumerate(
+                        &transaction,
+                        &steps,
+                        &title_id,
+                        &unplaceable_of,
+                        now,
+                    )?;
                     transaction.commit()?;
                     Ok(done)
                 })

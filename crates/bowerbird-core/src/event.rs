@@ -234,31 +234,16 @@ pub enum Event {
         title: Title,
         season: u32,
     },
-    /// Keep was turned on for a film or a whole show.
+    /// A person kept a marked film or whole show.
     #[serde(rename = "title.kept")]
     TitleKept {
         /// The Caller, as `Caller` displays.
         by: String,
         title: Title,
     },
-    /// Keep was turned on for a season.
+    /// A person kept a marked season.
     #[serde(rename = "season.kept")]
     SeasonKept {
-        /// The Caller, as `Caller` displays.
-        by: String,
-        title: Title,
-        season: u32,
-    },
-    /// Keep was turned off for a film or a whole show.
-    #[serde(rename = "title.keep_removed")]
-    TitleKeepRemoved {
-        /// The Caller, as `Caller` displays.
-        by: String,
-        title: Title,
-    },
-    /// Keep was turned off for a season.
-    #[serde(rename = "season.keep_removed")]
-    SeasonKeepRemoved {
         /// The Caller, as `Caller` displays.
         by: String,
         title: Title,
@@ -645,8 +630,6 @@ impl Event {
             Self::SeasonCleanupApproved { .. } => "season.cleanup_approved",
             Self::TitleKept { .. } => "title.kept",
             Self::SeasonKept { .. } => "season.kept",
-            Self::TitleKeepRemoved { .. } => "title.keep_removed",
-            Self::SeasonKeepRemoved { .. } => "season.keep_removed",
             Self::TitleMoved { .. } => "title.moved",
             Self::WarningRaised { .. } => "warning.raised",
             Self::WarningAnswered { .. } => "warning.answered",
@@ -694,8 +677,6 @@ impl Event {
             | Self::SeasonCleanupMarked { by, .. }
             | Self::TitleKept { by, .. }
             | Self::SeasonKept { by, .. }
-            | Self::TitleKeepRemoved { by, .. }
-            | Self::SeasonKeepRemoved { by, .. }
             | Self::TitleMoved { by, .. }
             | Self::WarningAnswered { by, .. }
             | Self::WarningDismissed { by, .. }

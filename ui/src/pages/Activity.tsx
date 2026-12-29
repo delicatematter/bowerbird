@@ -373,8 +373,6 @@ const EVENTS: Record<EventName, Described> = {
   "season.cleanup_approved": { label: "Season approved for cleanup", group: "library" },
   "title.kept": { label: "Kept from cleanup", group: "library" },
   "season.kept": { label: "Season kept from cleanup", group: "library" },
-  "title.keep_removed": { label: "Keep taken off", group: "library" },
-  "season.keep_removed": { label: "Keep taken off a season", group: "library" },
   "tracker.auth_hold_cleared": { label: "Sign-in hold cleared", group: "trackers" },
   "sink.failed": { label: "Connection failing", group: "settings" },
   "history.pruned": { label: "Pruned history", group: "settings" },
@@ -780,9 +778,6 @@ function describe(event: LoggedEvent, who: Who) {
     case "title.kept":
     case "season.kept":
       return <>{lead(event.by, "Kept", who)} <CleanupOf event={event} /> from cleanup</>;
-    case "title.keep_removed":
-    case "season.keep_removed":
-      return <>{who(event.by)} took Keep off <CleanupOf event={event} /></>;
     case "title.moved":
       return (
         <>

@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  CleanupState,
   LastRun,
   Counts,
   SourceList,
@@ -1490,6 +1491,19 @@ export function daysLabel(rfc3339: string, now: number, due = false): string {
   const days = Math.floor(-seconds / 86_400);
   return `${days < 14 ? timeAmount(days, "d") : timeAmount(Math.floor(days / 7), "w")} ago`;
 }
+
+/** Where a mark for cleanup stands, the same words on every page. */
+export function deletionWords({ approved_at, approves_at }: Pick<CleanupState, "approved_at" | "approves_at">, now: number): string {
+  if (approved_at) return "Deleted when room is needed";
+  return approves_at ? `Deletion approves itself ${daysLabel(approves_at, now, true)}` : "Deletion waits for approval";
+}
+
+export const KEPT_FROM_CLEANUP = "Kept from cleanup";
+
+export const KEPT_FOR_GOOD = "Kept. No automation marks it for cleanup again.";
+
+/** Beside a tick or switch that Keep gives back. */
+export const UP_FOR_CLEANUP = "Up for cleanup";
 
 /** A marked film, show or season in a sentence: "Heroes Season 3". */
 export const cleanupName = (name: string, season: number | null): string => (season === null ? name : `${name} ${seasonLabel(season)}`);

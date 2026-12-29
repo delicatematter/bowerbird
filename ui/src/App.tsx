@@ -215,13 +215,13 @@ function SettingsLink({ open, current }: { open: number; current: boolean }) {
   );
 }
 
-/** The badge counts the marks for cleanup nobody approved. */
+/** The badge counts the Titles with a mark for cleanup nobody approved. */
 function ActivityLink({ current }: { current: boolean }) {
   const waiting = useCleanupWaiting();
   return (
     <Link to="/activity" current={current}>
       <span className="nav-word">Activity</span>
-      <NavCount count={waiting} words={`${countOf(waiting, "mark")} waiting for approval`} />
+      <NavCount count={waiting} words={`${countOf(waiting, "film or show", "films and shows")} with a deletion waiting for approval`} />
     </Link>
   );
 }

@@ -779,6 +779,8 @@ fn marks(condition: &Value, event: AutomationEvent) -> bool {
 fn a_form_tests_what_is_held() {
     let held = HeldValues {
         wanted: Some(false),
+        episodes_in_library: Some(8),
+        episodes_total: Some(10),
         episodes_played: Some(8),
         episodes_unplayed: Some(0),
         days_since_played: Some(30),
@@ -799,7 +801,7 @@ fn a_form_tests_what_is_held() {
     let whole = AutomationEvent::new(Trigger::TitleEnumerated, title(&held, Some(false)), None);
     let empty = AutomationEvent::new(Trigger::TitleEnumerated, title(&unknown, None), None);
     // The show's own facts say otherwise.
-    let season = |held: &HeldValues, finished_airing| {
+    let season = |held: &HeldValues, ongoing| {
         let other = HeldValues {
             wanted: Some(true),
             size_gb: Some(900.0),
@@ -808,7 +810,7 @@ fn a_form_tests_what_is_held() {
         AutomationEvent::new(Trigger::SeasonEnumerated, title(&other, Some(true)), None).of_season(
             SeasonValues {
                 number: 2,
-                finished_airing,
+                ongoing,
                 held: held.clone(),
             },
         )
@@ -816,6 +818,10 @@ fn a_form_tests_what_is_held() {
     for (fact, test, value, expected) in [
         ("wanted", "is", "no", true),
         ("wanted", "is", "yes", false),
+        ("episodes_in_library", "from", "8", true),
+        ("episodes_in_library", "from", "9", false),
+        ("episodes_total", "is", "10", true),
+        ("episodes_total", "to", "9", false),
         ("episodes_played", "from", "8", true),
         ("episodes_played", "from", "9", false),
         ("episodes_unplayed", "is", "0", true),
@@ -845,13 +851,10 @@ fn a_form_tests_what_is_held() {
     assert!(marks(&says("new_episodes", "no"), whole.clone()));
     assert!(!marks(&says("new_episodes", "yes"), whole.clone()));
     assert!(!marks(&says("new_episodes", "no"), empty));
-    for finished in [true, false] {
-        let event = season(&held, finished);
-        assert_eq!(
-            marks(&says("finished_airing", "yes"), event.clone()),
-            finished
-        );
-        assert_eq!(marks(&says("finished_airing", "no"), event), !finished);
+    for ongoing in [true, false] {
+        let event = season(&held, ongoing);
+        assert_eq!(marks(&says("ongoing", "yes"), event.clone()), ongoing);
+        assert_eq!(marks(&says("ongoing", "no"), event), !ongoing);
     }
 }
 
@@ -872,8 +875,8 @@ fn a_form_is_refused_a_test_that_says_nothing() {
             "2.5",
             false,
         ),
-        ("title.enumerated", "finished_airing", "is", "yes", false),
-        ("season.enumerated", "finished_airing", "is", "yes", true),
+        ("title.enumerated", "ongoing", "is", "yes", false),
+        ("season.enumerated", "ongoing", "is", "yes", true),
         ("season.enumerated", "size_gb", "contains", "4", false),
         ("title.placed", "wanted", "is", "no", false),
         ("title.placed", "size_gb", "from", "2", false),

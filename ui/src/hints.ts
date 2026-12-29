@@ -259,7 +259,7 @@ export const HINTS: Record<string, string> = {
   "webhook.signature": "Signs the body of each webhook; check it with Public key.",
   "webhook.key": "The receiver checks with it that Bowerbird sent the webhook.",
   "cleanup.auto_approve.enabled": "Off, each mark waits for you.",
-  "cleanup.auto_approve.after": "Counted from the mark, or from when Keep is taken off.",
+  "cleanup.auto_approve.after": "Counted from the mark.",
   "cleanup.added": "When its newest file came.",
   "automation.finish_conditions": "Finish the conditions first",
   "automation.finish_form": "Finish the form first",

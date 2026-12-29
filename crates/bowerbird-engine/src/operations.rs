@@ -895,7 +895,8 @@ impl Operation for TitleSearch {
         held file goes only once the new one passes Verify. Follow it with job_get. With no \
         Tracker, a read-only Media path or none that takes it, it starts nothing and answers \
         `not_searched`. A canceled Want searches nothing and answers `canceled`: title_create \
-        asks for it again. To take one Release, title_set_pick.";
+        asks for it again. A season nobody wants, named, and a film marked for cleanup are \
+        wanted again by it. To take one Release, title_set_pick.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleSearchInput;
     type Output = TitleSearchOutput;
@@ -905,8 +906,9 @@ impl Operation for TitleSearch {
         context: CallContext,
         input: TitleSearchInput,
     ) -> Result<TitleSearchOutput, OperationError> {
-        let ask = input.season.map(|season| SeasonAsk {
-            season,
+        let asks = input.season.is_some() || self.engine.is_marked_film(&input.title_id).await?;
+        let ask = asks.then(|| SeasonAsk {
+            season: input.season,
             by: context.caller.to_string(),
         });
         if !input.plan {
@@ -1677,6 +1679,7 @@ impl Operation for TitleRead {
         let library_config = inner.library_config.clone();
         let order_of = crate::decide::tracker_order_of(Arc::clone(&inner.plugins.indexers));
         let languages = self.engine.listed_languages();
+        let approves_after = inner.cleanup.get().approves_after();
         let due = want::Due::of(&self.engine.match_at_of(), &self.engine.search_at_of()).await?;
         let (title_id, want_id) = (input.title_id, input.want_id);
         if title_id.is_some() == want_id.is_some() {
@@ -1827,7 +1830,7 @@ impl Operation for TitleRead {
                     )?,
                     orders: want::orders(connection, &id)?,
                     flags: want::flags(connection, &id)?,
-                    cleanup: cleanup::of_title(connection, &id)?,
+                    cleanup: cleanup::of_title(connection, &id, approves_after)?,
                     file_lists,
                 })
             })

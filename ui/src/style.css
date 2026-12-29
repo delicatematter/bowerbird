@@ -2580,6 +2580,10 @@ td .field-error {
   background: var(--row-hover);
 }
 
+.setting-line.finding {
+  background: var(--finding);
+}
+
 .setting-line-name {
   display: flex;
   flex: 0 0 124px;
@@ -2858,6 +2862,32 @@ table:not(.rows) > tbody > tr.current .tag.edited {
 /* The state, the quality and its mark on one line at 1512; the six are shares of their sum. */
 .seasons th:nth-child(4) {
   width: 29%;
+}
+
+/* Something up for cleanup stands beside the count, with its Keep; the room stays once kept, so no column moves. */
+@media (min-width: 85rem) {
+  .seasons.up-for-cleanup th:nth-child(2) {
+    width: 14.5%;
+  }
+
+  .seasons.up-for-cleanup th:nth-child(4) {
+    width: 36%;
+  }
+}
+
+.season-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-5);
+  margin-left: var(--space-6);
+}
+
+@media (max-width: 85rem) {
+  .season-mark {
+    display: block;
+    margin-left: 0;
+    white-space: normal;
+  }
 }
 
 /* Its three buttons on one line. */
@@ -3382,6 +3412,12 @@ tbody:has(> tr.held) + tbody > tr:first-child > * {
 
 tr.held .release-state {
   color: var(--ink);
+}
+
+/* It needs a look; under the mouse too, since the amber is what it says. */
+table:not(.rows) > tbody > tr.finding,
+table:not(.rows) > tbody > tr.finding:hover {
+  --row-paint: var(--finding);
 }
 
 table:not(.rows) > tbody > tr.current {

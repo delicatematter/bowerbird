@@ -51,7 +51,7 @@ import {
 } from "./words";
 
 /** The name, then its Kind, year, running time or status, and where else it is. */
-export function TitleName({ title, minutes }: { title: Title; /** A film's running time. */ minutes?: number }) {
+export function TitleName({ title, minutes, cleanup }: { title: Title; /** A film's running time. */ minutes?: number; /** Something of it is up for cleanup. */ cleanup: boolean }) {
   const show = isShow(title.kind);
   return (
     <>
@@ -78,6 +78,7 @@ export function TitleName({ title, minutes }: { title: Title; /** A film's runni
           </a>
         )}
         <Link to={`/activity?title=${title.id}`}>Activity</Link>
+        {cleanup && <Link to="/activity?tab=cleanup">Cleanup</Link>}
       </p>
     </>
   );

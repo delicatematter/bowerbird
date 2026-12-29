@@ -6,11 +6,13 @@
 )]
 #![allow(clippy::disallowed_methods, reason = "tests delete their own files")]
 
-use bowerbird_core::{ErrorKind, Mode, Span};
+use bowerbird_core::id::PartId;
+use bowerbird_core::{ErrorKind, Mode, PartState, Span};
 use bowerbird_engine::CleanupSettings;
+use bowerbird_wants::want;
 use serde_json::{Value, json};
 
-use crate::title_update::Page;
+use crate::title_update::{Page, downloading};
 
 const DAY: i64 = 86_400;
 const SEASONS: &str = "fn run(event) { if event.season.wanted { [] } else { [cleanup_mark()] } }";
@@ -30,6 +32,22 @@ impl Page {
         )
         .await;
         self.engine.enumerate().await.unwrap();
+    }
+
+    /// The episode has no file any more, and is wanted.
+    async fn missing(&self, season: u32, number: u32) -> PartId {
+        let title = self.title.clone();
+        self.store
+            .call(move |c| {
+                let part = (want::parts(c, &title)?.into_iter())
+                    .find(|part| (part.season, part.number) == (Some(season), Some(number)))
+                    .unwrap();
+                c.execute("DELETE FROM media_file WHERE part_id = ?1", [&part.id])?;
+                want::set_part_state(c, &part.id, PartState::Missing)?;
+                Ok(part.id)
+            })
+            .await
+            .unwrap()
     }
 
     async fn pending(&self) -> Vec<(Option<u64>, bool)> {
@@ -110,10 +128,11 @@ async fn a_mark_is_listed_approved_and_kept() {
     let again = page.engine.enumerate().await.unwrap();
     assert_eq!(said(again), (true, "Nothing marked".to_owned()));
 
+    // Two seasons of one show are two rows, and one Title.
     let listed = page.call("cleanup_list", json!({"limit": 1})).await;
     assert_eq!(
         (&listed["total"], &listed["waiting"]),
-        (&json!(2), &json!(2))
+        (&json!(2), &json!(1))
     );
     assert_eq!(listed["items"][0]["bytes"], 80, "{listed}");
     assert_eq!(page.approve(Some(1)).await["change"], "approved");
@@ -121,46 +140,141 @@ async fn a_mark_is_listed_approved_and_kept() {
     let listed = page.call("cleanup_list", json!({})).await;
     assert_eq!(rows(&listed), [(Some(1), true), (Some(2), false)]);
     assert_eq!(listed["waiting"], 1);
+    page.approve(Some(2)).await;
+    let listed = page.call("cleanup_list", json!({})).await;
+    assert_eq!(
+        (&listed["total"], &listed["waiting"]),
+        (&json!(2), &json!(0))
+    );
 
-    page.save(json!({"seasons_kept": [1]})).await.unwrap();
-    assert_eq!(page.pending().await, [(Some(2), false)]);
+    let saved = page.save(json!({"seasons_kept": [1]})).await.unwrap();
+    assert_eq!(saved["change"], "season 1 kept");
+    assert_eq!(page.pending().await, [(Some(2), true)]);
     assert_eq!(
         page.stands().await,
-        [(Some(1), true, true, true), (Some(2), true, false, false)]
+        [(Some(1), false, false, true), (Some(2), true, true, false)]
     );
-    page.save(json!({"keep": true})).await.unwrap();
-    assert_eq!(page.pending().await, []);
-    let input = json!({"title_id": page.title, "season": 2});
+    let input = json!({"title_id": page.title, "season": 1});
     let refused = page.try_call("cleanup_approve", input).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict);
+    page.save(json!({"seasons_kept": [2]})).await.unwrap();
+    let outcome = page.engine.enumerate().await.unwrap();
+    assert!(outcome.nothing, "what is kept is not marked again");
 
-    page.save(json!({"keep": false, "seasons_not_kept": [1]}))
-        .await
-        .unwrap();
-    assert_eq!(page.pending().await, [(Some(1), false), (Some(2), false)]);
-    let names: Vec<_> = (page.events("%cleanup%").await.into_iter())
+    let names: Vec<_> = (page.events("season.%").await.into_iter())
         .map(|(name, by)| (name, by.unwrap()))
         .collect();
     let marked = ("season.cleanup_marked".to_owned(), "automation".to_owned());
     assert_eq!(names[..2], [marked.clone(), marked]);
-    assert_eq!(names[2].0, "season.cleanup_approved");
-    assert_eq!(names.len(), 3);
+    let names: Vec<_> = names[2..].iter().map(|(name, _)| name.as_str()).collect();
+    let approved = "season.cleanup_approved";
+    assert_eq!(names, [approved, approved, "season.kept", "season.kept"]);
 }
 
+/// What is marked is wanted by Keep alone: the tick is refused, and a save may keep and untick.
 #[tokio::test(start_paused = true)]
-async fn a_save_says_what_keep_did_and_refuses_what_is_not_there() {
+async fn a_marked_season_is_wanted_only_once_kept() {
     let page = Page::new().await;
-    let plan = json!({"keep": true, "seasons_kept": [9], "plan": true});
+    page.automate(
+        "one",
+        json!({"name": "One", "triggers": ["season.enumerated"],
+            "code": "fn run(event) { if event.season.number == 1 { [cleanup_mark()] } else { [] } }"}),
+    )
+    .await;
+    page.engine.enumerate().await.unwrap();
+    let wanted = async || {
+        let seasons = page.seasons().await;
+        (seasons.into_iter())
+            .filter_map(|(season, wanted, _)| wanted.then_some(season))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(wanted().await, [2, 3]);
+    let plan = json!({"seasons_wanted": [1], "plan": true});
     let plan = page.save(plan).await.unwrap();
-    assert_eq!(plan["refused"][0]["part"], "keep", "{plan}");
-    assert_eq!(page.stands().await, []);
-    let both = json!({"seasons_kept": [1], "seasons_not_kept": [1]});
+    assert_eq!(plan["refused"][0]["part"], "wanted", "{plan}");
+    page.save(json!({"seasons_wanted": [1]})).await.unwrap_err();
+    // Not of season 1.
+    page.save(json!({"new_episodes": true})).await.unwrap();
+    let refused = page.save(json!({"keep": true})).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "the show is not marked");
+
+    page.save(json!({"seasons_kept": [1]})).await.unwrap();
+    assert_eq!(wanted().await, [1, 2, 3]);
+    page.save(json!({"seasons_unwanted": [1]})).await.unwrap();
+    assert_eq!(wanted().await, [2, 3], "kept, and a person's to untick");
+}
+
+/// Keep fetches what the season misses, as ticking Wanted does.
+#[tokio::test(start_paused = true)]
+async fn keep_searches_for_what_is_missing() {
+    let page = Page::new().await;
+    let part = page.missing(1, 2).await;
+    page.mark_all().await;
+    let jobs = page.jobs_made().await;
+    let saved = page.save(json!({"keep": true})).await.unwrap();
+    assert_eq!(saved["jobs"].as_array().unwrap().len(), 1, "{saved}");
+    assert_eq!(saved["jobs"][0]["part_ids"], json!([part]));
+    assert_eq!(page.jobs_made().await, jobs + 1);
+}
+
+/// A Search of a marked season wants it, as of any season nobody wants, and the mark stays.
+#[tokio::test(start_paused = true)]
+async fn a_marked_season_is_searched_as_an_unwanted_one() {
+    let page = Page::new().await;
+    page.mark_all().await;
+    let input = json!({"title_id": page.title, "season": 2});
+    page.call("title_search", input).await;
+    let seasons = page.seasons().await;
     assert_eq!(
-        page.save(both).await.unwrap_err().kind,
-        ErrorKind::InvalidInput
+        seasons,
+        [(1, false, false), (2, true, false), (3, false, true)]
     );
-    let saved = page.save(json!({"keep": true, "seasons_kept": [1]})).await;
-    assert_eq!(saved.unwrap()["change"], "kept · season 1 kept");
+    assert_eq!(page.pending().await.len(), 3);
+}
+
+/// Nothing stops a Download moving into the Library, so its season waits for the next pass.
+#[tokio::test(start_paused = true)]
+async fn a_season_with_a_download_moving_in_is_marked_later() {
+    let page = Page::new().await;
+    page.save(json!({"seasons_unwanted": [3]})).await.unwrap();
+    page.save(json!({"seasons_wanted": [3]})).await.unwrap();
+    downloading(&page, "process", 1, 1).await;
+    page.automate(
+        "seasons",
+        json!({"name": "Old seasons", "triggers": ["season.enumerated"],
+            "code": "fn run(event) { [cleanup_mark()] }"}),
+    )
+    .await;
+    page.engine.enumerate().await.unwrap();
+    assert_eq!(page.pending().await, [(Some(2), false)]);
+    downloading(&page, "fetch", 1, 1).await;
+    page.engine.enumerate().await.unwrap();
+    assert_eq!(page.pending().await, [(Some(1), false), (Some(2), false)]);
+}
+
+/// A Title with no Profile yet can still be given one, and is wanted by Keep.
+#[tokio::test(start_paused = true)]
+async fn a_new_profile_wants_nothing_of_what_is_marked() {
+    let page = Page::new().await;
+    let title = page.title.clone();
+    (page.store)
+        .call(move |c| {
+            c.execute("DELETE FROM want WHERE title_id = ?1", [&title])?;
+            let none = "UPDATE title SET body = json_remove(body, '$.profile_id') WHERE id = ?1";
+            c.execute(none, [&title])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    page.mark_all().await;
+    page.save(json!({"profile_id": "any"})).await.unwrap();
+    assert!(page.seasons().await.iter().all(|(_, wanted, _)| !wanted));
+    page.save(json!({"keep": true})).await.unwrap();
+    let seasons = page.seasons().await;
+    assert_eq!(
+        seasons,
+        [(1, true, false), (2, true, false), (3, false, true)]
+    );
 }
 
 #[tokio::test(start_paused = true)]

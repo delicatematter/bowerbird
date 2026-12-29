@@ -16,6 +16,8 @@ export function Checkbox(props: {
   /** Changed and not applied, where its row is not marked so. */
   pending?: boolean;
   disabled?: boolean;
+  /** Why it is disabled. */
+  title?: string;
   busy?: boolean;
   describedBy?: string;
   ref?: Ref<HTMLButtonElement>;
@@ -32,6 +34,7 @@ export function Checkbox(props: {
       aria-describedby={props.describedBy}
       aria-busy={props.busy || undefined}
       disabled={props.disabled}
+      title={props.title}
       onClick={() => props.busy || props.onChange?.(!props.on)}
     />
   );

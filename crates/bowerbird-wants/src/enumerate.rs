@@ -13,7 +13,7 @@ use rusqlite::Connection;
 
 use crate::automation;
 use crate::cleanup::{self, Held};
-use crate::want::{self, TitleRecord};
+use crate::want::{self, TitleRecord, UnplaceableOf};
 use crate::watched::{self, Listed};
 
 const DAY: i64 = 86_400;
@@ -55,23 +55,21 @@ impl Facts {
         Some(u32::try_from(days.max(0)).unwrap_or(u32::MAX))
     }
 
-    /// `plays`: how many episodes of `files` were played, and the latest play.
+    /// `total`: how many episodes are listed. `plays`: how many episodes of `files` were played, and the latest play.
     fn values(
         &self,
+        total: usize,
         files: &[&Held],
         wanted: bool,
         plays: Option<(u32, Option<&str>)>,
     ) -> HeldValues {
-        let episodes = u32::try_from(
-            files
-                .iter()
-                .map(|file| &file.part)
-                .collect::<BTreeSet<_>>()
-                .len(),
-        )
-        .unwrap_or(u32::MAX);
+        let count = |of: usize| u32::try_from(of).unwrap_or(u32::MAX);
+        let held: BTreeSet<_> = files.iter().map(|file| &file.part).collect();
+        let episodes = count(held.len());
         HeldValues {
             wanted: Some(wanted),
+            episodes_in_library: Some(episodes),
+            episodes_total: Some(count(total)),
             episodes_played: plays.map(|(played, _)| played),
             episodes_unplayed: plays.map(|(played, _)| episodes.saturating_sub(played)),
             days_since_played: plays.and_then(|(_, at)| self.days_since(at?)),
@@ -90,10 +88,11 @@ impl Facts {
             .flat_map(|listed| &listed.seasons)
             .find(|plays| plays.season == season)
             .map(|plays| (plays.played, plays.at.as_deref()));
+        let listed = (self.parts.iter()).filter(|part| part.season == season);
         SeasonValues {
             number,
-            finished_airing: season_closed(number, title.status, &self.parts),
-            held: self.values(&files, self.wants(season), plays),
+            ongoing: !season_closed(number, title.status, &self.parts),
+            held: self.values(listed.count(), &files, self.wants(season), plays),
         }
     }
 
@@ -112,7 +111,7 @@ impl Facts {
             Some((played, listed.at.as_deref()))
         });
         let wanted = self.seasons().into_iter().any(|season| self.wants(season));
-        self.values(&files, wanted, plays)
+        self.values(self.parts.len(), &files, wanted, plays)
     }
 
     /// `event`, which has what every event says of the Title, with what is held. `season`: the one
@@ -207,6 +206,7 @@ pub fn enumerate(
     connection: &Connection,
     steps: &EnumerateSteps,
     title_id: &TitleId,
+    unplaceable_of: &UnplaceableOf,
     now: i64,
 ) -> Result<Enumerated, StoreError> {
     let mut done = Enumerated::default();
@@ -222,8 +222,9 @@ pub fn enumerate(
         for (season, event) in events(connection, step.trigger(), &title, now)? {
             let runs = step.run(event, &mut title.tags);
             for run in runs.iter().filter(|run| run.cleanup_mark) {
-                let marked = cleanup::mark(connection, title_id, season, &run.name, now)?;
-                done.marked |= marked.is_some();
+                let marked =
+                    cleanup::mark(connection, title_id, season, &run.name, unplaceable_of, now)?;
+                done.marked |= !marked.is_empty();
                 done.logged.extend(marked);
             }
             done.runs.extend(runs);
@@ -272,7 +273,7 @@ mod tests {
         let steps = EnumerateSteps::read(c).unwrap();
         let (mut titles, mut runs, mut logged) = (0, Vec::new(), Vec::new());
         for id in title_ids(c).unwrap() {
-            let done = enumerate(c, &steps, &id, NOW).unwrap();
+            let done = enumerate(c, &steps, &id, &want::all_placeable(), NOW).unwrap();
             titles += u32::from(done.marked);
             runs.extend(done.runs);
             logged.extend(done.logged);
@@ -335,6 +336,8 @@ mod tests {
             let facts = title_facts(c, &id);
             let empty = HeldValues {
                 wanted: Some(true),
+                episodes_in_library: Some(0),
+                episodes_total: Some(1),
                 size_gb: Some(0.0),
                 ..HeldValues::default()
             };
@@ -344,6 +347,7 @@ mod tests {
             hold(c, &id, None, "a.mkv", 5 * GB / 2, NOW - 2 * DAY - 1);
             let held = |c: &Connection| title_facts(c, &id).held;
             let not_listed = HeldValues {
+                episodes_in_library: Some(1),
                 days_since_added: Some(2),
                 size_gb: Some(2.5),
                 ..empty
@@ -379,19 +383,20 @@ mod tests {
                 play(2, 1, None),
             ];
             sync(c, Vec::new(), plays.to_vec());
-            let season = |number, finished, wanted, plays: (Value, Value, Value), added, size| {
-                json!({"number": number, "finished_airing": finished, "wanted": wanted,
+            let season = |number, ongoing, wanted, plays: (Value, Value, Value), added, size| {
+                json!({"number": number, "ongoing": ongoing, "wanted": wanted,
+                    "episodes_in_library": if ongoing { 1 } else { 2 }, "episodes_total": 2,
                     "episodes_played": plays.0, "episodes_unplayed": plays.1,
                     "days_since_played": plays.2, "days_since_added": added, "size_gb": size})
             };
             assert_eq!(
                 season_facts(c, &id),
                 [
-                    season(1, true, false, (json!(1), json!(1), json!(8)), 9, 2.0),
-                    season(2, true, false, (json!(0), json!(2), Value::Null), 9, 2.0),
+                    season(1, false, false, (json!(1), json!(1), json!(8)), 9, 2.0),
+                    season(2, false, false, (json!(0), json!(2), Value::Null), 9, 2.0),
                     season(
                         3,
-                        false,
+                        true,
                         true,
                         (Value::Null, Value::Null, Value::Null),
                         1,
@@ -405,6 +410,8 @@ mod tests {
                 facts.held,
                 HeldValues {
                     wanted: Some(true),
+                    episodes_in_library: Some(5),
+                    episodes_total: Some(6),
                     episodes_played: Some(1),
                     episodes_unplayed: Some(4),
                     days_since_played: Some(8),
@@ -526,7 +533,9 @@ mod tests {
             );
             let steps = EnumerateSteps::read(c).unwrap();
             let id = title_ids(c).unwrap().remove(0);
-            let runs = enumerate(c, &steps, &id, NOW).unwrap().runs;
+            let runs = enumerate(c, &steps, &id, &want::all_placeable(), NOW)
+                .unwrap()
+                .runs;
             assert_eq!(runs.len(), 1);
             save(c, "bad", &["title.enumerated"], "fn run(event) { [] }");
             assert!(steps.note(c, runs).unwrap().is_empty());
@@ -551,7 +560,12 @@ mod tests {
             );
             let steps = EnumerateSteps::read(c).unwrap();
             want::remove_title(c, &id, "a").unwrap();
-            assert!(enumerate(c, &steps, &id, NOW).unwrap().runs.is_empty());
+            assert!(
+                enumerate(c, &steps, &id, &want::all_placeable(), NOW)
+                    .unwrap()
+                    .runs
+                    .is_empty()
+            );
         });
     }
 

@@ -76,7 +76,7 @@ An Automation for finished shows nobody wants more of: at `title.enumerated`, `w
 ## Cleanup
 
 ### An Automation marks, and Bowerbird acts on marks by its settings
-**Chose:** `cleanup_mark()` writes a row of the table `cleanup`, and nothing more. A person or `cleanup.auto_approve` approves it, and Keep holds it off. No rule of Bowerbird's own says what gets marked, and none ships.
+**Chose:** `cleanup_mark()` writes a row of the table `cleanup` and takes Wanted off, and nothing more. A person or `cleanup.auto_approve` approves it, and Keep ends it for good. No rule of Bowerbird's own says what gets marked, and none ships.
 **Over:** an action that deletes; built-in rules for age or size.
 **Because:** a condition written wrong then costs a mark a person can see, not files.
 
@@ -84,6 +84,11 @@ An Automation for finished shows nobody wants more of: at `title.enumerated`, `w
 **Chose:** `cleanup` holds `marked_at`, `approved_at` and `keep` by Title and season, with no season for the film or the whole show. A show and its season each have a state of their own. Who did it is in the Events.
 **Over:** fields on the Title; one state for the show with a list of seasons.
 **Because:** a refresh writes the Title whole, and two Automations can mark the two for different reasons.
+
+### A mark narrows the Want's Scope
+**Chose:** `cleanup::mark` takes the season out of the Scope, and cancels the Want of a film or a whole show. Keep asks for it again. What was wanted before is not stored.
+**Over:** a flag every search, Feed match and upgrade reads; putting back what was wanted before the mark.
+**Because:** what stops a season nobody wants then stops a marked one: one mechanism, and the tick on the page is true. A person who keeps something wants it.
 
 ### `settle` ends a mark in the transaction that takes the last file
 **Chose:** `cleanup::settle` drops the marks of what has no live file. Every caller of `media_file::mark_gone` calls it, as do a refresh, a new match and a join of two Titles. Keep stays.

@@ -2,6 +2,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { ButtonSecondary } from "./button";
 import { CancelDownload } from "./cancel-download";
+import { isSeasonKept, seasonMark, titleMark } from "./cleanup-state";
 import { ErrorBox, Loading, PartPill, ReleaseName, StatePill } from "./common";
 import { FieldError } from "./fields";
 import { Checkbox } from "./checkbox";
@@ -17,18 +18,22 @@ import { SearchButton, titleAt, useSearch, useSearchPlan } from "./title-head";
 import { partsOf, useSeasonRead } from "./title-pick";
 import { originOf, originWords } from "./title-side";
 import { useNames, type Names } from "./tracker-names";
+import { useKeep } from "./use-keep";
 import { useMode } from "./use-mode";
 import { STATES } from "./states";
 import { deleteOff, seasonPickOff, seasonSearchOff } from "./want-actions";
 import type { DatedPart, DownloadProgress, Job, SaveLooks, TitleFile, TitleReadOutput, TitleSeason, Warning } from "./types";
 import {
   GONE_LABEL,
+  KEPT_FROM_CLEANUP,
   NOT_FOUND,
   RELEASE_CHOICE_LABEL,
   UNCHECKED_WORD,
   UNSURE_LABEL,
+  UP_FOR_CLEANUP,
   WANTED_LABEL,
   dayLabel,
+  deletionWords,
   downloadsLabel,
   episodeCode,
   episodeName,
@@ -67,7 +72,7 @@ type TableProps = Shared & {
 
 export function SeasonTable(props: TableProps) {
   return (
-    <table className="seasons">
+    <table className={props.got.cleanup?.length ? "seasons up-for-cleanup" : "seasons"}>
       <thead>
         <TableRow rowStyle="head">
           <th>
@@ -100,20 +105,23 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
   const { title } = got;
   const planned = useSearchPlan(title);
   const at = titleAt(got, planned.status === "ready" ? planned.value : undefined);
-  const now = Date.now();
+  const now = useNow();
   const parts = group.parts ?? [];
   const search = useSearch(title, got.want?.state, group.wanted && parts.some((part) => at.planned.includes(part.id)), season ?? undefined);
   const mode = useMode();
-  useNow();
+  const mark = seasonMark(got, season);
+  // With no file there is nothing to delete.
+  const deletion = group.parts_available > 0 ? mark : undefined;
+  const keep = useKeep(title, season);
   const running = seasonRuns(got.jobs.map((job) => ({ ...job, download: job.download && liveDownload(job.download) })), parts);
   const undo = () => onEdits(seasonUndone(edits, group));
   const error = season === null ? undefined : refused[`season.${season}`];
   return (
     <>
-      <TableRow rowStyle={edit && error ? "invalid" : edit ? "changed" : "plain"} opens>
+      <TableRow rowStyle={edit && error ? "invalid" : edit ? "changed" : deletion ? "finding" : "plain"} opens>
         <td>
           {season !== null && (
-            <Checkbox type="inside-table-row" label={`${name} wanted`} on={wanted} disabled={!wantable} onChange={(on) => onEdits(seasonSelected(got, edits, group, on))} />
+            <Checkbox type="inside-table-row" label={`${name} wanted`} on={wanted} disabled={!wantable || !!mark} title={mark && UP_FOR_CLEANUP} onChange={(on) => onEdits(seasonSelected(got, edits, group, on))} />
           )}
         </td>
         <td>
@@ -126,7 +134,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
             </span>
           </button>
           {search.error && <ErrorBox error={search.error} />}
-          {error && <FieldError aside>{error}</FieldError>}
+          {(error ?? keep.refused) && <FieldError aside>{error ?? keep.refused}</FieldError>}
         </td>
         <td className="tone-info">{season !== 0 && group.first_out_date?.slice(0, 4)}</td>
         <td className={group.parts_available > 0 ? undefined : "tone-info"}>
@@ -138,6 +146,13 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
           <span className="type-small tone-info" role="status">
             {!running && search.nothing}
           </span>
+          {deletion && (
+            <span className="season-mark">
+              <span className="type-small tone-attention">{deletionWords(deletion, now)}</span>
+              {!titleMark(got) && <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>}
+            </span>
+          )}
+          {isSeasonKept(got, season) && <span className="season-mark type-small tone-info">{KEPT_FROM_CLEANUP}</span>}
         </td>
         <td className="num">{group.bytes > 0 && sizeLabel(group.bytes)}</td>
         <td>

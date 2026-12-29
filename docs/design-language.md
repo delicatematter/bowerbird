@@ -260,7 +260,7 @@ Colors come from the theme the setting `appearance.theme` names: each theme in u
 | Accent: links and actions | `--accent` | |
 | Attention: look here, a difference | `--attention` | |
 | Success | `--success` | |
-| Finding row | `--finding` | |
+| Finding row: found by Library Doctor, or up for cleanup | `--finding` | |
 | Light: progress, focus ring | `--beam` | |
 | Shadows | `--shadow-float` `--shadow-dialog` `--shadow-pressed` `--scrim` | tooltip and popover; dialog; a pressed button's inside; dialog backdrop |
 | Mixed from the tokens above | `--primary-press` `--row-arrived` `--selected-hover` `--selected-line` `--tag-line-filled` `--bad-line` | a pressed primary button; a row just brought; a Settings entry under the pointer; a ring on a current row; a tag's edge on a filled row; a bad tag's edge |
@@ -330,7 +330,7 @@ From ui/src/row-styles.ts, which `TableRow`'s type comes from. Rule 63.
 | `changed` | Edited, not saved |
 | `invalid` | Refused, or missing something it needs |
 | `off` | Ruled out or not in play |
-| `finding` | Library Doctor found something |
+| `finding` | Found by Library Doctor, or up for cleanup |
 | `decided` | The fact that decided a comparison |
 | `arrived` | Just brought by the Live stream; the tint fades |
 | `episode` | An episode under its season |
@@ -353,7 +353,7 @@ The classes that change a thing's look. Rule 64.
 | `.card` | `card-show` |
 | `.poster` | `drawn` |
 | `.card-note` | `trouble` |
-| `.setting-line` | `changed` |
+| `.setting-line` | `changed` `finding` |
 | `.tag` | `edited` `tone-bad` |
 | `code` | `path` `release` |
 | `.dialog` | `match-dialog` `move-dialog` `remove-dialog` `pick-dialog` |
@@ -383,7 +383,7 @@ The fills that say something, the text on them, and what wears them. A surface (
 | `--success` |  | `.size-slider-target` |
 | `--pending` |  | `.setting-line.changed::before` `.field.changed::before` `.field.invalid::before` `.field::before` `.dot-to::after` `.tuner-profile-head.changed::before` |
 | `--recommended` | `--recommended-ink` | `tr.recommended` |
-| `--finding` |  | `.organizer-row.finding` |
+| `--finding` |  | `tr.finding` `.organizer-row.finding` `.setting-line.finding` |
 
 ## Local properties
 

@@ -29,7 +29,7 @@ X-BB-Sig: eyJhbGciOiJFUzI1NiIsImtpZCI6...
 | `trigger` | The step: `title.requested`, `title.identified`, `title.metadata_refreshed`, `title.matched`, `title.download_started`, `title.download_stalled`, `title.placed`, `title.enumerated` or `season.enumerated` |
 | `automation` | The automation's name |
 | `title` | The film or show, as a script reads it. What is not known at the trigger is `null` or empty. |
-| `season` | The season, at `season.enumerated`: its number, whether it finished airing, and what is held and played of it. `null` at the others. |
+| `season` | The season, at `season.enumerated`: its number, whether it is ongoing, and what is held and played of it, with the episodes in the Library and in total. `null` at the others. |
 | `release` | The release, at `title.matched`, `title.placed` and the two of a download. `null` at the others. |
 
 The body has these fields at every trigger. **Test** on the automation's page shows the whole body and sends nothing.

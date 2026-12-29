@@ -11,7 +11,7 @@ export const ROW_STYLES = {
   changed: "Edited, not saved",
   invalid: "Refused, or missing something it needs",
   off: "Ruled out or not in play",
-  finding: "Library Doctor found something",
+  finding: "Found by Library Doctor, or up for cleanup",
   decided: "The fact that decided a comparison",
   arrived: "Just brought by the Live stream; the tint fades",
   episode: "An episode under its season",

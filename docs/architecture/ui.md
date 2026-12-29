@@ -149,7 +149,7 @@ How to word a text is in [writing.md](../conventions/writing.md).
 | coming, later | "today 17:33", or its day and clock |
 | waited for, and now past | "now" |
 
-The Cleanup tab counts in days, as the wait it shows does: "9 days ago", "3 weeks ago", "in 5 days" (`daysLabel`).
+The Cleanup tab counts in days, as the wait it shows does: "9 days ago", "3 weeks ago", "in 5 days" (`daysLabel`). It and a Title's page say where a deletion stands through one function, `deletionWords`.
 
 One fact shows once per page. Compare's read-to is the one exception (`clockLabel`): it is a position in history, so it reads as a clock time.
 **Over:** a bare clock time or date; "in 23 hrs".

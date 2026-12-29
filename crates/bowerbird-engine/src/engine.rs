@@ -44,6 +44,7 @@ use bowerbird_profiles::{
     TITLE_MATCH, TrackerOrder,
 };
 use bowerbird_settings::Live;
+use bowerbird_wants::cleanup;
 use bowerbird_wants::want::{self, TitleChange, WantedPart};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use tokio::sync::broadcast::error::RecvError;
@@ -3565,6 +3566,20 @@ impl Engine {
         self.inner
             .store
             .call(move |c| want::is_canceled(c, &id))
+            .await
+    }
+
+    /// Whether it is a film a mark for cleanup canceled: asked to search, it is wanted again, as a
+    /// season nobody wants is.
+    pub(crate) async fn is_marked_film(&self, title_id: &TitleId) -> Result<bool, StoreError> {
+        let id = title_id.clone();
+        self.inner
+            .store
+            .call(move |c| {
+                Ok(!want::title(c, &id)?.kind.is_show()
+                    && want::is_canceled(c, &id)?
+                    && cleanup::is_marked_whole(c, &id)?)
+            })
             .await
     }
 
@@ -11372,13 +11387,15 @@ impl PageFiles {
 
 /// Whether a new Profile on `title` asks for what it holds, as [`Engine::set_title`] gives a
 /// Title with no Want one: a Title set to no Profile kept its Want canceled (1.4, 1.29), and a
-/// Profile asks again on it. Otherwise the Profile goes through `try_set_title`.
+/// Profile asks again on it. Not while all it holds is marked for cleanup. Otherwise the Profile
+/// goes through `try_set_title`.
 pub(crate) fn asks_held(
     connection: &rusqlite::Connection,
     title: &Title,
 ) -> Result<bool, StoreError> {
     Ok(!want::of_title(connection, &title.id)?
-        .is_some_and(|want| !want.scope.is_empty() || title.profile_id.is_some()))
+        .is_some_and(|want| !want.scope.is_empty() || title.profile_id.is_some())
+        && !cleanup::is_all_marked(connection, &title.id)?)
 }
 
 /// [`Engine::set_title`]'s refusal of a Title [`asks_held`] finds nothing to ask for in, which
@@ -11392,13 +11409,13 @@ pub(crate) fn holds_nothing_asked(title: &Title) -> StoreError {
     StoreError::Conflict(format!("{} holds {missing}", title.name))
 }
 
-/// One season asked for alone, and who asks.
+/// One season asked for alone, or a film marked for cleanup (`None`), and who asks.
 pub(crate) struct SeasonAsk {
-    pub(crate) season: u32,
+    pub(crate) season: Option<u32>,
     pub(crate) by: String,
 }
 
-/// Makes the season of `ask` wanted, as a pick does ([`want::ask_pick`]). Answers its Parts, none
+/// Makes what `ask` names wanted, as a pick does ([`want::ask_pick`]). Answers its Parts, none
 /// with no `ask`, and the Events to publish after commit.
 fn want_season(
     transaction: &rusqlite::Connection,
@@ -11421,12 +11438,14 @@ fn want_season(
         ));
     }
     let mut parts = want::parts(transaction, title_id)?;
-    parts.retain(|part| part.season == Some(*season));
-    if parts.is_empty() {
-        return Err(StoreError::NotFound(format!(
-            "{} has no season {season}",
-            title.name
-        )));
+    if let Some(season) = season {
+        parts.retain(|part| part.season == Some(*season));
+        if parts.is_empty() {
+            return Err(StoreError::NotFound(format!(
+                "{} has no season {season}",
+                title.name
+            )));
+        }
     }
     let (_, logged) = want::ask_pick(transaction, title_id, &parts, by)?;
     let only = parts.into_iter().map(|part| part.id).collect();
