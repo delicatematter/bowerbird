@@ -108,11 +108,11 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt, a Tracker's seeding rule) is a section of its own,** with its on/off switch first, keyed `<feature>.enabled`. It has no Remove button. Its other fields are not shown while it is off.
   Code: `FeatureSwitch` in `SignInMethods`, `LetsEncrypt` (`pages/SettingsBlocks.tsx`) and a Tracker's `Seeding` (`pages/TrackerPage.tsx`). Checked but for the Tracker's, together with `form_order.rs`, which lists the switches that are no feature: one behavior, with no settings of its own.
 - **14. A control that depends on a feature is drawn disabled** and follows the feature.
-  Code: `Checkbox` with `disabled`, its `?` saying why.
+  Why it is off stands under it in words. Code: `Checkbox` with `disabled`, `LockedWhy` (`fields.tsx`).
 - **5. A setting row is its full key, its control and at most one `?`.** The key is shown as it is, though it is code (D4). It has a base and a name that says what the setting does (`scoring.wait_for_better`). Settings that do the same kind of thing use the same word for it. A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App.
   Code: `FieldEditor`, `FieldKey` (`fields.tsx`).
 - **23. Beside a key stand its control and its `?` and nothing else:** no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`). A name says what the thing does (`pruning`, not `retention`).
-  Code: `FieldKey`, `StateMarks` (`fields.tsx`). A pinned key, one read from a file and one a save restarts for say so in the key's `?`.
+  Code: `FieldKey`, `StateMarks` (`fields.tsx`). A key read from a file and one a save restarts for say so in the key's `?`. A pinned key says why under its value (`LockedWhy`).
 
 ## Fields and values
 
@@ -155,7 +155,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `FieldEditor` (`.field.changed`); the color is `--pending` (`style.css`), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (`fields.tsx`) and `SaveCancel` (`save-cancel.tsx`).
 - **57. A Save or Apply says how its request goes.** Every such button does it the same way.
   - The button reads `Saving…` or `Applying…` and cannot be pressed until the request answers.
-  - Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` stays until the next try.
+  - Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` with `Not saved` stays until the next try. The reason stands under the refused field.
   - The mark takes the free end of the row: left of a right-aligned bar, right of the buttons elsewhere. No button moves.
   - An edit reads as pending until the page shows it saved, and never after.
 

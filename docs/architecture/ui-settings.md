@@ -59,7 +59,7 @@ Nothing on a Settings page is written until Save, with two exceptions. A confirm
 **Because:** that feature would change the order of every map Bowerbird writes.
 
 ### A key says where its value comes from only in its `?`
-**Chose:** a row or a group has one `?`, beside its key. It holds the key's help, then a line per state: `File: <path>`, `Pinned: <reason>`, `Restarts: <reason>` (`StateMarks`, `originMark`). A value from the environment or a flag pins its key. A default says nothing. An edited value no longer says File.
+**Chose:** a row or a group has one `?`, beside its key. It holds the key's help, then a line per state: `File: <path>`, `Restarts: <reason>` (`StateMarks`, `originMark`). A value from the environment or a flag pins its key, which says why under its value. A default says nothing. An edited value no longer says File.
 **Over:** a caption beside the input; a word beside the key; a `?` for each fact.
 **Because:** a caption wrapped under the input and moved it. The reason for a restart comes from `settings_get`, so a person and an agent read the same words.
 

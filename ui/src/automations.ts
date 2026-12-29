@@ -1,7 +1,7 @@
 // Automations as their pages edit, order and test them.
 // node --test runs this file, and node needs the extension on a runtime import.
 import { same } from "./draft.ts";
-import { addedAndRemoved, conditionsWhole, filledRule, renumbered, trimmed, type Rule } from "./conditions.ts";
+import { addedAndRemoved, conditionsWhole, factInfo, filledRule, renumbered, trimmed, type Rule } from "./conditions.ts";
 import { REQUIRED } from "./words.ts";
 import type { Action, ScriptError, Trigger, WebhookRequest } from "./types";
 
@@ -80,7 +80,7 @@ export const nextPriority = (all: AutomationOf[]) => 1 + Math.max(0, ...all.map(
 
 export const blankAutomation = (priority: number): Automation => ({ name: "", enabled: true, priority, triggers: ["title.identified", "title.metadata_refreshed"], form: { conditions: [{ fact: "", test: "is", values: [] }] } });
 
-/** With another When. A condition on a fact not known then asks for one again: without it, the rest would hold for more Titles. */
+/** With another When. A condition on a fact not known then says so and asks for one again: without it, the rest would hold for more Titles. */
 export function withTriggers(automation: Automation, triggers: Trigger[]): Automation {
   const { form, code } = automation;
   const inOrder = TRIGGERS.filter((one) => triggers.includes(one));
@@ -91,7 +91,8 @@ export function withTriggers(automation: Automation, triggers: Trigger[]): Autom
 export function fittedForm(form: AutomationForm, triggers: Trigger[]): AutomationForm {
   const known = factsAt(triggers);
   if (!known || !form.conditions) return form;
-  return { ...form, conditions: form.conditions.map((one) => (known.includes(one.fact) ? one : { fact: "", test: "is", values: [] })) };
+  const cleared = (fact: string) => `${factInfo(fact)?.word ?? fact} cleared: not known at ${TRIGGER_WORDS["title.requested"]}`;
+  return { ...form, conditions: form.conditions.map((one) => (one.fact === "" || known.includes(one.fact) ? one : { fact: "", test: "is", values: [], cleared: cleared(one.fact) })) };
 }
 
 /** `form` as it is sent: nothing empty is written. */
@@ -181,12 +182,6 @@ export function withCode({ code: _, ...automation }: Automation, text: string, g
 }
 
 export const resetCode = ({ code: _, form, ...automation }: Automation): Automation => ({ ...automation, ...(form && { form: fittedForm(form, automation.triggers) }) });
-
-/** The server refuses a longer one. */
-const DESCRIPTION_CHARS = 200;
-
-/** Why the server refuses `description`. */
-export const descriptionRefusal = (description: string): string | undefined => ([...description.trim()].length > DESCRIPTION_CHARS ? `one line of at most ${DESCRIPTION_CHARS} characters` : undefined);
 
 // ---- A save
 

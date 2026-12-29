@@ -2,8 +2,9 @@
 import type { ReactNode } from "react";
 import { AddressCell } from "./address-cell";
 import { ConnectButton } from "./connect-button";
-import { Help } from "./help";
+import { LockedWhy } from "./fields";
 import { TableRow } from "./table-row";
+import { capitalized } from "./words";
 
 export function ConnectionRow(props: {
   id: string;
@@ -23,9 +24,7 @@ export function ConnectionRow(props: {
       <td className="row-actions">
         <ConnectButton name={name} {...props.connect}>
           {pinned ? (
-            <span>
-              Pinned <Help text={pinned} about={`${name} pinned`} />
-            </span>
+            <LockedWhy>{capitalized(pinned)}</LockedWhy>
           ) : (
             <>
               <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>

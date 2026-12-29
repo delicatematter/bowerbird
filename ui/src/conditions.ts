@@ -2,7 +2,7 @@
 // node --test runs this file, and node needs the extension on a runtime import.
 import { typedName } from "./words.ts";
 
-export type Condition = { fact: string; test: string; values: string[] };
+export type Condition = { fact: string; test: string; values: string[]; /** Why the page emptied it. It has no fact then, so no save sends it. */ cleared?: string };
 export type Rule = { match?: "all" | "any"; conditions?: Condition[]; add?: string[]; add_facts?: string[]; remove?: string[] };
 
 /** The new priority of each of `ordered` that a move of `id` one place changes; none where it cannot move. */

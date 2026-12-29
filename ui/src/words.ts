@@ -154,6 +154,10 @@ export const REMOVED_LABEL = "Removed";
 /** What the check beside a Save button means. */
 export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Done: "Done", Search: "Searching", "Switch to Active": "Switched" } as const;
 
+/** What the cross beside it says. */
+export const NOT_DONE_LABEL: Record<keyof typeof DONE_LABEL, string> = { Save: "Not saved", Apply: "Not saved", Preview: "Not saved", Done: "Not done", Search: "Not searched", "Switch to Active": "Not switched" };
+export const NOT_ADDED_LABEL = "Not added";
+
 /** The same beside a form's own add button. */
 export const ADDED_LABEL = "Added";
 
@@ -1684,8 +1688,8 @@ export const REQUIRED = "Required";
 /** What a Media path still needs, by what it lacks. Setup's Next waits for it. */
 export const LACKS = { download_folder: REQUIRED, kind: "films, shows or both", tags: "at least one Tag" };
 
-/** The one mark beside a Field's key. An environment or flag Origin pins its key, so it reads Pinned. */
-export type FieldMark = "File" | "Pinned";
+/** The one mark beside a Field's key. */
+export type FieldMark = "File";
 
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",

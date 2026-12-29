@@ -8,7 +8,6 @@ import {
   changedParts,
   codeState,
   countChanged,
-  descriptionRefusal,
   errorMarks,
   filledAutomation,
   headerRefusal,
@@ -70,7 +69,7 @@ test("at an add, a condition on a fact not known then holds the save until it is
   const from: Automation = { ...family, form: { conditions: [...(family.form?.conditions ?? []), year], add: ["old"] } };
   for (const triggers of [["title.requested"], ["title.placed", "title.requested"]] as Trigger[][]) {
     const moved = withTriggers(from, triggers);
-    assert.deepEqual(moved.form, { conditions: [{ fact: "", test: "is", values: [] }, year], add: ["old"] });
+    assert.deepEqual(moved.form, { conditions: [{ fact: "", test: "is", values: [], cleared: "Genre cleared: not known at New Want added" }, year], add: ["old"] });
     assert.ok(!isWholeForm(moved.form));
   }
   const placed = withTriggers(from, ["title.placed", "title.matched"]);
@@ -80,7 +79,7 @@ test("at an add, a condition on a fact not known then holds the save until it is
 test("beside code a changed When leaves the form, and Reset fits it", () => {
   const edited = withTriggers({ ...family, code: MADE }, ["title.requested"]);
   assert.deepEqual(toSave(edited).form, family.form);
-  assert.deepEqual(resetCode(edited).form, { conditions: [{ fact: "", test: "is", values: [] }], add: ["family"] });
+  assert.deepEqual(resetCode(edited).form, { conditions: [{ fact: "", test: "is", values: [], cleared: "Genre cleared: not known at New Want added" }], add: ["family"] });
   assert.deepEqual(resetCode(withTriggers(edited, family.triggers)), family);
 });
 
@@ -206,11 +205,6 @@ test("an emptied description is not saved, and is no change where there was none
   assert.equal(countChanged(changedParts(emptied, family)), 0);
   assert.equal(countChanged(changedParts(emptied, { ...family, description: "Kids" })), 1);
   assert.deepEqual(toSave(emptied), family);
-});
-
-test("a description is refused past the length the server takes", () => {
-  assert.equal(descriptionRefusal(` ${"👻".repeat(200)} `), undefined);
-  assert.ok(descriptionRefusal("a".repeat(201)));
 });
 
 test("a test's answers read as Tags and marked lines", () => {

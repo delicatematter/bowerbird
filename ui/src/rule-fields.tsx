@@ -104,6 +104,7 @@ export function Conditions(props: { match?: Rule["match"]; conditions: Condition
           </select>
           <Values condition={condition} isNew={was && ((value) => !was.some((one) => one.fact === condition.fact && one.values.includes(value)))} onChange={(values) => set(at, { ...condition, values })} />
           {(!only || conditions.length > 1) && <BinButton remove word="Remove" what={`condition ${factInfo(condition.fact)?.word ?? at + 1}`} onDelete={() => onChange({ conditions: conditions.filter((_, index) => index !== at) })} />}
+          {condition.cleared && <FieldError>{condition.cleared}</FieldError>}
           {props.refusedAt(at).map((error) => (
             <FieldError key={error.field}>{error.message}</FieldError>
           ))}

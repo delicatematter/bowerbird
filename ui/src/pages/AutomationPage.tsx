@@ -11,7 +11,6 @@ import {
   changedParts,
   codeState,
   countChanged,
-  descriptionRefusal,
   errorLine,
   errorMarks,
   factsAt,
@@ -256,6 +255,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
           }
           actions={
             <>
+              <SaveCancel className="page-head-save" saving={saving} off={cannotSave ? { tip: cannotSave } : undefined} idle={changes === 0} onSave={save} onCancel={() => (adding ? navigate(AUTOMATIONS_PATH) : reopen(from))} />
               {state === "form" && (
                 <ButtonSecondary off={makesCode(form) ? undefined : { tip: "automation.finish_conditions" }} onClick={() => setView("code")}>
                   <SwitchWord shown="Switch to code" other="Switch to form" />
@@ -266,7 +266,6 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                   <SwitchWord shown="Switch to form" other="Switch to code" />
                 </ButtonSecondary>
               )}
-              <SaveCancel className="page-head-save" saving={saving} off={cannotSave ? { tip: cannotSave } : undefined} idle={changes === 0} onSave={save} onCancel={() => (adding ? navigate(AUTOMATIONS_PATH) : reopen(from))} />
               {!adding && <ButtonSecondary onClick={() => download(`${id}.json`, automationFile(from))}>Export</ButtonSecondary>}
               {!adding && <RemovePageItem kind={AUTOMATION} id={id} name={from.name} to={AUTOMATIONS_PATH} />}
             </>
@@ -334,6 +333,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                   )}
                 </>
               }
+              add={state !== "unedited" && <span className="tone-info">{state === "own" ? "Written as code, so it has no form" : "Stays code after Save · Reset brings the form back"}</span>}
             />
             {made.error && text === undefined ? (
               <ErrorBox error={made.error} />
@@ -387,10 +387,9 @@ function NameRow({ name, changed, errors, onChange }: { name: string; changed: b
 }
 
 function DescriptionRow({ description, changed, errors, onChange }: { description: string; changed: boolean; errors: Pick<SaveFieldError, "message">[]; onChange: (description: string) => void }) {
-  const [refused, leave] = useRefusal(descriptionRefusal(description), description);
   return (
-    <Row word="Description" changed={changed} errors={refused ? [{ message: refused }] : errors}>
-      <input type="text" className="text-long" aria-label="Description" value={description} aria-invalid={!!refused || undefined} onBlur={leave} onChange={(event) => onChange(event.target.value)} />
+    <Row word="Description" changed={changed} errors={errors}>
+      <input type="text" className="text-long" aria-label="Description" value={description} onChange={(event) => onChange(event.target.value)} />
     </Row>
   );
 }

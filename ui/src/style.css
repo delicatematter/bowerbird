@@ -4330,11 +4330,11 @@ td .download .bar {
   gap: var(--space-4);
 }
 
-/* A Connect may stand before it: the save's mark has its own room, always held. */
+/* A Connect may stand before it: the save's mark has its own room, always held, for a cross and "Not saved". */
 .page-head-save {
   position: relative;
   margin-left: auto;
-  padding-left: var(--space-9);
+  padding-left: 6.5rem;
   align-self: center;
 }
 
@@ -4374,7 +4374,7 @@ td .download .bar {
 
 /* The top bar is out of the flow: room for Save, Cancel and their mark, so a Connect stands beside them as on a Tracker's page. */
 .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
-  padding-right: 14.125rem;
+  padding-right: 19.5rem;
 }
 
 /* No room for the count beside a Connect: the bar under the rows gives it. */
@@ -8449,9 +8449,11 @@ button.bin-button:active {
   order: -1;
 }
 
+/* Beside Save, never beside what stands before it. */
 .page-head-save .save-asked > .asked-mark {
   position: absolute;
-  left: 0;
+  right: calc(100% - 6.5rem + var(--space-4));
+  white-space: nowrap;
 }
 
 /* A Check that stands at the left has its mark after it, so it does not move (rule 34). */
@@ -9171,7 +9173,7 @@ button.bin-button:active {
   gap: var(--space-5);
 }
 
-/* The save's mark takes the free room left of the row's first button. */
+/* Save is the row's first button: its mark takes the free room left of it. */
 .automation-page .page-head-save {
   display: contents;
 }

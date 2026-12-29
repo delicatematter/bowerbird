@@ -258,8 +258,8 @@ function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnTyp
 const oidcOn = (oidc: unknown) => oidc != null && typeof oidc === "object" && (oidc as { enabled?: unknown }).enabled !== false;
 
 /**
- * Your Account, then Password sign-in and OIDC, a section each. A switch the server would refuse from this Session is drawn disabled, its
- * `?` saying why: password sign-in turns off only from a Session OIDC made while OIDC is on, OIDC only from a password
+ * Your Account, then Password sign-in and OIDC, a section each. A switch the server would refuse from this Session is drawn disabled, the
+ * reason under it: password sign-in turns off only from a Session OIDC made while OIDC is on, OIDC only from a password
  * Session, and on only with the DNS name. Off, OIDC keeps its fields for turning on again.
  */
 export function SignInMethods({ signIn, account, signOut, lists, password }: { signIn: SessionState; account: ReactNode; signOut: ReactNode; /** Users and Tokens, above the settings so a laptop shows them whole. */ lists: ReactNode; password: (on: boolean) => ReactNode }) {
@@ -325,10 +325,10 @@ export function SignInMethods({ signIn, account, signOut, lists, password }: { s
 /** A feature's `<feature>.enabled`: its section's first row (rule 21). */
 const FeatureSwitch = (props: Parameters<typeof Locked>[0]) => <Locked {...props} />;
 
-/** A Field drawn disabled while `lock` says why, in its `?`. */
+/** A Field drawn disabled while `lock` says why, under it. */
 function Locked({ field, access, lock }: { field: Field; access: Access; lock?: ReactNode }) {
   if (!lock) return <FieldEditor field={field} access={access} />;
-  return <FieldEditor field={{ ...field, restarts: null }} access={{ ...access, disabled: true }} reason={lock} />;
+  return <FieldEditor field={{ ...field, restarts: null }} access={access} locked={lock} />;
 }
 
 /** The address a person allows at the OIDC provider: the DNS name and `/sign-in`. */
