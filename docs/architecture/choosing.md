@@ -1,6 +1,6 @@
 # Choosing among Releases
 
-This doc holds the rule that decides which Release Bowerbird takes and when it replaces a held file, with worked examples and the reasons for each number. Read it before you change Decide, the score, `wait_for_better`, Choose, or how a season and episode number is read. Without it, a small change to one part brings back a fault already fixed here: two downloads where one was enough, or a file replaced for no gain.
+This doc gives worked examples of the rule that decides which Release Bowerbird takes and when it replaces a held file, and the reason for each number. Read it before you change Decide, the score, `wait_for_better`, Choose, or how a season and episode number is read. Without it, a small change to one part brings back a fault already fixed here: two downloads where one was enough, or a file replaced for no gain.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/choosing-dark.svg">
@@ -19,19 +19,7 @@ A Profile is a short list of Levels, best first. Each Level is a resolution with
 
 ## The rule
 
-1. **Meets.** A Release meets a Level when it has that resolution, is a remux or a full disc where the Level is `remux_only`, and its size is between min and max. A Release that meets none is not taken, however long nothing else appears.
-2. **On target.** A Release or file is on target when its size is within `tolerance` of `target`. This decides when a Want is done. It never decides if a file is replaced.
-3. **Score.** A plain sum of the points in `scoring` (all rows: BEHAVIORS 4.3).
-   - `level`: 5000 for each Level above the lowest.
-   - `on_target`: 1000 at the target, falling in a straight line to 0 at the Level's min and max.
-   - One row each for HDR, Dolby Vision, a TV recording, an upscale, the language's points on `engine.languages`, a whole season, and the Tracker's number for the Kind.
-4. **Better.** A Release is better than the held file when it scores higher from a higher Level, or when it scores at least the Kind's upgrade threshold more (`scoring.films_upgrade_threshold`, `scoring.shows_upgrade_threshold`, 200 unless set). Nothing else counts: on target or off, target or none, HDR or not.
-   - The held file is scored from what it measures. Its HDR comes from its headers once read, else from its name. It keeps the Tracker it came from.
-   - `full_season` never counts in replacing.
-   - A Feed and a search judge every held file alike.
-5. **When.** A search takes the best it found at once. A better Release from a Feed waits: Bowerbird collects what else appears and chooses `scoring.wait_for_better` after that first Release was published.
-6. **Which.** The highest score wins. At equal scores the larger wins, then a PROPER or REPACK, then the better seeded.
-7. **After the download.** A file is measured over its own running time when its container gives one, and a placed one at the resolution Verify read. It is refused for a Part when it measures below the Level its Release claimed, or no better than the file it would replace. That Release is never taken again. A Release to replace a held file is judged over that file's running time.
+The rule is in BEHAVIORS.md: Levels in 2.2, replacing in 2.3, the check after a download in 2.6, when a file wants better in 2.9, the score and the ties in 4.3, when Bowerbird chooses in 4.6. A Release to replace a held file is judged over that file's running time.
 
 ## Examples
 
@@ -74,21 +62,6 @@ Two Levels may share a resolution. This one wants the disc copy and takes the we
     - {resolution: 2160p, min: 6GB/h, max: 15GB/h, target: 9GB/h}     # web-sized, until the disc is out
 ```
 
-## Fields
-
-| Field | On | Meaning | When left out |
-|---|---|---|---|
-| `resolution` | Level | `2160p`, `1080p`, `720p`, `sd`, or `any` | required |
-| `remux_only` | Level | takes only a remux or a full disc, by a Release's name or a held file's stored source | off |
-| `min`, `max` | Level | the sizes per hour that meet it | half and double of `target`; no limit when that is also left out |
-| `target` | Level | the size to aim for | the largest in range wins |
-| `prefer_hdr` | Level | HDR adds points; never required | off; on for the shipped 2160p Levels |
-| `levels` | Profile | the Levels, first is best | |
-| `tolerance` | Profile | how far from `target` still counts as on target | `20%` |
-| `scoring.wait_for_better` | setting | how long to collect before choosing; `0s` takes the first Release that meets a Level | `1h` |
-
-A size per hour is a Rate (`1.8GB/h`), a share a Percent, a length of time a Span ([settings.md](settings.md)). A season pack is measured over the running time of the episodes it holds. The pages show the per-hour numbers and what they come to for the Title in hand.
-
 ## Why the rule is this shape
 
 The timings and size spreads below were measured on 16 films and 10 seasons: 54 aired episodes, 509 Releases. The sample has limits. Only some of the Trackers asked answered, and the films came from one alone, whose uploads trail the scene by up to a day. No Feed was sampled. Only Releases still listed were counted, and publish time is the Tracker's upload time.
@@ -97,11 +70,6 @@ The timings and size spreads below were measured on 16 films and 10 seasons: 54 
 **Chose:** a Level's sizes are GB per hour, never absolute.
 **Over:** absolute sizes, where one target starves a long film and bloats a short one.
 **Because:** one Profile then serves a 40-minute episode and a three-hour film. Sizes spread less per hour in 4 of 5 classes: the coefficient of variation falls from 0.53 to 0.41 for 4K web and from 0.21 to 0.13 for 4K remux. 1080p web is the exception, 0.35 to 0.38. Per hour also separates 4K episodes of Apple TV (about 11) from those of Amazon (about 7).
-
-### A Level can take remuxes only; its size range does the rest
-**Chose:** one switch, `remux_only`, read from the name. No other source is told apart, but cams and telesyncs are always refused.
-**Over:** size alone; a field for each source.
-**Because:** of 27,497 Releases, 18% of the 1080p remuxes are under 10 GB/h, inside the range of encodes. `UHD BluRay` alone names mostly encodes, so it is no remux ([rules.md](rules.md#a-remux-is-read-from-the-name)).
 
 ### A Feed waits an hour, counted from publish time
 **Chose:** `scoring.wait_for_better`, `1h`, one number for films and episodes and for every Profile.
@@ -113,12 +81,11 @@ The timings and size spreads below were measured on 16 films and 10 seasons: 54 
 - A slow trickle would keep "quiet" from ever coming, and a Feed polled every 15 minutes makes it coarse.
 - How long better copies take to appear is a fact of the Trackers, not of a Profile.
 
-A Want added after release chooses at once, since its publish time is long past.
 **Revisit if:** more data moves the default, or the disc release of a film needs its own wait.
 
 ### The score is a plain sum
 **Chose:** whole points under named keys, added with no cap, each row shown.
-**Over:** an ordered list of tie-breaks; hidden weighted factors (removed).
+**Over:** an ordered list of tie-breaks; hidden weighted factors.
 **Because:** an ordered list lets one line outweigh every line below it, however small its gain. A sum weighs them on one scale. `level` is worth 5000, so a higher Level wins on points. `on_target` is graded, so 35 GB and 45 GB around a 40 GB target score 750 each and the larger wins, while 36 GB scores 800 and beats both. A hidden "71.3 against 70.9" explains nothing; named rows do.
 
 ### A replacement must score the upgrade threshold more
@@ -136,24 +103,13 @@ A Want added after release chooses at once, since its publish time is long past.
 **Over:** refusing it; judging it as its true resolution.
 **Because:** a small SDR web copy then beats a large HDR upscale, and the upscale is still taken when there is nothing else.
 
-### Considered and dropped
-
-| Dropped | Why |
-|---|---|
-| Tiers of scripted conditions over seven quality fields, and a Cutoff | a Level is a resolution and a size range; upgrading stops at the top Level |
-| A free choosing script | predictable only by running it, and it needs list fixtures to test |
-| Named presets (soon, balanced, quality, space) | different numbers in the same settings do the same |
-| Sentences in YAML (`sweet_spot`, `patience: { film: 6h, episode: 1h }`) | a number with its unit, as elsewhere in Config, says the same |
-
 ## Details of choosing and replacing
 
 | Rule | Why |
 |---|---|
-| Seeders count by magnitude: 10 against 12 is no difference. The Release id is the last tie-break | seeders only decide speed; the id makes the order the same every run |
-| A PROPER or REPACK is never a reason to download again | it changes no Level and no target |
+| Ties: a PROPER or REPACK, then seeders by magnitude, then the lower Release id | a PROPER fixes a broken release, and a healthy torrent finishes. 51 seeders against 50 decides nothing. An unknown count ranks above zero: a site may leave seeders out, while zero is a dead torrent. The id gives the same pick whichever Tracker answered first |
 | Nothing collected is kept past the choice. At most 100 Releases per Part are kept, the best by Decide's rank | a choice needs few, and a Feed that floods one Title must not grow the store |
 | A Profile change while collecting judges the collected Releases again and takes the best at once. It does not search. A Feed's Job not yet judged does the same | a change is an ask, and an ask ends the wait. It costs no Tracker call. What the old Profile turned down was never collected, so if nothing fits, the Job fails and the Part, missing again, is searched at once |
-| A season pack is judged per episode. It is taken when one of its seasons has at least two episodes it fills or betters, and it replaces only those. One whose download the client still has is also taken for any missing episode, and never for one whose damaged file came from it | a full season wins for a missing season, not for one missing episode. An episode already good enough is not downloaded again |
 
 ### Running times
 **Chose:** the running time comes from the metadata source, a film's and each episode's. A season pack's is the sum of its episodes. When unknown, a film counts as 120 minutes and an episode as 45, and the reason says it was assumed. A Release ruled out for its episodes is measured over the episodes it names, with nothing assumed.
@@ -177,11 +133,6 @@ A Want added after release chooses at once, since its publish time is long past.
 **Over:** judging a replacement by size alone.
 **Because:** by size alone, an on-target dub replaced the original, and another Tracker's copy replaced the liked one's: two downloads where the first choice was right. With one order for choosing and replacing, a replacement never loses the next choice.
 
-### A language is only points
-**Chose:** a file's language never makes it want better, so no language change starts a search. A Release in a language with more points replaces the file when its score is high enough.
-**Over:** searching for each file in a language with fewer points.
-**Because:** points compare Releases, and the Feed brings the better one in time.
-
 ## Choose
 
 A person picks one Release from the list instead of letting Decide choose.
@@ -193,24 +144,14 @@ A person picks one Release from the list instead of letting Decide choose.
 | A Tracker whose search failed is asked again, and it alone, by any ask without `follow`. An open page sends `follow` when it asks again after a Nudge | a failure is no answer, so opening Choose again tries it. Without `follow` an open page would search in a loop |
 | Asked with `progress`, a list answers at once and its search goes on in a task of its own. The last Tracker is named in `asking` until the list is ready | the page shows each answer as it comes, and a closed page wastes no search |
 | Lock does not count in a list or a pick (`subject.title.locked`), and does in Compare's | Lock stops Bowerbird's own upgrades, and here a person asks |
-| With stale or missing answers the pick searches once more. A name no Tracker lists then is refused before anything is written | a pick never takes a Release no Tracker offers now |
 | `PartRecord::picked` marks the file. No Feed or judge replaces it until Search, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
-| A refused pick ends its Job. Its Parts with no file are searched again at once, no longer picked | a failed download needs nothing from the person |
 | `start_picked` marks only the Parts with no file. A held Part is marked when the pick's file is placed | a failed pick keeps the held file, and its mark must stay as it was |
-| A pick for a held Part retires the held file once the new one is placed, with or without a Profile | the person asked for that file in its place. Retiring comes after Verify and Place, so a failed pick never costs the held file |
 | A pick widens the Title's one Want to the Parts it takes, or makes one. The Title's Profile and Locked stay. A Title with no Profile is judged under the caller's New Want Profile | the Want shows the pick's progress. Giving the Title a Profile would start upgrades the person turned off |
 | The held mark comes from `MediaFile::release_name`, written when a Job places the file | it survives a restart. An adopted file has none, so its row reads unknown |
 
 ### What a pick overrules
 
-| Overruled | Never overruled |
-|---|---|
-| the Profile's Levels and sizes | `title_match` and `reject_extras` by an agent: it reads the same name Bowerbird did, so it knows no better |
-| `same_named`: the pick names the Title | `reject_disc`: placement would refuse it |
-| `min_seeders`, `languages`, `reject_hardcoded_subs`, `reject_3d` | other episodes, a Refusal, or a file shared with an episode it lacks: the pick would lose or misfile a Part |
-| `title_match` and `reject_extras` by a person, who can know better than the name | |
-
-A Blocked Release can be picked though it is a Refusal. It has no fault: a person only canceled its Download or picked another over it. So can an Unsure one.
+BEHAVIORS.md 4.8 has both lists. A pick never overrules what would lose or misfile a Part, nor `reject_disc`: placement would refuse it. A Blocked Release can be picked, since it has no fault.
 
 Decide reads no Refusal of a Release that `title_match` or `reject_extras` turns down, so `not_pickable` does (`unread_refusal`). After download, `names_another` skips what the person overruled in the Release's name (`Overruled`), or the video would be refused for the same reason. Another episode's number is still refused.
 
@@ -272,12 +213,6 @@ A show with no orders costs nothing: no index is built. A show with orders costs
 | A Release list asks as a Job's search does, through `gather`. A Title not added yet passes the orders its source gave | one rule for the list and the Job |
 | An episode's list asks by episode tags. A Tracker that answers with no Release is asked for the season too | its season pack is then listed |
 
-| Case | Calls per Tracker |
-|---|---|
-| No orders, or orders that agree | 1; 2 for an episode the Tracker answers with no Release, the second for its season |
-| Orders that differ, the aired query finds it | 1 |
-| An episode three orders number three ways, nothing found | 4: the three, then the aired season; for anime 3, plus `SxxEyy` |
-
 ### A pack's file list
 
 The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15 and 4.20. Fetch and Place both read it, so the file list and the placed files never disagree.
@@ -299,13 +234,10 @@ The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15 and 4.20. Fetch and Pla
 | Decide judges a pack by its aired season first. Only when that holds none of the Job's Parts does it take those another order's season of that number holds | a show whose Releases follow the aired order is judged as before |
 | Fetch knows such a pack from its name and the Job's Parts: no aired season of the name is the Job's. Nothing is stored | the two say it at Fetch, at completion and at Place alike |
 | A list read as the aired season refuses it, and so does one whose files name no episode. It is never placed on the name's numbers | the name's numbers are not the Job's Parts; only the files say which these are |
-| A magnet is Unsure before the add, unless picked | its list is known only after the whole season downloads |
 | A pick by name with no list reads a pack by the same rule (`decide::pack_parts`). The Parts the Want covers stand in for the Job's | a pick has no Job yet. A season the Want leaves out is not unskipped on the name's number alone |
-| That pick is searched by the name's own number | the Tracker lists the pack under it |
 | A pick from a list reads a pack for the Parts the list is for, and the list's row judges it for the same Parts (`decide::held`) | read against every missing Part, a row could refuse what its pick takes, or pick an aired season the person never looked at |
 
 | Cost | |
 |---|---|
-| A pack let through and refused at Fetch | one torrent file, no download. Its Refusal stops a second fetch |
 | A disc season that spans aired seasons | every aired pack of its number is let through for the later seasons' Jobs: one torrent file each, once |
 | A pick by name of a pack that is its skipped aired season, while another order's season of that number is covered | refused at Fetch, after one torrent file. A pick from that aired season's list takes it |

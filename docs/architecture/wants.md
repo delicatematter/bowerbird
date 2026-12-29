@@ -155,9 +155,9 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 **Revisit if:** a caller needs the counts on a later page.
 
 ### A page works out its rows' states and counts in reads of the whole page
-**Chose:** a `title_list` page decodes its rows' Parts once (`PageParts`), for its Wants' states, its counts and judging. Their files, Lookings, `file_gone` Warnings, running upgrades and Media paths are each one statement for the page (`UnplaceableOf`). While the kept Parts, files or judged library ([store.md](store.md)) are up to date, the page takes them from there; it never waits for them to be read anew. The judged library also holds each Want's Title and its `TitleFigures` (Media paths, newest arrival, size, resolution, files not found), so a page then walks no Title's files: a few hundred Titles took 38 ms before and 21 after. A held file's name is parsed only when its audio tracks do not state its languages.
+**Chose:** a `title_list` page decodes its rows' Parts once (`PageParts`), for its Wants' states, its counts and judging. Their files, Lookings, `file_gone` Warnings, running upgrades and Media paths are each one statement for the page (`UnplaceableOf`). While the kept Parts, files or judged library ([store.md](store.md)) are up to date, the page takes them from there; it never waits for them to be read anew. The judged library also holds each Want's Title and its `TitleFigures` (Media paths, newest arrival, size, resolution, files not found), so a page then walks no Title's files. A held file's name is parsed only when its audio tracks do not state its languages.
 **Over:** reads per Title, with each Part decoded three times.
-**Because:** a page then runs as many statements for 500 rows as for 2. On a store of 650 Titles (450 shows of 60 to 150 episodes, 45,000 files), the whole Library read went from about 1 s to 0.55 s, and a 500-row page from 0.75 s to 0.38 s. What is left is mostly judging each held file by its Profile, about 130 ms of a 500-row page of shows, which no statement can do. A page's cost follows its Parts and files, so a page of long shows costs far more than one of films.
+**Because:** a page then runs as many statements for 500 rows as for 2. On a store of 45,000 files a 500-row page takes 0.38 s, against 0.75 s with a read per Title. About 130 ms of it is judging each held file by its Profile, which no statement can do. A page's cost follows its Parts and files, so a page of long shows costs far more than one of films.
 **Revisit if:** judging passes half of a page's time.
 
 ### A row's Wants better is judged with its page; only the filter judges the library
@@ -179,14 +179,16 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 | What | Goes | Never |
 |---|---|---|
 | Events | after `pruning.keep_activity` (`365d`) | the newest; one naming an open Want, open Warning or a Refusal's Job; any from the lowest Sink cursor on |
-| Finished Jobs, with their Parts and steps | after `pruning.keep_jobs` (`90d`) | running, seeding or seeding out; of a Title with an open Want or Warning; refused; with a placing file; a Part's latest |
+| Finished Jobs, with their Parts and steps | after `pruning.keep_jobs` (`90d`) | running, seeding or seeding out; with a cross-seed's own folder; of a Title with an open Want or Warning; refused; with a placing file; a Part's latest |
 | A Part's latest Job's judged-Release steps | after `pruning.keep_jobs` | its search, choose, download client, placer, refuse and guard steps |
 | Seen Release ids | at each Feed poll, after 14 days | |
 | Feed rejects | after 14 days; past 200 for a Title, the oldest at once | |
 | Reports sent (Feedback) | after `pruning.keep_activity` | |
+| Sessions | once expired | |
+| Tokens | `pruning.keep_activity` after they expire: Activity names their Events from the row | |
 | Schedule runs | at each run of that Schedule, past the newest 10 | |
 | Metadata text of removed shows and in Events | after 150 days, whatever the settings say | |
-| Metadata text of any other Title | 180 days after its last refresh, whatever the settings say: TMDB's terms cap it | |
+| Metadata text of any other Title | 181 days after its last refresh, whatever the settings say: TMDB's terms cap it | |
 
 ### Retention runs apart from the Engine
 **Chose:** `Retention::prune`, run by the `pruning` Schedule ([schedules.md](schedules.md)) in its own task, in batches of 500 rows.

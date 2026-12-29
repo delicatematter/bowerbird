@@ -54,15 +54,9 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 ## Matching comes before a Job
 
 ### Matching is not a Job Step
-**Chose:** `title_search` refuses a Want that is not matched. The worker matches Wants on its own clock, outside any Job, and writes through `want::match_title`, as `title_refresh` does.
+**Chose:** `title_search` refuses a Want that is not matched. A [`title.lookup` Task](tasks.md#a-title-not-matched-yet-has-one-titlelookup-task) matches it, outside any Job.
 **Over:** a match Step at the start of every Job.
 **Because:** matching writes Titles and Parts, not one attempt at a Part. With one writer of Parts, the two paths cannot disagree.
-
-### A refused match is not a failed try
-**Chose:** a match can be refused by the Metadata source's Rate limit: a pause after a 429, a Retry-After or a 5xx, the stop after an edge's page, a queue too long, a spent quota. It then records `refused_until` and is tried again when that ends, with no added backoff. Any answer from the source backs off as usual: an hour, doubling up to a day.
-**Over:** the backoff for every failure, which left a first scan's shows blank for an hour after a one-minute pause.
-**Because:** a refused call asked the source nothing, and the source said when to ask again. A 5xx counts as a pause because the HTTP client already pauses the source on one. So a source that stays down is asked once per pause, not once per Title.
-**Revisit if:** a source down for days keeps hundreds of attempts rewriting at every pause.
 
 ## What a Job can reach
 
@@ -80,18 +74,6 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 ## Choosing
 
 [choosing.md](choosing.md) holds the rule for which Release is better. These entries hold how a Job applies it.
-
-### Among equals: the Revision, seeders, the Release id
-**Chose:** `bowerbird_profiles::Rank` compares the score, then the larger size per hour. When both are equal it takes, in order:
-
-1. the higher Revision (PROPER, REPACK)
-2. more seeders, by order of magnitude
-3. the lower Release id
-
-Decide, `release_explain` and a Feed's pick all share it. `release_explain` has no Tracker, so it skips the Tracker's points.
-**Over:** the first one found; exact seeder counts.
-**Because:** a PROPER fixes a broken release, and a healthy torrent finishes. By magnitude, 51 seeders against 50 decides nothing. An unknown count ranks above zero, because a site may leave seeders out, while zero is a dead torrent. The id makes the same inputs always give the same pick, whichever Tracker answered first. A preferred Tracker gets points instead, and points rank above all of these.
-**Revisit if:** seeders should count for more than closeness to the target.
 
 ### A Job takes every Part its Release holds
 **Chose:** a Job holds a set of Parts (`job_part`). A season's missing episodes that are out are one Job, which searches for the season when there is more than one. The Job keeps the Parts its winner holds.
@@ -191,15 +173,9 @@ The cost: the wants crate reads the engine's tables, so its tests create every a
 **Because:** the file is in the Library the whole time, and a failed upgrade would otherwise send the Part to `missing`.
 
 ### Retire the old file after the commit
-**Chose:** the order is always:
-
-1. the new file is placed
-2. it is recorded, and the old rows are marked `replaced_by`, in one transaction
-3. the old files are deleted
-
-Every other live file of the Part is retired: a second adopted edition, and every piece of a joined film ([library.md](library.md)). A new file with the old one's name [replaces it in one rename](file-safety.md#placing-never-replaces-except-the-old-file-under-the-same-name-in-one-rename) once it is whole. Placing a film raises `videos_beside`, which names other videos in its folder that may be films.
+**Chose:** the new file is placed, then recorded, then the old one is deleted ([why](file-safety.md#retire-checks-in-the-transaction-deletes-after-the-commit)). What an upgrade deletes, and that it never deletes a second copy, is in [file-safety.md](file-safety.md#placing-and-replacing). Placing a film raises `videos_beside`, which names other videos in its folder that may be films.
 **Over:** deleting the old file before or inside the transaction.
-**Because:** a crash leaves at worst an extra file, never a Part without one. A video beside may be another film, so a person decides about it (BEHAVIORS.md 8.9).
+**Because:** a crash leaves at worst an extra file. A video beside may be another film, so a person decides about it (BEHAVIORS.md 8.9).
 **Revisit if:** extra files from crashes show up. A sweep over replaced rows can remove them.
 
 ### A Job keeps the ids of the files it replaced, and each file as it was

@@ -11,18 +11,7 @@ A Task is one change to one Title or Media path, from a list. A Job is an attemp
 
 The queue itself is simple. It knows the order, the limits and whether a Task is alive. Everything about one kind sits in its handler (`TaskHandler` in `task_handlers.rs`): how it is planned, how it runs, and when it gives up.
 
-| Kinds | Order | On files | Quits after |
-|---|---|---|---|
-| `file.move` | first | yes | 10 minutes with no byte written |
-| `title.remove` | first | yes | 10 minutes |
-| `file.keep`, `file.ignore` | first | `file.keep` only | no rule of their own |
-| `title.set_profile`, `title.set_locked`, `file.replace` | second, they search | no | an hour |
-| `media_path.scan` | last, bulk | reads them | 10 minutes with no folder or file header read |
-| `title.lookup`, `title.refresh` | last, bulk | no | 30 seconds per call to the source |
-| `webhook.send` | apart, by a worker of its own | no | 10 seconds |
-| `title.search`, `title.search_missing`, `title.preview` | last, bulk | no | an hour |
-
-A minute spent waiting for a Tracker's turn does not count toward the hour.
+The kinds and when each quits are in BEHAVIORS.md 8.43, their order in 8.39.
 
 ## The queue
 
@@ -32,7 +21,7 @@ A minute spent waiting for a Tracker's turn does not count toward the hour.
 **Because:** a Job has no waiting state and no order: the worker advances every running Job each round. A Profile change or a removal as a Job would show on every page that reads Jobs. Search Jobs are already the stored, paced queue for searches, so searches as Tasks would be a second one.
 
 ### A Task's handler decides when it ends; the queue only marks it alive
-**Chose:** each kind, `entity.action`, has one handler in `HANDLERS`, and the queue names no kind.
+**Chose:** each kind, `entity.action`, has one handler in `HANDLERS`. The queue names a kind only where an order or a limit is about it: first look-ups, searches and webhooks.
 
 - Every read of `task` rows takes only kinds with a handler, and a run counts as the kind of its first Task. So another build's kinds are never read, counted or changed.
 - While a handler runs, the worker stores `last_alive_at` once a minute and waits however long it takes.
@@ -56,7 +45,7 @@ A copy stuck in the kernel cannot be stopped from user space. The move stops wai
 - it searches and fewer than 3 searches and first look-ups run (`SEARCHING_PLACES`)
 - it is a first look-up and fewer than 3 of them run
 
-A Task whose stored plan counted no search does not count as searching. One stored with no count does. While three search, `next_queued` reads only Tasks planned with none, through index `task_searches`, so a long list of searching Tasks is never walked.
+While three search, `next_queued` reads only Tasks planned with none, through index `task_searches`, so a long list of searching Tasks is never walked.
 **Over:** one at a time; one scan at a time; scans in the four places; one searching Task at a time; a lane per Tracker; ending a Task at its change and leaving its search to run apart; searching Tasks in every place.
 **Because:** with one at a time, one Title waiting on a Tracker held up every other Title.
 
@@ -150,7 +139,7 @@ Background Tasks have runs of their own, so `newest_run` and all that reads it, 
 **Revisit if:** a third kind needs a pace of its own.
 
 ### A webhook is a Task the pages show, sent apart
-**Chose:** `webhook.send` is an ordinary Task in the run the pages show. `Engine::send_webhooks_at` takes up to 8 together (`take_apart`), and the Task worker takes none. They count toward none of the four places. A save that drops a waiting webhook cancels its Task in the same transaction.
+**Chose:** `webhook.send` is an ordinary Task in the run the pages show. `Engine::send_webhooks_at` takes up to 8 together (`take_apart`), and the Task worker takes none. They count toward none of the four places. One quits after 10 seconds. A save that drops a waiting webhook cancels its Task in the same transaction.
 **Over:** the background flag; the Task worker.
 **Because:** a person's own Automation asked for each one. In the four places, a slow receiver would hold up moves and searches, and a long move would hold up a webhook.
 **Given up:** a run ends only once every webhook is taken, so its ended Tasks go one by one after 30 days too.
@@ -160,7 +149,7 @@ Background Tasks have runs of their own, so `newest_run` and all that reads it, 
 
 After a miss the Task is put off to the next try, which the match attempt says. When what it waits for changes, such as a new Want on an adopted Title, it is brought forward. After a cancel, the Title gets no other Task for a day, unless it is asked for again: `WantRecord::look_up_asked` holds that until the Task is queued.
 
-A miss doubles the wait. A source that did not answer has the wait of the metadata refresh (`pacing::fault_wait`), and an answer for any Title ends it for all (`attempt::source_answered`). A `task_run` that ends the same way restores the wait it cut short.
+A miss doubles the wait. A try the source's Rate limit refused asked it nothing, so it doubles nothing and goes again when the pause ends. A source that did not answer has the wait of the metadata refresh (`pacing::fault_wait`), and an answer for any Title ends it for all (`attempt::source_answered`). A `task_run` that ends the same way restores the wait it cut short.
 
 Its Task goes before every other bulk kind and waits for no search. It counts among those that leave one of the four places free.
 **Over:** queuing at each place that makes, imports or unmatches a Title; a loop per kind of Title with a call budget; a new Task per try.
@@ -168,7 +157,7 @@ Its Task goes before every other bulk kind and waits for no search. It counts am
 **Revisit if:** the comparison is slow on a first import of a very large library.
 
 ### One search per Title of many is a bulk Task
-**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does. A Tuner save with its searches on queues one for each Title it judges anew. Queue on [Switch to Active](compare.md#queue-spaces-its-searches-with-not_before) queues one for each Title listed, spaced out. The `search_again` Schedule queues one for each flagged Title (`queue_followed`), which asks no Tracker whose Feed is off and drops what the Title no longer wants when it starts. Organize's Search queues one for each picked Title through `task_add`, whose plan refuses a Title with nothing to search, so its Preview says which are left out. `task_add` refuses it without `search`, as the search is all it does. A scan queues none. A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task).
+**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does. BEHAVIORS.md 8.43 lists what queues one. The `search_again` Schedule's (`queue_followed`) asks no Tracker whose Feed is off, and drops what the Title no longer wants when it starts. `task_add` refuses it without `search`, as the search is all it does, and its plan refuses a Title with nothing to search.
 **Over:** searching at once, outside the queue; a Task per scan.
 **Because:** a large Library would otherwise start one search per Title at once. Behind the work people queue, they keep to each Tracker's pace.
 **Revisit if:** these searches leave a Tracker no calls for its Feed.

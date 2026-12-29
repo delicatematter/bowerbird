@@ -1,12 +1,12 @@
 # rTorrent
 
-This doc records how Bowerbird works with rTorrent, and what rTorrent really answers. Read it before you change how a torrent is added, polled or removed there. What holds for every download client, such as when `client_unavailable` is raised, is in [qbittorrent.md](qbittorrent.md). The answers behind each statement were seen on 0.16.29 and 0.9.8 ([how](../../crates/bowerbird-indexers/tests/fixtures/rtorrent/README.md)).
+This doc records how Bowerbird works with rTorrent, and what rTorrent really answers. Read it before you change how a torrent is added, polled or removed there. What holds for every client is in [downloads.md](downloads.md#what-every-client-does-alike). The answers behind each statement were seen on 0.16.29 and 0.9.8 ([how](../../crates/bowerbird-indexers/tests/fixtures/rtorrent/README.md)).
 
 ## Adding a torrent
 
 ### `d.custom1` marks what is Bowerbird's
-**Chose:** each torrent gets `rtorrent.category` in `d.custom1`, set by the add call itself. The list keeps only torrents with that value, and a remove is refused for one without it.
-**Over:** the download folder as the mark; a field of our own through `d.custom.set`.
+**Chose:** each torrent gets `rtorrent.category` in `d.custom1`, set by the add call itself.
+**Over:** a field of our own through `d.custom.set`.
 **Because:** rTorrent has no categories. `d.custom1` is kept over a restart, and its web pages show it as the label. The add takes commands to run on the new torrent, so no torrent is ever there without its mark.
 
 ### The add is checked by looking for the torrent

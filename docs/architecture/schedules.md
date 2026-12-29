@@ -31,7 +31,8 @@ A loop looks at them at least once a minute and starts what is due.
 **Chose:** a Schedule is work a person would time, switch off or run now. The list is fixed (`SCHEDULE_DEFAULTS`), and nobody adds one. These stay inside the Engine:
 
 - the worker round and the Media path probes
-- the pace of background Tasks, and the backoff of first look-ups
+- the pace of background Tasks and webhooks, and the backoff of first look-ups
+- the approval of what stays marked for cleanup
 - the spacing of searches
 - seeding ends, and polls of the download client and sinks
 - Trackers' Rate limits
@@ -48,12 +49,12 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Revisit if:** people want Schedules in Git. Then a Config kind, with `schedule_set` writing it.
 
 ### `certificate`, `watch_sync`, `prowlarr_sync` and `list_sync` follow their feature
-**Chose:** each is on exactly while its feature is set up: Let's Encrypt for `certificate`, a Jellyfin or Plex with Sync watch data for `watch_sync`, a Prowlarr connection for `prowlarr_sync`, an enabled List for `list_sync`. `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. `schedule_set` refuses the switch with a field error, while `when` stays editable. Turning the feature on runs the Schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept. Every save of the Prowlarr connection runs `prowlarr_sync`, and it stays on until no Tracker is Prowlarr's. Every save of an enabled List runs `list_sync`.
+**Chose:** each is on exactly while its feature is set up (BEHAVIORS.md 3.7). `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. Turning the feature on runs the Schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept. Every save of the Prowlarr connection runs `prowlarr_sync`, and it stays on until no Tracker is Prowlarr's. Every save of an enabled List runs `list_sync`.
 **Over:** a stored switch a person sets; a Schedule that is on with nothing to do.
 **Because:** a switch that can disagree with its feature only misleads. Once a day is enough for a certificate, which renews a third of its lifetime before the end (BEHAVIORS.md 9.44). A failed request backs off by its own rule.
 
 ### `metadata_refresh` is fixed
-**Chose:** it is always on, every hour. `ScheduleDefault::fixed` says so, `schedule_set` refuses a change to it, and what an older build stored is not read. Run now starts the same run early.
+**Chose:** it is always on, every hour. `ScheduleDefault::fixed` says so, and `schedule_set` refuses a change to it. Run now starts the same run early.
 **Over:** a switch and a `when` like the others.
 **Because:** how often a Title is looked up is decided by [the age of its facts](metadata.md#every-filled-title-is-looked-up-again-by-its-release-date), not by how often the Schedule looks. A rarer look only makes facts stale, and TMDB's terms cap their age.
 
@@ -61,7 +62,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 
 ### Every Span
 **Chose:** `when` is a [Span](settings.md#a-length-of-time-is-a-span-no-key-names-its-unit) of at least `1m`. The next run is the last run's start plus that. There is no time of day, weekday or UTC offset.
-**Over:** `daily` and `weekly` beside `every`; `{every: N, unit}`, which older builds stored and which still reads.
+**Over:** `daily` and `weekly` beside `every`.
 **Because:** every row then reads the same way. The cost: a daily job has no fixed hour.
 
 - It slips by up to a second a run, about six minutes a year.
@@ -104,14 +105,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Over:** a Schedule per Tracker.
 **Because:** Schedules are fixed and Trackers are Config. A slow Tracker says so in its own Rate limit.
 
-### No Schedule searches for what is missing
-**Chose:** an older build's `missing_search` is gone. `ScheduleName::MissingSearch` stays so that its stored rows and Events read, and `schedule_list` leaves it out.
-**Because:** only a Feed, a person, an agent, an added Tracker or a gap brings what is missing ([searching.md](searching.md#follow-feeds-search-on-add)).
-
-### `metadata_refresh` took the place of `title_refresh`
-**Chose:** the hourly Schedule has a name of its own. `ScheduleName::TitleRefresh` stays so that its stored rows and Events read, and `schedule_list` leaves it out. How old a Title's facts may get is in [metadata.md](metadata.md#every-filled-title-is-looked-up-again-by-its-release-date).
-**Over:** a new default under the old name; rewriting the stored row.
-**Because:** a default only seeds the store, so an installed Bowerbird would have gone on once a day.
+The names of two removed Schedules, `ScheduleName::MissingSearch` and `TitleRefresh`, stay so that stored rows and Events read. `schedule_list` leaves them out.
 
 ### `enumerate` walks every Title in the run itself
 **Chose:** one short transaction for each Title, with no Task. A restart ends the run, and the next one starts over. Its two triggers are no Events, and the last runs of the Automations are noted once for the whole pass.
@@ -132,7 +126,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Revisit if:** a second process opens the store.
 
 ### An Event only for a run that did something
-**Chose:** a run that failed or changed something logs `schedule.ran` with its `outcome`. One whose `Outcome` says `nothing` writes only its `schedule_run` row, and sends a `schedule` Nudge so an open page reads again. `pruning` logs `history.pruned` when it pruned, and nothing otherwise ([wants.md](wants.md)). A `new_releases` match starts a Job, which logs its own Events. `metadata_refresh` logs none unless it fails: what a lookup changes logs its own. `schedule_set` logs `schedule.changed`.
+**Chose:** a run that failed or changed something logs `schedule.ran` with its `outcome`. One whose `Outcome` says `nothing` writes only its `schedule_run` row, and sends a `schedule` Nudge so an open page reads again. A `new_releases` match starts a Job, which logs its own Events. `metadata_refresh` logs none unless it fails: what a lookup changes logs its own. `schedule_set` logs `schedule.changed`.
 **Over:** an Event for every run.
 **Because:** `new_releases` alone runs 96 times a day, which buried Activity in runs that changed nothing. The cost: only the last 10 runs of such a Schedule can be seen.
 **Revisit if:** someone needs proof that such a Schedule ran on a given day.
