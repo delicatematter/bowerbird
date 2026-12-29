@@ -443,7 +443,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
 /** A page's count of changes, Save and Cancel: beside its head and again under its rows, or on a group's heading line. */
 export function SaveBar(props: { where: "top" | "bottom" | "head"; changes: number; saving: Saving } & Pick<Parameters<typeof SaveCancel>[0], "submit" | "disabled" | "before" | "onSave" | "onCancel">) {
   const { where, changes, saving } = props;
-  // Every bar stays, disabled or only its room with nothing changed, so an edit moves nothing (rule 34).
+  // With nothing changed, a bar in a head stays, disabled, and the others are hidden: an edit moves nothing (rule 34).
   // The check of a save that worked stands on a bar with nothing left to save.
   return (
     <div className={`save-bar ${where}${changes > 0 || saving.now ? "" : " idle"}`}>
