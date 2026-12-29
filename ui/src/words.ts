@@ -99,6 +99,7 @@ import type {
   WarningAnswer,
   WarningKind,
   FixtureExpect,
+  WebhookSave,
 } from "./types";
 import { CLIENT_NAMES } from "./download-client.ts";
 import { STATES, type Said, type State, type Tone } from "./states.ts";
@@ -154,6 +155,10 @@ export const REMOVED_LABEL = "Removed";
 
 /** What the check beside a Save button means. */
 export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Done: "Done", Search: "Searching", "Switch to Active": "Switched" } as const;
+
+/** What the cross beside it says. */
+export const NOT_DONE_LABEL: Record<keyof typeof DONE_LABEL, string> = { Save: "Not saved", Apply: "Not saved", Preview: "Not saved", Done: "Not done", Search: "Not searched", "Switch to Active": "Not switched" };
+export const NOT_ADDED_LABEL = "Not added";
 
 /** The same beside a form's own add button. */
 export const ADDED_LABEL = "Added";
@@ -1296,8 +1301,8 @@ export function bitrateLabel(bitsPerSecond: number): string {
   return `${Number((bitsPerSecond / 1e6).toPrecision(3))} Mb/s`;
 }
 
-/** qBittorrent keeps its small q. */
-export const capitalized = (words: string) => (words.startsWith(CLIENT_NAMES.qbittorrent) ? words : words.charAt(0).toUpperCase() + words.slice(1));
+/** qBittorrent keeps its small q, and a function its name: `webhook_send()`. */
+export const capitalized = (words: string) => (words.startsWith(CLIENT_NAMES.qbittorrent) || /^\w+\(/.test(words) ? words : words.charAt(0).toUpperCase() + words.slice(1));
 
 /**
  * An episode's name in the case its neighbors use: a name the source gave all in capitals ("THE LONG NIGHT") reads
@@ -1730,8 +1735,8 @@ export const REQUIRED = "Required";
 /** What a Media path still needs, by what it lacks. Setup's Next waits for it. */
 export const LACKS = { download_folder: REQUIRED, kind: "films, shows or both", tags: "at least one Tag" };
 
-/** The one mark beside a Field's key. An environment or flag Origin pins its key, so it reads Pinned. */
-export type FieldMark = "File" | "Pinned";
+/** The one mark beside a Field's key. */
+export type FieldMark = "File";
 
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",
@@ -1998,7 +2003,8 @@ const NEEDED_WORDS: Record<string, string> = {
 export const neededWords = (warning: Pick<Warning, "reason">) => NEEDED_WORDS[warning.reason ?? ""] ?? warning.reason ?? "";
 
 /** What follows a closed Warning's subject: " matched", or ": No Media path closed" where its word alone would not say which Warning it was. */
-export function warningClosedWords(warning: Pick<Warning, "kind" | "client" | "reason">): string {
+export function warningClosedWords(warning: Pick<Warning, "kind" | "client" | "reason">, saved?: WebhookSave | null): string {
+  if (saved) return `: ${WEBHOOK_SAVE_WORDS[saved.change]}${saved.not_sent > 0 ? ` · ${countOf(saved.not_sent, "waiting webhook")} not sent` : ""}`;
   if (isNotLoaded(warning)) return " loaded again";
   const word = WARNING_CLOSED_LABEL[warning.kind];
   return word === "closed" ? `: ${warningWord(warning)} closed` : ` ${word}`;
@@ -2014,6 +2020,9 @@ export function warningWord(warning: Pick<Warning, "kind" | "client" | "reason">
   return WARNING_KIND_LABEL[warning.kind];
 }
 
+/** What the save that closed a `webhook_failed` did to its Automation. */
+const WEBHOOK_SAVE_WORDS: Record<WebhookSave["change"], string> = { saved: "saved", turned_off: "turned off", url_removed: "URL removed", deleted: "deleted" };
+
 /** Whether a Warning is about an Automation: its reason is the Automation's id. */
 export const isAutomations = (kind: WarningKind) => kind === "automation_failed" || kind === "webhook_failed";
 
@@ -2025,7 +2034,7 @@ export function failedAutomation(message: string): { name: string; error: string
 }
 
 /** An Automation's error, its place as its page writes it: "4:67 no such function". */
-const runError = (error: string) => shownError(error.replace(/^line (\d+)(?:, column (\d+))?: /, (_, line, column) => (column ? `${line}:${column} ` : `${line} `)));
+export const runError = (error: string) => shownError(error.replace(/^line (\d+)(?:, column (\d+))?: /, (_, line, column) => (column ? `${line}:${column} ` : `${line} `)));
 
 /** Why its last run failed, and its last webhook. */
 export const runErrors = (run: LastRun | null | undefined): string[] => [run?.error, run?.webhook_error].flatMap((error) => (error ? [runError(error)] : []));

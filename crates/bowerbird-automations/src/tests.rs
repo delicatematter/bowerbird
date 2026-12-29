@@ -666,14 +666,13 @@ fn a_made_up_release_has_the_titles_name() {
     assert!(release_like(Trigger::TitleIdentified, Kind::Film, "A", None).is_none());
 }
 
-/// A description is one line of at most 200 characters, and none is needed.
+/// A description is one line, and none is needed.
 #[test]
-fn a_description_is_one_short_line() {
+fn a_description_is_one_line() {
     for (description, passes) in [
         (Value::Null, true),
         (json!(""), true),
-        (json!("é".repeat(200)), true),
-        (json!("é".repeat(201)), false),
+        (json!("one"), true),
         (json!("one\ntwo"), false),
     ] {
         let item = json!({"name": "one", "triggers": ["title.metadata_refreshed"],

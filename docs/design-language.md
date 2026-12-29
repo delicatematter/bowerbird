@@ -108,11 +108,11 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt, a Tracker's seeding rule) is a section of its own,** with its on/off switch first, keyed `<feature>.enabled`. It has no Remove button. Its other fields are not shown while it is off.
   Code: `FeatureSwitch` in `SignInMethods`, `LetsEncrypt` (`pages/SettingsBlocks.tsx`) and a Tracker's `Seeding` (`pages/TrackerPage.tsx`). Checked but for the Tracker's, together with `form_order.rs`, which lists the switches that are no feature: one behavior, with no settings of its own.
 - **14. A control that depends on a feature is drawn disabled** and follows the feature.
-  Code: `Checkbox` with `disabled`, its `?` saying why.
+  Why it is off stands under it in words. Code: `Checkbox` with `disabled`, `LockedWhy` (`fields.tsx`).
 - **5. A setting row is its full key, its control and at most one `?`.** The key is shown as it is, though it is code (D4). It has a base and a name that says what the setting does (`scoring.wait_for_better`). Settings that do the same kind of thing use the same word for it. A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App.
   Code: `FieldEditor`, `FieldKey` (`fields.tsx`).
 - **23. Beside a key stand its control and its `?` and nothing else:** no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`). A name says what the thing does (`pruning`, not `retention`).
-  Code: `FieldKey`, `StateMarks` (`fields.tsx`). A pinned key, one read from a file and one a save restarts for say so in the key's `?`.
+  Code: `FieldKey`, `StateMarks` (`fields.tsx`). A key read from a file and one a save restarts for say so in the key's `?`. A pinned key says why under its value (`LockedWhy`).
 
 ## Fields and values
 
@@ -155,7 +155,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `FieldEditor` (`.field.changed`); the color is `--pending` (`style.css`), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (`fields.tsx`) and `SaveCancel` (`save-cancel.tsx`).
 - **57. A Save or Apply says how its request goes.** Every such button does it the same way.
   - The button reads `Saving…` or `Applying…` and cannot be pressed until the request answers.
-  - Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` stays until the next try.
+  - Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` with `Not saved` stays until the next try. The reason stands under the refused field.
   - The mark takes the free end of the row: left of a right-aligned bar, right of the buttons elsewhere. No button moves.
   - An edit reads as pending until the page shows it saved, and never after.
 
@@ -414,6 +414,7 @@ These break a rule by design, and nothing else may cite them:
   - Keep says it is for good in the `?` of its row or column, and in its own tooltip, which is all a season's row has room for.
   - Until Bowerbird deletes what is approved, "Deleted when room is needed" and the text of Approve say what an approval is for. This line goes when it does.
 - **An Automation's page** (D1, rules 8, 56 and 58) opens with its form, which has no heading: the form is the Automation the title names. A trigger is shown in words with its name, such as `title.placed`, and every row of Test Events names its event, since a script and an agent know it by that name. The first line of a webhook's Headers has a second `?`, on the signature a receiver has to read. Under code the public key stands beside the URL, where the line has room, and in the form under the Headers.
+- **The list of Add Tag in an Automation** (rules 8, 27 and 30) opens with the line "Type your tag or choose", since its box looks like a select and also takes a Tag nobody has used. It shows all its choices, as far as the window goes: the facts come after the Tags, and a list cut at eight rows would hide that there are any.
 - **Switch to Active** (D2, rules 34 and 36) says under each choice what happens to the files afterwards: without that, Lock and Skip read as if downloads stop. All three buttons switch, so each names only what it does with the Titles listed. A Title given a Profile it meets leaves the list at once, so list and counts agree. A refused Profile adds its line to its own row, since hundreds of rows cannot each hold that room.
 - **The table of each Tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. A row reads a check and `2 Releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the Tracker was asked is in the words sent, an id among them.
 - **The comparison table** (D1) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.

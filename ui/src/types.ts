@@ -2045,7 +2045,7 @@ export type LanguageName = {
   name: string;
 };
 
-/** When an Automation last ran, and what failed. */
+/** When an Automation last ran, and what its open Warnings say. */
 export type LastRun = {
   at: string;
   error?: string | null;
@@ -2783,6 +2783,8 @@ export type LoggedEvent = {
   warning: Warning;
 } | {
   name: "warning.closed";
+  /** The save that closed a `webhook_failed`; absent when a webhook was sent. */
+  saved?: WebhookSave | null;
   warning: Warning;
 } | {
   /** The Caller, as `Caller` displays. */
@@ -5960,6 +5962,15 @@ export type WebhookRequest = {
   /** Those the script set. */
   headers: Record<string, string>;
 };
+
+/** A save that ended an Automation's failed webhook. */
+export type WebhookSave = {
+  change: WebhookSaveChange;
+  /** Its waiting webhooks the save dropped. */
+  not_sent: number;
+};
+
+export type WebhookSaveChange = "turned_off" | "url_removed" | "deleted" | "saved";
 
 /** An item a save wrote, or would with `plan`. */
 export type Written = {

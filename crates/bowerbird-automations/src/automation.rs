@@ -136,9 +136,6 @@ fn enabled() -> bool {
 }
 
 impl Automation {
-    /// `DESCRIPTION_CHARS` in `ui/src/automations.ts` is the same.
-    const DESCRIPTION_CHARS: usize = 200;
-
     /// What runs: its code, else what its form makes.
     pub fn source(&self) -> String {
         match (&self.code, &self.form) {
@@ -207,11 +204,8 @@ impl ConfigKind for Automation {
             errors.push(ValidationError::new("name", "a name"));
         }
         let description = self.description.as_deref().unwrap_or_default();
-        if description.chars().count() > Self::DESCRIPTION_CHARS
-            || description.contains(char::is_control)
-        {
-            let message = format!("one line of at most {} characters", Self::DESCRIPTION_CHARS);
-            errors.push(ValidationError::new("description", message));
+        if description.contains(char::is_control) {
+            errors.push(ValidationError::new("description", "one line of text"));
         }
         if self.triggers.is_empty() {
             errors.push(ValidationError::new("triggers", "at least one"));

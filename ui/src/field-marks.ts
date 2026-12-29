@@ -24,12 +24,10 @@ export function marks(field: Field, above?: Field): { pinned?: string; restarts?
 export type OriginMark = { origin: FieldMark; why: string };
 
 /**
- * Where a simple Field's value comes from, when its `?` says so: pinned, else a file. `origin` is
+ * Where a simple Field's value comes from, when its `?` says so: a file. `origin` is
  * settings_get's for the key; an edit no longer reads from the file.
  */
-export function originMark(field: Field, changed: boolean, origin?: string | null, above?: Field): OriginMark | undefined {
-  const pinned = marks(field, above).pinned;
-  if (pinned) return { origin: "Pinned", why: pinned };
+export function originMark(changed: boolean, origin?: string | null): OriginMark | undefined {
   if (!changed && origin?.startsWith("file ")) return { origin: "File", why: origin.slice(5) };
   return undefined;
 }

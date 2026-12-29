@@ -1437,7 +1437,9 @@ fn client_warnings(events: &[Event]) -> (usize, usize) {
             Event::WarningRaised { warning } if warning.kind == WarningKind::ClientUnavailable => {
                 raised += 1;
             }
-            Event::WarningClosed { warning } if warning.kind == WarningKind::ClientUnavailable => {
+            Event::WarningClosed { warning, .. }
+                if warning.kind == WarningKind::ClientUnavailable =>
+            {
                 closed += 1;
             }
             _ => {}

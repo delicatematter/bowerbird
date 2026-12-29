@@ -15,11 +15,9 @@ test("a key under a marked group does not repeat its group's mark", () => {
   assert.equal(marks(inside, field("tmdb.other", { shape: "group" })).restarts, "Read once at start");
 });
 
-// A pinned key or one read from a file says so in its `?`; a default says nothing.
+// A key read from a file says so in its `?`; a default says nothing.
 test("a Field's Origin mark", () => {
-  const span = field("pruning.keep_activity", { shape: "span", default: "365d" });
-  assert.equal(originMark(span, false, null), undefined);
-  assert.deepEqual(originMark(span, false, "file /state/settings.yaml"), { origin: "File", why: "/state/settings.yaml" });
-  assert.equal(originMark(span, true, "file /state/settings.yaml"), undefined, "an edit no longer reads from the file");
-  assert.deepEqual(originMark(field("server.listen", { pinned: "Set by a flag" }), false, "flag --listen"), { origin: "Pinned", why: "Set by a flag" });
+  assert.equal(originMark(false, null), undefined);
+  assert.deepEqual(originMark(false, "file /state/settings.yaml"), { origin: "File", why: "/state/settings.yaml" });
+  assert.equal(originMark(true, "file /state/settings.yaml"), undefined, "an edit no longer reads from the file");
 });

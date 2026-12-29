@@ -149,7 +149,7 @@ async fn a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_
     assert_eq!(warned(&rig).await, 0, "rule back");
     let closed = std::iter::from_fn(|| events.try_recv().ok())
         .filter(|logged| {
-            matches!(&logged.event, Event::WarningClosed { warning } if warning.kind == WarningKind::NoMediaPath)
+            matches!(&logged.event, Event::WarningClosed { warning, .. } if warning.kind == WarningKind::NoMediaPath)
         })
         .count();
     assert_eq!(closed, 1, "rule back");

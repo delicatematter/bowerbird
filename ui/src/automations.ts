@@ -1,9 +1,9 @@
 // Automations as their pages edit, order and test them.
 // node --test runs this file, and node needs the extension on a runtime import.
 import { same } from "./draft.ts";
-import { addedAndRemoved, conditionsWhole, factInfo, FACTS, filledRule, renumbered, trimmed, type Rule } from "./conditions.ts";
+import { addedAndRemoved, conditionsWhole, factInfo, FACTS, filledRule, renumbered, trimmed, type Condition, type Rule } from "./conditions.ts";
 import { REQUIRED } from "./words.ts";
-import type { Action, ScriptError, Trigger, WebhookRequest } from "./types";
+import type { Action, ScriptError, SettingsSaveInput, Trigger, WebhookRequest } from "./types";
 
 export const AUTOMATION = "automation";
 
@@ -39,7 +39,7 @@ export const TRIGGER_WORDS: Record<Trigger, string> = {
 export const TRIGGER_CHOICES = Object.fromEntries(TRIGGERS.map((one) => [one, `${TRIGGER_WORDS[one]} · ${one}`]));
 
 /** What a form can do, by the name every page gives it, the likeliest first. */
-export const ACTIONS = { add: "Add Tag", remove: "Remove Tag", add_facts: "Add fact", cleanup_mark: "Mark for cleanup", webhook: "Send webhook" };
+export const ACTIONS = { add: "Add Tag", remove: "Remove Tag", cleanup_mark: "Mark for cleanup", webhook: "Send webhook" };
 export type ActionName = keyof typeof ACTIONS;
 
 export const ACTION_NAMES = Object.keys(ACTIONS) as ActionName[];
@@ -47,8 +47,12 @@ export const ACTION_NAMES = Object.keys(ACTIONS) as ActionName[];
 /** An action that is done or not, with no values of its own. */
 export const isSwitch = (action: ActionName): action is "cleanup_mark" | "webhook" => action === "cleanup_mark" || action === "webhook";
 
-/** What `action` of `form` is with nothing in it. */
-export const isEmpty = (form: Pick<AutomationForm, ActionName>, action: ActionName): boolean => (isSwitch(action) ? !form[action] : (form[action] ?? []).length === 0);
+/** What a form does. Add Tag holds its facts apart, in `add_facts`. */
+export type Actions = Pick<AutomationForm, ActionName | "add_facts">;
+
+/** Whether `form` says what `action` is to do. */
+export const doesAction = (form: Actions, action: ActionName): boolean =>
+  isSwitch(action) ? form[action] === true : [...(form[action] ?? []), ...(action === "add" ? (form.add_facts ?? []) : [])].length > 0;
 
 /** Whether a trigger is of one thing held, as `Trigger::is_enumerated`. */
 const isEnumerated = (trigger: Trigger) => trigger === "title.enumerated" || trigger === "season.enumerated";
@@ -86,14 +90,20 @@ export function filledAutomation(item: object): Automation {
 export const inRunOrder = (all: AutomationOf[]): AutomationOf[] =>
   [...all].sort((a, b) => (a.automation.priority ?? 0) - (b.automation.priority ?? 0) || (a.id < b.id ? -1 : 1));
 
-/** The Automations a move of `id` one place changes, each with its new priority; none where it cannot move. */
-export function movedAutomations(all: AutomationOf[], id: string, by: -1 | 1): AutomationOf[] {
+/** Every Automation after a move of `id` one place; undefined where it cannot move. */
+export function movedAutomations(all: AutomationOf[], id: string, by: -1 | 1): AutomationOf[] | undefined {
   const changed = renumbered(inRunOrder(all).map((one) => ({ id: one.id, priority: one.automation.priority })), id, by);
-  return all.flatMap((one) => {
-    const priority = changed.get(one.id);
-    return priority === undefined ? [] : [{ id: one.id, automation: { ...one.automation, priority } }];
-  });
+  if (changed.size === 0) return undefined;
+  return all.map((one) => ({ id: one.id, automation: { ...one.automation, priority: changed.get(one.id) ?? one.automation.priority } }));
 }
+
+/** The save that makes the order `was` the order `now`. */
+export const orderSave = (now: AutomationOf[], was: AutomationOf[]): SettingsSaveInput => ({
+  config: now.flatMap(({ id, automation }) => {
+    const before = was.find((one) => one.id === id)?.automation;
+    return before?.priority === automation.priority ? [] : [{ kind: AUTOMATION, id, item: automation, was: before }];
+  }),
+});
 
 /** A new one's priority: after every other. */
 export const nextPriority = (all: AutomationOf[]) => 1 + Math.max(0, ...all.map(({ automation }) => automation.priority ?? 0));
@@ -102,7 +112,7 @@ export const nextPriority = (all: AutomationOf[]) => 1 + Math.max(0, ...all.map(
 
 export const blankAutomation = (priority: number): Automation => ({ name: "", enabled: true, priority, triggers: ["title.identified", "title.metadata_refreshed"], form: { conditions: [{ fact: "", test: "is", values: [] }] } });
 
-/** With another When. A condition on a fact not known then asks for one again: without it, the rest would hold for more Titles. */
+/** With another When. A condition on a fact not known then says so and asks for one again: without it, the rest would hold for more Titles. */
 export function withTriggers(automation: Automation, triggers: Trigger[]): Automation {
   const { form, code } = automation;
   const inOrder = TRIGGERS.filter((one) => triggers.includes(one));
@@ -111,11 +121,14 @@ export function withTriggers(automation: Automation, triggers: Trigger[]): Autom
 
 /** `form` as `triggers` take it. Beside edited code a form stays as it was, so Reset fits it to a When changed since. */
 export function fittedForm(form: AutomationForm, triggers: Trigger[]): AutomationForm {
-  const known = factsAt(triggers);
   const { cleanup_mark, ...rest } = form;
   const fitted: AutomationForm = cleanup_mark && !actionsAt(triggers).includes("cleanup_mark") ? rest : form;
   if (!form.conditions) return fitted;
-  return { ...fitted, conditions: form.conditions.map((one) => (known.includes(one.fact) ? one : { fact: "", test: "is", values: [] })) };
+  const fit = (one: Condition): Condition => {
+    const unknowing = one.fact === "" ? undefined : triggers.find((trigger) => !knows(trigger, one.fact));
+    return unknowing ? { fact: "", test: "is", values: [], cleared: `${factInfo(one.fact)?.word ?? one.fact} cleared: not known at ${TRIGGER_WORDS[unknowing]}` } : one;
+  };
+  return { ...fitted, conditions: form.conditions.map(fit) };
 }
 
 /** `form` as it is sent: nothing empty is written. */
@@ -124,9 +137,10 @@ export const trimmedForm = (form: AutomationForm): AutomationForm => ({ ...trimm
 /** Whether the server can make code of `form`. */
 export const makesCode = (form: AutomationForm | undefined): form is AutomationForm => form !== undefined && conditionsWhole(form);
 
+export const doesNothing = (form: Actions): boolean => !ACTION_NAMES.some((action) => doesAction(form, action));
+
 /** What a form needs before it is saved. */
-export const isWholeForm = (form: AutomationForm | undefined): boolean =>
-  makesCode(form) && addedAndRemoved(form).length === 0 && ACTION_NAMES.some((action) => !isEmpty(form, action));
+export const isWholeForm = (form: AutomationForm | undefined): boolean => makesCode(form) && addedAndRemoved(form).length === 0 && !doesNothing(form);
 
 // ---- The webhook
 
@@ -135,7 +149,7 @@ export const showsWebhook = ({ form, webhook }: Automation, state: CodeState): b
   state === "edited" || state === "own" || form?.webhook === true || (state === "unedited" && webhook !== undefined);
 
 /** With what a form does changed. A webhook goes with its action. */
-export function withActions(automation: Automation, change: Pick<AutomationForm, ActionName>): Automation {
+export function withActions(automation: Automation, change: Actions): Automation {
   const { webhook, ...rest } = automation;
   const kept = webhook && !("webhook" in change && !change.webhook) ? { webhook } : {};
   return { ...rest, ...kept, form: { ...automation.form, ...change } };
@@ -205,12 +219,6 @@ export function withCode({ code: _, ...automation }: Automation, text: string, g
 }
 
 export const resetCode = ({ code: _, form, ...automation }: Automation): Automation => ({ ...automation, ...(form && { form: fittedForm(form, automation.triggers) }) });
-
-/** The server refuses a longer one. */
-const DESCRIPTION_CHARS = 200;
-
-/** Why the server refuses `description`. */
-export const descriptionRefusal = (description: string): string | undefined => ([...description.trim()].length > DESCRIPTION_CHARS ? `one line of at most ${DESCRIPTION_CHARS} characters` : undefined);
 
 // ---- A save
 

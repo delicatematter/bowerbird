@@ -11,7 +11,9 @@ use bowerbird_core::condition::{HeldFile, Known};
 use bowerbird_core::id::{AutomationId, TitleId, WebhookId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::{Event, LoggedEvent, Title, WarningKind, date};
+use bowerbird_core::{
+    Event, LoggedEvent, Title, WarningKind, WebhookSave, WebhookSaveChange, date,
+};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -22,25 +24,20 @@ use crate::{cleanup, enumerate, warning};
 /// Who an Event names when an Automation changed Tags.
 pub const BY: &str = "automation";
 
-/// When an Automation last ran, and what failed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// When an Automation last ran, and what its open Warnings say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LastRun {
     pub at: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Why its last webhook was not sent. It is tried again.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub webhook_error: Option<String>,
 }
 
-impl LastRun {
-    fn now(error: Option<String>) -> Self {
-        Self {
-            at: date::timestamp(date::now_seconds()),
-            error,
-            webhook_error: None,
-        }
-    }
+#[derive(Debug, Serialize, Deserialize)]
+struct RunRecord {
+    at: String,
 }
 
 /// Every Automation, the disabled too, in the order they run.
@@ -81,27 +78,31 @@ pub fn write(
     automation: &Automation,
 ) -> Result<(), StoreError> {
     record::put(connection, "automation", "id", id.as_str(), automation)?;
-    drop_unaddressed(connection)?;
-    connection.execute(
-        "UPDATE automation_run SET body = json_remove(body, '$.error', '$.webhook_error') WHERE id = ?1",
-        [id.as_str()],
-    )?;
-    forgive(connection, id)
+    let change = match (automation.enabled, &automation.webhook) {
+        (false, _) => WebhookSaveChange::TurnedOff,
+        (true, None) => WebhookSaveChange::UrlRemoved,
+        (true, Some(_)) => WebhookSaveChange::Saved,
+    };
+    forgive(connection, id, change)
 }
 
-/// Closes both its Warnings.
-fn forgive(connection: &Connection, id: &AutomationId) -> Result<(), StoreError> {
-    for kind in [WarningKind::AutomationFailed, WarningKind::WebhookFailed] {
-        warning::automation_fixed(connection, kind, id)?;
-    }
+/// Drops the webhooks nobody sends any more, and closes both its Warnings.
+fn forgive(
+    connection: &Connection,
+    id: &AutomationId,
+    change: WebhookSaveChange,
+) -> Result<(), StoreError> {
+    let not_sent = drop_unaddressed(connection)?;
+    let saved = Some(WebhookSave { change, not_sent });
+    warning::automation_fixed(connection, WarningKind::AutomationFailed, id, None)?;
+    warning::automation_fixed(connection, WarningKind::WebhookFailed, id, saved)?;
     Ok(())
 }
 
 pub fn delete(connection: &Connection, id: &AutomationId) -> Result<(), StoreError> {
     record::delete(connection, "automation", "id", id.as_str())?;
     record::delete(connection, "automation_run", "id", id.as_str())?;
-    drop_unaddressed(connection)?;
-    forgive(connection, id)
+    forgive(connection, id, WebhookSaveChange::Deleted)
 }
 
 /// What `trigger` runs now.
@@ -122,8 +123,16 @@ pub fn last_runs(connection: &Connection) -> Result<BTreeMap<AutomationId, LastR
     let mut runs = BTreeMap::new();
     for row in rows {
         let (id, body) = row?;
-        let run = record::decode("automation_run", &id, &body)?;
-        runs.insert(AutomationId::new(id), run);
+        let run: RunRecord = record::decode("automation_run", &id, &body)?;
+        let id = AutomationId::new(id);
+        let name = name(connection, &id)?.unwrap_or_default();
+        let error = |kind| warning::automation_error(connection, kind, &id, &name);
+        let last = LastRun {
+            at: run.at,
+            error: error(WarningKind::AutomationFailed)?,
+            webhook_error: error(WarningKind::WebhookFailed)?,
+        };
+        runs.insert(id, last);
     }
     Ok(runs)
 }
@@ -148,15 +157,15 @@ pub struct DueWebhook {
     pub content: String,
 }
 
-/// Forgets the webhooks nobody sends any more: their Automation went, is off, or has no URL.
-fn drop_unaddressed(connection: &Connection) -> Result<(), StoreError> {
-    connection.execute(
+/// Forgets the webhooks nobody sends any more: their Automation went, is off, or has no URL. How
+/// many.
+fn drop_unaddressed(connection: &Connection) -> Result<usize, StoreError> {
+    Ok(connection.execute(
         "DELETE FROM webhook WHERE automation_id NOT IN
          (SELECT id FROM automation WHERE json_extract(body, '$.webhook') IS NOT NULL
           AND json_extract(body, '$.enabled'))",
         [],
-    )?;
-    Ok(())
+    )?)
 }
 
 fn keep_webhook(
@@ -179,33 +188,28 @@ fn keep_webhook(
     Ok(())
 }
 
-/// A webhook with no Task yet.
-pub struct NewWebhook {
+/// A webhook not sent yet.
+pub struct UnsentWebhook {
     pub id: WebhookId,
     pub automation_id: AutomationId,
     pub automation_name: String,
 }
 
-/// The webhooks with no Task yet, oldest first, marked as having one: the caller queues it in
-/// the same transaction.
-pub fn queue_webhooks(connection: &Connection) -> Result<Vec<NewWebhook>, StoreError> {
+/// Oldest first.
+pub fn unsent_webhooks(connection: &Connection) -> Result<Vec<UnsentWebhook>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT webhook.id, automation_id, json_extract(automation.body, '$.name')
          FROM webhook JOIN automation ON automation.id = automation_id
-         WHERE queued = 0 ORDER BY webhook.id",
+         ORDER BY webhook.id",
     )?;
     let rows = statement.query_map([], |row| {
-        Ok(NewWebhook {
+        Ok(UnsentWebhook {
             id: row.get(0)?,
             automation_id: AutomationId::new(row.get::<_, String>(1)?),
             automation_name: row.get(2)?,
         })
     })?;
-    let new = rows.collect::<Result<Vec<_>, _>>()?;
-    if !new.is_empty() {
-        connection.execute("UPDATE webhook SET queued = 1 WHERE queued = 0", [])?;
-    }
-    Ok(new)
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
 /// None once it was sent, or nobody has it any more.
@@ -263,14 +267,8 @@ pub fn webhook_tried(
         drop_webhook(&transaction, &tried.id)?;
     }
     let id = &tried.automation_id;
-    let last = last_runs(&transaction)?.remove(id);
-    let last = LastRun {
-        webhook_error: error.map(str::to_owned),
-        ..last.unwrap_or_else(|| LastRun::now(None))
-    };
-    record::put(&transaction, "automation_run", "id", id.as_str(), &last)?;
     let logged = match error {
-        None => warning::automation_fixed(&transaction, WarningKind::WebhookFailed, id)?,
+        None => warning::automation_fixed(&transaction, WarningKind::WebhookFailed, id, None)?,
         Some(error) => {
             let name = name(&transaction, id)?.unwrap_or_default();
             let kind = WarningKind::WebhookFailed;
@@ -300,22 +298,18 @@ pub(crate) fn note_runs(
             }
         }
     }
-    if each.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut before = last_runs(connection)?;
     let mut logged = Vec::new();
     for (id, run) in each {
-        let error = run.error.map(|error| error.to_string());
-        let (failed, webhook_error) =
-            (before.remove(&id)).map_or((None, None), |last| (last.error, last.webhook_error));
-        let last = LastRun {
-            webhook_error,
-            ..LastRun::now(error.clone().or(failed))
-        };
-        record::put(connection, "automation_run", "id", id.as_str(), &last)?;
-        if let Some(error) = error {
-            let kind = WarningKind::AutomationFailed;
+        let at = date::timestamp(date::now_seconds());
+        record::put(
+            connection,
+            "automation_run",
+            "id",
+            id.as_str(),
+            &RunRecord { at },
+        )?;
+        if let Some(error) = run.error {
+            let (kind, error) = (WarningKind::AutomationFailed, error.to_string());
             logged.extend(warning::automation_failed(
                 connection, kind, &id, &run.name, &error,
             )?);

@@ -5,7 +5,7 @@ import { cancelOff } from "./cancel-off";
 import { useHeld } from "./form-hold";
 import { Help } from "./help";
 import type { Off } from "./want-actions";
-import { ADDED_LABEL, ADDING_LABEL, CHECKING_LABEL, DOING_LABEL, DONE_LABEL } from "./words";
+import { ADDED_LABEL, ADDING_LABEL, CHECKING_LABEL, DOING_LABEL, DONE_LABEL, NOT_ADDED_LABEL, NOT_DONE_LABEL } from "./words";
 
 /** How long the check of a save that worked stands. */
 const CHECK_MS = 2000;
@@ -84,7 +84,7 @@ export function SaveButton(props: {
   );
   return (
     <span className="save-asked">
-      {now && typeof now === "object" && (now.ok || !props.idle) && <AskedMark asked={now} done={isAdd(submit) ? ADDED_LABEL : DONE_LABEL[submit]} />}
+      {now && typeof now === "object" && (now.ok || !props.idle) && <AskedMark asked={now.ok ? now : { ok: false, reason: isAdd(submit) ? NOT_ADDED_LABEL : NOT_DONE_LABEL[submit] }} done={isAdd(submit) ? ADDED_LABEL : DONE_LABEL[submit]} />}
       {props.off && !props.idle && !doing ? (
         <Help {...props.off} about="" head={<span className="saving-button">{words}</span>} off />
       ) : (

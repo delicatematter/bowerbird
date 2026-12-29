@@ -557,13 +557,12 @@ mod tests {
         save(c, "Tell", first);
         want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
         want::add_picked(c, &bus, film("Sand", 2), &none, &places, &adopts, "a").unwrap();
-        let queued = |c: &Connection| -> Vec<_> {
-            (automation::queue_webhooks(c).unwrap().into_iter())
+        let unsent = |c: &Connection| -> Vec<_> {
+            (automation::unsent_webhooks(c).unwrap().into_iter())
                 .map(|new| new.id)
                 .collect()
         };
-        let ids = queued(c);
-        assert_eq!(queued(c), [], "each once");
+        let ids = unsent(c);
         let read = |c: &Connection, at: usize| automation::webhook(c, &ids[at]).unwrap();
         for (at, name) in ["Salt", "Sand"].into_iter().enumerate() {
             let body = read(c, at).unwrap().content;
@@ -595,7 +594,7 @@ mod tests {
         assert!(read(c, 1).is_none());
 
         want::add_picked(c, &bus, film("Reed", 4), &none, &places, &adopts, "a").unwrap();
-        let reed = queued(c).pop().unwrap();
+        let reed = unsent(c).pop().unwrap();
         let mut off = automation::all(c).unwrap().pop().unwrap().1;
         off.enabled = false;
         automation::write(c, &id, &off).unwrap();
@@ -603,11 +602,11 @@ mod tests {
         let third = serde_json::json!({"url": "https://two.example/"});
         save(c, "Tell", third);
         want::add_picked(c, &bus, film("Rush", 5), &none, &places, &adopts, "a").unwrap();
-        let rush = queued(c).pop().unwrap();
+        let rush = unsent(c).pop().unwrap();
         let rush = automation::webhook(c, &rush).unwrap().unwrap();
         automation::webhook_tried(c, &rush, Some("500")).unwrap();
         automation::delete(c, &id).unwrap();
-        assert!(automation::webhook(c, &rush.id).unwrap().is_none() && queued(c).is_empty());
+        assert!(automation::webhook(c, &rush.id).unwrap().is_none() && unsent(c).is_empty());
         let logged = automation::webhook_tried(c, &rush, Some("500")).unwrap();
         assert!(logged.is_empty(), "nobody has it any more");
         assert_eq!(open(c), 0);
@@ -653,7 +652,7 @@ mod tests {
 
     /// The Tags each webhook asked for says, by its Automation's name.
     fn tags_sent(c: &Connection) -> Vec<(String, Vec<String>)> {
-        let mut sent: Vec<_> = (automation::queue_webhooks(c).unwrap().iter())
+        let mut sent: Vec<_> = (automation::unsent_webhooks(c).unwrap().iter())
             .map(|new| {
                 let content = automation::webhook(c, &new.id).unwrap().unwrap().content;
                 let body: serde_json::Value = serde_json::from_str(&content).unwrap();
@@ -744,7 +743,7 @@ mod tests {
                 for kind in [AutomationFailed, WebhookFailed] {
                     crate::warning::automation_failed(c, kind, &id, "Tell", "why").unwrap();
                 }
-                crate::warning::automation_fixed(c, WebhookFailed, &id).unwrap();
+                crate::warning::automation_fixed(c, WebhookFailed, &id, None).unwrap();
                 let open = |kind| crate::warning::open_of_kinds(c, &[kind]).unwrap().len();
                 assert_eq!([open(AutomationFailed), open(WebhookFailed)], [1, 0]);
                 Ok(())
@@ -870,10 +869,11 @@ mod tests {
         let id = bowerbird_core::id::AutomationId::new("one");
         automation::write(c, &id, &one.unwrap()).unwrap();
         let fired = |c: &Connection| -> Vec<String> {
-            (automation::queue_webhooks(c).unwrap().iter())
+            (automation::unsent_webhooks(c).unwrap().iter())
                 .map(|new| {
                     let content = automation::webhook(c, &new.id).unwrap().unwrap().content;
                     let body: serde_json::Value = serde_json::from_str(&content).unwrap();
+                    automation::drop_webhook(c, &new.id).unwrap();
                     body["trigger"].as_str().unwrap().to_owned()
                 })
                 .collect()

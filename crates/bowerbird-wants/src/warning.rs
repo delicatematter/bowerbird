@@ -22,7 +22,7 @@ use bowerbird_core::words;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     DiskFault, Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
-    WarningAnswer, WarningKind, Word, date,
+    WarningAnswer, WarningKind, WebhookSave, Word, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -510,9 +510,17 @@ pub(crate) fn narrow(
 /// Closes a Warning nobody answered because what it asked about settled itself; logs
 /// `warning.closed` in the caller's transaction.
 pub fn close(connection: &Connection, id: &WarningId) -> Result<LoggedEvent, StoreError> {
+    close_by(connection, id, None)
+}
+
+fn close_by(
+    connection: &Connection,
+    id: &WarningId,
+    saved: Option<WebhookSave>,
+) -> Result<LoggedEvent, StoreError> {
     let warning = get(connection, id)?;
     record::delete(connection, "warning", "id", id.as_str())?;
-    event_log::append(connection, &Event::WarningClosed { warning })
+    event_log::append(connection, &Event::WarningClosed { warning, saved })
 }
 
 /// Closes every open Warning of `kind` about `subject`, as [`close`] does.
@@ -987,14 +995,31 @@ pub fn automation_failed(
     write_raised(connection, &record).map(Some)
 }
 
-/// Closes what [`automation_failed`] raised, if open.
+/// What [`automation_failed`] was told, while its Warning is open.
+pub fn automation_error(
+    connection: &Connection,
+    kind: WarningKind,
+    id: &AutomationId,
+    name: &str,
+) -> Result<Option<String>, StoreError> {
+    let Some(open) = open_for(connection, &Subject::Automation, kind, id.as_str())? else {
+        return Ok(None);
+    };
+    let message = read(connection, &open)?.message;
+    let error = (message.strip_prefix(name)).and_then(|rest| rest.strip_prefix(": "));
+    Ok(Some(error.map(str::to_owned).unwrap_or(message)))
+}
+
+/// Closes what [`automation_failed`] raised, if open. `saved`: the save that did, of a
+/// `webhook_failed`.
 pub fn automation_fixed(
     connection: &Connection,
     kind: WarningKind,
     id: &AutomationId,
+    saved: Option<WebhookSave>,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     (open_for(connection, &Subject::Automation, kind, id.as_str())?)
-        .map(|open| close(connection, &open))
+        .map(|open| close_by(connection, &open, saved))
         .transpose()
 }
 

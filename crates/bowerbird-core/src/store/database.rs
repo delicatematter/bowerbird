@@ -381,12 +381,19 @@ fn connect(path: &Path) -> Result<Connection, StoreError> {
     Ok(connection)
 }
 
+/// Tables an older build made and no file defines any more. Nothing in them is worth keeping:
+/// `tag_rule_set` was a copy of Config files.
+const RETIRED: [&str; 1] = ["tag_rule_set"];
+
 fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     let mut connection = connect(path)?;
     let areas: Vec<&Tables> = std::iter::once(&TABLES).chain(areas).collect();
     let wanted = Connection::open_in_memory()?;
     run(&wanted, &areas)?;
     let transaction = connection.transaction()?;
+    for table in RETIRED {
+        transaction.execute(&format!("DROP TABLE IF EXISTS {table}"), [])?;
+    }
     // Checked before the files run: an index on a column an older table lacks would
     // otherwise fail first, with SQLite's message instead of ours.
     let differences = differences(&shapes(&wanted)?, &shapes(&transaction)?);
@@ -642,6 +649,18 @@ mod tests {
             "{refused}"
         );
         assert!(refused.contains("table gone is in no file"), "{refused}");
+    }
+
+    #[test]
+    fn a_retired_table_is_dropped_and_refuses_no_start() {
+        const RETIRED: Tables = Tables {
+            area: "test",
+            sql: "CREATE TABLE IF NOT EXISTS tag_rule_set (id TEXT PRIMARY KEY) STRICT;",
+            at_open: None,
+        };
+        let dir = TempDir::new().unwrap();
+        opened(&dir, &[RETIRED]).unwrap();
+        opened(&dir, &[]).unwrap();
     }
 
     #[test]

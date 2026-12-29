@@ -404,6 +404,62 @@ mod tests {
         assert_eq!(due(&app, later + 24 * 60 * 60).await, 0);
     }
 
+    /// A save that leaves nobody to send for ends the waiting Tasks as canceled, never as done, and
+    /// the Event of the closed Warning says what the save did, not that a webhook was sent.
+    #[tokio::test]
+    async fn a_save_that_drops_waiting_webhooks_ends_their_tasks() {
+        let item = |url: &str| automation_to(url, &json!({}));
+        let with = |url: &str, key: &str, value: Value| {
+            let mut one = item(url);
+            one["item"][key] = value;
+            one
+        };
+        for (change, dropped) in [
+            ("turned_off", 2),
+            ("deleted", 2),
+            ("url_removed", 2),
+            ("saved", 0),
+        ] {
+            let (_dir, app) = installed().await;
+            let (url, got) = receiver(&[500]).await;
+            let saved = call(&app, "settings_save", json!({"config": [item(&url)]})).await;
+            assert_eq!(saved["errors"], json!([]), "{saved}");
+            ask(&app, "Salt").await;
+            ask(&app, "Sand").await;
+            let now = date::now_seconds();
+            let one = match change {
+                "turned_off" => with(&url, "enabled", json!(false)),
+                "deleted" => json!({"kind": "automation", "id": "tell", "item": null}),
+                "url_removed" => {
+                    let mut one = with(&url, "code", json!("fn run(event) { [] }"));
+                    one["item"].as_object_mut().unwrap().remove("webhook");
+                    one
+                }
+                _ => with(&url, "description", json!("Tells")),
+            };
+            let saved = call(&app, "settings_save", json!({"config": [one]})).await;
+            assert_eq!(saved["errors"], json!([]), "{change}: {saved}");
+            assert!(failing(&app).await.0.is_empty(), "{change}");
+            let events = call(&app, "event_list", json!({})).await;
+            let closed = (events["items"].as_array().unwrap().iter())
+                .find(|logged| logged["name"] == "warning.closed")
+                .unwrap_or_else(|| panic!("{events}"));
+            assert_eq!(
+                closed["saved"],
+                json!({"change": change, "not_sent": dropped})
+            );
+            let tasks = call(&app, "task_list", json!({})).await;
+            let state = if dropped > 0 { "canceled" } else { "queued" };
+            let states: Vec<_> = (tasks["items"].as_array().unwrap().iter())
+                .filter(|task| task["change"]["kind"] == "webhook.send")
+                .map(|task| task["state"].as_str().unwrap())
+                .collect();
+            assert_eq!(states, [state, state], "{change}");
+            assert_eq!(due(&app, now + 60 * 60).await, 2 - dropped, "{change}");
+            assert_eq!(got.lock().unwrap().len(), 4 - dropped, "{change}");
+        }
+    }
+
     /// Activity has no other place to read it from.
     #[tokio::test]
     async fn the_event_of_a_deleted_automation_keeps_its_name() {

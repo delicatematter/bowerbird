@@ -10,11 +10,12 @@ import { Help } from "./help";
 import { named } from "./live";
 import { MissedWords } from "./missed-words";
 import { TrackerAnswers } from "./tracker-answers-table";
-import { hasTag, TAG_MAX_CHARS, tagOf, tagTooLong, typedTag } from "./placement-rules";
+import { hasTag, TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong, typedTag } from "./placement-rules";
 import { afterPress } from "./press";
 import type { PickAt } from "./release-pick";
 import { offersRematch } from "./rematch";
 import { Link } from "./router";
+import { TagMenu } from "./tag-menu";
 import { TagsBox } from "./tags-box";
 import { useRoots } from "./title-dialogs";
 import { NO_TAGS, tagAdded, tagRemoved, type TagEdits } from "./title-draft";
@@ -261,7 +262,7 @@ export function TagEditor({ of, listed, edits, onEdit }: { of: Pick<Title, "kind
 }
 
 /** The Add Tag box: known Tags offered as it is typed. Enter adds, and so does leaving the box, so no Save drops a typed Tag. */
-export function TagAdder({ has, word = "Add Tag", onAdd }: { has: string[]; /** Its label. */ word?: string; onAdd: (tag: string) => void }) {
+export function TagAdder({ has, word = "Add Tag", facts, onAdd }: { has: string[]; /** Its label. */ word?: string; /** Offers the facts an Automation adds as Tags, but for those held. */ facts?: { held: string[]; onAdd: (fact: string) => void }; onAdd: (tag: string) => void }) {
   const [typed, setTyped] = useState("");
   // The box holds what a save will keep, as it is typed.
   const form = tagOf(typed);
@@ -276,16 +277,36 @@ export function TagAdder({ has, word = "Add Tag", onAdd }: { has: string[]; /** 
   };
   return (
     <div className="toolbar" onBlur={() => afterPress(add)}>
-      <TagsBox
-        label={word}
-        placeholder={word}
-        typed={typed}
-        known={form ? knownTags : []}
-        has={(tag) => hasTag(has, tag)}
-        invalid={tooLong}
-        onType={(text) => setTyped(typedTag(text))}
-        onEnter={add}
-      />
+      {facts ? (
+        <TagMenu
+          label={word}
+          typed={typed}
+          tags={form ? tagSuggestions(typed, knownTags).filter((tag) => !hasTag(has, tag)) : []}
+          held={facts.held}
+          invalid={tooLong}
+          onType={(text) => setTyped(typedTag(text))}
+          onEnter={add}
+          onTag={(tag) => {
+            onAdd(tag);
+            setTyped("");
+          }}
+          onFact={(fact) => {
+            facts.onAdd(fact);
+            setTyped("");
+          }}
+        />
+      ) : (
+        <TagsBox
+          label={word}
+          placeholder={word}
+          typed={typed}
+          known={form ? knownTags : []}
+          has={(tag) => hasTag(has, tag)}
+          invalid={tooLong}
+          onType={(text) => setTyped(typedTag(text))}
+          onEnter={add}
+        />
+      )}
       {tooLong && <FieldError>At most {TAG_MAX_CHARS} characters</FieldError>}
     </div>
   );

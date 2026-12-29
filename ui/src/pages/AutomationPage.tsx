@@ -1,5 +1,5 @@
 // An Automation's own page at `/settings/automations/<id>`, or the add page: its form or its code, and a test of it.
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { call } from "../api";
 import {
   areWholeHeaders,
@@ -11,7 +11,7 @@ import {
   changedParts,
   codeState,
   countChanged,
-  descriptionRefusal,
+  doesNothing,
   errorLine,
   errorMarks,
   actionsAt,
@@ -35,6 +35,7 @@ import {
   withHeaders,
   withTriggers,
   type Automation,
+  type AutomationForm as FormOf,
   type HeaderRow,
   type View,
 } from "../automations";
@@ -58,7 +59,7 @@ import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
 import { SourceEditor } from "../source-editor";
 import { TableRow } from "../table-row";
 import type { AutomationCheckInput, AutomationCheckOutput, Item, OperationError, SampleOutcome, SaveFieldError, ScriptError, SettingsSaveInput, Trigger } from "../types";
-import { REQUIRED, runErrors, seasonLabel } from "../words";
+import { REQUIRED, runError, runErrors, seasonLabel } from "../words";
 import { automationsOf, broughtAutomation, isNothing, itemsOf, LastRunAt, Outcome, useAutomationItems, useLastRuns } from "./Automations";
 import { RemovePageItem } from "./SettingsBlocks";
 import { Row } from "./automation-row";
@@ -223,7 +224,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
     }
   };
 
-  const refusals = [...(draft ? [] : (file?.errors ?? [])), ...errors];
+  const refusals = [...(draft ? [] : (file?.errors ?? [])), ...errors].map((error) => ({ ...error, message: runError(error.message) }));
   const errorsAt = (...fields: string[]) => refusals.filter((error) => fields.some((field) => error.field === field || error.field.startsWith(`${field}.`)));
   const placed = errorsAt("name", "triggers", "description", "code", "form.add", "form.add_facts", "form.remove", "form.cleanup_mark", "form.webhook", "form.conditions", ...(shows ? ["webhook"] : []));
   const setForm = (change: Partial<Automation["form"]>) => edit({ ...automation, form: { ...form, ...change } });
@@ -257,6 +258,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
           }
           actions={
             <>
+              <SaveCancel className="page-head-save" saving={saving} off={cannotSave ? { tip: cannotSave } : undefined} idle={changes === 0} onSave={save} onCancel={() => (adding ? navigate(AUTOMATIONS_PATH) : reopen(from))} />
               {state === "form" && (
                 <ButtonSecondary off={makesCode(form) ? undefined : { tip: "automation.finish_conditions" }} onClick={() => setView("code")}>
                   <SwitchWord shown="Switch to code" other="Switch to form" />
@@ -267,9 +269,8 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                   <SwitchWord shown="Switch to form" other="Switch to code" />
                 </ButtonSecondary>
               )}
-              <SaveCancel className="page-head-save" saving={saving} off={cannotSave ? { tip: cannotSave } : undefined} idle={changes === 0} onSave={save} onCancel={() => (adding ? navigate(AUTOMATIONS_PATH) : reopen(from))} />
               {!adding && <ButtonSecondary onClick={() => download(`${id}.json`, automationFile(from))}>Export</ButtonSecondary>}
-              {!adding && <RemovePageItem kind={AUTOMATION} id={id} name={from.name} to={AUTOMATIONS_PATH} />}
+              {!adding && <RemovePageItem kind={AUTOMATION} id={id} name={from.name} to={AUTOMATIONS_PATH} text={from.webhook && "Waiting webhooks are not sent"} />}
             </>
           }
         />
@@ -302,11 +303,9 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                   <Conditions match={form.match} conditions={form.conditions ?? []} was={saved?.form?.conditions} facts={factsAt(triggers)} onChange={setForm} refusedAt={(at) => errorsAt(`form.conditions.${at}`)} />
                 </div>
               </Row>
-              <Row word="Then" wide changed={changed.actions || changed.url || changed.headers} errors={errorsAt("form.add", "form.add_facts", "form.remove", "form.cleanup_mark", "form.webhook", "code")}>
-                <div className="rule-body">
-                  <RuleChanges key={drawn} rule={form} actions={actionsAt(triggers)} was={saved?.form} webhook={webhookFields(true)} onChange={setActions} />
-                </div>
-              </Row>
+              <ThenRow form={form} last={changes > 0 && automation.name.trim() !== "" && triggers.length > 0 && makesCode(form)} changed={changed.actions || changed.url || changed.headers} errors={errorsAt("form.add", "form.add_facts", "form.remove", "form.cleanup_mark", "form.webhook", "code")}>
+                <RuleChanges key={drawn} rule={form} actions={actionsAt(triggers)} was={saved?.form} webhook={webhookFields(true)} onChange={setActions} />
+              </ThenRow>
               {changed.code && (
                 <Row word="Code" wide changed>
                   <s className="tone-pending">Edited</s>
@@ -335,6 +334,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                   )}
                 </>
               }
+              add={state !== "unedited" && <span className="tone-info">{state === "own" ? "Written as code, so it has no form" : "Stays code after Save"}</span>}
             />
             {made.error && text === undefined ? (
               <ErrorBox error={made.error} />
@@ -387,11 +387,24 @@ function NameRow({ name, changed, errors, onChange }: { name: string; changed: b
   );
 }
 
-function DescriptionRow({ description, changed, errors, onChange }: { description: string; changed: boolean; errors: Pick<SaveFieldError, "message">[]; onChange: (description: string) => void }) {
-  const [refused, leave] = useRefusal(descriptionRefusal(description), description);
+/** `last`: the rest of the form is filled in, so a missing action is said at once. */
+function ThenRow({ form, last, changed, errors, children }: { form: FormOf; last: boolean; changed: boolean; errors: Pick<SaveFieldError, "message">[]; children: ReactNode }) {
+  const missing = doesNothing(form) ? REQUIRED : undefined;
+  const [said, leave] = useRefusal(missing, form);
+  const refused = last ? missing : said;
   return (
-    <Row word="Description" changed={changed} errors={refused ? [{ message: refused }] : errors}>
-      <input type="text" className="text-long" aria-label="Description" value={description} aria-invalid={!!refused || undefined} onBlur={leave} onChange={(event) => onChange(event.target.value)} />
+    <Row word="Then" wide required changed={changed} errors={refused ? [{ message: refused }] : errors}>
+      <div className="rule-body" onBlur={leave}>
+        {children}
+      </div>
+    </Row>
+  );
+}
+
+function DescriptionRow({ description, changed, errors, onChange }: { description: string; changed: boolean; errors: Pick<SaveFieldError, "message">[]; onChange: (description: string) => void }) {
+  return (
+    <Row word="Description" changed={changed} errors={errors}>
+      <input type="text" className="text-long" aria-label="Description" value={description} onChange={(event) => onChange(event.target.value)} />
     </Row>
   );
 }

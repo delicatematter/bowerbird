@@ -789,11 +789,22 @@ fn cancel(
     mut task: TaskRecord,
     now: &str,
 ) -> Result<(), StoreError> {
+    let from = task.state;
     task.state = TaskState::Canceled;
     // It said why the Task waited.
     task.reason = None;
     task.ended_at = Some(now.to_owned());
-    set_state(connection, run, &task, TaskState::Queued)
+    set_state(connection, run, &task, from)
+}
+
+/// Cancels the Task, queued or running.
+pub(crate) fn cancel_open(connection: &Connection, id: &TaskId) -> Result<(), StoreError> {
+    let (run, task) = read(connection, id)?;
+    if !matches!(task.state, TaskState::Queued | TaskState::Running) {
+        return Ok(());
+    }
+    let now = date::timestamp(date::now_seconds());
+    cancel(connection, &run, task, &now)
 }
 
 pub(crate) fn write(connection: &Connection, task: &TaskRecord) -> Result<(), StoreError> {

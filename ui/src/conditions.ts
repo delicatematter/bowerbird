@@ -2,7 +2,7 @@
 // node --test runs this file, and node needs the extension on a runtime import.
 import { gbOf, gbText, typedName } from "./words.ts";
 
-export type Condition = { fact: string; test: string; values: string[] };
+export type Condition = { fact: string; test: string; values: string[]; /** Why the page emptied it. It has no fact then, so no save sends it. */ cleared?: string };
 export type Rule = { match?: "all" | "any"; conditions?: Condition[]; add?: string[]; add_facts?: string[]; remove?: string[] };
 
 /** The new priority of each of `ordered` that a move of `id` one place changes; none where it cannot move. */
@@ -57,18 +57,24 @@ export const FACTS: FactInfo[] = [
   { fact: "size_gb", word: "Size", sample: "40 GB", of: "Films and shows", holds: "held", size: true },
 ];
 
-/** A fact that is added as Tags, by its word. */
-export const TAG_FACTS: Record<string, string> = {
-  kind: "Kind",
-  genre: "Genre",
-  keyword: "Keyword",
-  studio: "Studio",
-  network: "Network",
-  original_language: "Original language",
-  country: "Country",
-  show_type: "Show type",
-  decade: "Decade",
-};
+/** The facts Add Tag offers beside the typed Tags, each with a Tag it gives, as saved. */
+const TAG_FACTS = [
+  { fact: "kind", word: "kind", sample: "film" },
+  { fact: "genre", word: "genre", sample: "comedy" },
+  { fact: "original_language", word: "original language", sample: "japanese" },
+  { fact: "country", word: "country", sample: "jp" },
+  { fact: "decade", word: "decade", sample: "1990s" },
+  { fact: "keyword", word: "keyword", sample: "heist" },
+  { fact: "studio", word: "studio", sample: "pixar" },
+  { fact: "network", word: "network", sample: "hbo" },
+  { fact: "show_type", word: "show type", sample: "miniseries" },
+];
+
+export const tagFactWord = (fact: string) => TAG_FACTS.find((one) => one.fact === fact)?.word ?? fact;
+
+/** The facts offered while `typed` stands in the box: those not in `held` with a word that starts so. "its" starts each, as it is shown. */
+export const tagFactsFor = (typed: string, held: string[]) =>
+  TAG_FACTS.filter(({ fact, word }) => !held.includes(fact) && ` its ${word}`.includes(` ${typed.replaceAll("-", " ").trim().toLowerCase()}`));
 
 const TESTS: Record<string, string> = { is: "is", is_not: "is not", contains: "contains", from: "at least", to: "at most" };
 

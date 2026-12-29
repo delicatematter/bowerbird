@@ -672,6 +672,12 @@ select,
   cursor: pointer;
 }
 
+/* A box to type in that opens a list. */
+input[aria-haspopup="listbox"] {
+  padding-right: 34px;
+  background: var(--sunken) var(--chevron) right 12px center no-repeat;
+}
+
 /* A box with suggestions (`<datalist>`) opens them by the select's chevron, not Chrome's filled triangle. */
 input[list]::-webkit-calendar-picker-indicator {
   width: 10px;
@@ -2790,6 +2796,10 @@ td .field-error {
   color: var(--pending);
 }
 
+.edited > span > .tone-primary {
+  color: inherit;
+}
+
 /* On a picked row, whose text is one color, its border alone says it. */
 table:not(.rows) > tbody > tr.current .tag.edited {
   border-color: var(--pending);
@@ -4381,11 +4391,11 @@ td .download .bar {
   gap: var(--space-4);
 }
 
-/* A Connect may stand before it: the save's mark has its own room, always held. */
+/* A Connect may stand before it: the save's mark has its own room, always held, for a cross and "Not saved". */
 .page-head-save {
   position: relative;
   margin-left: auto;
-  padding-left: var(--space-9);
+  padding-left: 6.5rem;
   align-self: center;
 }
 
@@ -4425,7 +4435,7 @@ td .download .bar {
 
 /* The top bar is out of the flow: room for Save, Cancel and their mark, so a Connect stands beside them as on a Tracker's page. */
 .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
-  padding-right: 14.125rem;
+  padding-right: 19.5rem;
 }
 
 /* No room for the count beside a Connect: the bar under the rows gives it. */
@@ -4810,6 +4820,15 @@ select {
   padding-top: var(--space-5);
 }
 
+/* A switch and a pinned value are lower than an input. */
+.field:has(> .field-value > .field-example):has(> .field-value > .switch) .field-key {
+  padding-top: var(--space-2);
+}
+
+.field:has(> .field-value > .field-example):has(> .field-value > .pinned-value) .field-key {
+  padding-top: 0;
+}
+
 /* One line, cut with an ellipsis; the title holds the whole value. */
 .pinned-value {
   min-width: 0;
@@ -4819,7 +4838,7 @@ select {
   white-space: nowrap;
 }
 
-.field-value:has(> .pinned-value) {
+.field-value:has(> .pinned-value):not(:has(> .field-example)) {
   flex-wrap: nowrap;
 }
 
@@ -8500,9 +8519,14 @@ button.bin-button:active {
   order: -1;
 }
 
+/* Beside Save, never beside what stands before it. */
 .page-head-save .save-asked > .asked-mark {
   position: absolute;
-  left: 0;
+  right: calc(100% - 6.5rem + var(--space-4));
+}
+
+:is(.page-head-save, .head-actions) .save-asked .asked-why {
+  white-space: nowrap;
 }
 
 /* A Check that stands at the left has its mark after it, so it does not move (rule 34). */
@@ -9164,6 +9188,17 @@ button.bin-button:active {
   box-shadow: var(--shadow-dialog);
 }
 
+/* A list to type over shows all it has, as far as the window goes. */
+.sample-list.whole {
+  max-height: none;
+}
+
+.sample-hint {
+  padding: var(--space-2) var(--space-6);
+  color: var(--dim);
+  font-style: italic;
+}
+
 .sample-list.above {
   margin-top: calc(-1 * var(--space-2));
 }
@@ -9222,7 +9257,7 @@ button.bin-button:active {
   gap: var(--space-5);
 }
 
-/* The save's mark takes the free room left of the row's first button. */
+/* Save is the row's first button: its mark takes the free room left of it. */
 .automation-page .page-head-save {
   display: contents;
 }

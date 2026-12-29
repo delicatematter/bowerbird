@@ -17,13 +17,18 @@ use serde::{Deserialize, Serialize};
 pub(crate) fn claim(config: &mut Config, store: &Store) -> anyhow::Result<()> {
     let automations = config.kind::<Automation>()?;
     let loaded = automations.borrow().clone();
-    store.call_at_start(|connection| automation::replace_all(connection, &loaded))?;
+    store.call_at_start(|connection| {
+        automation::replace_all(connection, &loaded)?;
+        bowerbird_engine::cancel_dropped_webhooks(connection)
+    })?;
     config.save_with::<Automation>(|connection, id, item| {
         let saved: Automation = serde_json::from_value(item.clone())?;
-        automation::write(connection, &AutomationId::new(id.as_str()), &saved)
+        automation::write(connection, &AutomationId::new(id.as_str()), &saved)?;
+        bowerbird_engine::cancel_dropped_webhooks(connection)
     });
     config.delete_with::<Automation>(|connection, id, _| {
-        automation::delete(connection, &AutomationId::new(id.as_str()))
+        automation::delete(connection, &AutomationId::new(id.as_str()))?;
+        bowerbird_engine::cancel_dropped_webhooks(connection)
     });
     Ok(())
 }

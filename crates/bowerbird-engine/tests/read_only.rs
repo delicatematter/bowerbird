@@ -265,7 +265,7 @@ async fn a_read_only_media_path_holds_back_its_wants_and_jobs_until_a_probe_can_
 
     let closed = probed(&rig, "films", false).await;
     assert!(
-        matches!(&closed[..], [Event::WarningClosed { warning }] if warning.kind == WarningKind::ReadOnly),
+        matches!(&closed[..], [Event::WarningClosed { warning, .. }] if warning.kind == WarningKind::ReadOnly),
         "writable again: {closed:?}"
     );
     let open = rig.open_warnings(WarningKind::ReadOnly).await;

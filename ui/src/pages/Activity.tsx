@@ -796,7 +796,7 @@ function describe(event: LoggedEvent, who: Who) {
       );
     }
     case "warning.closed":
-      return <><WarningSubject warning={event.warning} />{warningClosedWords(event.warning)}</>;
+      return <><WarningSubject warning={event.warning} />{warningClosedWords(event.warning, event.saved)}</>;
     case "warning.dismissed":
       return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
     case "warning.restored":

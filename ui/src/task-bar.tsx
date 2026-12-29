@@ -6,7 +6,7 @@ import { ButtonSecondary } from "./button";
 import { ColumnTable, type Columns } from "./columns";
 import { Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, When, Why } from "./common";
 import { MoreOnScroll, usePagedList } from "./paged-list";
-import { type LiveMessage, useNow } from "./live";
+import { configApplied, type LiveMessage, useNow } from "./live";
 import { ListHead } from "./page-head";
 import { Progress } from "./progress";
 import { Link, useLocation } from "./router";
@@ -18,7 +18,8 @@ import { stripOf } from "./task-strip";
 import type { Task, TaskListOutput, TasksWaiting } from "./types";
 import { ATTEMPT_OUTCOME_LABEL, CANCELING_LABEL, KEEP_LABEL, SEARCHING, TASK_WORDS, cancelAllWords, cancelTaskWords, changeWords, clockLabel, countOf, shownError, taskRefusalWords } from "./words";
 
-const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.nudge.name === "task";
+/** A saved Automation ends the webhooks it no longer sends. */
+const tasksChanged = (change: LiveMessage) => configApplied(change) || (change.kind === "nudge" && change.nudge.name === "task");
 
 export const TASKS_PATH = "/activity?tab=tasks";
 
