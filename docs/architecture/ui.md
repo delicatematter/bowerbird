@@ -224,7 +224,7 @@ The search is never narrower than its placeholder. A long account name gives way
 **Because:** a phone had no way to the account page, and the placeholder was cut. A scrolling row hid Settings and its count with no sign that more was there.
 
 ### Every page's head is one layout
-**Chose:** `PageHead` and `ListHead` (`ui/src/page-head.tsx`) draw what BEHAVIORS 9.25 describes.
+**Chose:** `PageHead` and `ListHead` (`ui/src/page-head.tsx`) draw what BEHAVIORS.md 9.25 describes.
 **Over:** each page placing its count, tabs and Add.
 **Because:** tabs and Add sat in a different place on each page.
 

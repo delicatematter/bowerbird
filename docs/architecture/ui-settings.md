@@ -31,7 +31,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** a settings save may restart the server, so nothing can follow it.
 
 ### Save and Cancel are one control
-**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save with Cancel beside it. When each is off (`cancelOff`): BEHAVIORS 9.14. The bar at the top stays, idle, when nothing changed; the one at the bottom shows only with edits. On Storage they stand on the heading of the first group they save (`inHead`), since its Media paths save at once.
+**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save with Cancel beside it. When each is off (`cancelOff`): BEHAVIORS.md 9.14. The bar at the top stays, idle, when nothing changed; the one at the bottom shows only with edits. On Storage they stand on the heading of the first group they save (`inHead`), since its Media paths save at once.
 **Over:** a Cancel added page by page.
 **Because:** a page showed Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view.
 
@@ -79,7 +79,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** a key with a default or a pin has its value already.
 
 ### A Secret is one masked field
-**Chose:** the one Secret field (design rules 19 and 20, BEHAVIORS 9.19). A password typed to sign in or to change it is a plain password input.
+**Chose:** the one Secret field (design rules 19 and 20, BEHAVIORS.md 9.19). A password typed to sign in or to change it is a plain password input.
 **Over:** Set, Replace and Remove as separate controls; a mask as long as the value.
 **Because:** `secret_list` serves only if a Secret is set, which a mask of fixed length needs and no more. The mask's length tells nothing.
 
@@ -94,14 +94,14 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** a person saw their name edited and then still refused. A dropped bracket loses nothing.
 
 ### A list of choices adds by a typed pick
-**Chose:** a list of choices (`engine.languages`) adds as BEHAVIORS 9.14 says. A list of groups with one choice that must be given adds the same way, its other fields at their defaults.
+**Chose:** a list of choices (`engine.languages`) adds as BEHAVIORS.md 9.14 says. A list of groups with one choice that must be given adds the same way, its other fields at their defaults.
 **Over:** Add appending a row set to the first choice.
 **Because:** the first choice is a guess, often one already in the list.
 
 ## Refusals
 
 ### A refused value is one `FieldError`, under its input
-**Chose:** `FieldError` draws every refused value where design rule 60 and BEHAVIORS 9.29 say, in a typed filter too. It moves no column or chip. Every form with a required input sets `noValidate`. No count of refusals stands beside Save.
+**Chose:** `FieldError` draws every refused value where design rule 60 and BEHAVIORS.md 9.29 say, in a typed filter too. It moves no column or chip. Every form with a required input sets `noValidate`. No count of refusals stands beside Save.
 **Over:** a place per form; the browser's bubbles; "N not saved".
 **Because:** one refusal read three ways across forms. `settings_save` names the row or its key (`levels.0`), so the page can put it there.
 
@@ -116,13 +116,13 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** a Rust type's name tells a person nothing, and an agent should get the words a person sees.
 
 ### A refusal of an unchanged value goes at any edit of its item
-**Chose:** what BEHAVIORS 9.29 says.
+**Chose:** what BEHAVIORS.md 9.29 says.
 **Over:** each refusal waiting for its own value; all going at any edit.
 **Because:** an unchanged value passed before, so its refusal is about how it fits an edit. A Media path that another now lies inside is one. The cost: a refusal that is still true hides until the next save names it again.
 **Revisit if:** `settings_save` names the value a refusal relates to.
 
 ### A Config item left out is one `ItemTrouble`
-**Chose:** `ItemTrouble` (`ui/src/common.tsx`) draws what BEHAVIORS 9.31 says, and brings its own space.
+**Chose:** `ItemTrouble` (`ui/src/common.tsx`) draws what BEHAVIORS.md 9.31 says, and brings its own space.
 **Over:** each row drawing the word.
 **Because:** four rows each drew it against the word before it, so two words read as one.
 
@@ -203,7 +203,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Revisit if:** another setting's connection needs a test of its unsaved values.
 
 ### Compare connections are rows, tested when the page opens
-**Chose:** Settings > Connections has a row per server and tests each as it opens (BEHAVIORS 9.13), with `compare_test`, `jellyfin_test` or `plex_test`. Add and Edit open one dialog for the address and the key together. `ui/src/reach.tsx` holds the test for all of them, and runs it again after each save. A Prowlarr has the same row under Settings > Trackers once it is connected. It is added from the add form's Adapter field, because a person looks there for new Trackers.
+**Chose:** Settings > Connections has a row per server and tests each as it opens (BEHAVIORS.md 9.13), with `compare_test`, `jellyfin_test` or `plex_test`. Add and Edit open one dialog for the address and the key together. `ui/src/reach.tsx` holds the test for all of them, and runs it again after each save. A Prowlarr has the same row under Settings > Trackers once it is connected. It is added from the add form's Adapter field, because a person looks there for new Trackers.
 **Over:** the section's Fields under the page's Save; a test only on a click; the state from `sink_list`'s last send, which says nothing until a file is placed.
 **Because:** an address and its key only work together, so apart they read as broken. The test only reads, one status call to each program, so showing the state unasked costs little. It is the mark beside Connect.
 **Revisit if:** Compare holds more than one Sonarr or Radarr.
@@ -227,7 +227,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** bars and sliders are hard to set to an exact value.
 
 ### The Tuner's Levels take a second line in a narrow box
-**Chose:** in a box under 1080 px, Prefer HDR, Range and the two sizes move to a second line, each with its name.
+**Chose:** in a box under 1080 px, Prefer HDR, Range and the two sizes move to a second line, each but Range with its name.
 **Over:** scrolling inside the box; narrower columns.
 **Because:** the side list and the key column take room even on a wide screen, and the number fields need the rest.
 

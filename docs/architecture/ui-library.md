@@ -52,7 +52,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Because:** `library_adopt` refuses a removed Title, so the row's own actions cannot take the file back. The Title's page already offers Add and counts the kept files.
 
 ### Organize is a mode of the Library, with its marks in the page
-**Chose:** Organize draws the Library's rows as a table (`/?organize`, BEHAVIORS 8.40), and only the rows in view. Marks stay in the page until Apply sends them as one `task_add`. What acts on rows stands in the names band (`useBand`), next to the rows.
+**Chose:** Organize draws the Library's rows as a table (`/?organize`, BEHAVIORS.md 8.40), and only the rows in view. Marks stay in the page until Apply sends them as one `task_add`. What acts on rows stands in the names band (`useBand`), next to the rows.
 **Over:** a page of its own with its own filters; marks kept in the browser or on the server; a denser row than other lists.
 **Because:** one set of filters serves both views. A mark is worth keeping only until it is applied. The same rows as every other list mean fewer on a screen, and no page that looks foreign.
 
@@ -151,7 +151,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** one Title can have two Wants.
 
 ### The page is a draft until Save
-**Chose:** every setting edits a draft (`ui/src/title-draft.ts`). Preview sends `title_update` with `plan`, and its Save sends the same input without it (BEHAVIORS 1.40). A refused plan's reasons also stand under their lines.
+**Chose:** every setting edits a draft (`ui/src/title-draft.ts`). Preview sends `title_update` with `plan`, and its Save sends the same input without it (BEHAVIORS.md 1.40). A refused plan's reasons also stand under their lines.
 **Over:** each control saving as it changes; listing what stays the same; searching the Trackers for the preview; a question per change.
 **Because:** the page works as Settings does. What will not change is noise in a preview, and a search before Save would cost calls for a plan nobody may accept.
 **Revisit if:** most saves are one change, so the second click costs more than it tells.
