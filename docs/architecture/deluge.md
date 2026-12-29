@@ -1,13 +1,13 @@
 # Deluge
 
-This doc records how Bowerbird works with Deluge, and what Deluge really answers. Read it before you change how a torrent is added, polled or removed there. What holds for every download client, such as when `client_unavailable` is raised, is in [qbittorrent.md](qbittorrent.md). The answers behind each statement were seen on 2.2.0, 2.1.1 and 2.0.5 ([how](../../crates/bowerbird-indexers/tests/fixtures/deluge/README.md)).
+This doc records how Bowerbird works with Deluge, and what Deluge really answers. Read it before you change how a torrent is added, polled or removed there. What holds for every client is in [downloads.md](downloads.md#what-every-client-does-alike). The answers behind each statement were seen on 2.2.0, 2.1.1 and 2.0.5 ([how](../../crates/bowerbird-indexers/tests/fixtures/deluge/README.md)).
 
 ## Adding a torrent
 
 ### The label of the Label plugin marks what is Bowerbird's
-**Chose:** each torrent gets the label of `deluge.category`. The list keeps only torrents with that label, and a remove is refused for one without it. With the plugin off, nothing is added, and the client reads as down with a sentence that says to turn it on.
-**Over:** `owner`, which takes only the name of an account Deluge has; the download folder as the mark; turning the plugin on ourselves.
-**Because:** Deluge has no other mark a program can put on a torrent. The plugin comes with every Deluge, and is off at first. A folder can hold another program's torrents too. The plugin is the person's to turn on: it changes what they see.
+**Chose:** each torrent gets the label of `deluge.category`. With the plugin off, nothing is added, and the client reads as down with a sentence that says to turn it on.
+**Over:** `owner`, which takes only the name of an account Deluge has; turning the plugin on ourselves.
+**Because:** Deluge has no other mark a program can put on a torrent. The plugin comes with every Deluge, and is off at first. The plugin is the person's to turn on: it changes what they see.
 **Cost:** a person turns the plugin on once.
 **Revisit if:** Deluge gets labels of its own.
 
@@ -23,7 +23,7 @@ This doc records how Bowerbird works with Deluge, and what Deluge really answers
 **Revisit if:** many people need 1.3.
 
 ### Only an unreadable torrent refuses the Release
-**Chose:** an add answered with `decoding filedump failed` or `invalid magnet info` refuses the Release. Any other error makes it wait. The words of an error that quotes a link are never shown.
+**Chose:** an add answered with `decoding filedump failed` or `invalid magnet info` refuses the Release. The words of an error that quotes a link are never shown.
 **Because:** these two are about the torrent, v2-only magnets among them. Deluge quotes the whole magnet in its error, with the passkeys of its Trackers.
 **Revisit if:** Deluge gives its faults codes.
 
@@ -57,8 +57,8 @@ This doc records how Bowerbird works with Deluge, and what Deluge really answers
 **Because:** a paused torrent on a recheck keeps `is_finished`, while its `progress` starts from 0.
 
 ### Only the state `Error` is the client's fault
-**Chose:** `Error` maps to `error` with Deluge's message. A Tracker's words, from `tracker_status`, change no state and show once a Download is Stuck.
-**Because:** `Error` is missing or broken files, and `is_finished` may still say yes. A download may go on from its other peers after a Tracker failed.
+**Chose:** `Error` maps to `error` with Deluge's message. A Stuck reason comes from `tracker_status`.
+**Because:** `Error` is missing or broken files, and `is_finished` may still say yes.
 
 ## Signing in
 

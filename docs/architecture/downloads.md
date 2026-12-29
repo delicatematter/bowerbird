@@ -2,7 +2,7 @@
 
 This doc exists so that a Download is never thrown away for the wrong reason. Read it before you change how a running Download is watched, when a Release is refused, what a cancel does, or when anything is removed from the download client. Without it, the likely mistakes are a hit-and-run on a private Tracker, good Releases refused for a full disk, and a Download removed while something else still needs it.
 
-How a Release is chosen is in [engine.md](engine.md) and [choosing.md](choosing.md). What each client itself does is in [qbittorrent.md](qbittorrent.md), [transmission.md](transmission.md), [deluge.md](deluge.md) and [rtorrent.md](rtorrent.md).
+How a Release is chosen is in [engine.md](engine.md) and [choosing.md](choosing.md). What only one client does is in [qbittorrent.md](qbittorrent.md), [transmission.md](transmission.md), [deluge.md](deluge.md) and [rtorrent.md](rtorrent.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/downloads-dark.svg">
@@ -14,6 +14,51 @@ Three questions settle most cases:
 1. **Whose fault is it?** Only a fault of the Release refuses it. A fault of the client, the disk or a path does not.
 2. **Is the Download complete?** An incomplete one can be removed at once. A complete one follows its Tracker's seeding rule, whether or not it was placed.
 3. **Does anything else hold it?** The client keeps one Download per info hash, so several Jobs may share it. The last one to let go removes it.
+
+## What every client does alike
+
+### One client at a time, each a settings section
+**Chose:** `downloads.client` names the program, and new Downloads go to it alone. Every other part of Bowerbird sees a `DownloadClient` and never asks which.
+**Over:** a Config kind for Download clients.
+**Because:** a Config kind would need the engine to pick among several. With a section each, the other client's address and Secret are still there when a person goes back.
+**Revisit if:** two clients at once are wanted.
+
+### A mark says which Downloads are Bowerbird's
+**Chose:** each carries Bowerbird's category, label or `d.custom1`. A list keeps only those, and a remove is refused for one without it. An add that finds the torrent there claims it only with the mark, else the Release is refused.
+**Over:** the download folder as the mark; claiming any torrent with that hash.
+**Because:** a folder can hold another program's torrents, and a remove with files would delete them.
+
+### Only a fault of the torrent refuses the Release
+**Chose:** a torrent the client cannot read, or takes none that large, refuses it. Any other failed add makes the Job wait. Later, only the client's own file error, such as a full disk, reads `error`, and the Job waits. A Tracker's words change no state. They show once the Download is Stuck (`DownloadClient::why_stuck`), asked once a poll for each Stuck one.
+**Over:** reading the Trackers of every Download; asking from `download_list` or the Live read.
+**Because:** another Release would meet the same disk, and a download may go on from other peers after a Tracker failed. Asked in the poll, it is one call per Stuck Download, however many pages are open. A Tracker's URL carries the passkey, so only its message is passed on.
+
+### A Media path names its own download folder
+**Chose:** a required `download_folder` on the Media path, as Bowerbird sees it. The path mappings turn it into the save path. A folder no mapping covers, or none, holds the Download back and refuses no Release. The Media path is chosen before the add as at placement, by [`media_path_choice::choose`](../../crates/bowerbird-library/src/media_path_choice.rs).
+**Over:** the client's own default folder, which can change or lie inside the Library without a save here; a category or a save path per Kind.
+**Because:** files share space only within one filesystem, and each Media path can be on its own.
+**Revisit if:** Titles often change Media path between the add and the placement: the file is then a full copy again.
+
+### `client_unavailable` comes from the worker's own calls
+**Chose:** a call of the worker that fails as unavailable raises it, and any answer closes it. One marked `error` is closed only by the round's `list`, which sees every Download, and not while a Job waits to try [a turned-down add](#a-job-fetches-nothing-while-the-client-is-down-or-turning-down-adds) again. A start never closes it, since nothing was asked yet. `download_list` writes nothing.
+**Over:** a poll only for the Warning; raising it when the Downloads page reads.
+**Because:** a Warning is raised by the state it describes, never by a read. The round lists even when nothing downloads, so a client that is down shows within one poll.
+
+### The worker waits for the client at start
+**Chose:** before its first round it lists the client until it answers, with 5, 10, 20 and 40 seconds between.
+**Over:** letting the first round raise the Warning; holding the Warning back while rounds run, which needs a second state.
+**Because:** when a host starts, the network or the client comes up a moment after Bowerbird, and the next round would close the Warning again. The cost: the first searches and asks may wait 75 seconds.
+**Revisit if:** work that needs no client must start the moment Bowerbird does.
+
+### A refused sign-in is `unavailable`, marked `refused`
+**Chose:** `ErrorKind::Unavailable` with `client_state` `refused`, or `off` when its Secret is not set. Pages read the state, never the message.
+**Over:** `unauthenticated` or `forbidden`.
+**Because:** `unavailable` keeps a Job waiting; other kinds fail its Step. `unauthenticated` would also tell a browser that its own Session ended.
+
+### The Downloads page reads the category in one call, through the engine
+**Chose:** `download_list` makes one `list` call and joins it to the running and seeding Jobs by Client download id. A failed call shows as the client's `down` state.
+**Over:** a call per held Download; the page joining the list to `job_list`.
+**Because:** only the engine knows which Job and Title hold a Download. `ClientDownload` names its fields, so the client's own record, with its tracker URL and paths, never reaches a page.
 
 ## Adding
 
@@ -64,7 +109,6 @@ A Download missing from the answer is gone. The exception is one just added that
 **Chose:** while a Job waits in Fetch, a poll whose figures differ from the stored ones writes them to each of its Parts (`part.download`). Those Parts are `downloading`, or `available` under an upgrade. Any other state set on the Part clears them. The client's `queued` stays in the progress and is no Part state. `reported_at` is when the client first gave the stored figures.
 **Over:** the engine's memory; a `job` column; a `queued` Part state.
 **Because:** the Library card is read by the store's `want::titles`, which can reach neither the engine's memory nor the `job` table. A held film's card must read "Downloading 42%" while its upgrade downloads. The cost is one UPDATE per poll for each Download that moved. A `queued` Part state would need every reader of Part states to treat it as `downloading`.
-**Revisit if:** many Downloads at a short poll interval make the writes show.
 
 ### Choosing and Queued come from the Job at read, not from the Part state
 **Chose:** `PartActivity` reads a Part's running Job at every read. A Job choosing reads `choosing`. A Job with a Release the client does not have yet, or a Download in the client's queue, reads `queued`. Want progress counts by it, and `title_read` serves it on each Part, so a Part's word and its Want's count agree. The stored Part stays `searching` until the client has the Release.
@@ -76,7 +120,6 @@ A Download missing from the answer is gone. The exception is one just added that
 **Chose:** each round ends with one `list` of the client's category, after the Jobs moved. `/metrics` reads the client's answer, speeds, bytes and complete Downloads from it ([metrics.md](../metrics.md)). The seeding sweep reads its ratios from it.
 **Over:** metrics from the running Downloads alone; a list of the sweep's own every 10 minutes.
 **Because:** seeding Downloads are most of the upload and are not in the running read. A round with nothing running asks the client nothing else, so nothing would say it is down. One request to a local client every 30 s is cheap. Read after the Jobs, the list holds a Download added and placed in the same round.
-**Revisit if:** a category holds so many Downloads that its list is slow.
 
 ## Stuck or ruled out
 
@@ -87,9 +130,9 @@ A Download missing from the answer is gone. The exception is one just added that
 **Revisit if:** a client reports `downloading` for a torrent it is not trying to fetch.
 
 ### A stuck Download is canceled by a Schedule
-**Chose:** a Download is stuck once it gained less than `downloads.least_daily_progress` (`1%`) of its size a day for `downloads.stuck_after` (`7d`). Each day is measured on its own, and the day not over yet by its pace so far. The `stuck_downloads` Schedule looks hourly and marks each one in memory (`Engine::give_up_stuck`). At its next look the worker removes a marked one, refuses its Release with `blocked_by: bowerbird`, and the Job takes the next. Past the Tracker's `hit_and_run_threshold` it goes on and reads Stalled. A client that does not answer skips the check. There is no cap on refusals.
+**Chose:** BEHAVIORS.md 5.2 has the rule. Each day is measured on its own, and the day not over yet by its pace so far. The `stuck_downloads` Schedule marks each stuck one in memory (`Engine::give_up_stuck`). At its next look the worker removes it and refuses its Release with `blocked_by: bowerbird`. Past the Tracker's `hit_and_run_threshold` it goes on and reads Stalled. There is no cap on refusals.
 **Over:** keeping it until another Release is found; a limit for each kind of stuck; two checks in a row before a cancel; canceling at any poll of the worker.
-**Because:** a week under the least is not a slow torrent but a dead one, and one rule for every Download is easy to say. A trickle of bytes would reset a clock that waits for no byte at all. The Schedule starts no sooner than an hour after a launch, so a client that just came back has time to go on first.
+**Because:** a week under the least is not a slow torrent but a dead one, and one rule for every Download is easy to say. A trickle of bytes would reset a clock that waits for no byte at all.
 **Revisit if:** outages of the network, with the client up, cancel healthy Downloads.
 
 ### A Download the Profile rules out is searched for once
@@ -152,7 +195,7 @@ Once the cause is gone, the next search takes the same Release. The client answe
 
 ### A canceled Download blocks its Release
 **Chose:** a download cancel removes the Download with its files, ends the Job and writes a Blocked Refusal. Its Parts go back to `missing`, or stay held. Decide reads a Blocked Refusal for every Part of the Title, so a season pack canceled while it brought one episode stays blocked for the others.
-**Over:** blocking nothing, which this doc had until a Feed brought a canceled Release back seven minutes later; a mark on each Part that held every search back until a person searched or picked.
+**Over:** blocking nothing, so a Feed brings the canceled Release back within minutes; a mark on each Part that held every search back until a person searched or picked.
 **Because:** a cancel says "not this one". The Want still says whether to look for another. Canceling the Want, or a season of it, turns no Release down, so it blocks none.
 **Revisit if:** people cancel to stop a Download for now, and miss the Release later.
 
@@ -177,27 +220,13 @@ Once the cause is gone, the next search takes the same Release. The client answe
 ## Leaving the client
 
 ### A placed Download follows its Tracker's rule, read every round
-**Chose:** each round the seeding sweep asks Config for the rule of the Tracker behind each placed Download (`Plugins::seeding_rules`). A Tracker gone from Config is Unmanaged. Seed time counts from placing. Ratios come from the round's list, and a Download missing from it is no longer Bowerbird's. An old `downloads.after_placing: remove` became `seed_time: 0s`, since Managed needs a condition.
+**Chose:** each round the seeding sweep asks Config for the rule of the Tracker behind each placed Download (`Plugins::seeding_rules`). A Tracker gone from Config is Unmanaged. A `seed_rule` an older build stored on a Job is ignored. Seed time counts from placing. Ratios come from the round's list, and a Download missing from it is no longer Bowerbird's.
 **Over:** copying the rule onto each Job when it places; global `downloads` settings.
 **Because:** a saved rule applies from the next round to every Download of that Tracker, old ones too, with no stored copy to edit. Counting from placing works with any client.
 **Revisit if:** a client reports its own seeding time and sites count from completion.
 
-### Only the Tracker states a seeding rule
-**Chose:** no rule is read from a site's Listings, and a stored `seed_rule` key is ignored.
-**Over:** a Listing's `seed_rule` that every removal waited for.
-**Because:** no shipped Adapter filled it. See [trackers.md](trackers.md#a-seeding-rule-lives-only-on-its-tracker).
-**Revisit if:** a site states its rule in its answers and people want it read.
-
 ### A complete Download nothing was placed from follows its Tracker's rule
-**Chose:** when a Job lets go of a Download it did not place, one function decides (`Engine::let_go`):
-
-| The Download | What happens |
-|---|---|
-| canceled directly | removed now |
-| incomplete | removed now |
-| complete, under a rule that removes at once (`seed_time: 0s`) | removed now |
-| complete, Managed | seeds until its rule is met, counted from the let-go |
-| complete, Unmanaged, or its Tracker is gone from Config | stays in the client |
+**Chose:** BEHAVIORS.md 5.8 has the rule, and one function decides (`Engine::let_go`). Seed time counts from the let-go. One under `seed_time: 0s` goes at once. One that is Unmanaged, or whose Tracker is gone from Config, stays.
 
 One that stays is listed in the Job's `seeding_out`, and the sweep treats it as a placed one. No path removes a Download another hold still has. A hold is a Job running with it, one placed from it and still seeding, or one seeding it out. The last hold to go removes it.
 **Over:** removing every unplaced Download at once; keeping incomplete ones too; a rule of its own for unplaced ones.
@@ -220,7 +249,6 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 **Chose:** one query, `job::download_holders`. Removal reads `in_client`, and placed-as reads `placed_as`.
 **Over:** two queries, one per caller.
 **Because:** the two ask different things. Removal asks whether a copy in the client is still needed. Placed-as asks which Title the files went to. A torrent client answers a later add of the same torrent with the same id, so that must outlive the copy. A seeding-out entry placed nothing. One query keeps the set of holds in one place.
-**Revisit if:** a third rule needs a hold the query leaves out.
 
 ## Cross-seeding
 
@@ -234,7 +262,6 @@ One that stays is listed in the Job's `seeding_out`, and the sweep treats it as 
 **Chose:** `unambiguous_torrent_files` takes no torrent with a slash in a path part, a `path.utf-8` that differs from `path`, a file marked as padding or a link, or a v2 tree that differs from the v1 list.
 **Over:** the client's check alone.
 **Because:** the client then looks for a file Bowerbird did not compare, finds it missing, and renames the good ones. Seen in qBittorrent and Transmission.
-**Revisit if:** each client can check without a rename.
 
 ### A check that ends short is made once more
 **Chose:** the client checks a second time (`DownloadClient::check_again`) before the cross-seed is removed. One that ends in an error is removed without it.
@@ -274,24 +301,7 @@ With `match` on Partial, a Release with the same video and other small files is 
   <img src="../diagrams/edge-piece-light.svg" alt="A torrent is an nfo that is not held, then a video that is, cut into pieces of one size. The first piece lies in the nfo and is downloaded. The second holds the end of the nfo and the start of the video: it is the edge piece, and it is downloaded and written into both. The other pieces lie in the video alone, and are proved before anything is added.">
 </picture>
 
-1. Fetch the torrent file.
-2. Find each video and archive part among the held files by its exact size, else refuse.
-3. Add up the pieces that touch a file not held. Over `max_download`, refuse. Refuse too while the client saves unfinished torrents elsewhere or moves finished ones.
-4. Read the held files and prove every other piece. One wrong piece refuses.
-5. Record the torrent's own folder, `.bowerbird-seed/<info hash>` in the download folder. Make it, and hard link the held files into it under the torrent's names.
-6. Add the torrent stopped, pointed at that folder.
-7. The client checks it. If it lacks more than step 3 counted, it checks once more, then the torrent and its folder are removed.
-8. Start it.
-9. The client downloads the other files and the edge pieces. Not complete after 24 hours, the torrent and its folder are removed.
-10. Once complete, it seeds by its Tracker's rule. Its folder goes when it does.
-
-| | |
-|---|---|
-| Must match | The size of each video and archive part, and every piece that lies in held files alone |
-| May differ | Their names and folders, and every other file: another one, one more or one fewer |
-| Written into a held file | An edge piece, by the client |
-
-An **edge piece** holds the end of one file and the start of the next, where one of the two is not held. A torrent is checked by the piece, so it cannot be proved before the download. The client writes all of it, the held file's part too, which changes that file's modified time. A small archive part can lie in edge pieces alone.
+The steps and limits are in BEHAVIORS.md 5.51. An **edge piece** cannot be proved before the download, since a torrent is checked by the piece. The client writes all of it, the held file's part too, which changes that file's modified time. A small archive part can lie in edge pieces alone.
 
 ### Partial links the held files and accepts the write of an edge piece
 **Chose:** hard links in a folder of the torrent's own. Every piece but the edge ones is proved first.
@@ -332,4 +342,3 @@ An **edge piece** holds the end of one file and the start of the next, where one
 **Chose:** the Job keeps it in `seed_folders`. One sweep each round, `Engine::clear_seed_folders`, is all that deletes one, once no Job has its torrent in the client.
 **Over:** deleting it wherever a try fails.
 **Because:** a restart at any step then leaves nothing behind, and one place holds every check of what is deleted ([file-safety.md](file-safety.md)).
-**Revisit if:** a round ever takes long from it.

@@ -15,9 +15,7 @@ A Release reaches a Job in one of three ways:
 2. **An ask, or a Part that just became missing,** is searched once, at once.
 3. **An added Tracker, or a Feed gap,** starts one staggered search of what is missing, on that Tracker alone.
 
-No timer searches for what is missing, and none looks for a better file but the `search_again` Schedule, for a Title whose Download had to finish first, or no longer fits its Profile ([downloads.md](downloads.md)). It also searches for what was passed over while a Media path was not loaded ([library.md](library.md#only-a-scan-looks-again-at-a-media-path-that-is-not-loaded)). Otherwise a Feed brings one, or a search a person or an agent starts finds it.
-
-Release dates start no search, except that a Part becomes missing on the day it is out.
+No timer searches for what is missing, and none looks for a better file but the `search_again` Schedule (BEHAVIORS.md 5.47). Release dates start no search, except that a Part becomes missing on the day it is out.
 
 ## When a search starts
 
@@ -107,13 +105,13 @@ The searches are `title.search_missing` Tasks, queued in the transaction that st
 **Chose:** the round starts a Job's search in a task of its own (`Engine::search_apart`) and goes on. The task wakes the worker when it ends, and that round writes the outcome after [checking that nothing moved](engine.md#a-choice-judged-from-old-facts-is-dropped-at-the-write).
 
 - A Job asks all its Trackers at once, and each Tracker's queries in turn (`Asking::ask`).
-- Each call waits in its Tracker's line (`TrackerLines`). One search runs at a Tracker at a time, and the turn goes round the Titles waiting.
+- Each call waits in [its Tracker's line](trackers.md#one-search-at-a-time-waits-at-a-tracker) (`TrackerLines`).
 - A Job that stops drops its search, which gives up its turn.
 - Judging what a Feed offered asks no Tracker and stays in the round.
 - Choose asks outside the lines, because a person is waiting.
 
-**Over:** the round waiting for each search; every search straight to the Rate limit; Trackers asked in turn; one line for all Trackers.
-**Because:** when the round waited, one slow Tracker held every other Job's searches, Download polls and Feed matches. The Rate limit refuses a call that would wait past 5 minutes, so ten searches queued at once at one a minute would fail the last five. Going round the Titles keeps one Title's ten seasons from holding up another Title's one search.
+**Over:** the round waiting for each search; Trackers asked in turn; one line for all Trackers.
+**Because:** when the round waited, one slow Tracker held every other Job's searches, Download polls and Feed matches.
 
 A search that a Tracker's limits hold back [waits as a Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task).
 **Revisit if:** a Tracker allows calls so fast that one search at a time leaves its pace unused.
@@ -223,13 +221,7 @@ Any other Release chosen over a file, adopted or placed, is judged again by its 
 ## Searches for the Tuner
 
 ### A tuning save offers a search of the Library, and Apply takes its answers
-**Chose:** a save without `search` queues nothing. With it, the Preview's switch, each Title below gets a `title.search` Task and each running Download the edit rules out is judged again (`Engine::search_tuned`). `settings_save`'s joint check (`tuning_save`) works out which Titles the save judges anew, and, without `search`, offers a search of them (`library_search`):
-
-- each Title under a Profile whose Levels changed
-- each Title with a held file that newly wants better
-- each Title with a held file whose score a Release can now beat (`tuning.rs`)
-
-The last one uses an upper bound on the gain: every rise in a point, the largest rise of a used Tracker, and a fall of the threshold, against the file's own change.
+**Chose:** a save without `search` queues nothing. With it, the Preview's switch, each Title it judges anew (BEHAVIORS.md 3.43) gets a `title.search` Task and each running Download the edit rules out is judged again (`Engine::search_tuned`). Whether a Release can now beat a held file's score uses an upper bound on the gain (`tuning.rs`): every rise in a point, the largest rise of a used Tracker, and a fall of the threshold, against the file's own change.
 
 Once started, it runs one bulk `title.preview` Task per Title. That asks the Trackers with no answer under 12 hours old, judges as a Job would, and takes nothing. Apply starts Jobs with those stored Releases offered (`job::start_found`), so no Tracker is asked twice. While it runs or waits for Apply, a save of a value it judges by is refused.
 **Over:** searching at every save, asked or not; Jobs that wait for a person's word; a Shadow run; searching with values not saved.

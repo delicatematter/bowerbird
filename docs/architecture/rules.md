@@ -13,7 +13,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 
 ### A Profile is Levels, nothing else
 **Chose:** a Profile lists Levels, best first, plus `tolerance`. A Level is a resolution with a size range and a target in GB per hour of running time. Title match, seeders, dubs, hardcoded subtitles and Refusals are a fixed chain outside the Profile.
-**Over:** Tiers of scripted conditions over `quality` with a Cutoff, as it once was; score tables, quality bounds, a quality ladder and size rules in every Profile.
+**Over:** Tiers of scripted conditions over `quality` with a Cutoff; a free choosing script, predictable only by running it; named presets, which are other numbers in the same settings; score tables, quality bounds, a quality ladder and size rules in every Profile.
 **Because:** a person reads a Profile and predicts what it fetches and what replaces what (BEHAVIORS.md 2.2 to 2.6). Hidden scores could not be predicted. A ladder made every small step an upgrade. A Level reads at a glance where a Tier's expression had to be run.
 **Revisit if:** people need a choice per Profile that is not about quality, such as a kept language.
 
@@ -42,10 +42,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ## The right film or show
 
 ### An id outranks the name
-**Chose:** `title_match` compares the Release's External ids with the Title's first.
-- One shared id is enough, even when another differs.
-- When the ids both carry only differ, the Release is refused.
-- With no id on both, the name must equal the Title's or a counted alias, and the year must be one the Title has.
+**Chose:** `title_match` compares the Release's External ids with the Title's first, and the name and year only when no id is on both (BEHAVIORS.md 4.2).
 
 **Over:** requiring the exact name as well; ignoring the ids.
 **Because:** an id is what the Tracker knows about the Release, which a name cannot say. It ties a romaji or foreign name to the Title and refuses a different show of the same name. A wrong grab costs a download.
@@ -81,14 +78,9 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 **Revisit if:** Trackers often strip the year of films that share a name, so they are never taken.
 
 ### One Download is never placed as two Titles
-**Chose:** the check at Fetch above is a second line, since two Releases naming different years can carry one torrent, and the client answers both adds with one Download.
-- A running holder only puts this Job off. A Refusal is for good, and that Job may yet refuse the Download as the wrong film.
-- The wait ends: the waiting Job judges the Download as its holder would (5.2), and the holder keeps it.
-- A Job that placed from the Download stores `placed`, which outlasts its seeding. A torrent client answers a later add of the same torrent with the same id.
-- A Failed state does not count by itself: a Job that placed nothing let go of the Download.
-
+**Chose:** the check at Fetch above is a second line. A running holder only puts this Job off, since it may yet refuse the Download as the wrong film. A Job that placed from the Download stores `placed`, which outlasts its seeding: a client answers a later add of the same torrent with the same id.
 **Over:** checking only the names.
-**Because:** the names can differ while the video is the same.
+**Because:** two Releases naming different years can carry one torrent.
 
 ### A pack of extras holds no episode
 **Chose:** the show parser sets `extras` when a name numbers no episode and the words after its season start with an extras word (`EXTRAS`, `Bonus`, `Featurettes`, `Special Features`, `Behind the Scenes`, `Making Of`, `Deleted Scenes`). Such a Release is no season pack, and `reject_extras` refuses it.
@@ -99,34 +91,25 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ## Language
 
 ### A Release holds every language its name states, and one list says which are taken
-**Chose:** the Rule `languages` takes a Release that holds a language on `engine.languages` (default `original`). It counts as the listed one with the most points, else as its first. Its points are a row of its score. How a name is read:
+**Chose:** the Rule `languages`, which reads a name as BEHAVIORS.md 4.12 and 4.50 say. Two readings they leave out:
 
-| The name | Reads as |
-|---|---|
-| states no language | its Category's language when the Adapter gives one ([indexers.md](indexers.md)), else `original` |
-| states the Title's own language: the source's original one, or a language Tag | `original` |
-| states `ENGLISH`, and the Title's own language is not known | English, not `original` |
-| bare `MULTi` or `DUAL` | `original`; beside a named language it adds nothing |
-| German `ML`, as in `GERMAN.ML` | German and English |
-| a regional variant, `PT-BR` for a `portuguese` film | its language |
-
-- A Category's `not_english` is `original` unless the Title's own languages are all English.
-- In a show's name, the languages start at its first quality, source or codec word, together with the run of language and tag words just before it. The episode's own title before them states nothing. A title that ends in a language word reads as that language, since German scene names put `GERMAN.DL` in that same place.
+- `ENGLISH`, for a Title whose own language is not known, is English and not `original`.
+- In a show's name, the languages start at its first quality, source or codec word, together with the run of language and tag words just before it. A title that ends in a language word reads as that language, since German scene names put `GERMAN.DL` in that same place.
 
 **Over:** guessing a second track, so `MULTi.VFF` or a lone HD `HUN` carried the original too; a dual-audio setting; a list per Profile; the first stated language alone, which turned down `HUN.ENG` for an English film.
-**Because:** a name that states only a dub language rarely holds the original too. A name that states two languages settles both. A `MULTi` beside one settles nothing more, except the German `ML` convention, which Radarr reads the same way. A person who accepts a dub lists its language.
+**Because:** a name that states only a dub language rarely holds the original too. A name that states two languages settles both. A `MULTi` beside one settles nothing more, except the German `ML` convention. A person who accepts a dub lists its language.
 **Revisit if:** a Tracker states its Releases' audio tracks.
 
 ### Each language has its own points, for a done Want too
 **Chose:** each entry of `engine.languages` is a language with its points, 100 for one added. They are one row of the score, for choosing and replacing alike. The usual upgrade threshold decides for a done Want too, even when the better copy's language has fewer points.
 **Over:** an ordered list with a penalty per place; a penalty for a second language in the name; a switch for done Wants (`engine.upgrade_language_when_done`).
-**Because:** one number per language says the preference, and the score already weighs it against everything else.
+**Because:** one number per language says the preference, and the score already weighs it against everything else. No file wants better for its language: the Feed brings a better one in time.
 **Revisit if:** people want the extra track of a second language kept out again.
 
 ### A language beside a subtitle word is not the audio
 **Chose:** a language word next to `sub`, `subs`, `subbed` or `subtitles` names no audio (`ENG.SUB`, `SUBS.ENG`). The word before `Multi-Sub` or `Dual.Sub` is still the audio. A dub word (`HUNDUB`, `2xUkr`) stays audio beside one. `Subbed` alone stays hardcoded subtitles.
 **Over:** reading `Ger Ita Multi Subs` as subtitle languages; reading `ESP.Subbed` as a soft subtitle.
-**Because:** `FRENCH.Multi-Subs` is a French dub with many subtitles, and the two names differ only in how many languages lead. Scene rules and Radarr read `SUBBED` as burned in.
+**Because:** `FRENCH.Multi-Subs` is a French dub with many subtitles, and the two names differ only in how many languages lead. Scene rules read `SUBBED` as burned in.
 **Revisit if:** recorded names show a list of languages before `Multi Subs` is common.
 
 ## Formats
@@ -145,11 +128,6 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 
 ## Levels and sizes
 
-### Size is per hour of running time and comes from bytes, never the name
-**Chose:** a Level measures a Release's bytes over the running time of the Parts it holds, and a media file's over the Parts its file holds.
-**Over:** the whole Release's size; a size per Part.
-**Because:** one range then fits a film, an episode and a season pack, and a three-hour film as well as a 90-minute one.
-
 ### A placed file is measured as its Release was
 **Chose:** a media file a Job placed is measured by its share of the size its Release was judged at (`judged_bytes`), an adopted file by its own bytes. An unread video is placed only if its own bytes meet a Level: its share would only repeat Decide's check.
 **Over:** the file's own bytes. A file whose torrent also held a sample then met no Level and was never replaced, or was off target and downloaded again.
@@ -157,7 +135,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 **Revisit if:** Releases are judged on their files' sizes before the download, which a Listing seldom gives.
 
 ### A held file over a max keeps its Level, and one that takes none is below every Level
-**Chose:** a held file that meets no Level takes the first that takes its resolution and source and whose min it meets, whatever that Level's max. The score then decides, with its size off target. One that takes none even so is below every Level. It is upgraded like one below the top Level. An open Want searches for it and takes a Release of any Level. A done Want takes any Level from a Feed. A Release that meets no Level is still never taken.
+**Chose:** a held file that meets no Level is judged again without the max (BEHAVIORS.md 2.2), and the score then decides. One that takes none even so is upgraded like one below the top Level. An open Want searches for it and takes a Release of any Level. A done Want takes any Level from a Feed.
 **Over:** no Level for a file over the max, which let a 1080p Release replace a 2160p file with no score compared; a rule that a lower resolution never replaces a higher one, an exception to the score; storing the Level a file was taken at, which a change to the Profile makes wrong.
 **Because:** a file larger than its Level allows is a size mismatch, not a worse file, and tuning a max must not open the Library to any Release. An open Want still moves a file below every Level toward its target.
 **Revisit if:** files over a max are often kept where a smaller one is wanted.
@@ -165,7 +143,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ### A remux is read from the name
 **Chose:** a Level with `remux_only` takes only the parser's `remux` and `disc`. One without it takes both and all else. A held file goes by its stored source, and an unknown one is no remux.
 **Over:** size standing in for the name where the switch is on; every `UHD BluRay` as a remux.
-**Because:** 18% of 1080p remuxes are under 10 GB/h, the size of an encode. Most names with `UHD BluRay` and no more are encodes.
+**Because:** of 27,497 Releases, 18% of the 1080p remuxes are under 10 GB/h, the size of an encode. Most names with `UHD BluRay` and no more are encodes.
 One rule for a Release and a held file keeps their scores comparable.
 **Revisit if:** remuxes are often listed without saying so.
 
@@ -214,7 +192,7 @@ One rule for a Release and a held file keeps their scores comparable.
 | `1080p-compressed` | 720p: 0.6, 1.7 and 6 |
 
 **Over:** a setup step that asks about each Profile.
-**Because:** setup asks for as little as it can. A new person has something to watch sooner, and it is replaced once the better one is out. Under a 2160p Profile, a large 1080p copy is worth more than a small one, so 1080p aims at the target and max of `1080p-lossless`. Under `2160p-compressed` it starts from the min of `1080p-compressed`. The 720p min and target are the 5th percentile and the median of 5,190 real 720p Releases, 0.56 and 1.65 GB/h; 95% are under 4.1. The 720p max is near Radarr's default, 100 MB a minute or 6.3 GB/h (Sonarr's is 130, 8.2). Both prefer 95 MB a minute, 6 GB/h, at every resolution, which fewer than 5% of 720p Releases reach.
+**Because:** setup asks for as little as it can. A new person has something to watch sooner, and it is replaced once the better one is out. Under a 2160p Profile, a large 1080p copy is worth more than a small one, so 1080p aims at the target and max of `1080p-lossless`. Under `2160p-compressed` it starts from the min of `1080p-compressed`. The 720p min and target are the 5th percentile and the median of 5,190 real 720p Releases, 0.56 and 1.65 GB/h. 95% are under 4.1, so the max of 6 leaves out few.
 **Revisit if:** many people take the lower Levels off.
 
 ### An older install is set up at its first start

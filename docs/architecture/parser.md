@@ -27,7 +27,7 @@ There are two parsers: one for films, one for every show Kind. A show name with 
 ### An unknown source stays unknown
 **Chose:** `Quality.source` is `None` when the name names no source.
 **Over:** Radarr's guesses: a source from the file extension (`.avi` is TV, `.mkv` is WEB-DL), and TV for any name with only a resolution.
-**Because:** a Rule can treat unknown as it likes. A guess hides that there was nothing to go on. These are the only film cases that fail on purpose.
+**Because:** a Rule can treat unknown as it likes. A guess hides that there was nothing to go on.
 **Revisit if:** Profiles keep needing a guessed source to rank Releases.
 
 ### Unclear numbering is no numbering
