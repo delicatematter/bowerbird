@@ -4801,7 +4801,7 @@ export type TagFact = "kind" | "genre" | "keyword" | "studio" | "network" | "cou
 /** Where a Title's Tag comes from. An Automation changes none of a person's. */
 export type TagOrigin = "classifier" | "rule" | "automation" | "added" | "removed";
 
-/** A Level's target and the band around it that counts as on target. */
+/** A Level's target and the tolerance around it that counts as on target. */
 export type Target = {
   rate: Rate;
   tolerance: Percent;

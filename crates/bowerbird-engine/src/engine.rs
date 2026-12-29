@@ -8574,7 +8574,7 @@ impl Engine {
                 };
                 (claimed, measured)
             };
-            // Decide's share, not the file's own bytes: a sample left out of a narrow band
+            // Decide's share, not the file's own bytes: a sample left out of a narrow size range
             // would drop the file below the Level that took it. Verify measures it
             // over the container's running time.
             let (claimed, measured) = sized(judged_bytes.or(own_bytes));

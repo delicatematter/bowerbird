@@ -92,16 +92,16 @@ export function Tuner() {
     profiles.value,
     files.profiles,
   );
-  const band = fieldAt(schema.value.fields.profile ?? [], "tolerance");
-  return <Board live={saved} files={files} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} shipped={profiles.value.shipped} />;
+  const tolerance = fieldAt(schema.value.fields.profile ?? [], "tolerance");
+  return <Board live={saved} files={files} fields={settings.value.fields} tolerance={tolerance} removeRefused={profiles.value.remove_refused} shipped={profiles.value.shipped} />;
 }
 
 /** Each Tracker and Profile as Config lists it, one that does not load too. */
 type Files = { trackers: Item[]; profiles: Item[] };
 
-type BoardProps = { live: Saved; files: Files; fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> };
+type BoardProps = { live: Saved; files: Files; fields: Field[]; tolerance: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> };
 
-function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps) {
+function Board({ live, files, fields, tolerance, removeRefused, shipped }: BoardProps) {
   const loadedSearch = useLibrarySearch(false);
   const search = loadedSearch.status === "ready" ? loadedSearch.value : undefined;
   // The edits, with what was saved when they began: another tab's save is then no edit of this page.
@@ -200,7 +200,7 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
         <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       </SideBySide>
       <General draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
-      <Profiles draft={draft} saved={saved} files={files.profiles} band={band} removeRefused={removeRefused} shipped={shipped} edit={edit} refusalAt={refusalAt} />
+      <Profiles draft={draft} saved={saved} files={files.profiles} tolerance={tolerance} removeRefused={removeRefused} shipped={shipped} edit={edit} refusalAt={refusalAt} />
     </fieldset>
   );
   // Known before the sections render, so the top box holds only what no field shows.
@@ -438,18 +438,18 @@ const LENGTHS: [number, string][] = [
 function Profiles({
   draft,
   saved,
-  band,
+  tolerance,
   files,
   removeRefused,
   shipped,
   edit,
   refusalAt,
-}: SectionProps & { files: Item[]; band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> }) {
+}: SectionProps & { files: Item[]; tolerance: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> }) {
   const [adding, setAdding] = useState(false);
   const troubled = files.filter((file) => itemTroubleWord(file) !== null);
   const profiles = Object.keys(draft.profiles).filter((id) => !troubled.some((file) => file.id === id)).sort();
-  const bandByDefault = typeof band?.default === "string" ? band.default : undefined;
-  const rangesOf = (profile: Profile) => profile.levels.map((level) => levelRange(level, percentValue(profile.tolerance ?? bandByDefault ?? "") ?? 0));
+  const toleranceByDefault = typeof tolerance?.default === "string" ? tolerance.default : undefined;
+  const rangesOf = (profile: Profile) => profile.levels.map((level) => levelRange(level, percentValue(profile.tolerance ?? toleranceByDefault ?? "") ?? 0));
   return (
     <>
       <ListHead
@@ -477,7 +477,7 @@ function Profiles({
             profile={profile}
             was={saved.draft.profiles[id] ?? null}
             removal={removalOf(id, draft, saved, removeRefused[id] ?? [])}
-            bandByDefault={bandByDefault}
+            toleranceByDefault={toleranceByDefault}
             ranges={profile ? rangesOf(profile) : []}
             refusalAt={refusalAt}
             onRemove={() =>
@@ -526,7 +526,7 @@ function ProfilePanel(props: {
   profile: Profile | null;
   was: Profile | null;
   removal: ReturnType<typeof removalOf>;
-  bandByDefault: string | undefined;
+  toleranceByDefault: string | undefined;
   ranges: LevelRange[];
   refusalAt: RefusalAt;
   onRemove: () => void;
@@ -540,14 +540,14 @@ function ProfilePanel(props: {
   // An empty or taken name names no Profile.
   const called = props.nameRefusal ? id : props.name;
   const headChanged = props.name !== id || (profile === null) !== (was === null) || profile?.tolerance !== was?.tolerance;
-  const bandRefused = refusalAt(key("tolerance"));
+  const toleranceRefused = refusalAt(key("tolerance"));
   // The Level last moved, so its arrow keeps focus on the row it went to.
   const [moved, setMoved] = useState<Moved & { to: number }>();
   const move = (index: number, by: -1 | 1) => {
     edit((p) => void (p.levels = moveLevel(p.levels, index, by)));
     setMoved((last) => ({ to: index + by, by, n: (last?.n ?? 0) + 1 }));
   };
-  const headRefused = [whole, bandRefused].filter(Boolean);
+  const headRefused = [whole, toleranceRefused].filter(Boolean);
   return (
     <section className={`tuner-profile${profile ? "" : " tuner-removed"}`} aria-label={id} data-profile={id}>
       <div className={`tuner-profile-head${headChanged ? " changed" : ""}`}>
@@ -563,18 +563,18 @@ function ProfilePanel(props: {
         {profile && (
           <span className="tuner-band">
             <span className="tone-info type-small">
-              Band <Help tip="profile.tolerance" about="Band" />
+              Tolerance <Help tip="profile.tolerance" about="Tolerance" />
             </span>
             <UnitInput
-              label={`${id} band`}
+              label={`${id} tolerance`}
               unit={PERCENT}
               stored={profile.tolerance}
-              byDefault={props.bandByDefault}
-              invalid={!!bandRefused}
+              byDefault={props.toleranceByDefault}
+              invalid={!!toleranceRefused}
               // The built-in value typed back is no edit.
-              onChange={(stored) => edit((p) => void (p.tolerance = stored === props.bandByDefault && !was?.tolerance ? undefined : stored))}
+              onChange={(stored) => edit((p) => void (p.tolerance = stored === props.toleranceByDefault && !was?.tolerance ? undefined : stored))}
             />
-            {profile.tolerance && profile.tolerance !== props.bandByDefault && <ResetIconButton onClick={() => edit((p) => void (p.tolerance = undefined))} />}
+            {profile.tolerance && profile.tolerance !== props.toleranceByDefault && <ResetIconButton onClick={() => edit((p) => void (p.tolerance = undefined))} />}
           </span>
         )}
         <span className="tuner-profile-actions">

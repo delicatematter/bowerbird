@@ -1,4 +1,4 @@
-// A Level's sizes as a picture: the range as a bar, the target as a tick, the band around it. Read-only.
+// A Level's sizes as a picture: the range as a bar, the target as a tick, the tolerance around it. Read-only.
 import { Help } from "./help";
 import { MEASURES, sizesFor, trackOf, type LevelRange } from "./level-range";
 import { ANY_SIZE, sizeLabel, sizeRange } from "./words";
@@ -20,14 +20,14 @@ export function RangeScale() {
 }
 
 export function RangeTrack({ range }: { range: LevelRange }) {
-  const { bar, band, tick } = trackOf(range);
+  const { bar, tolerance, tick } = trackOf(range);
   return (
     <span className="range-track" data-mark="track" role="img" aria-label={sizeRange(range.min, range.max, "/h")}>
       {MEASURES.map(({ gb, at }) => (
         <span key={gb} className="range-measure" data-mark="tick" style={{ left: `${at}%` }} />
       ))}
       <span className="range-bar" data-mark="range" style={across(bar)} />
-      {band && <span className="range-band" data-mark="band" style={across(band)} />}
+      {tolerance && <span className="range-band" data-mark="band" style={across(tolerance)} />}
       {tick !== null && <span className="range-tick" data-mark="target" style={{ left: `${tick}%` }} />}
     </span>
   );

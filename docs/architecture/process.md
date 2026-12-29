@@ -81,7 +81,7 @@ Otherwise the Job places the rest, and its `processor` step lists what it left a
 - Verify needs the Kind, the Profile and the matched file, which a Processor does not see, and a Processor would apply to every Download.
 - Half catches samples and extras without refusing cuts or recaps a few minutes off. Extended cuts and double episodes run long, so no length is too long here.
 - A known running time replaces the sample floor, so a film whose metadata lists a few minutes lets a sample through.
-- The Level check measures Decide's share of the Release's bytes. A sample left out makes the file's own bytes a few percent smaller, enough to fall out of a narrow band.
+- The Level check measures Decide's share of the Release's bytes. A sample left out makes the file's own bytes a few percent smaller, enough to fall out of a narrow size range.
 - Headers prove the container, not every frame, and catch a file shorter than its container says. Frames would need a decoder, which hard rule 1 forbids.
 
 **Revisit if:** a placed file plays wrong despite passing, or real Releases are refused as under half their running time.
