@@ -2,13 +2,13 @@
 //! picks one film or season, and the Task that deletes it. What a mark is:
 //! `bowerbird_wants::cleanup`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::store::{StoreError, event_log};
-use bowerbird_core::{CleanupReason, Event, LoggedEvent, SizePer, Word, date};
+use bowerbird_core::{CleanupReason, Event, LoggedEvent, Nudge, SizePer, Word, date};
 use bowerbird_library::guard;
 use bowerbird_library::media_file;
 use bowerbird_wants::cleaned_up::{self, Deletion};
@@ -29,9 +29,9 @@ pub(crate) const SEASON_CLEAN_UP: &str = "season.clean_up";
 /// The Media paths that need room, each with why.
 type Short = BTreeMap<MediaPathId, CleanupReason>;
 
-/// What is approved and stays while room is needed, and the limit it was held against, as the
+/// What is approved and stays while room is needed or its Media path is not loaded, and the limit it was held against, as the
 /// last look found them. Not stored: the next look finds them again.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub(crate) struct LastLook {
     passed: BTreeMap<Unit, NotDeleted>,
     limit: Option<LimitUsed>,
@@ -49,6 +49,8 @@ pub struct LimitUsed {
 /// What a look or a Task judges by, read just before its transaction.
 struct Now {
     short: Short,
+    /// The Media paths whose free space could be read.
+    read: BTreeSet<MediaPathId>,
     limit: SizePer,
     at: i64,
 }
@@ -92,6 +94,12 @@ impl Engine {
                     queued = !task::queue_in(&transaction, &kinds, &[task])?.is_empty();
                 }
                 transaction.commit()?;
+                for one in approved
+                    .iter()
+                    .filter(|one| !one.media_paths.is_subset(&now.read))
+                {
+                    (passed.entry(one.unit.clone())).or_insert(NotDeleted::NotLoaded);
+                }
                 let limit = Some(limit);
                 Ok(Some((logged, queued, LastLook { passed, limit })))
             })
@@ -248,8 +256,10 @@ impl Engine {
 
     async fn cleanup_now(&self) -> Result<Now, StoreError> {
         let settings = self.inner.cleanup.get();
+        let (short, read) = (self.short_of_room(settings.free_space_below.bytes())).await?;
         Ok(Now {
-            short: (self.short_of_room(settings.free_space_below.bytes())).await?,
+            short,
+            read,
             limit: settings.delete_at_most,
             at: date::now_seconds(),
         })
@@ -257,15 +267,19 @@ impl Engine {
 
     /// The Media paths with less than `below` free, those a Download that has no room would be
     /// saved or placed on, and those a downloaded file did not fit on. One whose free space
-    /// cannot be read needs none.
-    async fn short_of_room(&self, below: u64) -> Result<Short, StoreError> {
+    /// cannot be read needs none, and is not in the second answer.
+    async fn short_of_room(
+        &self,
+        below: u64,
+    ) -> Result<(Short, BTreeSet<MediaPathId>), StoreError> {
         let mut short = Short::new();
         let Some(library) = self.inner.library_config.library() else {
-            return Ok(short);
+            return Ok((short, BTreeSet::new()));
         };
         let placer = self.inner.plugins.placer.clone();
         let read = move |path: &std::path::Path| placer.free_bytes(path);
         let free = self.inner.statting.each(&library, read).await;
+        let readable = free.keys().cloned().collect();
         for (id, free) in &free {
             if *free < below {
                 short.insert(id.clone(), CleanupReason::LowSpace);
@@ -296,7 +310,7 @@ impl Engine {
             }
         }
         if full.is_empty() {
-            return Ok(short);
+            return Ok((short, readable));
         }
         let (full, placer) = (Arc::new(full), self.inner.plugins.placer.clone());
         let read = move |path: &std::path::Path| {
@@ -309,7 +323,7 @@ impl Engine {
                 short.entry(id).or_insert(reason);
             }
         }
-        Ok(short)
+        Ok((short, readable))
     }
 
     /// Ends what a restart cut short between the commit that let files go and their delete: what
@@ -421,7 +435,11 @@ impl Engine {
     }
 
     fn set_last_look(&self, look: LastLook) {
+        if *self.last_look() == look {
+            return;
+        }
         *self.last_look() = look;
+        self.inner.bus.nudge(Nudge::Cleanup);
     }
 
     /// Notes on each row why the last look left it, and answers how much of the limit was used.

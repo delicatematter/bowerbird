@@ -74,6 +74,8 @@ pub enum Nudge {
     Feedback,
     /// A Task was queued, started, ended or canceled.
     Task,
+    /// Why something approved for cleanup is not deleted, as `cleanup_list` says, changed.
+    Cleanup,
     /// The Tuner's search of the Title ended, kept or failed.
     TunerSearch { title_id: TitleId },
     /// A Tracker answered a list Choose asked for with `progress`, or that list ended.

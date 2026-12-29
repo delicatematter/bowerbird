@@ -8741,6 +8741,8 @@ export type Nudge = {
 } | {
   name: "task";
 } | {
+  name: "cleanup";
+} | {
   name: "tuner_search";
   title_id: TitleId;
 } | {

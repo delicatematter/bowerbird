@@ -17,7 +17,9 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacedAs,
     PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_core::{Announced, Kind, Mode, OperationError, PartState, Release, Size, SizePer};
+use bowerbird_core::{
+    Announced, Kind, Mode, Nudge, OperationError, PartState, Release, Size, SizePer,
+};
 use bowerbird_engine::CleanupSettings;
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::LibraryConfig;
@@ -324,13 +326,14 @@ impl Shelf {
 
     /// Looks until one deletes nothing. How many Tasks ran.
     async fn settle(&self) -> i64 {
-        loop {
+        for _ in 0..200 {
             let before = self.tasks().await;
             self.look().await;
             if self.tasks().await == before {
                 return before;
             }
         }
+        panic!("the looks never end");
     }
 
     async fn tasks(&self) -> i64 {
@@ -732,6 +735,30 @@ async fn an_unread_disk_needs_no_room() {
     shelf.disks.set(FILMS, None);
     assert_eq!(shelf.settle().await, 0);
     assert!(shelf.gone(&before).is_empty());
+    let why = Some("not_loaded".to_owned());
+    assert_eq!(shelf.passed().await, [("Stays".to_owned(), None, why)]);
+}
+
+/// An open page hears that a row's reason came or went, and nothing while it stays.
+#[tokio::test]
+async fn a_changed_reason_is_told_to_open_pages() {
+    let shelf = Shelf::over(vec![], limits(100, "10B/d"));
+    shelf.film("Too large", 50, 90).await;
+    shelf.approve_all().await;
+    shelf.look().await;
+    let mut nudges = shelf.bus.subscribe_nudges();
+    let mut told = async |free: u64| {
+        shelf.disks.set(FILMS, free);
+        shelf.look().await;
+        shelf.look().await;
+        let mut told = 0;
+        while let Ok(nudge) = nudges.try_recv() {
+            told += u32::from(nudge == Nudge::Cleanup);
+        }
+        (told, shelf.passed().await[0].2.clone())
+    };
+    assert_eq!(told(60).await, (1, Some("over_limit".to_owned())));
+    assert_eq!(told(1_000).await, (1, None));
 }
 
 /// Each way the files cannot all go now: nothing of the film or season goes, it stays approved,

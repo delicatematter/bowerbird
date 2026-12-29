@@ -1532,9 +1532,9 @@ const NOT_DELETED: Record<Exclude<NotDeleted, "over_limit" | "limit_reached">, s
 /** Why something approved is not deleted though room is needed, under where it stands. The limit is named as Settings names it, with how much of it is used. */
 export function notDeletedWords(why: NotDeleted, limit: LimitUsed | null): string {
   if (why !== "over_limit" && why !== "limit_reached") return NOT_DELETED[why];
-  const at = limit ? `cleanup.delete_at_most, ${writtenWords(limit.at_most)}` : "cleanup.delete_at_most";
-  if (why === "over_limit") return `Not deleted: larger than ${at}`;
-  return `Not deleted yet: ${limit ? `${sizeLabel(limit.bytes)} used of ` : "over "}${at}`;
+  const [name, most] = ["cleanup.delete_at_most", limit && writtenWords(limit.at_most)];
+  if (why === "over_limit") return `Not deleted: larger than ${name}${most ? `, ${most}` : ""}`;
+  return `Not deleted yet: ${name}${limit ? `, ${sizeLabel(limit.bytes)} used of ${most}` : ""}`;
 }
 
 /** Why room was needed. */
@@ -1544,7 +1544,8 @@ const CLEANUP_REASONS: Record<CleanupReason, string> = {
   no_room_to_place: "No room to place a file",
 };
 
-export const cleanupReason = (reason: CleanupReason): string => CLEANUP_REASONS[reason];
+/** Why Cleanup deleted, and whether some files stayed. */
+export const cleanedUpWhy = ({ reason, kept }: { reason: CleanupReason; kept: string[] }): string => CLEANUP_REASONS[reason] + (kept.length > 0 ? " · files left" : "");
 
 export const KEPT_FROM_CLEANUP = "Kept from cleanup";
 

@@ -49,7 +49,7 @@ import {
   canceledByLabel,
   configItemWords,
   capitalized,
-  cleanupReason,
+  cleanedUpWhy,
   countOf,
   dotJoined,
   endedReason,
@@ -783,8 +783,16 @@ function describe(event: LoggedEvent, who: Who) {
     case "season.cleaned_up":
       return (
         <>
-          {lead(null, "Cleaned up", who)} <CleanupOf event={event} />, {sizeLabel(event.bytes)}: {cleanupReason(event.reason).toLowerCase()}
-          {event.kept.length > 0 && " · files left"}
+          {event.files.length > 0 ? (
+            <>
+              {lead(null, "Cleaned up", who)} <CleanupOf event={event} />, {sizeLabel(event.bytes)}
+            </>
+          ) : (
+            <>
+              {lead(null, "Deleted", who)} nothing of <CleanupOf event={event} />
+            </>
+          )}
+          : {cleanedUpWhy(event).toLowerCase()}
         </>
       );
     case "title.kept":
