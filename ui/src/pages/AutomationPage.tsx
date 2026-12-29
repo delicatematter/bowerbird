@@ -1,12 +1,14 @@
 // An Automation's own page at `/settings/automations/<id>`, or the add page: its form or its code, and a test of it.
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { call } from "../api";
 import {
+  ACTIONS,
   areWholeHeaders,
   AUTOMATION,
   AUTOMATIONS_PATH,
   automationFile,
   automationPage,
+  barredAt,
   blankAutomation,
   changedParts,
   codeState,
@@ -14,10 +16,10 @@ import {
   doesNothing,
   errorLine,
   errorMarks,
-  actionsAt,
   factsAt,
   fittedForm,
   headerRows,
+  isBarred,
   isWholeForm,
   makesCode,
   needsUrl,
@@ -54,6 +56,7 @@ import { NotFound } from "../not-found";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { Link, navigate, redirect } from "../router";
 import { Conditions, RuleChanges, WordChips } from "../rule-fields";
+import { PlayerNote } from "../player-note";
 import { SaveCancel, useSaving } from "../save-cancel";
 import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
 import { SourceEditor } from "../source-editor";
@@ -235,7 +238,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   const webhookFields = (inAction?: boolean) => (
     <WebhookFields inAction={inAction} url={url} needed={urlNeeded} rows={rows} changed={changed} errorsAt={errorsAt} onUrl={(url) => edit({ ...automation, webhook: { ...webhook, url } })} onRows={(rows) => edit({ ...automation, webhook: { ...webhook, url } }, rows)} />
   );
-  const ready = (code !== undefined ? !cannotRun : isWholeForm(form)) && triggers.length > 0 && (!urlNeeded || url.trim() !== "") && areWholeHeaders(rows);
+  const ready = (code !== undefined ? !cannotRun : isWholeForm(form) && !isBarred(form!, triggers)) && triggers.length > 0 && (!urlNeeded || url.trim() !== "") && areWholeHeaders(rows);
   const failing = (outcome?.events ?? []).flatMap((one) => (one.error ? [one.error] : []));
   const cannotSave = cannotRun || failing.length > 0 || errorsAt("code").length > 0 ? "automation.cannot_run" : !ready || hold.held ? "automation.finish_form" : undefined;
   return (
@@ -304,7 +307,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                 </div>
               </Row>
               <ThenRow form={form} last={changes > 0 && automation.name.trim() !== "" && triggers.length > 0 && makesCode(form)} changed={changed.actions || changed.url || changed.headers} errors={errorsAt("form.add", "form.add_facts", "form.remove", "form.cleanup_mark", "form.webhook", "code")}>
-                <RuleChanges key={drawn} rule={form} actions={actionsAt(triggers)} was={saved?.form} webhook={webhookFields(true)} onChange={setActions} />
+                <RuleChanges key={drawn} rule={form} triggers={triggers} was={saved?.form} webhook={webhookFields(true)} onChange={setActions} />
               </ThenRow>
               {changed.code && (
                 <Row word="Code" wide changed>
@@ -344,6 +347,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
               <>
                 <SourceEditor text={text} marks={errorMarks([cannotRun, ...failing])} changed={changed.code || changed.conditions || changed.actions} onChange={(next) => edit(withCode(automation, next, generated))} />
                 {cannotRun && <FieldError>{errorLine(cannotRun)}</FieldError>}
+                {code === undefined && form && isBarred(form, triggers) && <FieldError>{`${ACTIONS.cleanup_mark}, ${barredAt(triggers, "cleanup_mark")}`}</FieldError>}
                 {!cannotRun && errorsAt("code", "form").map((error, at) => <FieldError key={at}>{error.message}</FieldError>)}
               </>
             )}
@@ -440,13 +444,31 @@ function TestEvents({ events, tested }: { events: SampleOutcome[]; tested?: { ur
               </span>
             </td>
             <td className="tone-info" data-label="Details">
-              {one.detail}
+              <span className="rule-lines">
+                {one.detail && <DetailParts detail={one.detail} />}
+                {one.plays_unknown && <PlayerNote unlisted />}
+              </span>
             </td>
             <td data-label={tested && "Would do"}>{tested && (one.error ? <FieldError>{errorLine(one.error)}</FieldError> : <Did outcome={one} {...tested} />)}</td>
           </TableRow>
         ))}
       </tbody>
     </ColumnTable>
+  );
+}
+
+/** Breaks between the parts, never inside one. */
+function DetailParts({ detail }: { detail: string }) {
+  const parts = detail.split(", ");
+  return (
+    <span>
+      {parts.map((part, at) => (
+        <Fragment key={at}>
+          {at > 0 && " "}
+          <span className="name-run">{at < parts.length - 1 ? `${part},` : part}</span>
+        </Fragment>
+      ))}
+    </span>
   );
 }
 

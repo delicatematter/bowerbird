@@ -89,7 +89,8 @@ pub struct CleanupApprove {
 
 impl Operation for CleanupApprove {
     const NAME: &'static str = "cleanup_approve";
-    const DESCRIPTION: &'static str = "Approve one marked film, show or season for cleanup. \
+    const DESCRIPTION: &'static str = "Approve one marked film, show or season for cleanup; a \
+        whole show takes in the marks of its seasons. \
         Refused when it is not marked. title_update's `keep` and `seasons_kept` take it back.";
     // Nothing is deleted by it.
     const CLASS: ToolClass = ToolClass::Settings;

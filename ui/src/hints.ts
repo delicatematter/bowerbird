@@ -269,6 +269,7 @@ export const HINTS: Record<string, string> = {
   "automation.reset_first": "Reset the code first",
   "automation.cleanup_mark": "Once approved, it is deleted when room is needed.",
   "automation.all_added": "Every action is added",
+  "automation.mark_at": "Mark for cleanup needs its two triggers",
   "tag.anime": "Also searched by episode number counted across all seasons.",
   "tag.daily": "Searched by air date, one episode at a time.",
 

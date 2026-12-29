@@ -22,7 +22,8 @@ import {
   nextPriority,
   opensIn,
   outcomeOf,
-  actionsAt,
+  barredAt,
+  isBarred,
   factsAt,
   resetCode,
   showsWebhook,
@@ -87,15 +88,18 @@ test("what is held is tested, and marked, only where every trigger is of one thi
   assert.ok(at("title.enumerated").includes("new_episodes") && !at("title.enumerated").includes("ongoing"));
   assert.ok(!at("title.enumerated", "season.enumerated").some((fact) => fact === "ongoing" || fact === "new_episodes"));
   assert.deepEqual(at("title.requested", "title.enumerated"), at("title.requested"));
-  assert.ok(actionsAt(["title.enumerated", "season.enumerated"]).includes("cleanup_mark"));
-  assert.ok(!actionsAt(["title.enumerated", "title.placed"]).includes("cleanup_mark"));
+  assert.equal(barredAt(["title.enumerated", "season.enumerated"], "cleanup_mark"), undefined);
+  assert.ok(barredAt(["title.enumerated", "title.placed"], "cleanup_mark"));
+  assert.equal(barredAt(["title.placed"], "webhook"), undefined);
 });
 
-test("a trigger that cannot mark takes Mark for cleanup out of the form, and nothing else", () => {
+test("a trigger that cannot mark leaves Mark for cleanup in the form, which is then not saved", () => {
   const form = { conditions: [{ fact: "size_gb", test: "from", values: ["40"] }], add: ["big"], cleanup_mark: true };
   const automation: Automation = { name: "Big", triggers: ["title.enumerated"], form };
   assert.deepEqual(withTriggers(automation, ["title.enumerated", "season.enumerated"]).form, form);
-  assert.deepEqual(withTriggers(automation, ["title.enumerated", "title.placed"]).form, { conditions: [{ fact: "", test: "is", values: [], cleared: "Size cleared: not known at Files placed" }], add: ["big"] });
+  assert.deepEqual(withTriggers(automation, ["title.enumerated", "title.placed"]).form, { conditions: [{ fact: "", test: "is", values: [], cleared: "Size cleared: not known at Files placed" }], add: ["big"], cleanup_mark: true });
+  assert.ok(isBarred(form, ["title.enumerated", "title.placed"]) && !isBarred(form, ["title.enumerated"]));
+  assert.ok(!isBarred({ add: ["big"] }, ["title.placed"]));
 });
 
 test("Mark for cleanup alone makes a form whole, is saved, read back, and counts as a change", () => {

@@ -171,6 +171,31 @@ async fn a_mark_is_listed_approved_and_kept() {
     assert_eq!(names, [approved, approved, "season.kept", "season.kept"]);
 }
 
+/// One approval of a whole show is of its seasons' marks too, one set later as well. A season's own
+/// is of that season alone.
+#[tokio::test(start_paused = true)]
+async fn a_shows_approval_is_of_its_seasons_too() {
+    let page = Page::new().await;
+    page.mark_all().await;
+    assert_eq!(page.approve(Some(1)).await["change"], "approved");
+    let own = [(None, false), (Some(1), true), (Some(2), false)];
+    assert_eq!(page.pending().await, own);
+
+    assert_eq!(page.approve(None).await["change"], "approved");
+    let all = [(None, true), (Some(1), true), (Some(2), true)];
+    assert_eq!(page.pending().await, all);
+    let stands: Vec<_> = (page.stands().await.into_iter())
+        .map(|(season, _, approved, _)| (season, approved))
+        .collect();
+    assert_eq!(stands, all, "the page says the same");
+    let listed = page.call("cleanup_list", json!({})).await;
+    assert_eq!(listed["waiting"], 0);
+    assert_eq!(page.approve(Some(2)).await["change"], Value::Null);
+
+    page.save(json!({"seasons_kept": [2]})).await.unwrap();
+    assert_eq!(page.pending().await, all[..2]);
+}
+
 /// What is marked is wanted by Keep alone: the tick is refused, and a save may keep and untick.
 #[tokio::test(start_paused = true)]
 async fn a_marked_season_is_wanted_only_once_kept() {
@@ -351,14 +376,14 @@ async fn another_match_ends_the_marks() {
     assert_eq!(page.stands().await, [(Some(2), false, false, true)]);
 }
 
-/// In Shadow too: an approval deletes nothing.
+/// In Shadow too: an approval deletes nothing. One approval of the show is of its seasons too.
 #[tokio::test(start_paused = true)]
 async fn the_timer_approves_by_its_settings() {
     for mode in [Mode::Active, Mode::Shadow] {
         for (enabled, days, age, approved) in [
-            (true, 14, 14, 3),
+            (true, 14, 14, 1),
             (true, 14, 13, 0),
-            (true, 1, 13, 3),
+            (true, 1, 13, 1),
             (false, 1, 90, 0),
         ] {
             let mut page = Page::in_mode(mode).await;

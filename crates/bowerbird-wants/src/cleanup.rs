@@ -189,10 +189,26 @@ fn is_kept(rows: &Rows, season: Option<u32>) -> bool {
         .any(|at| rows.get(at).is_some_and(|row| row.keep))
 }
 
-/// When the timer approves `row`. `after`: its wait in seconds, `None` while it is off.
-fn approves_at(row: &Cleanup, after: Option<i64>) -> Option<String> {
-    let after = after.filter(|_| row.approved_at.is_none())?;
-    Some(date::timestamp(row.marked_at?.saturating_add(after)))
+/// The row of `season`'s mark and, for a season, that of its show's.
+fn marks(rows: &Rows, season: Option<u32>) -> impl Iterator<Item = &Cleanup> {
+    let show = season.and(rows.get(&None));
+    let own = rows.get(&season).filter(|row| row.marked_at.is_some());
+    own.into_iter()
+        .flat_map(move |own| [Some(own), show])
+        .flatten()
+}
+
+/// When the mark on `season` was approved: a whole show's approval is of its seasons' marks too.
+fn approved_at(rows: &Rows, season: Option<u32>) -> Option<i64> {
+    marks(rows, season).filter_map(|row| row.approved_at).min()
+}
+
+/// When the timer approves the mark on `season`. `after`: its wait in seconds, `None` while it is
+/// off.
+fn approves_at(rows: &Rows, season: Option<u32>, after: Option<i64>) -> Option<String> {
+    let after = after.filter(|_| approved_at(rows, season).is_none())?;
+    let marked_at = marks(rows, season).filter_map(|row| row.marked_at).min()?;
+    Some(date::timestamp(marked_at.saturating_add(after)))
 }
 
 /// Whether a mark covers `season`, its own or its show's.
@@ -226,12 +242,12 @@ pub fn of_title(
     after: Option<i64>,
 ) -> Result<Vec<CleanupState>, StoreError> {
     let rows = rows_of(connection, title_id)?;
-    Ok((rows.into_iter())
-        .map(|(season, row)| CleanupState {
+    Ok((rows.iter())
+        .map(|(&season, row)| CleanupState {
             season,
             marked_at: row.marked_at.map(date::timestamp),
-            approved_at: row.approved_at.map(date::timestamp),
-            approves_at: approves_at(&row, after),
+            approved_at: approved_at(&rows, season).map(date::timestamp),
+            approves_at: approves_at(&rows, season, after),
             keep: row.keep,
         })
         .collect())
@@ -394,8 +410,8 @@ pub fn refuse_marked(
     Ok(())
 }
 
-/// A person's approval of a mark; nothing where it is approved already. Runs in the caller's
-/// transaction, which publishes the Event.
+/// A person's approval of a mark, a whole show's of its seasons' marks too; nothing where it is
+/// approved already. Runs in the caller's transaction, which publishes the Event.
 pub fn approve(
     connection: &Connection,
     title_id: &TitleId,
@@ -409,7 +425,7 @@ pub fn approve(
     if row.marked_at.is_none() {
         return Err(not_marked(&title, season));
     }
-    if row.approved_at.is_some() {
+    if approved_at(&rows, season).is_some() {
         return Ok(None);
     }
     approve_row(connection, title, season, row, now, Some(by)).map(Some)
@@ -430,12 +446,16 @@ pub fn approve_older(
     after: i64,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut logged = Vec::new();
-    for (title_id, rows) in all(connection)? {
-        for (season, row) in &rows {
+    for (title_id, mut rows) in all(connection)? {
+        // The whole show first: its approval is of its seasons too.
+        for season in rows.keys().copied().collect::<Vec<_>>() {
+            let row = rows[&season];
             let due = (row.marked_at).is_some_and(|at| now.saturating_sub(at) >= after);
-            if due && row.approved_at.is_none() {
+            if due && approved_at(&rows, season).is_none() {
                 let title = want::title(connection, &title_id)?;
-                logged.push(approve_row(connection, title, *season, *row, now, None)?);
+                logged.push(approve_row(connection, title, season, row, now, None)?);
+                let approved_at = Some(now);
+                rows.insert(season, Cleanup { approved_at, ..row });
             }
         }
     }
@@ -654,8 +674,8 @@ pub fn pending(connection: &Connection, after: Option<i64>) -> Result<Vec<Pendin
                 bytes: bytes_of(files.iter().copied()),
                 added_at: added_at.to_owned(),
                 marked_at: date::timestamp(marked_at),
-                approved_at: row.approved_at.map(date::timestamp),
-                approves_at: approves_at(row, after),
+                approved_at: approved_at(rows, season).map(date::timestamp),
+                approves_at: approves_at(rows, season, after),
             });
         }
     }
@@ -856,10 +876,16 @@ pub(crate) mod tests {
 
     /// Each row as (season, marked day before now, approved, kept).
     fn stands(c: &Connection, title: &TitleId) -> Vec<(Option<u32>, Option<i64>, bool, bool)> {
-        (rows_of(c, title).unwrap().into_iter())
-            .map(|(season, row)| {
+        let rows = rows_of(c, title).unwrap();
+        (rows.iter())
+            .map(|(&season, row)| {
                 let marked = row.marked_at.map(|at| (NOW - at) / DAY);
-                (season, marked, row.approved_at.is_some(), row.keep)
+                (
+                    season,
+                    marked,
+                    approved_at(&rows, season).is_some(),
+                    row.keep,
+                )
             })
             .collect()
     }
@@ -967,6 +993,25 @@ pub(crate) mod tests {
             assert_eq!(approved(c, NOW).len(), 0, "once");
             assert_eq!(approved(c, NOW + 1).len(), 1);
             assert_eq!(approved(c, NOW + 90 * DAY).len(), 0, "season 2 is kept");
+        });
+    }
+
+    #[test]
+    fn the_timer_approves_a_show_once_with_its_seasons() {
+        with(|c| {
+            let title = held_show(c);
+            marked(c, &title, Some(1), NOW - 2 * DAY);
+            marked(c, &title, None, NOW - 14 * DAY);
+            let approves = |c: &Connection| -> Vec<_> {
+                let pending = pending(c, Some(14 * DAY)).unwrap();
+                pending.into_iter().map(|one| one.approves_at).collect()
+            };
+            let due = Some(date::timestamp(NOW));
+            assert_eq!(approves(c), [due.clone(), due], "the season with its show");
+            assert_eq!(approve_older(c, NOW, 14 * DAY).unwrap().len(), 1);
+            marked(c, &title, Some(2), NOW);
+            assert_eq!(approves(c), [None, None, None], "one marked since too");
+            assert_eq!(approve_older(c, NOW + 90 * DAY, 14 * DAY).unwrap().len(), 0);
         });
     }
 

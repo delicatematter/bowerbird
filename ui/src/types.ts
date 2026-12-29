@@ -3981,6 +3981,8 @@ export type SampleOutcome = {
   error?: ScriptError | null;
   kind: Kind;
   name: string;
+  /** Its event is of what is held, and no player lists it: no condition on plays holds. */
+  plays_unknown: boolean;
   /** The one the event is about; null for the film or the whole show. */
   season: number | null;
   trigger: Trigger;

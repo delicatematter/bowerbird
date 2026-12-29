@@ -68,8 +68,12 @@ function knows(trigger: Trigger, fact: string): boolean {
 /** The facts a form can test at every one of `triggers`. */
 export const factsAt = (triggers: Trigger[]): string[] => FACTS.flatMap(({ fact }) => (triggers.every((one) => knows(one, fact)) ? [fact] : []));
 
-/** What a form can do at every one of `triggers`. */
-export const actionsAt = (triggers: Trigger[]): ActionName[] => ACTION_NAMES.filter((action) => action !== "cleanup_mark" || triggers.every(isEnumerated));
+/** Why `triggers` cannot carry `action`. */
+export const barredAt = (triggers: Trigger[], action: ActionName): string | undefined =>
+  action === "cleanup_mark" && !triggers.every(isEnumerated) ? `only at ${TRIGGER_WORDS["title.enumerated"]} or ${TRIGGER_WORDS["season.enumerated"]}` : undefined;
+
+/** Whether `form` does something its triggers cannot carry. */
+export const isBarred = (form: Actions, triggers: Trigger[]): boolean => ACTION_NAMES.some((action) => doesAction(form, action) && barredAt(triggers, action));
 
 /** An Automation as its file holds it. The server leaves a refused value out, so each one a page reads gets a blank. */
 export function filledAutomation(item: object): Automation {
@@ -121,14 +125,12 @@ export function withTriggers(automation: Automation, triggers: Trigger[]): Autom
 
 /** `form` as `triggers` take it. Beside edited code a form stays as it was, so Reset fits it to a When changed since. */
 export function fittedForm(form: AutomationForm, triggers: Trigger[]): AutomationForm {
-  const { cleanup_mark, ...rest } = form;
-  const fitted: AutomationForm = cleanup_mark && !actionsAt(triggers).includes("cleanup_mark") ? rest : form;
-  if (!form.conditions) return fitted;
+  if (!form.conditions) return form;
   const fit = (one: Condition): Condition => {
     const unknowing = one.fact === "" ? undefined : triggers.find((trigger) => !knows(trigger, one.fact));
     return unknowing ? { fact: "", test: "is", values: [], cleared: `${factInfo(one.fact)?.word ?? one.fact} cleared: not known at ${TRIGGER_WORDS[unknowing]}` } : one;
   };
-  return { ...fitted, conditions: form.conditions.map(fit) };
+  return { ...form, conditions: form.conditions.map(fit) };
 }
 
 /** `form` as it is sent: nothing empty is written. */

@@ -6,33 +6,36 @@ import { Help } from "./help";
 import { call } from "./api";
 import { ErrorBox, Spinner, useLoad, useMediaPaths } from "./common";
 import { deleteOf } from "./confirm";
-import { ACTION_NAMES, ACTIONS, doesAction, isSwitch, type ActionName, type Actions } from "./automations";
+import { ACTION_NAMES, ACTIONS, barredAt, doesAction, isSwitch, type ActionName, type Actions } from "./automations";
 import { addedAndRemoved, FACTS, factInfo, offered, SIZE_WORDS, tagFactWord, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
 import { FieldError } from "./fields";
+import { PlayerNote } from "./player-note";
 import { LIST } from "./lists";
 import { configApplied } from "./live";
 import { Segment, Segmented } from "./segmented";
 import { SampleMenu } from "./sample-menu";
 import { TagAdder } from "./title-head";
 import { TagFact } from "./rule-words";
-import type { ConfigListOutput, SaveFieldError } from "./types";
+import type { ConfigListOutput, SaveFieldError, Trigger } from "./types";
 import { afterPress } from "./press";
+import { capitalized } from "./words";
 
 export const FACT_CHOICES = FACTS.map(({ fact, word, sample, of }) => ({ value: fact, word, sample, group: of }));
 
+const PLAY_FACTS = ["days_since_played", "episodes_played", "episodes_unplayed"];
+
 const nothingOf = (action: ActionName): Actions => (isSwitch(action) ? { [action]: undefined } : { [action]: [], ...(action === "add" && { add_facts: [] }) });
 
-/** What an Automation does, edited. `actions`: those to pick from. `webhook`: the fields of Send webhook. */
-export function RuleChanges(props: { rule: Actions; actions: ActionName[]; /** What is saved, to mark what is not; unset where nothing is. */ was?: Actions; webhook: ReactNode; onChange: (change: Actions) => void }) {
-  const { rule, actions, was, onChange } = props;
+/** What an Automation does, edited. One its `triggers` cannot carry says why, in the menu and in its row. `webhook`: the fields of Send webhook. */
+export function RuleChanges(props: { rule: Actions; triggers: Trigger[]; /** What is saved, to mark what is not; unset where nothing is. */ was?: Actions; webhook: ReactNode; onChange: (change: Actions) => void }) {
+  const { rule, triggers, was, onChange } = props;
   // The kinds of change shown: one just added holds nothing yet.
-  const [opened, setShown] = useState<ActionName[]>(() => {
+  const [shown, setShown] = useState<ActionName[]>(() => {
     const held = ACTION_NAMES.filter((change) => doesAction(rule, change));
     return held.length > 0 ? held : ["add"];
   });
-  // A trigger picked since may not take one of them.
-  const shown = opened.filter((change) => actions.includes(change));
-  const left = actions.filter((change) => !shown.includes(change));
+  const left = ACTION_NAMES.filter((change) => !shown.includes(change));
+  const next = left.find((change) => !barredAt(triggers, change));
   const swap = (from: ActionName, to: ActionName) => {
     const tags = isSwitch(from) ? [] : rule[from];
     onChange({ ...nothingOf(from), [to]: isSwitch(to) ? true : tags });
@@ -43,11 +46,14 @@ export function RuleChanges(props: { rule: Actions; actions: ActionName[]; /** W
       {shown.map((change) => (
         <div className="rule-condition rule-change" key={change}>
           <select aria-label="Action" value={change} onChange={(event) => swap(change, event.target.value as ActionName)}>
-            {[change, ...left].map((one) => (
-              <option key={one} value={one}>
-                {ACTIONS[one]}
-              </option>
-            ))}
+            {[change, ...left].map((one) => {
+              const barred = one === change ? undefined : barredAt(triggers, one);
+              return (
+                <option key={one} value={one} disabled={!!barred}>
+                  {barred ? `${ACTIONS[one]}, ${barred}` : ACTIONS[one]}
+                </option>
+              );
+            })}
           </select>
           {change === "webhook" ? (
             <div className="action-fields">{props.webhook}</div>
@@ -67,14 +73,16 @@ export function RuleChanges(props: { rule: Actions; actions: ActionName[]; /** W
               setShown(shown.filter((one) => one !== change));
             }}
           />
+          {doesAction(rule, change) && barredAt(triggers, change) && <FieldError>{capitalized(barredAt(triggers, change)!)}</FieldError>}
           {change === "remove" && addedAndRemoved(rule).map((tag) => <FieldError key={tag}>{`Also added: ${tag}`}</FieldError>)}
         </div>
       ))}
       <ButtonSecondary
-        off={left.length === 0 ? { tip: "automation.all_added" } : undefined}
+        off={next ? undefined : { tip: left.length > 0 ? "automation.mark_at" : "automation.all_added" }}
         onClick={() => {
-          if (isSwitch(left[0])) onChange({ [left[0]]: true });
-          setShown([...shown, left[0]]);
+          if (!next) return;
+          if (isSwitch(next)) onChange({ [next]: true });
+          setShown([...shown, next]);
         }}
       >
         Add action
@@ -110,6 +118,7 @@ export function Conditions(props: { match?: Rule["match"]; conditions: Condition
           </select>
           <Values condition={condition} isNew={was && ((value) => !was.some((one) => one.fact === condition.fact && one.values.includes(value)))} onChange={(values) => set(at, { ...condition, values })} />
           {(!only || conditions.length > 1) && <BinButton remove word="Remove" what={`condition ${factInfo(condition.fact)?.word ?? at + 1}`} onDelete={() => onChange({ conditions: conditions.filter((_, index) => index !== at) })} />}
+          {PLAY_FACTS.includes(condition.fact) && <PlayerNote className="condition-note" />}
           {condition.cleared && <FieldError>{condition.cleared}</FieldError>}
           {props.refusedAt(at).map((error) => (
             <FieldError key={error.field}>{error.message}</FieldError>

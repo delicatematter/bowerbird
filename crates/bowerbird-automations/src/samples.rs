@@ -37,6 +37,8 @@ pub struct SampleOutcome {
     /// The one the event is about; null for the film or the whole show.
     pub season: Option<u32>,
     pub detail: String,
+    /// Its event is of what is held, and no player lists it: no condition on plays holds.
+    pub plays_unknown: bool,
     pub trigger: Trigger,
     /// Empty when it would change and send nothing.
     pub actions: Vec<Action>,
@@ -183,27 +185,37 @@ fn held(
     }
 }
 
-/// How far what `event` is about came, and its last play: `Finished airing, never played`. Nothing
-/// of the plays where no player lists it.
+/// What `event` is about, as it is held.
+fn held_of(event: &AutomationEvent) -> &HeldValues {
+    (event.season.as_ref()).map_or(&event.title.held, |season| &season.held)
+}
+
+/// How far what `event` is about came, when it was added, its last play and its size: `Finished
+/// airing, added 400 days ago, never played, 45 GB`. Nothing of the plays where no player lists it.
 pub fn held_words(event: &AutomationEvent) -> String {
-    let (came, held) = match &event.season {
-        Some(season) if season.ongoing => ("ongoing", &season.held),
-        Some(season) => ("finished airing", &season.held),
-        None => (
-            event.title.status.as_deref().unwrap_or_default(),
-            &event.title.held,
-        ),
+    let held = held_of(event);
+    let came = match &event.season {
+        Some(season) if season.ongoing => "ongoing",
+        Some(_) => "finished airing",
+        None => event.title.status.as_deref().unwrap_or_default(),
     };
+    let ago = |days: u32| match days {
+        0 => "today".to_owned(),
+        1 => "1 day ago".to_owned(),
+        days => format!("{days} days ago"),
+    };
+    let added =
+        (held.days_since_added).map_or_else(String::new, |days| format!("added {}", ago(days)));
+    let size = (held.size_gb.filter(|size| *size > 0.0))
+        .map_or_else(String::new, |size| format!("{size} GB"));
     let play = match (held.episodes_played, held.days_since_played) {
         (None, _) => String::new(),
         (Some(0), _) => "never played".to_owned(),
         (Some(_), None) => "played".to_owned(),
-        (Some(_), Some(0)) => "last play today".to_owned(),
-        (Some(_), Some(1)) => "last play 1 day ago".to_owned(),
-        (Some(_), Some(days)) => format!("last play {days} days ago"),
+        (Some(_), Some(days)) => format!("last play {}", ago(days)),
     };
-    let said = [came, &play].map(str::to_owned);
-    let said = said.into_iter().filter(|one| !one.is_empty());
+    let said = [came, &added, &play, &size].into_iter();
+    let said = said.filter(|one| !one.is_empty());
     let said = said.collect::<Vec<_>>().join(", ");
     let mut letters = said.chars();
     (letters.next()).map_or_else(String::new, |first| {
@@ -381,6 +393,8 @@ pub fn test(
             kind: sample.kind,
             name: sample.name,
             year: sample.year,
+            plays_unknown: sample.event.trigger.is_enumerated()
+                && held_of(&sample.event).episodes_played.is_none(),
             season: sample.event.season.map(|season| season.number),
             detail: sample.detail,
             trigger: sample.event.trigger,

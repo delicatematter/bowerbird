@@ -9146,7 +9146,7 @@ button.bin-button:active {
   width: var(--text-box);
 }
 
-.rule-condition > .field-error {
+.rule-condition > :is(.field-error, .condition-note) {
   grid-column: 1 / -1;
 }
 

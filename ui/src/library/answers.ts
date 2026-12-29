@@ -224,8 +224,8 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; draft?: Au
     code: draft?.code ?? 'fn run(it) {\n    [tag_add("family")]\n}\n',
     error: null,
     events: [
-      { trigger: "title.identified", kind: "film", name: "Metropolis", year: 1927, season: null, detail: "Drama", actions: [] },
-      { trigger: "title.metadata_refreshed", kind: "show", name: "Copper Street", year: 2012, season: null, detail: "Family", actions: [{ action: "tag_add", tag: "family" }] },
+      { trigger: "title.identified", kind: "film", name: "Metropolis", year: 1927, season: null, detail: "Drama", plays_unknown: false, actions: [] },
+      { trigger: "title.metadata_refreshed", kind: "show", name: "Copper Street", year: 2012, season: null, detail: "Family", plays_unknown: false, actions: [{ action: "tag_add", tag: "family" }] },
     ],
     functions: [],
   }),

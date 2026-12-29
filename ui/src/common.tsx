@@ -453,13 +453,19 @@ export function useLibraryConfig() {
   );
 }
 
-/** A Jellyfin or a Plex syncs watch data: only then do the Library's Never watched filter and Last watched sort exist. */
-export function useWatchSync(): boolean {
+/** Whether a Jellyfin or a Plex says what was played: `off` with one connected that syncs no watch data; undefined while not known. */
+export function usePlayer(): "none" | "off" | "syncs" | undefined {
   const jellyfin = useLoad("config_list:jellyfin_sink", () => call<ConfigListOutput>("config_list", { kind: "jellyfin_sink" }), configApplied);
   const plex = useLoad("config_list:plex_server", () => call<ConfigListOutput>("config_list", { kind: "plex_server" }), configApplied);
   const syncs = (item: Item) => item.errors.length === 0 && (item.item as { sync_watch_data?: boolean } | undefined)?.sync_watch_data === true;
-  return [jellyfin, plex].some((loaded) => loaded.status === "ready" && loaded.value.kinds.some((kind) => kind.items.some(syncs)));
+  const items = [jellyfin, plex].flatMap((loaded) => (loaded.status === "ready" ? loaded.value.kinds.flatMap((kind) => kind.items) : []));
+  if (items.some(syncs)) return "syncs";
+  if (jellyfin.status !== "ready" || plex.status !== "ready") return undefined;
+  return items.length > 0 ? "off" : "none";
 }
+
+/** Only while watch data syncs do the Library's Never watched filter and Last watched sort exist. */
+export const useWatchSync = (): boolean => usePlayer() === "syncs";
 
 /**
  * An operation's refusal, its whole message as text, never behind a `?` (design language rule 30). Its `hint`
