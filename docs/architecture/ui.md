@@ -113,19 +113,15 @@ A page never works out new data from a message. It checks if the message names s
 ## Words
 
 ### Words on pages
-**Chose:** a page reads like a control panel. It shows names, states, numbers, times and actions, and does not narrate.
+**Chose:** the words follow [D1](../design-principles.md#d1-same-thing-same-way), [D2](../design-principles.md#d2-only-what-helps-you-act), [D5](../design-principles.md#d5-facts-not-prose) and [D8](../design-principles.md#d8-controls-say-what-they-do). Beside them:
 
-- One state has one word everywhere. A count says what it counts: "0 Wants".
-- A reason is a short phrase with its numbers. What was a sentence becomes a labeled value, a column or a short reason.
+- A count says what it counts: "0 Wants".
+- A fact that would take a sentence becomes a labeled value, a column or a short reason.
 - When no operation gives a value, the page leaves it out, and an issue asks for it.
 - A line never ends on a separator (`dotJoined`). Two times side by side each say what they measure.
-- A button is a verb and an object.
 - Two things stay sentences: an error a person must act on, and what a destructive action will do.
 - An error shows its whole message, and a link where the page knows the fix. An operation's name and an error's `hint` are for agents, so no page shows them.
 - An error beside a control has no room. It shows its kind, with the message behind a question mark (`errorWords`).
-
-**Over:** sentences that explain the page to its reader.
-**Because:** a page is where a person sees a value and acts on it, and sentences hide the value.
 
 How to word a text is in [writing.md](../conventions/writing.md).
 
@@ -212,8 +208,8 @@ A list with nothing at all shows no filter, sort or tab. Two pages keep their ta
 
 ## Layout
 
-### Desktop first; a phone only must not scroll sideways
-**Chose:** pages are laid out for a desktop window. On a phone a page only has to fit.
+### Laptop first; on a phone everything works
+**Chose:** a page must look good 1512 and 1728 CSS pixels wide. On a phone every page and action works, and does not have to look good ([D12](../design-principles.md#d12-laptop-first-phones-work)).
 **Over:** a design for each page at 390 px.
 **Because:** work spent on a phone's layout is taken from the desktop one, where the wide tables are used.
 **Revisit if:** most use comes from phones.

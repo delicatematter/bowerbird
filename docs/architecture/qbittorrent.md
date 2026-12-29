@@ -1,6 +1,6 @@
 # qBittorrent
 
-This doc records how Bowerbird works with qBittorrent, one of its two download clients, and what qBittorrent really answers. Read it before you change how a torrent is added, polled or removed, or when a client problem becomes a Warning. qBittorrent's answers differ by version and often say less than they seem to. A wrong guess here loses a Download, refuses good Releases, or deletes files another program owns.
+This doc records how Bowerbird works with qBittorrent, one of its four download clients, and what qBittorrent really answers. Read it before you change how a torrent is added, polled or removed, or when a client problem becomes a Warning. qBittorrent's answers differ by version and often say less than they seem to. A wrong guess here loses a Download, refuses good Releases, or deletes files another program owns.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/qbittorrent-add-dark.svg">
