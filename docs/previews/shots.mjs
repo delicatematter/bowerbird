@@ -15,9 +15,28 @@ const SETTINGS = 1214;
 /** From the heading `word` down, without the menu of Settings. */
 const heading = (word) => `() => { const { left, top } = [...document.querySelectorAll("main h1, main h2")].find((one) => one.textContent.startsWith("${word}")).parentElement.getBoundingClientRect(); return { x: left - 28, y: top + scrollY - 28, width: ${SETTINGS}, height: ${SETTINGS * HIGH} }; }`;
 
+/** The Automations a person made, by id, with the URL that takes their webhooks. */
+const automationsOf = (home) => ({
+  classics: { name: "Classics", triggers: ["title.metadata_refreshed"], description: "Puts them on one shelf", form: { conditions: [{ fact: "kind", test: "is", values: ["film"] }, { fact: "year", test: "to", values: ["1969"] }], add: ["classic"] } },
+  "now-downloading": { name: "Now downloading", triggers: ["title.download_started"], description: "Shows it on the hall screen", form: { webhook: true }, webhook: { url: `${home}/hall-screen` } },
+  "stalled-downloads": { name: "Stalled downloads", triggers: ["title.download_stalled"], form: { webhook: true }, webhook: { url: `${home}/stalled` } },
+  "movie-night": { name: "Movie night", triggers: ["title.placed"], description: "Blinks the living room lamp", form: { conditions: [{ fact: "kind", test: "is", values: ["film"] }], webhook: true }, webhook: { url: `${home}/lamp` } },
+  "new-shows": { name: "New shows", triggers: ["title.requested"], form: { conditions: [{ fact: "kind", test: "is", values: ["show"] }], webhook: true }, webhook: { url: `${home}/shows` } },
+});
+
+/** Puts them after the first of the ten that come with Bowerbird. */
+async function automate({ call, others }) {
+  const { kinds } = await call("config_list", { kind: "automation" });
+  const made = Object.entries(automationsOf(others.home)).map(([id, item], at) => ({ kind: "automation", id, item: { ...item, priority: at + 2 } }));
+  const moved = kinds[0].items.filter(({ item }) => item.priority > 1).map(({ id, item }) => ({ kind: "automation", id, item: { ...item, priority: item.priority + made.length }, was: item }));
+  const { errors } = await call("settings_save", { config: [...made, ...moved] });
+  if (errors?.length) throw new Error(`the Automations were refused: ${JSON.stringify(errors)}`);
+}
+
 /** What must have happened in an app before its pictures. */
 export const ready = {
-  async active({ call, titles }) {
+  async active({ call, others, titles }) {
+    await automate({ call, others });
     // Searched one a minute by itself; asked for, at once. Wants shows the last one searched first.
     for (const { id, state } of titles.toReversed()) if (state === "downloading" || state === "wanted") await call("title_search", { title_id: id });
     const wanted = titles.filter(({ state }) => state === "downloading").length;
@@ -42,6 +61,22 @@ export const ready = {
 const type = (field, text) => `(() => { const box = document.querySelector('${field}'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(box, ${JSON.stringify(text)}); box.dispatchEvent(new Event("input", { bubbles: true })); })()`;
 const press = (word) => `[...document.querySelectorAll("button")].find((one) => one.textContent.trim() === "${word}").click()`;
 
+/** Tests an Automation on a film and a show of the Library, and leaves out the test events that come with Bowerbird. */
+async function tryOn(on) {
+  const names = ["The Velvet Locksmith", "Low Orbit Diner"];
+  const row = (name) => `[...document.querySelectorAll("main tbody tr")].find((one) => one.textContent.includes("${name}"))`;
+  for (const name of names) {
+    await on.until(`!!document.querySelector('[aria-label="Add Title"]')`, "the test events");
+    await on.run(type('[aria-label="Add Title"]', name));
+    await on.until(`[...document.querySelectorAll("datalist option")].some((one) => one.value.startsWith("${name}"))`, name);
+    await on.run(`document.querySelector('[aria-label="Add Title"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+    await on.until(`!!${row(name)}`, `the test event of ${name}`);
+  }
+  await on.run(press("Test"));
+  await on.until(`${row(names[0])}.textContent.includes("Send webhook")`, "the test");
+  await on.run(`for (const one of document.querySelectorAll("main tbody tr")) one.hidden = !one.textContent.includes("From your Library")`);
+}
+
 async function connect(on) {
   await on.until(`!!document.querySelector('[aria-label="Radarr url"]')`, "the Import step");
   for (const [name, port] of [["Radarr", 7878], ["Sonarr", 8989]]) {
@@ -62,6 +97,8 @@ export const SHOTS = [
   { name: "profiles", published: true, path: "/settings/tuner", width: SETTINGS, clip: heading("Profiles") },
   { name: "title", published: true, path: titled("Tidewatch County"), clip: from(110) },
   { name: "media-paths", published: true, path: "/settings/storage", width: SETTINGS, clip: heading("Storage") },
+  { name: "automations", published: true, path: "/settings/automations", width: SETTINGS, clip: heading("Automations") },
+  { name: "automation", published: true, path: "/settings/automations/now-downloading", prepare: tryOn, clip: from(205) },
   { name: "wants", path: "/wants", clip: page() },
   { name: "activity", path: "/activity", clip: page() },
   { name: "compare", mode: "shadow", path: "/compare", clip: page() },

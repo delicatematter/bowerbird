@@ -64,7 +64,7 @@ try {
     const app = await startApp(resolve(given.app), folder, mode === "setup" ? undefined : { server: { mode }, qbittorrent: { url: others.qbittorrent }, ...(mode === "shadow" && { compare: Object.fromEntries(["radarr", "sonarr"].map((app) => [app, { url: others[app], api_key: `compare.${app}.api_key` }])) }) });
     running.push({ close: app.stop });
     // What a page says of this machine is said of a server instead.
-    const said = [[media, "/media"], [others.qbittorrent, "http://qbittorrent:8080"], [others.radarr, "http://radarr:7878"], [others.sonarr, "http://sonarr:8989"], [others.tin, "https://tin-harbour.example"], [others.lamp, "https://lamp-room.example"]];
+    const said = [[media, "/media"], [others.qbittorrent, "http://qbittorrent:8080"], [others.radarr, "http://radarr:7878"], [others.sonarr, "http://sonarr:8989"], [others.tin, "https://tin-harbour.example"], [others.lamp, "https://lamp-room.example"], [others.home, "https://home.example"]];
     const answer = async ({ request, responseStatusCode }, bodyOf) => {
       if (request.url.startsWith(POSTERS_URL)) return { type: "image/webp", body: readFileSync(join(POSTERS, request.url.slice(POSTERS_URL.length))) };
       if (responseStatusCode === undefined) {

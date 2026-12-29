@@ -1,4 +1,4 @@
-// Stand-ins for what Bowerbird talks to, on this machine only: a download client, two Trackers, a Radarr and a Sonarr.
+// Stand-ins for what Bowerbird talks to, on this machine only: a download client, two Trackers, a Radarr, a Sonarr and what takes a webhook.
 // They answer in the form of the real ones, about the made-up Titles.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -169,7 +169,7 @@ function arr(name, library, plain) {
 /** `only`: the Titles the Trackers list; all when left out. `plain`: Radarr and Sonarr have one root folder each. */
 export async function startStandIns(library, { only, plain } = {}) {
   const listed = (name) => LISTED[name].filter(([title]) => !only || title in only);
-  const [qbittorrent, tin, lamp, radarr, sonarr] = await Promise.all([client(library), tracker(listed("tin-harbour")), tracker(listed("lamp-room")), arr("Radarr", library, plain), arr("Sonarr", library, plain)]);
-  const all = { qbittorrent, tin, lamp, radarr, sonarr };
+  const [qbittorrent, tin, lamp, radarr, sonarr, home] = await Promise.all([client(library), tracker(listed("tin-harbour")), tracker(listed("lamp-room")), arr("Radarr", library, plain), arr("Sonarr", library, plain), listen(() => ({}))]);
+  const all = { qbittorrent, tin, lamp, radarr, sonarr, home };
   return { ...Object.fromEntries(Object.entries(all).map(([name, { url }]) => [name, url])), close: () => Object.values(all).forEach((one) => one.close()) };
 }
