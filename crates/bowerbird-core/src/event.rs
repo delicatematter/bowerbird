@@ -110,7 +110,8 @@ pub enum Event {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
-        /// `tagged <new> · untagged <gone>`, each only when some are.
+        /// `tagged <new> · untagged <gone> · not added <too long>: at most 40 characters`, each
+        /// only when some are.
         change: String,
     },
     /// A refresh changed what a person sees of the Title.
@@ -119,7 +120,8 @@ pub enum Event {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
-        /// `renamed from <old> · tagged <new> · untagged <gone> · new poster`, only what changed.
+        /// `renamed from <old> · tagged <new> · untagged <gone> · not added <too long>: at most 40
+        /// characters · new poster`, only what changed.
         change: String,
     },
     /// The Title's match changed: one a scan found was matched, it needs a match, its Kind or ids

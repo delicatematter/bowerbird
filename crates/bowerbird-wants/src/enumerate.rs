@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use bowerbird_automations::{Automation, AutomationEvent, Run, Step, Trigger};
+use bowerbird_automations::{Automation, AutomationEvent, Run, Step, Trigger, too_long};
 use bowerbird_core::condition::{HeldValues, SeasonValues, gigabytes};
 use bowerbird_core::id::{AutomationId, TitleId};
 use bowerbird_core::store::{StoreError, event_log};
@@ -231,7 +231,7 @@ pub fn enumerate(
         }
     }
     let after = title.title();
-    let change = want::tags_changed(&before, &after);
+    let change = want::tags_changed(&before, &after, &too_long(&done.runs));
     if !change.is_empty() {
         want::write_title(connection, &title)?;
         let event = Event::TitleTagsUpdated {
@@ -489,11 +489,13 @@ mod tests {
                 c,
                 "tag",
                 &["season.enumerated"],
-                r#"fn run(event) { [tag_add("s" + event.season.number)] }"#,
+                r#"fn run(event) { [tag_add("s" + event.season.number), tag_add(["an-episode-guide-of-more-than-forty-characters"])] }"#,
             );
             let logged = pass(c).1;
             assert!(
-                matches!(&logged[..], [one] if matches!(&one.event, Event::TitleTagsUpdated { .. })),
+                matches!(&logged[..], [one] if matches!(&one.event,
+                    Event::TitleTagsUpdated { change, .. }
+                        if change.matches("an-episode-guide-of-more-than-forty-characters").count() == 1)),
                 "{logged:?}"
             );
             assert_eq!(want::title(c, &id).unwrap().tags.len(), 3);

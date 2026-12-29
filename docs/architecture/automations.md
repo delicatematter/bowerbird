@@ -183,7 +183,7 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 **Revisit if:** a field must be there for every Title at once.
 
 ### A Tag a person adds holds at most 40 characters, checked only where it is added
-**Chose:** `title_update`, `title_create`, a List and an Automation refuse a Tag over 40 characters in its saved form. Reading a Tag and an Import's labels are not limited. The page's `tagOf` writes the same form as Rust's `Tag::new`.
+**Chose:** `title_update`, `title_create`, a List and an Automation refuse a Tag over 40 characters in its saved form. A fact's Tag past the limit is left out of a run and told of, as nobody typed it and the rest of the run is still right. Reading a Tag and an Import's labels are not limited. The page's `tagOf` writes the same form as Rust's `Tag::new`.
 **Over:** the limit inside `Tag::new`; the page sending what was typed and showing the saved form after.
 **Because:** a check on read would stop a stored longer Tag from decoding, and an Import refusing a label would drop the item. Showing the saved form before Add is the only way a person sees the rewrite in time, and asking the server on every key costs a round trip per key.
 **Revisit if:** a longer Tag from an Import is a problem in practice, or the page's form and the saved one differ for a Tag in use.

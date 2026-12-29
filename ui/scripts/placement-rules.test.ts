@@ -1,7 +1,8 @@
 // pnpm check
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { addedId, hasTag, kindSwitched, lacking, lastFor, libraryChanges, libraryWithout, movedPast, put, stepPast, tagSuggestions, tagsFitting, tagsOf, tagsText } from "../src/placement-rules.ts";
+import { addedId, hasTag, kindSwitched, lacking, lastFor, libraryChanges, libraryWithout, movedPast, put, stepPast, TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong, tagsFitting, tagsOf, tagsText } from "../src/placement-rules.ts";
 
 /** A Media path that takes the Kinds of its letters: `f` films, `s` shows. */
 const path = (id: string, kinds: string, ...tags: string[]) => ({
@@ -11,6 +12,14 @@ const path = (id: string, kinds: string, ...tags: string[]) => ({
   ...(tags.length > 0 && { tags: tags.map((tag) => [tag]) }),
 });
 const ids = (list: { id: string }[]) => list.map((entry) => entry.id);
+
+test("a Tag has the form and the limit Rust gives it", () => {
+  const cases = JSON.parse(readFileSync(new URL("../../crates/bowerbird-core/src/tag_forms.json", import.meta.url), "utf8")) as { max_chars: number; forms: [string, string | null][] };
+  for (const [raw, form] of cases.forms) assert.equal(tagOf(raw), form ?? "", raw);
+  assert.equal(TAG_MAX_CHARS, cases.max_chars);
+  // Characters, not UTF-16 units: each of these is two.
+  assert.deepEqual([0, 1].map((more) => tagTooLong("𠮷".repeat(cases.max_chars + more))), [false, true]);
+});
 
 test("a Media path moved past another lands just before or just after it", () => {
   const order = ["standup", "series", "movies", "kids"];

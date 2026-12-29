@@ -2,6 +2,8 @@
 import { Fragment, type ReactNode } from "react";
 import { ACTIONS, type AutomationForm } from "./automations";
 import { factInfo, tagFactWord, takesOne, testWord, valueWord, type Rule } from "./conditions";
+import { TAG_MAX_CHARS } from "./placement-rules";
+import { NOT_ADDED_LABEL } from "./words";
 
 const Quiet = ({ children }: { children: string }) => <span className="tone-info">{children}</span>;
 
@@ -44,8 +46,8 @@ export function RuleIf({ rule }: { rule: Rule }) {
 }
 
 /** Each action by the name its menu gives it. */
-export function RuleThen({ rule, webhook }: { rule: Pick<AutomationForm, "add" | "add_facts" | "remove" | "cleanup_mark">; webhook?: ReactNode }) {
-  const { add = [], add_facts = [], remove = [], cleanup_mark } = rule;
+export function RuleThen({ rule, webhook }: { rule: Pick<AutomationForm, "add" | "add_facts" | "remove" | "cleanup_mark"> & { /** Tags a test left out. */ too_long?: string[] }; webhook?: ReactNode }) {
+  const { add = [], add_facts = [], remove = [], too_long = [], cleanup_mark } = rule;
   return (
     <span className="rule-lines">
       {add.length + add_facts.length > 0 && (
@@ -63,6 +65,12 @@ export function RuleThen({ rule, webhook }: { rule: Pick<AutomationForm, "add" |
         <span className="media-line">
           <Quiet>{ACTIONS.remove}</Quiet>
           <RuleTags tags={remove} />
+        </span>
+      )}
+      {too_long.length > 0 && (
+        <span className="media-line">
+          <Quiet>{`${NOT_ADDED_LABEL}: at most ${TAG_MAX_CHARS} characters`}</Quiet>
+          <RuleTags tags={too_long} />
         </span>
       )}
       {cleanup_mark && <Quiet>{ACTIONS.cleanup_mark}</Quiet>}

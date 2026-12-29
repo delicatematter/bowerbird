@@ -40,7 +40,7 @@ pub struct SampleOutcome {
     /// Its event is of what is held, and no player lists it: no condition on plays holds.
     pub plays_unknown: bool,
     pub trigger: Trigger,
-    /// Empty when it would change and send nothing.
+    /// Empty when it would change, send and leave out nothing.
     pub actions: Vec<Action>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<ScriptError>,
