@@ -1,6 +1,6 @@
 # Dependencies
 
-The reason behind each direct dependency. Taking one on adds risk in return for the work it saves ([invariant 11](../INVARIANTS.md)), so none is here without its reason. Read it before you add, replace or remove a crate, an npm package or a CI tool. Without it, nobody could tell a needed dependency from a forgotten one.
+The reason behind each direct dependency. Taking one on adds risk in return for the work it saves ([invariant 11](../INVARIANTS.md)), so none is here without its reason. Read it before you add, replace or remove a crate, an npm package or a CI tool. Without it, nobody could tell a needed dependency from a forgotten one. The principles behind how Bowerbird is built are in [engineering-principles.md](engineering-principles.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/dependencies-dark.svg">

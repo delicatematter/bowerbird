@@ -1,6 +1,6 @@
 # Release
 
-How a Bowerbird version gets its number, and how a release is cut. Read it before you cut a release or change the version in `Cargo.toml`. A wrong edit there breaks every locked build, and a missed one leaves the relay unable to tell which installs understand it.
+How a Bowerbird version gets its number, and how a release is cut. Read it before you cut a release or change the version in `Cargo.toml`. A wrong edit there breaks every locked build, and a missed one leaves the relay unable to tell which installs understand it. The principles behind how Bowerbird is built are in [engineering-principles.md](engineering-principles.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/release-dark.svg">
