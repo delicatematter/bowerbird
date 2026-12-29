@@ -898,16 +898,18 @@ pub(crate) fn cancel_put_off(connection: &Connection, kinds: &Kinds) -> Result<(
     Ok(())
 }
 
-/// The next Tasks of `takes`, `background` or not, that may start at `now`, at most `limit`, now
-/// running, for a worker other than the Task worker: one asked to run now, then first look-ups, each in the order queued, then those put off. They hold
-/// no place and no Title. One worker runs a kind and takes more once these ended, so a running one
-/// is left over from an end that could not be stored, and runs again.
+/// The next Tasks of `takes`, `background` or not, that may start at `now`, at most `limit` with
+/// those `at_work`, now running, for a worker other than the Task worker: one asked to run now,
+/// then first look-ups, each in the order queued, then those put off. They hold no place and no
+/// Title. One worker runs a kind and names the ones it still runs `at_work`, so any other running
+/// one is left over from an end that could not be stored, and runs again.
 pub(crate) fn take_apart(
     connection: &mut Connection,
     kinds: &Kinds,
     background: bool,
     takes: &[&str],
-    limit: u32,
+    at_work: &[TaskId],
+    limit: usize,
     now: i64,
 ) -> Result<Vec<TaskRecord>, StoreError> {
     let transaction = connection.transaction()?;
@@ -921,12 +923,15 @@ pub(crate) fn take_apart(
                  AND json_extract(body, '$.state') IN ('queued', 'running')
                  AND json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?2))
                  AND coalesce(json_extract(body, '$.not_before'), '') <= ?3
+                 AND id NOT IN (SELECT value FROM json_each(?6))
              ORDER BY coalesce(json_extract(body, '$.run_now'), 0) DESC,
                  json_extract(body, '$.change.kind') = ?4 DESC,
                  coalesce(json_extract(body, '$.not_before'), ''), id LIMIT ?5",
         )?;
         let takes = serde_json::json!(takes).to_string();
-        let asked = params![run, takes, at, TITLE_LOOKUP, limit];
+        let free = u32::try_from(limit.saturating_sub(at_work.len())).unwrap_or(u32::MAX);
+        let at_work = serde_json::json!(at_work).to_string();
+        let asked = params![run, takes, at, TITLE_LOOKUP, free, at_work];
         decoded(statement.query_map(asked, pair)?)?
     };
     for task in &mut tasks {
@@ -3252,7 +3257,7 @@ mod tests {
     }
 
     /// The Task worker takes no webhook, asked to run now or not, and eight that are sent hold none
-    /// of its places.
+    /// of its places. The ninth goes once one of the eight ended.
     #[tokio::test]
     async fn webhooks_are_sent_apart_and_hold_no_place() {
         let dir = tempfile::tempdir().unwrap();
@@ -3272,8 +3277,15 @@ mod tests {
                 webhooks[0].run_now = true;
                 queue(c, &kinds, &webhooks)?;
                 assert!(take_next(c, &kinds, 0)?.is_none());
-                let sent = take_apart(c, &kinds, false, &[WEBHOOK_SEND], 8, 0)?;
+                let sent = take_apart(c, &kinds, false, &[WEBHOOK_SEND], &[], 8, 0)?;
                 assert_eq!(sent.len(), 8);
+                let mut at_work: Vec<_> = sent.iter().map(|task| task.id.clone()).collect();
+                let more = |c: &mut Connection, at_work: &[TaskId]| {
+                    take_apart(c, &kinds, false, &[WEBHOOK_SEND], at_work, 8, 0)
+                };
+                assert!(more(c, &at_work)?.is_empty(), "eight at work");
+                end(c, &at_work.remove(0), Ok(None))?;
+                assert_eq!(more(c, &at_work)?.len(), 1, "the ninth, in the free place");
                 queue(c, &kinds, &[task("title.remove")])?;
                 let next = take_next(c, &kinds, 0)?.unwrap();
                 assert_eq!(next.change.kind, "title.remove");

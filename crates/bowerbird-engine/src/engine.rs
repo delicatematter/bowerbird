@@ -2626,7 +2626,7 @@ impl Engine {
         let kinds = self.kinds();
         let next = (self.inner.store)
             .call(move |c| {
-                task::take_apart(c, &kinds, true, &[TITLE_LOOKUP, TITLE_REFRESH], 1, now)
+                task::take_apart(c, &kinds, true, &[TITLE_LOOKUP, TITLE_REFRESH], &[], 1, now)
             })
             .await?;
         let Some(task) = next.into_iter().next() else {
