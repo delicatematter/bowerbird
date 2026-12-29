@@ -672,6 +672,12 @@ select,
   cursor: pointer;
 }
 
+/* A box to type in that opens a list. */
+input[aria-haspopup="listbox"] {
+  padding-right: 34px;
+  background: var(--sunken) var(--chevron) right 12px center no-repeat;
+}
+
 /* A box with suggestions (`<datalist>`) opens them by the select's chevron, not Chrome's filled triangle. */
 input[list]::-webkit-calendar-picker-indicator {
   width: 10px;
