@@ -1008,6 +1008,17 @@ fn open_in(
     decoded(statement.query_map(params![run.as_str(), kind], pair)?)
 }
 
+/// Whether a Task of one of `kinds` is queued or running.
+pub(crate) fn has_open(connection: &Connection, kinds: &[&str]) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM task
+             WHERE json_extract(body, '$.state') IN ('queued', 'running')
+                 AND json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?1)))",
+        [serde_json::to_string(kinds)?],
+        |row| row.get(0),
+    )?)
+}
+
 /// When the Title's last Task of `kind` was canceled, Unix seconds; None when it was not.
 pub(crate) fn canceled_at(
     connection: &Connection,

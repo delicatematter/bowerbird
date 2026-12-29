@@ -95,6 +95,30 @@ An Automation for finished shows nobody wants more of: at `title.enumerated`, `w
 **Over:** a check at each read; ending it on the next pass of `enumerate`.
 **Because:** an approval left behind would hold for a file that comes later.
 
+### Bowerbird deletes when room is needed, one unit at a time
+**Chose:** every 30 seconds `Engine::clean_up` reads which Media paths need room, and queues one Task that deletes the film or season added first. A Title with several seasons is several units, so a show gives up only what is needed. The next look reads the free space again.
+**Over:** a plan of everything that goes, worked out once; deleting at the approval.
+**Because:** the disk decides after each delete, so nothing goes that a smaller number would have covered.
+
+- `cleanup::next` picks, and takes only what it is given: what is approved, the bytes spent, the limit, and what stops a unit. The look and the Task call the same function, so the Task cannot delete what the look would not.
+- A unit larger than what is left of `cleanup.delete_at_most` is passed over. A season is never cut in half.
+- Why a unit was passed over is kept in memory from the last look, with how much of the limit was used. `cleanup_list` serves them as `not_deleted` and `limit`. In Shadow the look picks nothing: `shadow` is the reason of all that room is needed for.
+
+### It never waits for the space to come back
+**Chose:** a delete that frees nothing is followed by the next one at once, up to `cleanup.delete_at_most`.
+**Over:** waiting for free space to rise; counting only what was freed.
+**Because:** a file that still seeds has a second name, and on ZFS a snapshot holds the blocks. A wait would then stop Cleanup for good. The limit is what holds it.
+
+### The limit counts rows of its own
+**Chose:** `cleanup_deleted` has a row for each delete, written in the transaction that lets the files go and marked `ended` in the one that logs the Event. Rows older than a week go.
+**Over:** summing the Events.
+**Because:** `pruning.keep_activity` can be shorter than the limit's week, and a restart between the commit and the delete needs to know what was in hand. `end_cut_short` ends such a row at the next look: it deletes nothing more, and the limit counts what went.
+
+### A Title left with nothing is removed
+**Chose:** when the delete took the last live file and nothing is wanted, `remove_emptied` calls `want::remove_title`, the same as a person's Remove, by `bowerbird`. It is an [exception to B1](../behavior-principles.md#b1-no-hidden-behavior).
+**Over:** leaving the Title; removing any Title without files.
+**Because:** an empty entry nobody wants is work for a person. Where a person deleted the files or took Wanted off, they know the Title is there, and it stays.
+
 ## Webhooks
 
 What a receiver gets and checks is in [webhooks.md](../webhooks.md).

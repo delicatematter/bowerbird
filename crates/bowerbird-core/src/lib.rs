@@ -62,7 +62,9 @@ pub use config::{
     ChangedValue, ConfigAction, ConfigChange, ConfigKind, InSave, KindReceiver, RemoveRefusedOf,
     SaveItems, ValidationError,
 };
-pub use event::{ChosenWhy, Event, MatchedFile, ReplacedFile, WebhookSave, WebhookSaveChange};
+pub use event::{
+    ChosenWhy, CleanupReason, Event, MatchedFile, ReplacedFile, WebhookSave, WebhookSaveChange,
+};
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
@@ -87,7 +89,7 @@ pub use reached::Reached;
 pub use refusal_cause::RefusalCause;
 pub use release::{DownloadLink, InfoHash, Release};
 pub use seeding_rule::{RemoveWhen, SeedingRule};
-pub use size::{Percent, Rate, Size};
+pub use size::{Per, Percent, Rate, Size, SizePer};
 pub use span::{Span, duration_words};
 pub use tag::{Tag, TagOrigin};
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};

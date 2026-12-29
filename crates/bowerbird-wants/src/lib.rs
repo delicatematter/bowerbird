@@ -4,6 +4,7 @@ use bowerbird_core::store::{StoreError, Tables};
 use rusqlite::Connection;
 
 pub mod automation;
+pub mod cleaned_up;
 pub mod cleanup;
 pub mod enumerate;
 mod first_start;

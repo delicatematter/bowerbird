@@ -147,43 +147,55 @@ pub fn space(path: &Path) -> std::io::Result<Space> {
 /// cannot be read, or does not answer in [`STATVFS_WAIT`] (a hung network mount), is left out,
 /// so it stalls neither; see [`Statting`].
 pub async fn spaces(library: &Library, statting: &Statting) -> BTreeMap<MediaPathId, Space> {
-    let deadline = tokio::time::Instant::now() + STATVFS_WAIT;
-    let mut reads = Vec::new();
-    for media_path in &library.media_paths {
-        let id = &media_path.id;
-        let path = media_path.path.clone();
-        let started = Instant::now();
-        let oldest = *statting.lock().entry(path.clone()).or_insert(started);
-        // A read still under the wait is a healthy one another caller started: read again.
-        if started.duration_since(oldest) >= STATVFS_WAIT {
-            continue;
+    statting.each(library, |path| space(path).ok()).await
+}
+
+impl Statting {
+    /// What `read` says of each of `library`'s Media paths, as [`spaces`] reads them.
+    pub async fn each<T: Send + 'static>(
+        &self,
+        library: &Library,
+        read: impl Fn(&Path) -> Option<T> + Clone + Send + 'static,
+    ) -> BTreeMap<MediaPathId, T> {
+        let statting = self;
+        let deadline = tokio::time::Instant::now() + STATVFS_WAIT;
+        let mut reads = Vec::new();
+        for media_path in &library.media_paths {
+            let id = &media_path.id;
+            let path = media_path.path.clone();
+            let started = Instant::now();
+            let oldest = *statting.lock().entry(path.clone()).or_insert(started);
+            // A read still under the wait is a healthy one another caller started: read again.
+            if started.duration_since(oldest) >= STATVFS_WAIT {
+                continue;
+            }
+            let (statting, read) = (statting.clone(), read.clone());
+            let read = tokio::task::spawn_blocking(move || {
+                let space = read(&path);
+                let mut running = statting.lock();
+                if running.get(&path) == Some(&oldest) {
+                    running.remove(&path);
+                }
+                space
+            });
+            reads.push((id.clone(), read));
         }
-        let statting = statting.clone();
-        let read = tokio::task::spawn_blocking(move || {
-            let space = space(&path);
-            let mut running = statting.lock();
-            if running.get(&path) == Some(&oldest) {
-                running.remove(&path);
-            }
-            space
-        });
-        reads.push((id.clone(), read));
-    }
-    let mut spaces = BTreeMap::new();
-    for (id, read) in reads {
-        match tokio::time::timeout_at(deadline, read).await {
-            Ok(Ok(Ok(space))) => {
-                spaces.insert(id, space);
-            }
-            // Unreadable or unmounted: `absent()` on the gauge shows it.
-            Ok(Ok(Err(_))) => {}
-            Ok(Err(error)) => tracing::warn!(%error, media_path = %id, "reading free space"),
-            Err(_) => {
-                tracing::warn!(media_path = %id, "reading free space: media path did not answer")
+        let mut spaces = BTreeMap::new();
+        for (id, read) in reads {
+            match tokio::time::timeout_at(deadline, read).await {
+                Ok(Ok(Some(space))) => {
+                    spaces.insert(id, space);
+                }
+                // Unreadable or unmounted: `absent()` on the gauge shows it.
+                Ok(Ok(None)) => {}
+                Ok(Err(error)) => tracing::warn!(%error, media_path = %id, "reading free space"),
+                Err(_) => {
+                    tracing::warn!(media_path = %id, "reading free space: media path did not answer")
+                }
             }
         }
+        spaces
     }
-    spaces
 }
 
 /// Sets each Media path's free bytes from [`spaces`].

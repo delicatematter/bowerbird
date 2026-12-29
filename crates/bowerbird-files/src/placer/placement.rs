@@ -48,7 +48,7 @@ impl Placer for FilePlacer {
 
     fn free_bytes(&self, dir: &Path) -> Option<u64> {
         let stat = rustix::fs::statvfs(dir).ok()?;
-        Some(stat.f_bavail.saturating_mul(stat.f_frsize))
+        free_of(stat.f_blocks, stat.f_bavail, stat.f_frsize)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -76,6 +76,11 @@ impl Placer for FilePlacer {
         }
         .boxed()
     }
+}
+
+/// A filesystem of no size does not say what is free on it.
+fn free_of(blocks: u64, available: u64, block_bytes: u64) -> Option<u64> {
+    (blocks > 0).then(|| available.saturating_mul(block_bytes))
 }
 
 /// Places a small file once by each method inside `dir`, removing what it wrote, and lists
@@ -872,6 +877,14 @@ mod tests {
             .unwrap();
         assert_eq!(dir.library(), ["film.mkv"], "no placing file left");
         (placed, tried.into_inner())
+    }
+
+    /// 5.56: a filesystem that gives no size is not a full one.
+    #[test]
+    fn a_filesystem_of_no_size_does_not_read_as_full() {
+        assert_eq!(free_of(0, 0, 4096), None);
+        assert_eq!(free_of(10, 0, 4096), Some(0));
+        assert_eq!(free_of(10, 2, 4096), Some(8192));
     }
 
     #[test]

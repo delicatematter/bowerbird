@@ -1,4 +1,4 @@
-// Activity > Cleanup: what automations marked, with its approval and Keep.
+// Activity > Cleanup: what automations marked, with its approval and Keep, and what was deleted.
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
@@ -6,16 +6,17 @@ import { Empty, ErrorBox, KindMark, Loading, useLoad } from "../common";
 import { type LiveMessage, useNow } from "../live";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
-import { MoreOnScroll, usePagedList } from "../paged-list";
+import { MoreOnScroll, ScrollBox, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { TableRow } from "../table-row";
-import type { CleanupListOutput, LoggedEvent, Pending } from "../types";
+import type { CleanupListOutput, EventListOutput, LimitUsed, LoggedEvent, Pending, Title } from "../types";
 import { useKeep } from "../use-keep";
-import { cleanupName, dateLabel, daysLabel, deletionWords, seasonLabel, sizeLabel, timeLabel } from "../words";
+import { approvalWords, cleanupName, cleanedUpWhy, dateLabel, daysLabel, deletionWords, KEPT_FROM_CLEANUP, notDeletedWords, seasonLabel, sizeLabel, timeLabel } from "../words";
 
 const CHANGES: LoggedEvent["name"][] = ["title.placed", "title.removed", "title.match_updated", "season.deleted", "media_path.scanned", "config.updated"];
 
-const cleanupChanged = ({ kind, ...change }: LiveMessage) => kind === "event" && "event" in change && (/\.(cleanup_\w+|kept)$/.test(change.event.name) || CHANGES.includes(change.event.name));
+const cleanupChanged = (change: LiveMessage) =>
+  (change.kind === "nudge" && change.nudge.name === "cleanup") || (change.kind === "event" && (/\.(cleanup_\w+|cleaned_up|kept)$/.test(change.event.name) || CHANGES.includes(change.event.name)));
 
 /** How many Titles have a mark nobody approved yet. */
 export function useCleanupWaiting(): number {
@@ -24,18 +25,56 @@ export function useCleanupWaiting(): number {
 }
 
 /** Its mark first, then the name; the state holds the longest wait, the last the two buttons. */
-const COLUMNS: Columns = { name: "cleanup", widths: [null, "110px", "140px", "180px", "clamp(180px, 21vw, 330px)", "178px"] };
+const COLUMNS: Columns = { name: "cleanup", widths: [null, "110px", "140px", "180px", "clamp(180px, 31vw, 480px)", "178px"] };
+
+/** Title, size, when and why; its columns start where Pending's do. */
+const DONE_COLUMNS: Columns = { name: "cleaned-up", widths: [null, "110px", "140px", "calc(180px + clamp(180px, 31vw, 480px) + 178px)"] };
+
+type CleanedUp = Extract<LoggedEvent, { name: "title.cleaned_up" | "season.cleaned_up" }>;
+
+const DONE: CleanedUp["name"][] = ["title.cleaned_up", "season.cleaned_up"];
+
+const isDone = (event: LoggedEvent): event is CleanedUp => (DONE as string[]).includes(event.name);
 
 export function Cleanup() {
-  const list = usePagedList<Pending, CleanupListOutput>({
+  const pending = usePagedList<Pending, CleanupListOutput>({
     key: "cleanup",
     read: (offset, limit) => call<CleanupListOutput>("cleanup_list", { offset, limit }),
     rereadOn: cleanupChanged,
     idOf: ({ title, season }) => `${title.id} ${season ?? ""}`,
     page: 40,
   });
-  if (!list.items) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
-  if (list.items.length === 0) return <Empty title="Nothing marked for cleanup" />;
+  const done = usePagedList<LoggedEvent, EventListOutput>({
+    key: "cleaned-up",
+    read: (offset, limit) => call<EventListOutput>("event_list", { names: DONE, offset, limit }),
+    rereadOn: (change) => change.kind === "event" && isDone(change.event),
+    idOf: ({ id }) => id,
+    page: 40,
+  });
+  const error = pending.error ?? done.error;
+  if (!pending.items || !done.items) return error ? <ErrorBox error={error} /> : <Loading />;
+  // One whose every file stayed deleted nothing.
+  const cleaned = done.items.filter(isDone).filter(({ files }) => files.length > 0);
+  if (pending.items.length === 0 && cleaned.length === 0) return <Empty title="Nothing marked for cleanup" />;
+  const table = (
+    <ColumnTable columns={COLUMNS} className="stack">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>Title</th>
+          <th>Size</th>
+          <Th tip="cleanup.added">Added</Th>
+          <th>Marked for cleanup</th>
+          <Th tip="cleanup.keep">Deletion</Th>
+          <th />
+        </TableRow>
+      </thead>
+      <tbody>
+        {pending.items.map((one) => (
+          <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} limit={pending.last?.limit ?? null} />
+        ))}
+      </tbody>
+    </ColumnTable>
+  );
   return (
     <>
       <ListHead
@@ -45,29 +84,80 @@ export function Cleanup() {
           </>
         }
       />
-      <ColumnTable columns={COLUMNS} className="stack">
-        <thead>
-          <TableRow rowStyle="head">
-            <th>Title</th>
-            <th>Size</th>
-            <Th tip="cleanup.added">Added</Th>
-            <th>Marked for cleanup</th>
-            <Th tip="cleanup.keep">Deletion</Th>
-            <th />
-          </TableRow>
-        </thead>
-        <tbody>
-          {list.items.map((one) => (
-            <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} />
-          ))}
-        </tbody>
-      </ColumnTable>
-      <MoreOnScroll list={list.scroll} />
+      {pending.items.length === 0 ? (
+        <Empty title="Nothing marked for cleanup" />
+      ) : cleaned.length > 0 ? (
+        <ScrollBox list={pending.scroll}>{table}</ScrollBox>
+      ) : (
+        <>
+          {table}
+          <MoreOnScroll list={pending.scroll} />
+        </>
+      )}
+      {cleaned.length > 0 && (
+        <>
+          <ListHead
+            title={
+              <>
+                Cleaned up <Help tip="cleanup.done" about="Cleaned up" />
+              </>
+            }
+          />
+          <ColumnTable columns={DONE_COLUMNS} className="stack">
+            <thead>
+              <TableRow rowStyle="head">
+                <th>Title</th>
+                <th>Size</th>
+                <th>Deleted</th>
+                <th>Reason</th>
+              </TableRow>
+            </thead>
+            <tbody>
+              {cleaned.map((event) => (
+                <DoneRow key={event.id} event={event} />
+              ))}
+            </tbody>
+          </ColumnTable>
+          <MoreOnScroll list={done.scroll} />
+        </>
+      )}
     </>
   );
 }
 
-function Row({ one }: { one: Pending }) {
+/** The film, or the show and season, of a row. */
+function Of({ title, season }: { title: Title; season: number | null }) {
+  return (
+    <span className="event-title">
+      <KindMark kind={title.kind} />
+      <span>
+        <Link to={`/titles/${title.id}`}>{title.name}</Link>
+        {title.year != null && <span className="tone-info"> ({title.year})</span>}
+        {season !== null && ` ${seasonLabel(season)}`}
+      </span>
+    </span>
+  );
+}
+
+function DoneRow({ event }: { event: CleanedUp }) {
+  const now = useNow();
+  return (
+    <TableRow rowStyle="plain" opens>
+      <td>
+        <Of title={event.title} season={event.name === "season.cleaned_up" ? event.season : null} />
+      </td>
+      <td data-label="Size">{sizeLabel(event.bytes)}</td>
+      <td data-label="Deleted">
+        <time dateTime={event.happened_at} title={timeLabel(event.happened_at)}>
+          {daysLabel(event.happened_at, now)}
+        </time>
+      </td>
+      <td data-label="Reason">{cleanedUpWhy(event)}</td>
+    </TableRow>
+  );
+}
+
+function Row({ one, limit }: { one: Pending; limit: LimitUsed | null }) {
   const { title, season, bytes, added_at, marked_at, approved_at } = one;
   const name = cleanupName(title.name, season);
   const now = useNow();
@@ -75,18 +165,11 @@ function Row({ one }: { one: Pending }) {
   return (
     <TableRow rowStyle="plain" opens>
       <td>
-        <span className="event-title">
-          <KindMark kind={title.kind} />
-          <span>
-            <Link to={`/titles/${title.id}`}>{title.name}</Link>
-            {title.year != null && <span className="tone-info"> ({title.year})</span>}
-            {season !== null && ` ${seasonLabel(season)}`}
-          </span>
-        </span>
+        <Of title={title} season={season} />
       </td>
-      {/* In the room of the four, so the row keeps its height (rule 34). */}
+      {/* In the room of the four, or of three beside a note, so the row keeps its height (rule 34). */}
       {keep.refused ? (
-        <td colSpan={4} className="tone-error" role="alert">
+        <td colSpan={one.not_deleted ? 3 : 4} className="tone-error" role="alert">
           {keep.refused}
         </td>
       ) : (
@@ -94,26 +177,31 @@ function Row({ one }: { one: Pending }) {
           <td data-label="Size">{sizeLabel(bytes)}</td>
           <td data-label="Added">{dateLabel(added_at)}</td>
           <td data-label="Marked for cleanup">
-            <time dateTime={marked_at} title={timeLabel(marked_at)}>
-              {daysLabel(marked_at, now)}
-            </time>
-          </td>
-          <td data-label="Deletion">
-            {deletionWords(one, now)}
+            {marked_at && (
+              <time dateTime={marked_at} title={timeLabel(marked_at)}>
+                {daysLabel(marked_at, now)}
+              </time>
+            )}
           </td>
         </>
       )}
+      {(!keep.refused || one.not_deleted) && (
+        <td data-label="Deletion">
+          {one.keep ? <span className="tone-info">{KEPT_FROM_CLEANUP}</span> : deletionWords(one, now)}
+          {one.not_deleted && <div className="cell-note">{notDeletedWords(one.not_deleted, limit)}</div>}
+        </td>
+      )}
       <td className="row-actions">
-        {!approved_at && (
+        {!approved_at && !one.keep && (
           <ButtonSecondary
             label={`Approve ${name}…`}
-            confirm={{ title: `Approve ${name} for cleanup?`, text: `Its files, ${sizeLabel(bytes)}, are deleted permanently when room is needed`, action: "Approve", doing: "Approving…" }}
+            confirm={{ title: `Approve ${name} for cleanup?`, text: approvalWords(one), action: "Approve", doing: "Approving…" }}
             onClick={() => call("cleanup_approve", { title_id: title.id, season })}
           >
             Approve…
           </ButtonSecondary>
         )}
-        <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>
+        {!one.keep && <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>}
       </td>
     </TableRow>
   );

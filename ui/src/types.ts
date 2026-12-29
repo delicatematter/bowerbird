@@ -800,6 +800,9 @@ export type ChosenWhy = {
   decided_by: DecidedBy;
 };
 
+/** Why Bowerbird deleted something approved for cleanup. */
+export type CleanupReason = "low_space" | "no_room_for_download" | "no_room_to_place";
+
 /** What `title_read` says of one mark or Keep. */
 export type CleanupState = {
   /** Null until a person or the timer approves it. */
@@ -2211,6 +2214,14 @@ export type LikelyReplacement = {
   title_id: string;
 };
 
+/** How much of `cleanup.delete_at_most` is used. */
+export type LimitUsed = {
+  /** `cleanup.delete_at_most`. */
+  at_most: SizePer;
+  /** Deleted in the last day or week, whichever `at_most` counts. */
+  bytes: number;
+};
+
 /**
  * A list a person follows, defined in `config/lists/<id>.yaml`. Each film and show on it that
  * Bowerbird does not have becomes a wanted Title.
@@ -2762,6 +2773,25 @@ export type LoggedEvent = {
   /** The Caller, as `Caller` displays. */
   by: string;
   name: "season.kept";
+  season: number;
+  title: Title;
+} | {
+  bytes: number;
+  /** The files deleted, absolute. */
+  files: string[];
+  /** Files that stay on disk, each with why. */
+  kept: string[];
+  name: "title.cleaned_up";
+  reason: CleanupReason;
+  title: Title;
+} | {
+  bytes: number;
+  /** The files deleted, absolute. */
+  files: string[];
+  /** Files that stay on disk, each with why. */
+  kept: string[];
+  name: "season.cleaned_up";
+  reason: CleanupReason;
   season: number;
   title: Title;
 } | {
@@ -3342,6 +3372,9 @@ export type Namesakes = {
   place: number;
 };
 
+/** Why something approved for cleanup stays while room is needed. */
+export type NotDeleted = "shadow" | "over_limit" | "limit_reached" | "not_loaded" | "read_only" | "moving" | "changed" | "shared" | "refused" | "not_found";
+
 /**
  * Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent
  * shows beside its state.
@@ -3464,7 +3497,7 @@ export type PartUpgrade = {
   part_id: PartId;
 };
 
-/** A film, show or season that is marked and has files. */
+/** A film, show or season that is marked and has files, or a season kept under a marked show. */
 export type Pending = {
   /** RFC 3339, UTC: when its newest file came. */
   added_at: string;
@@ -3472,12 +3505,22 @@ export type Pending = {
   approved_at: string | null;
   /** When the timer approves it; null once approved and while the timer is off. */
   approves_at: string | null;
-  /** Of its files, without a show's kept seasons. */
+  /** Of its files, without those of a show's seasons that have a row of their own. */
   bytes: number;
-  marked_at: string;
+  /** A kept season, which its show's mark leaves out. */
+  keep: boolean;
+  /** Null for what is kept. */
+  marked_at: string | null;
+  /** Room is needed, and why the last look did not delete it all the same. Null otherwise. */
+  not_deleted: NotDeleted | null;
   /** Null for the film or the whole show. */
   season: number | null;
   title: Title;
+  /**
+   * What approving a whole show covers beyond this row. Null with no season that has a row of
+   * its own.
+   */
+  whole_show: WholeShow | null;
 };
 
 export type Percent = string;
@@ -4365,7 +4408,7 @@ export type ServedUpstream = {
 };
 
 /** What a Field holds, and so which input edits it. */
-export type Shape = "text" | "integer" | "number" | "switch" | "span" | "size" | "rate" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
+export type Shape = "text" | "integer" | "number" | "switch" | "span" | "size" | "rate" | "size_per" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
 export type ShippedAdapter = {
   id: AdapterId;
@@ -4479,6 +4522,8 @@ export type SiteResponseInput = {
 export type SiteText = string | number;
 
 export type Size = string;
+
+export type SizePer = string;
 
 /** Why a run left a film or show out. */
 export type SkipReason = "no_ids" | "removed" | "files_elsewhere" | "unmonitored" | "nothing_wanted" | "ended" | "locked";
@@ -4864,6 +4909,13 @@ export type TaskChange = {
   title_id: TitleId;
 } | {
   kind: "title.remove";
+  title_id: TitleId;
+} | {
+  kind: "title.clean_up";
+  title_id: TitleId;
+} | {
+  kind: "season.clean_up";
+  season: number;
   title_id: TitleId;
 } | {
   kind: "file.replace";
@@ -5983,6 +6035,16 @@ export type WebhookSave = {
 
 export type WebhookSaveChange = "turned_off" | "url_removed" | "deleted" | "saved";
 
+/** A marked show together with its seasons that have a row of their own. */
+export type WholeShow = {
+  /** Of every file its approval covers: all but those of the kept seasons. */
+  bytes: number;
+  /** The kept seasons, which its approval leaves out. */
+  kept: number[];
+  /** The seasons with a row of their own that its approval covers too. */
+  seasons: number[];
+};
+
 /** An item a save wrote, or would with `plan`. */
 export type Written = {
   action: ConfigAction;
@@ -6144,6 +6206,11 @@ export type CleanupApproveOutput = {
 
 export type CleanupListOutput = {
   items: Pending[];
+  /**
+   * What `limit_reached` and `over_limit` were held against. Null until something approved is
+   * looked at.
+   */
+  limit: LimitUsed | null;
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
   /** Across every page. */
@@ -8691,6 +8758,8 @@ export type Nudge = {
   name: "feedback";
 } | {
   name: "task";
+} | {
+  name: "cleanup";
 } | {
   name: "tuner_search";
   title_id: TitleId;

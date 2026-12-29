@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::id::{JobId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId};
+use bowerbird_core::id::{JobId, MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::want::Seeks;
 use bowerbird_core::{
@@ -25,8 +25,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    ClearedFiles, Engine, JudgedTitle, asks_held, clear_files, delete_cleared, downloading_under,
-    holds_nothing_asked, judge_titles, search_asked_now, search_now, search_unlocked, stops_now,
+    ClearedFiles, Engine, JudgedTitle, asks_held, delete_cleared, downloading_under,
+    holds_nothing_asked, judge_titles, let_go, parts_to_clear, search_asked_now, search_now,
+    search_unlocked, stops_now,
 };
 use crate::job::{self, Job};
 use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
@@ -1061,60 +1062,30 @@ fn delete_seasons(
         });
         return Ok(());
     }
-    let going: Vec<MediaFileId> = (media_file::live_of_title(transaction, title_id)?.into_iter())
-        .filter(|file| (parts.iter().filter(of_seasons)).any(|part| part.id == file.part_id))
-        .map(|file| file.id)
-        .collect();
+    let files = files_of(transaction, title_id, seasons)?;
     let mut refuse = |cause, reason| {
         (written.refused).push(SaveRefusal::file(SavePart::Delete, cause, reason));
     };
-    if engine.inner.mode.is_shadow() && !going.is_empty() {
+    if engine.inner.mode.is_shadow() && !files.is_empty() {
         refuse(MoveRefused::Shadow, String::new());
         return Ok(());
     }
-    let live = media_file::live_of_title(transaction, title_id)?;
-    let shared = |file: &media_file::MediaFile| {
-        live.iter().any(|other| {
-            other.media_path_id == file.media_path_id
-                && other.path == file.path
-                && !going.contains(&other.id)
-        })
-    };
-    let (stays, files): (Vec<_>, Vec<_>) =
-        (files_of(transaction, title_id, seasons)?.into_iter()).partition(|(_, file)| shared(file));
-    let rows: Vec<media_file::MediaFile> = files.iter().map(|(_, file)| file.clone()).collect();
+    let library_config = &engine.inner.library_config;
+    let of_seasons = |part: &Part| part.season.is_some_and(|season| seasons.contains(&season));
     let ClearedFiles {
         cleared,
         deleted,
         kept,
         gone,
-    } = match clear_files(transaction, &engine.inner.library_config, &rows, &going)? {
-        Ok(cleared) => cleared,
+        ..
+    } = match parts_to_clear(transaction, library_config, title_id, of_seasons)? {
+        Ok(going) => let_go(transaction, title_id, going)?,
         Err(absent) => {
             refuse(MoveRefused::Absent, absent.message);
             return Ok(());
         }
     };
-    for (_, file) in stays {
-        let why = "it also holds an episode of another season";
-        written.kept.push(format!("{}: {why}", file.path));
-    }
     written.kept.extend(kept);
-    for file in &gone {
-        let path = std::slice::from_ref(&file.path);
-        media_file::mark_gone(transaction, &file.media_path_id, path)?;
-    }
-    // A file gone from a Part nothing asks for: neither missing nor a Warning.
-    let still = media_file::live_of_title(transaction, title_id)?;
-    for part in parts.iter().filter(of_seasons) {
-        let went = gone
-            .iter()
-            .any(|file| (live.iter()).any(|row| row.part_id == part.id && row.path == file.path));
-        if went && !still.iter().any(|file| file.part_id == part.id) {
-            want::set_part_state(transaction, &part.id, PartState::Skipped)?;
-        }
-    }
-    cleanup::settle(transaction, title_id)?;
     let library = engine.inner.library_config.library();
     for season in seasons {
         let of_season: Vec<PathBuf> = (files.iter())

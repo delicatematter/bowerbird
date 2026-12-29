@@ -74,7 +74,7 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Revisit if:** Plex scans the folder there too.
 
 ### Events carry absolute file paths
-**Chose:** `title.placed`, `title.removed`, `season.deleted` and `title.deduplicated` list their files by absolute path, as the engine worked them out from the Media path.
+**Chose:** `title.placed`, `title.removed`, `season.deleted`, `title.cleaned_up`, `season.cleaned_up` and `title.deduplicated` list their files by absolute path, as the engine worked them out from the Media path.
 **Over:** a Sink that reads media file rows and the Library's Media paths.
 **Because:** an Event is a snapshot. If the Media path moved or the row was replaced since, the Sink would announce the wrong place. A receiver that sees the Library at another path maps it (`path_mappings`).
 

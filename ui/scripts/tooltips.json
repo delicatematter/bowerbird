@@ -110,6 +110,8 @@
   "settings: cleanup.auto_approve": "Approving what is marked, with no person.",
   "settings: cleanup.auto_approve.after": "How long after its mark.",
   "settings: cleanup.auto_approve.enabled": "Approve what is marked, with no person.",
+  "settings: cleanup.delete_at_most": "The most to delete, on all disks together.",
+  "settings: cleanup.free_space_below": "Deletes what is approved while a disk has less free.",
   "settings: compare.radarr": "The Radarr to compare Shadow's film picks with.",
   "settings: compare.radarr.api_key": "Its API key, from its Settings > General.",
   "settings: compare.radarr.url": "Its web address, with its port.",

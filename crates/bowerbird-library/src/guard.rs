@@ -120,6 +120,18 @@ impl Cleared {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// Whether the file now has `bytes`, its recorded size.
+    pub fn has_size(&self, bytes: u64) -> bool {
+        fs::symlink_metadata(&self.path).is_ok_and(|metadata| metadata.len() == bytes)
+    }
+
+    /// Whether this process may take the file's name out of its folder. Changes nothing.
+    pub fn is_deletable(&self) -> bool {
+        use rustix::fs::{Access, access};
+        (self.path.parent())
+            .is_some_and(|folder| access(folder, Access::WRITE_OK | Access::EXEC_OK).is_ok())
+    }
 }
 
 /// What is at a Library path a placement means to put a file at. A placement replaces

@@ -1,5 +1,6 @@
 //! A size as people write it, `700MB`, `40GB`, `1.5TB`, in powers of 1,000 as the pages show
-//! sizes; a Rate is a size per hour of running time, `1.8GB/h`; a Percent is `10%`.
+//! sizes; a Rate is a size per hour of running time, `1.8GB/h`; a SizePer a size per day or week,
+//! `500GB/d`; a Percent is `10%`.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -164,6 +165,64 @@ impl FromStr for Rate {
     }
 }
 
+/// The time a [`SizePer`] counts over, up to now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Per {
+    Day,
+    Week,
+}
+
+impl Per {
+    const ALL: [Self; 2] = [Self::Day, Self::Week];
+
+    const fn letter(self) -> &'static str {
+        match self {
+            Self::Day => "/d",
+            Self::Week => "/w",
+        }
+    }
+
+    pub const fn seconds(self) -> i64 {
+        match self {
+            Self::Day => 86_400,
+            Self::Week => 7 * 86_400,
+        }
+    }
+}
+
+/// At most this Size in any day or week.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizePer {
+    pub size: Size,
+    pub per: Per,
+}
+
+impl SizePer {
+    pub const EXPECTS: &'static str = "a size per day or week, like 500GB/d or 2TB/w";
+}
+
+impl fmt::Display for SizePer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}", self.size, self.per.letter())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", SizePer::EXPECTS)]
+pub struct NotASizePer;
+
+impl FromStr for SizePer {
+    type Err = NotASizePer;
+
+    fn from_str(text: &str) -> Result<Self, NotASizePer> {
+        let (size, per) = (Per::ALL.into_iter())
+            .find_map(|per| Some((text.strip_suffix(per.letter())?, per)))
+            .ok_or(NotASizePer)?;
+        let size = size.parse().map_err(|_| NotASizePer)?;
+        Ok(Self { size, per })
+    }
+}
+
 /// A number with `%`: `10%`, `12.5%`. Never negative.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
 pub struct Percent(f64);
@@ -255,6 +314,7 @@ pub(crate) use written;
 
 written!(Size, r"^[0-9]+(\.[0-9]+)?(TB|GB|MB|KB|B)$");
 written!(Rate, r"^[0-9]+(\.[0-9]+)?(TB|GB|MB|KB|B)/h$");
+written!(SizePer, r"^[0-9]+(\.[0-9]+)?(TB|GB|MB|KB|B)/[dw]$");
 written!(Percent, r"^[0-9]+(\.[0-9]+)?%$");
 
 #[cfg(test)]
@@ -335,6 +395,22 @@ mod tests {
         }
         let bare = serde_json::from_str::<Rate>("1.8").unwrap_err().to_string();
         assert!(bare.contains(Rate::EXPECTS), "a bare number: {bare}");
+    }
+
+    #[test]
+    fn a_size_per_day_or_week_reads_back_as_written() {
+        for (text, bytes, seconds) in [
+            ("500GB/d", 500_000_000_000, 86_400),
+            ("1.5TB/w", 1_500_000_000_000, 604_800),
+            ("0B/d", 0, 86_400),
+        ] {
+            let read: SizePer = text.parse().unwrap();
+            assert_eq!((read.size.bytes(), read.per.seconds()), (bytes, seconds));
+            assert_eq!(serde_json::to_value(read).unwrap(), text);
+        }
+        for wrong in ["500GB", "500GB/h", "500/d", "500GB/day", "/d", "-1GB/d", ""] {
+            assert_eq!(wrong.parse::<SizePer>(), Err(NotASizePer), "{wrong:?}");
+        }
     }
 
     /// An older build's numbers come back as the same f64, so a Level judges as it did.

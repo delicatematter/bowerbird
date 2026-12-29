@@ -39,13 +39,14 @@ A new file replaces the held one only after it passes every check. The old file 
 
 ## What deletes, replaces or moves files
 
-A Library file changes in five cases only:
+A Library file changes in six cases only:
 
 1. A better Release, or one that was picked, replaces it.
 2. A Title is removed while `storage.delete_files_of_removed_titles` is on. It is on by default. Tools: `title_delete`, or a `title.remove` Task.
 3. A move to another Media path. Tools: `title_move`, `title_update` with `media_path_id`, or a `file.move` Task.
 4. One of two files for the same film or episode is kept, and the other is deleted while the setting in case 2 is on. Tool: a `file.keep` Task.
 5. The files of a season no longer wanted are deleted. Tool: `title_update` with `seasons_deleted`. The setting does not matter here.
+6. Cleanup deletes what is approved when room is needed. `cleanup_list` shows what that is, and `cleanup_approve` or the timer approves it.
 
 These can remove a running Download and its files from the download client:
 
@@ -100,7 +101,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `adapter_fixture_keep` | Settings | Stores a site response as a test for an Adapter. | `adapter_fixture_remove` | `adapter_fixture_list` |
 | `adapter_fixture_remove` | Settings | Deletes a stored test response. | No | `adapter_fixture_list` |
 | `cache_clear` | Settings | Empties one cache, or all. The next read asks the source, and the next `metadata_refresh` looks every Title up again. | Not needed | `cache_stats` |
-| `cleanup_approve` | Settings | Approves one film, show or season that an automation marked for cleanup. Deletes nothing. | `title_update` with `keep` or `seasons_kept` | `cleanup_list` |
+| `cleanup_approve` | Settings | Approves one film, show or season that an automation marked for cleanup. Its files are deleted when room is needed. | `title_update` with `keep` or `seasons_kept` | `cleanup_list` |
 | `feedback_add` | Settings | Sends a report about Bowerbird to its makers. Show your user the text and ask first. | No | None |
 | `indexer_test` | Settings | Calls a Tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
 | `install_rotate` | Settings | Gives this install a new id. The old id is lost. | No | None |

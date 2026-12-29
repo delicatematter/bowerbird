@@ -8,6 +8,7 @@ Everything Bowerbird does comes from something a person can see: a setting, a sw
 
 - **Means:** Remux only is a switch on each Level, not a silent rule. An automation's description is its own field, never read from a comment in its code. Activity names who did each thing: a person, an agent or Bowerbird.
 - **Not:** A special case for one kind of show that no page mentions. A convention you have to know. An effect nobody was told about.
+- **Exception:** When Cleanup deletes the last files of a film or show that wants nothing more, Bowerbird removes the film or show too, though no setting says so. Without files and without a want it is only an empty entry, which a person would have to find and remove by hand. Activity names it.
 
 ## B2. Never lose a file
 

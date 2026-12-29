@@ -220,7 +220,8 @@ function CleanupSettings() {
   const enabled = draft.settings[AUTO_APPROVE] ?? (loaded.status === "ready" && at(loaded.value.values, AUTO_APPROVE));
   return (
     <>
-      <SettingValues page="automations" only={[AUTO_APPROVE, ...(enabled ? ["cleanup.auto_approve.after"] : [])]} title="Cleanup" add={draft.bar} />
+      <SettingValues page="automations" only={["cleanup.free_space_below", "cleanup.delete_at_most"]} title="Cleanup" add={draft.bar} />
+      <SettingValues page="automations" only={[AUTO_APPROVE, ...(enabled ? ["cleanup.auto_approve.after"] : [])]} title="Auto-approve" />
       {draft.failed && <ErrorBox error={draft.failed} />}
     </>
   );

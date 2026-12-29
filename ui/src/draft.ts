@@ -42,6 +42,8 @@ export function defaults(field: Field): unknown {
       return field.nullable ? null : "0B";
     case "rate":
       return field.nullable ? null : "0B/h";
+    case "size_per":
+      return field.nullable ? null : "0B/d";
     case "percent":
       return field.nullable ? null : "0%";
     case "frequency":
@@ -106,6 +108,7 @@ export function fromText(field: Field, text: string): unknown {
     case "span":
     case "size":
     case "rate":
+    case "size_per":
     case "percent":
     case "frequency":
       return text.trim() === "" && field.nullable ? null : text.trim();

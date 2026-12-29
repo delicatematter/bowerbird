@@ -153,6 +153,7 @@ pub(crate) struct Inner {
     pub(crate) scoring: Live<ScoringSettings>,
     pub(crate) matching: Live<MatchingSettings>,
     pub(crate) cleanup: Live<CleanupSettings>,
+    pub(crate) cleanup_look: std::sync::Mutex<crate::cleaning_up::LastLook>,
     pub(crate) storage: Live<StorageSettings>,
     pub(crate) downloads: Live<DownloadSettings>,
     pub(crate) schedule_settings: Live<ScheduleSettings>,
@@ -407,7 +408,7 @@ fn added_media_paths(before: Option<&Library>, after: &Library) -> Vec<MediaPath
 }
 
 /// Whether a Release has room where it is downloaded and placed.
-enum Room {
+pub(crate) enum Room {
     Fits,
     Short(NoRoom),
     /// A folder's free space cannot be read, or not in time.
@@ -415,8 +416,10 @@ enum Room {
 }
 
 /// A Media path with too little free for a Release.
-struct NoRoom {
+pub(crate) struct NoRoom {
     media_path_id: MediaPathId,
+    /// Those short: its download folder, the Media path, or both.
+    pub(crate) folders: Vec<PathBuf>,
     needs: u64,
     free: u64,
 }
@@ -448,7 +451,7 @@ fn one_file(placed: Option<PlacedAs>) -> bool {
 
 /// The bytes Downloads underway still take, by the folder they are written to.
 #[derive(Default)]
-struct Claims(BTreeMap<PathBuf, u64>);
+pub(crate) struct Claims(BTreeMap<PathBuf, u64>);
 
 impl Claims {
     /// A Download of `bytes`, `left` of them still to come, is saved and placed along `route`.
@@ -483,6 +486,24 @@ fn room_short(
         (false, false) => (bytes, downloads.min(library)),
     };
     (free < needs).then_some((needs, free))
+}
+
+/// Which of the download folder and the Media path has less than `needs`. The Media path counts
+/// only for a copy; where they `share` a disk the download folder stands for both.
+fn short_folders(
+    needs: u64,
+    (one_file, share): (bool, bool),
+    (folder, path): (PathBuf, PathBuf),
+    (downloads, library): (u64, u64),
+) -> Vec<PathBuf> {
+    let mut short = Vec::new();
+    if downloads < needs {
+        short.push(folder);
+    }
+    if !one_file && !share && library < needs {
+        short.push(path);
+    }
+    short
 }
 
 /// How much has to be exceeded for a file that did not fit to be tried again. Full with more
@@ -774,6 +795,7 @@ impl Engine {
                 search_pacer: Mutex::new(settings.get().pacer()),
                 schedule_settings,
                 cleanup,
+                cleanup_look: Default::default(),
                 lookups_queued: Default::default(),
                 webhooks_queued: Default::default(),
                 judged_library: Default::default(),
@@ -1055,6 +1077,9 @@ impl Engine {
                 }
                 if let Err(error) = library.approve_marks().await {
                     tracing::error!(%error, "approving what is marked for cleanup");
+                }
+                if let Err(error) = library.clean_up().await {
+                    tracing::error!(%error, "deleting what is approved for cleanup");
                 }
                 tokio::select! {
                     Ok(()) = changes.changed() => {}
@@ -1381,7 +1406,7 @@ impl Engine {
     }
 
     /// What the Downloads underway still take.
-    async fn claims(&self) -> Claims {
+    pub(crate) async fn claims(&self) -> Claims {
         let mut claims = Claims::default();
         let underway = self.inner.store.call(|c| job::underway(c)).await;
         let underway = underway.unwrap_or_else(|error| {
@@ -1398,7 +1423,12 @@ impl Engine {
 
     /// Whether `release` has room beside `claims`: counted as a copy where it is not known how
     /// files are placed. One of no known size fits.
-    async fn room_for(&self, title: &Title, release: &Release, claims: Arc<Claims>) -> Room {
+    pub(crate) async fn room_for(
+        &self,
+        title: &Title,
+        release: &Release,
+        claims: Arc<Claims>,
+    ) -> Room {
         /// A hung mount never holds up the worker's round.
         const WAIT: Duration = Duration::from_secs(2);
         let Some(bytes) = release.bytes else {
@@ -1410,6 +1440,7 @@ impl Engine {
         let (media_path_id, placed) = (route.media_path_id, route.placed);
         let (path, folder) = (route.path, route.folder);
         let placer = self.inner.plugins.placer.clone();
+        let at = (folder.clone(), path.clone());
         let read = tokio::task::spawn_blocking(move || {
             let shares = |a: &Path, b: &Path| placer.shares_room(a, b);
             let left = |dir: &Path| {
@@ -1419,9 +1450,10 @@ impl Engine {
             Some((shares(&folder, &path), (left(&folder)?, left(&path)?)))
         });
         match tokio::time::timeout(WAIT, read).await {
-            Ok(Ok(Some((shares, free)))) => match room_short(bytes, placed, shares, free) {
+            Ok(Ok(Some((shares, all)))) => match room_short(bytes, placed, shares, all) {
                 Some((needs, free)) => Room::Short(NoRoom {
                     media_path_id,
+                    folders: short_folders(needs, (one_file(placed), shares), at, all),
                     needs,
                     free,
                 }),
@@ -1576,6 +1608,7 @@ impl Engine {
         let free = self.free_on(media_path_id).await;
         let no_room = NoRoom {
             media_path_id: media_path_id.clone(),
+            folders: Vec::new(),
             needs,
             free: free.unwrap_or_default(),
         };
@@ -9146,7 +9179,10 @@ impl Engine {
     }
 
     /// The Library and the Media path the Title's files go to, or why there is none.
-    async fn choose_media_path(&self, title: &Title) -> Result<(Library, MediaPathChoice), String> {
+    pub(crate) async fn choose_media_path(
+        &self,
+        title: &Title,
+    ) -> Result<(Library, MediaPathChoice), String> {
         let id = title.id.clone();
         let placed = match self
             .inner
@@ -9891,6 +9927,8 @@ async fn still_loaded(guard: &Guard, media_path_id: &MediaPathId) -> bool {
 #[derive(Default)]
 pub(crate) struct ClearedFiles {
     pub(crate) cleared: Vec<Cleared>,
+    /// The recorded size of each of `cleared`, in its order.
+    pub(crate) bytes: Vec<u64>,
     /// Those of `cleared`, under the Media path as configured, not resolved: a Sink's path
     /// mappings name the configured path.
     pub(crate) deleted: Vec<PathBuf>,
@@ -9928,6 +9966,7 @@ pub(crate) fn clear_files(
                         .map(|m| m.path.join(file.path.as_str())),
                 );
                 all.cleared.push(cleared);
+                all.bytes.push(file.bytes);
             }
             Clearance::Keep => {}
             Clearance::Refused(reason) => {
@@ -9938,6 +9977,88 @@ pub(crate) fn clear_files(
         all.gone.push(file.clone());
     }
     Ok(Ok(all))
+}
+
+/// What letting go of some of a Title's Parts takes with it. Nothing has changed yet.
+pub(crate) struct PartsToClear {
+    parts: Vec<Part>,
+    live: Vec<MediaFile>,
+    pub(crate) files: ClearedFiles,
+    /// Files that also hold a Part not picked, so they stay.
+    pub(crate) shared: Vec<LibraryPath>,
+}
+
+fn is_same_file(a: &MediaFile, b: &MediaFile) -> bool {
+    a.media_path_id == b.media_path_id && a.path == b.path
+}
+
+/// Asks the Guard for the files of the Title's Parts `of` picks, each once. Refused whole as
+/// [`clear_files`] is.
+pub(crate) fn parts_to_clear(
+    transaction: &rusqlite::Connection,
+    library_config: &LibraryConfig,
+    title_id: &TitleId,
+    of: impl Fn(&Part) -> bool,
+) -> Result<Result<PartsToClear, OperationError>, StoreError> {
+    let parts: Vec<Part> = (want::parts(transaction, title_id)?.into_iter())
+        .filter(|part| of(part))
+        .collect();
+    let live = media_file::live_of_title(transaction, title_id)?;
+    let (picked, others): (Vec<&MediaFile>, Vec<&MediaFile>) =
+        (live.iter()).partition(|file| parts.iter().any(|part| part.id == file.part_id));
+    let going: Vec<MediaFileId> = picked.iter().map(|file| file.id.clone()).collect();
+    let mut once: Vec<&MediaFile> = Vec::new();
+    for file in picked {
+        if !once.iter().any(|seen| is_same_file(seen, file)) {
+            once.push(file);
+        }
+    }
+    let (shared, files): (Vec<&MediaFile>, Vec<&MediaFile>) =
+        (once.into_iter()).partition(|file| others.iter().any(|other| is_same_file(other, file)));
+    let shared = shared.into_iter().map(|file| file.path.clone()).collect();
+    let files: Vec<MediaFile> = files.into_iter().cloned().collect();
+    Ok(
+        clear_files(transaction, library_config, &files, &going)?.map(|files| PartsToClear {
+            parts,
+            live,
+            files,
+            shared,
+        }),
+    )
+}
+
+/// Lets go of them in the caller's transaction, the one that asked: their rows are marked gone, a
+/// Part left without a file is neither missing nor a Warning, and a mark for cleanup without a
+/// file ends. The caller commits, then deletes what is `cleared`.
+pub(crate) fn let_go(
+    transaction: &rusqlite::Connection,
+    title_id: &TitleId,
+    going: PartsToClear,
+) -> Result<ClearedFiles, StoreError> {
+    let PartsToClear {
+        parts,
+        live,
+        mut files,
+        shared,
+    } = going;
+    for file in &files.gone {
+        let path = std::slice::from_ref(&file.path);
+        media_file::mark_gone(transaction, &file.media_path_id, path)?;
+    }
+    let still = media_file::live_of_title(transaction, title_id)?;
+    for part in &parts {
+        let went = (live.iter()).any(|row| {
+            row.part_id == part.id && files.gone.iter().any(|file| is_same_file(row, file))
+        });
+        if went && !still.iter().any(|file| file.part_id == part.id) {
+            want::set_part_state(transaction, &part.id, PartState::Skipped)?;
+        }
+    }
+    cleanup::settle(transaction, title_id)?;
+    let why = "it also holds an episode of another season";
+    let shared = shared.iter().map(|path| format!("{path}: {why}"));
+    files.kept.splice(0..0, shared);
+    Ok(files)
 }
 
 /// BEHAVIORS.md 8.4: removing with deleting stops whole at a Media path of `files` not loaded. Going
@@ -12325,6 +12446,28 @@ mod tests {
             assert_eq!(at("/media/tv"), media, "{placed:?}: its Media path's disk");
             assert_eq!(at("/third/tv"), 0, "{placed:?}: another disk");
         }
+    }
+
+    /// The disk a delete has to free, for a Release of 10 bytes.
+    #[test]
+    fn the_folders_short_of_room_are_named() {
+        let at = |one_file, share, free| {
+            let folders = (PathBuf::from("/downloads"), PathBuf::from("/media"));
+            let needs = if one_file || !share { 10 } else { 20 };
+            (short_folders(needs, (one_file, share), folders, free).iter())
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            at(true, false, (9, 0)),
+            ["/downloads"],
+            "a link takes no more"
+        );
+        assert_eq!(at(false, true, (19, 19)), ["/downloads"]);
+        assert_eq!(at(false, false, (9, 30)), ["/downloads"]);
+        assert_eq!(at(false, false, (30, 9)), ["/media"]);
+        assert_eq!(at(false, false, (9, 9)), ["/downloads", "/media"]);
+        assert!(at(false, false, (10, 10)).is_empty());
     }
 
     /// 5.49: what a Release of 10 bytes needs, and what is free where it is short.

@@ -2738,6 +2738,8 @@ async fn a_live_key_saved_restarts_nothing() {
         ("downloads.least_daily_progress", json!("3%")),
         ("cleanup.auto_approve.enabled", json!(false)),
         ("cleanup.auto_approve.after", json!("30d")),
+        ("cleanup.free_space_below", json!("1TB")),
+        ("cleanup.delete_at_most", json!("50GB/w")),
         ("schedules.ask_if_still_wanted_after", json!("7d")),
         ("pruning.keep_activity", json!("30d")),
         ("pruning.keep_jobs", json!("30d")),

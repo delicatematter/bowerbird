@@ -38,7 +38,10 @@ import {
   missedLead,
   momentLabel,
   daysLabel,
+  approvalWords,
   deletionWords,
+  keepHint,
+  notDeletedWords,
   nameAndYear,
   newestFirst,
   NOT_FOUND,
@@ -101,6 +104,7 @@ import {
   withoutYear,
   litFact,
 } from "../src/words.ts";
+import { HINTS } from "../src/hints.ts";
 import { STATES } from "../src/states.ts";
 import { numbersIn } from "./numbers-in.ts";
 
@@ -1007,6 +1011,28 @@ test("a wait of days reads in days, then in weeks, and nearer than a day in hour
   assert.deepEqual([-30, -9 * 24 - 5, -14 * 24, -36 * 24].map(away), ["1 day ago", "9 days ago", "2 weeks ago", "5 weeks ago"]);
   assert.deepEqual([24, 4 * 24 + 19, 20.5, -3].map(away), ["in 1 day", "in 5 days", "in 21 hrs", "3 hrs ago"]);
   assert.equal(daysLabel(new Date(now - 60_000).toISOString(), now, true), "now");
+});
+
+test("what the limit holds back names the limit and how much of it is used", () => {
+  const limit = { bytes: 70.9e9, at_most: "80GB/d" };
+  assert.deepEqual(numbersIn(notDeletedWords("limit_reached", limit)), ["70.9", "80"]);
+  assert.deepEqual(numbersIn(notDeletedWords("over_limit", limit)), ["80"]);
+  assert.deepEqual(numbersIn(notDeletedWords("moving", limit)), []);
+});
+
+test("approving a show names its seasons with a row of their own, and all that goes", () => {
+  const gb = (n: number) => n * 1e9;
+  const alone = approvalWords({ bytes: gb(15), whole_show: null });
+  const whole = approvalWords({ bytes: gb(15), whole_show: { bytes: gb(47), seasons: [1, 3], kept: [2] } });
+  const kept = approvalWords({ bytes: gb(15), whole_show: { bytes: gb(15), seasons: [], kept: [2] } });
+  assert.deepEqual([alone, whole, kept].map(numbersIn), [["15"], ["1", "3", "47", "2"], ["15", "2"]]);
+});
+
+test("only a whole show's Keep speaks of its seasons", () => {
+  const [show, season, film] = [keepHint({ kind: "show" }, null), keepHint({ kind: "show" }, 3), keepHint({ kind: "film" }, null)];
+  assert.notEqual(show, film);
+  assert.equal(season, film);
+  assert.ok(HINTS[show] && HINTS[film]);
 });
 
 test("a mark reads as approved, as approving itself on its day, or as waiting", () => {

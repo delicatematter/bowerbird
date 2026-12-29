@@ -283,9 +283,16 @@ mod tests {
     }
 
     fn marks(c: &Connection) -> Vec<(String, Option<u32>)> {
-        (cleanup::pending(c, None).unwrap().into_iter())
-            .map(|one| (one.title.name, one.season))
-            .collect()
+        let mut statement = c
+            .prepare(
+                "SELECT title.body ->> 'name', cleanup.season FROM cleanup
+                 JOIN title ON title.id = cleanup.title_id
+                 WHERE cleanup.body ->> 'marked_at' IS NOT NULL
+                 ORDER BY title.rowid, cleanup.season",
+            )
+            .unwrap();
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.unwrap().map(Result::unwrap).collect()
     }
 
     fn tmdb(id: u64) -> ExternalIds {

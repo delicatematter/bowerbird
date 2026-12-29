@@ -89,6 +89,20 @@ impl Page {
             .unwrap();
     }
 
+    /// The season's own mark set `days` ago.
+    async fn age_season(&self, season: u32, days: i64) {
+        self.store
+            .call(move |c| {
+                let at = bowerbird_core::date::timestamp(crate::common::now() - days * DAY);
+                let set = "UPDATE cleanup SET body = json_set(body, '$.marked_at', ?1)
+                     WHERE season = ?2";
+                c.execute(set, (at, season))?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
     async fn events(&self, like: &'static str) -> Vec<(String, Option<String>)> {
         self.store
             .call(move |c| {
@@ -178,12 +192,9 @@ async fn a_shows_approval_is_of_its_seasons_too() {
     let page = Page::new().await;
     page.mark_all().await;
     assert_eq!(page.approve(Some(1)).await["change"], "approved");
-    let own = [(None, false), (Some(1), true), (Some(2), false)];
-    assert_eq!(page.pending().await, own);
-
     assert_eq!(page.approve(None).await["change"], "approved");
+    assert_eq!(page.pending().await, [(None, true)], "the show is one row");
     let all = [(None, true), (Some(1), true), (Some(2), true)];
-    assert_eq!(page.pending().await, all);
     let stands: Vec<_> = (page.stands().await.into_iter())
         .map(|(season, _, approved, _)| (season, approved))
         .collect();
@@ -191,9 +202,148 @@ async fn a_shows_approval_is_of_its_seasons_too() {
     let listed = page.call("cleanup_list", json!({})).await;
     assert_eq!(listed["waiting"], 0);
     assert_eq!(page.approve(Some(2)).await["change"], Value::Null);
+}
 
-    page.save(json!({"seasons_kept": [2]})).await.unwrap();
-    assert_eq!(page.pending().await, all[..2]);
+/// Nothing is up for deletion without a row that says so: a season that stands otherwise than its
+/// show has its own, which the show's size leaves out.
+#[tokio::test(start_paused = true)]
+async fn a_season_that_differs_from_its_show_has_its_own_row() {
+    let page = Page::new().await;
+    page.mark_all().await;
+    // Season, bytes, approved and kept of each row, and how many Titles wait.
+    let listed = async || {
+        let listed = page.call("cleanup_list", json!({})).await;
+        let rows: Vec<_> = (listed["items"].as_array().unwrap().iter())
+            .map(|row| {
+                let bytes = row["bytes"].as_u64().unwrap();
+                let approved = row["approved_at"].is_string();
+                assert_ne!(row["marked_at"].is_string(), row["keep"] == true, "{row}");
+                (row["season"].as_u64(), bytes, approved, row["keep"] == true)
+            })
+            .collect();
+        (rows, listed["waiting"].as_u64().unwrap())
+    };
+    let (rows, waiting) = listed().await;
+    let [(None, all, false, false)] = rows[..] else {
+        panic!("all of it waits: {rows:?}");
+    };
+    assert_eq!(waiting, 1);
+
+    page.approve(Some(1)).await;
+    let (rows, waiting) = listed().await;
+    let [(None, rest, false, false), (Some(1), first, true, false)] = rows[..] else {
+        panic!("season 1 is approved, its show waits: {rows:?}");
+    };
+    assert_eq!((rest + first, waiting), (all, 1));
+
+    page.save(json!({"seasons_kept": [1]})).await.unwrap();
+    let kept = (Some(1), first, false, true);
+    assert_eq!(listed().await, (vec![(None, rest, false, false), kept], 1));
+    page.approve(None).await;
+    assert_eq!(listed().await, (vec![(None, rest, true, false), kept], 0));
+
+    page.save(json!({"keep": true})).await.unwrap();
+    assert_eq!(listed().await, (vec![], 0), "Keep on the show is of all");
+}
+
+/// A season marked before its show is approved and deleted sooner, so its row says so. One marked
+/// after it goes with its show.
+#[tokio::test(start_paused = true)]
+async fn a_season_due_before_its_show_has_its_own_row() {
+    let page = Page::new().await;
+    page.mark_all().await;
+    page.age_marks(2).await;
+    page.age_season(1, 14).await;
+    page.age_season(2, 1).await;
+    let dates = |rows: &Value| -> Vec<_> {
+        (rows.as_array().unwrap().iter())
+            .map(|row| {
+                let due = row["approves_at"].as_str().map(str::to_owned);
+                (row["season"].as_u64(), due)
+            })
+            .collect()
+    };
+    let listed = page.call("cleanup_list", json!({})).await;
+    let rows = dates(&listed["items"]);
+    let [(None, Some(show)), (Some(1), Some(season))] = &rows[..] else {
+        panic!("season 1 is due by itself: {listed}");
+    };
+    assert!(season < show, "{listed}");
+    assert_eq!(listed["waiting"], 1, "one Title");
+    let read = dates(&page.got().await["cleanup"]);
+    let due = |date: &String| Some(date.clone());
+    let says = [
+        (None, due(show)),
+        (Some(1), due(season)),
+        (Some(2), due(show)),
+    ];
+    assert_eq!(read, says, "the show's page says the same");
+
+    page.engine.approve_marks().await.unwrap();
+    assert_eq!(page.pending().await, [(None, false), (Some(1), true)]);
+
+    // With the timer off nothing is due, so nothing is sooner.
+    let mut page = Page::new().await;
+    page.mark_all().await;
+    page.age_season(1, 14).await;
+    let mut settings = CleanupSettings::default();
+    settings.auto_approve.enabled = false;
+    page.restart_with(settings);
+    assert_eq!(page.pending().await, [(None, false)]);
+    page.approve(Some(1)).await;
+    assert_eq!(page.pending().await, [(None, false), (Some(1), true)]);
+}
+
+/// Before a show is approved, its row gives all that goes: its seasons with a row of their own, due
+/// sooner or approved, and none that is kept.
+#[tokio::test(start_paused = true)]
+async fn a_show_says_all_that_its_approval_covers() {
+    let page = Page::new().await;
+    page.mark_all().await;
+    let listed = async || page.call("cleanup_list", json!({})).await["items"].clone();
+    let rows = listed().await;
+    assert_eq!(rows[0]["whole_show"], Value::Null, "the row is all: {rows}");
+    let all = rows[0]["bytes"].clone();
+
+    page.age_season(1, 5).await;
+    let rows = listed().await;
+    let covers = json!({"bytes": all, "seasons": [1], "kept": []});
+    assert_eq!(rows[0]["whole_show"], covers, "season 1 is due sooner");
+    assert_ne!(rows[0]["bytes"], all);
+    assert_eq!(rows[1]["whole_show"], Value::Null, "a season is itself");
+    page.approve(Some(1)).await;
+    assert_eq!(listed().await[0]["whole_show"], covers, "and is approved");
+
+    page.save(json!({"seasons_kept": [1]})).await.unwrap();
+    let rows = listed().await;
+    let covers = json!({"bytes": rows[0]["bytes"], "seasons": [], "kept": [1]});
+    assert_eq!(rows[0]["whole_show"], covers);
+    page.approve(None).await;
+    assert_eq!(page.pending().await, [(None, true), (Some(1), false)]);
+
+    let page = Page::new().await;
+    page.mark_all().await;
+    page.age_season(1, 5).await;
+    page.approve(None).await;
+    let rows = page.call("cleanup_list", json!({})).await["items"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(
+        (rows.len(), &rows[0]["bytes"]),
+        (1, &all),
+        "it took what the row said"
+    );
+}
+
+/// With every season approved on its own, the show's row would hold nothing.
+#[tokio::test(start_paused = true)]
+async fn a_show_with_each_season_approved_is_its_seasons() {
+    let page = Page::new().await;
+    page.mark_all().await;
+    page.approve(Some(1)).await;
+    page.approve(Some(2)).await;
+    assert_eq!(page.pending().await, [(Some(1), true), (Some(2), true)]);
+    page.approve(None).await;
+    assert_eq!(page.pending().await, [(None, true)]);
 }
 
 /// What is marked is wanted by Keep alone: the tick is refused, and a save may keep and untick.
@@ -279,7 +429,7 @@ async fn nothing_but_keep_wants_what_is_marked() {
     assert_eq!(plan["not_searched"], "canceled");
     assert_eq!(page.jobs_made().await, jobs);
     assert_eq!(page.seasons().await, seasons);
-    assert_eq!(page.pending().await.len(), 3);
+    assert_eq!(page.stands().await.len(), 3);
 
     page.save(json!({"seasons_kept": [2]})).await.unwrap();
     page.call("title_search", json!({"title_id": title})).await;

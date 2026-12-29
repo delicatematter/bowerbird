@@ -26,12 +26,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Map;
 use tokio::time::Instant;
 
+use crate::cleaning_up::{SEASON_CLEAN_UP, TITLE_CLEAN_UP};
 use crate::engine::{Engine, search_now};
 use crate::job;
 use crate::library_search::TitlePreviewTask;
 use crate::moving::move_tasks;
 use crate::task::{self, OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
 use crate::webhook_task::WebhookSend;
+use bowerbird_wants::cleanup::Unit;
 
 /// Every kind's handler. A new kind is a handler and a line here.
 pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
@@ -39,6 +41,8 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &TitleSetProfile,
     &TitleSetLocked,
     &TitleDelete,
+    &TitleCleanUp,
+    &SeasonCleanUp,
     &FileReplace,
     &FileIgnore,
     &FileKeep,
@@ -503,6 +507,95 @@ impl TaskHandler for TitleDelete {
                     .map_err(|error| error.message)
             };
             within(REMOVE_QUIT_AFTER, REMOVE_QUIT, removal).await
+        })
+    }
+}
+
+/// Why a cleanup quit.
+const CLEAN_UP_QUIT: &str = "the cleanup did not end in 10 mins";
+
+/// Deletes a film approved for cleanup, or a show's episodes of no season. Only Bowerbird
+/// queues it.
+struct TitleCleanUp;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TitleCleanUpChange {
+    title_id: TitleId,
+}
+
+impl TaskHandler for TitleCleanUp {
+    fn kind(&self) -> &'static str {
+        TITLE_CLEAN_UP
+    }
+
+    fn files(&self) -> OnFiles {
+        OnFiles::Changes
+    }
+
+    fn added(&self) -> bool {
+        false
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<TitleCleanUpChange>(generator, self.kind())
+    }
+
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let TitleCleanUpChange { title_id } = read(&task.change)?;
+            let unit = Unit {
+                title_id,
+                season: None,
+            };
+            within(REMOVE_QUIT_AFTER, CLEAN_UP_QUIT, engine.clean_up_unit(unit)).await
+        })
+    }
+}
+
+/// Deletes a season approved for cleanup. Only Bowerbird queues it.
+struct SeasonCleanUp;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SeasonCleanUpChange {
+    title_id: TitleId,
+    season: u32,
+}
+
+impl TaskHandler for SeasonCleanUp {
+    fn kind(&self) -> &'static str {
+        SEASON_CLEAN_UP
+    }
+
+    fn files(&self) -> OnFiles {
+        OnFiles::Changes
+    }
+
+    fn added(&self) -> bool {
+        false
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<SeasonCleanUpChange>(generator, self.kind())
+    }
+
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let SeasonCleanUpChange { title_id, season } = read(&task.change)?;
+            let unit = Unit {
+                title_id,
+                season: Some(season),
+            };
+            within(REMOVE_QUIT_AFTER, CLEAN_UP_QUIT, engine.clean_up_unit(unit)).await
         })
     }
 }

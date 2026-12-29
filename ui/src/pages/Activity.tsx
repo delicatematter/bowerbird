@@ -49,6 +49,7 @@ import {
   canceledByLabel,
   configItemWords,
   capitalized,
+  cleanedUpWhy,
   countOf,
   dotJoined,
   endedReason,
@@ -74,6 +75,7 @@ import {
   reasonWords,
   SHADOWED_LABEL,
   shownError,
+  sizeLabel,
   priorityWords,
 } from "../words";
 
@@ -371,6 +373,8 @@ const EVENTS: Record<EventName, Described> = {
   "season.cleanup_marked": { label: "Season marked for cleanup", group: "library" },
   "title.cleanup_approved": { label: "Approved for cleanup", group: "library" },
   "season.cleanup_approved": { label: "Season approved for cleanup", group: "library" },
+  "title.cleaned_up": { label: "Cleaned up", group: "library" },
+  "season.cleaned_up": { label: "Season cleaned up", group: "library" },
   "title.kept": { label: "Kept from cleanup", group: "library" },
   "season.kept": { label: "Season kept from cleanup", group: "library" },
   "tracker.auth_hold_cleared": { label: "Sign-in hold cleared", group: "trackers" },
@@ -775,6 +779,22 @@ function describe(event: LoggedEvent, who: Who) {
     case "title.cleanup_approved":
     case "season.cleanup_approved":
       return <>{lead(event.by, "Approved", who)} <CleanupOf event={event} /> for cleanup</>;
+    case "title.cleaned_up":
+    case "season.cleaned_up":
+      return (
+        <>
+          {event.files.length > 0 ? (
+            <>
+              {lead(null, "Cleaned up", who)} <CleanupOf event={event} />, {sizeLabel(event.bytes)}
+            </>
+          ) : (
+            <>
+              {lead(null, "Deleted", who)} nothing of <CleanupOf event={event} />
+            </>
+          )}
+          : {cleanedUpWhy(event).toLowerCase()}
+        </>
+      );
     case "title.kept":
     case "season.kept":
       return <>{lead(event.by, "Kept", who)} <CleanupOf event={event} /> from cleanup</>;

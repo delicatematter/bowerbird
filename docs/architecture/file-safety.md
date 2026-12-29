@@ -27,7 +27,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 | Short name | File |
 |---|---|
 | `placer` | `crates/bowerbird-files/src/placer/placement.rs` |
-| `flow.rs`, `pieces.rs`, `tasks.rs`, `title_update.rs`, `library_doctor.rs`, `shadow_read_only.rs`, `unmounted_disk.rs`, `tests/moving.rs` | `crates/bowerbird-engine/tests/` |
+| `flow.rs`, `pieces.rs`, `tasks.rs`, `cleaning_up.rs`, `title_update.rs`, `library_doctor.rs`, `shadow_read_only.rs`, `unmounted_disk.rs`, `tests/moving.rs` | `crates/bowerbird-engine/tests/` |
 | `src/moving.rs`, `src/engine.rs` | `crates/bowerbird-engine/src/` |
 
 ### Placing and replacing
@@ -97,6 +97,17 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** the live media files of its episodes, except one that also holds an episode of a season that stays.
 - **Held by:** refused in Shadow, for a season still wanted, and while a Media path of its files is not loaded, its plan too. Then the Guard: a refused file stays on disk and is named in `kept`.
 - **Tests:** `title_update.rs`: `deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares`, `a_refused_save_changes_nothing`, `in_shadow_a_save_refuses_a_move_and_a_deletion`
+
+**Cleanup deletes what is approved:** `Engine::clean_up_unit` → `parts_to_clear` → `guard::clear`, `guard::delete`
+- **Starts from:** a `title.clean_up` or `season.clean_up` Task, which only `Engine::clean_up` queues, while a Media path needs room.
+- **Can touch:** the live media files of one approved film or season, except one that also holds an episode of another season.
+- **Held by:**
+  - the mark, its approval, Keep, the need for room and `cleanup.delete_at_most` are read again in the transaction that lets the files go;
+  - nothing goes while a Media path of its files is not loaded, a folder of them is read-only, a download of that film or season is moving in, or one of the files is not its recorded size;
+  - then the Guard: a refused file stays on disk and is counted in the Event;
+  - a delete cut short by a restart is ended, never made again;
+  - in Shadow the look queues and writes nothing, and a Task queued before is refused.
+- **Tests:** `cleaning_up.rs`, the whole file: each test compares every file before and after.
 
 **Keep this on a duplicate:** `Engine::keep_file` → `doctor::keep` → `guard::clear` for a held file, `guard::clear_unrecorded` for a second video; `guard::delete` after the commit
 - **Starts from:** a `file.keep` Task. With `storage.delete_files_of_removed_titles` off, the dropped file stays and its path is ignored.
