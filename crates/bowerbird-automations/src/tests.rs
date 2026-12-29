@@ -8,8 +8,8 @@ use bowerbird_core::{Kind, Tag, TagOrigin};
 use serde_json::{Value, json};
 
 use crate::{
-    Action, AddSteps, Automation, AutomationEvent, Run, SHIPPED, Step, Trigger, WebhookKey,
-    release_like, samples, test,
+    Action, AddSteps, Automation, AutomationEvent, Run, SHIPPED, Sample, Step, Trigger, WebhookKey,
+    release_like, samples, test, too_long,
 };
 
 fn automation(item: Value) -> Automation {
@@ -232,6 +232,60 @@ fn a_form_adds_a_fact_as_tags() {
         let given = AddSteps::new(vec![(AutomationId::new("one"), one)]).tags("A", known);
         let given: Vec<&str> = given.iter().map(Tag::as_str).collect();
         assert_eq!(given, expected, "{fact}");
+    }
+}
+
+/// A fact's Tag past the limit is left out and told of, and the rest of the run is done.
+#[test]
+fn a_fact_too_long_for_a_tag_fails_no_run() {
+    let trigger = Trigger::TitlePlaced;
+    let long = "a".repeat(Tag::MAX_CHARS + 1);
+    let tag = |raw: &str| Tag::new(raw).unwrap();
+    let left_out = || Action::TagTooLong { tag: tag(&long) };
+    let sample = || {
+        let mut sample = samples(&[trigger].into()).remove(0);
+        sample.event.title.studio = Some(vec![long.clone(), "Pixar".into(), long.clone()]);
+        sample
+    };
+    let one = automation(json!({"name": "one", "triggers": [trigger],
+        "form": {"add": ["mine"], "add_facts": ["studio"], "webhook": true},
+        "webhook": {"url": "https://receiver.example/hook"}}));
+    let outcome = test(&one, vec![sample()]).unwrap().remove(0);
+    assert_eq!(outcome.error, None);
+    let (webhook, done) = outcome.actions.split_last().unwrap();
+    assert!(matches!(webhook, Action::WebhookSend { .. }), "{webhook:?}");
+    let added = |raw: &str| Action::TagAdd { tag: tag(raw) };
+    assert_eq!(done, [added("mine"), left_out(), added("pixar")]);
+
+    let mut tags = BTreeMap::new();
+    let ran = step(trigger, [("one", one)]).run(sample().event, &mut tags);
+    assert_eq!(names(&tags), ["mine", "pixar"]);
+    assert_eq!(too_long(&ran), [tag(&long)].into());
+
+    let none = BTreeMap::new;
+    let held = || tagged(&[(&long, TagOrigin::Automation)]);
+    let removed = || Action::TagRemove { tag: tag(&long) };
+    for (call, tags, expected) in [
+        ("tag_add(event.title.studio[0])", none(), None),
+        ("tag_remove(event.title.studio[0])", held(), None),
+        (
+            "tag_add(event.title.studio)",
+            held(),
+            Some(vec![added("pixar")]),
+        ),
+        (
+            "tag_remove(event.title.studio)",
+            held(),
+            Some(vec![removed()]),
+        ),
+        ("tag_remove(event.title.studio)", none(), Some(vec![])),
+    ] {
+        let one = code(trigger, &format!("fn run(event) {{ [{call}] }}"));
+        let outcome = test(&one, vec![Sample { tags, ..sample() }])
+            .unwrap()
+            .remove(0);
+        let done = outcome.error.is_none().then_some(outcome.actions);
+        assert_eq!(done, expected, "{call}");
     }
 }
 

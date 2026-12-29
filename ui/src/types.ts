@@ -1,12 +1,15 @@
 // Generated from the operations' JSON Schemas by `cargo test -p bowerbird ui_types`.
 // Do not edit: change the Rust type and rerun the test.
 
-/** What a script answered that Bowerbird does. */
+/** What a script answered that Bowerbird does, and what it leaves out. */
 export type Action = {
   action: "tag_add";
   tag: Tag;
 } | {
   action: "tag_remove";
+  tag: Tag;
+} | {
+  action: "tag_too_long";
   tag: Tag;
 } | {
   action: "cleanup_mark";
@@ -2629,14 +2632,20 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
-  /** `tagged <new> · untagged <gone>`, each only when some are. */
+  /**
+   * `tagged <new> · untagged <gone> · not added <too long>: at most 40 characters`, each
+   * only when some are.
+   */
   change: string;
   name: "title.tags_updated";
   title: Title;
 } | {
   /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
-  /** `renamed from <old> · tagged <new> · untagged <gone> · new poster`, only what changed. */
+  /**
+   * `renamed from <old> · tagged <new> · untagged <gone> · not added <too long>: at most 40
+   * characters · new poster`, only what changed.
+   */
   change: string;
   name: "title.metadata_refreshed";
   title: Title;
@@ -3975,7 +3984,7 @@ export type Running = {
 
 /** What an Automation would do at one event. Nothing was done. */
 export type SampleOutcome = {
-  /** Empty when it would change and send nothing. */
+  /** Empty when it would change, send and leave out nothing. */
   actions: Action[];
   detail: string;
   error?: ScriptError | null;

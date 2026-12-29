@@ -1,18 +1,18 @@
 //! Automations at the steps of a Want: the stored copy of their Config items, what they read,
 //! and when each last ran.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bowerbird_automations::{
     AddSteps, Automation, AutomationEvent, ReleaseValues, Run, Sample, Step, Trigger, Webhook,
-    WebhookRequest, held_words, release_like, shown,
+    WebhookRequest, held_words, release_like, shown, too_long,
 };
 use bowerbird_core::condition::{HeldFile, Known};
 use bowerbird_core::id::{AutomationId, TitleId, WebhookId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::{StoreError, event_log, record};
 use bowerbird_core::{
-    Event, LoggedEvent, Title, WarningKind, WebhookSave, WebhookSaveChange, date,
+    Event, LoggedEvent, Tag, Title, WarningKind, WebhookSave, WebhookSaveChange, date,
 };
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -436,7 +436,7 @@ pub fn fire(
     let before = title.title();
     let runs = run(connection, &step, &mut title, release)?;
     let after = title.title();
-    let change = want::tags_changed(&before, &after);
+    let change = want::tags_changed(&before, &after, &too_long(&runs));
     let mut logged = Vec::new();
     if !change.is_empty() {
         want::write_title(connection, &title)?;
@@ -454,16 +454,17 @@ pub fn fire(
 }
 
 /// Fires `title.metadata_refreshed` for a Title about to be written with its new details. Its Tags
-/// change on `title`, and the caller logs them.
+/// change on `title`, and the caller logs them with the Tags it returns, left out as too long.
 pub(crate) fn refreshed(
     connection: &Connection,
     title: &mut TitleRecord,
-) -> Result<(), StoreError> {
+) -> Result<BTreeSet<Tag>, StoreError> {
     let step = step(connection, Trigger::TitleMetadataRefreshed)?;
     let runs = run(connection, &step, title, None)?;
+    let too_long = too_long(&runs);
     // Its Warning is in the log; a page reads it at its next load.
     note_runs(connection, runs)?;
-    Ok(())
+    Ok(too_long)
 }
 
 fn run(

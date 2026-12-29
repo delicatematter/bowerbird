@@ -248,7 +248,7 @@ test("an emptied description is not saved, and is no change where there was none
 });
 
 test("a test's answers read as Tags and marked lines", () => {
-  assert.deepEqual(outcomeOf([{ action: "tag_add", tag: "a" }, { action: "tag_remove", tag: "b" }]), { add: ["a"], remove: ["b"], cleanup_mark: false, webhook: undefined });
+  assert.deepEqual(outcomeOf([{ action: "tag_add", tag: "a" }, { action: "tag_remove", tag: "b" }, { action: "tag_too_long", tag: "c" }]), { add: ["a"], remove: ["b"], too_long: ["c"], cleanup_mark: false, webhook: undefined });
   const error = { line: 3, column: 7, message: "no" };
   assert.deepEqual([...errorMarks([error, error, null, { message: "nowhere" }])], [[3, ["3:7 no"]]]);
 });

@@ -786,7 +786,7 @@ pub fn ask_again(
     for (tag, origin) in &again.tags {
         title.tags.insert(tag.clone(), *origin);
     }
-    let tagged = tags_changed(&untagged, &title.title());
+    let tagged = tags_changed(&untagged, &title.title(), &BTreeSet::new());
     if !again.ids.is_empty() {
         note_picked(&transaction, id, by)?;
     }
@@ -2197,7 +2197,7 @@ fn refresh_in(
         .collect();
     let before = record.ids.clone();
     record.name.clone_from(&metadata.name);
-    take_details(transaction, &mut record, metadata, picked)?;
+    let too_long = take_details(transaction, &mut record, metadata, picked)?;
     record.aliases = bowerbird_core::title::aliases(
         &record.name,
         metadata.aliases.iter().cloned().chain(earlier),
@@ -2214,7 +2214,7 @@ fn refresh_in(
     let removed = record.removed_at.is_some();
     // Taken before merge_holders: a holder's merge logs its own Event.
     let change = (!removed)
-        .then(|| refresh_change(&shown, &record.title(), says))
+        .then(|| refresh_change(&shown, &record.title(), &too_long, says))
         .flatten();
     let (mut logged, moved) = if removed {
         record.ids = before;
@@ -2258,14 +2258,20 @@ enum Says {
 }
 
 /// What a refresh changed that a person sees, as `title.metadata_refreshed` says it: `renamed from
-/// <old> · tagged <new> · untagged <gone> · new poster`; `None` when nothing.
-fn refresh_change(before: &Title, after: &Title, says: Says) -> Option<String> {
+/// <old> · tagged <new> · untagged <gone> · not added <too long>: at most 40 characters · new
+/// poster`; `None` when nothing.
+fn refresh_change(
+    before: &Title,
+    after: &Title,
+    too_long: &BTreeSet<Tag>,
+    says: Says,
+) -> Option<String> {
     let mut said = Vec::new();
     if before.name != after.name {
         said.push(format!("renamed from {}", before.name));
     }
     if says == Says::All {
-        said.extend(tags_changed(before, after));
+        said.extend(tags_changed(before, after, too_long));
         if before.poster != after.poster {
             said.push("new poster".into());
         }
@@ -2273,23 +2279,34 @@ fn refresh_change(before: &Title, after: &Title, says: Says) -> Option<String> {
     (!said.is_empty()).then(|| said.join(" · "))
 }
 
-/// `tagged <new>` and `untagged <gone>`, each only when some are.
-pub(crate) fn tags_changed(before: &Title, after: &Title) -> Vec<String> {
-    let listed = |of: &Title, not_in: &Title| {
-        (of.tags.iter())
-            .filter(|tag| !not_in.tags.contains(tag))
-            .map(Tag::as_str)
-            .collect::<Vec<_>>()
-            .join(", ")
+/// `tagged <new>`, `untagged <gone>` and `not added <too long>: at most 40 characters`, each only
+/// when some are; nothing when no Tag changed, so a Tag left out at every run makes no Event of
+/// its own.
+pub(crate) fn tags_changed(before: &Title, after: &Title, too_long: &BTreeSet<Tag>) -> Vec<String> {
+    let joined = |tags: Vec<&Tag>| {
+        let tags: Vec<_> = tags.into_iter().map(Tag::as_str).collect();
+        tags.join(", ")
     };
-    [
+    let listed = |of: &Title, not_in: &Title| {
+        let tags = of.tags.iter().filter(|tag| !not_in.tags.contains(tag));
+        joined(tags.collect())
+    };
+    let mut said: Vec<String> = [
         ("tagged", listed(after, before)),
         ("untagged", listed(before, after)),
     ]
     .into_iter()
     .filter(|(_, tags)| !tags.is_empty())
     .map(|(verb, tags)| format!("{verb} {tags}"))
-    .collect()
+    .collect();
+    if !said.is_empty() && !too_long.is_empty() {
+        let tags = joined(too_long.iter().collect());
+        said.push(format!(
+            "not added {tags}: at most {} characters",
+            Tag::MAX_CHARS
+        ));
+    }
+    said
 }
 
 /// Fills a Title a scan adopted, which has no Want, from the metadata source: its name,
@@ -6949,19 +6966,20 @@ pub(crate) fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
 }
 
 /// [`fill_in`], and fires `title.metadata_refreshed`: not for another match a person or agent
-/// `picked` for a Title that had details, which fires `title.identified` alone.
+/// `picked` for a Title that had details, which fires `title.identified` alone. Returns the Tags
+/// left out as too long.
 fn take_details(
     connection: &Connection,
     title: &mut TitleRecord,
     metadata: &TitleMetadata,
     picked: bool,
-) -> Result<(), StoreError> {
+) -> Result<BTreeSet<Tag>, StoreError> {
     let first = title.facts.is_none();
     fill_in(title, metadata);
     if first || !picked {
-        automation::refreshed(connection, title)?;
+        return automation::refreshed(connection, title);
     }
-    Ok(())
+    Ok(BTreeSet::new())
 }
 
 /// One Title per external id: each other Title holding one of `record`'s ids is merged
@@ -9570,6 +9588,16 @@ mod tests {
                 title_changes(connection)?[logged..],
                 ["tagged comedy · new poster"]
             );
+            let logged = title_changes(connection)?.len();
+            let long = "a".repeat(Tag::MAX_CHARS + 1);
+            metadata.facts.genres = vec!["comedy".into(), long.clone()];
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert!(title_changes(connection)?[logged..].is_empty(), "left out alone");
+            metadata.facts.genres.push("noir".into());
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            let said = title_changes(connection)?[logged..].join("\n");
+            assert!(said.starts_with("tagged noir · "), "{said}");
+            assert!(said.contains(&long), "the Event names what it left out: {said}");
             let tags = title(connection, &title_id)?.tags;
             assert!(tags.contains(&added), "a person's Tag stays");
             assert!(
@@ -9696,15 +9724,20 @@ mod tests {
                         event.title.tags.filter(|tag| tag == "mine" || tag == "not")
                             .map(|tag| tag_add("saw " + tag))
                             + [tag_add("mine"), tag_add("not"), tag_remove("mine")]
+                            + [tag_add(["a-studio-with-a-name-of-more-than-forty-characters"])]
                     }"#,
                 }))
                 .unwrap();
             let samples = automation::samples_of(connection, Trigger::TitlePlaced, id)?;
             let tested = bowerbird_automations::test(&one, samples).unwrap();
             let saw = Tag::new("saw mine").unwrap();
+            let long = Tag::new("a-studio-with-a-name-of-more-than-forty-characters").unwrap();
             assert_eq!(
                 tested[0].actions,
-                [bowerbird_automations::Action::TagAdd { tag: saw.clone() }],
+                [
+                    bowerbird_automations::Action::TagAdd { tag: saw.clone() },
+                    bowerbird_automations::Action::TagTooLong { tag: long.clone() },
+                ],
                 "{tested:?}"
             );
 
@@ -9716,6 +9749,8 @@ mod tests {
                 .map(|(tag, _)| tag)
                 .collect();
             assert_eq!(given, [saw]);
+            let said = title_changes(connection)?.pop().unwrap();
+            assert!(said.contains(long.as_str()), "left out of both: {said}");
             Ok(())
         })
         .await;

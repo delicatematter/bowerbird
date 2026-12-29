@@ -263,7 +263,7 @@ function Does({ automation }: { automation: Automation }) {
 
 type Did = Omit<ReturnType<typeof outcomeOf>, "webhook">;
 
-export const isNothing = ({ add, remove, cleanup_mark }: Did) => add.length + remove.length === 0 && !cleanup_mark;
+export const isNothing = ({ add, remove, too_long, cleanup_mark }: Did) => add.length + remove.length + too_long.length === 0 && !cleanup_mark;
 
 /** What an event's actions come to: "Add Tag kids", "Nothing". */
 export function Outcome({ outcome }: { outcome: Did }) {

@@ -297,6 +297,7 @@ export const countChanged = (changed: ChangedParts) => Object.values(changed).fi
 export const outcomeOf = (actions: Action[]) => ({
   add: actions.flatMap((one) => (one.action === "tag_add" ? [one.tag] : [])),
   remove: actions.flatMap((one) => (one.action === "tag_remove" ? [one.tag] : [])),
+  too_long: actions.flatMap((one) => (one.action === "tag_too_long" ? [one.tag] : [])),
   cleanup_mark: actions.some((one) => one.action === "cleanup_mark"),
   webhook: actions.flatMap((one): WebhookRequest[] => (one.action === "webhook_send" ? [one.request] : [])).at(0),
 });

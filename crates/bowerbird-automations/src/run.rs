@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use bowerbird_core::condition::Known;
@@ -14,7 +14,7 @@ use crate::automation::{Automation, Trigger};
 use crate::event::AutomationEvent;
 use crate::webhook::{WebhookRequest, refused_in_code};
 
-/// What a script answered that Bowerbird does.
+/// What a script answered that Bowerbird does, and what it leaves out.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
@@ -22,6 +22,10 @@ pub enum Action {
         tag: Tag,
     },
     TagRemove {
+        tag: Tag,
+    },
+    /// Of a fact's Tags to add, one past `Tag::MAX_CHARS`: not added.
+    TagTooLong {
         tag: Tag,
     },
     /// The film, show or season of the event.
@@ -37,6 +41,9 @@ struct Answered {
     action: String,
     #[serde(default)]
     tags: Vec<String>,
+    /// `tags` came as a list, as a fact's do.
+    #[serde(default)]
+    several: bool,
     #[serde(default)]
     headers: BTreeMap<String, String>,
 }
@@ -81,6 +88,7 @@ static HOST: LazyLock<ScriptHost> = LazyLock::new(|| {
         let mut map = Map::new();
         map.insert("action".into(), action.to_owned().into());
         map.insert("tags".into(), tags.into());
+        map.insert("several".into(), several.into());
         Dynamic::from_map(map)
     };
     let bare = |action: &str| {
@@ -209,18 +217,19 @@ pub fn run(
     let wrong = |message: String| ScriptError::new(ScriptErrorKind::Output, message);
     let mut actions = Vec::new();
     for answered in answered {
-        let tag = |raw: &str| {
-            (Tag::new(raw))
-                .filter(|tag| Tag::check_added([tag]).is_ok())
-                .ok_or_else(|| wrong(format!("{raw:?} is no Tag")))
-        };
         let name = answered.action.as_str();
         match name {
             "tag_add" | "tag_remove" => {
                 for raw in &answered.tags {
-                    let tag = tag(raw)?;
+                    let no_tag = || wrong(format!("{raw:?} is no Tag"));
+                    let tag = Tag::new(raw).ok_or_else(no_tag)?;
+                    let fits = Tag::check_added([&tag]).is_ok();
+                    if !fits && !answered.several {
+                        return Err(no_tag());
+                    }
                     actions.push(match name {
-                        "tag_add" => Action::TagAdd { tag },
+                        "tag_add" if fits => Action::TagAdd { tag },
+                        "tag_add" => Action::TagTooLong { tag },
                         _ => Action::TagRemove { tag },
                     });
                 }
@@ -258,6 +267,7 @@ pub(crate) fn done_to(
     mut can_mark: bool,
     mut actions: Vec<Action>,
 ) -> Vec<Action> {
+    let mut left_out = BTreeSet::new();
     actions.retain(|action| match action {
         Action::TagAdd { tag } => {
             let new = !tags.contains_key(tag);
@@ -270,6 +280,7 @@ pub(crate) fn done_to(
             let own = tags.get(tag).is_some_and(|origin| !origin.is_by_hand());
             own && tags.remove(tag).is_some()
         }
+        Action::TagTooLong { tag } => !tags.contains_key(tag) && left_out.insert(tag.clone()),
         Action::CleanupMark => std::mem::take(&mut can_mark),
         Action::WebhookSend { .. } => true,
     });
@@ -284,8 +295,17 @@ pub struct Run {
     pub error: Option<ScriptError>,
     /// It marks the film, show or season of the event.
     pub cleanup_mark: bool,
+    /// Of a fact's Tags, those not added.
+    pub too_long: Vec<Tag>,
     /// Asked for, and sent by nobody yet.
     pub webhook: Option<WebhookRequest>,
+}
+
+/// The Tags that `runs` left out as too long.
+pub fn too_long(runs: &[Run]) -> BTreeSet<Tag> {
+    (runs.iter())
+        .flat_map(|run| run.too_long.iter().cloned())
+        .collect()
 }
 
 /// The enabled Automations of one trigger, in the order they run.
@@ -331,11 +351,12 @@ impl Step {
                 Ok(actions) => (actions, None),
                 Err(error) => (Vec::new(), Some(error)),
             };
-            let (mut webhook, mut cleanup_mark) = (None, false);
+            let (mut webhook, mut cleanup_mark, mut too_long) = (None, false, Vec::new());
             for action in done_to(tags, true, actions) {
                 match action {
                     Action::WebhookSend { request } => webhook = Some(*request),
                     Action::CleanupMark => cleanup_mark = true,
+                    Action::TagTooLong { tag } => too_long.push(tag),
                     Action::TagAdd { .. } | Action::TagRemove { .. } => {}
                 }
             }
@@ -344,6 +365,7 @@ impl Step {
                 name: automation.name.clone(),
                 error,
                 cleanup_mark,
+                too_long,
                 webhook,
             });
         }
