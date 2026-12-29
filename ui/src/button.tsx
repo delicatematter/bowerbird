@@ -1,6 +1,6 @@
 // Buttons by role (docs/components.md, Buttons). The page's one main action is primary; every other is secondary.
 import { useState, type ReactNode, type Ref } from "react";
-import { Spinner } from "./common";
+import { Spinner, whyWords } from "./common";
 import { useConfirm, type Confirm } from "./confirm";
 import { Help } from "./help";
 import type { Off } from "./want-actions";
@@ -51,7 +51,7 @@ export function ButtonCopy({ copied, disabled, onClick }: { copied?: string; dis
 /** What a Check or Connect came to. `attention`: it passed, and this is worth knowing. */
 export type Asked = { ok: true; attention?: ReactNode } | { ok: false; reason?: ReactNode };
 
-/** The mark a finished Check, Connect or save leaves beside its button. */
+/** The mark a finished Check, Connect or save leaves beside its button; a failed one's reason stands after it in words (rule 25). */
 export function AskedMark({ asked, done = TEST_PASSED, held = false }: { asked: Asked; /** What a check means here. */ done?: string; /** Only its room. */ held?: boolean }) {
   const [word, tone, Icon, why] = !asked.ok
     ? [TEST_FAILED, "tone-error", CrossIcon, asked.reason]
@@ -63,14 +63,14 @@ export function AskedMark({ asked, done = TEST_PASSED, held = false }: { asked: 
       <span className={tone} role="img" aria-label={word}>
         <Icon />
       </span>
-      <Help text={why} about={word} />
+      {asked.ok ? <Help text={why} about={word} /> : why && <span className="asked-why tone-error">{whyWords(why)}</span>}
     </span>
   );
 }
 
-/** The mark of a checked field, after its button: the spinner while the check runs, then a check, or an attention mark or a cross with its reason. It keeps its room, so nothing before it moves. */
+/** The mark of a checked field, after its button: the spinner while the check runs, then a check, an attention mark with its tip, or a cross, whose reason the field says under it (rule 76). It keeps its room, so nothing before it moves. */
 export function CheckedMark({ asked }: { asked: Asked | "asking" | undefined }) {
-  return <span className="checked-mark">{asked === "asking" ? <Spinner label={CHECKING_LABEL} /> : asked && <AskedMark asked={asked} />}</span>;
+  return <span className="checked-mark">{asked === "asking" ? <Spinner label={CHECKING_LABEL} /> : asked && <AskedMark asked={asked.ok ? asked : { ok: false }} />}</span>;
 }
 
 /** A button that asks: a spinner covers its word while the answer comes, at the button's own size. */

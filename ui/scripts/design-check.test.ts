@@ -532,7 +532,7 @@ const stateFaults = (source: Source, words?: Source): Found[] =>
   checksField(source)
     ? shownIn(source, words)
         .filter(({ text }) => STATE_WORD.test(text))
-        .map(({ text, line }) => ({ check: "state", where: source.file, at: `${source.file}:${line}`, say: `rule 76: \`${text}\`; a checked field has a mark beside it (CheckedMark, button.tsx), its reason in the cross's tip` }))
+        .map(({ text, line }) => ({ check: "state", where: source.file, at: `${source.file}:${line}`, say: `rule 76: \`${text}\`; a checked field has a mark beside it (CheckedMark, button.tsx), its reason under the field` }))
     : [];
 
 test("design-check: rule 76, a checked field's result is a mark, never a word", () => {

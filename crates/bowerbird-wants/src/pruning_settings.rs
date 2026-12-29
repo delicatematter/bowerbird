@@ -37,7 +37,7 @@ impl bowerbird_settings::SettingsSection for PruningSettings {
         }
         vec![bowerbird_core::ValidationError::new(
             "pruning.keep_activity",
-            "0s, or a length of time of at least 1d",
+            "0, or at least 1 day",
         )]
     }
 }

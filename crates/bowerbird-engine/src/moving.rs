@@ -1419,7 +1419,7 @@ const COPY_STALLED_AFTER: Duration = Duration::from_secs(10 * 60);
 const COPY_CHECK_EVERY: Duration = Duration::from_secs(60);
 
 /// Why a move quit its copy.
-const COPY_STALLED: &str = "the copy moved no bytes for 10 minutes";
+const COPY_STALLED: &str = "the copy moved no bytes for 10 mins";
 
 /// `placing`, unless `writing` grows by no byte for [`COPY_STALLED_AFTER`]: then None, and
 /// `placing` is dropped. A copy stuck in the kernel cannot be stopped: its blocking thread

@@ -73,9 +73,6 @@ async fn a_scan_that_reads_nothing_for_10_minutes_quits() {
     let task = listed.await.unwrap().page.items.pop().unwrap();
     assert_eq!(
         (task.state, task.reason.as_deref()),
-        (
-            TaskState::Failed,
-            Some("the scan read nothing for 10 minutes")
-        )
+        (TaskState::Failed, Some("the scan read nothing for 10 mins"))
     );
 }

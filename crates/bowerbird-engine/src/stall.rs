@@ -6,7 +6,7 @@ use std::time::Duration;
 use bowerbird_core::plugin::{
     ClientDownload, DownloadProgress, DownloadState, Slow, Stuck, StuckKind,
 };
-use bowerbird_core::{Percent, date};
+use bowerbird_core::{Percent, date, duration_words};
 use tokio::time::Instant;
 
 /// How long a Download the client has never listed may stay unlisted before it counts as
@@ -312,21 +312,8 @@ pub(crate) fn resumed(stored: &DownloadProgress, done: u64, now: At) -> Option<W
 /// The Refusal's reason once it is given up on.
 pub(crate) fn reason(kind: StuckKind, waited: Duration) -> String {
     match kind {
-        StuckKind::NotStarted => format!("did not start in {}", span(waited)),
-        StuckKind::Stalled => format!("stalled for {}", span(waited)),
-    }
-}
-
-fn span(duration: Duration) -> String {
-    let plural = |n: u64, unit: &str| match n {
-        1 => format!("1 {unit}"),
-        n => format!("{n} {unit}s"),
-    };
-    match duration.as_secs() {
-        seconds @ 0..120 => plural(seconds, "sec"),
-        seconds @ 120..7_200 => plural(seconds / 60, "min"),
-        seconds @ 7_200..172_800 => plural(seconds / 3_600, "hr"),
-        seconds => plural(seconds / 86_400, "day"),
+        StuckKind::NotStarted => format!("did not start in {}", duration_words(waited)),
+        StuckKind::Stalled => format!("stalled for {}", duration_words(waited)),
     }
 }
 
@@ -501,7 +488,7 @@ mod tests {
     fn a_reason_says_how_long() {
         assert_eq!(
             reason(StuckKind::NotStarted, hours(24)),
-            "did not start in 24 hrs"
+            "did not start in 1 day"
         );
         assert_eq!(
             reason(StuckKind::Stalled, hours(7 * 24)),

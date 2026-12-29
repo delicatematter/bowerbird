@@ -584,7 +584,7 @@ impl Engine {
             }
             _ if fetching && now < seeding.since + FETCHES_WITHIN => return Ok(()),
             _ if fetching => {
-                reason = "removed: its other files did not arrive in 24 hours".into();
+                reason = "removed: its other files did not arrive in 24 hrs".into();
             }
             DownloadState::Queued => return Ok(()),
             DownloadState::Paused | DownloadState::Error

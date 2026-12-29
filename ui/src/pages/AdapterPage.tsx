@@ -75,7 +75,7 @@ function AdapterForm({ id }: { id: string }) {
   const contract = useLoad(`adapter_contract:${id}`, () => call<AdapterContractOutput>("adapter_contract", { adapter: id }), configApplied);
   const fixtures = useLoad(`adapter_fixture_list:${id}`, () => call<AdapterFixtureListOutput>("adapter_fixture_list", { adapter: id }), configApplied);
   const draft = useDraft();
-  const [checked, setChecked] = useState<CheckResult & { of: unknown }>();
+  const [checked, setChecked] = useState<CheckResult & { of: unknown; pressed?: boolean }>();
   const adapter = listed.status === "ready" ? listed.value.adapters.find((a) => a.id === id) : undefined;
   const file = configured.status !== "ready" ? undefined : configured.value.kinds[0]?.items.find((item) => item.id === id);
   const saved = contract.status === "ready" ? contract.value.adapter : undefined;
@@ -93,10 +93,11 @@ function AdapterForm({ id }: { id: string }) {
   const access: Access = own.access;
   const sourceText = typeof (item as { source?: unknown } | null)?.source === "string" ? (item as { source: string }).source : "";
   const result: CheckResult = checked && same(checked.of, item) ? checked : { passes: saved.check.passes, total: saved.check.total, problems: saved.problems };
-  const check = (): Promise<Asked> =>
+  // `pressed`: by the button, whose cross then says it.
+  const check = (pressed = false): Promise<Asked> =>
     call<AdapterCheckOutput>("adapter_check", { adapter: item, id }).then(
       (answer) => {
-        setChecked({ ...answer, of: item });
+        setChecked({ ...answer, of: item, pressed });
         return answer.passes ? { ok: true } : { ok: false, reason: adapterCheckWords(answer) };
       },
       (error: unknown) => ({ ok: false, reason: shownError(toOperationError(error).message) }),
@@ -114,11 +115,12 @@ function AdapterForm({ id }: { id: string }) {
   const written = draft.written.find((w) => w.kind === KIND && w.id === id);
   const head = {
     title: name,
-    summary: !result.passes && <span className={pillClass("trouble")}>{adapterCheckWords(result)}</span>,
+    // A Check's own cross says it (rule 25).
+    summary: !(result === checked && checked.pressed) && !result.passes && <span className={pillClass("trouble")}>{adapterCheckWords(result)}</span>,
     side: (
       <>
         {adapter.differs_from_shipped && <ButtonSecondary label={`Restore Default ${name}`} ask={restore}>Restore Default</ButtonSecondary>}
-        <ButtonSecondary label={`Check ${name}`} ask={check}>Check</ButtonSecondary>
+        <ButtonSecondary label={`Check ${name}`} ask={() => check(true)}>Check</ButtonSecondary>
       </>
     ),
     back: { to: ADAPTERS_LIST, label: "Adapters" },

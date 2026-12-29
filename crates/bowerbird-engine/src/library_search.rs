@@ -169,7 +169,7 @@ pub struct LibrarySearchDone {
 
 const NOT_ENDED: &str = "the search did not end";
 /// Its answers' links are gone, so it cannot be applied.
-const TOO_OLD: &str = "found over 12 hours ago";
+const TOO_OLD: &str = "found over 12 hrs ago";
 
 /// Those of `part_ids` a search may still bring a file for: missing, or held and not settled by
 /// a person, and in no running Job.

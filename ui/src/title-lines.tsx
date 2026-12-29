@@ -2,7 +2,7 @@
 import { type ReactNode } from "react";
 import { ButtonSecondary } from "./button";
 import { CancelDownload } from "./cancel-download";
-import { PathName, ReleaseName, WantLine, WantPill, When } from "./common";
+import { PathName, ReleaseName, WantLine, WantPill, When, Why } from "./common";
 import { useHold } from "./form-hold";
 import { Help } from "./help";
 import { ProfileSelect } from "./profile-select";
@@ -24,7 +24,7 @@ import { useNames } from "./tracker-names";
 import { pickOff, searchOff } from "./want-actions";
 import { useClientName } from "./settings";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, NO_MATCH_YET, REQUIRED, DOWNLOAD_LINE, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, NO_MATCH_YET, REQUIRED, DOWNLOAD_LINE, barredBy, clientSays, downloadLine, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 export function TitleLines(props: {
@@ -211,8 +211,8 @@ function FilmDownload({ download, name }: { download: DownloadProgress; name?: s
       <Progress value={live.progress} queued={live.state === "queued"} />
       <span className="type-small tone-info">
         {downloadLine(live, now)}
-        {live.stuck && says && <Help text={says} about={downloadWord(live)} />}
       </span>
+      {live.stuck && <Why tone="attention">{says}</Why>}
     </div>
   );
 }
@@ -235,8 +235,9 @@ function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLo
   const missed = missing && detail ? missedLines(detail, parts) : [];
   const show = isShow(title.kind);
   const attempt = detail?.last_attempt;
-  // One miss says why itself; several are behind the mark.
-  const lead = detail?.missed.length === 1 && detail.missed[0].releases > 0 ? missedLead(detail.missed[0], names.tracker) : lastSearchWord(attempt?.outcome);
+  // One miss that found Releases says why itself, on its own line below.
+  const one = detail?.missed.length === 1 && detail.missed[0].releases > 0 ? detail.missed[0] : undefined;
+  const lead = !one ? lastSearchWord(attempt?.outcome) : missed.length > 0 ? undefined : missedLead(one, names.tracker);
   // A show never searched, or whose last search took a Release or still runs, has nothing to say here.
   const quiet = show && !!detail && (!last || (!!attempt && !lead && missed.length === 0));
   return (
@@ -265,16 +266,18 @@ function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLo
                 {lead && ": "}
               </>
             )}
-            {/* A show's one word keeps its mark beside it. */}
             <span className={show ? "nowrap" : undefined}>
               {last && lead}
-              {missed.length > 0 ? (
-                <Help details about="Last search" text={missed.map((line, at) => <div key={at}>{line}</div>)} />
-              ) : (
-                lead === ATTEMPT_OUTCOME_LABEL.failed && <Help tip="attempt.failed" about={lead} />
-              )}
+              {missed.length === 0 && lead === ATTEMPT_OUTCOME_LABEL.failed && <Help tip="attempt.failed" about={lead} />}
             </span>
           </span>
+        )}
+        {missing && !quiet && missed.length > 0 && (
+          <div className="type-small tone-info">
+            {missed.map((line, at) => (
+              <div key={at}>{line}</div>
+            ))}
+          </div>
         )}
       </div>
     </>
