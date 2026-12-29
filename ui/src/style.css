@@ -1290,14 +1290,15 @@ main {
   color: inherit;
 }
 
-/* Its button keeps its own dark fill, so its own ink. */
-.search-row.on .control-small {
+/* Its button and its error keep their own dark fill, so their own ink. */
+.search-row.on :is(.control-small, .error-box) {
   color: var(--ink);
 }
 
 /* The mark is painted from `--kind`, not the text color. */
 .search-row.on .kind-mark,
-tr.current .kind-mark {
+tr.current .kind-mark,
+.organizer-row.current .kind-mark {
   --kind: currentColor;
 }
 
@@ -7275,9 +7276,13 @@ td .compare-title .fold {
   color: var(--selected-ink);
 }
 
-/* On a picked row every gray and light mark reads dark; a planned change stays red. */
-.organizer-body > .organizer-row.current :is(.organizer-why, .organizer-dim, .off-target, .muted, .kind-mark, button) {
-  color: var(--selected-ink);
+/* On a picked row every word and mark reads the row's ink; a planned change keeps its color. */
+.organizer-body > .organizer-row.current :not(.organizer-planned, .remove-on) {
+  color: inherit;
+}
+
+.organizer-body > .organizer-row.current button.tick:not(.pending, [aria-checked="true"])::before {
+  border-color: var(--selected-ink);
 }
 
 .organizer-body > .organizer-row.current .dot::after {
