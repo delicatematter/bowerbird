@@ -7,7 +7,7 @@ How the binary and its image are built, and why the build profiles, TLS and test
   <img src="../diagrams/build-light.svg" alt="The UI, the TLS roots, the version and the crates are compiled into one static binary. A missing UI fails the build in CI and gives a placeholder page elsewhere. crane puts the binary and the third-party licenses on an empty base to make the image.">
 </picture>
 
-Everything Bowerbird needs is inside one static binary: the web UI, SQLite, the TLS code and its roots, and the version. The image is that binary and a license file, on an empty base.
+The image is that binary and a license file, on an empty base.
 
 ## What goes into the binary
 
@@ -15,7 +15,6 @@ Everything Bowerbird needs is inside one static binary: the web UI, SQLite, the 
 **Chose:** `bowerbird-ui`'s build script embeds `ui/dist` when it exists, and a placeholder page when it does not. CI runs `pnpm build` first and sets `BOWERBIRD_UI_REQUIRED=1`, so a missing UI fails there.
 **Over:** a build script that runs pnpm; committing the built files.
 **Because:** a change in Rust alone should not need node. pnpm in `build.rs` would hide a network step inside cargo. Committed files go stale and fill every diff.
-**Revisit if:** a release ever ships with the placeholder.
 
 ### TLS roots compiled in
 **Chose:** Mozilla's roots from `webpki-root-certs`, set in `bowerbird_http::client_builder`. Every reqwest client starts from that builder.
@@ -32,7 +31,7 @@ Everything Bowerbird needs is inside one static binary: the web UI, SQLite, the 
 **Revisit if:** aws-lc-sys stops building on musl without cmake, or the binary's size matters.
 
 ### The version is counted by CI and compiled in
-**Chose:** `.github/version.sh` counts the version, and CI passes it in as `BOWERBIRD_VERSION` ([release.md](../release.md)). Only the binary's own crate reads it. `main` hands it to `build::stamp` first, and every other crate asks `build::version()`. A build without it reads `X.Y.0+unstamped`, and one off main `X.Y.0+branch`.
+**Chose:** `.github/version.sh` counts the version, and CI passes it in as `BOWERBIRD_VERSION` ([release.md](../release.md)). Only the binary's own crate reads it. `main` hands it to `build::stamp` first, and every other crate asks `build::version()`.
 **Over:**
 - Reading it in a shared crate, which recompiled 34 crates on every merge. Now it is 1.
 - Passing it through every constructor.
@@ -40,7 +39,7 @@ Everything Bowerbird needs is inside one static binary: the web UI, SQLite, the 
 - Reading it from the environment while running.
 - Calling a build without a version `0.0.0`. A relay would refuse it.
 
-**Because:** a new version is one edit in `Cargo.toml` and its lock lines, and the binary says the same version wherever it runs. `X.Y.0` is the lowest build of that minor, so a relay that asks for `X.Y.0` takes local and branch builds too.
+**Because:** a new version is one edit in `Cargo.toml` and its lock lines, and the binary says the same version wherever it runs.
 **Revisit if:** a relay has to tell local builds apart, or main stops squash-merging, which would break the count.
 
 ## Profiles
@@ -79,12 +78,6 @@ Everything Bowerbird needs is inside one static binary: the web UI, SQLite, the 
 **Over:** cargo's default, a program per file; cargo-nextest.
 **Because:** every program links the whole workspace again, and programs run one after another. The builds went from 463 s to 287 s. `every_test_file_runs` fails on a file that nothing names, which cargo would skip silently. `a_test_program_of_its_own_says_why` lists each other program with its reason. How to write a test: [tests.md](../conventions/tests.md).
 **Revisit if:** tests in one program disturb each other.
-
-### Known vulnerabilities are checked in CI and daily
-**Chose:** `cargo deny check` and `pnpm audit --prod` for `ui/` run in ci.yml. `advisories.yml` checks main each day: `cargo deny`, and `pnpm audit` with dev dependencies for `ui/` and `deploy/relay`. It opens or updates one `security` issue titled `Known vulnerability: <ids>`.
-**Over:** auditing dev dependencies in ci.yml too; one issue per failure.
-**Because:** a new advisory on an unchanged lock file fails no pull request, so main needs its own check. Only production packages ship in the UI, and an advisory on a build tool would block every pull request. A build tool still runs beside our source, and wrangler beside the deploy token, so each day's check covers them.
-**Revisit if:** a pull request adds a build tool with a known advisory, and a day is too long to wait.
 
 ## What ships
 

@@ -116,69 +116,74 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `token_remove` | Person | Ends a Token. Refused to an agent. | No | `token_list` |
 | `user_add` | Person | Adds a user. Refused to an agent. | `user_remove` | `user_list` |
 | `user_remove` | Person | Removes a user. Refused to an agent. | No | `user_list` |
-| `compare_test` | Live read | Tests the stored Radarr and Sonarr. | Nothing to undo | None |
-| `download_folder_list` | Live read | Asks the download client for its folders. | Nothing to undo | None |
-| `download_list` | Live read | Asks the download client for its Downloads and records their state. | Nothing to undo | None |
-| `import_check` | Live read | Counts what Radarr and Sonarr hold. The API key is sent there and not kept. | Nothing to undo | None |
-| `jellyfin_test` | Live read | Tests each Jellyfin. | Nothing to undo | None |
-| `media_path_check` | Live read | In Active, writes and removes small test files in the folder. With `download_folder` it also places a 1 MiB test file, in Shadow too. `downloads: true` writes nothing. | Nothing to undo | None |
-| `metadata_lookup` | Live read | Fetches one film or show from the metadata source. | Nothing to undo | None |
-| `metadata_search` | Live read | Searches the metadata source. | Nothing to undo | None |
-| `plex_test` | Live read | Tests each Plex server. | Nothing to undo | None |
-| `list_preview` | Live read | Counts what a List would ask for, saved or not. | Nothing to undo | None |
-| `list_test` | Live read | Reads each List that is on, and counts its Titles. | Nothing to undo | None |
-| `prowlarr_test` | Live read | Tests Prowlarr. | Nothing to undo | None |
-| `relay_about` | Live read | Fetches the relay's credits. | Nothing to undo | None |
-| `release_rank` | Live read | Ranks the last search under settings to try. `search: true` searches every Tracker and uses quota. | Nothing to undo | None |
-| `title_list_releases` | Live read | Searches every Tracker now and uses quota. Starts no Download. | Nothing to undo | None |
-| `adapter_check` | Read | Checks an Adapter. Calls no site. | Nothing to undo | None |
-| `adapter_contract` | Read | How to write an Adapter. | Nothing to undo | None |
-| `adapter_fixture_list` | Read | Stored test responses of an Adapter. | Nothing to undo | None |
-| `adapter_list` | Read | Adapters and the Trackers that use them. | Nothing to undo | None |
-| `automation_check` | Read | Tests an Automation on test events. Does nothing for real. | Nothing to undo | None |
-| `automation_list` | Read | Automations in the order they run, and when each last ran. | Nothing to undo | None |
-| `cache_stats` | Read | Size and use of each cache. | Nothing to undo | None |
-| `cleanup_list` | Read | What automations marked for cleanup, and what is approved. | Nothing to undo | None |
-| `compare_list` | Read | Bowerbird's choices beside Radarr's and Sonarr's. | Nothing to undo | None |
-| `config_list` | Read | Config items and their errors. | Nothing to undo | None |
-| `config_schema` | Read | The fields of each Config kind. | Nothing to undo | None |
-| `event_list` | Read | What happened, and who did it. | Nothing to undo | None |
-| `feed_list` | Read | The state of each Tracker's Feed. | Nothing to undo | None |
-| `feedback_list` | Read | The reports sent from this Bowerbird. | Nothing to undo | None |
-| `folder_list` | Read | Folders on the server. | Nothing to undo | None |
-| `import_folder_check` | Read | Compares a folder with one an import could not see. | Nothing to undo | None |
-| `import_get` | Read | The state of the import. | Nothing to undo | None |
-| `indexer_response` | Read | A Tracker's last responses. Secrets show as markers. | Nothing to undo | None |
-| `job_get` | Read | One Job, step by step. | Nothing to undo | None |
-| `job_list` | Read | Jobs, last changed first. | Nothing to undo | None |
-| `library_search_get` | Read | The Library search on offer, and what it found. | Nothing to undo | None |
-| `library_unmatched` | Read | Files the last scan could not match. | Nothing to undo | None |
-| `match_attempt_list` | Read | Titles that need a person to pick the match. | Nothing to undo | None |
-| `media_path_list` | Read | Media paths, whether each is loaded, and free space. | Nothing to undo | None |
-| `onboarding_get` | Read | What setup still needs. | Nothing to undo | None |
-| `profile_check` | Read | Judges a release name against a Profile. | Nothing to undo | None |
-| `profile_list` | Read | Profiles and how many Titles use each. | Nothing to undo | None |
-| `release_explain` | Read | Ranks release names and says why. | Nothing to undo | None |
-| `release_parse` | Read | Reads a release name. | Nothing to undo | None |
-| `schedule_list` | Read | Schedules, their next run and last runs. | Nothing to undo | None |
-| `secret_list` | Read | Secret names and what uses them. Never a value. | Nothing to undo | None |
-| `settings_get` | Read | Every setting, its value and where it came from. | Nothing to undo | None |
-| `shadow_plan` | Read | What a switch to Active would download or replace. | Nothing to undo | None |
-| `sink_list` | Read | Where Events are sent, and what fails. | Nothing to undo | None |
-| `system_info` | Read | Version, mode, start time and hard errors. | Nothing to undo | None |
-| `task_list` | Read | The Tasks of the newest run, then the `background` ones, Bowerbird's own upkeep, which no page shows. | Nothing to undo | None |
-| `title_explain_placement` | Read | Which Media path a Title goes to, and why. | Nothing to undo | None |
-| `title_list` | Read | Titles in the Library. | Nothing to undo | None |
-| `title_list_refusals` | Read | Releases refused for a Title, and why. | Nothing to undo | None |
-| `title_list_tags` | Read | A Title's Tags and where each came from. | Nothing to undo | None |
-| `title_list_wanted` | Read | Wants, those that need a person first. | Nothing to undo | None |
-| `title_read` | Read | One Title: Want, files, Jobs, Downloads, Warnings. | Nothing to undo | None |
-| `token_list` | Read | Tokens, never their secret. | Nothing to undo | None |
-| `tracker_list` | Read | Trackers with quota, rate limit and sign-in state. | Nothing to undo | None |
-| `user_list` | Read | Users. | Nothing to undo | None |
-| `warning_get` | Read | One open Warning. | Nothing to undo | None |
-| `warning_list` | Read | Open Warnings and the answers each takes. | Nothing to undo | None |
-| `webhook_key_get` | Read | The public key that checks this install's webhooks, as a JWK and as PEM. | Nothing to undo | None |
+
+These have nothing to undo, and need no check first:
+
+| Tool | Class | What it does |
+|---|---|---|
+| `compare_test` | Live read | Tests the stored Radarr and Sonarr. |
+| `download_folder_list` | Live read | Asks the download client for its folders. |
+| `download_list` | Live read | Asks the download client for its Downloads and records their state. |
+| `import_check` | Live read | Counts what Radarr and Sonarr hold. The API key is sent there and not kept. |
+| `jellyfin_test` | Live read | Tests each Jellyfin. |
+| `media_path_check` | Live read | In Active, writes and removes small test files in the folder. With `download_folder` it also places a 1 MiB test file, in Shadow too. `downloads: true` writes nothing. |
+| `metadata_lookup` | Live read | Fetches one film or show from the metadata source. |
+| `metadata_search` | Live read | Searches the metadata source. |
+| `plex_test` | Live read | Tests each Plex server. |
+| `list_preview` | Live read | Counts what a List would ask for, saved or not. |
+| `list_test` | Live read | Reads each List that is on, and counts its Titles. |
+| `prowlarr_test` | Live read | Tests Prowlarr. |
+| `relay_about` | Live read | Fetches the relay's credits. |
+| `release_rank` | Live read | Ranks the last search under settings to try. `search: true` searches every Tracker and uses quota. |
+| `title_list_releases` | Live read | Searches every Tracker now and uses quota. Starts no Download. |
+| `adapter_check` | Read | Checks an Adapter. Calls no site. |
+| `adapter_contract` | Read | How to write an Adapter. |
+| `adapter_fixture_list` | Read | Stored test responses of an Adapter. |
+| `adapter_list` | Read | Adapters and the Trackers that use them. |
+| `automation_check` | Read | Tests an Automation on test events. Does nothing for real. |
+| `automation_list` | Read | Automations in the order they run, and when each last ran. |
+| `cache_stats` | Read | Size and use of each cache. |
+| `cleanup_list` | Read | What automations marked for cleanup, and what is approved. |
+| `compare_list` | Read | Bowerbird's choices beside Radarr's and Sonarr's. |
+| `config_list` | Read | Config items and their errors. |
+| `config_schema` | Read | The fields of each Config kind. |
+| `event_list` | Read | What happened, and who did it. |
+| `feed_list` | Read | The state of each Tracker's Feed. |
+| `feedback_list` | Read | The reports sent from this Bowerbird. |
+| `folder_list` | Read | Folders on the server. |
+| `import_folder_check` | Read | Compares a folder with one an import could not see. |
+| `import_get` | Read | The state of the import. |
+| `indexer_response` | Read | A Tracker's last responses. Secrets show as markers. |
+| `job_get` | Read | One Job, step by step. |
+| `job_list` | Read | Jobs, last changed first. |
+| `library_search_get` | Read | The Library search on offer, and what it found. |
+| `library_unmatched` | Read | Files the last scan could not match. |
+| `match_attempt_list` | Read | Titles that need a person to pick the match. |
+| `media_path_list` | Read | Media paths, whether each is loaded, and free space. |
+| `onboarding_get` | Read | What setup still needs. |
+| `profile_check` | Read | Judges a release name against a Profile. |
+| `profile_list` | Read | Profiles and how many Titles use each. |
+| `release_explain` | Read | Ranks release names and says why. |
+| `release_parse` | Read | Reads a release name. |
+| `schedule_list` | Read | Schedules, their next run and last runs. |
+| `secret_list` | Read | Secret names and what uses them. Never a value. |
+| `settings_get` | Read | Every setting, its value and where it came from. |
+| `shadow_plan` | Read | What a switch to Active would download or replace. |
+| `sink_list` | Read | Where Events are sent, and what fails. |
+| `system_info` | Read | Version, mode, start time and hard errors. |
+| `task_list` | Read | The Tasks of the newest run, then the `background` ones, Bowerbird's own upkeep, which no page shows. |
+| `title_explain_placement` | Read | Which Media path a Title goes to, and why. |
+| `title_list` | Read | Titles in the Library. |
+| `title_list_refusals` | Read | Releases refused for a Title, and why. |
+| `title_list_tags` | Read | A Title's Tags and where each came from. |
+| `title_list_wanted` | Read | Wants, those that need a person first. |
+| `title_read` | Read | One Title: Want, files, Jobs, Downloads, Warnings. |
+| `token_list` | Read | Tokens, never their secret. |
+| `tracker_list` | Read | Trackers with quota, rate limit and sign-in state. |
+| `user_list` | Read | Users. |
+| `warning_get` | Read | One open Warning. |
+| `warning_list` | Read | Open Warnings and the answers each takes. |
+| `webhook_key_get` | Read | The public key that checks this install's webhooks, as a JWK and as PEM. |
 
 ## Shadow and Active
 
@@ -313,14 +318,3 @@ A new Tracker with its Feed on starts one search of everything missing. A stored
 An agent cannot save `auth.*`, `server.public_url` or `server.lets_encrypt*`. It cannot start the searches a tuning save offers with `search: true`.
 
 Send `was` with the values you read. The save is then refused if someone changed them since.
-
-## What cannot be undone
-
-- Library files deleted or replaced
-- A Download removed with its files
-- A deleted Secret, Token, user or test response
-- Forgotten refusals
-- The answer to a Warning
-- Events and Jobs that `pruning` deleted
-- The old install id
-- Tracker quota and sign-ins that were used

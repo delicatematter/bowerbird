@@ -7,7 +7,7 @@ How GitHub Actions checks, builds and publishes Bowerbird. Read it before you ch
   <img src="../diagrams/ci-light.svg" alt="An agent's and Renovate's pull requests go through ci.yml; green lets one merge to main, red blocks it. A fork's pull request starts nothing. Main starts image.yml, which builds amd64 and arm64, joins them in one image, signs it, checks a hardened restart and moves :main forward.">
 </picture>
 
-Opening a pull request runs ci.yml, and so does each push to it. An agent sets its own to merge by itself, and GitHub merges it once the required checks are green. Each push to main then builds and publishes the image. ci.yml also tests main each hour.
+ci.yml also tests main each hour.
 
 ## What runs when
 
@@ -67,7 +67,7 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 - It knows shapes, not meaning: a host name or a quote passes.
 
 ### Agents are shown the design principles
-**Chose:** a Claude Code hook, `.claude/hooks/design-rules.sh`. When an agent first touches `ui/` or `docs/components.md`, the hook shows it the principles of `docs/design-principles.md`, read from the checkout it works in. Each session and each subagent is shown them once; a session that was compacted is shown them again. For a compacted subagent this was not tested. A first touch with Edit or Write is refused once, because a hook's text arrives with the tool's result.
+**Chose:** a Claude Code hook, `.claude/hooks/design-rules.sh`. When an agent first touches `ui/` or `docs/components.md`, the hook shows it the principles of `docs/design-principles.md`, read from the checkout it works in. Each session and each subagent is shown them once; a session that was compacted is shown them again. A first touch with Edit or Write is refused once, because a hook's text arrives with the tool's result.
 **Over:** a line that tells agents to read the document, which they skipped; a `.claude/rules` file with `paths`, which [does not load for a sibling worktree](https://code.claude.com/docs/en/memory#path-specific-rules), where most agents work; an import in `AGENTS.md`, which every agent would pay for.
 **Watch for:**
 - Claude Code takes the hook from the checkout the session started in. An old checkout there has no hook.
@@ -237,3 +237,9 @@ The workflows run in the old image until the second one merges. ci.yml then only
 **Over:** Dependabot, which cannot group the CI image's inputs or read install.sh; GitHub's auto-merge (`platformAutomerge`), which waits only for the two required checks, while Renovate waits for every check on the commit; an agent merging every pull request; a weekly window; running a failed run again, which tests the old commit without main's fixes.
 **Because:** groups keep the queue short, and the tests catch an update that breaks the build. A hijacked release is usually found within days, so most updates wait 7. Renovate cannot hold back what a lock file refresh brings in, so an agent reads that one. Renovate counts every check on a commit, so only a new commit clears a failure. Its default of two pull requests an hour would hold some back for days, so that limit is off.
 **Revisit if:** an update that passed CI breaks the running product.
+
+### Known vulnerabilities are checked in CI and daily
+**Chose:** `cargo deny check` and `pnpm audit --prod` for `ui/` run in ci.yml. `advisories.yml` checks main each day: `cargo deny`, and `pnpm audit` with dev dependencies for `ui/` and `deploy/relay`. It opens or updates one `security` issue titled `Known vulnerability: <ids>`.
+**Over:** auditing dev dependencies in ci.yml too; one issue per failure.
+**Because:** a new advisory on an unchanged lock file fails no pull request, so main needs its own check. Only production packages ship in the UI, and an advisory on a build tool would block every pull request. A build tool still runs beside our source, and wrangler beside the deploy token, so each day's check covers them.
+**Revisit if:** a pull request adds a build tool with a known advisory, and a day is too long to wait.

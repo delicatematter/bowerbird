@@ -3,22 +3,14 @@
 These are ideas for later. They are not commitments, and Bowerbird does none of this today.
 What Bowerbird does is in [BEHAVIORS.md](BEHAVIORS.md).
 
-## Scheduled library grooming
+## Deleting what is marked for cleanup
 
-A schedule you set up that removes Titles and their files when they match your criteria. A cap limits how much one run can remove.
+An automation can mark films, shows and seasons for cleanup, and a person or a timer approves them. Nothing deletes what is approved yet. A cap would limit how much goes at a time.
 
-For example:
+## A condition on resolution
 
-- A show with the Tag "talk show" goes a month after its last play.
-- A film at 1080p or below goes once nobody has played it for two years, unless its Tags include "archival".
+An automation reads the name and size of a file, but not its resolution. For example: mark a film at 1080p or below once nobody has played it for two years, unless its tags include "archival".
 
-It would use the watch data Bowerbird already syncs from Jellyfin and Plex, and the Tags it already has.
+## Running a program
 
-## Triggers
-
-An action that runs when something happens, beside the Schedules that run on a clock.
-
-For example:
-
-- Once a file is placed, run a program that strips its audio tracks down to the original language and English.
-- When a Release arrives, tell a webhook of yours, which could post the news to a group chat.
+An automation can send a webhook, but cannot run a program. For example: once a file is placed, strip its audio tracks down to the original language and English.

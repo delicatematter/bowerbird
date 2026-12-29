@@ -29,17 +29,7 @@ Logs answer "what happened, and why". Metrics answer "how much, how often, how o
 **Given up:** the release binary is stripped, so its backtraces show addresses, not names. On a terminal the text line still says ERROR. A panic while the hook writes ends the process with no line.
 
 ### Five log levels, and dependencies held at WARN
-**Chose:** `server.log_level` is one word and applies to Bowerbird's own lines. A dependency's line is written only from WARN up, and only when the level allows it.
-
-| `log_level` | Writes |
-|---|---|
-| `debug` | all of Bowerbird's lines |
-| `info` (default) | Bowerbird's lines from INFO up |
-| `warn` | WARN and up |
-| `error` | ERROR and up |
-| `fatal` | panics alone |
-
-`--log-level` wins over `BOWERBIRD_SERVER__LOG_LEVEL`, which wins over the file. A save applies to the next line.
+**Chose:** `server.log_level` is one word and applies to Bowerbird's own lines. A dependency's line is written only from WARN up, and only when the level allows it. `info` is the default, and `fatal` writes panics alone. A save applies to the next line.
 **Over:** the library's own filter syntax, per crate.
 **Because:** rmcp logs whole MCP requests below WARN, with the Secrets that `settings_save` carries, and any caller can save the level. One word is also all a person has to learn.
 **Revisit if:** a fault can only be found in a dependency's DEBUG lines.
@@ -96,7 +86,7 @@ It is one line per decision, round or call, with counts. It is never one per Rel
 **Revisit if:** we need native histograms or the protobuf format.
 
 ### `/metrics` needs a sign-in
-**Chose:** a Session, an agent's Token or a metrics Token, with no setting to open it. A metrics Token only reads `/metrics` and does not end ([auth.md](auth.md#a-metrics-token-only-reads-metrics)).
+**Chose:** a Session, an agent's Token or a metrics Token, with no setting to open it. What a metrics Token may do and when it ends is in [auth.md](auth.md#a-metrics-token-only-reads-metrics).
 **Over:** an open route.
 **Because:** nobody is anonymous ([invariant 3](../../INVARIANTS.md)), and the numbers name Trackers, Media paths and what is asked for.
 
@@ -134,11 +124,7 @@ No field holds a Secret, or a link with a credential in it. Errors are redacted 
 
 ## Following a fault at `debug`
 
-At `debug`, Bowerbird also writes why it did what it did:
-- each Job step, Decide's choice and what ruled out the rest
-- the pacers and Schedules that start work
-- each call to a Tracker and each poll of the download client
-- each placement, and the races it lost and tried again
+What it adds is [above](#debug-is-one-line-per-decision-held-by-a-budget).
 
 To follow one Want, find its lines by `want_id`. Read the `job_id` they name, then filter by that `job_id` too.
 
