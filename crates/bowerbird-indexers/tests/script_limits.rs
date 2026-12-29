@@ -46,7 +46,7 @@ fn wall_time_stops_a_script_under_the_operation_limit() {
     });
     let started = Instant::now();
     let error = limit_error(&host, "fn main(x) { loop {} }");
-    assert_eq!(error.message, "ran longer than 1s", "{error:?}");
+    assert_eq!(error.message, "ran longer than 1 sec", "{error:?}");
     assert!(
         started.elapsed() < Duration::from_secs(3),
         "the deadline must stop the loop promptly"
