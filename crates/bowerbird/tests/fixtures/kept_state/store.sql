@@ -620,6 +620,11 @@ CREATE TABLE cleanup (
 ) STRICT;
 INSERT INTO cleanup VALUES('title_0VdiXxYJJoSKKTmfK',NULL,'{"marked_at":"2026-12-20T20:00:00Z","approved_at":null,"keep":true}');
 CREATE UNIQUE INDEX cleanup_of ON cleanup (title_id, coalesce(season, -1));
+CREATE TABLE cleanup_deleted (
+    id INTEGER PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO cleanup_deleted VALUES(1,'{"title_id":"title_0VdiXxYJJoSKKTmfK","season":null,"at":"2026-12-28T20:00:00Z","bytes":16000000000,"reason":"low_space","files":[],"kept":[],"ended":true,"shadow":false}');
 CREATE TABLE tuner_search (
     title_id TEXT PRIMARY KEY,
     searched_at INTEGER NOT NULL,

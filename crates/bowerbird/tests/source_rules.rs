@@ -724,6 +724,11 @@ fn test_code_is_found() {
 /// and why.
 const MODE_ASKED: &[(&str, usize, &str)] = &[
     (
+        "crates/bowerbird-engine/src/cleaning_up.rs",
+        2,
+        "the look only says what Cleanup would delete, and a Task queued before a restart deletes nothing",
+    ),
+    (
         "crates/bowerbird-engine/src/cross_seed.rs",
         1,
         "no cross-seed is looked for or added in Shadow",

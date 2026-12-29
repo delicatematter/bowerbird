@@ -47,6 +47,8 @@ pub(crate) fn changes(event: &Event) -> Vec<(PathBuf, Update)> {
         Event::TitlePlaced { files, .. } => (files, Update::Created),
         Event::TitleRemoved { files, .. }
         | Event::SeasonDeleted { files, .. }
+        | Event::TitleCleanedUp { files, .. }
+        | Event::SeasonCleanedUp { files, .. }
         | Event::TitleDeduplicated { files, .. } => (files, Update::Deleted),
         Event::TitleMoved {
             from_folder,

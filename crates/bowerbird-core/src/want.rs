@@ -508,6 +508,23 @@ impl Scope {
         Self::seasons(BTreeSet::new(), false)
     }
 
+    /// This Scope without the Parts of no season. `listed` are the show's Parts.
+    pub fn without_seasonless(&self, listed: &[Part]) -> Self {
+        let seasons = match &self.selection {
+            Selection::All => (listed.iter().filter_map(|part| part.season))
+                .filter(|season| *season > 0 || self.specials)
+                .collect(),
+            Selection::Chosen { seasons, .. } => seasons.clone(),
+        };
+        Self {
+            selection: Selection::Chosen {
+                seasons,
+                seasonless: false,
+            },
+            ..self.clone()
+        }
+    }
+
     /// These whole seasons and, with `future`, what is announced later.
     pub fn seasons(seasons: BTreeSet<u32>, future: bool) -> Self {
         Self {

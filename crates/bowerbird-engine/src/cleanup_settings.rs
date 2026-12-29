@@ -1,15 +1,35 @@
-use bowerbird_core::Span;
+use bowerbird_core::{Per, Size, SizePer, Span};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// What happens to what an automation marked for cleanup.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["auto_approve"]))]
+#[schemars(extend("x-order" = ["auto_approve", "free_space_below", "delete_at_most"]))]
 pub struct CleanupSettings {
     /// Approving what is marked, with no person.
     pub auto_approve: AutoApproveSettings,
+    /// Deletes what is approved while a disk has less free.
+    pub free_space_below: Size,
+    /// The most to delete, on all disks together.
+    ///
+    /// A film or season larger than what is left of it stays.
+    pub delete_at_most: SizePer,
+}
+
+impl Default for CleanupSettings {
+    fn default() -> Self {
+        const GB: u64 = 1_000_000_000;
+        Self {
+            auto_approve: AutoApproveSettings::default(),
+            free_space_below: Size::from_bytes(100 * GB),
+            delete_at_most: SizePer {
+                size: Size::from_bytes(500 * GB),
+                per: Per::Day,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

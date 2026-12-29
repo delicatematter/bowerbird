@@ -3,7 +3,7 @@
 import { mustGive } from "./field-marks.ts";
 import { at } from "./tree.ts";
 import type { Field, SaveFieldError } from "./types";
-import { A_NUMBER, isFrequency, percentValue, rateBytes, REQUIRED, sizeBytes, spanSeconds } from "./words.ts";
+import { A_NUMBER, isFrequency, percentValue, rateBytes, sizePerBytes, REQUIRED, sizeBytes, spanSeconds } from "./words.ts";
 
 /** Why a simple field refuses `value`: what it takes. A value left out follows its default. */
 export function valueRefusal(field: Field, value: unknown): string | undefined {
@@ -26,15 +26,17 @@ export function valueRefusal(field: Field, value: unknown): string | undefined {
               ? typeof value === "string" && (sizeBytes(value) ?? -1) >= (field.minimum ?? 0)
               : field.shape === "rate"
                 ? typeof value === "string" && rateBytes(value) !== null
-                : field.shape === "percent"
-                  ? percent !== null && within(percent)
-                  : field.shape === "frequency"
-                    ? typeof value === "string" && isFrequency(value)
-                    : true;
+                : field.shape === "size_per"
+                  ? typeof value === "string" && sizePerBytes(value) !== null
+                  : field.shape === "percent"
+                    ? percent !== null && within(percent)
+                    : field.shape === "frequency"
+                      ? typeof value === "string" && isFrequency(value)
+                      : true;
   if (fits) return undefined;
   // The field holds a bare number, so the served words, which show the stored form, would mislead.
   if (field.shape === "size" && field.minimum) return "A number, more than 0";
-  return ["span", "size", "rate", "frequency"].includes(field.shape) ? A_NUMBER : field.expects;
+  return ["span", "size", "rate", "size_per", "frequency"].includes(field.shape) ? A_NUMBER : field.expects;
 }
 
 export type Refusal = { field: string; message: string };

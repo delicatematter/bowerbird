@@ -22,6 +22,18 @@ use crate::title::Title;
 use crate::want::{PartChange, Want};
 use crate::warning::{Warning, WarningAnswer};
 
+text_enum! {
+    /// Why Bowerbird deleted something approved for cleanup.
+    pub enum CleanupReason ("cleanup reason") {
+        /// Less is free than `cleanup.free_space_below`.
+        LowSpace = "low_space",
+        /// A Release waits: its download has no room.
+        NoRoomForDownload = "no_room_for_download",
+        /// A downloaded file did not fit on its Media path.
+        NoRoomToPlace = "no_room_to_place",
+    }
+}
+
 /// A Library file a placement replaced, as it was before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReplacedFile {
@@ -269,6 +281,45 @@ pub enum Event {
         by: String,
         title: Title,
         season: u32,
+    },
+    /// Bowerbird deleted the files of a film approved for cleanup, or a show's episodes of no
+    /// season, for room.
+    #[serde(rename = "title.cleaned_up")]
+    TitleCleanedUp {
+        title: Title,
+        /// The files deleted, absolute.
+        files: Vec<PathBuf>,
+        bytes: u64,
+        /// Files that stay on disk, each with why.
+        kept: Vec<String>,
+        reason: Word<CleanupReason>,
+    },
+    /// Bowerbird deleted the files of a season approved for cleanup, for room.
+    #[serde(rename = "season.cleaned_up")]
+    SeasonCleanedUp {
+        title: Title,
+        season: u32,
+        /// The files deleted, absolute.
+        files: Vec<PathBuf>,
+        bytes: u64,
+        /// Files that stay on disk, each with why.
+        kept: Vec<String>,
+        reason: Word<CleanupReason>,
+    },
+    /// In Shadow: what `title.cleaned_up` would have deleted. Nothing was.
+    #[serde(rename = "title.shadow_cleaned_up")]
+    TitleShadowCleanedUp {
+        title: Title,
+        bytes: u64,
+        reason: Word<CleanupReason>,
+    },
+    /// In Shadow: what `season.cleaned_up` would have deleted. Nothing was.
+    #[serde(rename = "season.shadow_cleaned_up")]
+    SeasonShadowCleanedUp {
+        title: Title,
+        season: u32,
+        bytes: u64,
+        reason: Word<CleanupReason>,
     },
     /// Moved to another Media path by Move to.
     #[serde(rename = "title.moved")]
@@ -656,6 +707,10 @@ impl Event {
             Self::SeasonCleanupApproved { .. } => "season.cleanup_approved",
             Self::TitleKept { .. } => "title.kept",
             Self::SeasonKept { .. } => "season.kept",
+            Self::TitleCleanedUp { .. } => "title.cleaned_up",
+            Self::SeasonCleanedUp { .. } => "season.cleaned_up",
+            Self::TitleShadowCleanedUp { .. } => "title.shadow_cleaned_up",
+            Self::SeasonShadowCleanedUp { .. } => "season.shadow_cleaned_up",
             Self::TitleMoved { .. } => "title.moved",
             Self::WarningRaised { .. } => "warning.raised",
             Self::WarningAnswered { .. } => "warning.answered",
@@ -740,6 +795,10 @@ impl Event {
             | Self::ScheduleRan { by, .. }
             | Self::ImportFinished { by, .. } => by.as_deref(),
             Self::TitleCompleted { .. }
+            | Self::TitleCleanedUp { .. }
+            | Self::SeasonCleanedUp { .. }
+            | Self::TitleShadowCleanedUp { .. }
+            | Self::SeasonShadowCleanedUp { .. }
             | Self::WarningRaised { .. }
             | Self::WarningClosed { .. }
             | Self::TitleShadowMatched { .. }

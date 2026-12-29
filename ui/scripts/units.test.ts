@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Field } from "../src/types.ts";
 import { GB, PERCENT, isLong, shownNumber, fittingLetter, fittingUnit, menuUnits, sizeUnit, spanUnit, storedOf, timeAmount, unitOf, frequencyUnit, unitWords, wordAfter, type Unit } from "../src/units.ts";
-import { rateBytes, sizeBytes, spanSeconds } from "../src/words.ts";
+import { rateBytes, sizeBytes, sizePerBytes, spanSeconds } from "../src/words.ts";
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}) => ({ key, shape, default: null, example: null, maximum: null, fields: [], ...more }) as unknown as Field;
 /** What a field shows for `stored`, and what it stores when that shown number is typed back. */
@@ -27,6 +27,14 @@ test("a duration, a size and a rate show in the key's unit and store a value the
   const size = roundTrip(field("cross_seeding.max_download", "size", { default: "100MB" }), "1.5GB");
   assert.deepEqual([size.word, size.shown], ["MB", "1500"]);
   assert.equal(sizeBytes(size.again ?? ""), 1.5e9);
+
+  const most = field("cleanup.delete_at_most", "size_per", { default: "500GB/d" });
+  const perDay = roundTrip(most, "1.5TB/d");
+  assert.deepEqual([perDay.word, perDay.shown], ["GB per day", "1500"]);
+  assert.equal(sizePerBytes(perDay.again ?? ""), 1.5e12);
+  // A week's opens per week, and is not a day's.
+  const perWeek = fittingUnit("2TB/w", unitOf(most) as Unit);
+  assert.deepEqual([perWeek.word, shownNumber("2TB/w", perWeek), storedOf("3", perWeek)], ["TB per week", "2", "3TB/w"]);
 
   // A size with no key.
   assert.equal(shownNumber("700MB", GB), "0.7");
@@ -120,6 +128,7 @@ test("every field with a unit offers the one list for its kind, in one order", (
   for (const given of ["15m", "7d", "1h", "45s"]) assert.deepEqual(words(field("x", "span", { default: given })), ["days", "hrs", "mins", "secs"], given);
   for (const given of ["120/m", "96/h", "1/d"]) assert.deepEqual(words(field("x.calls", "frequency", { default: given })), ["per day", "per hr", "per min", "per sec"], given);
   for (const given of ["1.8GB/h", "700MB/h"]) assert.deepEqual(words(field("x", "rate", { default: given })), ["GB/h", "MB/h"], given);
+  for (const given of ["500GB/d", "2TB/w"]) assert.deepEqual(words(field("x", "size_per", { default: given })), ["TB per day", "GB per day", "TB per week", "GB per week"], given);
   assert.equal(unitOf(field("x", "percent"))?.word, "%");
 });
 

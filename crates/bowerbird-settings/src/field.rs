@@ -1,7 +1,7 @@
 use std::fmt;
 
 use bowerbird_core::config::entry_field;
-use bowerbird_core::{Frequency, Percent, Rate, Size, Span, ValidationError};
+use bowerbird_core::{Frequency, Percent, Rate, Size, SizePer, Span, ValidationError};
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -20,6 +20,8 @@ bowerbird_core::text_enum! {
         Size = "size",
         /// A size per hour of running time, like `1.8GB/h`.
         Rate = "rate",
+        /// A size per day or week, like `500GB/d`.
+        SizePer = "size_per",
         /// A number with `%`, like `10%`.
         Percent = "percent",
         /// A count per length of time, like `6/m` or `1000/d`.
@@ -108,6 +110,7 @@ impl Field {
             }
             Shape::Size => Size::EXPECTS.to_owned(),
             Shape::Rate => Rate::EXPECTS.to_owned(),
+            Shape::SizePer => SizePer::EXPECTS.to_owned(),
             Shape::Percent if self.minimum.is_none() && self.maximum.is_none() => {
                 Percent::EXPECTS.to_owned()
             }
@@ -141,6 +144,7 @@ impl Field {
             Shape::Span => Some("1d12h"),
             Shape::Size => Some("700MB"),
             Shape::Rate => Some("1.8GB/h"),
+            Shape::SizePer => Some("500GB/d"),
             Shape::Percent => Some("10%"),
             Shape::Frequency => Some("10/m"),
             _ => None,
@@ -157,6 +161,7 @@ impl Field {
                 | Shape::Span
                 | Shape::Size
                 | Shape::Rate
+                | Shape::SizePer
                 | Shape::Percent
                 | Shape::Frequency
         )
@@ -208,6 +213,9 @@ impl Field {
             Shape::Rate => value
                 .as_str()
                 .is_some_and(|text| text.parse::<Rate>().is_ok()),
+            Shape::SizePer => value
+                .as_str()
+                .is_some_and(|text| text.parse::<SizePer>().is_ok()),
             Shape::Percent => value
                 .as_str()
                 .and_then(|text| text.parse::<Percent>().ok())
@@ -763,6 +771,7 @@ impl Walker<'_> {
             Some("Span") => Some(Shape::Span),
             Some("Size") => Some(Shape::Size),
             Some("Rate") => Some(Shape::Rate),
+            Some("SizePer") => Some(Shape::SizePer),
             Some("Percent") => Some(Shape::Percent),
             Some("Frequency") => Some(Shape::Frequency),
             _ => None,

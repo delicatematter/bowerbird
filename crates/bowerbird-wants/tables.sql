@@ -68,6 +68,13 @@ CREATE TABLE IF NOT EXISTS cleanup (
 -- SQLite takes nulls as different, so a film's or show's own row counts as season -1.
 CREATE UNIQUE INDEX IF NOT EXISTS cleanup_of ON cleanup (title_id, coalesce(season, -1));
 
+-- What Cleanup deleted in the last days, which its limit counts, and in Shadow what it would have.
+-- `body` is a `Deletion`.
+CREATE TABLE IF NOT EXISTS cleanup_deleted (
+    id INTEGER PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
 -- The Automations, so a step reads them in its own transaction. Config owns them: a save writes
 -- the row with the file, and each start replaces the table. `body` is an `Automation`.
 CREATE TABLE IF NOT EXISTS automation (

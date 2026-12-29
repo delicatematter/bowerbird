@@ -4,10 +4,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use bowerbird_core::id::{PartId, TitleId};
+use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::store::{StoreError, event_log, record};
 use bowerbird_core::want::{Announced, SeasonChange};
-use bowerbird_core::{Event, LoggedEvent, Scope, Title, date};
+use bowerbird_core::{Event, LoggedEvent, Scope, Title, date, text_enum};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -59,6 +59,172 @@ pub struct Pending {
     pub approved_at: Option<String>,
     /// When the timer approves it; null once approved and while the timer is off.
     pub approves_at: Option<String>,
+    /// Room is needed, and why the last look did not delete it all the same. Null otherwise.
+    pub not_deleted: Option<NotDeleted>,
+}
+
+text_enum! {
+    /// Why something approved for cleanup stays while room is needed.
+    #[derive(PartialOrd, Ord)]
+    pub enum NotDeleted ("reason not deleted") {
+        /// Larger than the whole of `cleanup.delete_at_most`.
+        OverLimit = "over_limit",
+        /// Larger than what is left of `cleanup.delete_at_most` now.
+        LimitReached = "limit_reached",
+        /// A Media path of its files is not loaded.
+        NotLoaded = "not_loaded",
+        /// A folder of its files cannot be written.
+        ReadOnly = "read_only",
+        /// A download of the Title is moving into the Library.
+        Moving = "moving",
+        /// A file is not the size recorded: the next scan reads it.
+        Changed = "changed",
+        /// Its files also hold an episode of another season.
+        Shared = "shared",
+        /// The Guard refused every file: a link, or also another Title's.
+        Refused = "refused",
+        /// None of its files is at its path.
+        NotFound = "not_found",
+        /// In Shadow it would have been deleted.
+        Shadow = "shadow",
+    }
+}
+
+/// What one delete takes: a film, one season, or with no `season` a show's episodes of none.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Unit {
+    pub title_id: TitleId,
+    pub season: Option<u32>,
+}
+
+/// A [`Unit`] that is approved, by its own mark or its show's, not kept, and has files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Approved {
+    pub unit: Unit,
+    /// By the whole show's mark: its new episodes go off too.
+    pub by_show: bool,
+    /// Unix seconds.
+    pub approved_at: i64,
+    /// RFC 3339, UTC: when its newest file came.
+    pub added_at: String,
+    pub bytes: u64,
+    pub media_paths: BTreeSet<MediaPathId>,
+}
+
+/// Everything approved, the one added first on top. An approved show is its seasons.
+pub fn approved(connection: &Connection) -> Result<Vec<Approved>, StoreError> {
+    let all = all(connection)?;
+    let marked: Vec<&TitleId> = (all.iter())
+        .filter(|(_, rows)| rows.values().any(|row| row.approved_at.is_some()))
+        .map(|(id, _)| id)
+        .collect();
+    let mut held = held(connection, &marked)?;
+    let mut approved = Vec::new();
+    for title_id in marked {
+        let (rows, held) = (&all[title_id], held.remove(title_id).unwrap_or_default());
+        let mut units: BTreeMap<Option<u32>, Vec<&Held>> = BTreeMap::new();
+        for file in &held {
+            units.entry(file.season).or_default().push(file);
+        }
+        for (season, files) in units {
+            let approval = |at| {
+                (rows.get(at))
+                    .filter(|row: &&Cleanup| row.marked_at.is_some())
+                    .and_then(|row| row.approved_at)
+            };
+            let (own, show) = (approval(&season), approval(&None));
+            let (Some(approved_at), false) =
+                (own.into_iter().chain(show).min(), is_kept(rows, season))
+            else {
+                continue;
+            };
+            let Some(added_at) = newest_of(files.iter().copied()) else {
+                continue;
+            };
+            approved.push(Approved {
+                unit: Unit {
+                    title_id: title_id.clone(),
+                    season,
+                },
+                by_show: show.is_some(),
+                approved_at,
+                added_at: added_at.to_owned(),
+                bytes: bytes_of(files.iter().copied()),
+                media_paths: (files.iter())
+                    .map(|file| MediaPathId::new(file.path.0.clone()))
+                    .collect(),
+            });
+        }
+    }
+    approved.sort_by(|a, b| (&a.added_at, &a.unit).cmp(&(&b.added_at, &b.unit)));
+    Ok(approved)
+}
+
+/// The next of `approved` to delete: the first that is no larger than what is left of `limit`
+/// after `spent` bytes, and that nothing `stops`. `passed` gets each before it, with why it stays.
+/// `stops` is asked only of one that fits.
+pub fn next<'a, E>(
+    approved: impl IntoIterator<Item = &'a Approved>,
+    (spent, limit): (u64, u64),
+    mut stops: impl FnMut(&Approved) -> Result<Option<NotDeleted>, E>,
+    passed: &mut BTreeMap<Unit, NotDeleted>,
+) -> Result<Option<&'a Approved>, E> {
+    for one in approved {
+        let why = if one.bytes > limit {
+            Some(NotDeleted::OverLimit)
+        } else if one.bytes > limit.saturating_sub(spent) {
+            Some(NotDeleted::LimitReached)
+        } else {
+            stops(one)?
+        };
+        let Some(why) = why else {
+            return Ok(Some(one));
+        };
+        passed.insert(one.unit.clone(), why);
+    }
+    Ok(None)
+}
+
+/// Wants nothing of the unit any more, whatever wanted it since its mark. Runs in the caller's
+/// transaction, which publishes the Events.
+pub fn unselect(
+    connection: &Connection,
+    approved: &Approved,
+    by: &str,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let Unit { title_id, season } = &approved.unit;
+    let today = date::today();
+    let is_show = want::title(connection, title_id)?.kind.is_show();
+    let (_, logged) = if let Some(season) = season {
+        let change = SeasonChange {
+            unwanted: BTreeSet::from([*season]),
+            new_episodes: approved.by_show.then_some(false),
+            ..SeasonChange::default()
+        };
+        want::change_seasons(connection, title_id, &change, &today, by)?
+    } else if is_show {
+        let Some(want) = want::of_title(connection, title_id)? else {
+            return Ok(Vec::new());
+        };
+        let parts = want::parts(connection, title_id)?;
+        let scope = want.scope.without_seasonless(&parts);
+        want::ask_scope(connection, title_id, &scope, &today, by)?
+    } else {
+        want::ask_scope(connection, title_id, &Scope::nothing(), &today, by)?
+    };
+    Ok(logged)
+}
+
+/// Whether nothing of the Title is wanted, no new episode either.
+pub fn wants_nothing(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
+    let Some(want) = want::of_title(connection, title_id)? else {
+        return Ok(true);
+    };
+    let parts = want::parts(connection, title_id)?;
+    let seasons: BTreeSet<Option<u32>> = parts.iter().map(|part| part.season).collect();
+    Ok(want.scope.is_empty()
+        || (!want.scope.future
+            && (seasons.iter()).all(|season| want.scope.wanted_of(*season, &parts) == 0)))
 }
 
 /// A live file of a Title, once per film or episode it holds.
@@ -676,6 +842,7 @@ pub fn pending(connection: &Connection, after: Option<i64>) -> Result<Vec<Pendin
                 marked_at: date::timestamp(marked_at),
                 approved_at: approved_at(rows, season).map(date::timestamp),
                 approves_at: approves_at(rows, season, after),
+                not_deleted: None,
             });
         }
     }
@@ -697,6 +864,7 @@ pub(crate) mod tests {
     use bowerbird_core::EventBus;
     use bowerbird_core::id::{MediaFileId, ProfileId};
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
+    use bowerbird_core::want::Selection;
     use bowerbird_core::{ExternalIds, Kind, Scope};
 
     use super::*;
@@ -1342,5 +1510,148 @@ pub(crate) mod tests {
             want::rematch(c, &title, &other, "2026-01-01", None).unwrap();
             assert_eq!(stands(c, &title), [(Some(1), None, false, true)]);
         });
+    }
+
+    /// Holds a file of 5 bytes for the episode of no season.
+    fn hold_seasonless(c: &Connection, title: &TitleId) {
+        let special = (want::parts(c, title).unwrap().into_iter())
+            .find(|part| part.season.is_none())
+            .unwrap();
+        c.execute(
+            "INSERT INTO media_file (id, part_id, media_path_id, path, body) VALUES (?1, ?2,
+                 'media', '7.mkv', json_object('bytes', 5, 'added_at', ?3))",
+            (
+                MediaFileId::generate(),
+                special.id,
+                date::timestamp(NOW - 70 * DAY),
+            ),
+        )
+        .unwrap();
+    }
+
+    /// An approved show is its seasons and its episodes of none, each by its newest file.
+    #[test]
+    fn an_approved_show_goes_part_by_part() {
+        with(|c| {
+            let mut metadata = seasons();
+            metadata.parts.push(part(None, Some(7), "2020-01-01"));
+            let title = add(c, &metadata, Scope::default());
+            hold(c, &title, Some((1, 1)), "11.mkv", GB, NOW - 90 * DAY);
+            hold(c, &title, Some((1, 2)), "12.mkv", GB, NOW - 10 * DAY);
+            hold(c, &title, Some((2, 1)), "21.mkv", GB, NOW - 50 * DAY);
+            hold_seasonless(c, &title);
+            assert!(marked(c, &title, None, NOW));
+            assert!(approved(c).unwrap().is_empty(), "marked alone");
+            approve(c, &title, None, NOW, "a").unwrap();
+            let units: Vec<_> = (approved(c).unwrap().iter())
+                .map(|one| (one.unit.season, one.bytes, one.by_show))
+                .collect();
+            let all = [
+                (None, 5, true),
+                (Some(2), GB, true),
+                (Some(1), 2 * GB, true),
+            ];
+            assert_eq!(units, all);
+        });
+    }
+
+    /// Episodes of no season that go are wanted no more, of a show that wants all of itself too.
+    /// A kept season stays wanted.
+    #[test]
+    fn deleted_episodes_of_no_season_are_wanted_no_more() {
+        let chosen = |seasons: &[u32]| Selection::Chosen {
+            seasons: seasons.iter().copied().collect(),
+            seasonless: true,
+        };
+        for (listed, selection, left) in [
+            (vec![], Selection::All, vec![]),
+            (seasons().parts, chosen(&[]), vec![]),
+            (seasons().parts, chosen(&[2]), vec![Some(2)]),
+        ] {
+            with(|c| {
+                let mut metadata = seasons();
+                metadata.parts = listed.clone();
+                metadata.parts.push(part(None, Some(7), "2020-01-01"));
+                let title = add(c, &metadata, Scope::default());
+                hold_seasonless(c, &title);
+                assert!(marked(c, &title, None, NOW));
+                approve(c, &title, None, NOW, "a").unwrap();
+                if !left.is_empty() {
+                    keep(c, &title, Some(2), "a").unwrap();
+                }
+                // The mark wanted nothing more; a delete says so again whatever changed since.
+                let scope = Scope {
+                    selection: selection.clone(),
+                    future: false,
+                    specials: false,
+                };
+                c.execute(
+                    "UPDATE want SET body = json_patch(body, ?2) WHERE title_id = ?1",
+                    (&title, serde_json::to_string(&scope).unwrap()),
+                )
+                .unwrap();
+                assert!(!wants_nothing(c, &title).unwrap());
+                unselect(c, &approved(c).unwrap()[0], "a").unwrap();
+                assert_eq!(wants(c, &title), (left.clone(), false));
+                assert_eq!(wants_nothing(c, &title).unwrap(), left.is_empty());
+            });
+        }
+    }
+
+    /// Made-up sizes, limits and stops: what is taken always fits, nothing before it did, and what
+    /// is passed over says why.
+    #[test]
+    fn the_next_is_the_first_that_fits_and_may_go() {
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut random = |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % below
+        };
+        for _ in 0..2_000 {
+            let (limit, spent) = (random(50), random(60));
+            let all: Vec<(Approved, bool)> = (0..random(7))
+                .map(|_| {
+                    let one = Approved {
+                        unit: Unit {
+                            title_id: TitleId::generate(),
+                            season: None,
+                        },
+                        by_show: false,
+                        approved_at: NOW,
+                        added_at: String::new(),
+                        bytes: 1 + random(40),
+                        media_paths: BTreeSet::new(),
+                    };
+                    (one, random(3) == 0)
+                })
+                .collect();
+            let is_stopped = |one: &Approved| {
+                let stops = all
+                    .iter()
+                    .find(|(other, _)| other == one)
+                    .is_some_and(|(_, s)| *s);
+                Ok::<_, ()>(stops.then_some(NotDeleted::ReadOnly))
+            };
+            let mut passed = BTreeMap::new();
+            let ones = all.iter().map(|(one, _)| one);
+            let taken = next(ones, (spent, limit), is_stopped, &mut passed).unwrap();
+            let fits = |bytes: u64| spent + bytes <= limit;
+            let first = all
+                .iter()
+                .position(|(one, stops)| fits(one.bytes) && !stops);
+            assert_eq!(taken, first.map(|at| &all[at].0));
+            let before = &all[..first.unwrap_or(all.len())];
+            assert_eq!(passed.len(), before.len());
+            for (one, _) in before {
+                let why = match one.bytes {
+                    bytes if bytes > limit => NotDeleted::OverLimit,
+                    bytes if !fits(bytes) => NotDeleted::LimitReached,
+                    _ => NotDeleted::ReadOnly,
+                };
+                assert_eq!(passed[&one.unit], why);
+            }
+        }
     }
 }

@@ -1,7 +1,7 @@
 // The unit after a field (design language rule 43): a menu where the value has more than one, else plain text. The
 // stored form never changes shape: 1.5 typed in hours stores `1h30m`. Only `UnitInput` converts.
 import type { Field } from "./types.ts";
-import { NOT_SET, percentValue, rateBytes, sizeBytes, spanSeconds } from "./words.ts";
+import { NOT_SET, percentValue, rateBytes, sizeBytes, sizePerBytes, spanSeconds } from "./words.ts";
 
 export type Unit = {
   /** What stands after the field: `hrs`, `per min`, `GB/h`, `%`. */
@@ -146,6 +146,27 @@ const SIZES: Menu = { keys: ["TB", "GB", "MB"], unit: (size) => sizeUnit(size), 
 /** No TB/h: no video plays that fast. */
 const RATES: Menu = { keys: ["GB", "MB"], unit: (size) => sizeUnit(size, true), of: writtenSize };
 
+/** A size in a day or a week, `key` as it is stored: `GB/d`. */
+function sizePerUnit(key: string): Unit {
+  const [size, per] = key.split("/");
+  return {
+    word: `${size} per ${timeWord(per, 1)}`,
+    key,
+    menu: SIZES_PER,
+    number: (stored) => {
+      const read = sizePerBytes(stored);
+      return read === null ? null : read / 10 ** SIZE_POWERS[size];
+    },
+    stored: (number) => `${digits(number, SIZE_POWERS[size])}${key}`,
+  };
+}
+
+const SIZES_PER: Menu = {
+  keys: ["TB/d", "GB/d", "TB/w", "GB/w"],
+  unit: sizePerUnit,
+  of: (stored) => /(?:TB|GB|MB|KB)\/[dw]$/.exec(stored)?.[0] ?? null,
+};
+
 export const GB = sizeUnit("GB");
 export const GB_PER_HOUR = sizeUnit("GB", true);
 export const PERCENT: Unit = { word: "%", number: percentValue, stored: (number) => `${digits(number)}%` };
@@ -196,6 +217,8 @@ export function unitOf(field: Field): Unit | undefined {
       return sizeUnit((given && writtenSize(given)) || "GB");
     case "rate":
       return sizeUnit(SIZE_UNITS.find((size) => given?.endsWith(`${size}/h`)) ?? "GB", true);
+    case "size_per":
+      return sizePerUnit((given && SIZES_PER.of(given)) || "GB/d");
     case "percent":
       return PERCENT;
     case "frequency":

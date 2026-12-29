@@ -2,6 +2,7 @@
 //! recording a step result for every Step.
 
 mod automated;
+mod cleaning_up;
 mod cleanup;
 mod cleanup_settings;
 mod client_switch;

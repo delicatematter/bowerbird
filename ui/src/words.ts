@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  CleanupReason,
   CleanupState,
   LastRun,
   Counts,
@@ -7,6 +8,7 @@ import type {
   NameLeftOut,
   RuleLeftOut,
   SourceNameKind,
+  NotDeleted,
   NotSearched,
   SearchFailure,
   SearchTerms,
@@ -104,7 +106,7 @@ import type {
 import { CLIENT_NAMES } from "./download-client.ts";
 import { STATES, type Said, type State, type Tone } from "./states.ts";
 import { trackerAnswers } from "./tracker-answers.ts";
-import { frequencyWords, timeAmount } from "./units.ts";
+import { frequencyWords, timeAmount, timeWord } from "./units.ts";
 import KIND_PHRASES from "../../crates/bowerbird-files/src/process/track_kind_words.json" with { type: "json" };
 
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
@@ -700,6 +702,10 @@ export function changeWords(change: TaskChange): string {
       return `Move to ${change.media_path_id}`;
     case "title.remove":
       return "Remove";
+    case "title.clean_up":
+      return "Clean up";
+    case "season.clean_up":
+      return `Clean up season ${change.season}`;
     case "file.replace":
       return "Replace";
     case "file.ignore":
@@ -727,6 +733,8 @@ const TASK_NOUN: Record<TaskChange["kind"], string> = {
   "title.set_locked": "change",
   "file.move": "move",
   "title.remove": "removal",
+  "title.clean_up": "cleanup",
+  "season.clean_up": "cleanup",
   "file.replace": "replacement",
   "file.ignore": "change",
   "file.keep": "change",
@@ -1427,6 +1435,11 @@ export function rateBytes(text: string): number | null {
   return text.endsWith("/h") ? sizeBytes(text.slice(0, -2)) : null;
 }
 
+/** `SizePer` as the server reads it: a Size in a day or a week, such as `500GB/d`. */
+export function sizePerBytes(text: string): number | null {
+  return /\/[dw]$/.test(text) ? sizeBytes(text.slice(0, -2)) : null;
+}
+
 /** Whether `Frequency` reads it: a count, `/`, then a unit letter or a Span other than 0: `6/m`, `1/2h`. */
 export function isFrequency(text: string): boolean {
   const match = /^(\d+)\/(.+)$/.exec(text);
@@ -1504,6 +1517,29 @@ export function deletionWords({ approved_at, approves_at }: Pick<CleanupState, "
   const wait = !approved_at && approves_at ? /^in (.*)$/.exec(daysLabel(approves_at, now, true)) : null;
   return wait ? `Deleted after ${wait[1]} if room is needed` : "Deleted when room is needed";
 }
+
+/** Why something approved is not deleted though room is needed, under where it stands. */
+export const NOT_DELETED: Record<NotDeleted, string> = {
+  over_limit: "Not deleted: over the whole limit",
+  limit_reached: "Not deleted yet: limit reached",
+  not_loaded: "Not deleted: Media path not loaded",
+  read_only: "Not deleted: read-only folder",
+  moving: "Not deleted yet: download moving in",
+  changed: "Not deleted yet: file changed since the last scan",
+  shared: "Not deleted: file shared with another season",
+  refused: "Not deleted: a link, or another Title's file",
+  not_found: "Not deleted: files not found",
+  shadow: "Not deleted: Shadow",
+};
+
+/** Why room was needed. */
+const CLEANUP_REASONS: Record<CleanupReason, string> = {
+  low_space: "Low space",
+  no_room_for_download: "No room for a download",
+  no_room_to_place: "No room to place a file",
+};
+
+export const cleanupReason = (reason: CleanupReason): string => CLEANUP_REASONS[reason];
 
 export const KEPT_FROM_CLEANUP = "Kept from cleanup";
 
@@ -1763,6 +1799,8 @@ function writtenWords(text: string): string | undefined {
   if (isFrequency(text)) return frequencyWords(text);
   const size = sizeBytes(text);
   const rate = rateBytes(text);
+  const per = sizePerBytes(text);
+  if (per !== null) return `${sizeText(per)} per ${timeWord(text.slice(-1), 1)}`;
   return size !== null ? sizeText(size) : rate !== null ? rateLabel(rate) : undefined;
 }
 
@@ -2051,7 +2089,7 @@ export function warningReason(warning: Pick<Warning, "kind" | "indexer_id" | "re
 export const BOWERBIRD = "Bowerbird";
 
 /** Who opens an Event's line, where no person's or Token's name is known. */
-export const unnamedCaller = (by: string) => (by === "automation" ? "An Automation" : by);
+export const unnamedCaller = (by: string) => (by === "automation" ? "An Automation" : by === "bowerbird" ? BOWERBIRD : by);
 
 export type TrackerState = "unset" | "ignored" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "working" | "not_read";
 

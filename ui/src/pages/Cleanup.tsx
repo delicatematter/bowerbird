@@ -1,4 +1,4 @@
-// Activity > Cleanup: what automations marked, with its approval and Keep.
+// Activity > Cleanup: what automations marked, with its approval and Keep, and what was deleted.
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
@@ -9,13 +9,13 @@ import { ListHead } from "../page-head";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { TableRow } from "../table-row";
-import type { CleanupListOutput, LoggedEvent, Pending } from "../types";
+import type { CleanupListOutput, EventListOutput, LoggedEvent, Pending, Title } from "../types";
 import { useKeep } from "../use-keep";
-import { cleanupName, dateLabel, daysLabel, deletionWords, seasonLabel, sizeLabel, timeLabel } from "../words";
+import { cleanupName, cleanupReason, dateLabel, daysLabel, deletionWords, NOT_DELETED, seasonLabel, sizeLabel, timeLabel } from "../words";
 
 const CHANGES: LoggedEvent["name"][] = ["title.placed", "title.removed", "title.match_updated", "season.deleted", "media_path.scanned", "config.updated"];
 
-const cleanupChanged = ({ kind, ...change }: LiveMessage) => kind === "event" && "event" in change && (/\.(cleanup_\w+|kept)$/.test(change.event.name) || CHANGES.includes(change.event.name));
+const cleanupChanged = ({ kind, ...change }: LiveMessage) => kind === "event" && "event" in change && (/\.(cleanup_\w+|\w*cleaned_up|kept)$/.test(change.event.name) || CHANGES.includes(change.event.name));
 
 /** How many Titles have a mark nobody approved yet. */
 export function useCleanupWaiting(): number {
@@ -26,16 +26,34 @@ export function useCleanupWaiting(): number {
 /** Its mark first, then the name; the state holds the longest wait, the last the two buttons. */
 const COLUMNS: Columns = { name: "cleanup", widths: [null, "110px", "140px", "180px", "clamp(180px, 21vw, 330px)", "178px"] };
 
+/** Title, size, when and why; its columns start where Pending's do. */
+const DONE_COLUMNS: Columns = { name: "cleaned-up", widths: [null, "110px", "140px", "calc(180px + clamp(180px, 21vw, 330px) + 178px)"] };
+
+type CleanedUp = Extract<LoggedEvent, { name: "title.cleaned_up" | "season.cleaned_up" }>;
+
+const DONE: CleanedUp["name"][] = ["title.cleaned_up", "season.cleaned_up"];
+
+const isDone = (event: LoggedEvent): event is CleanedUp => (DONE as string[]).includes(event.name);
+
 export function Cleanup() {
-  const list = usePagedList<Pending, CleanupListOutput>({
+  const pending = usePagedList<Pending, CleanupListOutput>({
     key: "cleanup",
     read: (offset, limit) => call<CleanupListOutput>("cleanup_list", { offset, limit }),
     rereadOn: cleanupChanged,
     idOf: ({ title, season }) => `${title.id} ${season ?? ""}`,
     page: 40,
   });
-  if (!list.items) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
-  if (list.items.length === 0) return <Empty title="Nothing marked for cleanup" />;
+  const done = usePagedList<LoggedEvent, EventListOutput>({
+    key: "cleaned-up",
+    read: (offset, limit) => call<EventListOutput>("event_list", { names: DONE, offset, limit }),
+    rereadOn: (change) => change.kind === "event" && isDone(change.event),
+    idOf: ({ id }) => id,
+    page: 40,
+  });
+  const error = pending.error ?? done.error;
+  if (!pending.items || !done.items) return error ? <ErrorBox error={error} /> : <Loading />;
+  const cleaned = done.items.filter(isDone);
+  if (pending.items.length === 0 && cleaned.length === 0) return <Empty title="Nothing marked for cleanup" />;
   return (
     <>
       <ListHead
@@ -45,25 +63,88 @@ export function Cleanup() {
           </>
         }
       />
-      <ColumnTable columns={COLUMNS} className="stack">
-        <thead>
-          <TableRow rowStyle="head">
-            <th>Title</th>
-            <th>Size</th>
-            <Th tip="cleanup.added">Added</Th>
-            <th>Marked for cleanup</th>
-            <Th tip="cleanup.keep">Deletion</Th>
-            <th />
-          </TableRow>
-        </thead>
-        <tbody>
-          {list.items.map((one) => (
-            <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} />
-          ))}
-        </tbody>
-      </ColumnTable>
-      <MoreOnScroll list={list.scroll} />
+      {pending.items.length === 0 ? (
+        <Empty title="Nothing marked for cleanup" />
+      ) : (
+        <ColumnTable columns={COLUMNS} className="stack">
+          <thead>
+            <TableRow rowStyle="head">
+              <th>Title</th>
+              <th>Size</th>
+              <Th tip="cleanup.added">Added</Th>
+              <th>Marked for cleanup</th>
+              <Th tip="cleanup.keep">Deletion</Th>
+              <th />
+            </TableRow>
+          </thead>
+          <tbody>
+            {pending.items.map((one) => (
+              <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} />
+            ))}
+          </tbody>
+        </ColumnTable>
+      )}
+      <MoreOnScroll list={pending.scroll} />
+      {cleaned.length > 0 && (
+        <>
+          <ListHead
+            title={
+              <>
+                Cleaned up <Help tip="cleanup.done" about="Cleaned up" />
+              </>
+            }
+          />
+          <ColumnTable columns={DONE_COLUMNS} className="stack">
+            <thead>
+              <TableRow rowStyle="head">
+                <th>Title</th>
+                <th>Size</th>
+                <th>Deleted</th>
+                <th>Reason</th>
+              </TableRow>
+            </thead>
+            <tbody>
+              {cleaned.map((event) => (
+                <DoneRow key={event.id} event={event} />
+              ))}
+            </tbody>
+          </ColumnTable>
+          <MoreOnScroll list={done.scroll} />
+        </>
+      )}
     </>
+  );
+}
+
+/** The film, or the show and season, of a row. */
+function Of({ title, season }: { title: Title; season: number | null }) {
+  return (
+    <span className="event-title">
+      <KindMark kind={title.kind} />
+      <span>
+        <Link to={`/titles/${title.id}`}>{title.name}</Link>
+        {title.year != null && <span className="tone-info"> ({title.year})</span>}
+        {season !== null && ` ${seasonLabel(season)}`}
+      </span>
+    </span>
+  );
+}
+
+function DoneRow({ event }: { event: CleanedUp }) {
+  const now = useNow();
+  return (
+    <TableRow rowStyle="plain" opens>
+      <td>
+        <Of title={event.title} season={event.name === "season.cleaned_up" ? event.season : null} />
+      </td>
+      <td data-label="Size">{sizeLabel(event.bytes)}</td>
+      <td data-label="Deleted">
+        <time dateTime={event.happened_at} title={timeLabel(event.happened_at)}>
+          {daysLabel(event.happened_at, now)}
+        </time>
+      </td>
+      <td data-label="Reason">{cleanupReason(event.reason)}</td>
+    </TableRow>
   );
 }
 
@@ -75,18 +156,11 @@ function Row({ one }: { one: Pending }) {
   return (
     <TableRow rowStyle="plain" opens>
       <td>
-        <span className="event-title">
-          <KindMark kind={title.kind} />
-          <span>
-            <Link to={`/titles/${title.id}`}>{title.name}</Link>
-            {title.year != null && <span className="tone-info"> ({title.year})</span>}
-            {season !== null && ` ${seasonLabel(season)}`}
-          </span>
-        </span>
+        <Of title={title} season={season} />
       </td>
-      {/* In the room of the four, so the row keeps its height (rule 34). */}
+      {/* In the room of the four, or of three beside a note, so the row keeps its height (rule 34). */}
       {keep.refused ? (
-        <td colSpan={4} className="tone-error" role="alert">
+        <td colSpan={one.not_deleted ? 3 : 4} className="tone-error" role="alert">
           {keep.refused}
         </td>
       ) : (
@@ -98,10 +172,13 @@ function Row({ one }: { one: Pending }) {
               {daysLabel(marked_at, now)}
             </time>
           </td>
-          <td data-label="Deletion">
-            {deletionWords(one, now)}
-          </td>
         </>
+      )}
+      {(!keep.refused || one.not_deleted) && (
+        <td data-label="Deletion">
+          {deletionWords(one, now)}
+          {one.not_deleted && <div className="cell-note">{NOT_DELETED[one.not_deleted]}</div>}
+        </td>
       )}
       <td className="row-actions">
         {!approved_at && (

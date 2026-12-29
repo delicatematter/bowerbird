@@ -22,7 +22,7 @@ The folders and the store were made in two parts, both 9e687df6's own code. 4d7c
 - `task_counts` and `task_title_counts` hold what the start of the build that added them counted on this fixture.
 - `compare_record`, `compare_read` and `compare_cutoff` hold what the poller kept from the stand-in in `bowerbird-compare`'s tests. The rows of the other `compare_*` tables are made up.
 - Salt Meridian's Job has a second try of six hand-written steps. Their `compared` and `decided` hold retired reasons, such as `hdr_loss` and `distance`, which must still read.
-- Tables `automation`, `automation_run`, `webhook` and `cleanup` each hold a hand-written row: a made-up Automation, when it last ran, a webhook not sent yet, and a film marked and kept.
+- Tables `automation`, `automation_run`, `webhook`, `cleanup` and `cleanup_deleted` each hold a hand-written row: a made-up Automation, when it last ran, a webhook not sent yet, a film marked and kept, and a film Cleanup deleted.
 - No build reads `tag_rule_set` any more. The start drops it.
 - Two metrics Tokens are hand-written `credential` rows: one from before table `metrics_token`, with no row there, and one that ends, whose row there is in the shape `token::add_metrics` writes.
 - The first Tracker's id was renamed by hand. Its script is hand-written for a made-up site, in the file and in the Event that saved it.

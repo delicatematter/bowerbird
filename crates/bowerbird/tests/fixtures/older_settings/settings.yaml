@@ -22,6 +22,8 @@ cleanup:
   auto_approve:
     after: 21d
     enabled: false
+  delete_at_most: 2TB/w
+  free_space_below: 250GB
 compare:
   lock_never_upgraded: true
   radarr:

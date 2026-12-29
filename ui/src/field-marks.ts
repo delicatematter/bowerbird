@@ -3,7 +3,7 @@ import type { FieldMark } from "./words.ts";
 
 /** A Field that one input holds. */
 export const scalar = (field: Field) =>
-  ["text", "integer", "number", "span", "size", "rate", "percent", "frequency", "choice", "switch", "secret", "profile", "media_path"].includes(field.shape);
+  ["text", "integer", "number", "span", "size", "rate", "size_per", "percent", "frequency", "choice", "switch", "secret", "profile", "media_path"].includes(field.shape);
 
 /**
  * A value the person must give: the schema's `required`, less what always holds one anyway (a default, a

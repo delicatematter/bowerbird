@@ -54,7 +54,8 @@ impl Operation for CleanupList {
     ) -> Result<CleanupListOutput, OperationError> {
         let after = self.engine.inner.cleanup.get().approves_after();
         let store = &self.engine.inner.store;
-        let pending = store.read(move |c| cleanup::pending(c, after)).await?;
+        let mut pending = store.read(move |c| cleanup::pending(c, after)).await?;
+        self.engine.note_not_deleted(&mut pending);
         let waiting = (pending.iter())
             .filter(|one| one.approved_at.is_none())
             .map(|one| &one.title.id)

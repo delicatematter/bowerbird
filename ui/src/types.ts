@@ -800,6 +800,9 @@ export type ChosenWhy = {
   decided_by: DecidedBy;
 };
 
+/** Why Bowerbird deleted something approved for cleanup. */
+export type CleanupReason = "low_space" | "no_room_for_download" | "no_room_to_place";
+
 /** What `title_read` says of one mark or Keep. */
 export type CleanupState = {
   /** Null until a person or the timer approves it. */
@@ -2765,6 +2768,36 @@ export type LoggedEvent = {
   season: number;
   title: Title;
 } | {
+  bytes: number;
+  /** The files deleted, absolute. */
+  files: string[];
+  /** Files that stay on disk, each with why. */
+  kept: string[];
+  name: "title.cleaned_up";
+  reason: CleanupReason;
+  title: Title;
+} | {
+  bytes: number;
+  /** The files deleted, absolute. */
+  files: string[];
+  /** Files that stay on disk, each with why. */
+  kept: string[];
+  name: "season.cleaned_up";
+  reason: CleanupReason;
+  season: number;
+  title: Title;
+} | {
+  bytes: number;
+  name: "title.shadow_cleaned_up";
+  reason: CleanupReason;
+  title: Title;
+} | {
+  bytes: number;
+  name: "season.shadow_cleaned_up";
+  reason: CleanupReason;
+  season: number;
+  title: Title;
+} | {
   /** The Caller, as `Caller` displays. */
   by: string;
   /** Copied to another file system, then the old files deleted; else one rename. */
@@ -3342,6 +3375,9 @@ export type Namesakes = {
   place: number;
 };
 
+/** Why something approved for cleanup stays while room is needed. */
+export type NotDeleted = "over_limit" | "limit_reached" | "not_loaded" | "read_only" | "moving" | "changed" | "shared" | "refused" | "not_found" | "shadow";
+
 /**
  * Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent
  * shows beside its state.
@@ -3475,6 +3511,8 @@ export type Pending = {
   /** Of its files, without a show's kept seasons. */
   bytes: number;
   marked_at: string;
+  /** Room is needed, and why the last look did not delete it all the same. Null otherwise. */
+  not_deleted: NotDeleted | null;
   /** Null for the film or the whole show. */
   season: number | null;
   title: Title;
@@ -4365,7 +4403,7 @@ export type ServedUpstream = {
 };
 
 /** What a Field holds, and so which input edits it. */
-export type Shape = "text" | "integer" | "number" | "switch" | "span" | "size" | "rate" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
+export type Shape = "text" | "integer" | "number" | "switch" | "span" | "size" | "rate" | "size_per" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
 export type ShippedAdapter = {
   id: AdapterId;
@@ -4864,6 +4902,13 @@ export type TaskChange = {
   title_id: TitleId;
 } | {
   kind: "title.remove";
+  title_id: TitleId;
+} | {
+  kind: "title.clean_up";
+  title_id: TitleId;
+} | {
+  kind: "season.clean_up";
+  season: number;
   title_id: TitleId;
 } | {
   kind: "file.replace";
