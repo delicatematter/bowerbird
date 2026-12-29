@@ -120,6 +120,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Hint `?` | A tip or explanation, in one sentence ([D2](design-principles.md#d2-only-what-helps-you-act)); text by id in `hints.ts` | `Help` from `help.tsx` |
 | Hint on a key | The `?` beside a settings key | `HelpMark` from `fields.tsx` |
 | Hint on a column | The `?` beside a column head | `Th` (`tip`) from `columns.tsx` |
+| Why | An error or a reason under the state it belongs to, whole | `Why` from `common.tsx`; `whyWords` for the words alone |
 | Error box | A refusal, its whole message as text; `children` for lines that are not one error | `ErrorBox` from `common.tsx` |
 | State word | One capitalized state word | `StatePill`, `WantPill` from `common.tsx`; every state with its word and color in `states.ts` |
 | Loading | Where a fetched result will be | `Loading` from `common.tsx` |

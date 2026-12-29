@@ -1,9 +1,9 @@
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{SessionId, TokenId, UserId};
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::{Caller, ErrorKind, Event, EventBus, OperationError, Span};
+use bowerbird_core::{Caller, ErrorKind, Event, EventBus, OperationError, Span, duration_words};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use rusqlite::Connection;
@@ -39,7 +39,7 @@ pub enum AuthError {
     #[error("{0}")]
     Refused(String),
     /// Over `auth.password`'s limits: the seconds until an attempt fits.
-    #[error("too many sign-in attempts, try again in {0} second{s}", s = if *.0 == 1 { "" } else { "s" })]
+    #[error("too many sign-in attempts, try again in {}", duration_words(Duration::from_secs(*.0)))]
     TooMany(u64),
     #[error("auth task: {0}")]
     Task(#[from] tokio::task::JoinError),

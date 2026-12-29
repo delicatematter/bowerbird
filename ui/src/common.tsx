@@ -31,7 +31,6 @@ import {
   downloadWords,
   type DownloadShown,
   type DownloadWordOf,
-  errorWords,
   reportAgeLabel,
   seedingWords,
   timeLabel,
@@ -374,6 +373,7 @@ export function DownloadBar(props: { download: DownloadShown; stated?: boolean; 
             </time>
           </>
         )}
+        <ClientWhy download={download} />
       </span>
       {rest.length > 0 && (
         <span className="download-words download-rest">
@@ -384,11 +384,20 @@ export function DownloadBar(props: { download: DownloadShown; stated?: boolean; 
   );
 }
 
-/** What the client says of a Download, behind a question mark: never shown as its state. */
-export function ClientWord({ download }: { download: DownloadWordOf & Pick<DownloadProgress, "message"> }) {
+type ClientSaid = { download: DownloadWordOf & Pick<DownloadProgress, "message"> };
+
+/** The client's bare word for a Download, behind a question mark: never shown as its state. */
+function ClientWord({ download }: ClientSaid) {
   const client = useClientName();
-  if (download.stopping || download.checking) return null;
+  if (download.stopping || download.checking || download.stuck || download.state === "error") return null;
   return <Help text={clientSays(download, client) ?? undefined} about={downloadWord(download)} />;
+}
+
+/** Why the client says a Download is stuck or in error, whole. */
+function ClientWhy({ download }: ClientSaid) {
+  const client = useClientName();
+  if (download.stopping || download.checking || !(download.stuck || download.state === "error")) return null;
+  return <Why tone={download.stuck ? "attention" : "error"}>{clientSays(download, client)}</Why>;
 }
 
 /** A Tracker's seeding rule in words with its mark; with `trackerId`, a link to where the rule is set. */
@@ -472,16 +481,12 @@ export function fieldOf(error: OperationError | undefined): [string, string] | u
   return match?.[1] && match[2] ? [match[1], match[2]] : undefined;
 }
 
-/** A refusal's words, and its message behind Help when the words are not it. */
-export function ErrorWords({ error }: { error: OperationError }) {
-  const words = errorWords(error);
-  const message = shownError(error.message);
-  return (
-    <>
-      {withCode(words)}
-      <Help text={words.toLowerCase() === message.toLowerCase() ? undefined : withCode(message)} about={words} />
-    </>
-  );
+/** An error or a reason as a person reads it, wherever it shows. */
+export const whyWords = (why: ReactNode): ReactNode => (typeof why === "string" ? withCode(capitalized(shownError(why))) : why);
+
+/** Why, whole, on a line of its own under the state it belongs to, never behind a `?` (rule 30). Nothing to say, no line. */
+export function Why({ children, tone = "error" }: { children: ReactNode; tone?: "error" | "attention" | "info" }) {
+  return children ? <span className={`why type-small tone-${tone}`}>{whyWords(children)}</span> : null;
 }
 
 /** Server text's `code` spans (a doc comment's, a refusal's) in code font, never as backticks. */
@@ -568,15 +573,25 @@ export function StatePill({ state, label }: { state: State | Said; label?: strin
  * A Config item's mark when the running process leaves it out, on every row that lists one. It
  * brings its own space: it follows a name or a state word, never flush against it.
  */
-export function ItemTrouble({ file }: { file: Pick<Item, "item" | "errors"> }) {
+export function ItemTrouble({ file, brief }: { file: Pick<Item, "item" | "errors">; /** The page lists why itself. */ brief?: boolean }) {
   const word = itemTroubleWord(file);
   if (!word) return null;
-  const why = file.errors.map((error) => (error.field ? `${error.field}: ${error.message}` : error.message)).join("; ");
   return (
     <>
       {" "}
       <span className="pill pill-trouble">{word}</span>
-      {why && <Help text={why} about={word} />}
+      {!brief &&
+        file.errors.map(({ field, message }, index) => (
+          <Why key={index}>
+            {field ? (
+              <>
+                <code>{field}</code>: {withCode(shownError(message))}
+              </>
+            ) : (
+              message
+            )}
+          </Why>
+        ))}
     </>
   );
 }

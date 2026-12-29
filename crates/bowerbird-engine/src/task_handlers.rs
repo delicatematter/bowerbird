@@ -260,8 +260,7 @@ impl TaskHandler for FileMove {
 pub(crate) const SET_PROFILE_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// Why a Profile change quit.
-pub(crate) const SET_PROFILE_QUIT: &str =
-    "the Profile change and its search did not end in an hour";
+pub(crate) const SET_PROFILE_QUIT: &str = "the Profile change and its search did not end in 1 hr";
 
 /// How often a Profile change reads whether its search has ended.
 const SEARCH_CHECK_EVERY: Duration = Duration::from_secs(1);
@@ -380,7 +379,7 @@ async fn listed_title(engine: &Engine, title_id: &TitleId) -> Result<Title, Oper
 pub(crate) const SET_LOCKED_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// Why a Locked change quit.
-pub(crate) const SET_LOCKED_QUIT: &str = "the Locked change and its search did not end in an hour";
+pub(crate) const SET_LOCKED_QUIT: &str = "the Locked change and its search did not end in 1 hr";
 
 /// Locks or unlocks a Title, as `title_update` does; unlocking searches for better files.
 pub(crate) struct TitleSetLocked;
@@ -446,7 +445,7 @@ impl TaskHandler for TitleSetLocked {
 pub(crate) const REMOVE_QUIT_AFTER: Duration = Duration::from_secs(10 * 60);
 
 /// Why a removal quit.
-pub(crate) const REMOVE_QUIT: &str = "the removal did not end in 10 minutes";
+pub(crate) const REMOVE_QUIT: &str = "the removal did not end in 10 mins";
 
 /// Removes a Title, as `title_delete` does, deleting files only as its plan said.
 pub(crate) struct TitleDelete;
@@ -511,7 +510,7 @@ impl TaskHandler for TitleDelete {
 pub(crate) const REPLACE_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// Why a Replace quit.
-pub(crate) const REPLACE_QUIT: &str = "the Replace and its search did not end in an hour";
+pub(crate) const REPLACE_QUIT: &str = "the Replace and its search did not end in 1 hr";
 
 /// Library Doctor's Replace: the held file holds nothing until a new one replaces it,
 /// its Parts are wanted again and searched for now, by a person's hand, so Locked and the
@@ -971,7 +970,7 @@ pub(crate) const TITLE_PREVIEW: &str = "title.preview";
 pub(crate) const SEARCH_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// Why a Title's search quit.
-pub(crate) const SEARCH_QUIT: &str = "the search did not end in an hour";
+pub(crate) const SEARCH_QUIT: &str = "the search did not end in 1 hr";
 
 /// Searches one Title once, for what is missing and for better files, and waits for the
 /// search: so the queue hands the Trackers one such Title at a time, behind a person's asks.
@@ -1099,7 +1098,7 @@ pub(crate) const SCAN_QUIET_AFTER: Duration = Duration::from_secs(10 * 60);
 const SCAN_CHECK_EVERY: Duration = Duration::from_secs(60);
 
 /// Why a scan quit.
-pub(crate) const SCAN_QUIET: &str = "the scan read nothing for 10 minutes";
+pub(crate) const SCAN_QUIET: &str = "the scan read nothing for 10 mins";
 
 /// Scans one Media path, as `library_scan` does.
 pub(crate) struct MediaPathScanTask;
@@ -1421,10 +1420,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_profile_change_quits_after_an_hour_and_a_removal_after_10_minutes() {
         let quit = quits(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT).await;
-        let reason = "the Profile change and its search did not end in an hour";
+        let reason = "the Profile change and its search did not end in 1 hr";
         assert_eq!(quit, (Err(reason.into()), Duration::from_secs(3600)));
         let quit = quits(REMOVE_QUIT_AFTER, REMOVE_QUIT).await;
-        let reason = "the removal did not end in 10 minutes";
+        let reason = "the removal did not end in 10 mins";
         assert_eq!(quit, (Err(reason.into()), Duration::from_secs(600)));
     }
 

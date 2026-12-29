@@ -70,7 +70,7 @@ const SCANS: usize = 8;
 const SILENT_SECONDS: i64 = 30 * 60;
 
 /// Why a Task failed when its alive mark went [`SILENT_SECONDS`] old.
-pub(crate) const SILENT: &str = "not alive for 30 minutes";
+pub(crate) const SILENT: &str = "not alive for 30 mins";
 
 /// Why a change made no Task: each file it would work on has one queued or running.
 pub(crate) const QUEUED_ALREADY: &str = "queued already";

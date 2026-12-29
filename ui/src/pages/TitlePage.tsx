@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
-import { Empty, ErrorBox, Loading, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, type Loaded } from "../common";
+import { Empty, ErrorBox, Loading, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, whyWords, type Loaded } from "../common";
 import { NotFound } from "../not-found";
 import { DraftProvider } from "../fields";
 import { FormHold } from "../form-hold";
 import { FileCopies } from "../file-copies";
 import { keepChange } from "../file-keep";
-import { Help } from "../help";
+import { Help, tipText } from "../help";
 import { leastWait } from "../least-wait";
 import { named, touchesTitle, type LiveMessage } from "../live";
 import { duplicateOf } from "../organizer";
@@ -333,13 +333,13 @@ function Unmatched({ title }: { title: Title }) {
   return null;
 }
 
-/** The Metadata source could not be reached: why behind the question mark, a failed Retry's why once it has one. */
+/** The Metadata source could not be reached: why, a failed Retry's why once it has one. */
 function LookupFailed({ attempt }: { attempt: MatchAttempt }) {
   const action = useAction();
   return (
     <p className="want-line">
       <span className="pill pill-trouble">Lookup failed</span>
-      <Help text={shownError(action.error?.message ?? attempt.reason)} about="Lookup failed" />
+      <span className="tone-error">{whyWords(action.error?.message ?? attempt.reason)}</span>
       <button
         type="button"
         disabled={action.pending}
@@ -399,8 +399,7 @@ function KeptApart({ title, attempt }: { title: Title; attempt: MatchAttempt }) 
           <p key={warning.id}>
             Same as <Link to={`/titles/${other.id}`}>{nameAndYear(other.name, other.year)}</Link>
             {" · "}
-            <code>{warning.kept_apart ?? "kept_apart"}</code>
-            <Help tip={`kept_apart.${warning.kept_apart ?? "kept_apart"}`} about={warning.kept_apart ?? "kept_apart"} />
+            {tipText(`kept_apart.${warning.kept_apart ?? "kept_apart"}`)}
           </p>
         );
       })}

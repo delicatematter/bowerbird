@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{Library, MediaPath, Nudge, TitleFlag};
+use bowerbird_core::{Library, MediaPath, Nudge, TitleFlag, duration_words};
 use bowerbird_library::{
     Absent, LibraryScanInput, Looks, STANDS_TO_START, absent_by_refusal, gauges, media_file,
     media_path_storage,
@@ -94,7 +94,7 @@ impl Engine {
         let error = match tokio::time::timeout(ANSWERS_IN, asked).await {
             Ok(Ok(answer)) => return answer,
             Ok(Err(error)) => error.to_string(),
-            Err(_) => format!("no answer in {} seconds", ANSWERS_IN.as_secs()),
+            Err(_) => format!("no answer in {}", duration_words(ANSWERS_IN)),
         };
         let absent = Absent::Unreadable {
             path: media_path.path.clone(),

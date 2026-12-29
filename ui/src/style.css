@@ -1069,21 +1069,9 @@ button[aria-busy="true"] {
   white-space: nowrap;
 }
 
-/* Why Run now or Cancel was refused, whole. */
-.task-list td.tone-error {
+/* Why Run now or Cancel was refused, or a Task failed, whole. */
+.task-list :is(td.tone-error, .why) {
   white-space: normal;
-}
-
-.task-end {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-.task-end > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .task-days {
@@ -1966,7 +1954,7 @@ td .field-error {
 }
 
 /* A line breaks between two figures, never inside one ("9 min left"). */
-.download-words > :not(.joined),
+.download-words > :not(.joined, .why),
 .download-words .joined > * {
   white-space: nowrap;
 }
@@ -3646,6 +3634,14 @@ table.config-rows td {
 .cell-note {
   display: block;
   color: var(--faint);
+}
+
+/* An error or a reason in its row, whole. */
+.why {
+  display: block;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 td.added {
@@ -7363,7 +7359,7 @@ td .compare-title .fold {
 }
 
 /* On a picked row every gray and light mark reads dark; a planned change stays red. */
-.organizer-body > .organizer-row.current :is(.organizer-dim, .off-target, .muted, .kind-mark, button) {
+.organizer-body > .organizer-row.current :is(.organizer-why, .organizer-dim, .off-target, .muted, .kind-mark, button) {
   color: var(--selected-ink);
 }
 
@@ -7454,6 +7450,19 @@ button.link.organizer-planned,
   padding: 0 var(--space-4) 0 56px;
   border-bottom: 1px solid var(--line-faint);
   background: var(--panel);
+}
+
+/* A row's second line: why its change was refused. Its height is Organizer.tsx's. */
+.organizer-row[data-why] {
+  grid-template-rows: var(--row-height-dense) 24px;
+  height: auto;
+}
+
+.organizer-row > .organizer-why {
+  grid-column: 1 / -1;
+  overflow: visible;
+  padding-left: 56px;
+  line-height: 24px;
 }
 
 .organizer-file {
@@ -8403,6 +8412,19 @@ button.bin-button:active {
 
 .asked-mark svg {
   display: block;
+  flex: none;
+}
+
+/* A cross's reason, in words beside it: before it where the row is right-aligned, as a Connect's. */
+.asked-why {
+  margin-left: var(--space-3);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+:is(.row-actions, .head-actions) .asked-why {
+  order: -1;
+  margin: 0 var(--space-3) 0 0;
 }
 
 .checked-mark {
@@ -8412,7 +8434,7 @@ button.bin-button:active {
   vertical-align: middle;
 }
 
-/* After a field, the room of its widest, a cross and its question mark. */
+/* After a field, the room of its widest mark, an amber one and its question mark. */
 :is(.field-value, .folder-field) > .checked-mark {
   min-width: 44px;
   min-height: var(--control);

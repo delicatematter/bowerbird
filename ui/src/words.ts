@@ -101,7 +101,7 @@ import type {
 import { CLIENT_NAMES } from "./download-client.ts";
 import { STATES, type Said, type State, type Tone } from "./states.ts";
 import { trackerAnswers } from "./tracker-answers.ts";
-import { timeAmount } from "./units.ts";
+import { frequencyWords, timeAmount } from "./units.ts";
 import KIND_PHRASES from "../../crates/bowerbird-files/src/process/track_kind_words.json" with { type: "json" };
 
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
@@ -1269,7 +1269,7 @@ export function daysAhead(date: string, now: number): string | undefined {
   const today = new Date(now);
   const days = Math.round((Date.UTC(year, month - 1, day) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86_400_000);
   if (!(days >= 0)) return undefined;
-  return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+  return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${timeAmount(days, "d")}`;
 }
 
 /** A held file's HDR: its HDR, SDR once its headers show none, absent while not known. */
@@ -1701,6 +1701,14 @@ function spanWords(text: string): string | undefined {
     .join(" ") || timeAmount(0, "s");
 }
 
+/** A stored Frequency, Size or Rate with its unit: `10/m` reads "10 per min", `40GB` "40 GB". Undefined for any other text. */
+function writtenWords(text: string): string | undefined {
+  if (isFrequency(text)) return frequencyWords(text);
+  const size = sizeBytes(text);
+  const rate = rateBytes(text);
+  return size !== null ? sizeText(size) : rate !== null ? rateLabel(rate) : undefined;
+}
+
 /**
  * A changed setting's or Config field's value as Activity tells it: "on", "Not set", "english, german".
  * Undefined for a group or a list of groups, which a line names by key alone.
@@ -1713,7 +1721,7 @@ export function changedValueWords(value: unknown): string | undefined {
   if (typeof value === "number") return String(value);
   // A whole source or a long text says only that it changed.
   if (typeof value === "string" && value.length > 80) return undefined;
-  if (typeof value === "string") return spanWords(value) ?? value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
+  if (typeof value === "string") return spanWords(value) ?? writtenWords(value) ?? value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
   if (!Array.isArray(value)) return undefined;
   if (value.length === 0) return NOT_SET;
   const items = value.map(changedValueWords);
@@ -2389,7 +2397,7 @@ export function downloadState(d: DownloadWordOf): State {
 
 export const downloadWord = (d: DownloadWordOf): string => STATES[downloadState(d)].word;
 
-/** What the client says of a Download, for its question mark: a Stuck one's why, such as its Tracker's error, in
+/** What the client says of a Download: a Stuck one's why, such as its Tracker's error, in
  * place of the client's bare word. `client` is its name. Null when it says nothing. */
 export function clientSays(d: DownloadWordOf & Pick<DownloadProgress, "message">, client: string): string | null {
   const said = d.stuck?.reason ?? d.message;

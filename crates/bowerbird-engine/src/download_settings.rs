@@ -40,7 +40,7 @@ impl SettingsSection for DownloadSettings {
         if self.stuck_after.is_zero() {
             errors.push(ValidationError::new(
                 "downloads.stuck_after",
-                "a length of time over 0s, like 6h",
+                "a length of time over 0",
             ));
         }
         if self.least_daily_progress > Percent::whole(100) {

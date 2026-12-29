@@ -249,10 +249,10 @@ async fn an_answer_under_12_hours_old_spares_the_search() {
     }
 
     h.age(12 * HOUR).await;
-    assert_eq!(h.act("apply").await, 0, "found over 12 hours ago");
+    assert_eq!(h.act("apply").await, 0, "found over 12 hrs ago");
     h.work(60).await;
     let made = (h.jobs_made().await, h.asks());
-    assert_eq!(made, (0, vec![2]), "found over 12 hours ago");
+    assert_eq!(made, (0, vec![2]), "found over 12 hrs ago");
 }
 
 /// Any search is kept, a Want's here, and past 12 hours its links are gone while its Releases

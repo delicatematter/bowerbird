@@ -176,6 +176,11 @@ const frequencyLetter = (frequency: string) => {
   const per = /^\d+\/(.+)$/.exec(frequency)?.[1];
   return per === undefined ? null : /^[wdhms]$/.test(per) ? per : spanSeconds(per) ? fittingLetter(per, "s") : null;
 };
+/** A Frequency as a person reads it, with the unit its field shows: `10/m` reads "10 per min". */
+export function frequencyWords(frequency: string): string {
+  return unitWords(frequency, frequencyUnit(frequencyLetter(frequency) ?? "m"));
+}
+
 const FREQUENCIES: Menu = { keys: TIME_MENU, unit: frequencyUnit, of: frequencyLetter };
 
 /**

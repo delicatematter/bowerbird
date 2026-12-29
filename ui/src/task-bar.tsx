@@ -4,8 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { ColumnTable, type Columns } from "./columns";
-import { Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, When } from "./common";
-import { Help } from "./help";
+import { Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, When, Why } from "./common";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import { type LiveMessage, useNow } from "./live";
 import { ListHead } from "./page-head";
@@ -280,10 +279,8 @@ function TaskRow({ task, dim }: { task: Task; dim?: boolean }) {
       <TaskName task={task} tone={tone} />
       <TaskChange task={task} tone={tone} />
       <td data-label="State" className={task.state === "failed" ? "tone-primary" : tone}>
-        <div className="task-end">
-          <span>{stateOf(task)}</span>
-          {task.reason && <Help text={taskRefusalWords(task.reason)} about={task.name} />}
-        </div>
+        {stateOf(task)}
+        <Why>{task.reason && taskRefusalWords(task.reason)}</Why>
       </td>
       <td data-label="When" className={`${dim ? "tone-info" : "tone-primary"} nowrap num`}>
         <When at={task.ended_at ?? task.last_alive_at ?? task.queued_at} />

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::{
     CallContext, ErrorKind, Limit, MediaPath, Offset, Operation, OperationError, Page,
+    duration_words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -109,10 +110,9 @@ impl Operation for FolderList {
 }
 
 fn too_slow() -> io::Error {
-    let within = ANSWERS_WITHIN.as_secs();
     io::Error::new(
         io::ErrorKind::TimedOut,
-        format!("no answer within {within} secs"),
+        format!("no answer in {}", duration_words(ANSWERS_WITHIN)),
     )
 }
 

@@ -3,7 +3,7 @@ import { type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { CancelCrossSeed, CancelDownload } from "../cancel-download";
-import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, sameRelease, When, toOperationError } from "../common";
+import { DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, sameRelease, When, toOperationError, whyWords } from "../common";
 import { saveInput } from "../draft";
 import { useDraft } from "../fields";
 import { Help } from "../help";
@@ -12,7 +12,7 @@ import { at } from "../tree";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { type Asked } from "../button";
-import { ConnectButton, whyWords } from "../connect-button";
+import { ConnectButton } from "../connect-button";
 import { testClient } from "../settings-save";
 import { TableRow } from "../table-row";
 import { CLIENT_NAMES, clientIn, isClientKey } from "../download-client";
@@ -201,7 +201,6 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
       </td>
       <td className="nowrap" data-label="State">
         <StatePill state={seeds ? "seeding" : downloadState(download)} />
-        <ClientWord download={download} />
       </td>
       <td data-label="Download">
         <DownloadBar download={download} stated />
