@@ -418,7 +418,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A held file that takes no level even so is below every level, and pages read "Below". It is too small for every level that would take it, or no level takes its resolution and source. No level is stored with a file: it is worked out each time from the file and the profile as they are now.
 
-  A release gets no second try. One over a level's largest size does not fit that level.
+  A release gets no second try. One over a level's largest size does not fit that level. Only a held file gets one, as an exception to [B4](docs/behavior-principles.md#b4-one-rule-for-every-case), because any release that fits a level would otherwise replace it for no good reason, while the largest size is there to keep oversized releases out.
 
   A cinema recording fits no level, whatever the profile, and a held one is below every level. That is a camera copy, a telesync, a telecine or a workprint. Bowerbird never takes such a release by itself.
 

@@ -23,12 +23,13 @@ Bowerbird comes with a clear answer for everyone, and a person can tune it with 
 - **Means:** A new install starts with five Profiles, and each can be edited, renamed or removed. The Tuner sets the points, the sizes and how much better a new file must be. Automations add what only your library needs.
 - **Not:** A question where a good default will do. A default copied from one person's setup. A knob for every detail, or a switch that lets a clearly broken file in.
 
-## B4. One rule, no exceptions
+## B4. One rule for every case
 
 One rule covers every case, so a person can predict what will happen.
 
 - **Means:** The same file gets the same score as a Release and in the Library. A feed and a search decide by the same rule. Run now does exactly what the timed run does.
-- **Not:** A special case beside the score. A rule that needs a second sentence to explain its exception.
+- **Not:** A special case beside the score. An exception with no written reason.
+- **Exception:** A held file larger than its Level allows keeps that Level, though a Release of that size does not fit it, because any Release that fits a Level would otherwise replace the file for no good reason. An exception to a principle is allowed only when it is justified and its reason is written in the code and in the doc.
 
 ## B5. Only what you asked
 
