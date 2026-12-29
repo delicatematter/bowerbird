@@ -27,8 +27,8 @@ Every value, state and button on a page has working code and true data behind it
 
 A page says what a thing is in words anyone understands.
 
-- **Means:** A failed sign-in reads Unauthorized. Units are words, such as 3 hrs. Events and setting keys keep their exact name, because there the exact name is the clear one.
-- **Not:** Jargon, code names for reasons, or details of how Bowerbird is built.
+- **Means:** A failed sign-in reads Unauthorized. Time units are the short words secs, mins, hrs and days, as in 26 secs ago and 3 days, and sizes keep MB and GB. Events and setting keys keep their exact name, because there the exact name is the clear one.
+- **Not:** Jargon, a unit cut to one letter, code names for reasons, or details of how Bowerbird is built.
 
 ## D5. Facts, not prose
 
@@ -37,12 +37,12 @@ A decision is explained by a fixed line and the facts behind it.
 - **Means:** A replacement reads "Higher score: 541 → 712" over a table of your file and the new file. The same reason has the same words on every page. An automation shows its own fields.
 - **Not:** A generated sentence that describes what something does. A score with no sign of what it is compared to.
 
-## D6. Calm pages
+## D6. Dense and clear
 
-A page has room, order and few things on it.
+A page shows a lot in little space and stays easy to understand.
 
-- **Means:** Related things stand close, and a gap parts the groups. Fields line up. The strip under the menu shows only running work, and what waits has its own place.
-- **Not:** A busy row, a squeezed table, or dead space beside a list.
+- **Means:** Rows and elements have little padding and spacing around them. Related things stand close, and a gap parts the groups. Fields line up.
+- **Not:** Density through more controls or a more complex page. A squeezed table. Dead space beside a list.
 
 ## D7. Simple case first
 
@@ -56,14 +56,14 @@ A page starts with the one choice most people make, and shows more only when it 
 A button's words name the one thing it does.
 
 - **Means:** The button reads Add Tracker, not Add and not a plus sign. A button that cannot act yet is off: Next stays off until the step is valid. A row that opens can be clicked anywhere on it, and it lights up under the pointer.
-- **Not:** An icon with no word. A button that does more than its name says. A button that can be pressed and does nothing.
+- **Not:** An icon with no word, except the signs everyone knows: Reset and the bin. A button that does more than its name says. A button that can be pressed and does nothing.
 
 ## D9. Answers in place
 
 The result of an action shows where the action was taken.
 
 - **Means:** Connect shows a spinner, then a check or a cross beside it. A refused value says why under its own field and holds Save. A new row in the list is the news that it was added.
-- **Not:** A message that pops up over the page. An error at the top for a field further down.
+- **Not:** A message that pops up over the page. An error at the top for a field further down. An error's message behind a question mark.
 
 ## D10. Nothing jumps
 
@@ -72,12 +72,12 @@ What is on the page stays where it is while you look at it or use it.
 - **Means:** A finished scan stays for two seconds before it folds. Posters appear once and do not reshuffle. A dialog keeps its height while it calculates.
 - **Not:** Text that appears above what you are reading. A hover that moves or resizes its neighbors.
 
-## D11. Reuse styles and patterns
+## D11. One style per meaning
 
-A new page is built from the styles, parts and patterns that exist, and each color or mark means one thing everywhere.
+Each color belongs to a named style that stands for one meaning, and every page reuses that style.
 
-- **Means:** A page takes its parts from [components.md](components.md) before it makes a new one. Orange is a change not yet applied. Amber works but needs a look, and a red cross cannot be used.
-- **Not:** A new style, part or layout for something that already has one. Color as decoration. Red for something that still works.
+- **Means:** Orange is the one style for a change not yet applied, wherever a change shows. A page takes its parts and styles from [components.md](components.md) and [design-language.md](design-language.md) before it makes a new one. The color of a switch that is on is a design decision, made once as a style.
+- **Not:** A color used on its own, outside a style. A new style, part or layout for something that already has one. Color as decoration.
 
 ## D12. Laptop first, phones work
 

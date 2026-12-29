@@ -4,10 +4,8 @@ One static Rust binary that manages a media library. It replaces Prowlarr, Sonar
 
 ## What matters
 
-- **The principles.** What Bowerbird does follows [`behavior-principles.md`](docs/behavior-principles.md), and what its pages show follows [`design-principles.md`](docs/design-principles.md).
-- **No wrong file and no lost file** (B2). Read [`docs/wrong-file.md`](docs/wrong-file.md) before you change matching, checking or replacing, and [`docs/architecture/file-safety.md`](docs/architecture/file-safety.md) before you delete, overwrite or rename.
-- **Complexity belongs in the domain:** choosing, matching, placing. Internal mechanics stay plain. When in doubt, remove.
-- **Speed.** One pull request per task, big enough to be a meaningful change.
+- **The principles:** [`design-principles.md`](docs/design-principles.md), [`behavior-principles.md`](docs/behavior-principles.md) and [`engineering-principles.md`](docs/engineering-principles.md).
+- **Files.** Read [`docs/wrong-file.md`](docs/wrong-file.md) before you change matching, checking or replacing, and [`docs/architecture/file-safety.md`](docs/architecture/file-safety.md) before you delete, overwrite or rename.
 
 ## Hard rules
 

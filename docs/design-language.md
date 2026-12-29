@@ -51,13 +51,13 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: every box on a Settings page spans the page, and its settings columns fill the box (`.settings-form`, `style.css`).
 - **34. Pressing a control never moves, resizes or restyles another element.** No empty gap is kept for what a press may show: it takes the place of something, stands in free room beside the control, or comes below it.
   Code: the Settings Save bar stays, idle, beside head actions (`DraftProvider`, `fields.tsx`); a Title page's takes the place of Remove… while there is something to save, and on a phone stands at the bottom of the window (`style.css`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`. What leaving a field changes waits for the end of the press (`afterPress`, `press.ts`).
-- **58. A page keeps to these counts,** so that it stays calm (D6):
+- **58. A page keeps to these counts,** so that it stays easy to understand (D6):
   - A settings group has at most 10 setting rows. More is two groups.
   - A table row has at most 5 fields to edit, its order arrows and bin not counted.
   - A word that every row of a table repeats stands once, in the head. A field keeps its unit (rule 43).
 
   Not checked.
-- **66. A page is dense, so it takes little scrolling.** A page's main list uses the height the window has.
+- **66. A page is dense, so it takes little scrolling** (D6). A page's main list uses the height the window has.
 - **26. What keeps Bowerbird from working shows in one banner,** under the menu and above the page, on every page. Which rows it has: [BEHAVIORS.md](../BEHAVIORS.md) 7.9. A row has no link on the page its link opens. A row raised while a page is open waits for the next page, so the page never moves down.
   Code: `HardErrors` (`hard-errors.tsx`).
 
@@ -72,7 +72,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `Th` (`columns.tsx`), its hint by id in `hints.ts`.
 - **11. A state is one capitalized word in plain text.** The state of a tracker, a connection, the download client, a check or a schedule shows only when a person must act on it or wait for it. One that says all is fine or nothing is set yet (Working, Passes, Active, Never) is left out, and so is one that repeats a switch beside it. A State, Check or Result column is drawn only while some row has a word in it.
   Code: `.pill`, `StatePill` (`common.tsx`), the one component for the state of a film, show, episode, Job or Download; every word and its color in `states.ts`.
-- **76. A field that is checked shows the result as one mark, never as a word.** The mark stands right after the field's button, or after the field when it has none: the spinner while the check runs, a green check when it passed, an amber mark with the reason in its tip when it passed and there is something to know, a red cross with the reason in its tip when it failed. Red means only that the thing cannot be used: a folder whose files are copied is amber. Nothing stands there while the field is empty. The cross is all that is said, also where a missing folder holds Save. Two reasons are text under the field instead (rule 60), and their cross has no tip: an overlap, which names the other folder, and why a folder on setup's Scan is not Radarr's or Sonarr's.
+- **76. A field that is checked shows the result as one mark, never as a word.** The mark stands right after the field's button, or after the field when it has none: the spinner while the check runs, a green check when it passed, an amber mark with the reason in its tip when it passed and there is something to know, a red cross with the reason in its tip when it failed. The cross means only that the thing cannot be used: a folder whose files are copied is amber. Nothing stands there while the field is empty. The cross is all that is said, also where a missing folder holds Save. Two reasons are text under the field instead (rule 60), and their cross has no tip: an overlap, which names the other folder, and why a folder on setup's Scan is not Radarr's or Sonarr's.
   - A row of the Media paths table has no mark: what is wrong stands there in words (rule 60), in the cell it is about.
   Code: `CheckedMark` (`button.tsx`), `FolderMark` (`folder-check.tsx`), and `ConnectButton` (`connect-button.tsx`) for a thing at an address. Checked: in a file that checks a field, a state word such as Found, No folder or Checking fails. Not checked: a word a function returns.
 - **71. A Level's number reads "Priority 2" on every page, never "Level 2".** Where no number is shown, the word is Level. A held file that has none reads "Below". The API, the MCP and the setting keys keep `level`.
@@ -126,7 +126,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   - A read-only value is written the same way: number, space, unit.
 
   Code: `UnitInput` (`fields.tsx`), units in `units.ts`; `fittingUnit` picks the unit a value opens in, `menuUnits` what its menu offers. Checked: a unit in a placeholder fails.
-- **45. Units are words:** secs, mins, hrs, days, weeks, months, years, and `per min` for a rate of calls. The same unit reads the same on every page. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`).
+- **45. Time units are short words** (D4): secs, mins, hrs, days, weeks, months, years, and `per min` for a rate of calls. They are never cut to a letter, as in `3 d`. The same unit reads the same on every page. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`).
   Code: `timeWord`, `timeAmount` (`units.ts`), `durationLabel`, `momentLabel` (`words.ts`). Checked: a one-letter unit after a number fails.
 - **44. An input's kind sets its width.** Its value, its range and its page never do. There are five kinds:
 
@@ -174,13 +174,13 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 - **36. A button is a word that says what it does:** `Add Tag`, not `+`; `Delete` when files are deleted, `Remove` when they stay. It is drawn disabled while it cannot act. The one exception: a list of one row has no order arrows.
   Code: the buttons of rule 10. Checked: a sign in place of a word fails.
-- **46. A Reset button is a glyph with no text.** It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.
+- **46. A Reset button is a glyph with no text.** Like the bin (rule 10), it needs no word, since everyone knows its sign (D8). It keeps `aria-label="Reset"` and `title="Reset"`.
   Code: `ResetIconButton` (`icons.tsx`); it sits right after its control (`.field-value`, `style.css`). Checked.
 - **13. Of the buttons with words, only one that deletes or destroys is filled `--red`.** `--recommended` never means delete, even in a theme where the two look alike.
   Code: `ConfirmDialog` (`confirm.tsx`) alone draws `button.danger`. Checked.
 - **59. Every delete and remove asks first,** in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. A season's Delete on a Title's page does not: its Preview names what goes, and the button there reads Save and delete. Dismiss, Cancel and closing ask nothing.
   Code: `BinButton` (`bin.tsx`) asks by itself; any other button is given a `confirm` ([components.md](components.md#a-button-that-needs-confirmation)). A Title's Remove… and the Organizer show their plan in the same dialog.
-- **25. An action on a row sits in the row or in its expansion,** never in a new column. While it runs, the row shows a spinner. A finished Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason behind a `?`. A Connect's reason stands beside its cross in words, and a refused key or password reads Unauthorized; on a phone it is a line under the buttons that comes with the failure, as a field's refusal does (rule 60). When the answer takes the button off the page, it stands where the button stood. A state such a mark can say is said by the mark alone, with no word for it on the row or in the heading. On the pages that know the state unasked, the mark stands from the start.
+- **25. An action on a row sits in the row or in its expansion,** never in a new column. While it runs, the row shows a spinner. A finished Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason beside it in words (D9). A refused key or password reads Unauthorized. On a phone a Connect's reason is a line under the buttons that comes with the failure, as a field's refusal does (rule 60). When the answer takes the button off the page, it stands where the button stood. A state such a mark can say is said by the mark alone, with no word for it on the row or in the heading. On the pages that know the state unasked, the mark stands from the start.
   Code: `ButtonSecondary` with `ask` (`button.tsx`): a spinner over its word, then the mark.
 - **75. No message pops up to say that an action worked.** The page itself shows the result, such as the new row, the changed value or the check beside Save. A failure, or a fact the page shows nowhere else, stands in place, where the action was taken.
   Code: the check beside a save, `SaveButton` (`save-cancel.tsx`). Checked: anything fixed over the page fails, unless it is listed.
