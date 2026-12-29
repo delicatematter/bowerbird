@@ -1,6 +1,6 @@
 # Transmission answers
 
-Every file under `recorded-4.1.5/` was recorded from the real Transmission 4.1.5 (RPC version 19), then put through the Fixture scrubber: `cargo run -p bowerbird-http --features testing --example scrub -- crates/bowerbird-indexers/tests/fixtures/transmission/recorded-4.1.5 <answer.json>...`.
+Every file under `recorded-4.1.5/` was recorded from the real Transmission 4.1.5 (RPC version 19), then put through the Fixture scrubber ([how](../README.md#record-an-answer)).
 
 Two Transmission containers, 4.1.5 and 4.0.6, stood on a private Docker network with DHT, PeX and LPD off in both. A small announce server on the same machine named each to the other. The torrents were random bytes. The fetching side had a speed limit and an incomplete folder.
 
@@ -22,15 +22,4 @@ Seen on 4.1.5 and 4.0.6, for a torrent added over files another one seeds:
 - Added with `paused`, then `torrent-verify`: a full match ends at `percentDone` 1 and seeds once started. No file is renamed or written, also with an incomplete folder on.
 - Short of a piece it ends below 1 and stays stopped. No byte is written, but 4.1.5 renames the file to `<name>.part`, under the other torrent too, and a remove does not name it back. So Bowerbird reads the files against the torrent before the add.
 
-`tests/transmission_live.rs` runs the client against such a Transmission. It is ignored by default:
-
-```
-BOWERBIRD_LIVE_TRANSMISSION_URL=http://127.0.0.1:34891 \
-BOWERBIRD_LIVE_TRANSMISSION_USERNAME=… \
-BOWERBIRD_LIVE_TRANSMISSION_PASSWORD=… \
-BOWERBIRD_LIVE_TRANSMISSION_FOLDER=/downloads \
-BOWERBIRD_LIVE_TRANSMISSION_FOLDER_HERE=/path/mounted/at/downloads \
-cargo test -p bowerbird-indexers --test transmission_live -- --ignored
-```
-
-It adds with the labels `bowerbird-live` and `bowerbird-live-other` and tries one wrong password. Never point it at a Transmission in use.
+[How to run the live test](../README.md#run-a-live-test).

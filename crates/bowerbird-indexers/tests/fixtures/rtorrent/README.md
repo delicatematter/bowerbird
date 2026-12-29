@@ -1,6 +1,6 @@
 # rTorrent answers
 
-Every file here was recorded from a real rTorrent, 0.16.29 and 0.9.8, then put through the Fixture scrubber: `cargo run -p bowerbird-http --features testing --example scrub -- crates/bowerbird-indexers/tests/fixtures/rtorrent/recorded-0.16.29 <answer.json>...`. The answers are XML-RPC, kept as the JSON they read as.
+Every file here was recorded from a real rTorrent, 0.16.29 and 0.9.8, then put through the Fixture scrubber ([how](../README.md#record-an-answer)). The answers are XML-RPC, kept as the JSON they read as.
 
 Both ran in containers on a private Docker network, with nginx in front. A small announce server on the same machine named their peers, and DHT knew none. The torrents were random bytes, and the fetching side had a speed limit.
 
@@ -19,15 +19,4 @@ Seen on both, and read by the client as-is:
 - A call larger than the web server's limit is answered with 413. One larger than rTorrent's own limit gets a fault: `XML-RPC request too large` on 0.9.8, `Content size exceeds maximum XML-RPC limit` on 0.16.29.
 - Loaded with `load.raw` over files another torrent seeds, then `d.check_hash`: `d.hashing` is 3, then 0 with `d.complete` 1, or 0 where a piece is missing. It stays stopped until `d.start`. No file is renamed or written, and its date stays. A restart during the check leaves it stopped, with only the pieces checked by then in `d.completed_bytes`.
 
-`tests/rtorrent_live.rs` runs the client against such an rTorrent. It is ignored by default:
-
-```
-BOWERBIRD_LIVE_RTORRENT_URL=http://127.0.0.1:34946 \
-BOWERBIRD_LIVE_RTORRENT_USERNAME=admin \
-BOWERBIRD_LIVE_RTORRENT_PASSWORD=… \
-BOWERBIRD_LIVE_RTORRENT_FOLDER=/downloads \
-BOWERBIRD_LIVE_RTORRENT_FOLDER_HERE=/path/mounted/at/downloads \
-cargo test -p bowerbird-indexers --test rtorrent_live -- --ignored
-```
-
-It adds with the labels `bowerbird-live` and `bowerbird-live-other` and tries one wrong password. Never point it at an rTorrent in use. On 0.9.8 add `--test-threads=1`: with both tests at once it crashed in 3 of 5 runs.
+[How to run the live test](../README.md#run-a-live-test). On 0.9.8 add `--test-threads=1`: with both tests at once it crashed in 3 of 5 runs.
