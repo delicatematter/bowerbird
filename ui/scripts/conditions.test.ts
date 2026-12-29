@@ -19,6 +19,10 @@ test("a language or country is kept as its code and read as its name", () => {
   assert.equal(valueWord("original_language", "ja"), "Japanese");
   assert.equal(valueWord("country", "NO"), "Norway");
   assert.equal(valueWord("show_type", "talk_show"), "Talk show");
+  assert.equal(valueWord("size_gb", "40"), "40 GB");
+  assert.equal(valueWord("size_gb", valueOf("size_gb", "1.5", "TB")), "1.5 TB");
+  assert.equal(valueOf("size_gb", "500", "MB"), "0.5");
+  assert.equal(valueOf("size_gb", "a lot"), "a lot");
 });
 
 test("another fact keeps the test and values it takes too, and no others", () => {
@@ -31,6 +35,13 @@ test("another fact keeps the test and values it takes too, and no others", () =>
 
 const theirs = (name: string): Automation => ({ name, enabled: true, priority: 0, triggers: ["title.metadata_refreshed"], form: { conditions: [{ fact: "genre", test: "is", values: [name] }], add: [name] } });
 const held = (id: string, priority: number, automation = theirs(id)): AutomationOf => ({ id, automation: { ...automation, priority } });
+
+test("a fact of what is held takes no test that would hold where it is not known", () => {
+  assert.deepEqual(testsOf("wanted"), ["is"]);
+  assert.deepEqual(testsOf("days_since_played"), ["is", "from", "to"]);
+  assert.deepEqual(withFact({ fact: "wanted", test: "is", values: ["yes"] }, "size_gb").values, []);
+  assert.deepEqual(withFact({ fact: "days_since_played", test: "from", values: ["365"] }, "days_since_added"), { fact: "days_since_added", test: "from", values: ["365"] });
+});
 
 test("setup brings each ticked rule in as an Automation of its own after the others, never one left out, and keeps what a person changed since", () => {
   const found = {

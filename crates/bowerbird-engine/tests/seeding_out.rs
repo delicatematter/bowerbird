@@ -113,6 +113,7 @@ fn rig(mut world: World, setup: Setup) -> Rig {
             Live::fixed(rig.storage.clone()),
             Live::fixed(downloads),
             Live::fixed(rig.schedule_settings.clone()),
+            Live::fixed(Default::default()),
             rig.store.clone(),
             rig.bus.clone(),
             rig.plugins.clone(),

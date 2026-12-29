@@ -18,8 +18,8 @@ use bowerbird_library::media_file;
 use bowerbird_library::media_path_choice::suggested;
 use bowerbird_metadata::Matched;
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::tag;
 use bowerbird_wants::want::{self, TitleChange};
+use bowerbird_wants::{cleanup, tag};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,7 @@ use crate::engine::{
 };
 use crate::job::{self, Job};
 use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
-use crate::pick::ChosenPick;
+use crate::pick::{ChosenPick, refuse_marked};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -72,6 +72,13 @@ pub struct TitleUpdateInput {
     /// Whether seasons announced later are wanted.
     #[serde(default)]
     pub new_episodes: Option<bool>,
+    /// Keep the film or show marked for cleanup: its marks end, no automation marks it again, and
+    /// it is wanted, a show by the seasons that have files. For good.
+    #[serde(default)]
+    pub keep: bool,
+    /// Seasons marked for cleanup to keep: each is wanted, and never marked again.
+    #[serde(default)]
+    pub seasons_kept: BTreeSet<u32>,
     /// Move its files there. With none, its next file goes there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
@@ -128,6 +135,7 @@ bowerbird_core::text_enum! {
         Tags = "tags",
         Wanted = "wanted",
         Delete = "delete",
+        Keep = "keep",
         Profile = "profile",
         Locked = "locked",
         Move = "move",
@@ -278,8 +286,8 @@ pub struct TitleUpdate {
 impl Operation for TitleUpdate {
     const NAME: &'static str = "title_update";
     const DESCRIPTION: &'static str = "Change one Title, one thing or several at once, and \
-        search once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Media path, \
-        picked Releases, and files of seasons no longer wanted to delete. What is left out \
+        search once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Keep, Media \
+        path, picked Releases, and files of seasons no longer wanted to delete. What is left out \
         stays. A new Profile or match searches every season, a season turned on only that \
         season, unlocking for better files; Tags, locking and a move search nothing. One refused \
         part refuses the whole save.";
@@ -302,6 +310,8 @@ struct Written {
     logged: Vec<LoggedEvent>,
     /// It took another match.
     matched: bool,
+    /// Something it kept is wanted again.
+    kept_anew: bool,
     cleared: Vec<Cleared>,
     deleted: Vec<SeasonDeletion>,
     kept: Vec<String>,
@@ -397,7 +407,7 @@ impl Engine {
             not_searched = changed.not_searched;
         }
         let matched = written.matched;
-        if matched || input.searches() {
+        if matched || written.kept_anew || input.searches() {
             match self.not_searched(&title_id).await? {
                 Some(why) => not_searched = Some(why),
                 None => jobs.extend(self.search_saved(&title_id, matched).await?),
@@ -593,7 +603,7 @@ impl Engine {
                     search_now(&transaction, &profiles, &title)?
                 } else {
                     let mut groups = Vec::new();
-                    if written.matched || asked.searches() {
+                    if written.matched || written.kept_anew || asked.searches() {
                         groups = search_asked_now(&transaction, &title, written.matched)?;
                         // The Release taken is what a film would be searched for.
                         if !asked.release_names.is_empty() && !title.kind.is_show() {
@@ -887,6 +897,14 @@ fn write(
             }
         }
     }
+    let kept = part(transaction, &mut written, SavePart::Keep, |c| {
+        keep(c, input, &title_id, by)
+    })?;
+    if let Some((said, logged, anew)) = kept {
+        written.said.extend(said);
+        written.logged.extend(logged);
+        written.kept_anew = anew;
+    }
     let profiled =
         input.profile_id.is_some() || want::title(transaction, &title_id)?.profile_id.is_some();
     let asked = part(transaction, &mut written, SavePart::Wanted, |c| {
@@ -915,6 +933,9 @@ fn write(
         want::refuse_to_stop_moving(c, &engine.unplaceable_of(), &title_id)?;
         Ok(asked)
     })?;
+    part(transaction, &mut written, SavePart::Release, |c| {
+        (input.release_names.iter()).try_for_each(|name| refuse_marked(c, &title_id, name))
+    })?;
     if let Some((said, logged)) = asked {
         written.said.extend(said);
         written.logged.extend(logged);
@@ -923,6 +944,32 @@ fn write(
         delete_seasons(transaction, input, engine, &title_id, by, &mut written)?;
     }
     Ok((title_id, written))
+}
+
+/// Keeps what is named, in words and as its Events, and whether any of it is wanted anew.
+fn keep(
+    transaction: &Connection,
+    input: &TitleUpdateInput,
+    title_id: &TitleId,
+    by: &str,
+) -> Result<(Vec<String>, Vec<LoggedEvent>, bool), StoreError> {
+    let title = input.keep.then_some(None);
+    let (mut said, mut logged, mut anew) = (Vec::new(), Vec::new(), false);
+    for season in title
+        .into_iter()
+        .chain(input.seasons_kept.iter().copied().map(Some))
+    {
+        let (events, wanted) = cleanup::keep(transaction, title_id, season, by)?;
+        if !events.is_empty() {
+            said.push(season.map_or_else(
+                || "kept".to_owned(),
+                |season| format!("season {season} kept"),
+            ));
+        }
+        logged.extend(events);
+        anew |= wanted;
+    }
+    Ok((said, logged, anew))
 }
 
 /// The match step, by where the Title stands; none when it is that entry already, as when the
@@ -1067,6 +1114,7 @@ fn delete_seasons(
             want::set_part_state(transaction, &part.id, PartState::Skipped)?;
         }
     }
+    cleanup::settle(transaction, title_id)?;
     let library = engine.inner.library_config.library();
     for season in seasons {
         let of_season: Vec<PathBuf> = (files.iter())

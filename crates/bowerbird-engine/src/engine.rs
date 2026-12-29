@@ -44,6 +44,7 @@ use bowerbird_profiles::{
     TITLE_MATCH, TrackerOrder,
 };
 use bowerbird_settings::Live;
+use bowerbird_wants::cleanup;
 use bowerbird_wants::want::{self, TitleChange, WantedPart};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use tokio::sync::broadcast::error::RecvError;
@@ -51,6 +52,7 @@ use tokio::sync::{Mutex, Notify, watch};
 use tokio::time::Instant as TokioInstant;
 
 use crate::automated;
+use crate::cleanup_settings::CleanupSettings;
 use crate::cross_seed::CrossSeed;
 use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
@@ -150,6 +152,7 @@ pub(crate) struct Inner {
     pub(crate) settings: Live<EngineSettings>,
     pub(crate) scoring: Live<ScoringSettings>,
     pub(crate) matching: Live<MatchingSettings>,
+    pub(crate) cleanup: Live<CleanupSettings>,
     pub(crate) storage: Live<StorageSettings>,
     pub(crate) downloads: Live<DownloadSettings>,
     pub(crate) schedule_settings: Live<ScheduleSettings>,
@@ -751,6 +754,7 @@ impl Engine {
         storage: Live<StorageSettings>,
         downloads: Live<DownloadSettings>,
         schedule_settings: Live<ScheduleSettings>,
+        cleanup: Live<CleanupSettings>,
         store: Store,
         bus: EventBus,
         plugins: Plugins,
@@ -769,6 +773,7 @@ impl Engine {
                 scan,
                 search_pacer: Mutex::new(settings.get().pacer()),
                 schedule_settings,
+                cleanup,
                 lookups_queued: Default::default(),
                 webhooks_queued: Default::default(),
                 judged_library: Default::default(),
@@ -1047,6 +1052,9 @@ impl Engine {
                 }
                 if let Err(error) = library.follow_room().await {
                     tracing::error!(%error, "following the room on Media paths");
+                }
+                if let Err(error) = library.approve_marks().await {
+                    tracing::error!(%error, "approving what is marked for cleanup");
                 }
                 tokio::select! {
                     Ok(()) = changes.changed() => {}
@@ -3562,6 +3570,13 @@ impl Engine {
             .store
             .call(move |c| want::is_canceled(c, &id))
             .await
+    }
+
+    /// [`cleanup::refuse_search`].
+    pub(crate) async fn refuse_marked_search(&self, title_id: &TitleId) -> Result<(), StoreError> {
+        let id = title_id.clone();
+        let store = &self.inner.store;
+        store.read(move |c| cleanup::refuse_search(c, &id)).await
     }
 
     /// Why a search for the Title would start nothing, if it would not.
@@ -11368,13 +11383,15 @@ impl PageFiles {
 
 /// Whether a new Profile on `title` asks for what it holds, as [`Engine::set_title`] gives a
 /// Title with no Want one: a Title set to no Profile kept its Want canceled (1.4, 1.29), and a
-/// Profile asks again on it. Otherwise the Profile goes through `try_set_title`.
+/// Profile asks again on it. Not while all it holds is marked for cleanup. Otherwise the Profile
+/// goes through `try_set_title`.
 pub(crate) fn asks_held(
     connection: &rusqlite::Connection,
     title: &Title,
 ) -> Result<bool, StoreError> {
     Ok(!want::of_title(connection, &title.id)?
-        .is_some_and(|want| !want.scope.is_empty() || title.profile_id.is_some()))
+        .is_some_and(|want| !want.scope.is_empty() || title.profile_id.is_some())
+        && !cleanup::is_all_marked(connection, &title.id)?)
 }
 
 /// [`Engine::set_title`]'s refusal of a Title [`asks_held`] finds nothing to ask for in, which

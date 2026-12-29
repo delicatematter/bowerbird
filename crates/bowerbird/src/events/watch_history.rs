@@ -1,6 +1,6 @@
-//! A Jellyfin's watch history for `watch_sync`: every user's played films and
-//! episodes, paged, in one pass. Calls as in Jellyfin's API documentation
-//! (api.jellyfin.org): `GET /Users`, then per user `GET /Items` played, then `GET /Items` by
+//! A Jellyfin's watch history for `watch_sync`: every film and episode as each user has it,
+//! played or not, paged, in one pass. Calls as in Jellyfin's API documentation
+//! (api.jellyfin.org): `GET /Users`, then per user `GET /Items`, then `GET /Items` by
 //! `Ids` for the shows those episodes belong to.
 
 use std::collections::{BTreeMap, HashMap};
@@ -15,9 +15,9 @@ use crate::events::jellyfin_sink::Jellyfin;
 use crate::events::server_calls;
 
 pub(crate) const PAGE: usize = 500;
-/// The quit rule: 100,000 items is past any one user's plays or any one section, so a
+/// The quit rule: 500,000 items is past any one user's library or any one section, so a
 /// server that keeps answering full pages stops the pass rather than running it without end.
-pub(crate) const MAX_PAGES: usize = 200;
+pub(crate) const MAX_PAGES: usize = 1000;
 /// Shows asked for in one call; keeps the address well under any server's limit.
 pub(crate) const SHOWS_PER_CALL: usize = 100;
 
@@ -48,6 +48,8 @@ struct Item {
     parent_index_number: Option<u32>,
     index_number: Option<u32>,
     index_number_end: Option<u32>,
+    /// `Virtual` for an episode Jellyfin knows of and has no file of.
+    location_type: Option<String>,
     user_data: Option<UserData>,
 }
 
@@ -77,10 +79,12 @@ impl Item {
         }
     }
 
-    /// `None` when not played; else when, if Jellyfin knows.
-    fn played(&self) -> Option<Option<i64>> {
-        let data = self.user_data.as_ref().filter(|data| data.played)?;
-        Some(data.last_played_date.as_deref().and_then(played_at))
+    /// Whether it was played, and when, if Jellyfin knows.
+    fn played(&self) -> (bool, Option<i64>) {
+        match self.user_data.as_ref().filter(|data| data.played) {
+            Some(data) => (true, data.last_played_date.as_deref().and_then(played_at)),
+            None => (false, None),
+        }
     }
 }
 
@@ -93,7 +97,7 @@ fn played_at(text: &str) -> Option<i64> {
 }
 
 impl Jellyfin {
-    /// Adds every user's played films and episodes to `into`. A failed call fails it whole.
+    /// Adds every film and episode, as each user has it, to `into`. A failed call fails it whole.
     pub(crate) async fn watch_history(&self, into: &mut WatchHistory) -> Result<(), String> {
         let users: Vec<User> = self.get("/Users", &[]).await?;
         for user in users {
@@ -101,16 +105,12 @@ impl Jellyfin {
             let mut start = 0;
             for page in 0.. {
                 if page == MAX_PAGES {
-                    return Err(format!(
-                        "more than {} played items for one user",
-                        MAX_PAGES * PAGE
-                    ));
+                    return Err(format!("more than {} items for one user", MAX_PAGES * PAGE));
                 }
                 let query = [
                     ("userId", user.id.clone()),
                     ("Recursive", "true".into()),
                     ("IncludeItemTypes", "Movie,Episode".into()),
-                    ("Filters", "IsPlayed".into()),
                     ("Fields", "ProviderIds".into()),
                     ("EnableImages", "false".into()),
                     ("EnableUserData", "true".into()),
@@ -120,10 +120,14 @@ impl Jellyfin {
                 let items: Items = self.get("/Items", &query).await?;
                 let read = items.items.len();
                 for item in items.items {
-                    let Some(at) = item.played() else { continue };
+                    if item.location_type.as_deref() == Some("Virtual") {
+                        continue;
+                    }
+                    let (played, at) = item.played();
                     match (item.kind.as_str(), &item.series_id) {
                         ("Movie", _) => into.films.push(WatchedFilm {
                             ids: item.ids(),
+                            played,
                             at,
                         }),
                         ("Episode", Some(series)) => {
@@ -135,6 +139,7 @@ impl Jellyfin {
                                     season: item.parent_index_number,
                                     number: item.index_number,
                                     last_number: item.index_number_end,
+                                    played,
                                     at,
                                 });
                         }

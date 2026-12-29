@@ -219,6 +219,55 @@ pub enum Event {
         /// Files the Guard refused to delete, each with why; they stay on disk.
         kept: Vec<String>,
     },
+    /// An automation marked a film or a whole show for cleanup.
+    #[serde(rename = "title.cleanup_marked")]
+    TitleCleanupMarked {
+        /// `automation`.
+        by: String,
+        title: Title,
+        /// The name of the automation.
+        automation: String,
+    },
+    /// An automation marked a season for cleanup.
+    #[serde(rename = "season.cleanup_marked")]
+    SeasonCleanupMarked {
+        /// `automation`.
+        by: String,
+        title: Title,
+        season: u32,
+        /// The name of the automation.
+        automation: String,
+    },
+    /// A marked film or show was approved for cleanup.
+    #[serde(rename = "title.cleanup_approved")]
+    TitleCleanupApproved {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
+        title: Title,
+    },
+    /// A marked season was approved for cleanup.
+    #[serde(rename = "season.cleanup_approved")]
+    SeasonCleanupApproved {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
+        title: Title,
+        season: u32,
+    },
+    /// A person kept a marked film or whole show.
+    #[serde(rename = "title.kept")]
+    TitleKept {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        title: Title,
+    },
+    /// A person kept a marked season.
+    #[serde(rename = "season.kept")]
+    SeasonKept {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        title: Title,
+        season: u32,
+    },
     /// Moved to another Media path by Move to.
     #[serde(rename = "title.moved")]
     TitleMoved {
@@ -599,6 +648,12 @@ impl Event {
             Self::TitleRemoved { .. } => "title.removed",
             Self::TitleDeduplicated { .. } => "title.deduplicated",
             Self::SeasonDeleted { .. } => "season.deleted",
+            Self::TitleCleanupMarked { .. } => "title.cleanup_marked",
+            Self::SeasonCleanupMarked { .. } => "season.cleanup_marked",
+            Self::TitleCleanupApproved { .. } => "title.cleanup_approved",
+            Self::SeasonCleanupApproved { .. } => "season.cleanup_approved",
+            Self::TitleKept { .. } => "title.kept",
+            Self::SeasonKept { .. } => "season.kept",
             Self::TitleMoved { .. } => "title.moved",
             Self::WarningRaised { .. } => "warning.raised",
             Self::WarningAnswered { .. } => "warning.answered",
@@ -642,6 +697,10 @@ impl Event {
             | Self::TitleRemoved { by, .. }
             | Self::TitleDeduplicated { by, .. }
             | Self::SeasonDeleted { by, .. }
+            | Self::TitleCleanupMarked { by, .. }
+            | Self::SeasonCleanupMarked { by, .. }
+            | Self::TitleKept { by, .. }
+            | Self::SeasonKept { by, .. }
             | Self::TitleMoved { by, .. }
             | Self::WarningAnswered { by, .. }
             | Self::WarningDismissed { by, .. }
@@ -664,6 +723,8 @@ impl Event {
             | Self::TitleScopeUpdated { by, .. }
             | Self::TitleProfileUpdated { by, .. }
             | Self::TitleTagsUpdated { by, .. }
+            | Self::TitleCleanupApproved { by, .. }
+            | Self::SeasonCleanupApproved { by, .. }
             | Self::TitleMetadataRefreshed { by, .. }
             | Self::TitleMatchUpdated { by, .. }
             | Self::TitleMediaPathUpdated { by, .. }

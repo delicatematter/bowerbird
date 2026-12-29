@@ -2,6 +2,7 @@
 import { type ReactNode } from "react";
 import { ButtonSecondary } from "./button";
 import { CancelDownload } from "./cancel-download";
+import { isTitleKept, titleMark } from "./cleanup-state";
 import { PathName, ReleaseName, Spinner, WantLine, WantPill, When, Why, useSettled } from "./common";
 import { useHold } from "./form-hold";
 import { Help } from "./help";
@@ -25,8 +26,9 @@ import { WhyTags } from "./title-tags-why";
 import { useNames } from "./tracker-names";
 import { pickOff, searchOff } from "./want-actions";
 import { useClientName } from "./settings";
+import { useKeep } from "./use-keep";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, NO_MATCH_YET, REMOVED_ONCE_REPLACED, REQUIRED, RULED_OUT_LABEL, DOWNLOAD_LINE, CHECKING_LABEL, barredBy, clientSays, countOf, downloadLine, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, KEEP_FIRST, KEPT_FOR_GOOD, NO_UPGRADES, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, NO_MATCH_YET, REMOVED_ONCE_REPLACED, REQUIRED, RULED_OUT_LABEL, DOWNLOAD_LINE, CHECKING_LABEL, barredBy, clientSays, countOf, deletionWords, downloadLine, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 export function TitleLines(props: {
@@ -95,7 +97,8 @@ export function TitleLines(props: {
           }
           {...line("newEpisodes")}
         >
-          <Checkbox type="switch" label="New episodes" on={newEpisodesOn(got, edits)} disabled={!isWantable(title)} onChange={(newEpisodes) => onEdit({ newEpisodes })} />
+          <Checkbox type="switch" label="New episodes" on={newEpisodesOn(got, edits)} disabled={!isWantable(title) || !!titleMark(got)} onChange={(newEpisodes) => onEdit({ newEpisodes })} />
+          {titleMark(got) && <span className="type-small tone-info">{KEEP_FIRST}</span>}
         </SettingLine>
       )}
       <SettingLine
@@ -131,8 +134,30 @@ export function TitleLines(props: {
       >
         <Checkbox type="switch" label="Locked" on={edits.locked ?? title.locked} onChange={(locked) => onEdit({ locked })} />
       </SettingLine>
+      <CleanupLine got={got} />
       <OnceSaved edits={edits} planned={planned} />
     </div>
+  );
+}
+
+/** Its mark for cleanup with Keep, or that it was kept; no line where it has neither. */
+function CleanupLine({ got }: { got: TitleReadOutput }) {
+  const now = useNow();
+  const keep = useKeep(got.title, null);
+  const mark = titleMark(got);
+  if (!mark) {
+    return isTitleKept(got) && got.media_files.length + got.seasons.reduce((held, group) => held + group.parts_available, 0) > 0 ? (
+      <SettingLine label="Cleanup">
+        <span className="tone-info">{KEPT_FOR_GOOD}</span>
+      </SettingLine>
+    ) : null;
+  }
+  return (
+    <SettingLine label={<>Cleanup <Help tip="cleanup.keep" about="Cleanup" /></>} finding error={keep.refused} actions={<ButtonSecondary {...keep.button}>Keep</ButtonSecondary>}>
+      <span className="tone-attention">{deletionWords(mark, now)}</span>
+      {/* A kept season under the mark still gets them. */}
+      {!someSeasonWanted(got) && <span className="type-small tone-info">{NO_UPGRADES}</span>}
+    </SettingLine>
   );
 }
 
@@ -198,7 +223,7 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
             <Looking got={got} edits={edits} looks={looks} barred={barredBy(plan?.not_searched)} parts={parts} />
           </>
         )}
-        {incomplete && <WantFileAgain warning={incomplete} />}
+        {incomplete && <WantFileAgain warning={incomplete} off={titleMark(got) && { text: KEEP_FIRST }} />}
       </div>
     </SettingLine>
   );

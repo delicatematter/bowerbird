@@ -613,6 +613,13 @@ CREATE TABLE watched (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 INSERT INTO watched VALUES('title_0VdiXxYJJoSKKTmfK','{"at":"2026-12-01T20:00:00Z","parts":1}');
+CREATE TABLE cleanup (
+    title_id TEXT NOT NULL REFERENCES title (id) ON DELETE CASCADE,
+    season INTEGER,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO cleanup VALUES('title_0VdiXxYJJoSKKTmfK',NULL,'{"marked_at":"2026-12-20T20:00:00Z","approved_at":null,"keep":true}');
+CREATE UNIQUE INDEX cleanup_of ON cleanup (title_id, coalesce(season, -1));
 CREATE TABLE tuner_search (
     title_id TEXT PRIMARY KEY,
     searched_at INTEGER NOT NULL,

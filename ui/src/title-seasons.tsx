@@ -2,6 +2,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { ButtonSecondary } from "./button";
 import { CancelDownload } from "./cancel-download";
+import { isSeasonKept, seasonMark, titleMark } from "./cleanup-state";
 import { ErrorBox, Loading, PartPill, ReleaseName, StatePill } from "./common";
 import { FieldError } from "./fields";
 import { Checkbox } from "./checkbox";
@@ -17,18 +18,23 @@ import { SearchButton, titleAt, useSearch, useSearchPlan } from "./title-head";
 import { partsOf, useSeasonRead } from "./title-pick";
 import { originOf, originWords } from "./title-side";
 import { useNames, type Names } from "./tracker-names";
+import { useKeep } from "./use-keep";
 import { useMode } from "./use-mode";
 import { STATES } from "./states";
 import { deleteOff, seasonPickOff, seasonSearchOff } from "./want-actions";
 import type { DatedPart, DownloadProgress, Job, SaveLooks, TitleFile, TitleReadOutput, TitleSeason, Warning } from "./types";
 import {
   GONE_LABEL,
+  KEEP_FIRST,
+  KEEP_WANTS,
+  KEPT_FROM_CLEANUP,
   NOT_FOUND,
   RELEASE_CHOICE_LABEL,
   UNCHECKED_WORD,
   UNSURE_LABEL,
   WANTED_LABEL,
   dayLabel,
+  deletionWords,
   downloadsLabel,
   episodeCode,
   episodeName,
@@ -67,7 +73,7 @@ type TableProps = Shared & {
 
 export function SeasonTable(props: TableProps) {
   return (
-    <table className="seasons">
+    <table className={props.got.cleanup?.length ? "seasons up-for-cleanup" : "seasons"}>
       <thead>
         <TableRow rowStyle="head">
           <th>
@@ -99,21 +105,24 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
   const partly = edit?.wanted === undefined && !edit?.release ? partlyWanted(group) : undefined;
   const { title } = got;
   const planned = useSearchPlan(title);
-  const at = titleAt(got, planned.status === "ready" ? planned.value : undefined);
-  const now = Date.now();
+  const mark = seasonMark(got, season);
+  const at = { ...titleAt(got, planned.status === "ready" ? planned.value : undefined), marked: !!mark };
+  const now = useNow();
   const parts = group.parts ?? [];
   const search = useSearch(title, got.want?.state, group.wanted && parts.some((part) => at.planned.includes(part.id)), season ?? undefined);
   const mode = useMode();
-  useNow();
+  // With no file there is nothing to delete.
+  const deletion = group.parts_available > 0 ? mark : undefined;
+  const keep = useKeep(title, season);
   const running = seasonRuns(got.jobs.map((job) => ({ ...job, download: job.download && liveDownload(job.download) })), parts);
   const undo = () => onEdits(seasonUndone(edits, group));
   const error = season === null ? undefined : refused[`season.${season}`];
   return (
     <>
-      <TableRow rowStyle={edit && error ? "invalid" : edit ? "changed" : "plain"} opens>
+      <TableRow rowStyle={edit && error ? "invalid" : edit ? "changed" : deletion ? "finding" : "plain"} opens>
         <td>
           {season !== null && (
-            <Checkbox type="inside-table-row" label={`${name} wanted`} on={wanted} disabled={!wantable} onChange={(on) => onEdits(seasonSelected(got, edits, group, on))} />
+            <Checkbox type="inside-table-row" label={`${name} wanted`} on={wanted} disabled={!wantable || !!mark} title={mark && KEEP_WANTS} onChange={(on) => onEdits(seasonSelected(got, edits, group, on))} />
           )}
         </td>
         <td>
@@ -126,18 +135,27 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
             </span>
           </button>
           {search.error && <ErrorBox error={search.error} />}
-          {error && <FieldError aside>{error}</FieldError>}
+          {(error ?? keep.refused) && <FieldError aside>{error ?? keep.refused}</FieldError>}
         </td>
         <td className="tone-info">{season !== 0 && group.first_out_date?.slice(0, 4)}</td>
         <td className={group.parts_available > 0 ? undefined : "tone-info"}>
-          <span>
-            {group.parts_available} of {group.parts_out_all || group.parts_total}
-          </span>
-          {running && <StatePill state={running.state} label={running.label} />}
-          {/* In free room, so the row holds still (rule 34). */}
-          <span className="type-small tone-info" role="status">
-            {!running && search.nothing}
-          </span>
+          <div className={deletion ? "season-held" : undefined}>
+            <span>
+              {group.parts_available} of {group.parts_out_all || group.parts_total}
+            </span>
+            {running && <StatePill state={running.state} label={running.label} />}
+            {/* In free room, so the row holds still (rule 34). */}
+            <span className="type-small tone-info" role="status">
+              {!running && search.nothing}
+            </span>
+            {deletion && (
+              <span className="season-mark">
+                <span className="type-small tone-attention">{deletionWords(deletion, now)}</span>
+                {!titleMark(got) && <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>}
+              </span>
+            )}
+            {group.parts_available > 0 && isSeasonKept(got, season) && <span className="season-mark type-small tone-info">{KEPT_FROM_CLEANUP}</span>}
+          </div>
         </td>
         <td className="num">{group.bytes > 0 && sizeLabel(group.bytes)}</td>
         <td>
@@ -150,7 +168,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
                 <OrUndo changed={!!edit?.release}>{RELEASE_CHOICE_LABEL.pick}…</OrUndo>
               </ButtonSecondary>
               <ButtonSecondary label={`${edit?.delete ? "Undo" : "Delete"} ${name}`} off={deleteOff(group, mode !== undefined && inShadow(mode))} onClick={edit?.delete ? undo : () => onEdits(seasonDeleted(got, edits, group))}>
-                <OrUndo changed={!!edit?.delete}>Delete</OrUndo>
+                <OrUndo changed={!!edit?.delete}>Delete…</OrUndo>
               </ButtonSecondary>
             </div>
           )}
@@ -233,7 +251,7 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
               </Fragment>
             ))}
             {upgrade?.release_name && <ReleaseName name={upgrade.release_name} className="muted" />}
-            {warning && <WantFileAgain warning={warning} about={code} />}
+            {warning && <WantFileAgain warning={warning} about={code} off={seasonMark(got, part.season) && { text: KEEP_FIRST }} />}
           </td>
           <td className="num">{its.length > 0 ? sizeLabel(its.reduce((sum, file) => sum + file.bytes, 0)) : download && <InClient download={download} />}</td>
           <td>

@@ -15,6 +15,7 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 | `search_again` | 1d | queues a `title.search` Task for each Title flagged `search_again` whose Download is done and whose Media path is loaded |
 | `stuck_downloads` | 1h | cancels each [stuck](downloads.md#a-stuck-download-is-canceled-by-a-schedule) Download |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
+| `enumerate` | 4h | runs the Automations of `title.enumerated` and `season.enumerated` on every Title and season |
 | `metadata_refresh` | 1h, fixed | queues a lookup of each Title whose facts are too old |
 | `pruning` | 1d | deletes old Events and finished Jobs |
 | `watch_sync` | 6h | reads what was watched; follows its feature |
@@ -111,6 +112,11 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Chose:** the hourly Schedule has a name of its own. `ScheduleName::TitleRefresh` stays so that its stored rows and Events read, and `schedule_list` leaves it out. How old a Title's facts may get is in [metadata.md](metadata.md#every-filled-title-is-looked-up-again-by-its-release-date).
 **Over:** a new default under the old name; rewriting the stored row.
 **Because:** a default only seeds the store, so an installed Bowerbird would have gone on once a day.
+
+### `enumerate` walks every Title in the run itself
+**Chose:** one short transaction for each Title, with no Task. A restart ends the run, and the next one starts over. Its two triggers are no Events, and the last runs of the Automations are noted once for the whole pass.
+**Over:** a Task for each Title; one transaction for all.
+**Because:** 700 Titles would make 4,200 Task rows a day, and one transaction would hold up every other write.
 
 ## What a run records
 

@@ -17,8 +17,10 @@ An Automation is one or more triggers, and a form or a Script that says what to 
 | `title.download_started` | once the client took it |
 | `title.download_stalled` | when the stored progress first has a stall, with or without a byte |
 | `title.placed` | once a Release's files are in the Library, with the Event of that name |
+| `title.enumerated` | for each Title, in every run of the Schedule `enumerate` |
+| `season.enumerated` | for each season of a show, right after it |
 
-Each can change Tags and send a webhook. None fires before its step is written. An Automation that tags by what a Title is runs at `title.identified` and `title.metadata_refreshed`.
+Each can change Tags and send a webhook, and the last two can mark for cleanup. None fires before its step is written. An Automation that tags by what a Title is runs at `title.identified` and `title.metadata_refreshed`.
 
 ### An Automation has several triggers
 **Chose:** `triggers` is a set, and the Automation runs at each. A form tests what every one of them knows (`Trigger::knows`), and a test runs the events of each.
@@ -40,10 +42,17 @@ Each can change Tags and send a webhook. None fires before its step is written. 
 **Over:** judging it by the Tags it has as it is added.
 **Because:** a Tag from a genre comes only at the match, and it can pick the Media path.
 
+### What is held is read one Title at a time
+**Chose:** the two `enumerated` triggers carry facts no other does: plays, age and size, of the season or of the whole Title. A form reads `event.season` where there is one, else `event.title`, so one form serves both. No condition holds on a fact that is not known, and `is not` is not offered.
+**Over:** these facts at every trigger; a condition that compares one season with another.
+**Because:** a play or a day going by fires nothing, so only a look at every Title in turn sees it. A Title no player lists has no plays to know, and must not read as never played.
+
+An Automation for finished shows nobody wants more of: at `title.enumerated`, `wanted` is `no` and `status` is `ended`. For shows still running that you follow no further: `wanted` is `no` and `new_episodes` is `no`.
+
 ## What a Script may do
 
 ### A Script answers what to do, and Bowerbird does it
-**Chose:** `run(event)` returns a list of actions, made by `tag_add`, `tag_remove` or `webhook_send`. A trigger refuses an action it cannot take.
+**Chose:** `run(event)` returns a list of actions, made by `tag_add`, `tag_remove`, `cleanup_mark` or `webhook_send`. A trigger refuses an action it cannot take.
 **Over:** host functions that act at once.
 **Because:** a test then runs the same Script on made-up events and has nothing to undo.
 **Revisit if:** an action needs the answer of an earlier one.
@@ -55,7 +64,7 @@ Each can change Tags and send a webhook. None fires before its step is written. 
 **Revisit if:** an Automation has to ask a person or another service.
 
 ### An Automation starts, picks and cancels nothing
-**Chose:** it changes Tags and sends webhooks. No action reaches a Want, a Release or a Download.
+**Chose:** it changes Tags, marks for cleanup and sends webhooks. No action reaches a Want, a Release, a Download or a file.
 **Over:** actions that search, choose or cancel.
 **Because:** Profiles and Rules choose. A second chooser would make a choice nobody can explain, and so would a cancel in the middle of one.
 
@@ -63,6 +72,28 @@ Each can change Tags and send a webhook. None fires before its step is written. 
 **Chose:** the step goes on, and a Warning names the line.
 **Over:** stopping at a failure.
 **Because:** a typing mistake would otherwise stop every add.
+
+## Cleanup
+
+### An Automation marks, and Bowerbird acts on marks by its settings
+**Chose:** `cleanup_mark()` writes a row of the table `cleanup` and takes Wanted off, and nothing more. A person or `cleanup.auto_approve` approves it, and Keep ends it for good. No rule of Bowerbird's own says what gets marked, and none ships.
+**Over:** an action that deletes; built-in rules for age or size.
+**Because:** a condition written wrong then costs a mark a person can see, not files.
+
+### Marks are rows of their own, one for a Title and one for each season
+**Chose:** `cleanup` holds `marked_at`, `approved_at` and `keep` by Title and season, with no season for the film or the whole show. A show and its season each have a state of their own. Who did it is in the Events.
+**Over:** fields on the Title; one state for the show with a list of seasons.
+**Because:** a refresh writes the Title whole, and two Automations can mark the two for different reasons.
+
+### A mark narrows the Want's Scope
+**Chose:** `cleanup::mark` takes the season out of the Scope, and cancels the Want of a film or a whole show. Keep asks for it again. What was wanted before is not stored.
+**Over:** a flag every search, Feed match and upgrade reads; putting back what was wanted before the mark.
+**Because:** what stops a season nobody wants then stops a marked one: one mechanism, and the tick on the page is true. A person who keeps something wants it.
+
+### `settle` ends a mark in the transaction that takes the last file
+**Chose:** `cleanup::settle` drops the marks of what has no live file. Every caller of `media_file::mark_gone` calls it, as do a refresh, a new match and a join of two Titles. Keep stays.
+**Over:** a check at each read; ending it on the next pass of `enumerate`.
+**Because:** an approval left behind would hold for a file that comes later.
 
 ## Webhooks
 

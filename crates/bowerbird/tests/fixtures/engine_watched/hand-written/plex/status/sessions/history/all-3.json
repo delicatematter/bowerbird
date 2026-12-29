@@ -1,0 +1,9 @@
+{
+  "MediaContainer": {
+    "size": 2, "totalSize": 5, "offset": 3,
+    "Metadata": [
+      {"historyKey": "/status/sessions/history/2", "key": "/library/metadata/314", "ratingKey": "314", "librarySectionID": "2", "title": "Fourth", "grandparentTitle": "Tin Lighthouse", "type": "episode", "index": 4, "parentIndex": 1, "viewedAt": 1793912400, "accountID": 7, "deviceID": 5},
+      {"historyKey": "/status/sessions/history/1", "key": "/library/metadata/101", "ratingKey": "101", "librarySectionID": "1", "title": "Glass Harbor", "type": "movie", "viewedAt": 1790000000, "accountID": 2, "deviceID": 4}
+    ]
+  }
+}

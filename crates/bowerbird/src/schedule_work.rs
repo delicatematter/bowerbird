@@ -38,6 +38,7 @@ pub fn works(
         ScheduleName::Certificate => certificate.clone(),
         ScheduleName::ProwlarrSync => prowlarr_sync(prowlarr.clone()),
         ScheduleName::ListSync => list_sync(lists.clone(), store.clone()),
+        ScheduleName::Enumerate => enumerate(engine.clone()),
     }
 }
 
@@ -199,6 +200,18 @@ async fn read_now(lists: Lists, store: Store, schedules: Schedules) {
         }
         Err(error) => tracing::warn!(%error, "running list_sync after a save"),
     }
+}
+
+fn enumerate(e: Engine) -> Work {
+    work(move |run: Run| {
+        let engine = e.clone();
+        async move {
+            if let Some(until) = run.waits_until {
+                return Ok(Outcome::waiting(until));
+            }
+            engine.enumerate().await.map_err(|error| error.to_string())
+        }
+    })
 }
 
 /// One pass over every syncing player's watch history, stored whole. Logs `schedule.ran`

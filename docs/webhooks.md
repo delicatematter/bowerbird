@@ -17,6 +17,7 @@ X-BB-Sig: eyJhbGciOiJFUzI1NiIsImtpZCI6...
   "trigger": "title.matched",
   "automation": "Tell the house",
   "title": { "name": "Salt Meridian", "kind": "film", "year": 2016, "tags": ["film"], ... },
+  "season": null,
   "release": { "name": "Salt.Meridian.2016.1080p.BluRay.x264-DEMO", "size_gb": 9.4, "tracker": "example", "episodes": 1 }
 }
 ```
@@ -25,9 +26,10 @@ X-BB-Sig: eyJhbGciOiJFUzI1NiIsImtpZCI6...
 |---|---|
 | `id` | The webhook's own id |
 | `at` | When the step was reached, UTC |
-| `trigger` | The step: `title.requested`, `title.identified`, `title.metadata_refreshed`, `title.matched`, `title.download_started`, `title.download_stalled` or `title.placed` |
+| `trigger` | The step: `title.requested`, `title.identified`, `title.metadata_refreshed`, `title.matched`, `title.download_started`, `title.download_stalled`, `title.placed`, `title.enumerated` or `season.enumerated` |
 | `automation` | The automation's name |
 | `title` | The film or show, as a script reads it. What is not known at the trigger is `null` or empty. |
+| `season` | The season, at `season.enumerated`: its number, whether it is ongoing, and what is held and played of it, with the episodes in the Library and in total. `null` at the others. |
 | `release` | The release, at `title.matched`, `title.placed` and the two of a download. `null` at the others. |
 
 The body has these fields at every trigger. **Test** on the automation's page shows the whole body and sends nothing.

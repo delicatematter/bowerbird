@@ -4,9 +4,10 @@ import { test } from "node:test";
 import { STATES } from "../src/states.ts";
 import type { DatedPart, TitleSeason, WantState } from "../src/types.ts";
 import { deleteOff, pickOff, searchOff, seasonPickOff, seasonSearchOff } from "../src/want-actions.ts";
+import { KEEP_FIRST } from "../src/words.ts";
 
 const NOW = Date.parse("2026-12-25T12:00:00Z");
-const at = (state?: WantState, more: Partial<Parameters<typeof searchOff>[0]> = {}) => ({ matched: true, state, locked: false, notSearched: null, planned: [], running: [], ...more });
+const at = (state?: WantState, more: Partial<Parameters<typeof searchOff>[0]> = {}) => ({ marked: false, matched: true, state, locked: false, notSearched: null, planned: [], running: [], ...more });
 const part = (state: DatedPart["state"], choosing = false, out = true) => ({ id: "part_1", state, choosing, out });
 const season = (more: Partial<TitleSeason> = {}) => ({ season: 1, wanted: false, parts_available: 3, parts_out_all: 3, parts_processing: 0, parts_wanted: 0, first_out_date: "2020-01-01", ...more }) as TitleSeason;
 const says = (state: keyof typeof STATES) => ({ text: STATES[state].word });
@@ -52,10 +53,20 @@ test("a season's Search waits for its Save and its running search, and Locked le
 test("a film's Choose is off while canceled, moving, not out, or while a better file downloads", () => {
   const film = { out: true, moving: false, replacing: false };
   assert.equal(pickOff(at("available"), film), undefined);
-  assert.deepEqual(pickOff(at("canceled"), film), says("canceled"));
+  assert.deepEqual(pickOff(at("canceled", { notSearched: "canceled" }), film), says("canceled"));
   assert.deepEqual(pickOff(at(), { ...film, moving: true }), says("processing"));
   assert.deepEqual(pickOff(at(), { ...film, out: false }), says("unreleased"));
   assert.ok(pickOff(at(), { ...film, replacing: true }));
+});
+
+test("what is marked for cleanup offers no Search and no Choose until it is kept", () => {
+  const film = { out: true, moving: false, replacing: false };
+  const its = at("canceled", { marked: true, notSearched: "canceled" });
+  const kept = at("available");
+  const offs = (one: ReturnType<typeof at>) => [searchOff(one, [part("available")], true), pickOff(one, film), seasonSearchOff(one, season(), false, NOW), seasonPickOff(one, season(), NOW)];
+  assert.deepEqual(offs(its), Array(4).fill({ text: KEEP_FIRST }));
+  assert.deepEqual(searchOff(its, [], false), { text: KEEP_FIRST }, "a show with nothing wanted says why");
+  assert.deepEqual(offs(kept), Array(4).fill(undefined));
 });
 
 test("a season's Delete is off with no files and in Shadow", () => {

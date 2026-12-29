@@ -260,10 +260,10 @@ Colors come from the theme the setting `appearance.theme` names: each theme in u
 | Accent: links and actions | `--accent` | |
 | Attention: look here, a difference | `--attention` | |
 | Success | `--success` | |
-| Finding row | `--finding` | |
+| Finding row: found by Library Doctor, or up for cleanup | `--finding` | |
 | Light: progress, focus ring | `--beam` | |
 | Shadows | `--shadow-float` `--shadow-dialog` `--shadow-pressed` `--scrim` | tooltip and popover; dialog; a pressed button's inside; dialog backdrop |
-| Mixed from the tokens above | `--primary-press` `--row-arrived` `--selected-hover` `--selected-line` `--tag-line-filled` `--bad-line` | a pressed primary button; a row just brought; a Settings entry under the pointer; a ring on a current row; a tag's edge on a filled row; a bad tag's edge |
+| Mixed from the tokens above | `--primary-press` `--row-arrived` `--selected-hover` `--selected-line` `--tag-line-filled` `--finding-hover` `--bad-line` | a pressed primary button; a row just brought; a Settings entry under the pointer; a ring on a current row; a tag's edge on a filled row; a finding row under the pointer; a bad tag's edge |
 | Icons | `--chevron` `--magnifier` | the select arrow; the search box's glass |
 | Faces | `--display` `--text` `--mono` | Inter Tight, Inter, JetBrains Mono |
 | Type | `--type-xs` `--type-s` `--type-m` `--type-base` `--type-l` `--type-xl` `--type-2xl` `--type-3xl` | 12 13 14 15 17 22 32 40 px |
@@ -330,7 +330,7 @@ From ui/src/row-styles.ts, which `TableRow`'s type comes from. Rule 63.
 | `changed` | Edited, not saved |
 | `invalid` | Refused, or missing something it needs |
 | `off` | Ruled out or not in play |
-| `finding` | Library Doctor found something |
+| `finding` | Found by Library Doctor, or up for cleanup |
 | `decided` | The fact that decided a comparison |
 | `arrived` | Just brought by the Live stream; the tint fades |
 | `episode` | An episode under its season |
@@ -353,7 +353,7 @@ The classes that change a thing's look. Rule 64.
 | `.card` | `card-show` |
 | `.poster` | `drawn` |
 | `.card-note` | `trouble` |
-| `.setting-line` | `changed` |
+| `.setting-line` | `changed` `finding` |
 | `.tag` | `edited` `tone-bad` |
 | `code` | `path` `release` |
 | `.dialog` | `match-dialog` `move-dialog` `remove-dialog` `pick-dialog` |
@@ -383,7 +383,7 @@ The fills that say something, the text on them, and what wears them. A surface (
 | `--success` |  | `.size-slider-target` |
 | `--pending` |  | `.setting-line.changed::before` `.field.changed::before` `.field.invalid::before` `.field::before` `.dot-to::after` `.tuner-profile-head.changed::before` |
 | `--recommended` | `--recommended-ink` | `tr.recommended` |
-| `--finding` |  | `.organizer-row.finding` |
+| `--finding` |  | `tr.finding` `.organizer-row.finding` `.setting-line.finding` |
 
 ## Local properties
 
@@ -409,6 +409,10 @@ These break a rule by design, and nothing else may cite them:
 - **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
 - **Complete** (D2) credits TMDB and TheTVDB ([why](architecture/ui.md#each-metadata-sources-credit-stands-beside-its-own-logo)). Its buttons finish setup, so it has no Next and no Skip (rule 72).
 - **A Title's page** (D2) credits them too, in one line under its left column.
+- **What is up for cleanup** (D1, D2, D3, D8, B5 and rule 58):
+  - Each season's row says what the Cleanup row says of the whole show, since every one of those rows is amber with its Wanted off, and a row says why by itself. The Cleanup row says No upgrades beside Nothing more wanted, which alone does not say that the cleanup stopped them. A season's row has no room for it: its Wanted tick is off, and the tooltip says why.
+  - Keep says it is for good in the `?` of its row or column, and in its own tooltip, which is all a season's row has room for.
+  - Until Bowerbird deletes what is approved, "Deleted when room is needed" and the text of Approve say what an approval is for. This line goes when it does.
 - **An Automation's page** (D1, rules 8, 56 and 58) opens with its form, which has no heading: the form is the Automation the title names. A trigger is shown in words with its name, such as `title.placed`, and every row of Test Events names its event, since a script and an agent know it by that name. The first line of a webhook's Headers has a second `?`, on the signature a receiver has to read. Under code the public key stands beside the URL, where the line has room, and in the form under the Headers.
 - **The list of Add Tag in an Automation** (rules 8, 27 and 30) opens with the line "Type your tag or choose", since its box looks like a select and also takes a Tag nobody has used. It shows all its choices, as far as the window goes: the facts come after the Tags, and a list cut at eight rows would hide that there are any.
 - **Switch to Active** (D2, rules 34 and 36) says under each choice what happens to the files afterwards: without that, Lock and Skip read as if downloads stop. All three buttons switch, so each names only what it does with the Titles listed. A Title given a Profile it meets leaves the list at once, so list and counts agree. A refused Profile adds its line to its own row, since hundreds of rows cannot each hold that room.
@@ -427,7 +431,7 @@ What `design-check` lets through, each with its reason:
 
 | Check | Where | Why |
 |---|---|---|
-| `add` | `src/rule-fields.tsx` | The number box of a condition on year, rating or votes: seven digits wide (rule 44), too narrow for `Add Rating`; the row's first box names the fact |
+| `add` | `src/rule-fields.tsx` | The number box of a condition on a number, such as year or days since last play: seven digits wide (rule 44), too narrow for `Add Rating`; the row's first box names the fact |
 | `add` | `src/pages/Tuner.tsx` | The head over a Profile's Levels: its column is as wide as the bin under it, and the range beside it needs the room |
 | `fold` | `src/action-list.tsx` | What an action will do: a row per group, each opening to its lines |
 | `fold` | `src/comparison.tsx (3)` | A comparison, open until closed |

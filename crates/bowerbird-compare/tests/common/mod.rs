@@ -199,6 +199,7 @@ impl World {
             Live::fixed(Default::default()),
             Live::fixed(DownloadSettings::default()),
             Live::fixed(ScheduleSettings::default()),
+            Live::fixed(Default::default()),
             store.clone(),
             bus.clone(),
             plugins,

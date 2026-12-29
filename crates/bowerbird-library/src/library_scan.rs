@@ -16,8 +16,8 @@ use bowerbird_core::{
     ParsedRelease, PartState, ReplacedFile, Resolution, WarningKind,
 };
 use bowerbird_profiles::parser::ShowParser;
-use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning, Subject};
+use bowerbird_wants::{cleanup, want};
 use regex::Regex;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -1923,6 +1923,7 @@ fn warn_gone(
     }
     let mut logged = Vec::new();
     for (title_id, (part_ids, paths)) in by_title {
+        cleanup::settle(connection, &title_id)?;
         let title = want::title(connection, &title_id)?;
         if title.removed {
             continue;

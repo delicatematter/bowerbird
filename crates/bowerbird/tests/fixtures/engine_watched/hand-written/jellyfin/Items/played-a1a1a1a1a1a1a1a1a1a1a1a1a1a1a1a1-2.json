@@ -5,8 +5,10 @@
      "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 1, "IsFavorite": false, "Played": true, "LastPlayedDate": "2026-11-01T21:00:00.5Z", "Key": "8101"}},
     {"Name": "Second", "Id": "1000000000000000000000000000e102", "Type": "Episode", "ProviderIds": {},
      "SeriesId": "1000000000000000000000000000s001", "SeriesName": "Tin Lighthouse", "ParentIndexNumber": 1, "IndexNumber": 2,
-     "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 2, "IsFavorite": false, "Played": true, "LastPlayedDate": "2026-11-05T21:00:00Z", "Key": "8102"}}
+     "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 2, "IsFavorite": false, "Played": true, "LastPlayedDate": "2026-11-05T21:00:00Z", "Key": "8102"}},
+    {"Name": "Copper Fields", "Id": "1000000000000000000000000000f003", "Type": "Movie", "ProviderIds": {"Tmdb": "7103"},
+     "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 0, "IsFavorite": false, "Played": false, "Key": "7103"}}
   ],
-  "TotalRecordCount": 4,
+  "TotalRecordCount": 5,
   "StartIndex": 2
 }

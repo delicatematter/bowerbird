@@ -1,7 +1,7 @@
 // What a form tests and does in words, the same on every page that lists it.
 import { Fragment, type ReactNode } from "react";
-import { ACTIONS } from "./automations";
-import { factInfo, tagFactWord, testWord, valueWord, type Rule } from "./conditions";
+import { ACTIONS, type AutomationForm } from "./automations";
+import { factInfo, tagFactWord, takesOne, testWord, valueWord, type Rule } from "./conditions";
 
 const Quiet = ({ children }: { children: string }) => <span className="tone-info">{children}</span>;
 
@@ -27,11 +27,14 @@ export function RuleIf({ rule }: { rule: Rule }) {
     <span className="rule-lines">
       {conditions.map(({ fact, test, values }, at) => (
         <span key={at}>
-          <Quiet>{`${at === 0 ? "" : rule.match === "any" ? "or " : "and "}${factInfo(fact)?.word ?? (fact || "No fact")} ${testWord(test)} `}</Quiet>
+          <Quiet>{`${at === 0 ? "" : rule.match === "any" ? "or " : "and "}${factInfo(fact)?.word ?? (fact || "No fact")} ${takesOne(test) ? "" : `${testWord(test)} `}`}</Quiet>
           {values.map((value, index) => (
             <Fragment key={index}>
               {index > 0 && <Quiet> or </Quiet>}
-              <span className="rule-value">{valueWord(fact, value)}</span>
+              <span className="rule-value">
+                {takesOne(test) && <Quiet>{`${testWord(test)} `}</Quiet>}
+                {valueWord(fact, value)}
+              </span>
             </Fragment>
           ))}
         </span>
@@ -41,8 +44,8 @@ export function RuleIf({ rule }: { rule: Rule }) {
 }
 
 /** Each action by the name its menu gives it. */
-export function RuleThen({ rule, webhook }: { rule: Rule; webhook?: ReactNode }) {
-  const { add = [], add_facts = [], remove = [] } = rule;
+export function RuleThen({ rule, webhook }: { rule: Pick<AutomationForm, "add" | "add_facts" | "remove" | "cleanup_mark">; webhook?: ReactNode }) {
+  const { add = [], add_facts = [], remove = [], cleanup_mark } = rule;
   return (
     <span className="rule-lines">
       {add.length + add_facts.length > 0 && (
@@ -62,6 +65,7 @@ export function RuleThen({ rule, webhook }: { rule: Rule; webhook?: ReactNode })
           <RuleTags tags={remove} />
         </span>
       )}
+      {cleanup_mark && <Quiet>{ACTIONS.cleanup_mark}</Quiet>}
       {webhook}
     </span>
   );

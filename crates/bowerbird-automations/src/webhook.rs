@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use bowerbird_core::condition::TitleValues;
+use bowerbird_core::condition::{SeasonValues, TitleValues};
 use bowerbird_core::config::ValidationError;
 use bowerbird_core::id::WebhookId;
 use bowerbird_core::{date, url_field};
@@ -98,6 +98,8 @@ pub struct WebhookBody {
     pub automation: String,
     /// As the script read it.
     pub title: TitleValues,
+    /// `null` but at `season.enumerated`.
+    pub season: Option<SeasonValues>,
     /// `null` before a Release is chosen.
     pub release: Option<ReleaseValues>,
 }
@@ -124,6 +126,7 @@ impl WebhookRequest {
                 trigger: event.trigger,
                 automation: automation.to_owned(),
                 title: event.title.clone(),
+                season: event.season.clone(),
                 release: event.release.clone(),
             },
         }

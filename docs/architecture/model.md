@@ -115,6 +115,10 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 **Because:** deleting rows would let the next scan adopt the files again. People who remove a Title expect the space back, and one setting beats a question on every removal. The Guard still refuses files it cannot prove are the Title's.
 **Revisit if:** a removal deletes a file someone wanted.
 
+### Keep and the marks for cleanup are not in the Title's body
+**Chose:** a table of their own, `cleanup` ([automations.md](automations.md#marks-are-rows-of-their-own-one-for-a-title-and-one-for-each-season)).
+**Because:** a refresh writes the body whole, and a season has no body.
+
 ### "Locked" is a flag beside the Profile
 **Chose:** `title.locked`: no upgrades, as BEHAVIORS.md 2.10 defines it. `title_set_profile` sets the Profile and `title_update` Locked, each leaving the other, so the Title page shows two controls. `title.locked_chosen` marks one a person set, which an Import then leaves alone. `title_create` keeps it, because an ask names Parts and a Profile, not whether held files may be replaced. An Import sets it only for what Radarr or Sonarr hold unmonitored, with no Profile ([import.md](import.md)).
 **Over:** a `profile_decided` flag that also marks a chosen Profile; a reserved Profile id meaning none.

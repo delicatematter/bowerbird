@@ -205,6 +205,15 @@ impl Synced {
         syncing.then_some(stored)
     }
 
+    /// What an Automation reads: whether a player lists it, and whether it was played.
+    async fn listed(&self, id: &TitleId) -> Option<bool> {
+        let id = id.clone();
+        let listed = (self.world.store)
+            .read(move |c| bowerbird_wants::watched::listed(c, &id))
+            .await;
+        listed.unwrap().map(|listed| listed.played)
+    }
+
     async fn watched(&self, id: &TitleId) -> Value {
         let got = self.call("title_read", json!({"title_id": id})).await;
         got["watched"].clone()
@@ -253,6 +262,9 @@ async fn a_pass_stores_each_titles_last_watch_and_how_much_was_watched() {
         Value::Null,
         "a played item no Title's ids match is left alone"
     );
+    assert_eq!(synced.listed(&ids["Glass Harbor"]).await, Some(true));
+    assert_eq!(synced.listed(&ids["Copper Fields"]).await, Some(false));
+    assert_eq!(synced.listed(&ids["Night Ferry"]).await, None);
 
     assert_eq!(
         synced.names(json!({"sort": "watched"})).await,
@@ -311,10 +323,10 @@ async fn a_pass_after_the_switch_goes_off_clears_the_watch_data() {
     assert_eq!(listed.len(), 5, "{listed:?}");
 }
 
-/// A Plex alone. Its token account's plays are stored as a Jellyfin's are, matched by
-/// the ids in its `Guid` entries.
+/// A Plex alone. The plays of all its accounts are stored as a Jellyfin's are, matched by
+/// the ids in its `Guid` entries. One the owner took back does not count.
 #[tokio::test]
-async fn a_plex_pass_stores_the_token_accounts_plays_by_their_ids() {
+async fn a_plex_pass_stores_every_accounts_plays_by_their_ids() {
     let (synced, ids) = library(false, true).await;
     let stored = synced.pass().await.unwrap();
     assert_eq!((stored.titles, stored.changed), (3, true));
@@ -324,20 +336,25 @@ async fn a_plex_pass_stores_the_token_accounts_plays_by_their_ids() {
     );
     assert_eq!(
         synced.watched(&ids["Paper Moon Road"]).await,
-        json!({"at": "2026-11-20T21:00:00Z", "parts": 1}),
-        "matched by its IMDb id alone"
+        json!({"at": "2026-12-06T20:00:00Z", "parts": 1}),
+        "matched by its IMDb id alone, last played by another account"
     );
     assert_eq!(
         synced.watched(&ids["Tin Lighthouse"]).await,
-        json!({"at": "2026-11-04T21:00:00Z", "parts": 2})
+        json!({"at": "2026-11-05T21:00:00Z", "parts": 3}),
+        "one episode was played by another account alone"
     );
     assert_eq!(synced.watched(&ids["Copper Fields"]).await, Value::Null);
     assert_eq!(synced.watched(&ids["Night Ferry"]).await, Value::Null);
+    assert_eq!(synced.listed(&ids["Copper Fields"]).await, Some(false));
+    assert_eq!(synced.listed(&ids["Night Ferry"]).await, None);
 
     let calls = synced.calls.lock().unwrap().clone();
     assert_eq!(
         calls,
         [
+            "/plex/status/sessions/history/all X-Plex-Container-Size=500&X-Plex-Container-Start=0&sort=viewedAt:desc",
+            "/plex/status/sessions/history/all X-Plex-Container-Size=500&X-Plex-Container-Start=3&sort=viewedAt:desc",
             "/plex/library/sections ",
             "/plex/library/sections/1/all X-Plex-Container-Size=500&X-Plex-Container-Start=0&includeGuids=1&type=1",
             "/plex/library/sections/1/all X-Plex-Container-Size=500&X-Plex-Container-Start=3&includeGuids=1&type=1",
@@ -360,7 +377,7 @@ async fn with_jellyfin_and_plex_syncing_the_latest_play_of_either_wins() {
     );
     assert_eq!(
         synced.watched(&ids["Tin Lighthouse"]).await,
-        json!({"at": "2026-12-10T22:00:00Z", "parts": 2}),
+        json!({"at": "2026-12-10T22:00:00Z", "parts": 3}),
         "Jellyfin's play is later than Plex's"
     );
 }

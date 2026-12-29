@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  CleanupState,
   LastRun,
   Counts,
   SourceList,
@@ -1044,6 +1045,15 @@ function sizeText(bytes: number): string {
   return `${Number((bytes / 10 ** power).toFixed(power))} ${unit}`;
 }
 
+/** A condition's size, which it holds as a number of GB: every digit of it, never rounded. */
+export const gbText = (gb: number) => sizeText(Math.round(gb * 1e9));
+
+/** "1.5TB" as a number of GB; null for no size. */
+export function gbOf(text: string): number | null {
+  const bytes = sizeBytes(text);
+  return bytes === null ? null : bytes / 1e9;
+}
+
 /** "Proper" or "Repack" for a redone release; nothing for a first one. */
 export function revisionWord(revision: Revision): string | undefined {
   if (revision.version <= 1) return undefined;
@@ -1473,6 +1483,42 @@ export function momentLabel(rfc3339: string, now: number, due = false): string {
   if (ago < 86400) return `${timeAmount(Math.floor(ago / 3600), "h")} ago`;
   return dayTimeLabel(rfc3339, now);
 }
+
+/**
+ * How far off a moment is in days, for a wait counted in days: "9 days ago", "3 weeks ago" from two weeks on, "in 5 days";
+ * nearer than a day in hours or minutes. `due` as `momentLabel`'s.
+ */
+export function daysLabel(rfc3339: string, now: number, due = false): string {
+  const seconds = (new Date(rfc3339).getTime() - now) / 1000;
+  if (seconds >= 86_400) return `in ${timeAmount(Math.ceil(seconds / 86_400), "d")}`;
+  if (seconds >= 3_600) return `in ${timeAmount(Math.ceil(seconds / 3_600), "h")}`;
+  if (due || seconds > -86_400) return momentLabel(rfc3339, now, due);
+  const days = Math.floor(-seconds / 86_400);
+  return `${days < 14 ? timeAmount(days, "d") : timeAmount(Math.floor(days / 7), "w")} ago`;
+}
+
+/** Where a mark for cleanup stands, the same words on every page. */
+export function deletionWords({ approved_at, approves_at }: Pick<CleanupState, "approved_at" | "approves_at">, now: number): string {
+  if (!approved_at && !approves_at) return "Deleted if approved and room is needed";
+  // The timer's approval is due within the hour once its day has come.
+  const wait = !approved_at && approves_at ? /^in (.*)$/.exec(daysLabel(approves_at, now, true)) : null;
+  return wait ? `Deleted after ${wait[1]} if room is needed` : "Deleted when room is needed";
+}
+
+export const KEPT_FROM_CLEANUP = "Kept from cleanup";
+
+export const KEPT_FOR_GOOD = "Kept. No automation marks it for cleanup again.";
+
+/** Why a button or switch of what is marked for cleanup is off. */
+export const KEEP_FIRST = "In cleanup: Keep it first";
+
+/** Why its Wanted tick is off. */
+export const KEEP_WANTS = "In cleanup: Keep turns it on";
+
+export const NO_UPGRADES = "No upgrades";
+
+/** A marked film, show or season in a sentence: "Heroes Season 3". */
+export const cleanupName = (name: string, season: number | null): string => (season === null ? name : `${name} ${seasonLabel(season)}`);
 
 /** "today 17:33", "13 Dec 16:31" this year, else "10 Apr 2038, 00:01". */
 function dayTimeLabel(rfc3339: string, now: number): string {

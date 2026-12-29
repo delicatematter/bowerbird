@@ -373,5 +373,30 @@
     "file": "src/tag-menu.tsx",
     "text": "Type your tag or choose",
     "reason": "The one line that says a person can type a Tag of their own over the list. It is in plain sentence case, a capital only at its start."
+  },
+  {
+    "file": "src/pages/Cleanup.tsx",
+    "text": "Its files, x , are deleted permanently when room is needed",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Deleted when room is needed",
+    "reason": "When the files of an approved mark go, which no state's word says."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Deleted after x if room is needed",
+    "reason": "Both conditions of the deletion that waits, which no state's word says."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Deleted if approved and room is needed",
+    "reason": "The same with no timer."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Kept. No automation marks it for cleanup again.",
+    "reason": "What Keep did, for good, in the one row that says it."
   }
 ]

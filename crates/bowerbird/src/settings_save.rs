@@ -2736,6 +2736,8 @@ async fn a_live_key_saved_restarts_nothing() {
         ("matching.refuse_film_under_half_length", json!(false)),
         ("downloads.stuck_after", json!("2d")),
         ("downloads.least_daily_progress", json!("3%")),
+        ("cleanup.auto_approve.enabled", json!(false)),
+        ("cleanup.auto_approve.after", json!("30d")),
         ("schedules.ask_if_still_wanted_after", json!("7d")),
         ("pruning.keep_activity", json!("30d")),
         ("pruning.keep_jobs", json!("30d")),

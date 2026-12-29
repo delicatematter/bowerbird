@@ -149,11 +149,11 @@ impl Operation for AutomationCheck {
             .read(move |connection| {
                 (triggers.iter())
                     .flat_map(|trigger| ids.iter().map(|id| (*trigger, id)))
-                    .map(|(trigger, id)| automation::sample(connection, trigger, id))
+                    .map(|(trigger, id)| automation::samples_of(connection, trigger, id))
                     .collect::<Result<Vec<_>, _>>()
             })
             .await?;
-        events.extend(from_library);
+        events.extend(from_library.into_iter().flatten());
         let code = automation.source();
         let (error, events) = match blocking(move || test(&automation, events)).await? {
             Ok(events) => (None, events),

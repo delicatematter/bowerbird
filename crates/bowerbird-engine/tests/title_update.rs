@@ -45,10 +45,10 @@ fn marrow() -> TitleMetadata {
     )
 }
 
-struct Page {
+pub(crate) struct Page {
     rig: Rig,
     tracker: Arc<FakeFeed>,
-    title: TitleId,
+    pub(crate) title: TitleId,
 }
 
 impl Deref for Page {
@@ -60,11 +60,11 @@ impl Deref for Page {
 }
 
 impl Page {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         Self::in_mode(Mode::Active).await
     }
 
-    async fn in_mode(mode: Mode) -> Self {
+    pub(crate) async fn in_mode(mode: Mode) -> Self {
         Self::with(mode, &["tracker"]).await
     }
 
@@ -151,13 +151,19 @@ impl Page {
             .unwrap();
     }
 
-    async fn save(&self, mut input: Value) -> Result<Value, OperationError> {
+    /// A restart with `cleanup` saved.
+    pub(crate) fn restart_with(&mut self, cleanup: bowerbird_engine::CleanupSettings) {
+        self.rig.world.cleanup = cleanup;
+        self.rig.restart();
+    }
+
+    pub(crate) async fn save(&self, mut input: Value) -> Result<Value, OperationError> {
         input["title_id"] = json!(self.title);
         self.try_call("title_update", input).await
     }
 
     /// `title_read`'s answer.
-    async fn got(&self) -> Value {
+    pub(crate) async fn got(&self) -> Value {
         let input = json!({"title_id": self.title, "held_or_wanted": true});
         self.call("title_read", input).await
     }
@@ -180,6 +186,7 @@ impl Page {
                     "job",
                     "event",
                     "task",
+                    "cleanup",
                 ] {
                     let mut rows = c.prepare(&format!("SELECT * FROM {table}"))?;
                     let columns = rows.column_count();
@@ -208,7 +215,7 @@ impl Page {
     }
 
     /// `(season, wanted, airing)`, by season.
-    async fn seasons(&self) -> Vec<(u64, bool, bool)> {
+    pub(crate) async fn seasons(&self) -> Vec<(u64, bool, bool)> {
         let got = self
             .call("title_read", json!({"title_id": self.title}))
             .await;
@@ -645,7 +652,7 @@ async fn a_match_goes_first_so_the_seasons_are_the_new_entrys() {
 }
 
 /// The show's one running Job, its Download at `stage`, as one for the episode given. Its id.
-async fn downloading(page: &Page, stage: &str, season: u32, number: u32) -> String {
+pub(crate) async fn downloading(page: &Page, stage: &str, season: u32, number: u32) -> String {
     let title = page.title.clone();
     let release = common::release_from("tracker", "Marrow.S03E01.1080p.WEB-DL-GRP");
     let body = json!({ "stage": stage, "client_download_id": "hash", "release": release });

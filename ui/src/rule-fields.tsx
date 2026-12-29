@@ -2,37 +2,43 @@
 import { useId, useState, type ReactNode } from "react";
 import { BinButton } from "./bin";
 import { ButtonLink, ButtonSecondary } from "./button";
+import { Help } from "./help";
 import { call } from "./api";
 import { ErrorBox, Spinner, useLoad, useMediaPaths } from "./common";
 import { deleteOf } from "./confirm";
-import { ACTION_NAMES, ACTIONS, doesAction, type ActionName, type Actions } from "./automations";
-import { addedAndRemoved, FACTS, factInfo, offered, tagFactWord, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
+import { ACTION_NAMES, ACTIONS, barredAt, doesAction, isSwitch, type ActionName, type Actions } from "./automations";
+import { addedAndRemoved, FACTS, factInfo, offered, SIZE_WORDS, tagFactWord, takesOne, testsOf, testWord, valueOf, valueWord, withFact, withTest, type Condition, type Rule } from "./conditions";
 import { FieldError } from "./fields";
+import { PlayerNote } from "./player-note";
 import { LIST } from "./lists";
 import { configApplied } from "./live";
 import { Segment, Segmented } from "./segmented";
 import { SampleMenu } from "./sample-menu";
 import { TagAdder } from "./title-head";
 import { TagFact } from "./rule-words";
-import type { ConfigListOutput, SaveFieldError } from "./types";
+import type { ConfigListOutput, SaveFieldError, Trigger } from "./types";
 import { afterPress } from "./press";
+import { capitalized } from "./words";
 
 export const FACT_CHOICES = FACTS.map(({ fact, word, sample, of }) => ({ value: fact, word, sample, group: of }));
 
-const nothingOf = (action: ActionName): Actions => (action === "webhook" ? { webhook: undefined } : { [action]: [], ...(action === "add" && { add_facts: [] }) });
+const PLAY_FACTS = ["days_since_played", "episodes_played", "episodes_unplayed"];
 
-/** What an Automation does, edited. `webhook`: the fields of Send webhook. */
-export function RuleChanges(props: { rule: Actions; /** What is saved, to mark what is not; unset where nothing is. */ was?: Actions; webhook: ReactNode; onChange: (change: Actions) => void }) {
-  const { rule, was, onChange } = props;
+const nothingOf = (action: ActionName): Actions => (isSwitch(action) ? { [action]: undefined } : { [action]: [], ...(action === "add" && { add_facts: [] }) });
+
+/** What an Automation does, edited. One its `triggers` cannot carry says why, in the menu and in its row. `webhook`: the fields of Send webhook. */
+export function RuleChanges(props: { rule: Actions; triggers: Trigger[]; /** What is saved, to mark what is not; unset where nothing is. */ was?: Actions; webhook: ReactNode; onChange: (change: Actions) => void }) {
+  const { rule, triggers, was, onChange } = props;
   // The kinds of change shown: one just added holds nothing yet.
   const [shown, setShown] = useState<ActionName[]>(() => {
     const held = ACTION_NAMES.filter((change) => doesAction(rule, change));
     return held.length > 0 ? held : ["add"];
   });
   const left = ACTION_NAMES.filter((change) => !shown.includes(change));
+  const next = left.find((change) => !barredAt(triggers, change));
   const swap = (from: ActionName, to: ActionName) => {
-    const tags = from === "webhook" ? [] : rule[from];
-    onChange({ ...nothingOf(from), [to]: to === "webhook" ? true : tags });
+    const tags = isSwitch(from) ? [] : rule[from];
+    onChange({ ...nothingOf(from), [to]: isSwitch(to) ? true : tags });
     setShown(shown.map((one) => (one === from ? to : one)));
   };
   return (
@@ -40,14 +46,21 @@ export function RuleChanges(props: { rule: Actions; /** What is saved, to mark w
       {shown.map((change) => (
         <div className="rule-condition rule-change" key={change}>
           <select aria-label="Action" value={change} onChange={(event) => swap(change, event.target.value as ActionName)}>
-            {[change, ...left].map((one) => (
-              <option key={one} value={one}>
-                {ACTIONS[one]}
-              </option>
-            ))}
+            {[change, ...left].map((one) => {
+              const barred = one === change ? undefined : barredAt(triggers, one);
+              return (
+                <option key={one} value={one} disabled={!!barred}>
+                  {barred ? `${ACTIONS[one]}, ${barred}` : ACTIONS[one]}
+                </option>
+              );
+            })}
           </select>
           {change === "webhook" ? (
             <div className="action-fields">{props.webhook}</div>
+          ) : change === "cleanup_mark" ? (
+            <span className="action-help">
+              <Help tip="automation.cleanup_mark" about={ACTIONS.cleanup_mark} />
+            </span>
           ) : (
             <TagChips word={change === "add" ? "Add Tag" : "Tag"} facts={change === "add" ? { held: rule.add_facts ?? [], was: was && (was.add_facts ?? []), onChange: (add_facts) => onChange({ add_facts }) } : undefined} tags={rule[change] ?? []} isNew={was && ((tag) => !was[change]?.includes(tag))} onChange={(tags) => onChange({ [change]: tags })} />
           )}
@@ -60,14 +73,16 @@ export function RuleChanges(props: { rule: Actions; /** What is saved, to mark w
               setShown(shown.filter((one) => one !== change));
             }}
           />
+          {doesAction(rule, change) && barredAt(triggers, change) && <FieldError>{capitalized(barredAt(triggers, change)!)}</FieldError>}
           {change === "remove" && addedAndRemoved(rule).map((tag) => <FieldError key={tag}>{`Also added: ${tag}`}</FieldError>)}
         </div>
       ))}
       <ButtonSecondary
-        off={left.length === 0 ? { tip: "automation.all_added" } : undefined}
+        off={next ? undefined : { tip: left.length > 0 ? "automation.mark_at" : "automation.all_added" }}
         onClick={() => {
-          if (left[0] === "webhook") onChange({ webhook: true });
-          setShown([...shown, left[0]]);
+          if (!next) return;
+          if (isSwitch(next)) onChange({ [next]: true });
+          setShown([...shown, next]);
         }}
       >
         Add action
@@ -103,6 +118,7 @@ export function Conditions(props: { match?: Rule["match"]; conditions: Condition
           </select>
           <Values condition={condition} isNew={was && ((value) => !was.some((one) => one.fact === condition.fact && one.values.includes(value)))} onChange={(values) => set(at, { ...condition, values })} />
           {(!only || conditions.length > 1) && <BinButton remove word="Remove" what={`condition ${factInfo(condition.fact)?.word ?? at + 1}`} onDelete={() => onChange({ conditions: conditions.filter((_, index) => index !== at) })} />}
+          {PLAY_FACTS.includes(condition.fact) && <PlayerNote className="condition-note" />}
           {condition.cleared && <FieldError>{condition.cleared}</FieldError>}
           {props.refusedAt(at).map((error) => (
             <FieldError key={error.field}>{error.message}</FieldError>
@@ -204,21 +220,23 @@ function ListChips({ values, isNew, onChange }: { values: string[]; isNew?: IsNe
 /** Enter adds what is typed, and so does leaving the box, so Done never drops a value. */
 function ValueChips({ fact, values, isNew, full, onChange }: { fact: string; values: string[]; isNew?: IsNew; full: boolean; onChange: (values: string[]) => void }) {
   const [typed, setTyped] = useState("");
+  const [unit, setUnit] = useState("GB");
   const list = useId();
   const info = factInfo(fact);
-  const number = info?.holds === "number";
+  const number = info?.holds === "number" || (info?.holds === "held" && !info.words);
   const label = `Add ${info?.word ?? "value"}`;
   const mediaPaths = useMediaPaths();
   const known = offered(fact, mediaPaths.status === "ready" ? mediaPaths.value.tags : []);
   const add = () => {
-    const value = valueOf(fact, typed);
+    const value = valueOf(fact, typed, unit);
     setTyped("");
     if (value !== "" && !values.includes(value)) onChange([...values, value]);
   };
   return (
     <Chips values={values} isNew={isNew} of={info?.word ?? "value"} word={(value) => valueWord(fact, value)} or onRemove={(value) => onChange(without(values, value))}>
       {!full && (
-        <div className="toolbar">
+        // Not on the way to the unit, which says what the number is.
+        <div className={number ? "unit-input" : "toolbar"} onBlur={(event) => event.currentTarget.contains(event.relatedTarget) || afterPress(add)}>
           <input
             type="text"
             aria-label={label}
@@ -229,13 +247,19 @@ function ValueChips({ fact, values, isNew, full, onChange }: { fact: string; val
             value={typed}
             disabled={fact === ""}
             onChange={(event) => setTyped(event.target.value)}
-            onBlur={() => afterPress(add)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
               event.preventDefault();
               add();
             }}
           />
+          {info?.size && (
+            <select className="unit unit-menu" aria-label={`${label} unit`} value={unit} onChange={(event) => setUnit(event.target.value)}>
+              {SIZE_WORDS.map((one) => (
+                <option key={one}>{one}</option>
+              ))}
+            </select>
+          )}
           {known.length > 0 && (
             <datalist id={list}>
               {known.map((one) => (

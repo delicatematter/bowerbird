@@ -28,12 +28,13 @@ pub struct Condition {
     ///
     /// `is`: a value is the fact. `is_not`: none is, also when the source does not say.
     /// `contains`: a value is part of the fact, for text such as a genre or a studio. `from`
-    /// and `to`: at least and at most the one value, for year, rating and votes.
+    /// and `to`: at least and at most the one value, for a number. No test holds on a fact of
+    /// the `enumerated` triggers that is not known.
     pub test: RuleTest,
     /// What to compare it with: any one is enough.
     ///
     /// A kind, show_type or status takes its word, a country its two-letter code, a language its
-    /// code or English name.
+    /// code or English name, `ongoing`, `wanted` and `new_episodes` `yes` or `no`.
     #[schemars(example = ["Anime"])]
     pub values: Vec<String>,
 }
@@ -62,6 +63,24 @@ text_enum! {
         Votes = "votes",
         List = "list",
         Tag = "tag",
+        /// A season's: more episodes of it may still come.
+        Ongoing = "ongoing",
+        /// Any of it is wanted.
+        Wanted = "wanted",
+        /// A show's: episodes announced later are wanted.
+        NewEpisodes = "new_episodes",
+        /// A film counts as one.
+        EpisodesInLibrary = "episodes_in_library",
+        /// Every one listed, Specials and those not out yet included.
+        EpisodesTotal = "episodes_total",
+        /// Held ones, empty unless a player lists it; a film counts as one.
+        EpisodesPlayed = "episodes_played",
+        EpisodesUnplayed = "episodes_unplayed",
+        /// Since its latest play, empty when none has a date.
+        DaysSincePlayed = "days_since_played",
+        /// Since its newest file came.
+        DaysSinceAdded = "days_since_added",
+        SizeGb = "size_gb",
     }
 }
 
@@ -104,9 +123,35 @@ impl RuleMatch {
 }
 
 impl RuleFact {
+    /// Whether it is yes or no.
+    pub fn is_yes_or_no(self) -> bool {
+        matches!(self, Self::Ongoing | Self::Wanted | Self::NewEpisodes)
+    }
+
+    /// Whether only the `enumerated` triggers know it.
+    pub fn is_of_what_is_held(self) -> bool {
+        self.is_yes_or_no() || self.is_count_of_held()
+    }
+
+    fn is_count_of_held(self) -> bool {
+        matches!(
+            self,
+            Self::EpisodesInLibrary
+                | Self::EpisodesTotal
+                | Self::EpisodesPlayed
+                | Self::EpisodesUnplayed
+                | Self::DaysSincePlayed
+                | Self::DaysSinceAdded
+                | Self::SizeGb
+        )
+    }
+
+    /// `testsOf` in `ui/src/conditions.ts` is the same.
     fn takes(self, test: RuleTest) -> bool {
         match test {
-            RuleTest::Is | RuleTest::IsNot => true,
+            RuleTest::Is => true,
+            // It would hold on a fact not known, and mark what nobody watched.
+            RuleTest::IsNot => !self.is_of_what_is_held(),
             RuleTest::Contains => matches!(
                 self,
                 Self::Genre
@@ -117,7 +162,7 @@ impl RuleFact {
                     | Self::Tag
             ),
             RuleTest::From | RuleTest::To => {
-                matches!(self, Self::Year | Self::Rating | Self::Votes)
+                matches!(self, Self::Year | Self::Rating | Self::Votes) || self.is_count_of_held()
             }
         }
     }
@@ -129,6 +174,9 @@ impl RuleFact {
             Self::Kind => return word(raw, Kind::ALL.iter().map(|kind| kind.as_str())),
             Self::ShowType => return word(raw, ShowType::ALL.iter().map(|word| word.as_str())),
             Self::Status => return word(raw, ShowStatus::ALL.iter().map(|word| word.as_str())),
+            Self::Ongoing | Self::Wanted | Self::NewEpisodes => {
+                return word(raw, ["yes", "no"].into_iter());
+            }
             Self::Tag => (Tag::new(raw).is_some(), "a Tag"),
             Self::Genre | Self::Keyword | Self::GenreOrKeyword | Self::Studio | Self::Network => {
                 (!comparable(raw).is_empty(), "text with a letter or digit")
@@ -142,7 +190,15 @@ impl RuleFact {
                 raw.len() == 2 && raw.bytes().all(|b| b.is_ascii_alphabetic()),
                 "a two-letter country code, like JP",
             ),
-            Self::Year | Self::Votes => (raw.parse::<u32>().is_ok(), "a whole number"),
+            Self::Year
+            | Self::Votes
+            | Self::EpisodesInLibrary
+            | Self::EpisodesTotal
+            | Self::EpisodesPlayed
+            | Self::EpisodesUnplayed
+            | Self::DaysSincePlayed
+            | Self::DaysSinceAdded => (raw.parse::<u32>().is_ok(), "a whole number"),
+            Self::SizeGb => (is_decimal(raw), "a number, like 40 or 2.5"),
             Self::Rating => (
                 (raw.parse::<f64>().ok())
                     .and_then(|score| Rating::out_of_ten(score, 1))
@@ -152,6 +208,16 @@ impl RuleFact {
         };
         (!reads).then(|| takes.to_owned())
     }
+}
+
+/// Digits, with a point between them at most: what a script can hold as it is typed.
+fn is_decimal(raw: &str) -> bool {
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit());
+    raw.len() <= 15
+        && raw.split_once('.').map_or_else(
+            || digits(raw),
+            |(whole, rest)| digits(whole) && digits(rest),
+        )
 }
 
 /// Refuses `raw` unless it is one of `words`: names them, never what was typed.
@@ -219,6 +285,41 @@ pub struct TitleValues {
     pub seasons: Vec<SeasonYear>,
     /// Its files in the Library.
     pub files: Vec<HeldFile>,
+    /// A show's: episodes announced later are wanted. `null` but at the `enumerated` triggers.
+    pub new_episodes: Option<bool>,
+    #[serde(flatten)]
+    pub held: HeldValues,
+}
+
+/// One season, as an Automation's code reads it.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct SeasonValues {
+    pub number: u32,
+    /// More episodes of it may still come: the show has not ended, and no later season is listed.
+    pub ongoing: bool,
+    #[serde(flatten)]
+    pub held: HeldValues,
+}
+
+/// What is held and wanted of a film, a show or a season; each `null` but at the `enumerated`
+/// triggers.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, JsonSchema)]
+pub struct HeldValues {
+    /// Any of it is.
+    pub wanted: Option<bool>,
+    /// 1 for a film held.
+    pub episodes_in_library: Option<u32>,
+    /// Every one listed, Specials and those not out yet included; 1 for a film.
+    pub episodes_total: Option<u32>,
+    /// Held ones; 1 for a film played. `null` unless a player lists it.
+    pub episodes_played: Option<u32>,
+    /// Held ones; 1 for a film not played. `null` unless a player lists it.
+    pub episodes_unplayed: Option<u32>,
+    /// Whole days; `null` when no play has a date.
+    pub days_since_played: Option<u32>,
+    /// Whole days since its newest file came; `null` with no file.
+    pub days_since_added: Option<u32>,
+    pub size_gb: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -298,6 +399,8 @@ impl Known<'_> {
             tags,
             seasons: self.seasons.to_vec(),
             files: Vec::new(),
+            new_episodes: None,
+            held: HeldValues::default(),
         }
     }
 

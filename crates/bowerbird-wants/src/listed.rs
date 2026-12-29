@@ -823,7 +823,11 @@ mod tests {
             None,
         )
         .unwrap();
-        let sample = |trigger| automation::sample(c, trigger, &want.title.id).unwrap();
+        let sample = |trigger| {
+            automation::samples_of(c, trigger, &want.title.id)
+                .unwrap()
+                .remove(0)
+        };
         let known = sample(Trigger::TitleIdentified).event.title;
         assert_eq!(known.genre, Some(vec!["Horror".to_owned()]));
         assert!(known.tags.contains(&"horror".to_owned()), "{known:?}");

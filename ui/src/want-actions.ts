@@ -1,7 +1,7 @@
 // What a Want offers in each state, and why a button of a Title's page is off: it stays in its place and says why.
 import { STATES } from "./states.ts";
 import type { DatedPart, NotSearched, TitleSeason, WantState } from "./types.ts";
-import { ALREADY_RUNNING, NOTHING_WANTED, NO_MATCH_LABEL } from "./words.ts";
+import { ALREADY_RUNNING, KEEP_FIRST, NOTHING_WANTED, NO_MATCH_LABEL } from "./words.ts";
 
 export type WantAction = "search" | "pick" | "forget" | "ask_again";
 
@@ -27,6 +27,8 @@ const word = (state: keyof typeof STATES): Off => ({ text: STATES[state].word })
 type Asked = Pick<DatedPart, "id" | "state" | "choosing" | "out">;
 
 export type At = {
+  /** Marked for cleanup: only Keep asks for it again (BEHAVIORS.md 5.54). */
+  marked: boolean;
   /** Its match is settled (`offersRematch`). */
   matched: boolean;
   state: WantState | undefined;
@@ -40,7 +42,8 @@ export type At = {
 };
 
 /** What stops a search and a pick alike. Asking for a season reopens a canceled Want (BEHAVIORS.md 4.8). */
-function barred({ matched, notSearched }: At, season: boolean): Off | undefined {
+function barred({ marked, matched, notSearched }: At, season: boolean): Off | undefined {
+  if (marked) return { text: KEEP_FIRST };
   if (!matched) return { text: NO_MATCH_LABEL };
   return notSearched && !(season && notSearched === "canceled") ? word(notSearched) : undefined;
 }
@@ -53,7 +56,7 @@ const runs = ({ running }: At, parts: Asked[]) => parts.some((part) => running.i
 
 /** Why the page's Search is off. `wanted`: whether anything of the Title is, a held film too. */
 export function searchOff(at: At, parts: Asked[], wanted: boolean): Off | undefined {
-  if (!wanted && at.matched) return { text: NOTHING_WANTED };
+  if (!wanted && at.matched && !at.marked) return { text: NOTHING_WANTED };
   const bar = barred(at, false);
   if (bar || searches(at, parts)) return bar;
   if (runs(at, parts)) return { text: ALREADY_RUNNING };

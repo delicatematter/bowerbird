@@ -5,6 +5,6 @@
     {"Name": "Night Ferry", "Id": "1000000000000000000000000000f004", "Type": "Movie", "ProviderIds": {"Tmdb": "7999"},
      "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 1, "IsFavorite": false, "Played": true, "LastPlayedDate": "2026-09-01T20:00:00Z", "Key": "7999"}}
   ],
-  "TotalRecordCount": 4,
+  "TotalRecordCount": 5,
   "StartIndex": 0
 }

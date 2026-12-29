@@ -237,6 +237,7 @@ const EVERY_UNIT: Record<ScheduleName, Unit> = {
   search_again: spanUnit("d"),
   stuck_downloads: spanUnit("h"),
   library_scan: spanUnit("h"),
+  enumerate: spanUnit("h"),
   metadata_refresh: spanUnit("h"),
   title_refresh: spanUnit("d"), // Only in older stores.
   pruning: spanUnit("d"),

@@ -5,6 +5,7 @@ import { ACTIONS, AUTOMATION, automationPage, filledAutomation, importedFrom, in
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ColumnTable, type Columns } from "../columns";
 import { Empty, ErrorBox, ItemTrouble, Loading, readBack, Spinner, toOperationError, useLoad, When, type Loaded } from "../common";
+import { DraftProvider, useDraft } from "../fields";
 import { Help } from "../help";
 import { configApplied } from "../live";
 import { MoveArrows, type Moved } from "../move-arrows";
@@ -13,10 +14,13 @@ import { Link, navigate, useCarried } from "../router";
 import { RuleIf, RuleThen } from "../rule-words";
 import { SavedCheckbox } from "../saved-checkbox";
 import { lastWins, saveSettings } from "../settings-save";
+import { useSettings } from "../settings";
 import { TableRow } from "../table-row";
 import { useNames, type Names } from "../tracker-names";
+import { at } from "../tree";
 import type { AutomationListOutput, ConfigListOutput, Item, LastRun, OperationError, Trigger } from "../types";
 import { runErrors } from "../words";
+import { SettingValues } from "./SettingsBlocks";
 
 /** What Import read, for the add page it opens; the list drops it when it comes back. */
 let brought: Automation | undefined;
@@ -91,7 +95,7 @@ export function LastRunAt({ loading, run }: { loading: boolean; run?: LastRun | 
   return run ? <When at={run.at} /> : null;
 }
 
-const COLUMNS: Columns = { name: "automations", widths: ["76px", "164px", "222px", null, "clamp(244px, 22.2vw - 116px, 272px)", "158px", "70px"], narrow: ["76px", "150px", "150px", null, "220px", "120px", "70px"] };
+const COLUMNS: Columns = { name: "automations", widths: ["76px", "164px", "222px", null, "244px", "158px", "70px"], narrow: ["76px", "150px", "150px", null, "220px", "120px", "70px"] };
 
 export function Automations() {
   const loaded = useAutomationItems();
@@ -200,7 +204,25 @@ export function Automations() {
           </tbody>
         </ColumnTable>
       )}
+      <DraftProvider inHead>
+        <CleanupSettings />
+      </DraftProvider>
     </section>
+  );
+}
+
+const AUTO_APPROVE = "cleanup.auto_approve.enabled";
+
+/** What happens to what Mark for cleanup marked. */
+function CleanupSettings() {
+  const loaded = useSettings();
+  const draft = useDraft();
+  const enabled = draft.settings[AUTO_APPROVE] ?? (loaded.status === "ready" && at(loaded.value.values, AUTO_APPROVE));
+  return (
+    <>
+      <SettingValues page="automations" only={[AUTO_APPROVE, ...(enabled ? ["cleanup.auto_approve.after"] : [])]} title="Cleanup" add={draft.bar} />
+      {draft.failed && <ErrorBox error={draft.failed} />}
+    </>
   );
 }
 
@@ -241,7 +263,7 @@ function Does({ automation }: { automation: Automation }) {
 
 type Did = Omit<ReturnType<typeof outcomeOf>, "webhook">;
 
-export const isNothing = ({ add, remove }: Did) => add.length + remove.length === 0;
+export const isNothing = ({ add, remove, cleanup_mark }: Did) => add.length + remove.length === 0 && !cleanup_mark;
 
 /** What an event's actions come to: "Add Tag kids", "Nothing". */
 export function Outcome({ outcome }: { outcome: Did }) {

@@ -49,12 +49,24 @@ CREATE TABLE IF NOT EXISTS warning (
 
 CREATE INDEX IF NOT EXISTS warning_title_id ON warning (title_id);
 
--- Watch data: what a player last said was watched, one row per Title watched. `body`
--- is its `WatchData`; each `watch_sync` pass replaces the table whole.
+-- Watch data: what a player last said was watched, one row per Title a player lists, played or
+-- not. `body` is its `StoredWatch`; each `watch_sync` pass replaces the table whole.
 CREATE TABLE IF NOT EXISTS watched (
     title_id TEXT PRIMARY KEY REFERENCES title (id) ON DELETE CASCADE,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
+
+-- What is marked for cleanup, approved and kept: a film or a whole show where `season` is null,
+-- else one season. `body` is its `Cleanup`; a row that says nothing is deleted. Apart from the
+-- Title's `body`, which a refresh writes whole.
+CREATE TABLE IF NOT EXISTS cleanup (
+    title_id TEXT NOT NULL REFERENCES title (id) ON DELETE CASCADE,
+    season INTEGER,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+-- SQLite takes nulls as different, so a film's or show's own row counts as season -1.
+CREATE UNIQUE INDEX IF NOT EXISTS cleanup_of ON cleanup (title_id, coalesce(season, -1));
 
 -- The Automations, so a step reads them in its own transaction. Config owns them: a save writes
 -- the row with the file, and each start replaces the table. `body` is an `Automation`.

@@ -2,6 +2,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { AskingButton, ButtonSecondary } from "./button";
+import { titleMark } from "./cleanup-state";
 import { ErrorBox, KindTag, PathName, ReleaseName, useAction, useLoad, useMediaPaths, Year } from "./common";
 import { FieldError } from "./fields";
 import { useHold } from "./form-hold";
@@ -48,11 +49,11 @@ import {
   episodesLabel,
   isShow,
   partNumbers,
-  withoutYear,
+  withoutYear, someSeasonWanted,
 } from "./words";
 
 /** The name, then its Kind, year, running time or status, and where else it is. */
-export function TitleName({ title, minutes }: { title: Title; /** A film's running time. */ minutes?: number }) {
+export function TitleName({ title, minutes, cleanup }: { title: Title; /** A film's running time. */ minutes?: number; /** Something of it is up for cleanup. */ cleanup: boolean }) {
   const show = isShow(title.kind);
   return (
     <>
@@ -79,6 +80,7 @@ export function TitleName({ title, minutes }: { title: Title; /** A film's runni
           </a>
         )}
         <Link to={`/activity?title=${title.id}`}>Activity</Link>
+        {cleanup && <Link to="/activity?tab=cleanup">Cleanup</Link>}
       </p>
     </>
   );
@@ -99,13 +101,15 @@ export function useSearchPlan(title: Title) {
 }
 
 /** What its buttons go by (want-actions.ts). */
-export const titleAt = ({ title, want, jobs }: TitleReadOutput, plan: TitleSearchOutput | undefined): At => ({
-  matched: offersRematch(title, want),
-  state: want?.state,
-  locked: title.locked,
+export const titleAt = (got: TitleReadOutput, plan: TitleSearchOutput | undefined): At => ({
+  // A kept season of a marked show is searched for.
+  marked: !!titleMark(got) && !someSeasonWanted(got),
+  matched: offersRematch(got.title, got.want),
+  state: got.want?.state,
+  locked: got.title.locked,
   notSearched: plan?.not_searched,
   planned: plan?.part_ids ?? [],
-  running: jobs.flatMap((job) => job.part_ids),
+  running: got.jobs.flatMap((job) => job.part_ids),
 });
 
 /** Why a search started nothing. `planned`: something was to be searched, so another search has it. */

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use bowerbird_automations::{
     AddSteps, Automation, AutomationEvent, ReleaseValues, Run, Sample, Step, Trigger, Webhook,
-    WebhookRequest, release_like, shown,
+    WebhookRequest, held_words, release_like, shown,
 };
 use bowerbird_core::condition::{HeldFile, Known};
 use bowerbird_core::id::{AutomationId, TitleId, WebhookId};
@@ -19,7 +19,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::want::{self, TitleRecord};
-use crate::warning;
+use crate::{cleanup, enumerate, warning};
 
 /// Who an Event names when an Automation changed Tags.
 pub const BY: &str = "automation";
@@ -342,30 +342,48 @@ pub(crate) fn files(
     .collect()
 }
 
-/// The Title as a test event of `trigger`.
-pub fn sample(
+/// The Title as a test event of `trigger`; at `season.enumerated` one for each of its seasons, so
+/// none for a film.
+pub fn samples_of(
     connection: &Connection,
     trigger: Trigger,
     title_id: &TitleId,
-) -> Result<Sample, StoreError> {
+) -> Result<Vec<Sample>, StoreError> {
     let mut title = want::read_title(connection, title_id)?;
     if trigger == Trigger::TitleRequested {
         // An add has only the Tags picked for it.
         title.tags.retain(|_, origin| origin.is_by_hand());
+    }
+    if trigger.is_enumerated() {
+        let events = enumerate::events(connection, trigger, &title, date::now_seconds())?;
+        return (events.into_iter())
+            .map(|(season, event)| {
+                Ok(Sample {
+                    kind: title.kind,
+                    detail: held_words(&event),
+                    event,
+                    name: title.name.clone(),
+                    year: title.year,
+                    tags: title.tags.clone(),
+                    can_mark: cleanup::can_mark(connection, title_id, season)?,
+                })
+            })
+            .collect();
     }
     let files = files(connection, title_id)?;
     let (release, detail) = match release_like(trigger, title.kind, &title.name, title.year) {
         Some((release, detail)) => (Some(release), format!("From your Library, {detail}")),
         None => (None, "From your Library".to_owned()),
     };
-    Ok(Sample {
+    Ok(vec![Sample {
         kind: title.kind,
         event: event_of(trigger, &title, files, release),
         name: title.name,
         year: title.year,
         detail,
         tags: title.tags,
-    })
+        can_mark: false,
+    }])
 }
 
 /// A Title just asked for as its match will leave it, for what is judged at the add. Nothing is
@@ -382,7 +400,7 @@ pub(crate) fn foreseen(
     Ok(title.title())
 }
 
-fn event_of(
+pub(crate) fn event_of(
     trigger: Trigger,
     title: &TitleRecord,
     files: Vec<HeldFile>,

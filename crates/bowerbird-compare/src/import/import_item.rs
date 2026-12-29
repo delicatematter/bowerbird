@@ -14,7 +14,7 @@ use bowerbird_core::{
     PartState, Scope, Tag, TagOrigin, Title, WantState, date,
 };
 use bowerbird_library::{FileRead, adopt_known, media_file};
-use bowerbird_wants::{tag, want};
+use bowerbird_wants::{cleanup, tag, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -429,7 +429,11 @@ pub fn import_item(
     }
     let title = want::title(connection, &title_id)?;
     let held = want::of_title(connection, &title_id)?;
-    let Some(scope) = scope else {
+    let scope = match scope {
+        Some(scope) => Some(cleanup::without_marked(connection, &title_id, &scope)?),
+        None => None,
+    };
+    let Some(scope) = scope.filter(|scope| !scope.is_empty()) else {
         // A Want an earlier run made for an ended show asking nothing stays as it is.
         // Locked stands for good, so only what the source monitors decides it (BEHAVIORS.md
         // 8.20). A Scope left empty by files this run cannot see, or by a season monitored in
@@ -578,6 +582,9 @@ fn adopt(
                 {
                     want::set_part_state(connection, &part_id, PartState::Skipped)?;
                 }
+            }
+            for left in others.iter().chain([title_id]) {
+                cleanup::settle(connection, left)?;
             }
             if others.is_empty() {
                 renumbered += 1;
