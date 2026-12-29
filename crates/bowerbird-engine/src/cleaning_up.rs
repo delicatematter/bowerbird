@@ -61,10 +61,6 @@ impl Engine {
     /// before the next. A delete that frees nothing, as of a file that still seeds, does not stop
     /// it: `cleanup.delete_at_most` does.
     pub async fn clean_up(&self) -> Result<(), StoreError> {
-        // Shadow deletes no files.
-        if self.inner.mode.is_shadow() {
-            return Ok(());
-        }
         let idle = (self.inner.store)
             .call(|c| Ok(cleanup::approved(c)?.is_empty() && cleaned_up::all(c)?.is_empty()))
             .await?;
@@ -74,6 +70,16 @@ impl Engine {
             return Ok(());
         }
         let now = self.cleanup_now().await?;
+        // Shadow deletes no files: the look writes nothing, and only notes that it holds them.
+        if self.inner.mode.is_shadow() {
+            let approved = self.inner.store.read(|c| cleanup::approved(c)).await?;
+            let held = approved.into_iter().filter(|one| now.reason(one).is_some());
+            self.set_last_look(LastLook {
+                passed: held.map(|one| (one.unit, NotDeleted::Shadow)).collect(),
+                limit: None,
+            });
+            return Ok(());
+        }
         let (engine, kinds) = (self.clone(), self.kinds());
         let looked = (self.inner.store)
             .call(move |c| {

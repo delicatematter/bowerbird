@@ -85,6 +85,8 @@ text_enum! {
     /// Why something approved for cleanup stays while room is needed.
     #[derive(PartialOrd, Ord)]
     pub enum NotDeleted ("reason not deleted") {
+        /// Shadow is on, which deletes no files.
+        Shadow = "shadow",
         /// Larger than the whole of `cleanup.delete_at_most`.
         OverLimit = "over_limit",
         /// Larger than what is left of `cleanup.delete_at_most` now.

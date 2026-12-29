@@ -1154,7 +1154,8 @@ async fn a_download_or_a_file_with_no_room_deletes_too() {
     }
 }
 
-/// In Shadow nothing is queued, deleted or removed, and Active then deletes with its whole limit.
+/// In Shadow nothing is queued, deleted or removed, each approved row says that Shadow holds it
+/// where room is needed, and Active then deletes with its whole limit.
 #[tokio::test]
 async fn in_shadow_nothing_is_deleted() {
     let mut shelf = Shelf::over(vec![], limits(100, "20B/d"));
@@ -1169,7 +1170,18 @@ async fn in_shadow_nothing_is_deleted() {
     assert!(shelf.gone(&before).is_empty());
     assert!(!shelf.is_removed(&film).await);
     assert!(shelf.events("%cleaned_up").await.is_empty());
-    assert_eq!(shelf.passed().await.len(), 2, "both are listed on");
+    let held = |season| ("Harbor".to_owned(), season, Some("shadow".to_owned()));
+    let film_row = |why: Option<&str>| ("One".to_owned(), None, why.map(str::to_owned));
+    assert_eq!(
+        shelf.passed().await,
+        [film_row(Some("shadow")), held(Some(1))]
+    );
+
+    shelf.disks.set(FILMS, 1_000_000);
+    shelf.look().await;
+    let why = shelf.passed().await;
+    assert_eq!(why, [film_row(None), held(Some(1))], "films have room");
+    shelf.disks.set(FILMS, 0);
 
     shelf.restart_with(Mode::Active, limits(100, "20B/d"));
     shelf.settle().await;

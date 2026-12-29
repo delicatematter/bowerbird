@@ -106,7 +106,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - nothing goes while a Media path of its files is not loaded, a folder of them is read-only, a download of that film or season is moving in, or one of the files is not its recorded size;
   - then the Guard: a refused file stays on disk and is counted in the Event;
   - a delete cut short by a restart is ended, never made again;
-  - in Shadow the look queues nothing, and a Task queued before is refused.
+  - in Shadow the look queues and writes nothing, and a Task queued before is refused.
 - **Tests:** `cleaning_up.rs`, the whole file: each test compares every file before and after.
 
 **Keep this on a duplicate:** `Engine::keep_file` → `doctor::keep` → `guard::clear` for a held file, `guard::clear_unrecorded` for a second video; `guard::delete` after the commit

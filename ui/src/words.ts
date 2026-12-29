@@ -1520,7 +1520,11 @@ export function deletionWords({ approved_at, approves_at }: Pick<CleanupState, "
   return wait ? `Deleted after ${wait[1]} if room is needed` : "Deleted when room is needed";
 }
 
+/** What Shadow holds back, wherever a page says so. */
+const SHADOW_FILES = "Bowerbird moves and deletes no files in Shadow";
+
 const NOT_DELETED: Record<Exclude<NotDeleted, "over_limit" | "limit_reached">, string> = {
+  shadow: `Not deleted: ${SHADOW_FILES}`,
   not_loaded: "Not deleted: Media path not loaded",
   read_only: "Not deleted: read-only folder",
   moving: "Not deleted yet: download moving in",
@@ -2441,7 +2445,7 @@ export const MOVE_REFUSED_LABEL: Record<MoveRefused, string> = {
 };
 
 /** The causes whose word alone does not say what is refused. */
-const MOVE_REFUSED_WHY: Partial<Record<MoveRefused, string>> = { shadow: "Bowerbird moves and deletes no files in Shadow" };
+const MOVE_REFUSED_WHY: Partial<Record<MoveRefused, string>> = { shadow: SHADOW_FILES };
 
 /** Why a save or a move is refused: its constant's word, then the values behind it, or what the constant means where there are none. */
 export function saveRefusalWords({ cause, reason }: { cause: string; reason: string }): { word?: string; says?: string } {

@@ -3373,7 +3373,7 @@ export type Namesakes = {
 };
 
 /** Why something approved for cleanup stays while room is needed. */
-export type NotDeleted = "over_limit" | "limit_reached" | "not_loaded" | "read_only" | "moving" | "changed" | "shared" | "refused" | "not_found";
+export type NotDeleted = "shadow" | "over_limit" | "limit_reached" | "not_loaded" | "read_only" | "moving" | "changed" | "shared" | "refused" | "not_found";
 
 /**
  * Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent

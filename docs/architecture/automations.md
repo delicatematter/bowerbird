@@ -102,7 +102,7 @@ An Automation for finished shows nobody wants more of: at `title.enumerated`, `w
 
 - `cleanup::next` picks, and takes only what it is given: what is approved, the bytes spent, the limit, and what stops a unit. The look and the Task call the same function, so the Task cannot delete what the look would not.
 - A unit larger than what is left of `cleanup.delete_at_most` is passed over. A season is never cut in half.
-- Why a unit was passed over is kept in memory from the last look, with how much of the limit was used. `cleanup_list` serves them as `not_deleted` and `limit`.
+- Why a unit was passed over is kept in memory from the last look, with how much of the limit was used. `cleanup_list` serves them as `not_deleted` and `limit`. In Shadow the look picks nothing: `shadow` is the reason of all that room is needed for.
 
 ### It never waits for the space to come back
 **Chose:** a delete that frees nothing is followed by the next one at once, up to `cleanup.delete_at_most`.
