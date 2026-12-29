@@ -294,6 +294,46 @@ async fn a_season_due_before_its_show_has_its_own_row() {
     assert_eq!(page.pending().await, [(None, false), (Some(1), true)]);
 }
 
+/// Before a show is approved, its row gives all that goes: its seasons with a row of their own, due
+/// sooner or approved, and none that is kept.
+#[tokio::test(start_paused = true)]
+async fn a_show_says_all_that_its_approval_covers() {
+    let page = Page::new().await;
+    page.mark_all().await;
+    let listed = async || page.call("cleanup_list", json!({})).await["items"].clone();
+    let rows = listed().await;
+    assert_eq!(rows[0]["whole_show"], Value::Null, "the row is all: {rows}");
+    let all = rows[0]["bytes"].clone();
+
+    page.age_season(1, 5).await;
+    let rows = listed().await;
+    let covers = json!({"bytes": all, "seasons": [1], "kept": []});
+    assert_eq!(rows[0]["whole_show"], covers, "season 1 is due sooner");
+    assert_ne!(rows[0]["bytes"], all);
+    assert_eq!(rows[1]["whole_show"], Value::Null, "a season is itself");
+    page.approve(Some(1)).await;
+    assert_eq!(listed().await[0]["whole_show"], covers, "and is approved");
+
+    page.save(json!({"seasons_kept": [1]})).await.unwrap();
+    let rows = listed().await;
+    let covers = json!({"bytes": rows[0]["bytes"], "seasons": [], "kept": [1]});
+    assert_eq!(rows[0]["whole_show"], covers);
+    page.approve(None).await;
+    assert_eq!(page.pending().await, [(None, true), (Some(1), false)]);
+
+    let page = Page::new().await;
+    page.mark_all().await;
+    page.age_season(1, 5).await;
+    page.approve(None).await;
+    let rows = page.call("cleanup_list", json!({})).await["items"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(
+        (rows.len(), &rows[0]["bytes"]),
+        (1, &all),
+        "it took what the row said"
+    );
+}
+
 /// With every season approved on its own, the show's row would hold nothing.
 #[tokio::test(start_paused = true)]
 async fn a_show_with_each_season_approved_is_its_seasons() {

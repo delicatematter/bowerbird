@@ -11,7 +11,7 @@ import { Link } from "../router";
 import { TableRow } from "../table-row";
 import type { CleanupListOutput, EventListOutput, LimitUsed, LoggedEvent, Pending, Title } from "../types";
 import { useKeep } from "../use-keep";
-import { cleanupName, cleanedUpWhy, dateLabel, daysLabel, deletionWords, KEPT_FROM_CLEANUP, notDeletedWords, seasonLabel, sizeLabel, timeLabel } from "../words";
+import { approvalWords, cleanupName, cleanedUpWhy, dateLabel, daysLabel, deletionWords, KEPT_FROM_CLEANUP, notDeletedWords, seasonLabel, sizeLabel, timeLabel } from "../words";
 
 const CHANGES: LoggedEvent["name"][] = ["title.placed", "title.removed", "title.match_updated", "season.deleted", "media_path.scanned", "config.updated"];
 
@@ -195,7 +195,7 @@ function Row({ one, limit }: { one: Pending; limit: LimitUsed | null }) {
         {!approved_at && !one.keep && (
           <ButtonSecondary
             label={`Approve ${name}…`}
-            confirm={{ title: `Approve ${name} for cleanup?`, text: `Deletes nothing by itself. When room is needed, now or later, its files, ${sizeLabel(bytes)}, are deleted permanently`, action: "Approve", doing: "Approving…" }}
+            confirm={{ title: `Approve ${name} for cleanup?`, text: approvalWords(one), action: "Approve", doing: "Approving…" }}
             onClick={() => call("cleanup_approve", { title_id: title.id, season })}
           >
             Approve…

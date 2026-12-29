@@ -3516,6 +3516,11 @@ export type Pending = {
   /** Null for the film or the whole show. */
   season: number | null;
   title: Title;
+  /**
+   * What approving a whole show covers beyond this row. Null with no season that has a row of
+   * its own.
+   */
+  whole_show: WholeShow | null;
 };
 
 export type Percent = string;
@@ -6029,6 +6034,16 @@ export type WebhookSave = {
 };
 
 export type WebhookSaveChange = "turned_off" | "url_removed" | "deleted" | "saved";
+
+/** A marked show together with its seasons that have a row of their own. */
+export type WholeShow = {
+  /** Of every file its approval covers: all but those of the kept seasons. */
+  bytes: number;
+  /** The kept seasons, which its approval leaves out. */
+  kept: number[];
+  /** The seasons with a row of their own that its approval covers too. */
+  seasons: number[];
+};
 
 /** An item a save wrote, or would with `plan`. */
 export type Written = {

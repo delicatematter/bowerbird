@@ -53,6 +53,9 @@ pub struct Pending {
     pub season: Option<u32>,
     /// Of its files, without those of a show's seasons that have a row of their own.
     pub bytes: u64,
+    /// What approving a whole show covers beyond this row. Null with no season that has a row of
+    /// its own.
+    pub whole_show: Option<WholeShow>,
     /// RFC 3339, UTC: when its newest file came.
     pub added_at: String,
     /// Null for what is kept.
@@ -65,6 +68,17 @@ pub struct Pending {
     pub keep: bool,
     /// Room is needed, and why the last look did not delete it all the same. Null otherwise.
     pub not_deleted: Option<NotDeleted>,
+}
+
+/// A marked show together with its seasons that have a row of their own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct WholeShow {
+    /// Of every file its approval covers: all but those of the kept seasons.
+    pub bytes: u64,
+    /// The seasons with a row of their own that its approval covers too.
+    pub seasons: BTreeSet<u32>,
+    /// The kept seasons, which its approval leaves out.
+    pub kept: BTreeSet<u32>,
 }
 
 text_enum! {
@@ -846,6 +860,19 @@ fn differs_from_show(rows: &Rows, season: Option<u32>, after: Option<i64>) -> bo
     show.is_some() && own.is_some_and(|own| own.keep || says(season) != says(None))
 }
 
+/// The marked show of `held` with its seasons that have a row of their own; `None` without one.
+fn whole_show(rows: &Rows, held: &[Held], after: Option<i64>) -> Option<WholeShow> {
+    let (kept, seasons): (BTreeSet<u32>, BTreeSet<u32>) = (held.iter())
+        .filter(|file| differs_from_show(rows, file.season, after))
+        .filter_map(|file| file.season)
+        .partition(|&season| is_kept(rows, Some(season)));
+    (!kept.is_empty() || !seasons.is_empty()).then(|| WholeShow {
+        bytes: bytes_of(held.iter().filter(|file| covers(rows, None, file))),
+        seasons,
+        kept,
+    })
+}
+
 /// What is marked, the one added first on top. A show marked whole is one row, and each season that
 /// [`differs_from_show`] one of its own. `after`: the timer's wait in seconds, `None` while it is
 /// off.
@@ -881,6 +908,9 @@ pub fn pending(connection: &Connection, after: Option<i64>) -> Result<Vec<Pendin
                 title: want::title(connection, title_id)?,
                 season,
                 bytes: bytes_of(files.iter().copied()),
+                whole_show: (season.is_none())
+                    .then(|| whole_show(rows, &held, after))
+                    .flatten(),
                 added_at: added_at.to_owned(),
                 marked_at: row.marked_at.map(date::timestamp),
                 approved_at: approved_at(rows, season).map(date::timestamp),

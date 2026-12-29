@@ -266,6 +266,7 @@ export const HINTS: Record<string, string> = {
   "cleanup.done": "Deleted to make room, listed as long as its Event is kept.",
   "cleanup.added": "When its newest file came.",
   "cleanup.keep": "Keep is for good: Wanted on, no automation marks it again.",
+  "cleanup.keep_show": "Keeps every season, also those with their own date and Keep.",
   "automation.finish_conditions": "Finish the conditions first",
   "automation.finish_form": "Finish the form first",
   "automation.cannot_run": "The code cannot run",

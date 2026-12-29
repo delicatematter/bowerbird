@@ -375,8 +375,8 @@
     "reason": "The one line that says a person can type a Tag of their own over the list. It is in plain sentence case, a capital only at its start."
   },
   {
-    "file": "src/pages/Cleanup.tsx",
-    "text": "Deletes nothing by itself. When room is needed, now or later, its files, x , are deleted permanently",
+    "file": "src/words.ts",
+    "text": "Deletes nothing by itself. When room is needed, now or later, x are deleted permanently x",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {

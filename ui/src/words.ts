@@ -11,6 +11,7 @@ import type {
   SourceNameKind,
   NotDeleted,
   NotSearched,
+  Pending,
   SearchFailure,
   SearchTerms,
   SaveLooks,
@@ -1561,6 +1562,17 @@ export const NO_UPGRADES = "No upgrades";
 
 /** A marked film, show or season in a sentence: "Heroes Season 3". */
 export const cleanupName = (name: string, season: number | null): string => (season === null ? name : `${name} ${seasonLabel(season)}`);
+
+/** What approving a row leads to; a whole show's names its seasons with a row of their own. */
+export function approvalWords({ bytes, whole_show: whole }: Pick<Pending, "bytes" | "whole_show">): string {
+  const named = (seasons: number[]) => new Intl.ListFormat("en").format(seasons.map(seasonLabel));
+  const taken = whole && whole.seasons.length > 0 ? `its files, with those of ${named(whole.seasons)}, ${sizeLabel(whole.bytes)} in all,` : `its files, ${sizeLabel(bytes)},`;
+  const kept = whole && whole.kept.length > 0 ? `. ${named(whole.kept)} ${whole.kept.length > 1 ? "stay" : "stays"} kept` : "";
+  return `Deletes nothing by itself. When room is needed, now or later, ${taken} are deleted permanently${kept}`;
+}
+
+/** The tooltip of Keep: a whole show's takes in every season. */
+export const keepHint = ({ kind }: Pick<Title, "kind">, season: number | null): string => (season === null && isShow(kind) ? "cleanup.keep_show" : "cleanup.keep");
 
 /** "today 17:33", "13 Dec 16:31" this year, else "10 Apr 2038, 00:01". */
 function dayTimeLabel(rfc3339: string, now: number): string {
