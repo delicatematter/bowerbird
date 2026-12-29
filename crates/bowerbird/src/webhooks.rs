@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use bowerbird_automations::{Automation, PublicKey, SIGNATURE_HEADER, WebhookKey};
 use bowerbird_core::config::ConfigKind as _;
+use bowerbird_core::id::TaskId;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, ToolClass,
@@ -13,8 +14,11 @@ use bowerbird_engine::Engine;
 use bowerbird_http::WebhookClient;
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use bowerbird_wants::automation::DueWebhook;
+use futures::StreamExt as _;
+use futures::stream::FuturesUnordered;
 use reqwest::Url;
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
+use tokio::time::MissedTickBehavior;
 
 /// What the Secrets page names the key's use by.
 const USE: &str = "webhook";
@@ -63,22 +67,45 @@ impl Webhooks {
     }
 
     pub(crate) async fn run(self, engine: Engine) {
+        let mut looks = tokio::time::interval(LOOKS_EVERY);
+        looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut ids: Vec<TaskId> = Vec::new();
+        let mut sending = FuturesUnordered::new();
         loop {
-            match self.send_due(&engine, date::now_seconds()).await {
-                Ok(0) => {}
-                Ok(_) => continue,
+            tokio::select! {
+                _ = looks.tick() => {}
+                Some((id, ended)) = sending.next() => {
+                    ids.retain(|sent| *sent != id);
+                    if let Err(error) = ended {
+                        tracing::error!(%error, "sending webhooks");
+                        // Its Task is due again: the next tick takes it, so this never spins.
+                        continue;
+                    }
+                }
+            }
+            match self.due(&engine, date::now_seconds(), ids.clone()).await {
+                Ok(due) => {
+                    for (id, sent) in due {
+                        ids.push(id.clone());
+                        sending.push(async move { (id, sent.await) });
+                    }
+                }
                 Err(error) => tracing::error!(%error, "sending webhooks"),
             }
-            tokio::time::sleep(LOOKS_EVERY).await;
         }
     }
 
-    /// Runs the first Tasks due at `now`; how many.
-    async fn send_due(&self, engine: &Engine, now: i64) -> Result<usize, StoreError> {
-        let send = async |webhook: DueWebhook| {
+    /// The first Tasks due at `now` that may run beside `sending`, each with what runs it.
+    async fn due<'a>(
+        &'a self,
+        engine: &'a Engine,
+        now: i64,
+        sending: Vec<TaskId>,
+    ) -> Result<Vec<(TaskId, impl Future<Output = Result<(), StoreError>> + 'a)>, StoreError> {
+        let send = move |webhook: DueWebhook| async move {
             (self.post(&webhook).await).map_err(|error| format!("webhook: {error}"))
         };
-        engine.send_webhooks_at(now, send).await
+        engine.send_webhooks_at(now, sending, send).await
     }
 
     async fn post(&self, webhook: &DueWebhook) -> anyhow::Result<()> {
@@ -169,6 +196,7 @@ mod tests {
     use bowerbird_core::Caller;
     use bowerbird_core::id::{TokenId, UserId};
     use serde_json::{Value, json};
+    use tokio::sync::mpsc;
 
     use super::*;
     use crate::testing::{call, call_as};
@@ -194,6 +222,24 @@ mod tests {
             kept.push((headers, body));
             let to = [("location", "http://127.0.0.1:1/elsewhere")];
             (StatusCode::from_u16(status).unwrap(), to, "hunter3")
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/hook", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        (url, got)
+    }
+
+    /// The film each request to a stand-in receiver is about, as it comes. A `silent` one never
+    /// answers.
+    async fn watched(silent: bool) -> (String, mpsc::UnboundedReceiver<String>) {
+        let (told, got) = mpsc::unbounded_channel();
+        let router = Router::new().fallback(move |headers: HeaderMap| async move {
+            told.send(headers["x-title"].to_str().unwrap().to_owned())
+                .unwrap();
+            if silent {
+                std::future::pending::<()>().await;
+            }
+            StatusCode::NO_CONTENT
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/hook", listener.local_addr().unwrap());
@@ -230,7 +276,14 @@ mod tests {
 
     /// How many webhooks were tried at `now`.
     async fn due(app: &crate::App, now: i64) -> usize {
-        app.webhooks.send_due(&app.engine, now).await.unwrap()
+        let due = app
+            .webhooks
+            .due(&app.engine, now, Vec::new())
+            .await
+            .unwrap();
+        let ended = futures::future::join_all(due.into_iter().map(|(_, sent)| sent)).await;
+        assert!(ended.iter().all(Result::is_ok), "{ended:?}");
+        ended.len()
     }
 
     /// The key its signature names. `a_signature_holds_for_its_body_header_and_key_alone` checks
@@ -355,6 +408,29 @@ mod tests {
         titles[..2].sort();
         titles[3..].sort();
         assert_eq!(titles, ["Salt", "Sand", "Silt", "Salt", "Sand"]);
+    }
+
+    /// While one receiver gives no answer, a webhook asked for later reaches another. The first is
+    /// still being sent then, once, and has not failed.
+    #[tokio::test]
+    async fn a_silent_receiver_holds_up_no_other_webhook() {
+        let (_dir, app) = installed().await;
+        let (silent, mut asked) = watched(true).await;
+        let (good, mut got) = watched(false).await;
+        let mut other = automation_to(&silent, &json!({}));
+        other["id"] = json!("other");
+        let both = json!({"config": [automation_to(&good, &json!({})), other]});
+        let saved = call(&app, "settings_save", both).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+        let worker = tokio::spawn(app.webhooks.clone().run(app.engine.clone()));
+        for name in ["Salt", "Sand"] {
+            call(&app, "title_create", json!({"kind": "film", "name": name})).await;
+            assert_eq!(got.recv().await.unwrap(), name);
+            assert_eq!(asked.recv().await.unwrap(), name);
+        }
+        assert!(failing(&app).await.0.is_empty(), "none gave up yet");
+        assert!(asked.is_empty(), "each was sent once");
+        worker.abort();
     }
 
     /// Each webhook is a Task the pages show. It leaves with its Automation, or once it is canceled,

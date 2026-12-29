@@ -139,7 +139,7 @@ Background Tasks have runs of their own, so `newest_run` and all that reads it, 
 **Revisit if:** a third kind needs a pace of its own.
 
 ### A webhook is a Task the pages show, sent apart
-**Chose:** `webhook.send` is an ordinary Task in the run the pages show. `Engine::send_webhooks_at` takes up to 8 together (`take_apart`), and the Task worker takes none. They count toward none of the four places. One quits after 10 seconds. A save that drops a waiting webhook cancels its Task in the same transaction.
+**Chose:** `webhook.send` is an ordinary Task in the run the pages show. `Engine::send_webhooks_at` keeps up to 8 at work together (`take_apart`), and the Task worker takes none. They count toward none of the four places. One quits after 10 seconds. A save that drops a waiting webhook cancels its Task in the same transaction.
 **Over:** the background flag; the Task worker.
 **Because:** a person's own Automation asked for each one. In the four places, a slow receiver would hold up moves and searches, and a long move would hold up a webhook.
 **Given up:** a run ends only once every webhook is taken, so its ended Tasks go one by one after 30 days too.

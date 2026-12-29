@@ -20,7 +20,7 @@ use crate::task_handlers::{TaskHandler, read, tagged};
 pub(crate) const WEBHOOK_SEND: &str = "webhook.send";
 
 /// How many are sent together, so one slow receiver does not hold up the rest.
-const TOGETHER: u32 = 8;
+const TOGETHER: usize = 8;
 
 pub(crate) struct WebhookSend;
 
@@ -129,32 +129,38 @@ impl Engine {
         Ok(())
     }
 
-    /// Queues a Task for each webhook asked for since, and runs those due with `send`; how many
-    /// ran. The worker calls this once a second.
-    pub async fn send_webhooks_at<F>(
+    /// Queues a Task for each webhook asked for since, and takes those due that may be sent beside
+    /// `sending`, which the worker still sends. Each runs with `send` once it is awaited.
+    pub async fn send_webhooks_at<S, F>(
         &self,
         now: i64,
-        send: impl Fn(DueWebhook) -> F,
-    ) -> Result<usize, StoreError>
+        sending: Vec<TaskId>,
+        send: S,
+    ) -> Result<Vec<(TaskId, impl Future<Output = Result<(), StoreError>>)>, StoreError>
     where
+        S: Fn(DueWebhook) -> F + Clone,
         F: Future<Output = Result<(), String>>,
     {
         self.queue_webhooks().await?;
         let kinds = self.kinds();
         let due = (self.inner.store)
-            .call(move |c| task::take_apart(c, &kinds, false, &[WEBHOOK_SEND], TOGETHER, now))
+            .call(move |c| {
+                task::take_apart(c, &kinds, false, &[WEBHOOK_SEND], &sending, TOGETHER, now)
+            })
             .await?;
-        let ran = due.len();
-        if ran > 0 {
+        if !due.is_empty() {
             self.tasks_changed();
         }
-        let sent = (due.into_iter()).map(|task| self.send_webhook(task, now, &send));
-        let ended = futures::future::join_all(sent).await;
-        if ran > 0 {
-            self.tasks_changed();
-        }
-        ended.into_iter().collect::<Result<(), _>>()?;
-        Ok(ran)
+        let sent = due.into_iter().map(|task| {
+            let (id, send) = (task.id.clone(), send.clone());
+            let ended = async move {
+                let ended = self.send_webhook(task, now, send).await;
+                self.tasks_changed();
+                ended
+            };
+            (id, ended)
+        });
+        Ok(sent.collect())
     }
 
     /// Not taken, it is queued again, and waits as a look-up that failed does. Taken, those of its
@@ -163,7 +169,7 @@ impl Engine {
         &self,
         task: TaskRecord,
         now: i64,
-        send: &impl Fn(DueWebhook) -> F,
+        send: impl Fn(DueWebhook) -> F,
     ) -> Result<(), StoreError>
     where
         F: Future<Output = Result<(), String>>,

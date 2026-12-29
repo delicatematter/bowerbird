@@ -346,6 +346,7 @@ impl LibraryAdopt {
         mut stored: StoredFound,
     ) -> Result<LibraryAdoptOutput, OperationError> {
         let paths: Vec<LibraryPath> = stored.paths().cloned().collect();
+        let folder = media_path.clone();
         let sizes: HashMap<LibraryPath, u64> = bowerbird_core::blocking(move || {
             (paths.into_iter())
                 .filter_map(|path| {
@@ -384,6 +385,7 @@ impl LibraryAdopt {
                     Joins::Picked(&title_id),
                     &[],
                 )?;
+                date_adopted(&transaction, media_path_id, &folder, &adoption.adopted)?;
                 if let Some(first) = adoption.adopted.first_mut() {
                     first.title_created = created;
                 }
@@ -789,7 +791,7 @@ pub async fn judge_again(
                 row.stored?
                     .paths()
                     .all(there)
-                    .then_some((row.media_path_id, row.path))
+                    .then(|| (row.media_path_id, folder.clone(), row.path))
             })
             .collect::<Vec<_>>()
     })
@@ -799,8 +801,8 @@ pub async fn judge_again(
         store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                for (media_path_id, path) in &some {
-                    judge(&transaction, media_path_id, path)?;
+                for (media_path_id, media_path, path) in &some {
+                    judge(&transaction, media_path_id, media_path, path)?;
                 }
                 Ok(transaction.commit()?)
             })
@@ -821,9 +823,26 @@ pub async fn judge_again(
     Ok(())
 }
 
+/// Dates listed files by their time on disk as they are adopted: nothing read them, so no
+/// [`media_file::fill_read`] does.
+fn date_adopted(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    media_path: &Path,
+    adopted: &[Adopted],
+) -> Result<(), StoreError> {
+    let modified = |file: &Adopted| {
+        let metadata = std::fs::metadata(media_path.join(file.path.as_str())).ok()?;
+        Some((file.path.clone(), media_file::modified(&metadata)?))
+    };
+    let times: Vec<_> = adopted.iter().filter_map(modified).collect();
+    media_file::date_all(connection, media_path_id, &times)
+}
+
 fn judge(
     connection: &Connection,
     media_path_id: &MediaPathId,
+    media_path: &Path,
     path: &LibraryPath,
 ) -> Result<(), StoreError> {
     // Read again: a scan or a person may have settled it since.
@@ -836,6 +855,7 @@ fn judge(
     if !adoption.found.is_empty() {
         return Ok(());
     }
+    date_adopted(connection, media_path_id, media_path, &adoption.adopted)?;
     settle(connection, media_path_id, path)?;
     for left in adoption.unmatched {
         let mut row = MediaPathUnmatched::new(media_path_id, &left);

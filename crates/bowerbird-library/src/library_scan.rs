@@ -4271,6 +4271,10 @@ mod tests {
         ] {
             touch(&media_path, path, 2000);
         }
+        let joins = media_path.join("Fargo (2021)/Season 01/Fargo.S01E02.720p.mkv");
+        let joins = fs::File::options().write(true).open(joins).unwrap();
+        let at = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        joins.set_modified(at).unwrap();
         let store = store_in(dir.path());
         let scanner = scanner(&store, &[("media", media_path)], Tagged(BTreeMap::new()));
         scanner.scan(LibraryScanInput::default()).await.unwrap();
@@ -4301,12 +4305,26 @@ mod tests {
             ])
         );
         let id = MediaPathId::new("media");
-        let live = (store.call(move |c| media_file::live_paths(c, &id)).await).unwrap();
+        let live = (store.call(move |c| {
+            let paths = media_file::live_paths(c, &id)?;
+            let rows = paths
+                .iter()
+                .map(|path| media_file::live_rows_at(c, &id, path));
+            rows.collect::<Result<Vec<_>, _>>()
+        }))
+        .await
+        .unwrap()
+        .concat();
+        let live: Vec<_> = (live.iter())
+            .map(|file| (file.path.as_str(), file.arrived()))
+            .collect();
         assert_eq!(
             live,
-            [LibraryPath::new(
-                "Fargo (2021)/Season 01/Fargo.S01E02.720p.mkv"
-            )]
+            [(
+                "Fargo (2021)/Season 01/Fargo.S01E02.720p.mkv",
+                "2001-09-09T01:46:40Z"
+            )],
+            "by its time on disk"
         );
 
         // A scan of the same files names what each lies beside too, to keep one of the two.

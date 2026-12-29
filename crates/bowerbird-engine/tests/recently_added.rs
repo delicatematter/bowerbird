@@ -12,7 +12,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use bowerbird_compare::import::{FoundFile, SourceItem, import_item};
 use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartNumber, PartState, date};
-use common::{Rig, World};
+use common::{Rig, World, hd};
 use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
@@ -174,5 +174,55 @@ async fn the_title_whose_newest_file_arrived_last_is_first() {
         listed(&rig).await,
         after_radarr,
         "Copper Harbor's file replaced"
+    );
+}
+
+/// A listed film, a listed show's folder and a video nobody could name each have their time on disk
+/// as soon as a person imports them, with no scan after it.
+#[tokio::test]
+async fn an_imported_file_has_its_time_on_disk_at_once() {
+    const UNNAMED: &str = "Salt.mkv";
+    let rig = Rig::with(World::new(), hd(), |_| {});
+    let now = date::now_seconds();
+    for (path, at) in [
+        (LANTERN, now - 9 * YEAR),
+        (BAY[0], now - 3 * YEAR),
+        (BAY[1], now - 2 * YEAR),
+        (UNNAMED, now - YEAR),
+    ] {
+        write(&rig, path, b"video", at);
+    }
+    let scan = rig.engine.library_scan();
+    scan.scan(Default::default()).await.unwrap();
+    let mut registry = rig.registry();
+    bowerbird_library::register(
+        &mut registry,
+        &rig.store,
+        &rig.bus,
+        &rig.library_config,
+        &rig.profiles,
+        scan,
+        &Default::default(),
+        &bowerbird_wants::testing::no_remove_refused(),
+        &rig.engine.facts_of(),
+    )
+    .unwrap();
+    for (path, kind, name, year) in [
+        (LANTERN, "film", "Dune Lantern", Some(2021)),
+        ("Lantern Bay", "show", "Lantern Bay", None),
+        (UNNAMED, "film", "Salt", Some(2010)),
+    ] {
+        let input = json!({"media_path_id": "films", "path": path, "profile_id": "hd",
+            "kind": kind, "name": name, "year": year});
+        common::call(&registry, "library_adopt", input).await;
+    }
+    let dated = |name: &str, ago: i64| (name.to_owned(), Some(now - ago));
+    assert_eq!(
+        listed(&rig).await,
+        [
+            dated("Salt", YEAR),
+            dated("Lantern Bay", 2 * YEAR),
+            dated("Dune Lantern", 9 * YEAR),
+        ]
     );
 }
