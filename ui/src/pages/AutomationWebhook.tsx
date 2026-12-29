@@ -105,7 +105,7 @@ function Header({ rows, at, errors, add, onChange, onRemove }: { rows: HeaderRow
 /** What a test's event would send, opened from its row. */
 export function WebhookSent({ request, url, rows }: { request: WebhookRequest; url: string; rows: HeaderRow[] }) {
   const [open, setOpen] = useState(false);
-  const { at, trigger, automation, title, release } = request.body;
+  const { at, trigger, automation, title, season, release } = request.body;
   const own = new Set(rows.map(({ name }) => name));
   const headers = [[SIGNATURE_HEADER, SECRET_MASK], ...rows.map(({ name }) => [name, SECRET_MASK]), ...Object.entries(request.headers).filter(([name]) => !own.has(name))];
   return (
@@ -119,7 +119,7 @@ export function WebhookSent({ request, url, rows }: { request: WebhookRequest; u
             <h2>Webhook</h2>
           </div>
           <div className="dialog-scroll">
-            <pre className="type-code">{[`POST ${url}`, ...headers.map(([name, value]) => `${name}: ${value}`), "", JSON.stringify({ id: "webhook_…", at, trigger, automation, title, release }, null, 2)].join("\n")}</pre>
+            <pre className="type-code">{[`POST ${url}`, ...headers.map(([name, value]) => `${name}: ${value}`), "", JSON.stringify({ id: "webhook_…", at, trigger, automation, title, season, release }, null, 2)].join("\n")}</pre>
           </div>
           <div className="actions">
             <ButtonSecondary onClick={() => setOpen(false)}>Close</ButtonSecondary>

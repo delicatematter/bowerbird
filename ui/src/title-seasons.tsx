@@ -138,21 +138,23 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
         </td>
         <td className="tone-info">{season !== 0 && group.first_out_date?.slice(0, 4)}</td>
         <td className={group.parts_available > 0 ? undefined : "tone-info"}>
-          <span>
-            {group.parts_available} of {group.parts_out_all || group.parts_total}
-          </span>
-          {running && <StatePill state={running.state} label={running.label} />}
-          {/* In free room, so the row holds still (rule 34). */}
-          <span className="type-small tone-info" role="status">
-            {!running && search.nothing}
-          </span>
-          {deletion && (
-            <span className="season-mark">
-              <span className="type-small tone-attention">{deletionWords(deletion, now)}</span>
-              {!titleMark(got) && <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>}
+          <div className={deletion ? "season-held" : undefined}>
+            <span>
+              {group.parts_available} of {group.parts_out_all || group.parts_total}
             </span>
-          )}
-          {isSeasonKept(got, season) && <span className="season-mark type-small tone-info">{KEPT_FROM_CLEANUP}</span>}
+            {running && <StatePill state={running.state} label={running.label} />}
+            {/* In free room, so the row holds still (rule 34). */}
+            <span className="type-small tone-info" role="status">
+              {!running && search.nothing}
+            </span>
+            {deletion && (
+              <span className="season-mark">
+                <span className="type-small tone-attention">{deletionWords(deletion, now)}</span>
+                {!titleMark(got) && <ButtonSecondary {...keep.button}>Keep</ButtonSecondary>}
+              </span>
+            )}
+            {isSeasonKept(got, season) && <span className="season-mark type-small tone-info">{KEPT_FROM_CLEANUP}</span>}
+          </div>
         </td>
         <td className="num">{group.bytes > 0 && sizeLabel(group.bytes)}</td>
         <td>

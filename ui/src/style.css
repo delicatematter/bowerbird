@@ -2876,10 +2876,21 @@ table:not(.rows) > tbody > tr.current .tag.edited {
 }
 
 .season-mark {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-5);
   margin-left: var(--space-6);
+}
+
+/* Keep ends the cell, so it stands in one line down the column. */
+@media (min-width: 85rem) {
+  .season-held,
+  .season-held .season-mark {
+    display: flex;
+    align-items: center;
+  }
+
+  .season-held .season-mark {
+    flex: 1;
+    justify-content: space-between;
+  }
 }
 
 @media (max-width: 85rem) {
@@ -2960,8 +2971,8 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   text-align: right;
 }
 
-.seasons td > span + .pill,
-.seasons td > span + [role="status"]:not(:empty) {
+.seasons :is(td, td > div) > span + .pill,
+.seasons :is(td, td > div) > span + [role="status"]:not(:empty) {
   margin-left: var(--space-3);
 }
 
