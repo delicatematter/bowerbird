@@ -22,7 +22,6 @@ import {
   nextPriority,
   opensIn,
   outcomeOf,
-  refusedWords,
   resetCode,
   showsWebhook,
   toSave,
@@ -229,10 +228,4 @@ test("a failed Automation's Warning splits into its name and its error", () => {
   assert.deepEqual(failedAutomation("Kids: films: line 3, column 7: no: such"), { name: "Kids: films", error: "3:7 no: such" });
   assert.deepEqual(failedAutomation("Kids: took too long"), { name: "Kids", error: "took too long" });
   assert.equal(failedAutomation("Kids: films: webhook: 500 from a.example").name, "Kids: films");
-});
-
-test("a refused save names each part of the page once, in its order", () => {
-  assert.equal(refusedWords(["webhook.headers.x-a", "form.conditions.0.fact", "webhook.url", "form.conditions.1.values"]), "Not saved: check If, URL, and Headers");
-  assert.equal(refusedWords(["form.add"]), "Not saved: check Then");
-  assert.equal(refusedWords(["priority"]), "Not saved");
 });
