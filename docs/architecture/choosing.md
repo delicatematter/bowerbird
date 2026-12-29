@@ -205,11 +205,14 @@ A person picks one Release from the list instead of letting Decide choose.
 
 | Overruled | Never overruled |
 |---|---|
-| the Profile's Levels and sizes | `title_match` and `reject_extras`: it holds nothing of this Title |
+| the Profile's Levels and sizes | `title_match` and `reject_extras` by an agent: it reads the same name Bowerbird did, so it knows no better |
 | `same_named`: the pick names the Title | `reject_disc`: placement would refuse it |
 | `min_seeders`, `languages`, `reject_hardcoded_subs`, `reject_3d` | other episodes, a Refusal, or a file shared with an episode it lacks: the pick would lose or misfile a Part |
+| `title_match` and `reject_extras` by a person, who can know better than the name | |
 
 A Blocked Release can be picked though it is a Refusal. It has no fault: a person only canceled its Download or picked another over it. So can an Unsure one.
+
+Decide reads no Refusal of a Release that `title_match` or `reject_extras` turns down, so `not_pickable` does (`unread_refusal`). After download, `names_another` skips what the person overruled in the Release's name (`Overruled`), or the video would be refused for the same reason. Another episode's number is still refused.
 
 ### A pick that finds nothing
 

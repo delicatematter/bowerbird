@@ -9,7 +9,7 @@ use crate::builtin::{
 
 type Rule = fn(&Candidate<'_>) -> Decision;
 
-/// The Rule a pick never overrules: a Release for another film or show is not this one.
+/// A Release for another film or show is not this one. Only a person's pick overrules it.
 pub const TITLE_MATCH: &str = "title_match";
 pub const SAME_NAMED: &str = "same_named";
 pub const MIN_SEEDERS: &str = "min_seeders";
@@ -17,7 +17,7 @@ pub const LANGUAGES: &str = "languages";
 pub const REJECT_HARDCODED_SUBS: &str = "reject_hardcoded_subs";
 pub const REJECT_3D: &str = "reject_3d";
 pub const REJECT_EXTRAS: &str = "reject_extras";
-/// A pick never overrules it either: placement would refuse the disc.
+/// No pick overrules it: placement would refuse the disc.
 pub const REJECT_DISC: &str = "reject_disc";
 
 /// The Rules that read the name alone, in chain order. The rest need the film or show, or

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::UserId;
+use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
 use bowerbird_core::{CallContext, Caller, Kind, OperationError, Registry, Release, Title};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
@@ -154,6 +154,16 @@ pub async fn tick(engine: &Engine) {
 pub fn user() -> CallContext {
     CallContext {
         caller: Caller::User(UserId::generate()),
+    }
+}
+
+/// A call with an agent's Token.
+pub fn agent() -> CallContext {
+    CallContext {
+        caller: Caller::Token {
+            user: UserId::generate(),
+            token: TokenId::generate(),
+        },
     }
 }
 

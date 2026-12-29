@@ -19,7 +19,8 @@ use bowerbird_core::{
 };
 use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_profiles::{
-    CompiledProfile, DecideOf, Decided, Profiles, REJECT_DISC, TITLE_MATCH, TrackerOrder, Unmet,
+    ChainDecision, CompiledProfile, DecideOf, Decided, Profiles, REJECT_DISC, REJECT_EXTRAS,
+    TITLE_MATCH, TrackerOrder, Unmet,
 };
 use bowerbird_settings::Live;
 use bowerbird_wants::want;
@@ -34,6 +35,7 @@ use crate::engine::{
 };
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
 use crate::plugins::Indexers;
+use crate::refusal::Refused;
 use crate::release_rank::RankedRelease;
 use crate::{EngineSettings, MatchingSettings};
 
@@ -308,7 +310,7 @@ pub struct TitleListReleasesOutput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedRelease {
     pub name: String,
-    /// Its name holds a whole season, not single episodes.
+    /// Its name gives a season and no single episodes: a season pack, or its extras.
     pub pack: bool,
     /// The Tracker of the copy a pick fetches; another Tracker's copy of the same name is
     /// the same Release.
@@ -335,9 +337,9 @@ pub struct ListedRelease {
     /// `ruled_out` in full, as the search's judged step says it: `meets no Level of hd: …`.
     /// Null when `ruled_out` is null, and for Running and Not wanted.
     pub reason: Option<String>,
-    /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
-    /// another film or show, a disc image not placed, other episodes, a Release refused before
-    /// or a shared file.
+    /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not a
+    /// disc image not placed, other episodes, a Release refused before or a shared file. Only a
+    /// person's may take one read as another film or show, or as extras.
     pub pickable: bool,
     /// A held file of a Part asked for came from it. False when unknown, as for an adopted
     /// file.
@@ -375,6 +377,7 @@ pub(crate) struct ChosenPick {
 
 const RUNNING: &str = "Running";
 const DOWNLOAD_RUNNING: &str = "a download is already running for it";
+const HOLDS_NONE_ASKED: &str = "it holds no Part asked for";
 
 impl Subject {
     /// What Decide judges a pick or a Job for `job_parts` by.
@@ -547,6 +550,11 @@ fn named(
     let (named, search) = if names_none {
         let all = ids(parts.iter().collect());
         (all.clone(), all)
+    } else if parsed.extras {
+        // It names no episode, only the seasons a person may pick it for.
+        let of_season = |part: &&Part| part.season.is_some_and(|s| parsed.seasons.contains(&s));
+        let season = ids(parts.iter().filter(of_season).collect());
+        (season.clone(), season)
     } else {
         let orders = Orders::new(orders, parts);
         let (named, search) = match decide::named(&parsed, None, parts, &orders, &[]) {
@@ -579,13 +587,28 @@ fn named(
     Ok((named, search))
 }
 
-/// Why a pick may not overrule it, in a word or two.
-fn not_pickable(judged: &Judged, subject: &Subject, parts: &[PartId]) -> Option<&'static str> {
+/// Why a pick for `parts` may not overrule it, in a word or two. A person who knows better
+/// takes one read as another Title or as extras. An agent may not: it reads the same name
+/// Bowerbird did, so it knows no better (principle B11).
+fn not_pickable(
+    judged: &Judged,
+    subject: &Subject,
+    parts: &[PartId],
+    by_person: bool,
+) -> Option<&'static str> {
     // `rule_words` holds each Rule's words. Placement would refuse a disc image.
-    for rule in [TITLE_MATCH, REJECT_DISC] {
+    let never: &[&str] = if by_person {
+        &[REJECT_DISC]
+    } else {
+        &[TITLE_MATCH, REJECT_EXTRAS, REJECT_DISC]
+    };
+    for rule in never {
         if (judged.decision.as_ref()).is_some_and(|d| d.rejects(rule)) {
             return Some(RuledOut::Rules.short(Some(rule)));
         }
+    }
+    if unread_refusal(judged, subject, parts).is_some() {
+        return Some(RuledOut::Refused.short(None));
     }
     match judged.ruled_out {
         Some(why @ RuledOut::Parts) => return Some(why.short(None)),
@@ -600,6 +623,27 @@ fn not_pickable(judged: &Judged, subject: &Subject, parts: &[PartId]) -> Option<
             .is_some_and(|others| others.iter().any(|other| !parts.contains(other)))
     });
     shared.then_some("Shared file")
+}
+
+/// It holds nothing of this Title by its name: another Title's, or extras.
+fn is_whole_refused(judged: &Judged) -> bool {
+    (judged.decision.as_ref()).is_some_and(ChainDecision::rejects_whole)
+}
+
+/// The Refusal for `parts` that Decide did not read, as it reads nothing more of a Release of
+/// another Title or of extras. None for one Blocked or Unsure, which a pick may take.
+fn unread_refusal<'a>(
+    judged: &Judged,
+    subject: &'a Subject,
+    parts: &[PartId],
+) -> Option<&'a Refused> {
+    if !is_whole_refused(judged) {
+        return None;
+    }
+    (parts.iter())
+        .filter_map(|part| subject.inputs.refused.get(part))
+        .flatten()
+        .find(|refused| refused.is(&judged.release.name) && !refused.blocked && !refused.unsure)
 }
 
 /// Refused only because a person canceled its Download or picked another over it, for every
@@ -724,7 +768,8 @@ fn judge_for(
 
 /// The Parts a pick of `judged` brings: those its name holds among `job_parts`. Else why
 /// it brings none. A pick for `asked` settles an Unsure name as the reading among them, and
-/// reads a season pack for `asked`, as Decide reads one for a Job.
+/// reads a season pack for `asked`, as Decide reads one for a Job. Extras name no episode, so
+/// a pick says they are those of `asked` in their season, or all of it when `asked` is empty.
 fn pick_parts(
     subject: &Subject,
     judged: &Judged,
@@ -733,6 +778,21 @@ fn pick_parts(
 ) -> Result<Vec<PartId>, String> {
     let parsed =
         bowerbird_profiles::parser::for_kind(subject.title.kind).parse_release(&judged.release);
+    if parsed.extras {
+        let (title, orders) = (&subject.title, &subject.inputs.orders);
+        let parts: Vec<PartId> = named(title, &subject.parts, orders, &judged.release.name)
+            .map_err(|error| error.message)?
+            .0
+            .into_iter()
+            .filter(|part| asked.is_empty() || asked.contains(part))
+            .filter(|part| job_parts.contains(part))
+            .collect();
+        return if parts.is_empty() {
+            Err(HOLDS_NONE_ASKED.to_owned())
+        } else {
+            Ok(parts)
+        };
+    }
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = judged.release.published_at.as_deref();
     let named = decide::named(&parsed, published_at, &subject.parts, &orders, asked);
@@ -752,32 +812,39 @@ fn pick_parts(
     .filter(|part| job_parts.contains(part))
     .collect();
     if parts.is_empty() {
-        return Err("it holds no Part asked for".to_owned());
+        return Err(HOLDS_NONE_ASKED.to_owned());
     }
     Ok(parts)
 }
 
-/// Whether a pick may take one of `releases` for `asked`.
+/// Whether a pick, `by_person` or by an agent, may take one of `releases` for `asked`.
 fn any_pickable(
     engine: &Engine,
     subject: &Subject,
     profile: &CompiledProfile,
     asked: &[PartId],
     releases: Vec<Release>,
+    by_person: bool,
 ) -> bool {
     let job_parts = subject.job_parts(asked);
     let by = engine.ranked_by(&subject.title);
     let (judged, _) = judge(subject, profile, &by, asked, &job_parts, releases);
     judged
         .iter()
-        .any(|one| pickable(one, subject, asked, &job_parts))
+        .any(|one| pickable(one, subject, asked, &job_parts, by_person))
 }
 
 /// Whether a pick for `asked` may take `one`: it brings one of `job_parts` and nothing rules
 /// it out.
-fn pickable(one: &Judged, subject: &Subject, asked: &[PartId], job_parts: &[PartId]) -> bool {
+fn pickable(
+    one: &Judged,
+    subject: &Subject,
+    asked: &[PartId],
+    job_parts: &[PartId],
+    by_person: bool,
+) -> bool {
     pick_parts(subject, one, asked, job_parts)
-        .is_ok_and(|parts| not_pickable(one, subject, &parts).is_none())
+        .is_ok_and(|parts| not_pickable(one, subject, &parts, by_person).is_none())
 }
 
 /// The `job_parts` Best is judged for: a better release of an episode the Want leaves out
@@ -793,9 +860,12 @@ fn own_parts(job_parts: &[PartId], asked: &[PartId], covered: &[PartId]) -> Opti
     own.iter().any(|part| asked.contains(part)).then_some(own)
 }
 
-/// Whether its name holds a whole season.
+/// Whether its name gives a season and no single episodes.
 fn is_pack(subject: &Subject, release: &Release) -> bool {
     let parsed = bowerbird_profiles::parser::for_kind(subject.title.kind).parse_release(release);
+    if parsed.extras {
+        return !parsed.seasons.is_empty();
+    }
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = release.published_at.as_deref();
     let named = decide::named(&parsed, published_at, &subject.parts, &orders, &[]);
@@ -828,6 +898,7 @@ fn chosen(
     asked: &[PartId],
     copies: Vec<Release>,
     name: &str,
+    by_person: bool,
 ) -> Result<(Judged, Vec<PartId>), OperationError> {
     let orders = &subject.inputs.orders;
     if let Ok((named, _)) = named(&subject.title, &subject.parts, orders, name)
@@ -852,7 +923,7 @@ fn chosen(
     for one in judged {
         let parts = pick_parts(subject, &one, asked, &job_parts);
         let held = parts.as_deref().unwrap_or_default();
-        match (not_pickable(&one, subject, held), parts) {
+        match (not_pickable(&one, subject, held, by_person), parts) {
             (Some(why), _) => {
                 why_not.get_or_insert(format!("{why}: {}", one.reason));
             }
@@ -1052,6 +1123,7 @@ impl Engine {
         held_at: Option<String>,
     ) -> Result<TitleListReleasesOutput, OperationError> {
         let stored = input.title_id.is_some();
+        let by_person = caller.is_some_and(Caller::is_person);
         let (mut subject, asked, covered, out, profile_id) = match (input.title_id, input.kind) {
             (Some(title_id), None) => {
                 let mut subject = self.stored_at(title_id, held_at).await?;
@@ -1245,7 +1317,10 @@ impl Engine {
             let parts = pick_parts(&subject, verdict, &asked, &job_parts);
             let pickable = parts
                 .as_ref()
-                .is_ok_and(|parts| not_pickable(verdict, &subject, parts).is_none());
+                .is_ok_and(|parts| not_pickable(verdict, &subject, parts, by_person).is_none());
+            let refusal = (parts.as_ref().ok())
+                .filter(|_| by_person)
+                .and_then(|parts| unread_refusal(verdict, &subject, parts));
             let parts_out = parts.is_err() || verdict.ruled_out == Some(RuledOut::Parts);
             let wanted = covered.is_empty()
                 || parts.is_ok_and(|parts| {
@@ -1258,7 +1333,11 @@ impl Engine {
                 replaced || (!pickable && parts_out && holds_running(&subject, one, &asked));
             let (ruled_out, reason, rule) = if running {
                 (Some(RUNNING.to_owned()), None, None)
-            } else if pickable && !wanted {
+            } else if let Some(refusal) = refusal {
+                let words = RuledOut::Refused.short(None).to_owned();
+                let reason = format!("refused before: {}", refusal.reason);
+                (Some(words), Some(reason), None)
+            } else if pickable && !wanted && !is_whole_refused(verdict) {
                 (Some("Not wanted".to_owned()), None, None)
             } else {
                 // Pickable for every Part asked, it still says why the Want passes it over.
@@ -1395,7 +1474,8 @@ impl Engine {
         } else {
             asked
         };
-        let (chosen, parts) = chosen(self, &subject, &profile, &asked, copies, &name)?;
+        let by_person = caller.is_person();
+        let (chosen, parts) = chosen(self, &subject, &profile, &asked, copies, &name, by_person)?;
         let mut steps = vec![judged_step(&chosen, &profile)];
         let reason = match ruled_out_words(&chosen, &subject) {
             Some(words) => format!("picked, overruling: {words}"),
@@ -1541,6 +1621,7 @@ impl Engine {
             tags,
             tags_removed,
             name,
+            by_person,
         } = check;
         if ids.is_empty() {
             return Err(OperationError::new(
@@ -1581,13 +1662,16 @@ impl Engine {
                 let (copies, releases) =
                     self.search_copies(&subject, &search, &asked, &name).await?;
                 // A wrong name never becomes another Release; nothing to pick is Best.
-                if copies.is_empty() && !any_pickable(self, &subject, &profile, &asked, releases) {
+                if copies.is_empty()
+                    && !any_pickable(self, &subject, &profile, &asked, releases, by_person)
+                {
                     return Ok(want::PickAnswer::BestRelease);
                 }
                 copies
             }
         };
-        chosen(self, &subject, &profile, &asked, copies, &name).map(|_| want::PickAnswer::Take)
+        chosen(self, &subject, &profile, &asked, copies, &name, by_person)
+            .map(|_| want::PickAnswer::Take)
     }
 
     /// One more search, by `search`'s numbers, kept for the next pick of `asked`: the copies

@@ -15,10 +15,12 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, ReleaseDates, TitleMetadata};
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, Mode, OperationError, PartState, Release};
+use bowerbird_core::{
+    CallContext, ErrorKind, ExternalIds, Kind, Mode, OperationError, PartState, Release,
+};
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
-use common::{DAY, Rig, World, levels, now, unsized_release as release};
+use common::{DAY, Rig, World, agent, levels, now, unsized_release as release, user};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
@@ -132,11 +134,19 @@ impl Harness {
     }
 
     async fn add(&self, release_name: &str) -> Result<Value, OperationError> {
+        self.add_as(user(), release_name).await
+    }
+
+    async fn add_as(
+        &self,
+        caller: CallContext,
+        release_name: &str,
+    ) -> Result<Value, OperationError> {
         let input = json!({
             "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
             "profile_id": "hd", "release_name": release_name,
         });
-        self.try_call("title_create", input).await
+        self.registry().call(caller, "title_create", input).await
     }
 
     /// Larkspur wanted under `profile`, Bowerbird to choose.
@@ -240,8 +250,8 @@ async fn a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now()
     let other = row(&listed, OTHER);
     assert_eq!(
         (&other["ruled_out"], &other["pickable"]),
-        (&json!("Other Title"), &json!(false)),
-        "listed: a Release for another film is never taken"
+        (&json!("Other Title"), &json!(true)),
+        "listed: a person may know better"
     );
     assert_eq!(h.tracker.searches(), 1, "listed");
     assert!(h.taken().is_empty(), "a list starts nothing");
@@ -374,14 +384,20 @@ async fn a_pick_the_client_refuses_gives_way_to_the_next_best() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_pick_of_no_release_one_not_listed_or_another_films_is_refused_before_adding() {
+async fn a_pick_of_no_release_one_not_listed_or_an_agents_of_another_film_is_refused_before_adding()
+{
     let h = Harness::new();
-    for (name, kind, says) in [
-        (" ", ErrorKind::InvalidInput, ""),
-        ("Larkspur.2020.2160p.WEB-DL-NOBODY", ErrorKind::NotFound, ""),
-        (OTHER, ErrorKind::Conflict, "Other Title"),
+    for (caller, name, kind, says) in [
+        (user(), " ", ErrorKind::InvalidInput, ""),
+        (
+            user(),
+            "Larkspur.2020.2160p.WEB-DL-NOBODY",
+            ErrorKind::NotFound,
+            "",
+        ),
+        (agent(), OTHER, ErrorKind::Conflict, "Other Title"),
     ] {
-        let refused = h.add(name).await.unwrap_err();
+        let refused = h.add_as(caller, name).await.unwrap_err();
         assert_eq!(refused.kind, kind, "{name:?}: {refused:?}");
         assert!(refused.message.contains(says), "{name:?}: {refused:?}");
         let listed = h.call("title_list_wanted", json!({})).await;
@@ -446,11 +462,24 @@ async fn in_shadow_a_picked_release_is_recorded_and_nothing_is_added() {
     assert_eq!(shadowed, LOW);
 }
 
+/// A person's pick may take another film's Release, so it is not nothing to pick.
+#[tokio::test(start_paused = true)]
+async fn a_person_adds_a_film_with_another_films_release() {
+    let h = Harness::with(OUT, vec![release(OTHER)]);
+    let unlisted = h.add("Larkspur.2020.2160p.WEB-DL-NOBODY").await;
+    assert_eq!(unlisted.unwrap_err().kind, ErrorKind::NotFound);
+    let added = h.add(OTHER).await.unwrap();
+    assert_eq!(added["picked"], true, "{added:#}");
+    h.run(now() + MINUTE).await;
+    assert_eq!(h.taken(), [OTHER]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn with_nothing_to_pick_a_named_release_is_added_on_best_release() {
-    for found in [vec![], vec![release(OTHER)]] {
+    for (caller, found) in [(user(), vec![]), (agent(), vec![release(OTHER)])] {
         let h = Harness::with(OUT, found);
-        let added = h.add("Larkspur.2020.2160p.WEB-DL-NOBODY").await.unwrap();
+        let name = "Larkspur.2020.2160p.WEB-DL-NOBODY";
+        let added = h.add_as(caller, name).await.unwrap();
         assert_eq!(added["picked"], false, "{added:#}");
         h.tracker.find(vec![release(BEST)]);
         h.minutes(now(), 1..=3).await;

@@ -244,7 +244,6 @@ async fn a_film_release_named_as_extras_is_refused_and_the_next_is_taken() {
         .unwrap_or_else(|| panic!("not listed: {list:#}"));
     assert_eq!(row["ruled_out"], "Extras", "{row:#}");
     assert_eq!(row["reason"], EXTRAS_REFUSED, "{row:#}");
-    assert_eq!(row["pickable"], false, "{row:#}");
 
     let explained = h
         .rig
