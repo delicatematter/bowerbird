@@ -5,7 +5,6 @@ import { CancelDownload } from "./cancel-download";
 import { isTitleKept, titleMark } from "./cleanup-state";
 import { PathName, ReleaseName, Spinner, WantLine, WantPill, When, Why, useSettled } from "./common";
 import { useHold } from "./form-hold";
-import { LockedWhy } from "./fields";
 import { Help } from "./help";
 import { HitAndRuns } from "./hit-and-runs";
 import { ProfileSelect } from "./profile-select";
@@ -99,7 +98,7 @@ export function TitleLines(props: {
           {...line("newEpisodes")}
         >
           <Checkbox type="switch" label="New episodes" on={newEpisodesOn(got, edits)} disabled={!isWantable(title) || !!titleMark(got)} onChange={(newEpisodes) => onEdit({ newEpisodes })} />
-          {titleMark(got) && <LockedWhy>{KEEP_FIRST}</LockedWhy>}
+          {titleMark(got) && <span className="type-small tone-info">{KEEP_FIRST}</span>}
         </SettingLine>
       )}
       <SettingLine

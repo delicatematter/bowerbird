@@ -263,7 +263,7 @@ Colors come from the theme the setting `appearance.theme` names: each theme in u
 | Finding row: found by Library Doctor, or up for cleanup | `--finding` | |
 | Light: progress, focus ring | `--beam` | |
 | Shadows | `--shadow-float` `--shadow-dialog` `--shadow-pressed` `--scrim` | tooltip and popover; dialog; a pressed button's inside; dialog backdrop |
-| Mixed from the tokens above | `--primary-press` `--row-arrived` `--selected-hover` `--selected-line` `--tag-line-filled` `--bad-line` | a pressed primary button; a row just brought; a Settings entry under the pointer; a ring on a current row; a tag's edge on a filled row; a bad tag's edge |
+| Mixed from the tokens above | `--primary-press` `--row-arrived` `--selected-hover` `--selected-line` `--tag-line-filled` `--finding-hover` `--bad-line` | a pressed primary button; a row just brought; a Settings entry under the pointer; a ring on a current row; a tag's edge on a filled row; a finding row under the pointer; a bad tag's edge |
 | Icons | `--chevron` `--magnifier` | the select arrow; the search box's glass |
 | Faces | `--display` `--text` `--mono` | Inter Tight, Inter, JetBrains Mono |
 | Type | `--type-xs` `--type-s` `--type-m` `--type-base` `--type-l` `--type-xl` `--type-2xl` `--type-3xl` | 12 13 14 15 17 22 32 40 px |

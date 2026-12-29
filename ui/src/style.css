@@ -39,6 +39,7 @@
   --selected-hover: color-mix(in srgb, var(--selected) 9%, transparent);
   --selected-line: color-mix(in srgb, var(--selected-ink) 45%, var(--selected));
   --tag-line-filled: color-mix(in srgb, currentColor 30%, transparent);
+  --finding-hover: color-mix(in srgb, var(--ink) 6%, var(--finding));
   --bad-line: color-mix(in srgb, var(--bad) 35%, transparent);
 
   /* Shared icons: the select arrow, also on datalist boxes, and the search box's glass. */
@@ -2590,6 +2591,10 @@ td .field-error {
   background: var(--finding);
 }
 
+.setting-line.finding:hover {
+  background: var(--finding-hover);
+}
+
 .setting-line-name {
   display: flex;
   flex: 0 0 124px;
@@ -3439,10 +3444,13 @@ tr.held .release-state {
   color: var(--ink);
 }
 
-/* It needs a look; under the mouse too, since the amber is what it says. */
-table:not(.rows) > tbody > tr.finding,
-table:not(.rows) > tbody > tr.finding:hover {
+/* It needs a look; under the mouse a lighter amber, since the amber is what it says. */
+table:not(.rows) > tbody > tr.finding {
   --row-paint: var(--finding);
+}
+
+table:not(.rows) > tbody > tr.finding:hover {
+  --row-paint: var(--finding-hover);
 }
 
 table:not(.rows) > tbody > tr.current {
