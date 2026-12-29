@@ -1,6 +1,6 @@
 # Design language
 
-These are the rules every page of the web UI follows. Read them before you change anything under `ui/`; a reviewer judges the change against them. Without them each page grows its own colors, tables and wording, and people have to learn every page again. The reasons behind them are in [design-principles.md](design-principles.md).
+These are the rules every page of the web UI follows. Read them before you change anything under `ui/`; a reviewer judges the change against them. Without them each page grows its own colors, tables and wording, and people have to learn every page again.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/design-language-dark.svg">
@@ -15,13 +15,11 @@ Pages follow the principles in [design-principles.md](design-principles.md), cit
 - **First rule 9. Input fields line up at the same width.**
 - **First rule 11. After a page refresh, the same tab is open and the same filters are on.**
 
-The other first rules are now principles: 0 is [D1](design-principles.md#d1-same-thing-same-way) and [D11](design-principles.md#d11-reuse-styles-and-patterns); 1, 3, 5 and 12 are [D2](design-principles.md#d2-only-what-helps-you-act); 2 is [D4](design-principles.md#d4-plain-words); 4 is D4 and [D5](design-principles.md#d5-facts-not-prose); 7 is [D6](design-principles.md#d6-calm-pages); 8 is [D12](design-principles.md#d12-laptop-first-phones-work); 10 is [D8](design-principles.md#d8-controls-say-what-they-do).
-
-What carries them out: the shared components in [components.md](components.md) for D1 and D11, `copy-check` (`ui/scripts/copy-check.mjs`) and the words in `words.ts` for D2 and D4, `Help` (`help.tsx`) for D2, `tbody tr:hover`, `.settings-form > .field:hover` and `.setting-line:hover` (`style.css`) for the lit row of D8, rule 44's widths for first rule 9, and the page's address for first rule 11.
+Code: the widths of rule 44 for 9, the page's address for 11; `tbody tr:hover`, `.settings-form > .field:hover` and `.setting-line:hover` (`style.css`) light the row of D8.
 
 ## How to pick a look
 
-First look for a component in [components.md](components.md). If none draws the thing, ask what the thing says, such as held, edited or wrong: that has one look already. Red and green are never decoration. A red fill deletes or is on (the film strip of Page not found is the one drawing in it), and a green check says that something finished well.
+Look for what is there before you add: [Adding a look](#adding-a-look). Red and green are never decoration. A red fill deletes or is on (the film strip of Page not found is the one drawing in it), and a green check says that something finished well.
 
 `design-check` (`ui/scripts/design-check.test.ts`, run by `pnpm check`) fails on a break of what a rule marks as checked. What it lets through is under [Exceptions](#exceptions).
 
@@ -31,7 +29,6 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 - **68. A new page or a redesign starts as a sketch,** and is built once an option is agreed. The sketch offers several options, uses real titles and draws the states the page can be in.
 - **69. An agreed design is built as drawn, and nothing else changes.** A reviewer compares the result with the sketch.
-- **70.** Now part of [D1](design-principles.md#d1-same-thing-same-way).
 
 ## Every page
 
@@ -40,9 +37,9 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
 - **1. A page has one h1,** its name, with the page's actions at its right. The Delete… of the thing the page edits is the last of them.
   Code: `PageHead` (`page-head.tsx`); `RemovePageItem` (`pages/SettingsBlocks.tsx`). The h1 is checked.
-- **77. MacBook widths come first: 1512 and 1728 CSS pixels.** Every page looks good at both. Every other width is best effort, but on a phone every page and action works, though it does not have to look good ([D12](design-principles.md#d12-laptop-first-phones-work)). A fix for another width never changes the look at these two. A layout change is shown in pictures at both.
+- **77. 1512 and 1728 CSS pixels come first** ([D12](design-principles.md#d12-laptop-first-phones-work)). A fix for another width never changes the look at these two. A layout change is shown in pictures at both.
   Asked for by `.github/design-review.sh`.
-- **55. Every page shares one column,** `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page sets its own width. Inside the column every box shares its edges. The panel behind a card under the pointer reaches past them by its own edge, so the posters keep to the column.
+- **55. Every page shares one column,** `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page but sign-in sets its own width. Inside the column every box shares its edges. The panel behind a card under the pointer reaches past them by its own edge, so the posters keep to the column.
   Code: `--max` (`style.css`) on `.site-header`, `.task-bar` and `main`. Checked.
 - **17. A page shows names, never ids.** It has the dark theme only.
   Code: `TrackerName` (`tracker-names.tsx`), `PathName` (`common.tsx`), `style.css`. The dark theme is checked.
@@ -60,8 +57,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   - A word that every row of a table repeats stands once, in the head. A field keeps its unit (rule 43).
 
   Not checked.
-- **66. A page is dense, so it takes little scrolling.** A page's main list uses the height the window has. D12 says what shows with no scrolling at all.
-- **26. What keeps Bowerbird from working shows in one banner,** under the menu and above the page, on every page. It has one row per page it sends to, and one per Config file that does not load. A row the page itself says is left out there: Downloads heads with the client's state, and Warnings lists its Warnings. A row has no link on the page its link opens. A row raised while a page is open waits for the next page, so the page never moves down.
+- **66. A page is dense, so it takes little scrolling.** A page's main list uses the height the window has.
+- **26. What keeps Bowerbird from working shows in one banner,** under the menu and above the page, on every page. Which rows it has: [BEHAVIORS.md](../BEHAVIORS.md) 7.9. A row has no link on the page its link opens. A row raised while a page is open waits for the next page, so the page never moves down.
   Code: `HardErrors` (`hard-errors.tsx`).
 
 ## Words, hints and states
@@ -176,7 +173,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 ## Buttons and actions
 
 - **36. A button is a word that says what it does:** `Add Tag`, not `+`; `Delete` when files are deleted, `Remove` when they stay. It is drawn disabled while it cannot act. The one exception: a list of one row has no order arrows.
-  Code: the buttons of rule 10. `ResetIconButton` (`icons.tsx`) is the one button without words (rule 46). Checked: a sign in place of a word fails.
+  Code: the buttons of rule 10. Checked: a sign in place of a word fails.
 - **46. A Reset button is a glyph with no text.** It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.
   Code: `ResetIconButton` (`icons.tsx`); it sits right after its control (`.field-value`, `style.css`). Checked.
 - **13. Of the buttons with words, only one that deletes or destroys is filled `--red`.** `--recommended` never means delete, even in a theme where the two look alike.
@@ -188,8 +185,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **75. No message pops up to say that an action worked.** The page itself shows the result, such as the new row, the changed value or the check beside Save. A failure, or a fact the page shows nowhere else, stands in place, where the action was taken.
   Code: the check beside a save, `SaveButton` (`save-cancel.tsx`). Checked: anything fixed over the page fails, unless it is listed.
 - **72. Every step of setup has Next and Skip.** The buttons that do the step's work, and then Next, stand at the left. Skip stands alone at the right end of the same line with its `?`, plain on every step, and on a line below where it does not fit. What Next found wrong, and what Import's Connect found, stands above the buttons and may move them (rule 34). What connects one thing, such as the download client's Connect, stands with that thing. Import's one Connect asks both apps, so it stands before Next, and each app's card shows its own answer. An app that refused it does not hold Next once the other is connected (rule 60).
-  - Connect proves a connection, and Next applies what the step still holds. The spinner beside it turns meanwhile, then a check stands there, and only then the next step opens. When something fails, the step stays and says what.
-  - Next is enabled only when the step can go on as it stands, by the rule that holds a form's Save (rule 60): it has something to confirm, every required field and row is filled in, nothing is refused, no Connect in the step is still being answered, and what the step connects is connected with the values now in the fields. What is missing shows by its asterisk and its field's own state, never by a sentence. Skip always goes on.
+  - Connect proves a connection, and Next applies what the step still holds. The next step opens only after its check. When something fails, the step stays and says what.
+  - Next is enabled by the rule that holds a form's Save (rule 60); BEHAVIORS.md 8.12 lists what it waits for. What is missing shows by its asterisk and its field's own state, never by a sentence. Skip always goes on.
   - The line stays at the window's bottom on a long step.
 
   Code: `StepButtons`, `useStepNext` (`step-buttons.tsx`); `canGoOn` (`onboarding.ts`) is the one rule, `isConnected` there says whether a Connect still stands, and `StepHold` (`form-hold.tsx`) counts every refusal in the step, and every Connect with no answer yet.
@@ -242,29 +239,29 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 ## Tokens
 
-Read this before touching ui/. Colors come from the theme the setting `appearance.theme` names: each theme in ui/src/themes.json sets every color token, and ui/src/theme.ts paints it onto `:root`. The values below are Screening room's, the default. A new color token goes into every theme. Every other value is in the theme block (`:root`) of ui/src/style.css.
+Colors come from the theme the setting `appearance.theme` names: each theme in ui/src/themes.json sets every color token, and ui/src/theme.ts paints it onto `:root`. A new color token goes into every theme. Every other value is in the theme block (`:root`) of ui/src/style.css.
 
 | Role | Token | Value |
 |---|---|---|
-| Surfaces | `--page` `--sunken` `--panel` `--raised` | #080808 #0c0c0c #121212 #1b1b1b |
-| Table rows | `--row` `--row-alt` `--row-hover` | #121212 #181818 #272727 |
-| Film strip | `--film-base` `--film-frame` | #101010 #181818 |
-| Lines | `--line-faint` `--line` `--line-strong` `--line-hover` `--line-bright` | #1b1b1b #272727 #313131 #3b3b3b #464646 |
-| Show card plate | `--stack-plate` | #4b4b4b |
-| Text | `--ink` `--dim` `--faint` | #f5f5f5 #b7b7b7 #9b9b9b |
+| Surfaces | `--page` `--sunken` `--panel` `--raised` | |
+| Table rows | `--row` `--row-alt` `--row-hover` | |
+| Film strip | `--film-base` `--film-frame` | |
+| Lines | `--line-faint` `--line` `--line-strong` `--line-hover` `--line-bright` | |
+| Show card plate | `--stack-plate` | |
+| Text | `--ink` `--dim` `--faint` | |
 | Primary button | `--white` / `--black` | = `--ink` / = `--page` |
-| Selected, current, active, held | `--selected` / `--selected-ink` | #eeeeee / #0a0a0a |
-| Recommended | `--recommended` / `--recommended-ink` | #861118 / #ffffff |
-| Delete, on or error fill and edge; error text | `--red` `--error` | #bb0916 #ff6362 |
-| Error ground, error line | `--red-ground` `--red-dim` | #250a09 #581414 |
-| Pending, not applied (rule 7) | `--pending` | #f9aa60 |
+| Selected, current, active, held | `--selected` / `--selected-ink` | |
+| Recommended | `--recommended` / `--recommended-ink` | |
+| Delete, on or error fill and edge; error text | `--red` `--error` | |
+| Error ground, error line | `--red-ground` `--red-dim` | |
+| Pending, not applied (rule 7) | `--pending` | |
 | Bad value | `--bad` | = `--error` |
-| Result: the fact that decided | `--result` | #ffffff |
-| Accent: links and actions | `--accent` | #f5f5f5 |
-| Attention: look here, a difference | `--attention` | #f4c352 |
-| Success | `--success` | #aac7aa |
-| Finding row | `--finding` | #2d220f |
-| Light: progress, focus ring | `--beam` | #fff1d6 |
+| Result: the fact that decided | `--result` | |
+| Accent: links and actions | `--accent` | |
+| Attention: look here, a difference | `--attention` | |
+| Success | `--success` | |
+| Finding row | `--finding` | |
+| Light: progress, focus ring | `--beam` | |
 | Shadows | `--shadow-float` `--shadow-dialog` `--shadow-pressed` `--scrim` | tooltip and popover; dialog; a pressed button's inside; dialog backdrop |
 | Mixed from the tokens above | `--primary-press` `--row-arrived` `--selected-hover` `--selected-line` `--tag-line-filled` `--bad-line` | a pressed primary button; a row just brought; a Settings entry under the pointer; a ring on a current row; a tag's edge on a filled row; a bad tag's edge |
 | Icons | `--chevron` `--magnifier` | the select arrow; the search box's glass |
@@ -310,7 +307,7 @@ The Styles block of ui/src/style.css. A type style sets face, size and tracking;
 
 ## Adding a look
 
-Look for what is there first: a [row style](#row-styles), a [state](#states), a [fill](#fills), a [token](#tokens), a part in [components.md](components.md). A thing that is held, picked or active already has its look, and so does one that is recommended, edited, ruled out or wrong.
+Look for what is there first: a part in [components.md](components.md), then a [row style](#row-styles), a [state](#states), a [fill](#fills) or a [token](#tokens). A thing that is held, picked, recommended, edited, ruled out or wrong has its look already.
 
 When none fits, add it in the same pull request, so the reviewer sees the new line:
 
@@ -407,24 +404,24 @@ A custom property set outside the theme block.
 
 ## Exceptions
 
-Three steps of setup, two pages, four tables, six dialogs and one cover break a rule by design, and nothing else may cite them:
+These break a rule by design, and nothing else may cite them:
 
-- **Scan** (D2 and D12, rules 10, 25, 32 and 72) holds how far each Media path's scan is. The Media paths stand two to a line, with an odd last one alone at the left, since each has only its reels and one fact. The reels stand for the spinner of a running row. Two seconds after every scan ended, the paths fold into one line of what the Library holds, over one line of posters that never changes. Under them stands Issues, because that list is what the scans found. Its Import bar stays at the window's bottom, with Import in the place of Next and Continue in the place of Skip. With no Issues, Continue stands there alone, since nothing is left to apply.
+- **Scan** (D2 and D12, rules 10, 25, 32 and 72) shows how far each Media path's scan is, two to a line, since each has only its reels and one fact. The reels stand for a running row's spinner. When every scan has ended, the paths fold into one line of what the Library holds. Its Import bar has Import for Next and Continue for Skip. With no Issues, Continue stands alone, since nothing is left to apply.
 - **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
-- **Complete** (D2) credits TMDB and TheTVDB, whose data every page after it shows. Its buttons finish setup, so it has no Next and no Skip (rule 72).
-- **A Title's page** (D2) ends its left column with one line that credits TMDB and TheTVDB, since TheTVDB asks that its credit be shown to people viewing its data.
-- **Switch to Active** (D2, rules 34 and 36) says under each of its three choices what happens to the files afterwards, also that missing episodes still download and that upgrades may come with new uploads. Without that, Lock and Skip read as if downloads stop. All three buttons switch, as the page's name says, so each names only what it does with the Titles listed: the third reads Do nothing. A Title given a Profile it meets leaves the list at once, so the list and the counts always agree. A refused Profile adds its line to its own row, since a list of hundreds cannot hold that room in each.
-- **The table of each Tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. Choose has `TrackerLine` instead, a mark and a name for each on one line, with the rest in the mark's tip. A row reads a check and `2 Releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the Tracker was asked is in the words sent, an id among them.
+- **Complete** (D2) credits TMDB and TheTVDB ([why](architecture/ui.md#each-metadata-sources-credit-stands-beside-its-own-logo)). Its buttons finish setup, so it has no Next and no Skip (rule 72).
+- **A Title's page** (D2) credits them too, in one line under its left column.
+- **Switch to Active** (D2, rules 34 and 36) says under each choice what happens to the files afterwards: without that, Lock and Skip read as if downloads stop. All three buttons switch, so each names only what it does with the Titles listed. A Title given a Profile it meets leaves the list at once, so list and counts agree. A refused Profile adds its line to its own row, since hundreds of rows cannot each hold that room.
+- **The table of each Tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. A row reads a check and `2 Releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the Tracker was asked is in the words sent, an id among them.
 - **The comparison table** (D1) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
-- **The Media paths table** (D1, rules 8, 10, 15, 30, 32, 36 and 60) shows only what decides something. Name, Path and Download folder are as wide as what they hold, and Tags takes the rest: as many Tags as fit on one line, then a count whose tip has the others. A first Tag too long for the line is cut, and its tip has the whole Tag; with no room for that, the count stands alone, such as 3 Tags. With one Media path there is no Tags column and no Remove, and with no two that share a kind there is no Order and no arrow. The `?` beside its name says in two sentences how the order works. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a Media path in need of a Tag opens its dialog, and Cancel there undoes the move. One that takes neither kind says Films, shows or both among its Tags, where there is room for it. On a phone the download folder is labeled Downloads, so its path stays on the same line.
+- **The Media paths table** (D1, rules 8, 10, 15, 30, 32, 36 and 60) leaves out what decides nothing: with one Media path the Tags column and Remove, and with no two that share a kind the Order and its arrows. Tags take the room Name, Path and Download folder leave: as many as fit on one line, then a count whose tip has the rest. A first Tag too long is cut. Its `?` takes two sentences, for the order. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a Media path in need of a Tag opens its dialog, and Cancel there undoes the move. On a phone the download folder is labeled Downloads, so its path stays on the same line.
 - **The waiting Tasks** (rule 73) stand in one table for each day, whose first head is the day, such as Tomorrow, in place of Name. Only the first table names the other columns, since all of them line up.
 - **The Preview of Tag rules** (rule 34) brings the Titles whose files move to the top and highlights them when Move is turned on, since a list of hundreds would hide which ones they are.
 - **The Preview of a List** (rule 67) also counts what the List will not ask for, by reason, over the count of what it will. Its counts then add up to the list a person knows, so a short count does not read as a fault.
 - **The Media path dialog** (rule 22) names the setting `tags` as Tags, the word the table has over the same Tags.
 - **The name dialog of every other show or film** (rule 15) holds a single field, so that every row of Names of newly added files is edited one way, beside the values a name can hold and its example.
 - **Choose** (D8, rules 34 and 48) lights no held row under the pointer, since that row cannot be chosen. It puts Chosen before the name of the row clicked, beside Recommended or Same Release, so a name that filled its line takes a second one. A row is faded when it cannot be chosen, unless it is the recommended one, and one a Rule refuses that can be chosen keeps its reason unfaded. A Release that is only no better than the file held shows no reason; when none is recommended, the line over the list says why.
-- **The folder picker** (D1, rules 32 and 34) cuts a long name in a column, so that three columns fit and every row has one height; the path line, the button and the tooltip have the whole name. An empty folder and a refusal are plain text in their column, since a box there would read as a fourth column. The path line keeps its room while no folder is selected, so the first click moves no column. A path too long for its line wraps at any width, in the path line, the button and the message that names a missing folder: a path is never cut there, and what is under it moves.
-- **The cover on the way to the Library** (D2, rules 41, 53 and 75) turns the whole window to the page's own black over 1 second, with a few words and the one emoji of the UI. It stands for 2 seconds or until the Library is drawn, whichever is later. It stands in place of the spinner, so nothing half drawn shows while Bowerbird restarts.
+- **The folder picker** (D1, rules 32 and 34) cuts a long name in a column, so that three columns fit and every row has one height; the path line, the button and the tooltip have the whole name. An empty folder and a refusal are plain text in their column, since a box would read as a fourth. The path line keeps its room while no folder is selected, so the first click moves no column. A path too long for its line wraps, and what is under it moves.
+- **The cover on the way to the Library** (D2, rules 41, 53 and 75) turns the window to the page's black, with a few words and the one emoji of the UI, for at least 2 seconds and until the Library is drawn. It replaces the spinner, so nothing half drawn shows while Bowerbird restarts.
 
 What `design-check` lets through, each with its reason:
 
