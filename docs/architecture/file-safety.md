@@ -51,7 +51,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Place under a free name:** `Placer::place` gives its placing file the destination's name
 - **Starts from:** Place of every Job, where nothing is retired.
 - **Can touch:** nothing. A file at the destination fails the step.
-- **Held by:** the Media path is loaded, asked before the copy and again right before the rename. `guard::overwrite` first: nothing may be there, or only this placement's own file left by a restart, and then nothing is placed. The rename itself refuses to replace (`renameat2` `RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link and an unlink, else an empty file made only where nothing is, and a rename over it while it is still empty. A file that came after the check is kept and is a `guard` Step.
+- **Held by:** the Media path is loaded, asked before the copy and again right before the rename. `guard::overwrite` first: nothing may be there, or only this placement's own file left by a restart, and then nothing is placed. The rename itself [never replaces](#placing-never-replaces-except-the-old-file-under-the-same-name-in-one-rename). A file that came after the check is kept and is a `guard` Step.
 - **Tests:**
   - `placer`: `a_file_already_at_the_destination_is_never_replaced`, `without_a_noreplace_rename_it_links_and_still_never_replaces`, `with_neither_it_is_placed_and_still_never_replaces`
   - `a_file_put_at_the_destination_after_the_check_is_kept`
@@ -70,7 +70,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Replace a film's pieces under their names:** `Engine::replace_pieces` → `guard::replace_all`
 - **Starts from:** Place of a Job whose new pieces take the old pieces' names.
 - **Can touch:** those pieces.
-- **Held by:** each new piece waits under its placing name until every piece is placed. Then the Media path is checked loaded once more, and every old piece as `replace` does, before any is renamed over.
+- **Held by:** the pieces are replaced [all or none](#a-films-pieces-replace-the-old-pieces-all-or-none). Before any is renamed over, the Media path is checked loaded once more, and every old piece as `replace` does.
 - **Tests:** `pieces.rs`: `an_upgrade_in_pieces_under_the_same_names_replaces_both_or_neither`
 
 ### Removing what a person asks to remove
@@ -210,17 +210,11 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Held by:** created with `create_new`, removed through `confined`. A crash's leftovers are removed only by that exact shape, and never one of this process's own. Nothing is written on a read-only mount.
 - **Tests:** `placer`: `a_probe_leaves_nothing_and_always_copies`, `a_probe_says_a_disk_cannot_move_files_only_without_a_noreplace_rename`, `a_probe_removes_only_its_own_leftovers`; `shadow_read_only.rs`: `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
 
-**A placement's placing file:** `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>`
-- **Starts from:** each Placement. The Placer first removes one the same Job left there.
-- **Can touch:** that file.
-- **Held by:** `confined` to the destination's folder. The name holds the Job's id, unique to this database, and only the Job placing now uses it.
+**A placing file:** `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>`, and `Engine::remove_placing_leftovers`
+- **Starts from:** each Placement, which first removes one the same Job left there. Also the Job worker's start, before it places anything, for what a crash left.
+- **Can touch:** that file, or the paths in table `placing`.
+- **Held by:** `confined` to the file's folder. Only a file, not a folder, whose name is exactly the recorded id's placing name ([why it is recorded first](#a-placing-file-is-named-for-its-job-and-recorded-before-it-is-written)).
 - **Tests:** `placer`: `placing_again_replaces_only_its_own_leftover`; `a_restart_removes_what_a_crash_left_while_placing_and_nothing_else`
-
-**Placing files a crash left:** `Engine::remove_placing_leftovers`
-- **Starts from:** the Job worker's start, before it places anything.
-- **Can touch:** paths in table `placing`.
-- **Held by:** `confined` to the file's folder. Only a file, not a folder, whose name is the recorded id's placing name. The row is written before the file and dropped once the file is gone.
-- **Tests:** `a_restart_removes_what_a_crash_left_while_placing_and_nothing_else`
 
 ### Bowerbird's own folders
 
@@ -274,7 +268,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 ## Placing without losing a file
 
 ### Placing never replaces, except the old file under the same name, in one rename
-**Chose:** a rename that fails on an existing name, else a hard link then an unlink. Where the filesystem has neither, as exFAT on macOS, an empty file takes the name first, which fails on an existing one, and the new file is renamed over it while it is still empty. An upgrade under the old file's name writes and syncs the placing file. Then the Guard checks the old file's inode and renames the new one over it.
+**Chose:** a rename that fails on an existing name (`RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link then an unlink. Where the filesystem has neither, as exFAT on macOS, an empty file takes the name first, which fails on an existing one, and the new file is renamed over it while it is still empty. An upgrade under the old file's name writes and syncs the placing file. Then the Guard checks the old file's inode and renames the new one over it.
 **Over:** deleting the old file, then naming the new one; renaming the old one aside first.
 **Because:** a rename replaces in one step, so the name holds the old file or the whole new one. A failed copy, sync or rename, or a crash at any point, keeps the old file. Deleting first lost both files when the rename after it failed. A file a person put there after the check is a different inode and is kept. Between the inode check and the rename a person's file could still be replaced; `guard::delete` has the same short gap, and so has the empty file. A crash between making it and the rename leaves it there: it is kept, and the next placement says the name is taken.
 **Revisit if:** that gap matters: an exchange rename (`RENAME_EXCHANGE`, macOS `RENAME_SWAP`), then a check of what came out, closes it.
