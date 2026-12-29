@@ -13,25 +13,25 @@ It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpacker
 <details>
 <summary>More pages</summary>
 
-Auto tagging, webhooks, cleanups and more through automations.
+Tagging, webhooks, cleanup
 
 ![The Automations page: when each one runs, what it checks and what it does](docs/previews/pictures/automations.webp)
 
-Change the profile, place and lock of many titles at once.
+Edit many titles at once
 
 ![The Organize Library page: a table of titles with their profile and place](docs/previews/pictures/organize.webp)
 
-Set the quality you want and how large a file can be.
+Quality and size
 
 ![The Tuner's profiles: sizes and a bar for each level](docs/previews/pictures/profiles.webp)
 
-See the size of each title against its target.
+Size against target
 
 ![A show's page: the size of its episodes against the target](docs/previews/pictures/title.webp)
 
-Bring your library and settings over from Radarr and Sonarr.
+Import from Radarr and Sonarr
 
-![Setup bringing in the films of Radarr and the shows of Sonarr](docs/previews/pictures/import.webp)
+![Setup's fourth step: two reels for each Media path, turning while its files are scanned](docs/previews/pictures/import.webp)
 
 </details>
 

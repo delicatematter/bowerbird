@@ -1,4 +1,8 @@
 // The pictures: which page, what is pressed first, and which part of it is kept.
+import { execFileSync } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { configOf } from "../demo/seed.mjs";
 import { LACKING } from "./standins.mjs";
 
 const wait = () => new Promise((next) => setTimeout(next, 1000));
@@ -8,7 +12,7 @@ const titled = (name) => ({ titles }) => `/titles/${titles.find((title) => title
 const page = (below = 40) => `() => { const main = document.querySelector("main"); let end = 0; for (const one of main.querySelectorAll("*")) { const box = one.getBoundingClientRect(); if (box.width && box.height && one.childElementCount === 0) end = Math.max(end, box.bottom + scrollY); } return { x: 0, y: 0, width: innerWidth, height: Math.ceil(end) + ${below} }; }`;
 /** The pictures beside the Library's are all as high, for their width. It ends each between two rows. */
 const HIGH = 697 / 1512;
-/** From `top` down: the header is left out, because it repeats on every page. */
+/** From `top` down: the header is left out where the page fills the picture without it, because it repeats on every page. */
 const from = (top) => `() => ({ x: 0, y: ${top}, width: 1512, height: ${1512 * HIGH} })`;
 /** The width of a page of Settings without its menu. */
 const SETTINGS = 1214;
@@ -79,26 +83,44 @@ async function connect(on) {
   await on.run("document.activeElement.blur()");
 }
 
-/** Starts the import from Radarr and Sonarr, and stops the shows about half way. */
-async function importing(on, { others }) {
-  await on.until(`!!document.querySelector('[aria-label="Radarr url"]')`, "the Import step");
-  if (!(await on.run(`!!document.querySelector(".import-step .reels")`))) {
-    others.hold();
+/** Goes through setup up to its Media paths. */
+async function toMediaPaths(on) {
+  const step = (name) => on.until(`location.search.includes("${name}")`, `the step ${name}`);
+  await on.until("!!document.querySelector('.onboarding')", "setup");
+  if (!(await on.run("location.search.includes('paths')"))) {
     await connect(on);
     await on.run(press("Next"));
+    await step("client");
+    await on.until(`!!document.querySelector('input[placeholder="http://qbittorrent:8080"]')`, "the client step");
+    await on.run(type('input[placeholder="http://qbittorrent:8080"]', "http://qbittorrent:8080"));
+    await on.run(press("Connect"));
+    await on.until(`![...document.querySelectorAll("button")].find((one) => one.textContent.trim() === "Next").disabled`, "the client to answer");
+    await on.run(press("Next"));
+    await step("paths");
   }
-  await on.until(`document.querySelectorAll(".import-step .reels").length === 2 && !/^(\\d+) of \\1$|^0 of/.test([...document.querySelectorAll(".import-step .progress .figure")].at(-1).textContent)`, "the import to be under way");
+  await on.until("!!document.querySelector('.paths-step table')", "the Media paths");
 }
 
-/** The same step once all of it is in. */
-async function imported(on, app) {
-  await on.until(`!!document.querySelector(".import-step")`, "the Import step");
-  if ((await app.call("import_get")).started_at === null) await importing(on, app);
-  app.others.release();
-  while ((await app.call("import_get")).running) await wait();
-  await on.go(`${app.url}/start?step=import`);
-  await on.until(`document.querySelectorAll(".import-step table").length === 2 && !document.querySelector(".import-step .reels")`, "the import to end");
-  await on.run("document.activeElement.blur()");
+/**
+ * Setup's fourth step while the reels turn. The scan of the demo's small Library is over in a blink, so a film's .nfo
+ * is a pipe nobody writes to: the scan waits there, half way through the films, which come last.
+ */
+async function scanning(on, { call, media, url }) {
+  if (!(await call("media_path_list")).media_paths.length) {
+    await toMediaPaths(on);
+    const films = join(media, "films");
+    const names = readdirSync(films).sort();
+    execFileSync("mkfifo", [join(films, names[Math.floor(names.length * 0.55)], "movie.nfo")]);
+    const { media_paths } = configOf(media);
+    const last = ({ id }) => id === "films";
+    const { errors } = await call("settings_save", { config: [{ kind: "library", id: "library", item: { media_paths: [...media_paths.filter((one) => !last(one)), ...media_paths.filter(last)] } }] });
+    if (errors?.length) throw new Error(`the Media paths were refused: ${JSON.stringify(errors)}`);
+    for (let i = 0; !(await call("media_path_list")).media_paths.at(-1).progress?.done; i++, await wait()) if (i === 60) throw new Error("the scan does not wait at the films");
+  }
+  await on.go(`${url}/start?step=scan`);
+  await on.until(`document.querySelectorAll(".scan-paths .reels").length === 5`, "the reels");
+  // It says the same scan again, over the steps.
+  await on.run(`{ const sheet = new CSSStyleSheet(); sheet.replaceSync(".task-bar { display: none; }"); document.adoptedStyleSheets.push(sheet); }`);
 }
 
 /** The pictures leave these out: an entry of the header, and a column of the Media paths. */
@@ -115,26 +137,10 @@ export const SHOTS = [
   { name: "activity", path: "/activity", clip: page() },
   { name: "compare", mode: "shadow", path: "/compare", clip: page() },
   { name: "setup-import", mode: "setup", path: "/start?step=import", prepare: connect, clip: page() },
-  { name: "import", published: true, mode: "setup", path: "/start?step=import", prepare: importing, clip: from(120) },
-  { name: "setup-imported", mode: "setup", path: "/start?step=import", prepare: imported, clip: page() },
-  { name: "setup-media-paths", mode: "setup", path: "/start?step=paths", clip: page(), prepare: async (on, { others }) => {
-    const step = (name) => on.until(`location.search.includes("${name}")`, `the step ${name}`);
-    others.release();
-    await on.until("!!document.querySelector('.onboarding') && location.search.includes('step')", "setup");
-    if (await on.run("location.search.includes('import')")) {
-      await connect(on);
-      await on.run(press("Next"));
-      await step("client");
-    }
-    if (await on.run("location.search.includes('client')")) {
-      await on.until(`!!document.querySelector('input[placeholder="http://qbittorrent:8080"]')`, "the client step");
-      await on.run(type('input[placeholder="http://qbittorrent:8080"]', "http://qbittorrent:8080"));
-      await on.run(press("Connect"));
-      await on.until(`![...document.querySelectorAll("button")].find((one) => one.textContent.trim() === "Next").disabled`, "the client to answer");
-      await on.run(press("Next"));
-      await step("paths");
-    }
-    await on.until("!!document.querySelector('.paths-step table')", "the Media paths");
+  // The last: it brings the Titles in.
+  { name: "setup-media-paths", mode: "setup", path: "/start?step=paths", clip: page(), prepare: async (on) => {
+    await toMediaPaths(on);
     await on.run("document.activeElement.blur()");
   } },
+  { name: "import", published: true, mode: "scan", path: "/start", prepare: scanning, clip: from(0) },
 ];
