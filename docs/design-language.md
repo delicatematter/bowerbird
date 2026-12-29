@@ -151,7 +151,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 ## Editing and saving
 
-- **7. An edited row carries the edited mark in `--pending`.** A change that is pending and not applied is marked so on every page: the edited mark of a row or a cell, and a count of pending changes. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
+- **7. An edited row carries the edited mark in `--pending`.** A change that is pending and not applied is marked so on every page: the edited mark of a row or a cell, and a count of pending changes. An error stays told apart by its word and its box. A page saves the way every other Settings page saves. In a list in view mode, a row's tick or switch and its order arrows save at once ([B5](behavior-principles.md#b5-only-what-you-asked)). Where the same table is in an edit view, nothing applies until Save.
   Code: `FieldEditor` (`.field.changed`); the color is `--pending` (`style.css`), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (`fields.tsx`) and `SaveCancel` (`save-cancel.tsx`).
 - **57. A Save or Apply says how its request goes.** Every such button does it the same way.
   - The button reads `Saving…` or `Applying…` and cannot be pressed until the request answers.

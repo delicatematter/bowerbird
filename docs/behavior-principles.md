@@ -37,6 +37,7 @@ An action does what it says, and starts nothing else that the page did not name.
 
 - **Means:** Connect tests and saves nothing. Edits stay on the page until Save. A new Tag moves no file, and turning on one season does not search the others.
 - **Not:** A save that quietly works through the whole Library. An automation that undoes its old Tags when you change it.
+- **Exception:** In a list in view mode, a row's tick or switch and its order arrows save at once, because that one click is the whole change and a Save button would only add a step. Where the same table is in an edit view, nothing applies until Save.
 
 ## B6. Big changes show first
 
