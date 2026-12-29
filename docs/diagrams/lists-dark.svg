@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 270" width="880" height="270" role="img" aria-label="A run reads a List every hour, or when it is saved. When the List gives no answer, nothing changes. An entry with no id is passed over. One whose Title is here already, or was removed or canceled here, gets the List noted on that Title, and nothing else changes. One that Radarr or Sonarr kept off its lists is not asked for. Any other is added and wanted, with the Profile and Tags of the List.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="30" width="150" height="46" rx="2" class="b"/>
+<text x="95" y="48.5" class="n" text-anchor="middle">read the List</text>
+<text x="95" y="64.5" class="t" text-anchor="middle">hourly, or at a save</text>
+<rect x="220" y="30" width="110" height="46" rx="2" class="b"/>
+<text x="275" y="57.5" class="n" text-anchor="middle">has an id?</text>
+<rect x="380" y="30" width="130" height="46" rx="2" class="b"/>
+<text x="445" y="48.5" class="n" text-anchor="middle">is it here?</text>
+<text x="445" y="64.5" class="t" text-anchor="middle">by id, never name</text>
+<rect x="560" y="30" width="120" height="46" rx="2" class="b"/>
+<text x="620" y="48.5" class="n" text-anchor="middle">kept off?</text>
+<text x="620" y="64.5" class="t" text-anchor="middle">in Radarr, Sonarr</text>
+<rect x="730" y="30" width="130" height="60" rx="2" class="b"/>
+<text x="795" y="48.5" class="n" text-anchor="middle">add it, wanted</text>
+<text x="795" y="64.5" class="t" text-anchor="middle">the List's</text>
+<text x="795" y="78.5" class="t" text-anchor="middle">Profile and Tags</text>
+<path d="M170,53L220,53" class="l g" marker-end="url(#g)"/>
+<path d="M330,53L380,53" class="l g" marker-end="url(#g)"/>
+<text x="352" y="46" class="t" text-anchor="middle">yes</text>
+<path d="M510,53L560,53" class="l g" marker-end="url(#g)"/>
+<text x="532" y="46" class="t" text-anchor="middle">no</text>
+<path d="M680,53L730,53" class="l g" marker-end="url(#g)"/>
+<text x="702" y="46" class="t" text-anchor="middle">no</text>
+<path d="M95,76L95,140" class="l r"/>
+<path d="M87,140H103" class="l rs"/>
+<text x="105" y="112" class="t">no answer</text>
+<text x="95" y="158" class="t" text-anchor="middle">nothing changes</text>
+<path d="M275,76L275,140" class="l r"/>
+<path d="M267,140H283" class="l rs"/>
+<text x="285" y="112" class="t">no</text>
+<text x="275" y="158" class="t" text-anchor="middle">passed over</text>
+<path d="M620,76L620,140" class="l r"/>
+<path d="M612,140H628" class="l rs"/>
+<text x="630" y="112" class="t">yes</text>
+<text x="620" y="158" class="t" text-anchor="middle">not asked for</text>
+<path d="M445,76L445,140" class="l" marker-end="url(#a)"/>
+<text x="455" y="104" class="t">yes, or was</text>
+<text x="455" y="118" class="t">taken away</text>
+<rect x="365" y="140" width="160" height="46" rx="2" class="b"/>
+<text x="445" y="158.5" class="n" text-anchor="middle">note the List on it</text>
+<text x="445" y="174.5" class="t" text-anchor="middle">nothing else changes</text>
+<path d="M20,226h40" class="l g"/>
+<text x="68" y="230" class="t">goes on</text>
+<path d="M20,248h40" class="l r"/>
+<text x="68" y="252" class="t">asks for nothing</text>
+</svg>

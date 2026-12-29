@@ -82,7 +82,7 @@ A Want reuses the Title, film or show, whatever Wants held it before.
 **Revisit if:** two Wants need to share one Title.
 
 ### A Selection names whole seasons
-**Chose:** a Selection is every Part, or season numbers (and `seasonless`). An ask naming single episodes is refused. Older Wants that name episodes are rewritten once at open (BEHAVIORS.md 1.3).
+**Chose:** a Selection is every Part, or season numbers (and `seasonless`). An ask naming single episodes is refused (BEHAVIORS.md 1.3). Older Wants that name episodes are rewritten to whole seasons once at open.
 **Over:** single Part numbers beside the seasons; rounding up to the whole season; leaving the stored lists to be read forever.
 **Because:** people ask for a full season or nothing. Rounding up would download what nobody asked for, and a list read forever keeps the per-episode code. They are season numbers, not ids, since a Want can be scoped before any Part exists.
 **Revisit if:** people need one episode of a season often enough to ask for it.

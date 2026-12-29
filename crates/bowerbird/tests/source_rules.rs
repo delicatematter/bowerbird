@@ -1607,7 +1607,6 @@ fn every_link_between_docs_resolves() {
     for name in [
         "README.md",
         "BEHAVIORS.md",
-        "IDEAS.md",
         "INVARIANTS.md",
         "AGENTS.md",
         "local/README.md",
