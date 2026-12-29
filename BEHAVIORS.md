@@ -1991,7 +1991,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A file of another size under the same name is taken in as a new file.
   - A file put back where an upgrade deleted one is also new.
 
-  A media path whose disk is not mounted is a mistake, never a deletion. A media path is loaded when its folder reads and at least one media file recorded there is on the disk. One with nothing recorded is loaded when its folder reads. It does not matter how many of the files are gone, while one is left. A file of a film or episode that Sonarr or Radarr replaced on the same media path counts as left. [What happens while a disk is not mounted](docs/unmounted-disk.html) shows it all.
+  A media path whose disk is not mounted is a mistake, never a deletion. A media path is loaded when its folder reads and at least one media file recorded there is on the disk. One with nothing recorded is loaded when its folder reads. It does not matter how many of the files are gone, while one is left. A file of a film or episode that Sonarr or Radarr replaced on the same media path counts as left.
 
   While a media path is not loaded, the other media paths work as usual, and on this one:
   - A scan marks nothing gone. Its files read not found beside their film or show, unless the folder is there but cannot be read.

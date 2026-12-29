@@ -286,6 +286,9 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 ### One rule, read from the disk, says a media path is loaded: for the scan, the guard and starting a download
 **Chose:** a media path is loaded when its folder lists and one media file recorded there is on disk (`absent.rs`). With nothing recorded, the folder alone decides. The file found last is tried first, so a healthy media path costs one existence check. The answer (`Looks`) stands 30 seconds, and an hour for starting a download. The placer asks again right before the final name, whatever the last answer was.
+- **No answer:** before placing or starting a download, a disk that gives none in 30 seconds counts as not loaded.
+- **How often the disk is read:** a start reads one file and tests that the folder can be written. If the file found last is gone, the others are tried until one is found. Once a media path is not loaded, its folder is read only by a scan, or before a file is placed, replaced, moved or deleted on any media path.
+
 **Over:** an empty folder as the only sign; a share of files that may be missing; a marker file in the media path; the filesystem's id.
 **Because:** one stray file in a bare mount point made the folder read as not empty, and a new file was then written under the mount. A share refuses deletions a person meant. A person may delete a marker file, and a network or union mount gives no steady id. The recorded files are facts Bowerbird already has. Every new media path starts empty and has nothing to lose.
 **Revisit if:** a union filesystem loses one branch and its files read gone while another branch still holds one.
