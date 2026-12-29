@@ -118,7 +118,7 @@ const FACTS: [Facts; 4] = [
         rating: 8.4,
         votes: 2_000,
         seasons: &[2022, 2025],
-        detail: "Continuing",
+        detail: "Ongoing",
         release: ("Severance.S02E01.2160p.WEB-DL.H.265-GROUP", 5.0, 1),
         held: (true, true, Some(2), 5),
         total: 19,

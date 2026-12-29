@@ -4,6 +4,7 @@ import { ButtonSecondary } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
 import { Empty, ErrorBox, KindMark, Loading, useLoad } from "../common";
 import { type LiveMessage, useNow } from "../live";
+import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
@@ -37,7 +38,13 @@ export function Cleanup() {
   if (list.items.length === 0) return <Empty title="Nothing marked for cleanup" />;
   return (
     <>
-      <ListHead title="Pending" />
+      <ListHead
+        title={
+          <>
+            Pending <Help tip="cleanup.pending" about="Pending" />
+          </>
+        }
+      />
       <ColumnTable columns={COLUMNS} className="stack">
         <thead>
           <TableRow rowStyle="head">
@@ -45,7 +52,7 @@ export function Cleanup() {
             <th>Size</th>
             <Th tip="cleanup.added">Added</Th>
             <th>Marked for cleanup</th>
-            <th>Deletion</th>
+            <Th tip="cleanup.keep">Deletion</Th>
             <th />
           </TableRow>
         </thead>
