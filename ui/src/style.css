@@ -7207,6 +7207,8 @@ td .compare-title .fold {
 
 .organizer-card {
   position: relative;
+  /* Its own layers stay inside it, under the search results that hang from the header. */
+  isolation: isolate;
 }
 
 .organizer-tools[data-over] {
