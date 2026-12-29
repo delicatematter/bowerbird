@@ -69,16 +69,6 @@ export function sizesFor(got: TitleReadOutput, profile: ProfileSummary) {
   return { held, level, sizes: show && at.target !== null ? { ...at, target: Number(at.target.toPrecision(2)) } : at };
 }
 
-/** The size each Profile aims for on this Title, for its Preview. */
-export function useAim(got: TitleReadOutput): (profileId: string) => string | undefined {
-  const choices = useChoices();
-  return (profileId) => {
-    const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
-    const target = profile && sizesFor(got, profile)?.sizes.target;
-    return target ? sizeLabel(target) : undefined;
-  };
-}
-
 /** What each Profile aims for here, beside its name: "2160p, 7.8 GB an episode". */
 export function useSizeBrief(got: TitleReadOutput): (profileId: string) => string | undefined {
   const choices = useChoices();

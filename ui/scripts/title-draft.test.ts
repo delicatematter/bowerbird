@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { STATES } from "../src/states.ts";
-import { changesOf, draftedWords, looksInput, needsProfile, newEpisodesOn, partlyWanted, pending, refusedKeys, saveInput, searchLine, seasonDeleted, seasonEdited, seasonNote, seasonPicked, seasonSelected, seasonUndone, seasonWanted, settingsOf, tagAdded, tagRemoved, unsent, wantedAfter, type TitleEdits } from "../src/title-draft.ts";
-import type { SaveLooks, TitleReadOutput, TitleUpdateOutput, TitleSeason } from "../src/types.ts";
+import { changesOf, deletesFiles, draftedWords, looksInput, needsProfile, newEpisodesOn, partlyWanted, pending, refusedKeys, saveInput, searchesSaid, seasonDeleted, seasonEdited, seasonNote, seasonPicked, seasonSelected, seasonUndone, seasonWanted, stillRefused, tagAdded, tagRemoved, unsent, wantedAfter, type TitleEdits } from "../src/title-draft.ts";
+import type { SaveLooks, TitleReadOutput, TitleSeason } from "../src/types.ts";
 import { numbersIn } from "./numbers-in.ts";
 
 const season = (n: number, more: Partial<TitleSeason> = {}) => ({ season: n, wanted: true, airing: false, parts_available: 30, parts_out_all: 30, parts_total: 30, ...more }) as TitleSeason;
@@ -64,7 +64,6 @@ test("a Release chosen for a season wants it, over a drafted untick or deletion"
   const fresh = pending(show, seasonPicked(show, {}, 11, pack));
   assert.deepEqual(saveInput(show.title, fresh), { title_id: "title_x", release_names: ["Pack"] }, "the pick itself wants its season");
   assert.equal(seasonWanted(show, fresh, 11), true);
-  assert.equal(settingsOf(show, fresh, { title: show.title, looks: null })[0].after, "Wanted, 30 of 30");
   const deleted = seasonEdited(seasonSelected(show, {}, half, false), 12, { delete: true });
   assert.deepEqual(pending(show, seasonPicked(show, deleted, 12, pack)).seasons, { 12: { release: pack } });
   assert.deepEqual(pending(show, seasonPicked(show, { seasons: { 11: { delete: true } } }, 11, pack)).seasons, { 11: { release: pack } });
@@ -137,39 +136,27 @@ test("wanting something takes a Profile, saved or drafted", () => {
   assert.notEqual(seasonNote(half, { wanted: true }, false), seasonNote(half, { wanted: true }));
 });
 
-test("Preview says what is searched in one line", () => {
-  const line = (seasons: number[]) => searchLine({ search: { seasons, waits: null }, title: film.title } as TitleUpdateOutput);
-  assert.deepEqual(numbersIn(line([12, 11])), ["11", "12"]);
-  assert.deepEqual(numbersIn(line([11, 12, 13, 14, 15, 16, 17])), ["7"], "many are counted, not listed");
-  assert.match(line([]) ?? "", /Digger \(2026\)$/);
-  assert.equal(searchLine({ search: null, title: film.title }), undefined);
+test("a new match says what is searched for it", () => {
+  const match = { name: "Juror #2", year: 2024 };
+  assert.deepEqual(numbersIn(searchesSaid([12, 11], match)), ["11", "12"]);
+  assert.deepEqual(numbersIn(searchesSaid([11, 12, 13, 14, 15, 16, 17], match)), ["7"], "many are counted, not listed");
+  assert.match(searchesSaid([], match), /Juror #2 \(2024\)$/);
 });
 
-test("Preview's settings show each as it is and as it will be", () => {
-  const edits: TitleEdits = { newEpisodes: false, tags: { added: ["comedy"], removed: ["latenight"] }, seasons: { 12: { wanted: false, delete: true }, 11: { wanted: true }, 13: { release: { name: "Pack", sizeText: "9 GB" } } } };
-  assert.deepEqual(settingsOf(show, edits, { title: { tags: ["comedy"] }, looks: null }), [
-    { name: "Tags", tags: { removed: ["latenight"], added: ["comedy"], kept: [] } },
-    { name: "Season 12", now: "Wanted, 15 of 30", after: `Not wanted, 0 of 30 · ${seasonNote(half, { delete: true })}` },
-    { name: "Season 11", now: "Not wanted, 30 of 30", after: "Wanted, 30 of 30" },
-    { name: "New episodes", now: "On", after: "Off" },
-  ]);
+test("a refusal goes once its own edit changes, and stays through any other", () => {
+  const of: TitleEdits = { move: { to: "films" } as TitleEdits["move"], seasons: { 12: { wanted: false, delete: true } } };
+  const refused = { move: "Read-only", "season.12": "Not loaded" };
+  // Each render builds the edits anew: equal ones are the same edit.
+  assert.deepEqual(stillRefused(refused, of, structuredClone({ ...of, locked: true })), refused);
+  assert.deepEqual(stillRefused(refused, of, { ...of, move: undefined }), { "season.12": "Not loaded" });
+  assert.deepEqual(stillRefused(refused, of, { ...of, seasons: { 12: { wanted: false } } }), { move: "Read-only" });
 });
 
-test("Preview lists the Tags a new match brings, and counts a season not out yet whole", () => {
-  const match = { name: "Juror #2", year: 2024 } as TitleEdits["match"];
-  assert.deepEqual(settingsOf(film, { match }, { title: { tags: ["thriller", "2020s"] }, looks: null }), [
-    { name: "Match", now: "Digger (2026)", after: "Juror #2 (2024)" },
-    { name: "Tags", tags: { removed: [], added: ["thriller", "2020s"], kept: [] } },
-  ]);
-  const silo = { ...show, seasons: [season(4, { wanted: false, parts_available: 0, parts_out_all: 0, parts_total: 10 })] };
-  const after = (group: TitleSeason, wanted: boolean) => settingsOf({ ...silo, seasons: [group] }, { seasons: { 4: { wanted } } }, { title: show.title, looks: null })[0].after;
-  assert.equal(after(silo.seasons[0], true), `Wanted, 0 of 10 · ${seasonNote(silo.seasons[0], { wanted: true })}`);
-  assert.equal(after(season(4, { parts_available: 0, parts_total: 10 }), false), "Not wanted, 0 of 30", "said once");
-});
-
-test("Preview names the size a Profile aims for", () => {
-  const aim = (id: string) => ({ "2160p": "17.8 GB", "1080p": "5.35 GB" })[id];
-  assert.deepEqual(settingsOf(film, { profile: "1080p" }, { title: film.title, looks: null }, aim), [{ name: "Profile", now: "2160p, near 17.8 GB", after: "1080p, near 5.35 GB" }]);
+test("only a save that deletes files asks first", () => {
+  assert.equal(deletesFiles(seasonDeleted(show, {}, half)), true);
+  assert.equal(deletesFiles(seasonUndone(seasonDeleted(show, {}, half), half)), false);
+  const every: TitleEdits = { profile: "2160p", locked: true, newEpisodes: false, tags: { added: ["a"], removed: [] }, move: { to: "films" } as TitleEdits["move"], match: { name: "Juror #2" } as TitleEdits["match"], seasons: { 11: { wanted: true }, 12: { wanted: false }, 13: { release: { name: "Pack", sizeText: "9 GB" } } } };
+  assert.equal(deletesFiles(every), false);
 });
 
 const looks = (more: Partial<SaveLooks> = {}): SaveLooks => ({ missing: 0, better: 0, better_seasons: [], seeks: null, not_searched: null, ...more });

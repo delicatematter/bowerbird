@@ -90,7 +90,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - For a film with no file, turn off Wanted.
   - For a show, untick every season and turn off New episodes.
 
-  Preview names the downloads that will stop.
+  Before you save, the page names the downloads that will stop.
 
   A running download of a canceled request stops at once, an upgrade included. It is removed from the download client with its files (5.1), unfinished ones too. Until then, the pages show it as Stopping. While a finished download is moving into the library, the cancel is refused (5.15). A finished one that reads No place can be canceled, and then follows its tracker's seeding rule (5.8).
 
@@ -300,7 +300,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Media path shows where the files are: the whole path of a film's file, or a show's folder. With no file it shows where the next one goes. You can always change it (8.33). A show also has its list of seasons (1.3). There, each held episode shows its quality, such as `720p TV`, and reads In Library until a better file downloads.
 
-  Changes wait on the page, marked as changed, until you press Preview and then Save (1.40). On a phone, the bar with these buttons stays at the bottom of the screen. Search, Cancel on a download, Remove, Forget and search on a refused release, and Want it again beside an incomplete file act at once.
+  Changes wait on the page, marked as changed, until you press Save (1.40). On a phone, the bar with these buttons stays at the bottom of the screen. Search, Cancel on a download, Remove, Forget and search on a refused release, and Want it again beside an incomplete file act at once.
 
   Search and a film's Choose stay in their place, and are off with the reason in their tooltip when they cannot act. On a show, Search asks for every wanted season. When a search starts nothing, it says why. It says Already running only when nothing else stopped the search.
 
@@ -308,30 +308,31 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Last search says why nothing was taken. Refused releases are listed below, each with Forget and search (7.11). A done request offers neither this nor Forget and search again.
   - Tests: `ask_again_offers_the_scope_a_canceled_want_had` (`crates/bowerbird-engine/tests/asked_again.rs`); `ui/scripts/title-draft.test.ts`, `ui/scripts/want-actions.test.ts`, `ui/scripts/words.test.ts`
-  - Code: `offers`, `searchOff` (`ui/src/want-actions.ts`), `wantedWords` (`ui/src/words.ts`), `sizesFor` (`ui/src/size-slider.tsx`); `WantRecord::keep_canceled`, `with_ask_again` (`bowerbird-wants/src/want.rs`); `AskAgain` (`ui/src/ask-again.tsx`); `TitleLines` (`ui/src/title-lines.tsx`); `CancelDownload` (`ui/src/cancel-download.tsx`); `TitlePage`, `Drafted` (`ui/src/pages/TitlePage.tsx`); `TitleSide` (`ui/src/title-side.tsx`); `TitlePreviewDialog` (`ui/src/title-preview.tsx`); `saveInput` (`ui/src/title-draft.ts`); `WantAddress` (`ui/src/App.tsx`)
+  - Code: `offers`, `searchOff` (`ui/src/want-actions.ts`), `wantedWords` (`ui/src/words.ts`), `sizesFor` (`ui/src/size-slider.tsx`); `WantRecord::keep_canceled`, `with_ask_again` (`bowerbird-wants/src/want.rs`); `AskAgain` (`ui/src/ask-again.tsx`); `TitleLines` (`ui/src/title-lines.tsx`); `CancelDownload` (`ui/src/cancel-download.tsx`); `TitlePage`, `Drafted` (`ui/src/pages/TitlePage.tsx`); `TitleSide` (`ui/src/title-side.tsx`); `saveInput` (`ui/src/title-draft.ts`); `WantAddress` (`ui/src/App.tsx`)
 - **1.37** You cannot ask for anything while the Library has no media path. Every way of asking is refused: the search, a film's or show's page, an agent and an import. The refusal says to add a media path in Settings > Storage. The add dialog reads No Media path, links to Settings > Storage, and its add button stays off.
   - Tests: `title_create_is_refused_while_no_media_path_takes_the_title` (`crates/bowerbird-engine/tests/no_media_path.rs`); `an_import_is_refused_while_no_media_path_exists` (`crates/bowerbird-compare/tests/no_media_path.rs`)
   - Code: `no_media_path_at_all`, `unplaceable_of` (`bowerbird-library/src/media_path_storage.rs`); `Shared::refuse_with_no_media_path` (`bowerbird-compare/src/import/operations.rs`); `AddDialog` (`ui/src/search.tsx`)
 - **1.40** You can change several things of a film or show and save them together (`title_update`). They are its match, tags, profile, Locked, wanted seasons, new episodes, media path, picked releases and seasons to delete (1.41). Nothing happens until you save.
 
-  Preview first says only what the save will do. It asks no tracker and changes nothing. It lists:
+  Save makes the changes at once. Only a save that deletes files of a season asks first. It names the seasons, their folders, and how many files and how much space go, and its button reads Save and delete.
+
+  An agent can ask for a plan first. The plan asks no tracker and changes nothing. It says:
   - what is searched for once saved. A new profile, a new match, Locked turned off, or a film or season turned on searches by itself, and cannot be saved without it (2.8, 2.10).
   - what moves, from where to where
-  - what is deleted, and the button then reads Save and delete
+  - what is deleted
   - which downloads stop
   - which running downloads a new profile rules out (2.13), and that each is removed with its files once another release that fits is found
-  - which settings change, with the tags a new match brings
-  - what the page says each edit does, such as Larger files wanted for 3 episodes once saved, or Searches 8 missing episodes on a season
+  - the film or show as it would be saved, with the tags a new match brings
 
-  The page and Preview say only what the request will look for once saved. A held season you do not want is not counted. Smaller or larger is said only of files at the profile's top level. Any other file is looked for as better, and so is one that already meets the profile when the save searches for it (3.3). When nothing can be searched, they say why instead, such as No Tracker.
+  Beside a change, the page says what the save will look for, such as Larger files wanted for 3 episodes once saved, or Searches 8 missing episodes on a season. A line under the settings, Once saved, names what a new match searches for, the running downloads the save stops, with a likely hit and run (5.47), and those a new profile rules out (2.13). Save stays off until the page has worked this out for the newest change. The page and the plan say only what the request will look for once saved. A held season you do not want is not counted. Smaller or larger is said only of files at the profile's top level. Any other file is looked for as better, and so is one that already meets the profile when the save searches for it (3.3). When nothing can be searched, they say why instead, such as No Tracker.
 
-  One refused change refuses the whole save. Preview names each refused change and why. A picked release cannot be saved together with a new match, because it was listed for the old one.
+  One refused change refuses the whole save. The page says why under each refused change as soon as you make it, and Save stays off until you change or undo it. A fault that may pass, such as a metadata source that does not answer, is said only once you save. A picked release cannot be saved together with a new match, because it was listed for the old one.
 
-  Nothing can be wanted without a profile. The page marks Profile as Required and holds Preview until you pick one.
+  Nothing can be wanted without a profile. The page marks Profile as Required, and Save stays off until you pick one.
 
   The save makes the match first and searches once, at the end. A save that asks for nothing more searches for nothing.
   - Tests: `a_plan_says_what_a_save_does_and_changes_nothing`, `a_save_makes_every_change_and_searches_once`, `a_refused_save_changes_nothing`, `taking_out_a_season_still_airing_stops_new_episodes_and_a_finished_one_does_not`, `a_match_goes_first_so_the_seasons_are_the_new_entrys`, `a_download_is_canceled_with_its_season_until_it_moves_into_the_library`, `a_save_takes_a_release_for_each_of_two_seasons`, `a_plan_looks_for_better_only_over_what_stays_wanted`, `a_file_seeks_a_size_only_at_the_top_level`, `a_plan_says_when_nothing_can_be_searched` (`crates/bowerbird-engine/tests/title_update.rs`); `ui/scripts/title-draft.test.ts`, `ui/scripts/words.test.ts`
-  - Code: `TitleUpdate`, `Engine::save_title`, `looks` (`bowerbird-engine/src/title_update.rs`); `HeldJudgment::seeks` (`bowerbird-engine/src/engine.rs`); `soughtWords`, `releaseWords` (`ui/src/words.ts`); `Scope::with_seasons` (`bowerbird-core/src/want.rs`)
+  - Code: `TitleUpdate`, `Engine::save_title`, `looks` (`bowerbird-engine/src/title_update.rs`); `HeldJudgment::seeks` (`bowerbird-engine/src/engine.rs`); `soughtWords`, `releaseWords` (`ui/src/words.ts`); `usePlanned`, `saveTitle` (`ui/src/title-save.ts`); `DeleteSeasonsDialog` (`ui/src/title-dialogs.tsx`); `Scope::with_seasons` (`bowerbird-core/src/want.rs`)
 - **1.41** You can delete the files of a season. On the page of a show, Delete also takes out the season's tick. An agent names each season, and it happens in the same save as your other changes (1.40). The setting that deletes the files of removed films and shows (8.5) does not matter here, because the season was named.
 
   A file that also holds an episode of another season stays. The delete is refused in these cases:
@@ -580,7 +581,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A release you picked is never replaced this way.
 
-  The `title_update` plan of a new profile names the running downloads that profile rules out, and so does Preview (1.40).
+  The `title_update` plan of a new profile names the running downloads that profile rules out, and so does the page before you save (1.40).
 
   A restart judges no download again. A profile file changed by hand while Bowerbird was down is loaded like any other.
   - Tests: `a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known`; `a_profile_changes_plan_names_the_running_download_it_rules_out`; `a_change_that_still_takes_a_running_download_keeps_it`; `a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_brings_one`; `a_restart_judges_a_replacement_under_the_profile_its_release_never_fit` (`crates/bowerbird-engine/tests/download_faults.rs`); `a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart` (`crates/bowerbird-engine/tests/pick_scope.rs`); `a_profile_edit_keeps_a_running_pick`
@@ -641,7 +642,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - When the search found nothing, the list says Nothing.
   - Tests: `a_tried_number_or_profile_ranks_as_it_does_once_saved`, `a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours`, `asks_answer_before_their_one_search_ends_and_it_outlives_them`, `a_failed_search_is_not_kept`, `only_a_jobs_search_stands_when_a_tracker_failed`, `a_search_stands_without_a_tracker_that_has_no_search`, `a_pick_moved_to_the_same_name_on_another_tracker_differs`, `every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own` (`crates/bowerbird-engine/tests/release_rank.rs`); "a list shows ten by score, the held and the recommended among them where their scores put them" (`ui/scripts/release-pick.test.ts`)
   - Code: `Engine::rank_releases`, `Engine::tuner_search`, `Engine::start_tuner_search` (`bowerbird-engine/src/release_rank.rs`); `last_search::of_title` (`bowerbird-engine/src/last_search.rs`); `Engine::tuner_answers` (`bowerbird-engine/src/pick.rs`); table `last_search_result`; `RankedBy`, `judge` (`bowerbird-engine/src/pick.rs`); `TitleSort::Added` (`bowerbird-wants/src/want.rs`); `rankInput` (`ui/src/tuner.ts`); `topRows` (`ui/src/release-pick.ts`)
-- **2.20** The Tuner saves through its Preview dialog, which first shows what the save would lead to. The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. A film's or show's Preview (1.40), and Apply and Search in Organize (8.40) wait the same way. Then the Tuner's Preview shows:
+- **2.20** The Tuner saves through its Preview dialog, which first shows what the save would lead to. The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. Apply and Search in Organize (8.40) wait the same way. Then the Tuner's Preview shows:
   - how many running downloads the save rules out (2.13)
   - about how many films and shows the save's searches replace a file of. Each file is listed beside the release that would likely replace it, with both sizes, both scores and the date of that search.
   - about how many films and shows are searched

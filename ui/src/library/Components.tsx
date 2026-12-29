@@ -39,7 +39,7 @@ import { Checkbox } from "../checkbox";
 import { STATES, type State } from "../states";
 import { TagPreviewDialog } from "../tag-preview";
 import { FACT_CHOICES, TagRuleDialog } from "../tag-rule-dialog";
-import { TitlePreviewDialog } from "../title-preview";
+import { DeleteSeasonsDialog } from "../title-dialogs";
 import { WhyTags } from "../title-tags-why";
 import { KIDS, TAG_CHANGES } from "./answers";
 import { TitleCard } from "../title-card";
@@ -98,15 +98,7 @@ const GB_BYTES = 1_000_000_000;
 
 const SIZES = { min: 8 * GB_BYTES, max: 90 * GB_BYTES, target: 20 * GB_BYTES, onTarget: { from: 16 * GB_BYTES, to: 24 * GB_BYTES } };
 
-const TITLE_SAVE = {
-  search: null,
-  move: null,
-  canceled: [],
-  ruled_out: [],
-  release_names: [],
-  deleted: [{ season: 1, folder: "/media/shows/Glass Harbour/Season 01", files: 8, bytes: 24 * GB_BYTES }],
-  title: { name: "Glass Harbour", year: 2018 },
-};
+const SEASONS_DELETED = [{ season: 1, folder: "/media/shows/Glass Harbour/Season 01", files: 8, bytes: 24 * GB_BYTES }];
 
 const RELEASES: ReleaseRowView[] = [
   { name: "Ember.Road.2018.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP", tracker: "Example", sizeText: sizeLabel(18_000_000_000), seeders: 12, score: 950, scoreWas: 700, held: false, state: "Recommended", recommended: true, out: false, fewSeeders: false },
@@ -498,11 +490,11 @@ export function Components() {
           </button>
           {following && <ListPreviewDialog name="sunday-films" submit="Add List" counts={{ total: 214, known: 151, away: 6, barred: 0, unidentified: 3, wanted: 54 }} onSave={() => setFollowing(false)} onCancel={() => setFollowing(false)} />}
         </Part>
-        <Part name="TitlePreviewDialog" from="title-preview.tsx">
+        <Part name="DeleteSeasonsDialog" from="title-dialogs.tsx">
           <button type="button" className="primary" onClick={() => setSaving(true)}>
-            Preview
+            Save
           </button>
-          {saving && <TitlePreviewDialog plan={TITLE_SAVE} settings={[{ name: "Season 1", now: "Wanted, 8 of 8", after: "Not wanted, 0 of 8" }]} onSave={() => setSaving(false)} onCancel={() => setSaving(false)} />}
+          {saving && <DeleteSeasonsDialog title={{ name: "Glass Harbour", year: 2018 }} deleted={SEASONS_DELETED} onConfirm={() => undefined} onClose={() => setSaving(false)} />}
         </Part>
         <Part name="TagPreviewDialog" from="tag-preview.tsx">
           <button type="button" className="primary" onClick={() => setTagging("preview")}>

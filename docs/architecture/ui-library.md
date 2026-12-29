@@ -6,7 +6,7 @@ What every page shares is in [ui.md](ui.md). What a Want is and how it is counte
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/ui-library-dark.svg">
-  <img src="../diagrams/ui-library-light.svg" alt="A Title on the Library or Wants opens the Title's page. So does a search result that Bowerbird holds or wants; any other result opens the add dialog, which adds a Want. On the page every edit waits in a draft. Preview asks the server for the plan. A refused plan goes back to the draft with its reasons. A good plan lists what will be done, and Save does all of it or none.">
+  <img src="../diagrams/ui-library-light.svg" alt="A Title on the Library or Wants opens the Title's page. So does a search result that Bowerbird holds or wants; any other result opens the add dialog, which adds a Want. On the page every edit waits in a draft. Each edit asks the server whether it can be saved, and a refused one says why under its line and holds Save. A save that deletes files asks first. Save does all of it or none.">
 </picture>
 
 A Title has one page, and every list links to it. The lists differ only in what they hold: the Library what is on disk, Wants what is still wanted. On the page nothing happens until Save, except Search, Cancel, Retry, Want it again and Remove, which act at once.
@@ -126,7 +126,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** the choice reads something only a stored Title has.
 
 ### A new Want's Scope is previewed in the browser
-**Chose:** `metadata_lookup` serves the show's episodes without storing them, and the page counts which are in the Scope. A shared case file tests the page and the server alike (`crates/bowerbird-core/src/scope-includes.cases.json`). A change to an existing Want previews with `title_update`'s plan. It reads No change only when the plan's `change` is null, since New episodes moves no Part.
+**Chose:** `metadata_lookup` serves the show's episodes without storing them, and the page counts which are in the Scope. A shared case file tests the page and the server alike (`crates/bowerbird-core/src/scope-includes.cases.json`). A change to an existing Want is planned by `title_update`.
 **Over:** a `plan` on `title_create`; adding the Want paused, then changing it.
 **Because:** a plan on `title_create` would have to match first. A paused Want stays behind when the tab is closed. Counting seasons over known episodes is a few lines.
 **Revisit if:** a Scope depends on more than which seasons are chosen.
@@ -151,10 +151,10 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** one Title can have two Wants.
 
 ### The page is a draft until Save
-**Chose:** every setting edits a draft (`ui/src/title-draft.ts`). Preview sends `title_update` with `plan`, and its Save sends the same input without it (BEHAVIORS.md 1.40). A refused plan's reasons also stand under their lines.
-**Over:** each control saving as it changes; listing what stays the same; searching the Trackers for the preview; a question per change.
-**Because:** the page works as Settings does. What will not change is noise in a preview, and a search before Save would cost calls for a plan nobody may accept.
-**Revisit if:** most saves are one change, so the second click costs more than it tells.
+**Chose:** every setting edits a draft (`ui/src/title-draft.ts`). Every edit sends the draft to `title_update` with `plan`: a refusal stands under its line and holds Save, and the downloads a save would end stand in the last line, Once saved. Save sends the same input without `plan`, at once (BEHAVIORS.md 1.40). Only a save that deletes files asks first.
+**Over:** each control saving as it changes; a Preview before every Save; searching the Trackers for the plan; a question per change.
+**Because:** the page works as Settings does. Most saves are small and can be changed back, so a second click costs more than it tells. A deleted file does not come back. A search before Save would cost calls for a draft nobody may save.
+**Revisit if:** a save of one Title can do more harm than a deletion it asks about.
 
 ### A show's page reads the Parts it needs
 **Chose:** `title_read` always serves every season's counts and size. It serves Parts and their files only when asked: `seasons` for those seasons, `held_or_wanted` for each season with a Part that is not `skipped`. The page asks `held_or_wanted`, draws every season as a row, and reads another season's Parts when it opens.

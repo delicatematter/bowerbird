@@ -81,7 +81,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `KindTag`, `KindMark` (`common.tsx`).
 - **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. There is one spinner, a film reel in `--beam` that turns. A progress has one of three styles, and nothing else draws one. None moves for a person who asked for less motion.
   - **`thin`, a slim bar, is the default.** Every progress is thin unless the next two lines name its place: the strip under the top menu, Downloads, Activity, a Title page, Library search and the Import list's Matching. Its fill is `--beam`, gray while a download is queued, and full while nobody knows how far the work is.
-  - **`film`, frames of a film strip that fill in,** is on a card, one frame for each episode, with the bar in its place past 24. It is also what a check or a plan shows while it runs: Switch to Active as it opens, beside Checking…, and a dialog that is working out what a change will do (rule 67), beside Calculating…. That is the Tuner's and a Title page's Preview, and Organize's Apply and Search. A check or a plan stays for 1 second at the least, so it never flashes.
+  - **`film`, frames of a film strip that fill in,** is on a card, one frame for each episode, with the bar in its place past 24. It is also what a check or a plan shows while it runs: Switch to Active as it opens, beside Checking…, and a dialog that is working out what a change will do (rule 67), beside Calculating…. That is the Tuner's Preview, and Organize's Apply and Search. A check or a plan stays for 1 second at the least, so it never flashes.
   - **`reel`, a full film reel that winds onto an empty one, with its count,** is only on setup's Scan step, beside Radarr and Sonarr on setup's Import step, and over the Import list while an import runs.
 
   Each dialog keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
@@ -166,7 +166,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **38. In a view that collects changes (Organizer, Tuner), a click only marks.** `Apply` carries the marks out; on the Tuner it is `Preview`, then `Save`. Leaving the view drops them.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
 - **67. A big change says what it will do before it starts,** such as one that searches for many Titles. Its Preview lists what will happen and nothing that will not.
-  Code: `previewed` (`preview-dialog.tsx`) for the Tuner, `TitlePreviewDialog` (`title-preview.tsx`), `ApplyList` and `SearchList` (`pages/Organizer.tsx`), `SwitchToActive` (`pages/SwitchToActive.tsx`).
+  Code: `previewed` (`preview-dialog.tsx`) for the Tuner, `ApplyList` and `SearchList` (`pages/Organizer.tsx`), `SwitchToActive` (`pages/SwitchToActive.tsx`).
 - **15. No dialog opens for a reversible action,** other than a delete (rule 59) or a big change (rule 67), or for a single field. The field is edited in its row.
   Code: `FieldEditor`.
 
@@ -178,7 +178,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `ResetIconButton` (`icons.tsx`); it sits right after its control (`.field-value`, `style.css`). Checked.
 - **13. Of the buttons with words, only one that deletes or destroys is filled `--red`.** `--recommended` never means delete, even in a theme where the two look alike.
   Code: `ConfirmDialog` (`confirm.tsx`) alone draws `button.danger`. Checked.
-- **59. Every delete and remove asks first,** in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. A season's Delete on a Title's page does not: its Preview names what goes, and the button there reads Save and delete. Dismiss, Cancel and closing ask nothing.
+- **59. Every delete and remove asks first,** in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. A season's Delete on a Title's page does not: the page's Save asks, names what goes, and its button reads Save and delete. Dismiss, Cancel and closing ask nothing.
   Code: `BinButton` (`bin.tsx`) asks by itself; any other button is given a `confirm` ([components.md](components.md#a-button-that-needs-confirmation)). A Title's Remove… and the Organizer show their plan in the same dialog.
 - **25. An action on a row sits in the row or in its expansion,** never in a new column. While it runs, the row shows a spinner. A finished Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason beside it in words (D9). A refused key or password reads Unauthorized. On a phone a Connect's reason is a line under the buttons that comes with the failure, as a field's refusal does (rule 60). When the answer takes the button off the page, it stands where the button stood. A state such a mark can say is said by the mark alone, with no word for it on the row or in the heading. On the pages that know the state unasked, the mark stands from the start.
   Code: `ButtonSecondary` with `ask` (`button.tsx`): a spinner over its word, then the mark.
@@ -200,7 +200,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **73. A column head names what it measures.** Where a table shows what is held and what would replace it, the heads are Your file and New file, and what is held comes first. Where a row sums several files, they are Your files and New files. No head reads only Size when a row has two sizes.
   Code: `YOUR_FILE`, `NEW_FILE`, `YOUR_FILES`, `NEW_FILES` (`words.ts`).
 - **78. When one column's value changes, that one column shows the change.** What goes is crossed out, what comes is marked, both in `--pending`, and the rest is plain. In a Preview's list, what comes stands first, then what stays, then what goes. There is never a column for now and another for after. Where a whole row is replaced by another, as in Choose, where a held file stands against a chosen Release, each keeps its row.
-  Code: `Changed` (`changed.tsx`), `TagLine` (`tag-preview.tsx`), `TitlePreviewDialog` (`title-preview.tsx`), `TagEditor` (`title-head.tsx`).
+  Code: `Changed` (`changed.tsx`), `TagLine` (`tag-preview.tsx`), `TagEditor` (`title-head.tsx`).
 - **74. A page counts one thing in one unit, and films and shows are counted in Titles.** A sentence, tile, button and table about the same films and shows all give the same number of Titles, never of files or episodes in one of them. A show in a list reads as a film does, with no count of its episodes or files: its card gives its state and its size. The bar or frames on the card show how much of it is held. Episodes are counted only on the show's own page and in what is about that one show, such as its dialogs. Files are counted only where the files themselves are the subject: what a scan reads, what waits to be imported, one Title's files.
   Code: `choicesOf`, `leadWords` (`switch-active.ts`), `broughtIn` (`setup-arr.ts`). Checked: in a component or its words, a number counted in files or episodes, or with no unit, such as 7 of 120 or 4 not out yet, fails unless Exceptions lists it (`count`). Not checked: a sentence the server writes, a number with its unit in a column head, a count whose words are passed through a variable. A reviewer reads those, and whether a listed count still stands beside Titles for the same thing.
 - **63. Every table row has exactly one style from [Row styles](#row-styles),** `plain` included.
@@ -357,7 +357,6 @@ The classes that change a thing's look. Rule 64.
 | `.tag` | `edited` `tone-bad` |
 | `code` | `path` `release` |
 | `.dialog` | `match-dialog` `move-dialog` `remove-dialog` `pick-dialog` |
-| `h3` | `tone-error` |
 | `.field` | `changed` `invalid` |
 | `label` | `check` |
 | `.source-editor` | `changed` |
@@ -444,7 +443,7 @@ What `design-check` lets through, each with its reason:
 | `count` | `src/pages/UnseenFolders.tsx (2)` | The files of a folder that is not found, against those there |
 | `count` | `src/pages/Warnings.tsx` | The files and folders one Warning says are not imported |
 | `count` | `src/pages/Activity.tsx (2)` | The episodes one show's Want gained and lost |
-| `count` | `src/words.ts (16)` `src/title-draft.ts (5)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx` `src/title-preview.tsx` `src/title-seasons.tsx` `src/title-side.tsx` | One Title's files or episodes, on its page and its dialogs |
+| `count` | `src/words.ts (16)` `src/title-draft.ts (4)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx (3)` `src/title-seasons.tsx` `src/title-side.tsx` | One Title's files or episodes, on its page and its dialogs |
 | `count` | `src/import-screen.tsx (2)` | How far an import is, and the seasons a show on disk opens to |
 | `count` | `src/scan-progress.ts` `src/library-search.tsx` | How far a run is, in files read or in Titles |
 | `count` | `src/fields.tsx` `src/pages/ImportStep.tsx (3)` | Which row of which list, for a screen reader; it counts no Title |

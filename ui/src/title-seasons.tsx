@@ -110,7 +110,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
   const error = season === null ? undefined : refused[`season.${season}`];
   return (
     <>
-      <TableRow rowStyle={edit ? "changed" : "plain"} opens>
+      <TableRow rowStyle={edit && error ? "invalid" : edit ? "changed" : "plain"} opens>
         <td>
           {season !== null && (
             <Checkbox type="inside-table-row" label={`${name} wanted`} on={wanted} disabled={!wantable} onChange={(on) => onEdits(seasonSelected(got, edits, group, on))} />

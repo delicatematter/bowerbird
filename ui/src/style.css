@@ -254,8 +254,7 @@ th,
 .sign-in-form label.check,
 .tuner-title-name,
 .title-main .meta,
-.tag-editor .tag button.link,
-.title-preview h3 {
+.tag-editor .tag button.link {
   font-family: var(--text);
   font-size: var(--type-base);
   letter-spacing: normal;
@@ -273,7 +272,6 @@ textarea,
 .filter-check,
 .meta,
 .seasons td,
-.title-preview td,
 .field-over > span,
 .from-to dt,
 td button.season-open,
@@ -305,7 +303,6 @@ h3,
 .card-state,
 .card-note,
 .want-line > button,
-.title-preview dt,
 .tag,
 .cell-note,
 .events .when,
@@ -2791,15 +2788,10 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   border-color: var(--pending);
 }
 
-/* From, as in the plan of a move: what it leaves reads fainter than where it goes. */
-.title-preview dd:first-of-type {
-  color: var(--dim);
-}
-
 /* A long name wraps here, where nothing beside it needs its column. */
 .title-main code.path > span,
 .file-copies code.path > span,
-.dialog:is(.move-dialog, .remove-dialog, .title-preview) code.path > span {
+.dialog:is(.move-dialog, .remove-dialog) code.path > span {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -3031,25 +3023,16 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   width: min(1040px, 100%);
 }
 
-.dialog.title-preview {
-  width: min(720px, 100%);
-}
-
 .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) {
   gap: var(--space-9);
   padding: var(--space-9);
 }
 
-.dialog.title-preview {
-  gap: var(--space-8);
-  padding: var(--space-9);
-}
-
-.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .title-preview) {
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) {
   line-height: 22px;
 }
 
-.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .title-preview) .dialog-head > h2 {
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) .dialog-head > h2 {
   line-height: 30px;
 }
 
@@ -3057,10 +3040,6 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   margin-top: 0;
   padding-top: var(--space-8);
   border-top: 1px solid var(--line);
-}
-
-.title-preview > .actions {
-  margin-top: 0;
 }
 
 .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) p {
@@ -3114,76 +3093,14 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   background: var(--sunken);
 }
 
-.from-to dd,
-.title-preview dd {
+.from-to dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.from-to dt,
-.title-preview dt {
+.from-to dt {
   color: var(--faint);
   font-weight: 400;
-}
-
-.title-preview .dialog-scroll {
-  gap: 0;
-}
-
-.title-preview section {
-  display: grid;
-  gap: var(--space-4);
-  padding-block: 14px;
-  border-top: 1px solid var(--line);
-}
-
-.title-preview h3 {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-7);
-  margin: 0;
-  color: var(--ink);
-}
-
-.title-preview h3.tone-error {
-  color: var(--error);
-}
-
-.title-preview h3 > span {
-  color: var(--dim);
-  font-weight: 400;
-}
-
-.title-preview h3.tone-error > span {
-  color: inherit;
-}
-
-.title-preview p {
-  margin: 0;
-}
-
-.title-preview dl {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  align-items: baseline;
-  gap: var(--space-2) var(--space-6);
-  margin: 0;
-}
-
-.title-preview table {
-  table-layout: fixed;
-}
-
-.title-preview td {
-  overflow-wrap: anywhere;
-}
-
-.title-preview th:first-child {
-  width: 24%;
-}
-
-.title-preview p:not(.tone-error) {
-  color: var(--dim);
 }
 
 .meta {
@@ -6088,7 +6005,7 @@ li.skipped .setup-step-word {
     border-radius: 0;
   }
 
-  .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .title-preview) {
+  .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) {
     padding: var(--space-7);
   }
 
@@ -7692,10 +7609,6 @@ table.file-copies td {
 /* A Preview's body is as tall while it calculates as after, so its answer moves no button (rule 34). On a phone it
    fills the screen. */
 @media (width > 40rem) {
-  .dialog.title-preview > .dialog-scroll {
-    flex: 0 1 340px;
-  }
-
   .dialog.organizer-dialog > .dialog-scroll {
     flex: 0 1 560px;
   }
@@ -7707,10 +7620,6 @@ table.file-copies td {
   .dialog.list-preview > .dialog-scroll {
     flex: 0 1 320px;
   }
-}
-
-.dialog.title-preview > .dialog-scroll {
-  align-content: start;
 }
 
 /* Only the list in it scrolls: what stands under the list stays in view. */

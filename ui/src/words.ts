@@ -347,8 +347,8 @@ export function removeWords(plan: { files: number; deletes_files: boolean }, wan
 }
 
 /** A move that renames. */
-export const SAME_DISK = "Same disk, so nothing is copied";
-export const OTHER_DISK = "Another disk, so each file is copied";
+const SAME_DISK = "Same disk, so nothing is copied";
+const OTHER_DISK = "Another disk, so each file is copied";
 
 /** "1 file, 4.75 GB. Same disk, nothing is copied": a move's files. */
 export const filesMoved = (files: number, bytes: number, copies: boolean): string => `${countOf(files, "file")}, ${sizeLabel(bytes)}. ${copies ? OTHER_DISK : SAME_DISK}`;
@@ -457,7 +457,7 @@ export function wantedWords(got: Pick<TitleReadOutput, "title" | "want" | "want_
 
 export const someSeasonWanted = ({ seasons }: Pick<TitleReadOutput, "seasons">) => seasons.some((group) => group.wanted || group.parts_wanted > 0);
 
-/** A Title page's line for what is wanted or downloads; Preview's too. */
+/** A Title page's line for what is wanted or downloads. */
 export const DOWNLOAD_LINE = "Download";
 const FILE_WANTED = "File wanted";
 export const NOTHING_WANTED = "Nothing wanted";
