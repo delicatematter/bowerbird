@@ -171,13 +171,13 @@ const HEADERS_TAKEN = ["connection", "content-length", "content-type", "expect",
 /** The header that carries the signature, as the docs write it. */
 export const SIGNATURE_HEADER = "X-BB-Sig";
 
-/** Why no header can have the name of row `at`. */
+/** Why no header can have the name of row `at`. Names compare without case. */
 export function headerRefusal(rows: HeaderRow[], at: number): string | undefined {
   const { name } = rows[at];
   if (name === "") return REQUIRED;
-  if (!/^[a-z0-9_-]{1,64}$/.test(name)) return "Letters, digits, - and _";
+  if (!/^[a-z0-9_-]{1,64}$/i.test(name)) return "Letters, digits, - and _";
   if (HEADERS_TAKEN.includes(name.toLowerCase())) return "Bowerbird sets this header";
-  return rows.some((one, index) => index < at && one.name === name) ? "Already above" : undefined;
+  return rows.some((one, index) => index < at && one.name.toLowerCase() === name.toLowerCase()) ? "Already above" : undefined;
 }
 
 /** Whether each header can be sent. */
@@ -191,7 +191,7 @@ export function withHeaders(automation: Automation, rows: HeaderRow[], id: strin
     const { webhook: _, ...rest } = automation;
     return { automation: rest, secrets: {} };
   }
-  const kept = rows.map(({ name, secret = `${AUTOMATION}.${id}.webhook.headers.${name}`, typed }) => ({ name, secret, typed }));
+  const kept = rows.map(({ name, secret = `${AUTOMATION}.${id}.webhook.headers.${name.toLowerCase()}`, typed }) => ({ name, secret, typed }));
   const headers = Object.fromEntries(kept.map(({ name, secret }) => [name, secret]));
   return {
     automation: { ...automation, webhook: { url: webhook.url, ...(rows.length > 0 && { headers }) } },
@@ -304,7 +304,7 @@ export const outcomeOf = (actions: Action[]) => ({
 
 type Failure = Pick<ScriptError, "line" | "column" | "message">;
 
-/** "7:24 Function not found". */
+/** "7:24 no field nme". */
 export const errorLine = ({ line, column, message }: Failure) => (line == null ? message : `${column == null ? line : `${line}:${column}`} ${message}`);
 
 /** What each line of the code is marked with. */

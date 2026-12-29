@@ -8,7 +8,7 @@ use bowerbird_core::condition::{HeldValues, SeasonValues, gigabytes};
 use bowerbird_core::id::{AutomationId, TitleId};
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::want::season_closed;
-use bowerbird_core::{Event, LoggedEvent, Part, Scope, date};
+use bowerbird_core::{LoggedEvent, Part, Scope, date};
 use rusqlite::Connection;
 
 use crate::automation;
@@ -234,11 +234,7 @@ pub fn enumerate(
     let change = want::tags_changed(&before, &after, &too_long(&done.runs));
     if !change.is_empty() {
         want::write_title(connection, &title)?;
-        let event = Event::TitleTagsUpdated {
-            by: Some(automation::BY.to_owned()),
-            title: after,
-            change: change.join(" · "),
-        };
+        let event = automation::tags_updated(&done.runs, &before, after, &change);
         done.logged.push(event_log::append(connection, &event)?);
     }
     Ok(done)
@@ -255,7 +251,7 @@ pub fn title_ids(connection: &Connection) -> Result<Vec<TitleId>, StoreError> {
 mod tests {
     use bowerbird_core::condition::TitleValues;
     use bowerbird_core::watched::{WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow};
-    use bowerbird_core::{ExternalIds, WarningKind};
+    use bowerbird_core::{Event, ExternalIds, WarningKind};
     use serde_json::{Value, json};
 
     use super::*;
@@ -501,12 +497,36 @@ mod tests {
             let logged = pass(c).1;
             assert!(
                 matches!(&logged[..], [one] if matches!(&one.event,
-                    Event::TitleTagsUpdated { change, .. }
-                        if change.matches("an-episode-guide-of-more-than-forty-characters").count() == 1)),
+                    Event::TitleTagsUpdated { change, automation: Some(name), .. }
+                        if name == "tag" && change.matches("an-episode-guide-of-more-than-forty-characters").count() == 1)),
                 "{logged:?}"
             );
             assert_eq!(want::title(c, &id).unwrap().tags.len(), 3);
             assert!(pass(c).1.is_empty(), "nothing changed");
+        });
+    }
+
+    /// Not one whose change another undid.
+    #[test]
+    fn an_event_of_tags_names_the_automations_that_changed_them() {
+        with(|c| {
+            film(c);
+            for (id, action) in [
+                ("a", r#"tag_add("x")"#),
+                ("b", r#"tag_remove("x")"#),
+                ("c", r#"tag_add("y")"#),
+                ("d", r#"tag_add("y")"#),
+                ("e", r#"tag_add("z")"#),
+            ] {
+                let code = format!("fn run(event) {{ [{action}] }}");
+                save(c, id, &["title.enumerated"], &code);
+            }
+            let logged = pass(c).1;
+            assert!(
+                matches!(&logged[..], [one] if matches!(&one.event,
+                    Event::TitleTagsUpdated { automation: Some(names), .. } if names == "c, e")),
+                "{logged:?}"
+            );
         });
     }
 

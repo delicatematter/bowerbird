@@ -102,6 +102,9 @@ pub enum Event {
     TitleScopeUpdated {
         /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
+        /// The name of the automation, when one did it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        automation: Option<String>,
         want: Want,
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
@@ -121,6 +124,9 @@ pub enum Event {
     TitleTagsUpdated {
         /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
+        /// The names of the automations that did it, e.g. `Daily, Anime`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        automation: Option<String>,
         title: Title,
         /// `tagged <new> · untagged <gone> · not added <too long>: at most 40 characters`, each
         /// only when some are.
@@ -189,6 +195,9 @@ pub enum Event {
     TitleRequestCanceled {
         /// The caller, as `Caller` displays.
         by: String,
+        /// The name of the automation, when one did it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        automation: Option<String>,
         want: Want,
     },
     /// Taken out of the library; any want for it is gone.

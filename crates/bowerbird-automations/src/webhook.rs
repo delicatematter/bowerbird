@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bowerbird_core::condition::{SeasonValues, TitleValues};
 use bowerbird_core::config::ValidationError;
@@ -24,7 +24,7 @@ pub struct Webhook {
     pub url: String,
     /// More headers to send, each value a secret.
     ///
-    /// Names are lower case.
+    /// Names compare without case.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, SecretName>,
 }
@@ -55,10 +55,11 @@ impl Webhook {
             url_field::refused_host(&url).map(|why| ValidationError::new("webhook.url", why))
         });
         errors.extend(refused);
+        let mut names = BTreeSet::new();
         for name in self.headers.keys() {
-            if let Some(message) = refused_name(name) {
-                errors.push(ValidationError::new("webhook.headers", message));
-            }
+            let twice = !names.insert(name.to_ascii_lowercase());
+            let refused = refused_name(name).or(twice.then_some("each header once"));
+            errors.extend(refused.map(|why| ValidationError::new("webhook.headers", why)));
         }
         errors
     }
@@ -66,12 +67,12 @@ impl Webhook {
 
 /// Why no header may have this name. It repeats none: what was typed may be the value.
 fn refused_name(name: &str) -> Option<&'static str> {
-    let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_');
+    let plain = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_');
     if name.is_empty() || name.len() > 64 || !name.bytes().all(plain) {
-        return Some("a header name of lower-case letters, digits, - and _");
+        return Some("a header name of letters, digits, - and _");
     }
-    TAKEN
-        .contains(&name)
+    (TAKEN.iter())
+        .any(|taken| taken.eq_ignore_ascii_case(name))
         .then_some("a header Bowerbird does not set itself")
 }
 

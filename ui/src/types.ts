@@ -2627,6 +2627,8 @@ export type LoggedEvent = {
   name: "title.identified";
   want: Want;
 } | {
+  /** The name of the automation, when one did it. */
+  automation?: string | null;
   /** The caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   name: "title.scope_updated";
@@ -2641,6 +2643,8 @@ export type LoggedEvent = {
   name: "title.profile_updated";
   title: Title;
 } | {
+  /** The names of the automations that did it, e.g. `Daily, Anime`. */
+  automation?: string | null;
   /** The caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   /**
@@ -2698,6 +2702,8 @@ export type LoggedEvent = {
   parts: Part[];
   want: Want;
 } | {
+  /** The name of the automation, when one did it. */
+  automation?: string | null;
   /** The caller, as `Caller` displays. */
   by: string;
   name: "title.request_canceled";
@@ -5992,7 +5998,7 @@ export type Webhook = {
   /**
    * More headers to send, each value a secret.
    * 
-   * Names are lower case.
+   * Names compare without case.
    */
   headers?: Record<string, SecretName>;
   /** Where it is sent. */

@@ -82,6 +82,7 @@ pub fn change(
     };
     let event = Event::TitleTagsUpdated {
         by: Some(by.to_owned()),
+        automation: None,
         title: want::title(connection, title_id)?,
         change: logged,
     };
