@@ -2,7 +2,6 @@
 import type { ReactNode } from "react";
 import { AddressCell } from "./address-cell";
 import { ConnectButton } from "./connect-button";
-import { LockedWhy } from "./fields";
 import { TableRow } from "./table-row";
 import { capitalized } from "./words";
 
@@ -20,12 +19,10 @@ export function ConnectionRow(props: {
   return (
     <TableRow rowStyle="plain" data-connection={props.id} opens={pinned ? undefined : props.onEdit}>
       <td className="row-name">{name}</td>
-      <AddressCell url={props.url} />
+      <AddressCell url={props.url} why={pinned && capitalized(pinned)} />
       <td className="row-actions">
         <ConnectButton name={name} {...props.connect}>
-          {pinned ? (
-            <LockedWhy>{capitalized(pinned)}</LockedWhy>
-          ) : (
+          {!pinned && (
             <>
               <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>
                 Edit

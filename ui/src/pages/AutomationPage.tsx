@@ -333,7 +333,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                   )}
                 </>
               }
-              add={state !== "unedited" && <span className="tone-info">{state === "own" ? "Written as code, so it has no form" : "Stays code after Save · Reset brings the form back"}</span>}
+              add={state !== "unedited" && <span className="tone-info">{state === "own" ? "Written as code, so it has no form" : "Stays code after Save"}</span>}
             />
             {made.error && text === undefined ? (
               <ErrorBox error={made.error} />

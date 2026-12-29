@@ -4763,6 +4763,15 @@ select {
   padding-top: var(--space-5);
 }
 
+/* A switch and a pinned value are lower than an input. */
+.field:has(> .field-value > .field-example):has(> .field-value > .switch) .field-key {
+  padding-top: var(--space-2);
+}
+
+.field:has(> .field-value > .field-example):has(> .field-value > .pinned-value) .field-key {
+  padding-top: 0;
+}
+
 /* One line, cut with an ellipsis; the title holds the whole value. */
 .pinned-value {
   min-width: 0;
