@@ -2,6 +2,11 @@
 
 A List is a list of films and shows kept somewhere else. What is on it becomes wanted Titles. Read this before you add a kind of List, or change what a run or an Import does with one. Without it, the likely mistakes are a Title that comes back after a person removed it, and a List that reads the wrong film because two share a name.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/lists-dark.svg">
+  <img src="../diagrams/lists-light.svg" alt="A run reads a List every hour, or when it is saved. When the List gives no answer, nothing changes. An entry with no id is passed over. One whose Title is here already, or was removed or canceled here, gets the List noted on that Title, and nothing else changes. One that Radarr or Sonarr kept off its lists is not asked for. Any other is added and wanted, with the Profile and Tags of the List.">
+</picture>
+
 Crate `bowerbird-lists` reads and follows Lists. What a List does to a Title is in `bowerbird-wants/src/listed.rs`.
 
 | Kind | What it reads | What a person gives |
