@@ -148,6 +148,8 @@ pub struct Written {
     pub action: ConfigAction,
     #[serde(skip)]
     item: Option<Value>,
+    #[serde(skip)]
+    deleted_name: Option<String>,
     /// The new file; absent for a delete.
     #[serde(skip)]
     text: Option<String>,
@@ -756,11 +758,16 @@ impl Config {
                 (Some(_), None) => (ConfigAction::Delete, Vec::new()),
             };
             let text = change.item.as_ref().map(render).transpose()?;
+            let deleted_name = (before.as_ref())
+                .filter(|_| change.item.is_none())
+                .and_then(|before| before["name"].as_str())
+                .map(str::to_owned);
             writes.push(Written {
                 kind: change.kind,
                 id: change.id,
                 action,
                 item: change.item,
+                deleted_name,
                 text,
                 values,
                 renamed_from: change.renamed_from,
@@ -1166,6 +1173,7 @@ impl Config {
                     id: write.id.clone(),
                     action: write.action,
                     item: write.item.clone(),
+                    name: write.deleted_name.clone(),
                     changed: Some(write.values.iter().map(|value| value.key.clone()).collect()),
                     values: write.values.clone(),
                 })

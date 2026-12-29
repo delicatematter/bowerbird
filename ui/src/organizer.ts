@@ -344,3 +344,11 @@ export function footerOf(rows: ListedTitle[], marks: Marks, profiles: ProfileId[
     files,
   };
 }
+
+/** The first row and the end of those between `from` and `to`, `spare` more on each side. `tops`: where each row starts, then where the last ends. */
+export function rowsWithin(tops: number[], from: number, to: number, spare: number): [number, number] {
+  const count = tops.length - 1;
+  const first = tops.findIndex((_, index) => index === count || tops[index + 1] > from);
+  const end = tops.findIndex((top) => top >= to);
+  return [Math.max(0, first - spare), Math.min(count, (end < 0 ? count : end) + spare)];
+}

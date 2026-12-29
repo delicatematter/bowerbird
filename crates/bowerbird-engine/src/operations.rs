@@ -993,8 +993,8 @@ impl Operation for TitleListReleases {
     const DESCRIPTION: &'static str = "Choose: search every Tracker once for a film, or a show's \
         season or episode, and list each Release found, best first, the one Best would take \
         marked `best`. Uses Tracker quota. Starts nothing. A row the Profile or a Rule rules out \
-        says why and can still be picked; `pickable` is false only for another film or show, \
-        other episodes, a Release refused before, or a shared file. Give title_id, or for one \
+        says why and can still be picked; `pickable` is false only for other episodes, a Release \
+        refused before, a shared file, or to an agent another film or show and extras. Give title_id, or for one \
         not added yet kind, ids and profile_id. `held` marks the Release a held file came from. \
         A Title with no Profile is judged under your New Want Profile. With nothing asked for \
         out yet, it asks no Tracker and `out` is false. The answers are kept half an hour: \

@@ -83,7 +83,7 @@ export function useFolderCheck(folders: string[], edited: Edited, idAt: (folder:
   return { checks, fresh, check, recheck, copiesInto };
 }
 
-/** A folder's mark, after its field: the spinner while it is checked, then a check, or a cross with the reason. */
+/** A folder's mark, after its field: the spinner while it is checked, then a check, or a cross. */
 export function FolderMark({ folder, check, saved }: { folder: string; check?: Check; saved: boolean }) {
   return <CheckedMark asked={folderAsked(folder, check, saved)} />;
 }

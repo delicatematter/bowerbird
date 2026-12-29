@@ -1,11 +1,10 @@
 // A Job's step results as tables: each Release seen with why it was ruled out, the chosen one, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
 import { Th } from "./columns";
-import { Empty, QuotaSpent, ReleaseName, sameRelease, Waiting, When } from "./common";
+import { Empty, QuotaSpent, ReleaseName, sameRelease, Waiting, When, Why } from "./common";
 import { ChoosingTable } from "./choosing";
 import { foundCount } from "./found-count";
 import { Comparisons, FileCompared } from "./comparison";
-import { Help } from "./help";
 import { MissedWords } from "./missed-words";
 import { ReleaseTable } from "./release-table";
 import { TableRow } from "./table-row";
@@ -270,7 +269,7 @@ function Outcome({ step }: { step: StepResult }) {
     return (
       <>
         {shownError(step.reason)}
-        <Help details about={stepWords(step.step, step.stage) ?? step.step} text={shownError(step.detail.error)} />
+        <Why>{step.detail.error}</Why>
       </>
     );
   }

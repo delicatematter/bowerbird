@@ -694,7 +694,7 @@ mod tests {
         );
     }
 
-    /// The example of docs/wrong-file.md: the Mexican Spanish translation of Paper Harbor is
+    /// The example of BEHAVIORS.md 4.2: the Mexican Spanish translation of Paper Harbor is
     /// titled "Quill & Lantern", another film. A translation never becomes an Alias.
     #[test]
     fn paper_harbor_gains_no_name_from_its_translations() {

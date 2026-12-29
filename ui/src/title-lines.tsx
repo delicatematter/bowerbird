@@ -2,9 +2,10 @@
 import { type ReactNode } from "react";
 import { ButtonSecondary } from "./button";
 import { CancelDownload } from "./cancel-download";
-import { PathName, ReleaseName, WantLine, WantPill, When } from "./common";
+import { PathName, ReleaseName, Spinner, WantLine, WantPill, When, Why, useSettled } from "./common";
 import { useHold } from "./form-hold";
 import { Help } from "./help";
+import { HitAndRuns } from "./hit-and-runs";
 import { ProfileSelect } from "./profile-select";
 import { unsent } from "./live-downloads";
 import { liveDownload, useNow } from "./live";
@@ -16,15 +17,16 @@ import { SettingLine } from "./setting-line";
 import { useSizeBrief } from "./size-slider";
 import { Checkbox } from "./checkbox";
 import { useRoots } from "./title-dialogs";
-import { draftedWords, needsProfile, newEpisodesOn, type EditKey, type TitleEdits } from "./title-draft";
+import { draftedWords, needsProfile, newEpisodesOn, searchesSaid, type EditKey, type TitleEdits } from "./title-draft";
 import { ChangeMatch, MediaPathLine, SearchNow, TagEditor, missedLines, useAttempt, titleAt, useSearchPlan, useTagOrder, type HeadPanel } from "./title-head";
 import { movingPlaces } from "./title-places";
+import type { Planned } from "./title-save";
 import { WhyTags } from "./title-tags-why";
 import { useNames } from "./tracker-names";
 import { pickOff, searchOff } from "./want-actions";
 import { useClientName } from "./settings";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, NO_MATCH_YET, REQUIRED, DOWNLOAD_LINE, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, NO_MATCH_YET, REMOVED_ONCE_REPLACED, REQUIRED, RULED_OUT_LABEL, DOWNLOAD_LINE, CHECKING_LABEL, barredBy, clientSays, countOf, downloadLine, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 export function TitleLines(props: {
@@ -33,11 +35,12 @@ export function TitleLines(props: {
   /** What they would have it look for (`useLooks`). */
   looks: SaveLooks | null | undefined;
   refused: Partial<Record<EditKey, string>>;
+  planned: Planned;
   again: Map<string, Warning>;
   onEdit: (change: TitleEdits) => void;
   onPanel: (panel: HeadPanel) => void;
 }) {
-  const { got, edits, looks, refused, again, onEdit, onPanel } = props;
+  const { got, edits, looks, refused, planned, again, onEdit, onPanel } = props;
   const { title, want } = got;
   const show = isShow(title.kind);
   const line = (key: Exclude<EditKey, `season.${number}`>) => ({ changed: key in edits, error: refused[key] });
@@ -45,7 +48,7 @@ export function TitleLines(props: {
   const { ids } = title;
   const sizeBrief = useSizeBrief(got);
   const unprofiled = needsProfile(title, edits);
-  useHold(unprofiled);
+  useHold(unprofiled || planned.asking || Object.keys(planned.refused).length > 0);
   const attempt = useAttempt(title);
   const tags = useTagOrder(title);
   const matched = (want ? want.matched : ids.tmdb_id != null || ids.tvdb_id != null || ids.imdb_id != null) && !(attempt.status === "ready" && attempt.value.items.length > 0);
@@ -128,6 +131,7 @@ export function TitleLines(props: {
       >
         <Checkbox type="switch" label="Locked" on={edits.locked ?? title.locked} onChange={(locked) => onEdit({ locked })} />
       </SettingLine>
+      <OnceSaved edits={edits} planned={planned} />
     </div>
   );
 }
@@ -200,6 +204,37 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
   );
 }
 
+/** What a Save does that no edited line says. Last, so it moves no control (rule 34). */
+function OnceSaved({ edits, planned: { asking, search, canceled, ruled_out: ruledOut } }: { edits: TitleEdits; planned: Planned }) {
+  // Most answers come at once; a new match asks the metadata source first.
+  const slow = useSettled(asking ? "asking" : "") !== "" && asking;
+  const searches = edits.match && search ? searchesSaid(search.seasons, edits.match) : undefined;
+  if (!slow && !searches && canceled.length + ruledOut.length === 0) return null;
+  const names = (jobs: Planned["canceled"]) => jobs.map((job) => job.release_name && <ReleaseName key={job.job_id} name={job.release_name} />);
+  return (
+    <SettingLine label="Once saved">
+      <div className="setting-line-stack">
+        {slow && <Spinner label={CHECKING_LABEL} />}
+        {searches && <span className="tone-pending">{searches}</span>}
+        {canceled.length > 0 && (
+          <>
+            <span className="tone-pending">Stops {countOf(canceled.length, "download")}:</span>
+            {names(canceled)}
+            <HitAndRuns lines={canceled.flatMap((job) => job.hit_and_run ?? [])} />
+          </>
+        )}
+        {ruledOut.length > 0 && (
+          <>
+            <span className="tone-pending">{RULED_OUT_LABEL}:</span>
+            {names(ruledOut)}
+            <span className="type-small tone-info">{REMOVED_ONCE_REPLACED}</span>
+          </>
+        )}
+      </div>
+    </SettingLine>
+  );
+}
+
 /** Its Release, how far it is, and that in words; amber while no data comes. */
 function FilmDownload({ download, name }: { download: DownloadProgress; name?: string | null }) {
   const now = useNow();
@@ -211,8 +246,8 @@ function FilmDownload({ download, name }: { download: DownloadProgress; name?: s
       <Progress value={live.progress} queued={live.state === "queued"} />
       <span className="type-small tone-info">
         {downloadLine(live, now)}
-        {live.stuck && says && <Help text={says} about={downloadWord(live)} />}
       </span>
+      {live.stuck && <Why tone="attention">{says}</Why>}
     </div>
   );
 }
@@ -235,8 +270,9 @@ function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLo
   const missed = missing && detail ? missedLines(detail, parts) : [];
   const show = isShow(title.kind);
   const attempt = detail?.last_attempt;
-  // One miss says why itself; several are behind the mark.
-  const lead = detail?.missed.length === 1 && detail.missed[0].releases > 0 ? missedLead(detail.missed[0], names.tracker) : lastSearchWord(attempt?.outcome);
+  // One miss that found Releases says why itself, on its own line below.
+  const one = detail?.missed.length === 1 && detail.missed[0].releases > 0 ? detail.missed[0] : undefined;
+  const lead = !one ? lastSearchWord(attempt?.outcome) : missed.length > 0 ? undefined : missedLead(one, names.tracker);
   // A show never searched, or whose last search took a Release or still runs, has nothing to say here.
   const quiet = show && !!detail && (!last || (!!attempt && !lead && missed.length === 0));
   return (
@@ -265,16 +301,18 @@ function Looking(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLo
                 {lead && ": "}
               </>
             )}
-            {/* A show's one word keeps its mark beside it. */}
             <span className={show ? "nowrap" : undefined}>
               {last && lead}
-              {missed.length > 0 ? (
-                <Help details about="Last search" text={missed.map((line, at) => <div key={at}>{line}</div>)} />
-              ) : (
-                lead === ATTEMPT_OUTCOME_LABEL.failed && <Help tip="attempt.failed" about={lead} />
-              )}
+              {missed.length === 0 && lead === ATTEMPT_OUTCOME_LABEL.failed && <Help tip="attempt.failed" about={lead} />}
             </span>
           </span>
+        )}
+        {missing && !quiet && missed.length > 0 && (
+          <div className="type-small tone-info">
+            {missed.map((line, at) => (
+              <div key={at}>{line}</div>
+            ))}
+          </div>
         )}
       </div>
     </>

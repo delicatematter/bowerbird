@@ -717,7 +717,7 @@ async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_
             (
                 "file.move".to_owned(),
                 "failed".to_owned(),
-                "the copy moved no bytes for 10 minutes".to_owned()
+                "the copy moved no bytes for 10 mins".to_owned()
             ),
             (
                 "title.set_profile".to_owned(),

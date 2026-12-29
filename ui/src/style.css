@@ -255,8 +255,7 @@ th,
 .tuner-title-name,
 .title-main .meta,
 .tag-editor .tag button.link,
-.automation-page td button.link,
-.title-preview h3 {
+.automation-page td button.link {
   font-family: var(--text);
   font-size: var(--type-base);
   letter-spacing: normal;
@@ -274,7 +273,6 @@ textarea,
 .filter-check,
 .meta,
 .seasons td,
-.title-preview td,
 .field-over > span,
 .from-to dt,
 td button.season-open,
@@ -306,7 +304,6 @@ h3,
 .card-state,
 .card-note,
 .want-line > button,
-.title-preview dt,
 .tag,
 .cell-note,
 .events .when,
@@ -1071,21 +1068,9 @@ button[aria-busy="true"] {
   white-space: nowrap;
 }
 
-/* Why Run now or Cancel was refused, whole. */
-.task-list td.tone-error {
+/* Why Run now or Cancel was refused, or a Task failed, whole. */
+.task-list :is(td.tone-error, .why) {
   white-space: normal;
-}
-
-.task-end {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-.task-end > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .task-days {
@@ -1307,14 +1292,15 @@ main {
   color: inherit;
 }
 
-/* Its button keeps its own dark fill, so its own ink. */
-.search-row.on .control-small {
+/* Its button and its error keep their own dark fill, so their own ink. */
+.search-row.on :is(.control-small, .error-box) {
   color: var(--ink);
 }
 
 /* The mark is painted from `--kind`, not the text color. */
 .search-row.on .kind-mark,
-tr.current .kind-mark {
+tr.current .kind-mark,
+.organizer-row.current .kind-mark {
   --kind: currentColor;
 }
 
@@ -1968,7 +1954,7 @@ td .field-error {
 }
 
 /* A line breaks between two figures, never inside one ("9 min left"). */
-.download-words > :not(.joined),
+.download-words > :not(.joined, .why),
 .download-words .joined > * {
   white-space: nowrap;
 }
@@ -2805,15 +2791,10 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   border-color: var(--pending);
 }
 
-/* From, as in the plan of a move: what it leaves reads fainter than where it goes. */
-.title-preview dd:first-of-type {
-  color: var(--dim);
-}
-
 /* A long name wraps here, where nothing beside it needs its column. */
 .title-main code.path > span,
 .file-copies code.path > span,
-.dialog:is(.move-dialog, .remove-dialog, .title-preview) code.path > span {
+.dialog:is(.move-dialog, .remove-dialog) code.path > span {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -3045,25 +3026,16 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   width: min(1040px, 100%);
 }
 
-.dialog.title-preview {
-  width: min(720px, 100%);
-}
-
 .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) {
   gap: var(--space-9);
   padding: var(--space-9);
 }
 
-.dialog.title-preview {
-  gap: var(--space-8);
-  padding: var(--space-9);
-}
-
-.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .title-preview) {
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) {
   line-height: 22px;
 }
 
-.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .title-preview) .dialog-head > h2 {
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) .dialog-head > h2 {
   line-height: 30px;
 }
 
@@ -3071,10 +3043,6 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   margin-top: 0;
   padding-top: var(--space-8);
   border-top: 1px solid var(--line);
-}
-
-.title-preview > .actions {
-  margin-top: 0;
 }
 
 .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) p {
@@ -3128,76 +3096,14 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   background: var(--sunken);
 }
 
-.from-to dd,
-.title-preview dd {
+.from-to dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.from-to dt,
-.title-preview dt {
+.from-to dt {
   color: var(--faint);
   font-weight: 400;
-}
-
-.title-preview .dialog-scroll {
-  gap: 0;
-}
-
-.title-preview section {
-  display: grid;
-  gap: var(--space-4);
-  padding-block: 14px;
-  border-top: 1px solid var(--line);
-}
-
-.title-preview h3 {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-7);
-  margin: 0;
-  color: var(--ink);
-}
-
-.title-preview h3.tone-error {
-  color: var(--error);
-}
-
-.title-preview h3 > span {
-  color: var(--dim);
-  font-weight: 400;
-}
-
-.title-preview h3.tone-error > span {
-  color: inherit;
-}
-
-.title-preview p {
-  margin: 0;
-}
-
-.title-preview dl {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  align-items: baseline;
-  gap: var(--space-2) var(--space-6);
-  margin: 0;
-}
-
-.title-preview table {
-  table-layout: fixed;
-}
-
-.title-preview td {
-  overflow-wrap: anywhere;
-}
-
-.title-preview th:first-child {
-  width: 24%;
-}
-
-.title-preview p:not(.tone-error) {
-  color: var(--dim);
 }
 
 .meta {
@@ -3648,6 +3554,14 @@ table.config-rows td {
 .cell-note {
   display: block;
   color: var(--faint);
+}
+
+/* An error or a reason in its row, whole. */
+.why {
+  display: block;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 td.added {
@@ -6094,7 +6008,7 @@ li.skipped .setup-step-word {
     border-radius: 0;
   }
 
-  .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .title-preview) {
+  .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) {
     padding: var(--space-7);
   }
 
@@ -7296,6 +7210,8 @@ td .compare-title .fold {
 
 .organizer-card {
   position: relative;
+  /* Its own layers stay inside it, under the search results that hang from the header. */
+  isolation: isolate;
 }
 
 .organizer-tools[data-over] {
@@ -7365,9 +7281,13 @@ td .compare-title .fold {
   color: var(--selected-ink);
 }
 
-/* On a picked row every gray and light mark reads dark; a planned change stays red. */
-.organizer-body > .organizer-row.current :is(.organizer-dim, .off-target, .muted, .kind-mark, button) {
-  color: var(--selected-ink);
+/* On a picked row every word and mark reads the row's ink; a planned change keeps its color. */
+.organizer-body > .organizer-row.current :not(.organizer-planned, .remove-on) {
+  color: inherit;
+}
+
+.organizer-body > .organizer-row.current button.tick:not(.pending, [aria-checked="true"])::before {
+  border-color: var(--selected-ink);
 }
 
 .organizer-body > .organizer-row.current .dot::after {
@@ -7457,6 +7377,19 @@ button.link.organizer-planned,
   padding: 0 var(--space-4) 0 56px;
   border-bottom: 1px solid var(--line-faint);
   background: var(--panel);
+}
+
+/* A row's second line: why its change was refused. Its height is Organizer.tsx's. */
+.organizer-row[data-why] {
+  grid-template-rows: var(--row-height-dense) 24px;
+  height: auto;
+}
+
+.organizer-row > .organizer-why {
+  grid-column: 1 / -1;
+  overflow: visible;
+  padding-left: 56px;
+  line-height: 24px;
 }
 
 .organizer-file {
@@ -7686,10 +7619,6 @@ table.file-copies td {
 /* A Preview's body is as tall while it calculates as after, so its answer moves no button (rule 34). On a phone it
    fills the screen. */
 @media (width > 40rem) {
-  .dialog.title-preview > .dialog-scroll {
-    flex: 0 1 340px;
-  }
-
   .dialog.organizer-dialog > .dialog-scroll {
     flex: 0 1 560px;
   }
@@ -7701,10 +7630,6 @@ table.file-copies td {
   .dialog.list-preview > .dialog-scroll {
     flex: 0 1 320px;
   }
-}
-
-.dialog.title-preview > .dialog-scroll {
-  align-content: start;
 }
 
 /* Only the list in it scrolls: what stands under the list stays in view. */
@@ -8406,6 +8331,19 @@ button.bin-button:active {
 
 .asked-mark svg {
   display: block;
+  flex: none;
+}
+
+/* A cross's reason, in words beside it: before it where the row is right-aligned, as a Connect's. */
+.asked-why {
+  margin-left: var(--space-3);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+:is(.row-actions, .head-actions) .asked-why {
+  order: -1;
+  margin: 0 var(--space-3) 0 0;
 }
 
 .checked-mark {
@@ -8415,7 +8353,7 @@ button.bin-button:active {
   vertical-align: middle;
 }
 
-/* After a field, the room of its widest, a cross and its question mark. */
+/* After a field, the room of its widest mark, an amber one and its question mark. */
 :is(.field-value, .folder-field) > .checked-mark {
   min-width: 44px;
   min-height: var(--control);

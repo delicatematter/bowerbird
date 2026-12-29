@@ -24,12 +24,10 @@ import {
   NEW,
   nextPriority,
   opensIn,
-  refusedWords,
   outcomeOf,
   resetCode,
   showsWebhook,
   toSave,
-  UNFINISHED,
   TRIGGER_CHOICES,
   trimmedForm,
   withCode,
@@ -125,8 +123,6 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   const [view, setView] = useState<View>(() => opensIn(start ?? saved ?? blank));
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [failed, setFailed] = useState<OperationError>();
-  /** What a refused save says beside its cross, for as long as that stands. */
-  const [notSaved, setNotSaved] = useState<string>();
   const [titles, setTitles] = useState<string[]>([]);
   const [tested, setTested] = useState<Tested>();
   // A canceled edit draws the actions anew.
@@ -199,7 +195,6 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   const input: SettingsSaveInput = { config: [{ kind: AUTOMATION, id: savedId, item, ...(!adding && { was: from }) }], ...(Object.keys(secrets).length > 0 && { secrets }) };
   const refuse = (refused: SaveFieldError[]) => {
     setErrors(refused);
-    setNotSaved(refusedWords(refused.map(({ field }) => field)));
     // A script refused for one event says which in the test.
     if (refused.some((error) => error.field === "code")) void test();
     setTimeout(stopAt); // Once React has drawn them.
@@ -207,9 +202,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   const save = async () => {
     hold.attempt(true);
     setFailed(undefined);
-    setNotSaved(undefined);
     if (hold.held) {
-      setNotSaved(UNFINISHED);
       setTimeout(stopAt);
       return false;
     }
@@ -260,7 +253,6 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                 </span>
               )}
               {changes > 0 && <span className="changed-count">{changes} changed</span>}
-              {notSaved && changes > 0 && typeof saving.now === "object" && !saving.now.ok && <FieldError aside>{notSaved}</FieldError>}
             </>
           }
           actions={
@@ -350,7 +342,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
               <Loading />
             ) : (
               <>
-                <SourceEditor text={text} marks={errorMarks([cannotRun, ...failing])} changed={changed.code} onChange={(next) => edit(withCode(automation, next, generated))} />
+                <SourceEditor text={text} marks={errorMarks([cannotRun, ...failing])} changed={changed.code || changed.conditions || changed.actions} onChange={(next) => edit(withCode(automation, next, generated))} />
                 {cannotRun && <FieldError>{errorLine(cannotRun)}</FieldError>}
                 {!cannotRun && errorsAt("code", "form").map((error, at) => <FieldError key={at}>{error.message}</FieldError>)}
               </>

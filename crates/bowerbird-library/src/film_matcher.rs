@@ -8,8 +8,8 @@ use bowerbird_core::{ExternalIds, ParsedRelease, Part, text_enum};
 use bowerbird_profiles::parser::FilmParser;
 use regex::Regex;
 
-use crate::FileMatch;
 use crate::library_scan::numbered_set;
+use crate::{FileMatch, Overruled};
 
 /// Disc images and legacy containers are in, so a Library built by another program adopts
 /// in full.
@@ -187,10 +187,12 @@ fn written_title(title: &str) -> (String, Option<u16>) {
 
 /// A video that is not a sample or another extra (`-trailer`, `-featurette`, …).
 pub fn is_main_video(path: &Path) -> bool {
+    is_video(path) && !is_extra(path)
+}
+
+fn is_video(path: &Path) -> bool {
     let extension = path.extension().and_then(|e| e.to_str());
-    let video =
-        extension.is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
-    video && !is_extra(path)
+    extension.is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Title and year of a folder named `Title (Year)`.
@@ -231,14 +233,26 @@ fn file_name(path: &Path) -> &str {
         .unwrap_or("")
 }
 
-/// A film's one Part gets the [`largest_or_pieces`] of its videos that are not samples or
-/// extras.
-pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
+/// The videos of a Download that are not samples or extras. Those named as extras count when
+/// it has no other and a person's pick says it holds none.
+pub(crate) fn videos(files: &[DownloadFile], overruled: Overruled) -> Vec<&DownloadFile> {
+    let main: Vec<&DownloadFile> = (files.iter())
+        .filter(|file| is_main_video(&file.path))
+        .collect();
+    if !main.is_empty() || !overruled.extras {
+        return main;
+    }
+    (files.iter())
+        .filter(|file| is_video(&file.path) && !is_sample(&file.path))
+        .collect()
+}
+
+/// A film's one Part gets the [`largest_or_pieces`] of `videos`.
+pub(crate) fn match_files(parts: &[Part], videos: Vec<&DownloadFile>) -> Vec<FileMatch> {
     let Some(part) = parts.iter().find(|part| part.season.is_none()) else {
         return Vec::new();
     };
-    let films = files.iter().filter(|file| is_main_video(&file.path));
-    largest_or_pieces(part, films.collect())
+    largest_or_pieces(part, videos)
 }
 
 /// The largest of `videos` for `part`, or every piece of the numbered set it is one of,
@@ -465,7 +479,10 @@ mod tests {
             file("/dl/Dune/Dune.2021.nfo", 9_000_000_000_000),
             file("/dl/Dune/extra.mkv", 1_000_000),
         ];
-        let matches = match_files(std::slice::from_ref(&part), &files);
+        let matches = match_files(
+            std::slice::from_ref(&part),
+            videos(&files, Overruled::default()),
+        );
         assert_eq!(
             matches,
             vec![FileMatch {
@@ -477,7 +494,10 @@ mod tests {
 
         // A disc image is the film.
         let iso = [file("/dl/Dune/Dune.2021.iso", 40_000_000_000)];
-        let matches = match_files(std::slice::from_ref(&part), &iso);
+        let matches = match_files(
+            std::slice::from_ref(&part),
+            videos(&iso, Overruled::default()),
+        );
         assert_eq!(matches[0].path, PathBuf::from("/dl/Dune/Dune.2021.iso"));
 
         // Numbered by folder only: every piece, in folder order.
@@ -485,7 +505,10 @@ mod tests {
             file("/dl/Heat/CD2/heat.avi", 700_000_000),
             file("/dl/Heat/CD1/heat.avi", 600_000_000),
         ];
-        let matches = match_files(std::slice::from_ref(&part), &in_folders);
+        let matches = match_files(
+            std::slice::from_ref(&part),
+            videos(&in_folders, Overruled::default()),
+        );
         let pieces: Vec<_> = matches
             .iter()
             .map(|m| (m.path.clone(), m.piece.map(|(_, n)| n)))
@@ -500,7 +523,7 @@ mod tests {
 
         // A file with no folder is no set: the largest is the film.
         let loose = [file("heat.avi", 700_000_000), file("cd1.avi", 1)];
-        let matches = match_files(&[part], &loose);
+        let matches = match_files(&[part], videos(&loose, Overruled::default()));
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].path, PathBuf::from("heat.avi"));
         assert_eq!(matches[0].piece, None);

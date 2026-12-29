@@ -36,7 +36,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** a Kind is added beyond film and show.
 
 ### A Library an older build wrote is read into the order
-**Chose:** an older `library.yaml` with `holds` or `default_media_path` is rewritten once at start. `rename_old_keys` turns `placement` into `films`, `shows` and the union of its Tags, then puts each named default last and drops `default_for_films` and `default_for_shows`. When their order cannot hold both, the films' default is last for both Kinds. The file changes at the next save. A Kind no Media path takes loads, with a `media_path_defaults` Hard error.
+**Chose:** `rename_old_keys` reads an older `library.yaml` into the order at load, and the file changes at the next save. When the order cannot hold both defaults, the films' one is last. A Kind no Media path takes loads, with a `media_path_defaults` Hard error.
 **Over:** a rewrite of the file at start; refusing to load it.
 **Because:** a Library that fails to load drops every Media path at once.
 **Revisit if:** no install from before this is left.
@@ -140,7 +140,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 ### An episode in numbered pieces is refused
 **Chose:** the episode Matcher runs the same rule on the videos that name one episode. Place refuses a set it finds (`no_video`), and the whole Release with it.
 **Over:** the largest piece as the episode; joining an episode's pieces like a film's.
-**Because:** one piece of two often runs over half the episode, so the episode would read available with half of it. The Library never joins an episode's pieces, and refusing lets the next Release be tried.
+**Because:** the Library never joins an episode's pieces, and refusing lets the next Release be tried.
 **Revisit if:** episodes in pieces turn up often enough that people miss them.
 
 ### One disc alone is refused
@@ -155,5 +155,5 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 | `dvd5`, `dvd9` | no | they name a disc's size |
 
 **Over:** placing it and leaving Verify to judge; reading the Release name; the file's size against the Release's.
-**Because:** one disc of two often runs over half, so Verify passed half a film. A wrong refusal only tries the next Release; a wrong place marks the Want done. Some two-disc editions put the whole film on `Disc 1` and a bonus on `Disc 2`, and the running time tells the two apart. Three quarters leaves room for a cut shorter than the one listed, and one disc of two rarely runs that long. A bonus disc can be any size, so the file's share of the Release proves nothing.
+**Because:** a wrong refusal only tries the next Release; a wrong place marks the Want done. Some two-disc editions put the whole film on `Disc 1` and a bonus on `Disc 2`, and the running time tells the two apart. Three quarters leaves room for a cut shorter than the one listed, and one disc of two rarely runs that long. A bonus disc can be any size, so the file's share of the Release proves nothing.
 **Revisit if:** a disc of two that runs over three quarters of the film turns up, or a whole film in a disc folder is refused for a short cut.

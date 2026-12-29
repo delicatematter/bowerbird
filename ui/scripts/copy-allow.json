@@ -280,11 +280,6 @@
     "reason": "The switch is not clear without this explanation."
   },
   {
-    "file": "src/title-draft.ts",
-    "text": "Will search for x",
-    "reason": "The agreed words for Preview."
-  },
-  {
     "file": "src/words.ts",
     "text": "its Want is canceled",
     "reason": "The words of the agreed Title page design."

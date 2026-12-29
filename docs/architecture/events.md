@@ -113,7 +113,7 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Because:** the person asked for both, so the log stays true for agents, and the page shows one line for one click. Matching inside `title_create` would make the add wait for the metadata source.
 
 ### A Config change names its fields, with each value before and after
-**Chose:** each `ConfigChange` lists the dotted fields an update changed (`changed`) and each one's value before and after (`values`), worked out at the save. `config.updated` does the same with `keys` and `values`. A create or delete lists none. A Secret field has null for both values.
+**Chose:** each `ConfigChange` lists the dotted fields an update changed (`changed`) and each one's value before and after (`values`), worked out at the save. `config.updated` does the same with `keys` and `values`. A create or delete lists none. A delete keeps the item's `name`, since nothing else has it afterwards. A Secret field has null for both values.
 **Over:** the new item alone, for a reader to compare with the one before.
 **Because:** a line in Activity can say what changed without a second read. A Secret is stored apart and an item holds only its name, so no Event can show its value.
 

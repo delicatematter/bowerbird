@@ -35,10 +35,7 @@ The base is the [Google Rust Style Guide](https://google.github.io/styleguide/ru
 - Gate: `cargo clippy --all-targets --all-features -- -D warnings`. A warning is a failure, so nothing rots.
 - `cargo fmt`, stock rustfmt, no `rustfmt.toml`: formatting is never a review topic.
 - Lints live in root `[workspace.lints]`; members set `lints.workspace = true`. Relax with `#[allow(lint, reason = "...")]`, never by weakening the workspace entry.
-- `cargo deny check` in CI: a dependency with a bad license or a known advisory fails the build.
-- A new dependency needs its row in [dependencies.md](../dependencies.md): what it is for, why not our own, and its risk. A test checks it.
-- No declared crate is unused: `no_declared_crate_is_unused` (`crates/bowerbird/tests/source_rules.rs`) looks for `name::` or `use name` in the crate that declares it.
-- How to write a test, and what a reviewer checks: [tests.md](tests.md).
+- A new dependency needs its row in [dependencies.md](../dependencies.md), which also says what checks it.
 - Stable Rust only, no `#![feature]`: the pinned stable toolchain must build it.
 
 ## Errors and panics
@@ -101,13 +98,12 @@ A renamed key of a Config item stops the start the same way. `ConfigKind::rename
 
 ## Code shape
 
-- One runtime, tokio. Never block inside an `async fn`: filesystem and CPU work go through `spawn_blocking`, in an operation through `bowerbird_core::blocking`. One exception: `Secrets::get`, `is_set` and `names` read a file under 1 KB or list one folder. That takes microseconds, and sync code calls them too ([secrets.md](../architecture/secrets.md)).
-- No glob imports except `use super::*` in test modules (`clippy::wildcard_imports`): readers find where a name came from.
+- One runtime, tokio. Never block inside an `async fn`: filesystem and CPU work go through `spawn_blocking`, in an operation through `bowerbird_core::blocking`. One exception: `Secrets::get`, `is_set` and `names` ([secrets.md](../architecture/secrets.md)).
 - Call free functions through their module (`fs::read`), use types unqualified (`PathBuf`): lowercase bare names stay local.
 - Name a file after its primary item; non-leaf modules hold only `mod` and `pub use`.
 - Annotate the type of `.parse()`, `.into()` and long iterator chains.
 - No combinator chain in a `for` header and no `for_each`: bind the chain to a named variable, or loop.
 - `format!`/`write!` over `+` for more than two pieces.
 - Plain functions first, then `macro_rules!`, then our own proc macros last: macros make dialects tooling can't follow.
-- `unsafe` is denied workspace-wide; an exception needs a `// SAFETY:` comment proving soundness.
+- An `unsafe` exception needs a `// SAFETY:` comment proving soundness.
 - Doc comments only where they say something the signature doesn't.

@@ -370,6 +370,29 @@ async fn a_pick_on_a_locked_title_with_no_want_makes_one_an_agent_picks_on_again
     assert_eq!(added["picked"], true, "picked again: {added:#}");
 }
 
+/// A person's pick of what reads as another film or as extras is still checked once it
+/// arrives, and the held file goes only after the new one is in place.
+#[tokio::test]
+async fn a_persons_pick_of_another_film_or_extras_is_checked_before_the_held_file_goes() {
+    for name in [
+        "Brightwater.2020.720p.WEB-DL-GROUP",
+        "Larkspur.2020.EXTRAS.720p.WEB-DL-GROUP",
+    ] {
+        for (video, bytes, placed) in [("avi", FILM, true), ("mkv", SAMPLE, false)] {
+            let lib = lib(true).await;
+            lib.tracker.find(vec![release_from("tracker", name)]);
+            lib.take(name).await;
+            assert_eq!(read(&lib.old()), OLD, "{name}: held until it is placed");
+            lib.complete(1, name, &format!("{name}.{video}"), bytes);
+            lib.tick().await;
+            assert_eq!(lib.old().exists(), !placed, "{name}.{video}");
+            let live = if placed { name } else { HELD };
+            let of_live = lib.release_of_live().await;
+            assert_eq!(of_live, [Some(live.to_owned())], "{name}.{video}");
+        }
+    }
+}
+
 /// The held file is a row of its own, also when its Release is listed.
 #[tokio::test]
 async fn a_list_scores_each_release_and_the_held_file() {

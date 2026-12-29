@@ -4,9 +4,8 @@ import { Th } from "../columns";
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { When, Empty, ErrorBox, ItemTrouble, Loading, useLoad } from "../common";
+import { When, Why, Empty, ErrorBox, ItemTrouble, Loading, useLoad } from "../common";
 import { ButtonPrimary, ButtonSecondary, type Asked } from "../button";
-import { Help } from "../help";
 import { HINTS } from "../hints";
 import { configApplied } from "../live";
 import { Link, navigate } from "../router";
@@ -23,7 +22,6 @@ import {
   trackerTroubleWord,
   UNAUTHORIZED,
   type TrackerState,
-  shownError,
 } from "../words";
 import { PROWLARR, throughProwlarr } from "../prowlarr";
 import { SavedCheckbox } from "../saved-checkbox";
@@ -172,10 +170,10 @@ export function stateAsked(state: TrackerState, feed: Feed | undefined): Asked |
 export const statedOf = (file: Pick<Item, "item" | "errors">, listed: ListedTracker | undefined, feed: Feed | undefined): boolean =>
   trackerTroubleWord(file) !== null || !["working", "not_read", "off"].includes(trackerState(listed, feed, switchedOn(file.item)));
 
-/** The state word, and why behind a question mark; with `held`, a Sign-in hold's why and since when as text, and Retry sign-in. */
-export function StateWord({ file, listed, feed, held }: { file: Pick<Item, "item" | "errors">; listed: ListedTracker | undefined; feed: Feed | undefined; held?: boolean }) {
+/** The state word and why, in words; with `held`, a Sign-in hold's since when too, and Retry sign-in. `brief`: the page says why itself. */
+export function StateWord({ file, listed, feed, held, brief }: { file: Pick<Item, "item" | "errors">; listed: ListedTracker | undefined; feed: Feed | undefined; held?: boolean; brief?: boolean }) {
   // Left out by Config, Invalid is its one state word (BEHAVIORS 9.31).
-  if (trackerTroubleWord(file)) return <ItemTrouble file={file} />;
+  if (trackerTroubleWord(file)) return <ItemTrouble file={file} brief={brief} />;
   const state = trackerState(listed, feed, switchedOn(file.item));
   if (state === "working" || state === "not_read") return null;
   const hold = state === "sign_in_held" ? listed?.sign_in_hold : null;
@@ -191,9 +189,9 @@ export function StateWord({ file, listed, feed, held }: { file: Pick<Item, "item
           <ClearHold id={listed.id} name={listed.name} />
         </>
       ) : state === "unset" ? (
-        <Help tip="tracker.unset" about={TRACKER_STATE_WORDS[state]} />
+        <Why tone="info">{HINTS["tracker.unset"]}</Why>
       ) : (
-        <Help text={shownError(why)} about={TRACKER_STATE_WORDS[state]} />
+        !(brief && hold) && <Why>{why}</Why>
       )}
     </>
   );

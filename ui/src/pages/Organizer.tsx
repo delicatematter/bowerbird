@@ -9,9 +9,10 @@ import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Checkbox } from "../checkbox";
 import { Progress } from "../progress";
 import { scanEnd } from "../scan";
-import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths, whyWords } from "../common";
 import { ConfirmDialog } from "../confirm";
 import { Help } from "../help";
+import { rowsWithin } from "../organizer";
 import { HitAndRuns } from "../hit-and-runs";
 import { HINTS } from "../hints";
 import { leastWait } from "../least-wait";
@@ -70,6 +71,8 @@ type Column =
 
 /** Row and column sizes in px: the product's list row, and a dot in its column. The head row's 36px is in style.css. */
 const ROW = 40;
+/** The line under a row that says why its change was refused or its Task failed. */
+const NOTE = 24;
 /** An open row's file lines, each one row tall, and the room around them. */
 const FILE_LINE = 32;
 const OPEN_PAD = 16;
@@ -138,8 +141,8 @@ const startsGroup = (columns: Column[], index: number) =>
 const gridOf = (columns: Column[]): CSSProperties =>
   ({ "--org-cols": columns.map((column) => column.width).join(" "), "--org-width": `${columns.reduce((sum, column) => sum + column.min, 0)}px` }) as CSSProperties;
 
-/** The rows of `count` that the scroll box shows, with `spare` more each way, redrawn as it scrolls or resizes. */
-function useShownRows(box: RefObject<HTMLElement | null>, count: number, spare = 12): [number, number] {
+/** The rows the scroll box shows, with `spare` more each way, redrawn as it scrolls or resizes. `tops`: as `rowsWithin` takes it. */
+function useShownRows(box: RefObject<HTMLElement | null>, tops: number[], spare = 12): [number, number] {
   const [view, setView] = useState({ top: 0, height: 900 });
   useEffect(() => {
     const element = box.current;
@@ -158,7 +161,7 @@ function useShownRows(box: RefObject<HTMLElement | null>, count: number, spare =
       window.removeEventListener("resize", read);
     };
   }, [box]);
-  return [Math.max(0, Math.floor(view.top / ROW) - spare), Math.min(count, Math.ceil((view.top + view.height) / ROW) + spare)];
+  return rowsWithin(tops, view.top, view.top + view.height, spare);
 }
 
 /** The Library's marks, kept by the page so they outlive Organize turned off. */
@@ -293,8 +296,14 @@ function Board(props: {
       : drawn && drawn.id === opened
         ? drawn.height
         : filesOf(shown[openAt]).reduce((sum, file) => sum + linesOf(file.findings) * FILE_LINE, 0) + OPEN_PAD;
-  const topOf = (index: number) => index * ROW + (openAt >= 0 && index > openAt ? openHeight : 0);
-  const [first, last] = useShownRows(box, shown.length);
+  const saidOf = (id: TitleId): RowWord | undefined => {
+    const why = refusal(id);
+    return why ? { word: "Refused", why } : taskOf.get(id);
+  };
+  const heightOf = (index: number) => ROW + (saidOf(shown[index].title.id)?.why ? NOTE : 0);
+  const tops = [0];
+  shown.forEach((_, index) => tops.push(tops[index] + heightOf(index) + (index === openAt ? openHeight : 0)));
+  const [first, last] = useShownRows(box, tops);
 
   const at = Math.min(focus, Math.max(0, shown.length - 1));
   const chosen = (index: number): ListedTitle[] => {
@@ -308,10 +317,11 @@ function Board(props: {
     setFocus(next);
     const element = box.current;
     if (!element) return;
-    const top = topOf(next);
+    const top = tops[next];
+    const bottom = top + (shown[next] ? heightOf(next) : ROW);
     const head = heads.current?.offsetHeight ?? 0;
     if (top < element.scrollTop) element.scrollTop = top;
-    else if (top + ROW + head > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW + head - element.clientHeight;
+    else if (bottom + head > element.scrollTop + element.clientHeight) element.scrollTop = bottom + head - element.clientHeight;
   };
   const pickRange = (from: number, to: number, keep: Set<TitleId>) => {
     const next = new Set(keep);
@@ -487,22 +497,24 @@ function Board(props: {
               ))}
             </GridRow>
           </div>
-          <div className="organizer-body" style={{ height: shown.length * ROW + openHeight }}>
+          <div className="organizer-body" style={{ height: tops[shown.length] }}>
             {shown.slice(first, last).map((row, offset) => {
               const index = first + offset;
               const mark = marks[row.title.id] ?? {};
               const rowStyle = picked.has(row.title.id) ? "current" : liveFindings(row).length > 0 ? "finding" : "plain";
               const open = index === openAt;
+              const said = saidOf(row.title.id);
               return [
                 <GridRow
                   key={row.title.id}
                   grid="organizer-row"
                   rowStyle={rowStyle}
-                  layout={{ ...grid, top: topOf(index) }}
+                  layout={{ ...grid, top: tops[index] }}
                   data-row={index}
                   data-odd={index % 2 === 1 || undefined}
                   data-keyed={(keyed && index === at) || undefined}
                   data-remove={mark.remove || undefined}
+                  data-why={said?.why ? true : undefined}
                 >
                   {columns.map((column, i) => (
                     <Cell
@@ -514,17 +526,17 @@ function Board(props: {
                       row={row}
                       mark={mark}
                       tolerance={tolerance(row.title.profile_id)}
-                      task={taskOf.get(row.title.id)}
-                      refused={refusal(row.title.id)}
+                      said={said?.word}
                       open={open}
                     />
                   ))}
+                  {said?.why && <div className="organizer-why type-small tone-error">{whyWords(said.why)}</div>}
                 </GridRow>,
                 open && (
                   <Opened
                     key={`${row.title.id}:files`}
                     row={row}
-                    top={topOf(index) + ROW}
+                    top={tops[index] + heightOf(index)}
                     height={openHeight}
                     marks={mark.files ?? {}}
                     keeps={mark.keeps ?? {}}
@@ -667,12 +679,11 @@ function Cell(props: {
   row: ListedTitle;
   mark: Marks[string];
   tolerance: number;
-  task: RowWord | undefined;
-  refused: string | undefined;
+  said: string | undefined;
   deleting: boolean;
   open: boolean;
 }) {
-  const { column, index, columns, row, mark, tolerance, task, refused, deleting, open } = props;
+  const { column, index, columns, row, mark, tolerance, said, deleting, open } = props;
   const group = startsGroup(columns, index) ? " organizer-group" : "";
   const { title } = row;
   switch (column.key) {
@@ -683,7 +694,6 @@ function Cell(props: {
         </div>
       );
     case "title": {
-      const said = refused ? { word: "Refused", why: refused } : task;
       return (
         <div className={`organizer-pin organizer-title${group}`} style={pinnedLeft(columns, index)} title={nameAndYear(title.name, title.year)}>
           <span className="organizer-name">
@@ -696,11 +706,7 @@ function Cell(props: {
               {word}
             </span>
           ))}
-          {said && (
-            <span className="task-word">
-              <Said word={said.word} why={said.why} about={title.name} />
-            </span>
-          )}
+          {said && <span className="task-word">{said}</span>}
         </div>
       );
     }
@@ -774,15 +780,6 @@ function Cell(props: {
         </div>
       );
   }
-}
-
-function Said({ word, why, about }: { word: string; why: string | null; about: string }) {
-  return (
-    <>
-      {word}
-      {why && <Help text={why} about={about} />}
-    </>
-  );
 }
 
 function PairWords({ pair, size }: { pair: Pair; size?: boolean }) {

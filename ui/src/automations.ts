@@ -306,27 +306,3 @@ export function errorMarks(errors: (Failure | null | undefined)[]): Map<number, 
   }
   return marks;
 }
-
-// ---- A refused save
-
-export const UNFINISHED = "Not saved: finish the form";
-
-/** Each part of the page by the field its error is at, the first that fits. */
-const PARTS: [string, string][] = [
-  ["name", "Name"],
-  ["triggers", "When"],
-  ["description", "Description"],
-  ["code", "Code"],
-  ["form.conditions", "If"],
-  ["form", "Then"],
-  ["webhook.url", "URL"],
-  ["webhook.headers", "Headers"],
-];
-
-/** Which parts of the page a save was refused for; an error of no part says itself. */
-export function refusedWords(fields: string[]): string {
-  const parts = PARTS.filter(([at]) => fields.some((field) => partAt(field) === at)).map(([, word]) => word);
-  return parts.length === 0 ? "Not saved" : `Not saved: check ${new Intl.ListFormat("en").format(parts)}`;
-}
-
-const partAt = (field: string) => PARTS.find(([at]) => field === at || field.startsWith(`${at}.`))?.[0];

@@ -6,10 +6,10 @@ Where the answers come from is in [metadata.md](metadata.md). How a Release is m
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/matching-dark.svg">
-  <img src="../diagrams/matching-light.svg" alt="A Title with an id is looked up by it and matched. Without one, its name is searched. A result with exactly its name and year matches; of several, the files on disk decide, else the source's first is taken. When none is exact, an alias, a suffix or a year one off gives a Near match: it matches when it is alone, or alone fits the files, and otherwise a person picks. When nothing agrees, a scanned Title is searched once more by its files' name. If that finds nothing, it is tried again later.">
+  <img src="../diagrams/matching-light.svg" alt="A Title with an id is looked up by it and matched. Without one, its name is searched. A result with exactly its name and year matches; of several, the files on disk decide, else the source's first is taken. When none is exact, an alias, a suffix or a year one off gives a Near match: it matches when it is alone, or alone fits the files, and otherwise a person picks. When nothing agrees, an adopted Title is searched once more by its files' name. If that finds nothing, it is tried again later.">
 </picture>
 
-A Title gets here in one of two ways: a person asked for it, or a scan adopted a folder. Both use the same ranking. An adopted Title also has files, and what they say can settle a tie or overrule a weak match.
+A Title gets here in one of two ways: a person asked for it, or an import made it from a folder. Both use the same ranking. An adopted Title also has files, and what they say can settle a tie or overrule a weak match.
 
 ## The ranking
 
@@ -41,7 +41,7 @@ A lookup is one call, and 8 covers a show listed in half a dozen countries.
 ### An exact tie takes the source's first
 **Chose:** `title_refresh` and the worker share this rule (`bowerbird_metadata::pick`). The Title keeps `namesakes`, its place among those with its name and year; any but the first gets its id in its folder's name. A looser tie sets `needs_pick`, and the worker stops trying until `title_update` gets an id, or `title_create` asks again with an id it lacked.
 **Over:** asking at every exact tie; letting the source's order break loose ties too.
-**Because:** a scan would leave many folders waiting on exact ties, and a source lists the best known first. The original name counts because TMDB searches it too.
+**Because:** an import would leave many folders waiting on exact ties, and a source lists the best known first. The original name counts because TMDB searches it too.
 **Revisit if:** the first of an exact tie is often wrong.
 
 ### A long name that finds nothing is asked again by its start
@@ -70,7 +70,7 @@ A lookup is one call, and 8 covers a show listed in half a dozen countries.
 **Because:** a second match replaced the poster, genre and Tags when the person asked only for an episode. The stored list can be old, though: a finished Want with `future` off is never refreshed. An ask for a season the list lacks, or for whole seasons with `future` off, needs the source's current list.
 **Revisit if:** those matches still replace what people chose to keep. Then look the show up and take only its Parts.
 
-## Titles a scan adopted
+## Titles an import made
 
 ### The worker matches an adopted Title as it would a Want
 **Chose:** the worker takes each adopted Title with no Want and no metadata, oldest first, with the backoff Wants have (`find_for_adopted`). `needs_pick` and match attempts are kept per Title, so both kinds share them. `title_refresh` takes the same step. `metadata_at` marks a Title as filled, because ids alone can come from a container or an `.nfo` file.
@@ -118,7 +118,7 @@ The merge is refused when it could lose something:
 
 After a refusal, a refresh leaves the id off and the next one tries again; an adopted Title's match is refused. The Title gets one `not_merged` Warning that names the other and the reason. It closes when the two merge, no longer share an id, or one is removed.
 **Over:** writing the id anyway, which leaves two Titles with one id; a UNIQUE index on ids; leaving every merge to a person.
-**Because:** a scan's Title and a Want's Title are the same show once the source learns the missing id, and its files should fill the Want. Two files on one Part, or two Wants, have no safe rule, so a person decides.
+**Because:** an import's Title and another one are the same show once the source learns the missing id, and its files should fill the Want. Two files on one Part, or two Wants, have no safe rule, so a person decides.
 **Revisit if:** `not_merged` Warnings turn up often. Then a person needs a way to join two Titles.
 
 ## The search box

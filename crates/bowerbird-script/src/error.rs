@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::host::{MAX_VALUE_DEPTH, nests_deeper};
-use bowerbird_core::{ErrorKind, OperationError, Span};
+use bowerbird_core::{ErrorKind, OperationError, Span, duration_words};
 use rhai::{EvalAltResult, ParseError, Position};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -122,7 +122,7 @@ impl ScriptError {
             EvalAltResult::ErrorTerminated(..) => {
                 return Self::new(
                     ScriptErrorKind::Limit,
-                    format!("ran longer than {wall_time}"),
+                    format!("ran longer than {}", duration_words(wall_time.to_std())),
                 )
                 .at(position)
                 .with_hint("do less work per call, or call host functions less often");

@@ -48,7 +48,7 @@ pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
 
 /// A Release that fits the Title by name and also fits another known Title of the Kind
 /// could be either, and is taken for neither. A pick names the Title, so it
-/// overrules this Rule and not `title_match`. A Title with no year contests no
+/// overrules this Rule. A Title with no year contests no
 /// Release that names one: it would block every Release of its same-named Titles while it
 /// needs a match.
 pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
@@ -439,7 +439,7 @@ mod tests {
         );
     }
 
-    /// The example of docs/wrong-file.md: a wrong translated title could pass Quill and Lantern
+    /// The example of BEHAVIORS.md 4.2: a wrong translated title could pass Quill and Lantern
     /// off as Paper Harbor. Its own ids refuse it, and with none its name does.
     #[test]
     fn quill_and_lantern_is_refused_for_paper_harbor() {

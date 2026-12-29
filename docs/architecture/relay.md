@@ -45,17 +45,7 @@ There is one container, because the budgets toward the sources live in its memor
 **Revisit if:** the format gains a field that stored rows must have before they end.
 
 ### Each kind of answer has one lifetime, set when it is written
-**Chose:**
-
-| Answer | Kept |
-| --- | --- |
-| A film or show first out more than 30 days ago | 180 days |
-| A newer or upcoming one, or one with no date | 30 days |
-| A search | 24 hours |
-| Which film or show an outside id or a slug names | 7 days |
-| Not found, or an error the source answered | 5 minutes, in the container's memory |
-
-`Cache-Control` gives the time the row has left, so an edge copy ends with its row. There is no old answer to fall back on: when a source fails and no row is left, the request is refused.
+**Chose:** the lifetimes in [the README](../../crates/bowerbird-relay/README.md#how-it-answers). `Cache-Control` gives the time the row has left, so an edge copy ends with its row. An answer does not say how old its row is ([metadata.md](metadata.md#a-relayed-answer-starts-bowerbirds-own-clock)). There is no old answer to fall back on: when a source fails and no row is left, the request is refused.
 **Over:** a lifetime per source in the config; asking a source whether its answer changed; an old copy sent when the source fails.
 **Because:** TMDB's terms allow six months. The change feeds end a row sooner when its title changes. A new title gets its dates, ids and names in its first weeks, so it is asked for again sooner.
 **Revisit if:** a source without a change feed is added.
@@ -71,8 +61,6 @@ There is one container, because the budgets toward the sources live in its memor
 **Over:** asking for each changed title at once; a shorter lifetime without feeds.
 **Because:** the feeds name thousands of titles that no one asked this relay for.
 **Revisit if:** a feed goes away, or names less than what an answer holds.
-
-TMDB's feed does not report a new rating or vote count. A film's rating is as old as its row.
 
 ### The feed's position moves on only after the purge
 **Chose:** SQLite holds how far each feed is read. That moves on only when every edge copy is purged. A run that fails is read again from the same place.
@@ -95,12 +83,6 @@ TMDB's feed does not report a new rating or vote count. A film's rating is as ol
 **Over:** a delete at each read; an alarm per row.
 **Because:** a read already skips an ended row, so the delete only frees space.
 **Revisit if:** a day of ended searches takes too much space.
-
-### The relay's clock and Bowerbird's are separate
-**Chose:** an answer does not say when the relay asked for it. Bowerbird counts a Title's age from its own fetch, however old the relay's row is ([metadata.md](metadata.md#a-relayed-answer-starts-bowerbirds-own-clock)).
-**Over:** sending the row's age, and counting from it.
-**Because:** they are two caches, and each keeps to its own limit. A Title counted from the row's age would come due early and get the same row again.
-**Revisit if:** a source's terms count both together.
 
 ### A relay on one server keeps files
 **Chose:** without `store_url`, `FileStore` keeps the same rows in `cache_dir`, and the relay's own hourly timer runs the same feeds and daily delete. It has no edge, so nothing is purged and the position moves on at once.

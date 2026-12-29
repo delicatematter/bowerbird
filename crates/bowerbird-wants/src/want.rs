@@ -916,6 +916,8 @@ pub struct PickCheck {
     /// The rules', taken off.
     pub tags_removed: Vec<Tag>,
     pub name: String,
+    /// A person's pick takes what an agent's may not (BEHAVIORS.md 4.8).
+    pub by_person: bool,
 }
 
 /// The Want as it is, or as its `title.completed` left it when that is among `logged`.

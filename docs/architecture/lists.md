@@ -10,9 +10,7 @@ Crate `bowerbird-lists` reads and follows Lists. What a List does to a Title is 
 | `trakt` | a user's watchlist, or one of their lists | the Client ID of their own Trakt app, a Secret; the user; the list |
 | `address` | a JSON list at an address | the address |
 
-**An IMDb list** has no kind of its own. Put it on [MDBList](https://mdblist.com), and add its address there, with `/json` at the end, as an `address`.
-
-**A Letterboxd list** has none either. Add it on MDBList too, and add its address there the same way.
+An IMDb or Letterboxd list has no kind of its own. Put it on [MDBList](https://mdblist.com), and add its address there, with `/json` at the end, as an `address`.
 
 ## What a List may do
 

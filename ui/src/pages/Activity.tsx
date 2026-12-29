@@ -1053,12 +1053,17 @@ function CleanupOf({ event }: { event: { title: Title; season?: number } }) {
 /** "added Tracker Juniper Bay · changed Tracker Juniper Bay: `film_points` 100 → 200". */
 function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
   const itemName = useItemName();
+  /** An item deleted since is named by its Event. */
+  const nameOf = ({ kind, id, item, name }: ConfigChange) => {
+    const known = itemName(kind, id);
+    return known === id ? (name ?? (item as { name?: string } | null)?.name ?? id) : known;
+  };
   return changes.map((change, index) => {
     const added = hostsAdded(change);
     return (
       <span key={`${change.kind} ${change.id}`}>
         {index > 0 && " · "}
-        {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, itemName(change.kind, change.id))}
+        {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, nameOf(change))}
         {change.changed && change.changed.length > 0 && (
           <>
             : <ChangedValues keys={change.changed} values={change.values} />

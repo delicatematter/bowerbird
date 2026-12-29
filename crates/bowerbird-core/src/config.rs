@@ -191,6 +191,9 @@ pub struct ConfigChange {
     pub id: ConfigItemId,
     pub action: ConfigAction,
     pub item: Option<serde_json::Value>,
+    /// What a deleted item was called, where its kind has a `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create,
     /// delete or reset. `None` in older Events, on a first save over a built-in item. Kept beside `values` so Events logged by an older build still read.
     pub changed: Option<Vec<String>>,

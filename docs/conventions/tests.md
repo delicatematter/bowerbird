@@ -44,7 +44,7 @@ Keep tests apart when a merge would hide something or make them wait for each ot
 
 ## Prove it
 
-Break the rule in the code and run the test. If it still passes, it proves nothing: fix it or delete it. When you merge or move tests, break each rule they held and see one fail. Name the rules you broke in the pull request.
+Break the rule in the code and run the test. If it still passes, it proves nothing: fix it or delete it. When you merge, move or remove tests, break each rule they held and see one fail, or say why the rule is gone. Name the rules you broke in the pull request.
 
 A new or changed statement in [BEHAVIORS.md](../../BEHAVIORS.md) names its tests on its `Tests:` line. A renamed test is renamed there too.
 
@@ -57,17 +57,7 @@ The engine's 700 or so tests take about 12 seconds on CI's arm64 runners. A new 
 
 ## Review checklist
 
-By eye:
-
-- [ ] Each new test names a fault it would catch, and the pull request says which rule was broken to see it fail.
-- [ ] No test checks wording, looks, a library or the obvious.
-- [ ] A rule is tested on the function that decides it, not through the whole engine again.
-- [ ] A new case is a row or a step in an existing test where one fits.
-- [ ] A merged test hides no opposite outcome, and its failure names the case or step.
-- [ ] A removed test's rule is still checked, or the pull request says why it is gone.
-- [ ] New setup is in `common/`, not copied.
-
-By [`source_rules.rs`](../../crates/bowerbird/tests/source_rules.rs), so there is no need to look:
+By eye: the sections above. By [`source_rules.rs`](../../crates/bowerbird/tests/source_rules.rs), so a reviewer need not:
 
 | Rule | Check |
 |---|---|

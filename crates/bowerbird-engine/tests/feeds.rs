@@ -24,7 +24,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{Engine, EngineSettings, Feed, Indexers, Plugins, ScheduleSettings};
 use bowerbird_wants::want;
-use common::{DAY, Rig, World, levels, now};
+use common::{DAY, Rig, World, agent, levels, now};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -639,7 +639,7 @@ impl Harness {
 
 /// Two wanted films share a name and differ by year. A Release naming no year could be either:
 /// the Feed's is taken for neither, and the list marks it `Same name`. A pick names the
-/// Title, so it settles which film the Release is for, but only a Release that fits
+/// Title, so it settles which film the Release is for, an agent's only of a Release that fits
 /// that film, and never one Download for both.
 #[tokio::test]
 async fn a_release_naming_no_year_is_placed_only_for_the_film_it_is_picked_for() {
@@ -664,7 +664,8 @@ async fn a_release_naming_no_year_is_placed_only_for_the_film_it_is_picked_for()
     assert_eq!(row["pickable"], true, "listed: {row:#}");
     assert_eq!(row["best"], false, "listed: Best takes neither");
 
-    let refused = h.pick(&old, NEW).await.unwrap_err();
+    let by_agent = json!({ "title_id": old, "release_name": NEW });
+    let refused = (h.registry().call(agent(), "title_set_pick", by_agent).await).unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "the namesake's year");
     assert!(refused.message.contains("Other Title"), "{refused:?}");
     h.ticks(1).await;
@@ -791,11 +792,12 @@ async fn a_job_waiting_on_another_titles_stuck_download_gives_it_up_too() {
         assert_eq!(h.client.removed(), removed, "{what}: the 1984 Job's");
         let mut refused = h.refusals().await;
         refused.sort();
-        let stuck = |name: &str| (name.to_owned(), "did not start in 7 days".to_owned());
+        let stuck =
+            |name: &str, waited: &str| (name.to_owned(), format!("did not start in {waited}"));
         let both = if kept {
-            vec![stuck(NEW)]
+            vec![stuck(NEW, "7 days")]
         } else {
-            vec![stuck(OLD), stuck(NEW)]
+            vec![stuck(OLD, "7 days 1 hr"), stuck(NEW, "7 days")]
         };
         assert_eq!(refused, both, "{what}");
         if moves_on {
