@@ -1010,6 +1010,8 @@ export type ConfigChange = {
   id: ConfigItemId;
   item: unknown;
   kind: string;
+  /** What a deleted item was called, where its kind has a `name`. */
+  name?: string | null;
   /** `changed` with each field's value before and after. Empty in Events logged by an older build. */
   values: ChangedValue[];
 };

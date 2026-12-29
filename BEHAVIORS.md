@@ -2763,14 +2763,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `ui/src/settings-homes.json` puts each setting on its page
 - **9.9** Activity names who did each thing: a person by name, an agent by its token's name, or Bowerbird itself.
   - The history names who picked a release that a person picked, and who canceled a download.
-  - A line about a user shows the name that user had at the time. The names stay after a user or a token is removed.
+  - A line about a user shows the name that user had at the time. The names stay after a user, a token, a tracker or an automation is removed.
   - Adding a film or show from search makes one line. The match made with it gets no line of its own.
   - A match reads Matched, not Updated.
   - Clearing refused releases says how many were cleared.
   - Saving settings, a media path, a profile, a tracker or a server names each key that changed, with its value before and after. For example: `film_points` 100 → 200.
   - A changed secret shows only its key, never a value. A changed group, a list of groups, or a text over 80 characters also shows only its key.
   - The Event filter lists the kinds of event in groups: Wants, Downloads, Library, Warnings, Trackers and Settings. Choosing a group shows every event in it.
-  - Tests: `each_write_names_its_caller_by_session_and_by_token`; `adding_or_changing_a_user_logs_who_did_it`; `a_removed_user_and_their_token_keep_their_names`; `names_read_the_events_of_each_name_given`; `an_update_names_the_fields_it_changed`; `changed_fields_name_each_dotted_field_that_differs`; `an_update_tells_each_value_but_a_secrets_and_deletes_the_one_it_unnames`; `a_save_tells_each_keys_value_before_and_after`; `changed_values_tell_each_value_and_hide_a_secret_fields`
+  - Tests: `each_write_names_its_caller_by_session_and_by_token`; `adding_or_changing_a_user_logs_who_did_it`; `a_removed_user_and_their_token_keep_their_names`; `the_event_of_a_deleted_automation_keeps_its_name`; `names_read_the_events_of_each_name_given`; `an_update_names_the_fields_it_changed`; `changed_fields_name_each_dotted_field_that_differs`; `an_update_tells_each_value_but_a_secrets_and_deletes_the_one_it_unnames`; `a_save_tells_each_keys_value_before_and_after`; `changed_values_tell_each_value_and_hide_a_secret_fields`
   - Code: `EVENTS` (`ui/src/pages/Activity.tsx`): a new Event fails the typecheck until it has a group
 - **9.10** One key opens every secret. The person who installs Bowerbird provides that key, or provides an empty folder in which the first start makes one.
   - Bowerbird refuses to start when secrets exist and their key is missing or does not open them.

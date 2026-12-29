@@ -404,6 +404,21 @@ mod tests {
         assert_eq!(due(&app, later + 24 * 60 * 60).await, 0);
     }
 
+    /// Activity has no other place to read it from.
+    #[tokio::test]
+    async fn the_event_of_a_deleted_automation_keeps_its_name() {
+        let (_dir, app) = installed().await;
+        call(&app, "settings_save", save_to("http://127.0.0.1:9/hook")).await;
+        let gone = json!({"config": [{"kind": "automation", "id": "tell", "item": null}]});
+        call(&app, "settings_save", gone).await;
+        let events = call(&app, "event_list", json!({})).await;
+        let deleted = (events["items"].as_array().unwrap().iter())
+            .flat_map(|logged| logged["changes"].as_array().into_iter().flatten())
+            .find(|change| change["action"] == "delete")
+            .unwrap_or_else(|| panic!("{events}"));
+        assert_eq!(deleted["name"], "Tell");
+    }
+
     /// Neither the private key nor a header's value is in any answer, any stored row or any
     /// plain file, a failed send included. No one sets or names the key.
     #[tokio::test]

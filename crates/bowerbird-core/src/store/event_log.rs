@@ -660,6 +660,7 @@ mod tests {
                 id: crate::id::ConfigItemId::try_new(id).unwrap(),
                 action,
                 item: None,
+                name: None,
                 changed: None,
                 values: Vec::new(),
             }],
