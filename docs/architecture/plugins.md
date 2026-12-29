@@ -7,7 +7,7 @@ This doc says how Bowerbird calls the parts behind a trait (a metadata source, a
   <img src="../diagrams/plugins-light.svg" alt="The engine calls each outside part through a trait in core, and Config and settings pick what stands behind it at run time. Adapters, behind IndexerProtocol, run as Rhai Scripts. The Script host calls one function with one input, under limits. It gives back a typed value, a typed failure the Script threw, or a Script error for a limit hit or a fault.">
 </picture>
 
-The engine knows only the traits. Config and settings pick what stands behind each one while Bowerbird runs. Placing, unpacking and reading a video file are traits too. One of them, `IndexerProtocol`, is filled by Adapters, and an Adapter's logic is a Script. What an Adapter must do is in [indexers.md](indexers.md).
+The engine knows only the traits. Config and settings pick what stands behind each one while Bowerbird runs. Placing, unpacking and reading a video file are traits too. One of them, `IndexerProtocol`, is filled by Adapters, and an Adapter's logic is a Script. What an Adapter must do is in [indexers.md](indexers.md). An Automation's code is a Script too, with functions of its own ([automations.md](automations.md)).
 
 ## Plugin traits
 
@@ -27,13 +27,11 @@ The engine knows only the traits. Config and settings pick what stands behind ea
 **Chose:** one error type for every trait that fails, but for `ContainerReader`, whose `ReadFailure` says what is wrong with a file.
 **Over:** an error type per trait.
 **Because:** a Step's failure is stored in its step result and shown on every surface, and all of those already show an `OperationError`. Its kind tells the engine to try again (`unavailable`) or to ask for help.
-**Revisit if:** the engine must tell apart failures that share a kind.
 
 ### Parsing, matching and Rules are sync
 **Chose:** plain `fn`. They read only what they are given.
 **Over:** async everywhere, to be uniform.
 **Because:** Script calls are sync, and a sync chain is simpler to run and test.
-**Revisit if:** a Rule or the matching needs I/O.
 
 ## Scripts
 
@@ -55,9 +53,9 @@ The engine knows only the traits. Config and settings pick what stands behind ea
 **Because:** Rhai can stop a Script only from its progress callback. Reading the clock on every operation would cost more than the operation. The deadline cannot stop a host function, so one that may run long calls `check_deadline` or keeps a limit of its own, as HTML parsing does.
 **Revisit if:** a host function must wait on something outside the process.
 
-### Host functions are pure and shared by every Script
-**Chose:** the host functions are registered once, on the one Engine: JSON, HTML, dates, relative times, sizes, numbers, regex with cached patterns, URLs that keep Secret markers whole, `episode_tag` and `access(name)`. `adapter_check` gets the same ones.
-**Over:** a second Engine for Adapters.
+### Host functions are pure, and every Adapter gets the same ones
+**Chose:** an Adapter's host functions are registered once, on one Rhai Engine: JSON, HTML, dates, relative times, sizes, numbers, regex with cached patterns, URLs that keep Secret markers whole, `episode_tag` and `access(name)`. `adapter_check` gets the same ones. An Automation's functions are on an Engine of their own.
+**Over:** an Engine for each Adapter; one Engine for Adapters and Automations.
 **Because:** none reads a file, the network, the clock or a Secret. `access` returns a marker, and the time zones are compiled in. A relative time such as "2 hours ago" counts back from the answer's `received_at`, which is input, so a kept fixture reads the same later. So sharing costs nothing, and `adapter_check` runs an Adapter just as production does.
 **Revisit if:** a host function needs state or I/O. It then belongs to one caller, not to the shared Engine.
 
