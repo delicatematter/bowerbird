@@ -1,10 +1,11 @@
 //! `webhook.send`: the Task that sends one webhook an Automation asked for.
 
+use std::collections::HashSet;
 use std::future::Future;
 
 use bowerbird_core::id::{AutomationId, WebhookId};
 use bowerbird_core::store::StoreError;
-use bowerbird_wants::automation::{self, DueWebhook, NewWebhook};
+use bowerbird_wants::automation::{self, DueWebhook, UnsentWebhook};
 use futures::future::BoxFuture;
 use rusqlite::Connection;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
@@ -13,7 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::engine::Engine;
 use crate::pacing;
-use crate::task::{self, Failures, OWN, TaskChange, TaskRecord};
+use crate::task::{self, Failures, Kinds, OWN, TaskChange, TaskRecord};
 use crate::task_handlers::{TaskHandler, read, tagged};
 
 pub(crate) const WEBHOOK_SEND: &str = "webhook.send";
@@ -72,11 +73,11 @@ pub(crate) fn canceled(connection: &Connection, change: &TaskChange) -> Result<(
     Ok(())
 }
 
-fn send_task(new: &NewWebhook) -> TaskRecord {
+fn send_task(unsent: &UnsentWebhook) -> TaskRecord {
     let fields = [
-        ("automation_id", new.automation_id.as_str()),
-        ("automation_name", new.automation_name.as_str()),
-        ("webhook_id", new.id.as_str()),
+        ("automation_id", unsent.automation_id.as_str()),
+        ("automation_name", unsent.automation_name.as_str()),
+        ("webhook_id", unsent.id.as_str()),
     ];
     let change = TaskChange {
         kind: WEBHOOK_SEND.into(),
@@ -86,7 +87,33 @@ fn send_task(new: &NewWebhook) -> TaskRecord {
     TaskRecord::new(change, OWN)
 }
 
+/// Gives each webhook its Task, if it has none.
+fn queue(connection: &mut Connection, kinds: &Kinds) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    let mut unsent = automation::unsent_webhooks(&transaction)?;
+    if unsent.is_empty() {
+        return Ok(());
+    }
+    let queued: HashSet<WebhookId> = task::open_tasks(&transaction, kinds, WEBHOOK_SEND)?
+        .iter()
+        .filter_map(|task| read::<WebhookSendChange>(&task.change).ok())
+        .map(|sending| sending.webhook_id)
+        .collect();
+    unsent.retain(|webhook| !queued.contains(&webhook.id));
+    let tasks: Vec<_> = unsent.iter().map(send_task).collect();
+    task::queue_in(&transaction, kinds, &tasks)?;
+    Ok(transaction.commit()?)
+}
+
 impl Engine {
+    async fn queue_webhooks(&self) -> Result<(), StoreError> {
+        let kinds = self.kinds();
+        (self.inner.store)
+            .call_kept(&self.inner.webhooks_queued, (), move |c| queue(c, &kinds))
+            .await?;
+        Ok(())
+    }
+
     /// Queues a Task for each webhook asked for since, and runs those due with `send`; how many
     /// ran. The worker calls this once a second.
     pub async fn send_webhooks_at<F>(
@@ -97,17 +124,10 @@ impl Engine {
     where
         F: Future<Output = Result<(), String>>,
     {
+        self.queue_webhooks().await?;
         let kinds = self.kinds();
         let due = (self.inner.store)
-            .call(move |c| {
-                let transaction = c.transaction()?;
-                let tasks: Vec<_> = (automation::queue_webhooks(&transaction)?.iter())
-                    .map(send_task)
-                    .collect();
-                task::queue_in(&transaction, &kinds, &tasks)?;
-                transaction.commit()?;
-                task::take_apart(c, &kinds, false, &[WEBHOOK_SEND], TOGETHER, now)
-            })
+            .call(move |c| task::take_apart(c, &kinds, false, &[WEBHOOK_SEND], TOGETHER, now))
             .await?;
         let ran = due.len();
         if ran > 0 {

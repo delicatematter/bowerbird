@@ -167,6 +167,8 @@ pub(crate) struct Inner {
     search_pacer: Mutex<Pacer>,
     /// [`Engine::queue_lookups`]'s last run, by the minute.
     pub(crate) lookups_queued: bowerbird_core::store::Kept<i64, AtomicBool>,
+    /// [`Engine::queue_webhooks`]'s last run.
+    pub(crate) webhooks_queued: bowerbird_core::store::Kept<(), ()>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
     pub(crate) judged_library: crate::judged_library::KeptLibrary,
@@ -768,6 +770,7 @@ impl Engine {
                 search_pacer: Mutex::new(settings.get().pacer()),
                 schedule_settings,
                 lookups_queued: Default::default(),
+                webhooks_queued: Default::default(),
                 judged_library: Default::default(),
                 stored_parts: Default::default(),
                 on_disk: Default::default(),

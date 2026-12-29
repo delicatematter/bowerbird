@@ -987,6 +987,21 @@ pub fn automation_failed(
     write_raised(connection, &record).map(Some)
 }
 
+/// What [`automation_failed`] was told, while its Warning is open.
+pub fn automation_error(
+    connection: &Connection,
+    kind: WarningKind,
+    id: &AutomationId,
+    name: &str,
+) -> Result<Option<String>, StoreError> {
+    let Some(open) = open_for(connection, &Subject::Automation, kind, id.as_str())? else {
+        return Ok(None);
+    };
+    let message = read(connection, &open)?.message;
+    let error = (message.strip_prefix(name)).and_then(|rest| rest.strip_prefix(": "));
+    Ok(Some(error.map(str::to_owned).unwrap_or(message)))
+}
+
 /// Closes what [`automation_failed`] raised, if open.
 pub fn automation_fixed(
     connection: &Connection,

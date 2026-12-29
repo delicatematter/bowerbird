@@ -56,12 +56,6 @@ CREATE TABLE IF NOT EXISTS watched (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- No build writes it now. A start refuses a table no file defines, and an installed store has it.
-CREATE TABLE IF NOT EXISTS tag_rule_set (
-    id   TEXT PRIMARY KEY,
-    body TEXT NOT NULL
-) STRICT;
-
 -- The Automations, so a step reads them in its own transaction. Config owns them: a save writes
 -- the row with the file, and each start replaces the table. `body` is an `Automation`.
 CREATE TABLE IF NOT EXISTS automation (
@@ -69,20 +63,16 @@ CREATE TABLE IF NOT EXISTS automation (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- When each Automation last ran. `body` is a `LastRun`.
+-- When each Automation last ran. `body` is a `RunRecord`.
 CREATE TABLE IF NOT EXISTS automation_run (
     id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- What the webhooks not sent yet say, written with the step that asked. `queued` once its
--- `webhook.send` Task is. `body` is a `WaitingWebhook`.
+-- What the webhooks not sent yet say, written with the step that asked. `body` is a
+-- `WaitingWebhook`.
 CREATE TABLE IF NOT EXISTS webhook (
     id TEXT PRIMARY KEY,
     automation_id TEXT NOT NULL,
-    queued INTEGER NOT NULL DEFAULT 0,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
-
--- Read every second.
-CREATE INDEX IF NOT EXISTS webhook_not_queued ON webhook (id) WHERE queued = 0;

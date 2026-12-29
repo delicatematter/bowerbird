@@ -69,14 +69,14 @@ Each can change Tags and send a webhook. None fires before its step is written. 
 What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 
 ### A webhook is written with its step and sent by a Task
-**Chose:** the table `webhook` takes what it says in the step's transaction. Once a second `Engine::send_webhooks_at` queues a `webhook.send` Task for each new row and runs up to 8 that are due. The row goes once it is sent. One that failed waits as a look-up that failed does: 5 minutes more each time, up to an hour ([tasks.md](tasks.md#a-background-task-is-a-run-apart-that-no-page-shows)).
+**Chose:** the table `webhook` takes what it says in the step's transaction. Once a second `Engine::send_webhooks_at` queues a `webhook.send` Task for each row that has none and runs up to 8 that are due. The row goes once it is sent. One that failed waits as a look-up that failed does: 5 minutes more each time, up to an hour ([tasks.md](tasks.md#a-background-task-is-a-run-apart-that-no-page-shows)).
 **Over:** sending inside the step; a queue of its own; one try.
 **Because:** a step that is rolled back then told nobody, and a slow receiver holds up nothing. Tasks already wait, try again and outlive a restart. The step is stored in `bowerbird-wants`, which knows no Tasks, so the row stands between them.
 **Given up:** the order they arrive in. A crash between the answer and the delete sends one twice, with the same `id`.
 **Revisit if:** a receiver that is gone for good keeps too many waiting.
 
 ### A receiver that fails changes nothing
-**Chose:** the failure shows in the Automation's last run and as its own Warning, `webhook_failed`. A later webhook that is sent clears both, and so does a save.
+**Chose:** the failure is its own Warning, `webhook_failed`, and the Automation's last run reads it from there while it is open. A later webhook that is sent closes it, and so does a save.
 **Over:** a list of deliveries; sharing `automation_failed`, which a webhook that is sent must not close.
 **Because:** a person looks in one place for why an Automation did not work.
 

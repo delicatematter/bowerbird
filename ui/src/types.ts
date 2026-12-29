@@ -2016,7 +2016,7 @@ export type LanguageName = {
   name: string;
 };
 
-/** When an Automation last ran, and what failed. */
+/** When an Automation last ran, and what its open Warnings say. */
 export type LastRun = {
   at: string;
   error?: string | null;

@@ -557,14 +557,13 @@ CREATE TABLE automation_run (
     id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
-INSERT INTO automation_run VALUES('old-films','{"at":"2026-12-26T10:00:00Z","error":"line 2, column 5: Function not found: oops ()"}');
+INSERT INTO automation_run VALUES('old-films','{"at":"2026-12-26T10:00:00Z"}');
 CREATE TABLE webhook (
     id TEXT PRIMARY KEY,
     automation_id TEXT NOT NULL,
-    queued INTEGER NOT NULL DEFAULT 0,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
-INSERT INTO webhook VALUES('webhook_0VdydslcM5axCbP2D','old-films',0,'{"headers":{"x-title":"Salt Meridian"},"content":"{}"}');
+INSERT INTO webhook VALUES('webhook_0VdydslcM5axCbP2D','old-films','{"headers":{"x-title":"Salt Meridian"},"content":"{}"}');
 CREATE TABLE tag_rule_set (
     id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
