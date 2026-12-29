@@ -29,6 +29,10 @@ See the size of each title against its target.
 
 ![A show's page: the size of its episodes against the target](docs/previews/pictures/title.webp)
 
+Bring your library and settings over from Radarr and Sonarr.
+
+![Setup bringing in the films of Radarr and the shows of Sonarr](docs/previews/pictures/import.webp)
+
 </details>
 
 ## Install

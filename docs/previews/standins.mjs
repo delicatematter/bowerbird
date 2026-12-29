@@ -50,8 +50,8 @@ const listen = (answer) =>
       let body = "";
       request.setEncoding("latin1");
       request.on("data", (part) => (body += part));
-      request.on("end", () => {
-        const given = answer(url, body, request);
+      request.on("end", async () => {
+        const given = await answer(url, body, request);
         response.writeHead(given === undefined ? 404 : 200, { "content-type": typeof given === "string" ? "text/xml" : "application/json" });
         response.end(given === undefined ? "" : typeof given === "string" ? given : JSON.stringify(given));
       });
@@ -136,13 +136,16 @@ export const THEIRS = [
 /** What the Compare pictures' Library has no file for, so both sides choose: a Title, or its one episode. */
 export const LACKING = Object.fromEntries(THEIRS.map(({ title, part }) => [title, part ?? true]));
 
-function arr(name, library, plain) {
+/** `held`: while it holds, an import waits near the middle of the shows, just after the app told its page how far it is (every 10 Titles). */
+function arr(name, library, plain, held) {
   const film = name === "Radarr";
   const mine = TITLES.map((title, at) => ({ ...title, number: at + 1 })).filter((title) => (title.kind === "film") === film);
+  const films = TITLES.length - mine.length;
+  const stop = Math.round((films + mine.length / 2) / 10) * 10 - films;
   const root = (title) => join(library, plain ? `${title.kind}s` : title.media_path);
   const folder = (title) => join(root(title), `${title.name} (${title.year})`);
   const file = (title) => title.file && { path: join(folder(title), `${releaseName(title, title.file)}.mkv`), size: bytesOf(title.file, title.minutes), qualityCutoffNotMet: false };
-  return listen((url) => {
+  return listen(async (url) => {
     const call = url.pathname.replace(/^\/api\/v3\//, "");
     if (call === "system/status") return { appName: name, version: film ? "5.14.0.9383" : "4.0.11.2680" };
     if (call === "tag") return [{ id: 1, label: "kids" }, { id: 2, label: "anime" }];
@@ -152,6 +155,7 @@ function arr(name, library, plain) {
     if (call === "series") return mine.map((title) => ({ ...common(title), tvdbId: 9_900_000 + title.number - 1, seriesType: title.media_path === "anime" ? "anime" : "standard", monitorNewItems: "all", status: title.airing ? "continuing" : "ended", seasons: title.seasons.map((_, i) => ({ seasonNumber: i + 1, monitored: true })), statistics: { episodeFileCount: title.file ? title.seasons.reduce((a, b) => a + b) : 0 } }));
     const asked = mine.find((title) => title.number === Number(url.searchParams.get("seriesId")));
     const episodes = asked?.seasons.flatMap((count, season) => Array.from({ length: count }, (_, i) => ({ season: season + 1, number: i + 1, id: asked.number * 1000 + season * 100 + i + 1 }))) ?? [];
+    if (call === "episode" && mine.indexOf(asked) >= stop) await held.until;
     if (call === "episode") return episodes.map(({ season, number, id }) => ({ id, seasonNumber: season, episodeNumber: number, monitored: true, hasFile: !!asked.file, episodeFileId: asked.file ? id : 0 }));
     if (call === "episodefile") return asked?.file ? episodes.map(({ season, number, id }) => ({ id, path: join(folder(asked), `Season ${String(season).padStart(2, "0")}`, `${releaseName(asked, asked.file, code(season, number))}.mkv`), size: bytesOf(asked.file, asked.minutes), qualityCutoffNotMet: false })) : [];
     if (call === "downloadclient") return [];
@@ -168,8 +172,10 @@ function arr(name, library, plain) {
 
 /** `only`: the Titles the Trackers list; all when left out. `plain`: Radarr and Sonarr have one root folder each. */
 export async function startStandIns(library, { only, plain } = {}) {
+  const held = {};
   const listed = (name) => LISTED[name].filter(([title]) => !only || title in only);
-  const [qbittorrent, tin, lamp, radarr, sonarr, home] = await Promise.all([client(library), tracker(listed("tin-harbour")), tracker(listed("lamp-room")), arr("Radarr", library, plain), arr("Sonarr", library, plain), listen(() => ({}))]);
+  const [qbittorrent, tin, lamp, radarr, sonarr, home] = await Promise.all([client(library), tracker(listed("tin-harbour")), tracker(listed("lamp-room")), arr("Radarr", library, plain, held), arr("Sonarr", library, plain, held), listen(() => ({}))]);
   const all = { qbittorrent, tin, lamp, radarr, sonarr, home };
-  return { ...Object.fromEntries(Object.entries(all).map(([name, { url }]) => [name, url])), close: () => Object.values(all).forEach((one) => one.close()) };
+  const hold = () => (held.until = new Promise((done) => (held.release = done)));
+  return { ...Object.fromEntries(Object.entries(all).map(([name, { url }]) => [name, url])), hold, release: () => held.release?.(), close: () => Object.values(all).forEach((one) => one.close()) };
 }

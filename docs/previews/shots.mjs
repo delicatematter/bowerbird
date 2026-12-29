@@ -79,6 +79,28 @@ async function connect(on) {
   await on.run("document.activeElement.blur()");
 }
 
+/** Starts the import from Radarr and Sonarr, and stops the shows about half way. */
+async function importing(on, { others }) {
+  await on.until(`!!document.querySelector('[aria-label="Radarr url"]')`, "the Import step");
+  if (!(await on.run(`!!document.querySelector(".import-step .reels")`))) {
+    others.hold();
+    await connect(on);
+    await on.run(press("Next"));
+  }
+  await on.until(`document.querySelectorAll(".import-step .reels").length === 2 && !/^(\\d+) of \\1$|^0 of/.test([...document.querySelectorAll(".import-step .progress .figure")].at(-1).textContent)`, "the import to be under way");
+}
+
+/** The same step once all of it is in. */
+async function imported(on, app) {
+  await on.until(`!!document.querySelector(".import-step")`, "the Import step");
+  if ((await app.call("import_get")).started_at === null) await importing(on, app);
+  app.others.release();
+  while ((await app.call("import_get")).running) await wait();
+  await on.go(`${app.url}/start?step=import`);
+  await on.until(`document.querySelectorAll(".import-step table").length === 2 && !document.querySelector(".import-step .reels")`, "the import to end");
+  await on.run("document.activeElement.blur()");
+}
+
 /** The pictures leave these out: an entry of the header, and a column of the Media paths. */
 export const LEFT_OUT = 'header a[href="/downloads"], .media-paths :is(col, th, td):nth-child(4) { display: none; }';
 
@@ -93,14 +115,18 @@ export const SHOTS = [
   { name: "activity", path: "/activity", clip: page() },
   { name: "compare", mode: "shadow", path: "/compare", clip: page() },
   { name: "setup-import", mode: "setup", path: "/start?step=import", prepare: connect, clip: page() },
-  // The last: it brings the Titles in.
-  { name: "setup-media-paths", mode: "setup", path: "/start?step=paths", clip: page(), prepare: async (on) => {
+  { name: "import", published: true, mode: "setup", path: "/start?step=import", prepare: importing, clip: from(120) },
+  { name: "setup-imported", mode: "setup", path: "/start?step=import", prepare: imported, clip: page() },
+  { name: "setup-media-paths", mode: "setup", path: "/start?step=paths", clip: page(), prepare: async (on, { others }) => {
     const step = (name) => on.until(`location.search.includes("${name}")`, `the step ${name}`);
-    await on.until("!!document.querySelector('.onboarding')", "setup");
-    if (!(await on.run("location.search.includes('paths')"))) {
+    others.release();
+    await on.until("!!document.querySelector('.onboarding') && location.search.includes('step')", "setup");
+    if (await on.run("location.search.includes('import')")) {
       await connect(on);
       await on.run(press("Next"));
       await step("client");
+    }
+    if (await on.run("location.search.includes('client')")) {
       await on.until(`!!document.querySelector('input[placeholder="http://qbittorrent:8080"]')`, "the client step");
       await on.run(type('input[placeholder="http://qbittorrent:8080"]', "http://qbittorrent:8080"));
       await on.run(press("Connect"));
