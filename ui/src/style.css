@@ -4429,23 +4429,12 @@ td .download .bar {
   z-index: var(--layer-raised);
 }
 
-/* An idle top bar shows only beside head actions, where it holds their place (rule 34). */
-.settings-page:not(:has(.page-head .head-actions)) .save-bar.top.idle {
+.settings-page .save-bar.top.idle {
   display: none;
 }
 
 .save-bar.top .changed-count {
   white-space: nowrap;
-}
-
-/* The top bar is out of the flow: room for Save, Cancel and their mark, so a Connect stands beside them as on a Tracker's page. */
-.settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
-  padding-right: 19.5rem;
-}
-
-/* No room for the count beside a Connect: the bar under the rows gives it. */
-.settings-page:has(.page-head .head-actions) .save-bar.top .changed-count {
-  display: none;
 }
 
 .save-bar.head {
@@ -6192,10 +6181,6 @@ li.skipped .setup-step-word {
     padding: var(--space-6) var(--gutter);
     border-top: 1px solid var(--line);
     background: var(--page);
-  }
-
-  .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
-    padding-right: 0;
   }
 
   .disk-file-head {
