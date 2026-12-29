@@ -1,6 +1,6 @@
 # Tests
 
-How to write a test here, and what a reviewer checks before a pull request merges. A good test lets us change code fast, because it fails when something breaks and stays quiet when nothing did. Without these rules the suite fills with slow tests that repeat each other and fail on every change.
+How to write a test here, and what a reviewer checks before a pull request merges. A good test lets us change code fast, because it fails when something breaks and stays quiet when nothing did. Without these rules the suite fills with slow tests that repeat each other and fail on every change. The principles behind what Bowerbird does are in [behavior-principles.md](../behavior-principles.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/tests-dark.svg">

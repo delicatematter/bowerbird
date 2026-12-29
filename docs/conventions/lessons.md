@@ -1,6 +1,6 @@
 # Lessons
 
-Mistakes made here more than once, or costly enough the first time, each with what to do instead. Skim it before you design a change and again before you merge. Most of them no test can catch, so without the list they come back in new code.
+Mistakes made here more than once, or costly enough the first time, each with what to do instead. Skim it before you design a change and again before you merge. Most of them no test can catch, so without the list they come back in new code. The principles behind what Bowerbird does are in [behavior-principles.md](../behavior-principles.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/lessons-dark.svg">

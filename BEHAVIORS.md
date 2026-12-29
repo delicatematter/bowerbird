@@ -1,6 +1,6 @@
 # Behaviors
 
-How Bowerbird behaves today, in plain words, to read and argue with. To disagree, give the statement's number, like "3.2", and what you want instead. Behavior can change. What never changes is in [`INVARIANTS.md`](INVARIANTS.md).
+How Bowerbird behaves today, in plain words, to read and argue with. To disagree, give the statement's number, like "3.2", and what you want instead. Behavior can change. What never changes is in [`INVARIANTS.md`](INVARIANTS.md). The reasons behind these statements are in [`behavior-principles.md`](docs/behavior-principles.md).
 
 A pull request that changes a behavior edits its statement here. Under each statement, **Tests** names the tests that fail when it breaks. **Waits on** names the open issue for what no test holds yet. `every_behavior_names_tests_that_exist` checks both. A Tests line never wraps, because the check reads only its first line. No number is ever changed or used again. When two statements merge, the lower number usually stays. A number that goes moves to [Retired numbers](#retired-numbers), which says where its rule went or why it was removed.
 

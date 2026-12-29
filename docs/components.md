@@ -1,6 +1,6 @@
 # Components
 
-This is the list of shared parts of the web UI, by what they are for. Read it before you build or change a page, and build from these. Without it the same button or table gets drawn twice, and the two drift apart.
+This is the list of shared parts of the web UI, by what they are for. Read it before you build or change a page, and build from these. Without it the same button or table gets drawn twice, and the two drift apart. The reasons behind them are in [design-principles.md](design-principles.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/components-dark.svg">

@@ -1,6 +1,6 @@
 # Rust conventions
 
-The Rust rules that change how code is written here: where new code goes, which errors and types to use, and how a stored record may change. Read it before you add a crate, a type, an operation or a stored field. A mistake in most of it costs a review round; a mistake in [Stored records](#stored-records) makes an installed Bowerbird unable to read its own data.
+The Rust rules that change how code is written here: where new code goes, which errors and types to use, and how a stored record may change. Read it before you add a crate, a type, an operation or a stored field. A mistake in most of it costs a review round; a mistake in [Stored records](#stored-records) makes an installed Bowerbird unable to read its own data. The principles behind what Bowerbird does are in [behavior-principles.md](../behavior-principles.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/rust-dark.svg">
