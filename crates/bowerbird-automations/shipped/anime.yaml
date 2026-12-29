@@ -1,6 +1,6 @@
 name: Anime
 enabled: true
-priority: 10
+priority: 4
 triggers: [title.identified, title.metadata_refreshed]
 form:
   match: all

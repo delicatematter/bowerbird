@@ -444,7 +444,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Title query | `TitleQuery` | | What a Metadata source is asked: Kind, name, year. |
 | Title metadata | `TitleMetadata`, `PartMetadata` | | What a Metadata source knows about a Title and each of its Parts. |
 | Show status | `ShowStatus`, `Title::status` | `status` | Whether a show is `continuing` or `ended`. |
-| Show type | `ShowType`, `TitleFacts::show_type`, `Title::show_type` | `show_type` | What sort of show the source says it is (`scripted`, `talk_show`, …). The shipped Automations read it; it does nothing else. |
+| Show type | `ShowType`, `TitleFacts::show_type`, `Title::show_type` | `show_type` | What sort of show the source says it is (`scripted`, `talk_show`, …). Automations read it; it does nothing else. |
 | Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical`, or `air`. Not a Release. |
 | Search query | `SearchQuery` | | What the Search stage asks every Tracker: `film` or `show`, a show's Numbering Tag as `air_date` or `absolute`. |
 | Download link | `DownloadLink` | `link` | Where a Release is fetched from, secrets as markers. Its Indexer fetches it. |

@@ -1,6 +1,6 @@
 name: Daily
 enabled: true
-priority: 9
+priority: 3
 triggers: [title.identified, title.metadata_refreshed]
 form:
   match: all

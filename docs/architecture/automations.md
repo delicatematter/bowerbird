@@ -180,7 +180,7 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 **Because:** two Automations that undo each other would never end.
 
 ### What Bowerbird tags by itself are ordinary Automations
-**Chose:** `SHIPPED` holds ten, which a start places once, as it does the shipped Adapters. They are a person's own from then on.
+**Chose:** `SHIPPED` holds four, which a start places once, as it does the shipped Adapters. They are a person's own from then on.
 **Over:** rules in code; items each version writes again.
 **Because:** a person can read, change and delete each one, and no page has to tell two kinds apart.
 **Given up:** an install that has them takes no later change to them.

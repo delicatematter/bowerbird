@@ -1,6 +1,6 @@
-name: Genres
+name: Genre, language, decade
 enabled: true
 priority: 1
 triggers: [title.identified, title.metadata_refreshed]
 form:
-  add_facts: [genre]
+  add_facts: [genre, original_language, decade]
