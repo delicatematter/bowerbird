@@ -7,8 +7,8 @@ use bowerbird_core::title::comparable;
 use bowerbird_core::{AbsoluteNumbers, Numbering, ParsedRelease, Part, PartNumber, Title};
 use bowerbird_profiles::parser::ShowParser;
 
-use crate::FileMatch;
 use crate::film_matcher::{Unmatchable, is_main_video, largest_or_pieces};
+use crate::{FileMatch, Overruled};
 
 /// The Parts a file in a show's Library folder holds, from its parsed name. `season` is
 /// the season folder it sits in; the name's own season wins. Absolute numbers count only
@@ -61,12 +61,14 @@ pub fn file_numbers(files: &[DownloadFile]) -> Vec<PartNumber> {
 /// as Decide already took that name for these Parts; so does a show the Title's name or
 /// an alias [`abbreviates`], read whole or past a [`group_prefix`]. A name without both a
 /// show and an episode is taken, unless it says it is a special or extras and no Part is one.
+/// What a person's pick `overruled` in the Release's name is not asked of the video's either.
 pub(crate) fn names_another(
     title: &Title,
     parts: &[&Part],
     release: &str,
     file_name: &str,
     read_as: &[(PartId, PartNumber)],
+    overruled: Overruled,
 ) -> Option<String> {
     let parsed = ShowParser.parse(file_name);
     let labels = |all: &[FileNumbering]| all.iter().map(label).collect::<Vec<_>>().join(", ");
@@ -80,7 +82,7 @@ pub(crate) fn names_another(
         let outside = parsed.extras || parsed.seasons == [0];
         // A show may be called `Harbor OVA`: then the word says nothing about the video.
         let titled = || ShowParser.parse(&title.name).seasons == [0];
-        return (outside && !special && !own.is_empty() && !titled())
+        return (outside && !overruled.extras && !special && !own.is_empty() && !titled())
             .then(|| format!("names a special or extras, not {}", labels(&own)));
     };
     let shown = parsed.title()?;
@@ -96,7 +98,7 @@ pub(crate) fn names_another(
         .flat_map(|name| std::iter::once(name.as_str()).chain(group_prefix(name)))
         .map(comparable)
         .any(|found| names.contains(&found) || own().any(|name| abbreviates(name, &found)));
-    if !same_show {
+    if !same_show && !overruled.other_title {
         return Some(format!("names the show {shown:?}, not {:?}", title.name));
     }
     let released = identify(title.numbering(), None, &released).unwrap_or_default();
@@ -188,11 +190,10 @@ fn spells(words: &[Vec<char>], found: &[char], first: bool) -> bool {
 pub(crate) fn match_files(
     absolutes: Option<&AbsoluteNumbers>,
     parts: &[Part],
-    files: &[DownloadFile],
+    videos: &[&DownloadFile],
     read_as: &[(PartId, PartNumber)],
 ) -> Vec<FileMatch> {
-    let videos: Vec<&DownloadFile> = files.iter().filter(|f| is_main_video(&f.path)).collect();
-    if let ([part], [video]) = (parts, videos.as_slice()) {
+    if let ([part], [video]) = (parts, videos) {
         return vec![FileMatch {
             path: video.path.clone(),
             part_id: part.id.clone(),
@@ -280,7 +281,7 @@ mod tests {
         all_parts: &[Part],
         files: &[DownloadFile],
     ) -> Vec<(i64, String)> {
-        let found = crate::match_files(title, parts, all_parts, files, &[]);
+        let found = crate::match_files(title, parts, all_parts, files, &[], Overruled::default());
         found
             .into_iter()
             .map(|m| {
@@ -319,7 +320,14 @@ mod tests {
             file("/dl/x/Severance.S01E01.part1.avi", 100),
             file("/dl/x/Severance.S01E01.part2.avi", 90),
         ];
-        let found = crate::match_files(&title(), &[part(1, 1, 1)], &[part(1, 1, 1)], &pieces, &[]);
+        let found = crate::match_files(
+            &title(),
+            &[part(1, 1, 1)],
+            &[part(1, 1, 1)],
+            &pieces,
+            &[],
+            Overruled::default(),
+        );
         let numbers: Vec<u32> = found
             .iter()
             .filter_map(|m| m.piece.map(|(_, n)| n))
@@ -463,7 +471,14 @@ mod tests {
             ),
         ];
         for (name, part, file_name, want) in cases {
-            let got = names_another(&title(), &[part], release, file_name, &[]);
+            let got = names_another(
+                &title(),
+                &[part],
+                release,
+                file_name,
+                &[],
+                Overruled::default(),
+            );
             assert_eq!(got.as_deref(), want, "{name}");
         }
         assert_eq!(
@@ -473,6 +488,7 @@ mod tests {
                 "Severance.S01E04.1080p",
                 "Severance.S01E04.mkv",
                 &[],
+                Overruled::default()
             ),
             None,
             "Decide took the Release's name for the Part"
@@ -482,7 +498,14 @@ mod tests {
             ..title()
         };
         assert_eq!(
-            names_another(&long, &[&wanted], release, "tbbt.s01e03.mkv", &[]),
+            names_another(
+                &long,
+                &[&wanted],
+                release,
+                "tbbt.s01e03.mkv",
+                &[],
+                Overruled::default()
+            ),
             None,
             "the show abbreviated"
         );
@@ -574,7 +597,14 @@ mod tests {
         ];
         for (name, title, part, file_name, read_as, refused) in cases {
             let release = "Severance.S01E01.1080p.WEB-DL-X";
-            let got = names_another(title, &[part], release, file_name, read_as);
+            let got = names_another(
+                title,
+                &[part],
+                release,
+                file_name,
+                read_as,
+                Overruled::default(),
+            );
             assert_eq!(got.is_some(), refused, "{name}: {got:?}");
         }
 
@@ -605,14 +635,15 @@ mod tests {
                 file(&format!("/dl/p/{second}"), 100),
                 file("/dl/p/Quiet.Harbor.Night.Shift.S01E03.1080p.mkv", 100),
             ];
-            let matches = crate::match_files(&show, &parts, &parts, &files, &[]);
+            let matches =
+                crate::match_files(&show, &parts, &parts, &files, &[], Overruled::default());
             assert_eq!(matches.len(), 3, "{second}");
             matches
                 .iter()
                 .filter_map(|m| {
                     let part = parts.iter().find(|p| p.id == m.part_id)?;
                     let name = m.path.file_name()?.to_string_lossy();
-                    crate::names_another(&show, &[part], release, &name, &[])
+                    crate::names_another(&show, &[part], release, &name, &[], Overruled::default())
                 })
                 .collect::<Vec<_>>()
         };

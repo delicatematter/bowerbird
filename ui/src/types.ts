@@ -2298,7 +2298,7 @@ export type ListedRelease = {
    */
   indexer_id: IndexerId;
   name: string;
-  /** Its name holds a whole season, not single episodes. */
+  /** Its name gives a season and no single episodes: a season pack, or its extras. */
   pack: boolean;
   /**
    * A Rate, `17.5GB/h`: `size` over the running time of the Parts it holds, as the Profile
@@ -2306,9 +2306,9 @@ export type ListedRelease = {
    */
   per_hour: string | null;
   /**
-   * A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
-   * another film or show, a disc image not placed, other episodes, a Release refused before
-   * or a shared file.
+   * A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not a
+   * disc image not placed, other episodes, a Release refused before or a shared file. Only a
+   * person's may take one read as another film or show, or as extras.
    */
   pickable: boolean;
   quality: Quality;

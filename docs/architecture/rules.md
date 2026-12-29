@@ -4,7 +4,7 @@ This doc says why each check on a Release exists, and why the shipped Profiles h
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/rules-dark.svg">
-  <img src="../diagrams/rules-light.svg" alt="The order Decide reads a Release: right Title and no extras, the wanted episodes, no earlier Refusal, one Title of this name, no disc image, a Level, the other Rules, and better than the held file. The first check it fails is the reason shown. A pick overrules the same-name check, the Level, the other Rules and the comparison. Of earlier Refusals it takes only a Blocked or Unsure one.">
+  <img src="../diagrams/rules-light.svg" alt="The order Decide reads a Release: right Title and no extras, the wanted episodes, no earlier Refusal, one Title of this name, no disc image, a Level, the other Rules, and better than the held file. The first check it fails is the reason shown. A person's pick overrules the first check, an agent's does not. Every pick overrules the same-name check, the Level, the other Rules and the comparison. Of earlier Refusals it takes only a Blocked or Unsure one.">
 </picture>
 
 Three things judge a Release. The Rules are fixed and the same for every Profile. The Profile's Levels say which quality and size are wanted. The held file decides if a Release is an improvement. Every Rule runs even after one fails, so the record holds every verdict. The order only decides which reason is shown. A person's pick overrules some of the checks and never the others ([choosing.md](choosing.md#what-a-pick-overrules)).
@@ -26,8 +26,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ### The title Rules read first
 **Chose:** Decide reads `title_match` and `reject_extras` before anything else. Another Title's Release reads Other Title, whatever its episodes, Refusals or size, and is never a Want's closest. `same_named` and `reject_disc` read after the Parts and Refusals and before the Levels.
 **Over:** reading the Levels first, so a wrong show of no Level read Outside the Profile and could be the closest; reading `same_named` first too.
-**Because:** a Release of another Title says nothing about this one, so its quality is no near miss. A pick overrules `same_named`, so reading it before a Refusal would make a refused Release pickable.
-**Revisit if:** a pick may ever overrule `title_match`.
+**Because:** a Release of another Title says nothing about this one, so its quality is no near miss. A pick overrules `same_named`, so reading it before a Refusal would make a refused Release pickable. A person's pick of what the title Rules turn down reads the Refusals itself (`unread_refusal`).
 
 ### A Rule accepts or rejects; it gives no score
 **Chose:** a Rule's Decision is a Verdict and a reason. The parsed Revision ranks Releases equal on score and size.
@@ -74,7 +73,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 - An id the Tracker gives settles which Title a Release is, then the year or country in its name.
 - A Release that still fits another known Title of the same Kind is refused for each by `same_named`: "fits 2 films of this name".
 - Removed Titles do not count. A Title with no year contests only a Release that names none, or an unmatched ask would block every Release of its same-named Titles.
-- A pick overrules `same_named`, never `title_match`: it names the Title. A pick of a Release another Title's running Job has chosen is refused at once (`job::other_title_running`).
+- A pick overrules `same_named`, as it names the Title. Only a person's overrules `title_match` too ([choosing.md](choosing.md#what-a-pick-overrules)). A pick of a Release another Title's running Job has chosen is refused at once (`job::other_title_running`).
 - At Fetch, a Job refuses a Download another Title's Job placed from (`other_title`). While that Job still runs with it, this one waits.
 
 **Over:** taking it for each Want, which placed one video as both films; settling it by running time at Verify, or by publish date.

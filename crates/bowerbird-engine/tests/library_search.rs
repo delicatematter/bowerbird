@@ -14,9 +14,9 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{TitleId, TokenId, UserId};
-use bowerbird_core::{CallContext, Caller, ErrorKind, PartState, Registry, Release};
-use common::{GB, Rig, World, levels, now, release_from};
+use bowerbird_core::id::TitleId;
+use bowerbird_core::{ErrorKind, PartState, Registry, Release};
+use common::{GB, Rig, World, agent, levels, now, release_from};
 use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
@@ -125,16 +125,6 @@ impl Harness {
             .iter()
             .map(|tracker| tracker.searches())
             .collect()
-    }
-}
-
-/// A call with an agent's Token.
-fn agent() -> CallContext {
-    CallContext {
-        caller: Caller::Token {
-            user: UserId::generate(),
-            token: TokenId::generate(),
-        },
     }
 }
 

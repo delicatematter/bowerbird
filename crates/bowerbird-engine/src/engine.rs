@@ -12,7 +12,7 @@ use bowerbird_core::id::{
     WantId,
 };
 use bowerbird_core::plugin::{
-    Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
+    Blame, Candidate, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
     DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles,
     DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink,
     IndexerProtocol, NameChecks, Picture, Placed, PlacedAs, PlacementMethod, Processed, Retire,
@@ -35,12 +35,13 @@ use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::{Header, PartOnDisk};
 use bowerbird_library::{
     FEATURE_LENGTH, FileMatch, LibraryConfig, LibraryScan, LibraryScanInput, MediaFile,
-    MediaPathChoice, NewMediaFile, STANDS, TitleMediaPaths, gauges, in_flight, media_file,
-    media_path_storage, missing_from_disk, naming, onboarding,
+    MediaPathChoice, NewMediaFile, Overruled, STANDS, TitleMediaPaths, gauges, in_flight,
+    media_file, media_path_storage, missing_from_disk, naming, onboarding,
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_profiles::{
-    CompiledProfile, Measured, OnDisk, Profiles, Provenance, Running, TrackerOrder,
+    ChainDecision, CompiledProfile, Measured, OnDisk, Profiles, Provenance, REJECT_EXTRAS, Running,
+    TITLE_MATCH, TrackerOrder,
 };
 use bowerbird_settings::Live;
 use bowerbird_wants::want::{self, TitleChange, WantedPart};
@@ -8073,12 +8074,17 @@ impl Engine {
         if let Err(error) = self.find_moved(&title.id, true).await {
             tracing::warn!(job_id = %job.id, %error, "looking for moved files before placing");
         }
+        let overruled = if job.picked {
+            self.overruled(title, release)
+        } else {
+            Overruled::default()
+        };
         // A pick overrules the Profile: Verify still reads the file, but no Level is asked.
         let placing = self
             .place(
                 &job.id,
                 title,
-                profile.as_ref().filter(|_| !job.picked),
+                (profile.as_ref().filter(|_| !job.picked), overruled),
                 held.clone(),
                 release,
                 (&save_path, files),
@@ -8148,6 +8154,24 @@ impl Engine {
         }
     }
 
+    /// What a pick of `release` for `title` overruled in its name. An agent's never did (4.8).
+    fn overruled(&self, title: &Title, release: &Release) -> Overruled {
+        let parsed = bowerbird_profiles::parser::for_kind(title.kind).parse_release(release);
+        let decision = ChainDecision::of(&Candidate {
+            release,
+            parsed: &parsed,
+            title,
+            same_named: &[],
+            languages: &self.languages(title),
+            allow_unchecked_files: self.allow_unchecked_files(),
+            names: self.name_checks(),
+        });
+        Overruled {
+            other_title: decision.rejects(TITLE_MATCH),
+            extras: decision.rejects(REJECT_EXTRAS),
+        }
+    }
+
     /// Places each matched video once and records it for every Part it holds. Ends well
     /// only when every held Part still wanted has a file. Parts the Matcher found no video
     /// for refuse the Release, as do bytes the Processor or Verify read and found wrong;
@@ -8162,7 +8186,7 @@ impl Engine {
         &self,
         job_id: &JobId,
         title: &Title,
-        profile: Option<&CompiledProfile>,
+        (profile, overruled): (Option<&CompiledProfile>, Overruled),
         held: Vec<Part>,
         release: &Release,
         (save_path, files): (&Path, Vec<DownloadFile>),
@@ -8335,7 +8359,8 @@ impl Engine {
             }
         };
         let read_as = read_as(title, release, &held_ids, &all_parts, &orders, &files);
-        let matches = bowerbird_library::match_files(title, &wanted, &all_parts, &files, &read_as);
+        let matches =
+            bowerbird_library::match_files(title, &wanted, &all_parts, &files, &read_as, overruled);
         tracing::debug!(
             %job_id,
             title_id = %title.id,
@@ -8487,8 +8512,11 @@ impl Engine {
             .map(|why| (RefusalCause::NoVideo, why.to_owned()));
             let named = in_pieces.or_else(|| {
                 names.iter().find_map(|name| {
-                    bowerbird_library::names_another(title, &parts, &release.name, name, &read_as)
-                        .map(|another| (RefusalCause::WrongVideo, another))
+                    let release = &release.name;
+                    bowerbird_library::names_another(
+                        title, &parts, release, name, &read_as, overruled,
+                    )
+                    .map(|another| (RefusalCause::WrongVideo, another))
                 })
             });
             let shown: Vec<String> = pieces
