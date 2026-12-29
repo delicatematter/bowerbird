@@ -20,7 +20,7 @@ const WANT: Record<WantState, Said> = {
   not_matched: { word: "Looking up" },
   error: { word: "Error", tone: "trouble" },
   client_down: { word: "Client down", tone: "trouble" },
-  no_tracker: { word: "No Tracker", tone: "trouble" },
+  no_tracker: { word: "No tracker", tone: "trouble" },
   not_loaded: { word: "Not loaded", tone: "trouble" },
   read_only: { word: "Read-only", tone: "trouble" },
   no_place: { word: "No place", tone: "trouble" },
@@ -36,8 +36,8 @@ const WANT: Record<WantState, Said> = {
   missing: { word: "Missing" },
   unreleased: { word: "Not out yet" },
   may_return: { word: "Ongoing" },
-  off_target: { word: "In Library" },
-  available: { word: "In Library" },
+  off_target: { word: "In library" },
+  available: { word: "In library" },
   canceled: { word: "Canceled", tone: "off" },
 };
 

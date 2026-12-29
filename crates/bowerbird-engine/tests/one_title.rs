@@ -69,7 +69,7 @@ async fn two_want_adds_at_once_make_one_title_and_one_want() {
 
     assert_eq!(counts(&world).await, one_each(1));
     for pair in answers.chunks(2) {
-        assert_eq!(pair[0]["id"], pair[1]["id"], "the one Want: {pair:?}");
+        assert_eq!(pair[0]["id"], pair[1]["id"], "the one want: {pair:?}");
     }
 }
 

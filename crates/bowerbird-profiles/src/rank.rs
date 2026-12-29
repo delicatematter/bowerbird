@@ -77,7 +77,7 @@ impl Rank {
     /// A Release a choosing Job kept, named `name`, with what its Tracker says of its languages.
     #[allow(
         clippy::too_many_arguments,
-        reason = "a stored row's columns and the Title's two orders"
+        reason = "a stored row's columns and the title's two orders"
     )]
     pub fn collected(
         profile: &CompiledProfile,

@@ -28,7 +28,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// What started a run that neither its time nor a Caller started.
+    /// What started a run that neither its time nor a caller started.
     pub enum RunCause ("run cause") {
         /// Only in runs an older build stored: the first Tracker on ran `missing_search`.
         FirstTracker = "first_tracker",

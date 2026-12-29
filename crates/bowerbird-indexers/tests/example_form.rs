@@ -131,7 +131,7 @@ async fn a_sign_in_that_sets_pass_reads_the_feed() {
     .await;
     let (indexer, _dir) = adapter_indexer(&url);
     let page = indexer.feed_page(None).await.unwrap();
-    assert_eq!(page.releases.len(), 3, "the Feed");
+    assert_eq!(page.releases.len(), 3, "the feed");
     let steps: Vec<String> = (asked.lock().unwrap().iter())
         .map(|(method, path)| format!("{method} {path}"))
         .collect();

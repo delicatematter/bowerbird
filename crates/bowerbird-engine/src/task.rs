@@ -234,7 +234,7 @@ impl Failures {
     }
 }
 
-/// Why a queued Task waits, and until when.
+/// Why a queued task waits, and until when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TaskWait {
     pub why: NotSearched,
@@ -344,12 +344,12 @@ impl TaskRecord {
     }
 }
 
-/// A Task as `task_list` serves it.
+/// A task as `task_list` serves it.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Task {
     pub id: TaskId,
     pub change: TaskChange,
-    /// Its Title's name, or the id of its Media path or Automation.
+    /// Its title's name, or the id of its media path or automation.
     pub name: String,
     /// A move's file.
     pub file: Option<LibraryPath>,
@@ -360,9 +360,9 @@ pub struct Task {
     pub ended_at: Option<String>,
     /// Why it failed, or what a done one kept.
     pub reason: Option<String>,
-    /// Running, and waiting until no search of its Title runs.
+    /// Running, and waiting until no search of its title runs.
     pub searching: bool,
-    /// Queued until its Trackers take a search again.
+    /// Queued until its trackers take a search again.
     pub waits: Option<TaskWait>,
     /// RFC 3339, UTC: it starts no sooner.
     pub not_before: Option<String>,
@@ -377,20 +377,20 @@ pub struct Task {
 /// One change of a `task_add`, in the order given.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct TaskAdded {
-    /// Its Tasks, one per file for a move; empty when refused.
+    /// Its tasks, one per file for a move; empty when refused.
     pub task_ids: Vec<TaskId>,
     /// Why it was refused, as its single-title operation says it.
     pub refused: Option<String>,
-    /// A Profile change's searches, as its plan counts them now.
+    /// A profile change's searches, as its plan counts them now.
     pub searches: Option<u32>,
-    /// A removal's: whether it deletes the Title's files, as its plan decided.
+    /// A removal's: whether it deletes the title's files, as its plan decided.
     pub deletes_files: Option<bool>,
-    /// To tell the person first: a Tracker likely counts a Download this stops a hit and run.
+    /// To tell the person first: a tracker likely counts a download this stops a hit and run.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hit_and_run: Vec<String>,
 }
 
-/// A Title's Tasks in the newest run; canceled ones left out, and a failed one queued again.
+/// A title's tasks in the newest run; canceled ones left out, and a failed one queued again.
 /// While `next` is set, `tasks` and `done` count its kind alone, and none that ended before
 /// those still open were queued: a row says `Move 1 / 3` beside a search put off for days.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -401,7 +401,7 @@ pub struct TitleTasks {
     pub failed: u32,
     /// The last failed one's reason.
     pub reason: Option<String>,
-    /// The change of its running Task, else of the first queued one, those put off last, so a
+    /// The change of its running task, else of the first queued one, those put off last, so a
     /// row names what waits: `Unlock`.
     pub next: Option<TaskChange>,
 }
@@ -1490,7 +1490,7 @@ fn read_queued(
     }
     if task.state != TaskState::Queued {
         return Err(StoreError::Conflict(format!(
-            "this Task is {}: only a queued one can be {done}",
+            "this task is {}: only a queued one can be {done}",
             task.state
         )));
     }
@@ -1920,7 +1920,7 @@ impl Engine {
                 .ok_or_else(|| {
                     OperationError::new(
                         ErrorKind::InvalidInput,
-                        format!("no Task kind {}", change.kind),
+                        format!("no task kind {}", change.kind),
                     )
                 })?;
             if handler.only_searches() && !search && !plan {
@@ -2080,7 +2080,7 @@ impl Engine {
                 let (_, mut task) = read_queued(&transaction, &kinds, &id, "run now")?;
                 if task.waits.is_some() {
                     return Err(StoreError::Conflict(
-                        "this Task's Trackers take no search now".into(),
+                        "this task's trackers take no search now".into(),
                     ));
                 }
                 if task.run_now {
@@ -2136,7 +2136,7 @@ impl Engine {
                     }
                     Ok(None) => break,
                     Err(error) => {
-                        tracing::error!(%error, "reading the next Task");
+                        tracing::error!(%error, "reading the next task");
                         break;
                     }
                 }
@@ -2148,7 +2148,7 @@ impl Engine {
             {
                 Ok(Some(at)) => self.wake_at(Some(self.wakes_at().map_or(at, |due| due.min(at)))),
                 Ok(None) => {}
-                Err(error) => tracing::error!(%error, "reading when the next Task starts"),
+                Err(error) => tracing::error!(%error, "reading when the next task starts"),
             }
             if working.is_empty() {
                 return;
@@ -2156,7 +2156,7 @@ impl Engine {
             tokio::select! {
                 ended = working.join_next() => {
                     if let Some(Err(error)) = ended {
-                        tracing::error!(%error, "a Task's run");
+                        tracing::error!(%error, "a task's run");
                     }
                 }
                 () = queued => {}
@@ -2170,13 +2170,13 @@ impl Engine {
     async fn run_task(&self, task: TaskRecord) {
         let outcome = match self.handler(&task.change.kind) {
             Some(handler) => self.alive_while(&task.id, handler.run(self, &task)).await,
-            None => Err(format!("no Task kind {}", task.change.kind)),
+            None => Err(format!("no task kind {}", task.change.kind)),
         };
         let id = task.id.clone();
         match self.inner.store.call(move |c| end(c, &id, outcome)).await {
             Ok(TaskState::Queued) => return self.searches_owed(),
             Ok(_) => {}
-            Err(error) => tracing::error!(%error, task = %task.id, "ending a Task"),
+            Err(error) => tracing::error!(%error, task = %task.id, "ending a task"),
         }
         self.tasks_changed();
     }
@@ -2193,7 +2193,7 @@ impl Engine {
                     let (id, now) = (id.clone(), self.now());
                     let marked = self.inner.store.call(move |c| mark_alive(c, &id, now)).await;
                     if let Err(error) = marked {
-                        tracing::warn!(%error, "storing a Task's alive mark");
+                        tracing::warn!(%error, "storing a task's alive mark");
                     }
                     self.inner.bus.nudge(Nudge::Task);
                 }
@@ -2226,7 +2226,7 @@ impl Engine {
             })
             .await;
         if let Err(error) = requeued {
-            tracing::error!(%error, "queuing again the Tasks a restart cut short");
+            tracing::error!(%error, "queuing again the tasks a restart cut short");
         }
     }
 
@@ -2234,13 +2234,13 @@ impl Engine {
     pub async fn prune_tasks(&self, now: i64) {
         let kinds = self.kinds();
         if let Err(error) = self.inner.store.call(move |c| prune(c, &kinds, now)).await {
-            tracing::error!(%error, "deleting old Tasks");
+            tracing::error!(%error, "deleting old tasks");
         }
         if let Err(error) = (self.inner.store)
             .call(|c| last_search::forget_gone(c))
             .await
         {
-            tracing::error!(%error, "deleting gone Titles' searches");
+            tracing::error!(%error, "deleting gone titles' searches");
         }
     }
 
@@ -2681,8 +2681,8 @@ pub struct TaskAdd {
 
 impl Operation for TaskAdd {
     const NAME: &'static str = "task_add";
-    const DESCRIPTION: &'static str = "Queue changes to Titles as Tasks, run in order: \
-        title.set_profile (as title_set_profile), title.set_locked, file.move (title_move; a Task per file), \
+    const DESCRIPTION: &'static str = "Queue changes to titles as tasks, run in order: \
+        title.set_profile (as title_set_profile), title.set_locked, file.move (title_move; a task per file), \
         title.remove (title_delete), file.replace, file.ignore, file.keep, or title.search (a person only). Each is refused now as its \
         operation would.";
     type Input = TaskAddInput;
@@ -2696,9 +2696,9 @@ impl Operation for TaskAdd {
         if input.search && matches!(context.caller, Caller::Token { .. }) {
             return Err(OperationError::new(
                 ErrorKind::Forbidden,
-                "a change of many Titles by an agent starts no search",
+                "a change of many titles by an agent starts no search",
             )
-            .with_hint("title_update and title_search each search one Title"));
+            .with_hint("title_update and title_search each search one title"));
         }
         let items = self
             .engine
@@ -2720,7 +2720,7 @@ pub struct TaskListInput {
     pub offset: Offset,
     #[serde(default)]
     pub limit: Limit,
-    /// Also each Title's counts.
+    /// Also each title's counts.
     #[serde(default)]
     pub titles: bool,
     /// Only those running and just ended, as `progress` counts.
@@ -2734,7 +2734,7 @@ pub struct TaskListInput {
     pub without_background: bool,
 }
 
-/// The newest run: the Tasks queued since none was waiting. Then the newest run in the
+/// The newest run: the tasks queued since none was waiting. Then the newest run in the
 /// background, which `progress`, `waiting` and `titles` never count.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TaskListOutput {
@@ -2746,7 +2746,7 @@ pub struct TaskListOutput {
     pub canceled: u32,
     /// Null while nothing runs.
     pub progress: Option<TaskProgress>,
-    /// With `waiting`, while a Task is queued.
+    /// With `waiting`, while a task is queued.
     pub waiting: Option<TasksWaiting>,
     /// With `titles`; else empty.
     pub titles: Vec<TitleTasks>,
@@ -2755,10 +2755,10 @@ pub struct TaskListOutput {
     pub page: Page<Task>,
 }
 
-/// The queued Tasks.
+/// The queued tasks.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TasksWaiting {
-    /// How many Titles they are of.
+    /// How many titles they are of.
     pub titles: u32,
     /// When the last one starts; null when each may start now.
     pub last: Option<String>,
@@ -2766,7 +2766,7 @@ pub struct TasksWaiting {
     pub kinds: Vec<String>,
 }
 
-/// The Tasks that run and those just ended. A queued one is not counted.
+/// The tasks that run and those just ended. A queued one is not counted.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TaskProgress {
     pub ended: u32,
@@ -2780,7 +2780,7 @@ pub struct TaskList {
 
 impl Operation for TaskList {
     const NAME: &'static str = "task_list";
-    const DESCRIPTION: &'static str = "The Tasks of the newest run, with counts by state.";
+    const DESCRIPTION: &'static str = "The tasks of the newest run, with counts by state.";
     const READ_ONLY: bool = true;
     type Input = TaskListInput;
     type Output = TaskListOutput;
@@ -2817,7 +2817,7 @@ pub struct TaskCancel {
 impl Operation for TaskCancel {
     const NAME: &'static str = "task_cancel";
     const DESCRIPTION: &'static str =
-        "Cancel a queued Task, or `all` of them; one started is refused.";
+        "Cancel a queued task, or `all` of them; one started is refused.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = TaskCancelInput;
     type Output = TaskCancelOutput;
@@ -2863,8 +2863,8 @@ pub struct TaskRun {
 
 impl Operation for TaskRun {
     const NAME: &'static str = "task_run";
-    const DESCRIPTION: &'static str = "Run a queued Task now, before the others, whatever its \
-        `not_before`. It starts as soon as a place is free; Trackers' limits still hold.";
+    const DESCRIPTION: &'static str = "Run a queued task now, before the others, whatever its \
+        `not_before`. It starts as soon as a place is free; trackers' limits still hold.";
     type Input = TaskRunInput;
     type Output = TaskRunOutput;
 
@@ -2964,7 +2964,7 @@ mod tests {
                     let (listed, counting) = steps(c, |c| list(c, &kinds, &one, 0));
                     listed?;
                     most = most.max(took).max(ending).max(counting);
-                    assert!(most < 2_000, "{most} steps for one Task of {RUN}");
+                    assert!(most < 2_000, "{most} steps for one task of {RUN}");
                 }
                 assert!(take_next(c, &kinds, 0)?.is_none());
                 Ok(())
@@ -3052,7 +3052,7 @@ mod tests {
                 start(c, 0, now)?;
                 assert_eq!(read(c, now)?, (Some((0, 1)), vec![0]));
                 ended(c, 0, -70)?;
-                assert_eq!(read(c, now)?, (None, vec![]), "between two Tasks");
+                assert_eq!(read(c, now)?, (None, vec![]), "between two tasks");
                 start(c, 1, now)?;
                 let first_left_out = (Some((0, 1)), vec![1]);
                 assert_eq!(read(c, now)?, first_left_out, "ended before both came due");
@@ -3203,10 +3203,10 @@ mod tests {
                 }
                 let (next, took) = steps(c, |c| take_next(c, &kinds, 0));
                 assert_eq!(next?.unwrap().change.title_id, Some(quiet));
-                assert!(took < 2_000, "{took} steps past {RUN} searching Tasks");
+                assert!(took < 2_000, "{took} steps past {RUN} searching tasks");
                 let (next, took) = steps(c, |c| take_next(c, &kinds, 0));
                 assert!(next?.is_none());
-                assert!(took < 2_000, "{took} steps past {RUN} searching Tasks");
+                assert!(took < 2_000, "{took} steps past {RUN} searching tasks");
                 Ok(())
             })
             .await
@@ -4028,7 +4028,7 @@ mod tests {
         let worker = tokio::spawn(async move { engine.run_tasks().await });
         let states = probed.settled_states().await;
         assert_eq!(states[..8], [Running; 8]);
-        assert_eq!(states[8], Queued, "the ninth Media path");
+        assert_eq!(states[8], Queued, "the ninth media path");
         // Queued once the scans run, so a scan's place would be missed.
         let tasks: Vec<(&str, &TitleId)> = titles.iter().map(|id| (PROBE, id)).collect();
         probed.add_each(&tasks).await;

@@ -483,7 +483,7 @@ mod tests {
         let whose = (&list, &identity);
         let sand = film("Sand", 2);
         assert!(ask(c, &bus, sand, whose, &none, &places, &adopts, "list").unwrap());
-        assert_eq!(told(c), 2, "a List's");
+        assert_eq!(told(c), 2, "a list's");
 
         let remove = |c: &Connection| {
             let sql = "UPDATE title SET body =
@@ -913,7 +913,7 @@ mod tests {
             assert_eq!(
                 fired(c),
                 expected,
-                "a Want's match by {by:?}, added by ids: {by_ids}"
+                "a want's match by {by:?}, added by ids: {by_ids}"
             );
         }
         for (tmdb_id, by, expected) in [(3, None, &[refreshed][..]), (4, Some("a"), &first)] {

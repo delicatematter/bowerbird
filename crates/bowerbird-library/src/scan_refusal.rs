@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::absent::Absent;
 use crate::media_file;
 
-/// Why a scan refused a Media path.
+/// Why a scan refused a media path.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum ScanRefusalCause {
@@ -32,13 +32,13 @@ pub enum ScanRefusalCause {
     Missing,
     /// Bowerbird may not read it.
     Unreadable,
-    /// It overlaps another Media path or one of Bowerbird's own folders.
+    /// It overlaps another media path or one of Bowerbird's own folders.
     Overlap,
     /// Bowerbird failed while scanning it; the log says why.
     Failed,
 }
 
-/// Why a scan refused a Media path, changing nothing in it.
+/// Why a scan refused a media path, changing nothing in it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ScanRefusal {
     /// RFC 3339, UTC.
@@ -64,7 +64,7 @@ impl ScanRefusal {
         Self::new(
             ScanRefusalCause::Overlap,
             why,
-            "move the Media path or the folder apart",
+            "move the media path or the folder apart",
         )
     }
 
@@ -150,7 +150,7 @@ pub(crate) fn refused(
         .as_ref()
         .is_none_or(|before| says(before) != says(refusal))
     {
-        tracing::warn!(media_path = %media_path_id, refused = says(refusal), "library scan refused a Media path");
+        tracing::warn!(media_path = %media_path_id, refused = says(refusal), "library scan refused a media path");
     }
     let subject = Subject::MediaPath(media_path_id.clone());
     let open = warning::open_about(&transaction, &subject, WarningKind::ScanRefused)?;
@@ -205,7 +205,7 @@ pub(crate) fn absent_refusal(absent: &Absent) -> ScanRefusal {
         Absent::Unreadable { .. } => (ScanRefusalCause::Unreadable, CHECK_PATH),
         &Absent::NoneFound { recorded, .. } => {
             let recorded = u32::try_from(recorded).unwrap_or(u32::MAX);
-            let hint = "check the Media path is mounted, or run library_scan with \
+            let hint = "check the media path is mounted, or run library_scan with \
                         confirm_gone: true if its files are really gone";
             (ScanRefusalCause::NoneFound { recorded }, hint)
         }
@@ -217,10 +217,10 @@ pub(crate) fn absent_refusal(absent: &Absent) -> ScanRefusal {
 /// with the path.
 const NOT_LOADED: &str = "Media path not loaded";
 
-const CHECK_PATH: &str = "check the Media path's path exists and Bowerbird may read it";
+const CHECK_PATH: &str = "check the media path's path exists and Bowerbird may read it";
 
 /// The start of the hint on every refusal of a Media path that is not loaded.
-pub const CHECK_MOUNTED: &str = "check the Media path is mounted";
+pub const CHECK_MOUNTED: &str = "check the media path is mounted";
 
 /// A scan of the Media path succeeded: closes its `scan_refused` Warning and drops its kept
 /// refusal, in the scan's transaction.
@@ -234,7 +234,7 @@ pub(crate) fn close(
         "media_path_id",
         media_path_id.as_str(),
     )? {
-        tracing::info!(media_path = %media_path_id, "library scan no longer refuses a Media path");
+        tracing::info!(media_path = %media_path_id, "library scan no longer refuses a media path");
     }
     let subject = Subject::MediaPath(media_path_id.clone());
     warning::open_about(connection, &subject, WarningKind::ScanRefused)?

@@ -100,44 +100,44 @@ bowerbird_core::text_enum! {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum BowerbirdNothing {
-    /// No Title has the id, its Want is canceled, the Part is outside the Want's Scope, or
-    /// the Want looked for nothing better than the file held at their grab.
+    /// No title has the id, its want is canceled, the part is outside the want's scope, or
+    /// the want looked for nothing better than the file held at their grab.
     NotWanted,
-    /// Its Want waits for a metadata match.
+    /// Its want waits for a metadata match.
     NotMatched,
-    /// No Part has the episode yet, and the Want's Scope takes it once a refresh lists it.
+    /// No part has the episode yet, and the want's scope takes it once a refresh lists it.
     NotListed,
-    /// A Refusal names their Release.
+    /// A refusal names their release.
     Refused,
-    /// A Job or a Feed judged their Release and took another or none.
+    /// A job or a feed judged their release and took another or none.
     RuledOut {
         by: RuledOutBy,
-        /// When it was judged, RFC 3339. A Feed's is judged now, by today's Rules; one its
-        /// Tracker was not used for, or naming an episode the source did not list, when the
-        /// Feed showed it.
+        /// When it was judged, RFC 3339. A feed's is judged now, by today's rules; one its
+        /// tracker was not used for, or naming an episode the source did not list, when the
+        /// feed showed it.
         judged_at: String,
-        /// Why it lost: a Job's Rule, `release_explain`'s answer for a Feed's, that its
-        /// Tracker is not used for the Title, or that the source did not list its episode.
-        /// Absent when a Job accepted it, today's Rules take it, or the Title's Profile is
+        /// Why it lost: a job's rule, `release_explain`'s answer for a feed's, that its
+        /// tracker is not used for the title, or that the source did not list its episode.
+        /// Absent when a job accepted it, today's rules take it, or the title's profile is
         /// gone.
         reason: Option<String>,
-        /// The Release the Job took instead.
+        /// The release the job took instead.
         beaten_by: Option<String>,
     },
-    /// A Job judged their Release and is still choosing.
+    /// A job judged their release and is still choosing.
     Choosing { job_id: JobId },
-    /// A Job judged their Release and found it no better than the existing file, as Bowerbird
+    /// A job judged their release and found it no better than the existing file, as Bowerbird
     /// would have kept that file too. The row reads Matched.
     SameAsTheirFile { job_id: JobId },
-    /// No Release Bowerbird stores has their name.
+    /// No release Bowerbird stores has their name.
     NotSeen {
-        /// Absent with no grab of theirs, or no Profile to judge by.
+        /// Absent with no grab of theirs, or no profile to judge by.
         verdict: Option<Box<CompareVerdict>>,
     },
 }
 
-/// Bowerbird's verdict on their Release, judged now as `release_explain` judges a name, with
-/// the Title's aliases and Tags and the file held at their grab.
+/// Bowerbird's verdict on their release, judged now as `release_explain` judges a name, with
+/// the title's aliases and tags and the file held at their grab.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "verdict", rename_all = "snake_case")]
 pub enum CompareVerdict {
@@ -149,37 +149,37 @@ pub enum CompareVerdict {
         #[serde(skip_serializing_if = "Option::is_none")]
         compared: Option<Comparison>,
     },
-    /// Turned down by a Rule, the Profile's Levels or the file held at their grab.
+    /// Turned down by a rule, the profile's levels or the file held at their grab.
     TurnedDown {
-        /// The Rule's name, `level` when it meets no Level, or `upgrade` when it is not
+        /// The rule's name, `level` when it meets no level, or `upgrade` when it is not
         /// better than the file held at their grab.
         by: String,
-        /// The Level it meets; absent when it meets none.
+        /// The level it meets; absent when it meets none.
         level: Option<String>,
         reason: String,
         /// Against the file held at their grab; absent when none was held.
         #[serde(skip_serializing_if = "Option::is_none")]
         compared: Option<Comparison>,
     },
-    /// Its name reads to another Title (the Rule `title_match`).
+    /// Its name reads to another title (the rule `title_match`).
     OtherTitle { reason: String },
     /// Its name's season and episode are none of the row's.
     OtherPart { named: String },
-    /// Its Levels have a size range and its size per hour is unknown (`Unmet::Unsized`).
+    /// Its levels have a size range and its size per hour is unknown (`Unmet::Unsized`).
     SizeUnknown,
 }
 
-/// Where their Release was ruled out.
+/// Where their release was ruled out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RuledOutBy {
     Job {
         job_id: JobId,
     },
-    /// A kept Feed reject.
+    /// A kept feed reject.
     Feed {
         indexer_id: IndexerId,
-        /// When the Feed showed it, RFC 3339.
+        /// When the feed showed it, RFC 3339.
         seen_at: String,
     },
     /// Compare's own search for their grab, which would have taken nothing.
@@ -194,7 +194,7 @@ pub struct CompareCounts {
 }
 
 bowerbird_core::text_enum! {
-    /// What a Shadow choice does for one Part: fill it, or replace the file it held.
+    /// What a shadow choice does for one part: fill it, or replace the file it held.
     pub enum ChoiceKind ("choice kind") {
         /// The Part held no file, or an incomplete one.
         Missing = "missing",
@@ -253,12 +253,12 @@ pub struct CompareFirst {
     pub by: Span,
 }
 
-/// One Shadow choice of Bowerbird's, from its `title.shadow_matched`, or what Compare's own
+/// One shadow choice of Bowerbird's, from its `title.shadow_matched`, or what Compare's own
 /// search for their grab would have taken.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct BowerbirdLine {
     pub release: String,
-    /// `Level 1, 2160p`; absent when no step of the Job judged it.
+    /// `Level 1, 2160p`; absent when no step of the job judged it.
     pub level: Option<String>,
     /// What its name reads to: `WEB-DL 2160p`.
     pub quality: String,
@@ -270,13 +270,13 @@ pub struct BowerbirdLine {
     pub at: String,
     /// Absent for a search's.
     pub job_id: Option<JobId>,
-    /// Read off the comparison in `compared` that covers the Part. Absent when a held file
+    /// Read off the comparison in `compared` that covers the part. Absent when a held file
     /// has no such comparison, and for a search's.
     pub kind: Option<ChoiceKind>,
-    /// Against each file held, from the Job's `rule chain` step, the held Level among its
+    /// Against each file held, from the job's `rule chain` step, the held level among its
     /// facts; empty when none judged it or it replaces nothing.
     pub compared: Vec<Comparison>,
-    /// The Release's size; absent when the Tracker did not say.
+    /// The release's size; absent when the tracker did not say.
     pub bytes: Option<u64>,
     #[serde(skip)]
     read: Quality,
@@ -293,24 +293,24 @@ pub struct TheirLine {
     pub named: Option<String>,
     /// Its name's season and episode cover none of the row's episodes.
     pub named_differs: bool,
-    /// Their Quality's name, e.g. `WEBDL-1080p`.
+    /// Their quality's name, e.g. `WEBDL-1080p`.
     pub quality: Option<String>,
-    /// The HDR its name reads to, by Bowerbird's Parser; absent when it reads none.
+    /// The HDR its name reads to, by Bowerbird's parser; absent when it reads none.
     pub hdr: Option<Hdr>,
     /// Their indexer's name.
     pub indexer: Option<String>,
-    /// What found a grab's Release; absent when they did not say.
+    /// What found a grab's release; absent when they did not say.
     pub grabbed_from: Option<GrabbedFrom>,
     /// The custom format score their history gives a grab or an import.
     pub score: Option<i64>,
-    /// A grab's Release size, or the file imported or deleted.
+    /// A grab's release size, or the file imported or deleted.
     pub bytes: Option<u64>,
     /// RFC 3339.
     pub at: String,
-    /// Compare's search for this grab saw their Release on Bowerbird's Trackers; absent
-    /// when it did not search, or no Tracker answered.
+    /// Compare's search for this grab saw their release on Bowerbird's trackers; absent
+    /// when it did not search, or no tracker answered.
     pub seen: Option<bool>,
-    /// The site's links (`guid`, info URL) a Feed reject is matched by.
+    /// The site's links (`guid`, info URL) a feed reject is matched by.
     #[serde(skip)]
     links: Vec<LinkHash>,
     /// Joins a grab to the files it imported.
@@ -318,7 +318,7 @@ pub struct TheirLine {
     download_id: Option<String>,
     #[serde(skip)]
     numbers: NamedNumbers,
-    /// What its name reads to, by Bowerbird's Parser.
+    /// What its name reads to, by Bowerbird's parser.
     #[serde(skip)]
     read: Quality,
 }
@@ -391,14 +391,14 @@ impl NamedNumbers {
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct CompareRow {
-    /// Bowerbird's Title; absent when it has none with these ids.
+    /// Bowerbird's title; absent when it has none with these ids.
     pub title_id: Option<TitleId>,
-    /// Bowerbird's name for it; absent when it has no Title.
+    /// Bowerbird's name for it; absent when it has no title.
     pub name: Option<String>,
     pub year: Option<u16>,
     /// The episodes it covers, `S02E01–E10`; absent for a film.
     pub parts: Option<String>,
-    /// The film's or first episode's ids; absent for a Title Bowerbird has no such ids for.
+    /// The film's or first episode's ids; absent for a title Bowerbird has no such ids for.
     pub ids: Option<ComparedPart>,
     pub outcome: CompareOutcome,
     /// What differs between the latest choices; empty when Matched.
@@ -421,9 +421,9 @@ pub struct TheirCell {
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct BowerbirdCell {
-    /// Its Shadow choices, oldest first.
+    /// Its shadow choices, oldest first.
     pub lines: Vec<BowerbirdLine>,
-    /// The first Part's file held at their latest grab, under the Title's Profile now; only
+    /// The first part's file held at their latest grab, under the title's profile now; only
     /// when Bowerbird chose nothing and a file was held.
     pub held: Option<Facts>,
     /// Why it chose nothing; only when they grabbed and it chose nothing.

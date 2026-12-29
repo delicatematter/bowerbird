@@ -223,7 +223,7 @@ export function Activity() {
 
   const pick = (
     <select aria-label="Event" value={filter} onChange={(e) => redirect(addressOf(tab, titleId, e.target.value as Filter))}>
-      <option value="">Every Event</option>
+      <option value="">Every event</option>
       {GROUPS.map(([group, label]) => (
         <optgroup key={group} label={label}>
           <option value={group}>All {label}</option>
@@ -242,7 +242,7 @@ export function Activity() {
         filter || titleId ? (
           <NoMatches clear={() => redirect(addressOf(tab, undefined, ""))} />
         ) : (
-          <Empty title="No Events" />
+          <Empty title="No events" />
         )
       ) : (
         <table className="events stack">
@@ -262,7 +262,7 @@ export function Activity() {
   );
   const chips = <FilterChips chips={title ? [{ key: "title", label: title.name, remove: () => redirect(addressOf(tab, undefined, filter)) }] : []} />;
   const jobList = [...jobs.value.running, ...ended];
-  const jobsAll = jobList.length === 0 ? <Empty title="No Jobs" /> : <Jobs jobs={jobList} />;
+  const jobsAll = jobList.length === 0 ? <Empty title="No jobs" /> : <Jobs jobs={jobList} />;
   const moreJobs = { count: ended.length, left: jobsLeft, loading: readingJobs, error: jobsError, more: readOlderJobs };
   const moreEvents = { count: events.length, left, loading: reading, error: readError, more: readOlder };
   const tabs: [string, string, number | undefined][] = [
@@ -340,7 +340,7 @@ const EVENTS: Record<EventName, Described> = {
   "title.identified": { label: "Matched", group: "wants" },
   "title.scope_updated": { label: "Want widened or narrowed", group: "wants" },
   "title.reopened": { label: "Reopened", group: "wants" },
-  "title.completed": { label: `Want ${STATES.available.word}`, group: "wants" },
+  "title.completed": { label: `Want ${STATES.available.word.toLowerCase()}`, group: "wants" },
   "title.request_canceled": { label: "Canceled", group: "wants" },
   "title.profile_updated": { label: "Profile changed", group: "library" },
   "title.tags_updated": { label: "Tags changed", group: "library" },
@@ -504,7 +504,7 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
                 lead(byOf(newest), titleRunLabel(run.flatMap(titleChange)), who)
               ) : (
                 <>
-                  {lead(byOf(newest), FOLDS[newest.name] ?? EVENTS[newest.name].label, who)} {countOf(titles.size, "Title")}
+                  {lead(byOf(newest), FOLDS[newest.name] ?? EVENTS[newest.name].label, who)} {countOf(titles.size, "title")}
                 </>
               )}
             </span>
@@ -690,8 +690,8 @@ function partsOf(parts: Part[]): string {
 function rescopedWords(want: Want, more: number, fewer: number): [string, string] {
   if (!isShow(want.title.kind)) return ["wanted", " again"];
   if (more + fewer === 0) return ["changed the episodes of", ` to ${scopeLabel(want.scope, want.title.kind)}`];
-  if (more === 0) return [`removed ${countOf(fewer, "episode")} of`, " from its Want"];
-  return [`added ${countOf(more, "episode")} of`, ` to its Want${fewer > 0 ? ` and removed ${fewer}` : ""}`];
+  if (more === 0) return [`removed ${countOf(fewer, "episode")} of`, " from its want"];
+  return [`added ${countOf(more, "episode")} of`, ` to its want${fewer > 0 ? ` and removed ${fewer}` : ""}`];
 }
 
 /** Who caused the Event, as stored; `null` when Bowerbird did it itself. */
@@ -725,7 +725,7 @@ function describe(event: LoggedEvent, who: Who) {
       );
     }
     case "title.completed":
-      return <><TitleName title={event.want.title} /> {STATES.available.word}</>;
+      return <><TitleName title={event.want.title} /> {STATES.available.word.toLowerCase()}</>;
     case "title.request_canceled":
       return <>{who(event.by)} canceled <TitleName title={event.want.title} /></>;
     case "title.reopened":
@@ -875,7 +875,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "title.refusal_cleared":
       return (
         <>
-          {who(event.by)} cleared {event.cleared} refused {event.cleared === 1 ? "Release" : "Releases"} of{" "}
+          {who(event.by)} cleared {event.cleared} refused {event.cleared === 1 ? "release" : "releases"} of{" "}
           <TitleName title={event.title} />
           {partsOf([event.part])}
         </>
@@ -935,7 +935,7 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           <b>
-            <Link to="/settings/connections">{configItemWords(event.kind, event.sink_id)}</Link>
+            <Link to="/settings/connections">{capitalized(configItemWords(event.kind, event.sink_id) ?? "")}</Link>
           </b>{" "}
           failing: {shownError(event.reason)}
         </>
@@ -943,7 +943,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "history.pruned":
       return (
         <>
-          {lead(null, "Pruned", who)} history: {countOf(event.events, "Event")}, {countOf(event.jobs, "Job")}
+          {lead(null, "Pruned", who)} history: {countOf(event.events, "event")}, {countOf(event.jobs, "job")}
         </>
       );
     case "import.finished":
@@ -951,9 +951,9 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           {who(event.by)} imported:{" "}
           {[
-            countOf(event.titles_added, "Title"),
+            countOf(event.titles_added, "title"),
             `${event.wants_added} wanted`,
-            event.files_outside > 0 && "some files outside every Media path",
+            event.files_outside > 0 && "some files outside every media path",
           ]
             .filter(Boolean)
             .join(", ")}
@@ -978,44 +978,44 @@ function describe(event: LoggedEvent, who: Who) {
     case "secret.saved":
       return (
         <>
-          {who(event.by)} set Secret <code>{event.secret}</code>
+          {who(event.by)} set secret <code>{event.secret}</code>
         </>
       );
     case "secret.removed":
       return (
         <>
-          {who(event.by)} removed Secret <code>{event.secret}</code>
+          {who(event.by)} removed secret <code>{event.secret}</code>
         </>
       );
     case "token.added":
       return (
         <>
-          {who(event.by)} allowed Token <b>{event.token}</b>
+          {who(event.by)} allowed token <b>{event.token}</b>
         </>
       );
     case "token.removed":
       return (
         <>
-          {who(event.by)} revoked Token <b>{event.token}</b>
+          {who(event.by)} revoked token <b>{event.token}</b>
         </>
       );
     case "user.removed":
       return (
         <>
-          {who(event.by)} removed User <b>{event.user_name}</b>
+          {who(event.by)} removed user <b>{event.user_name}</b>
         </>
       );
     case "user.added":
       if (event.by === event.user_id) {
         return (
           <>
-            OIDC added User <b>{event.user_name}</b>
+            OIDC added user <b>{event.user_name}</b>
           </>
         );
       }
       return (
         <>
-          {who(event.by)} added User <b>{event.user_name}</b>
+          {who(event.by)} added user <b>{event.user_name}</b>
         </>
       );
     case "user.changed": {
@@ -1026,7 +1026,7 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           {self ? <span title={event.by}>{name}</span> : who(event.by)} changed{" "}
-          {self ? "their" : <>User <b>{name}</b>'s</>} {what}
+          {self ? "their" : <>user <b>{name}</b>'s</>} {what}
           {event.display_name !== null && (
             <>
               {" "}
@@ -1050,7 +1050,7 @@ function CleanupRun({ newest, titles, who }: { newest: LoggedEvent; titles: numb
   return (
     <>
       {"automation" in newest ? <b>{newest.automation}</b> : who(byOf(newest))} {FOLDS[newest.name]} {newest.name.startsWith("season.") && "seasons of "}
-      {titles === 1 ? <TitleName title={newest.title} /> : countOf(titles, "Title")} for cleanup
+      {titles === 1 ? <TitleName title={newest.title} /> : countOf(titles, "title")} for cleanup
     </>
   );
 }
@@ -1146,7 +1146,7 @@ function Feeds() {
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   if (trackers.status === "failed") return <ErrorBox error={trackers.error} />;
   const feeds = loaded.value.feeds.filter((feed) => feed.has_feed);
-  if (feeds.length === 0) return <Empty title="No Feeds" />;
+  if (feeds.length === 0) return <Empty title="No feeds" />;
   const troubleOf = (feed: Feed) => (feed.error ? feedTroubleWord(trackers.value.trackers.find((one) => one.id === feed.indexer_id), feed) : undefined);
   return (
     <ColumnTable columns={FEED_COLUMNS} className="stack">
@@ -1181,7 +1181,7 @@ function Feeds() {
                       <Joined
                         parts={[
                           <When at={feed.polled_at} />,
-                          countOf(feed.seen, "new Release"),
+                          countOf(feed.seen, "new release"),
                           `${feed.matched} wanted`,
                         ]}
                       />

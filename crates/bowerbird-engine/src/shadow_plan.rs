@@ -27,7 +27,7 @@ pub(crate) const SEARCH_SPACING: i64 = 24 * 60 * 60 / 10;
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShadowPlanInput {
-    /// Only this Title.
+    /// Only this title.
     #[serde(default)]
     pub title_id: Option<TitleId>,
 }
@@ -36,13 +36,13 @@ pub struct ShadowPlanInput {
 pub struct ShadowPlanOutput {
     /// Titles that hold a file.
     pub titles: u32,
-    /// Titles that miss something with a Shadow choice: Active downloads it.
+    /// Titles that miss something with a shadow choice: active downloads it.
     pub missing_titles: u32,
     /// By name.
     pub unmet: Vec<UnmetTitle>,
 }
 
-/// A Title with files that one of its Profile's target quality and size would replace.
+/// A title with files that one of its profile's target quality and size would replace.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct UnmetTitle {
     pub title_id: TitleId,
@@ -58,7 +58,7 @@ pub struct UnmetTitle {
     pub bytes: u64,
     pub target_resolution: LevelResolution,
     pub target_remux_only: bool,
-    /// What they would weigh at the target; absent when the Profile states no target.
+    /// What they would weigh at the target; absent when the profile states no target.
     pub target_bytes: Option<u64>,
 }
 
@@ -67,7 +67,7 @@ pub struct HeldQuality {
     pub resolution: Option<Resolution>,
     /// A remux or a full disc, by its name; else none.
     pub modifier: Option<Modifier>,
-    /// Set for a cam and the like, which no Profile takes.
+    /// Set for a cam and the like, which no profile takes.
     pub pre_release: Option<Source>,
     /// Why its resolution is not known; none for a file no scan read since this was kept.
     pub no_resolution: Option<Unchecked>,
@@ -225,9 +225,9 @@ pub(crate) struct ShadowPlan {
 
 impl Operation for ShadowPlan {
     const NAME: &'static str = "shadow_plan";
-    const DESCRIPTION: &'static str = "What switching from Shadow to Active meets: the Titles whose \
-        files one of their Profile's target quality and size would replace, and how many \
-        Titles get something missing downloaded. shadow_leave settles them.";
+    const DESCRIPTION: &'static str = "What switching from shadow to active meets: the titles whose \
+        files one of their profile's target quality and size would replace, and how many \
+        titles get something missing downloaded. shadow_leave settles them.";
     const READ_ONLY: bool = true;
     type Input = ShadowPlanInput;
     type Output = ShadowPlanOutput;
@@ -263,7 +263,7 @@ pub struct ShadowLeaveInput {
 pub struct ShadowLeaveOutput {
     /// Titles queued or Locked.
     pub titles: u32,
-    /// `2 Titles, 1 choice dropped`; null when nothing changed.
+    /// `2 titles, 1 choice dropped`; null when nothing changed.
     pub change: Option<String>,
 }
 
@@ -273,7 +273,7 @@ pub(crate) struct ShadowLeave {
 
 impl Operation for ShadowLeave {
     const NAME: &'static str = "shadow_leave";
-    const DESCRIPTION: &'static str = "Before switching from Shadow to Active: queue, lock or skip \
+    const DESCRIPTION: &'static str = "Before switching from shadow to active: queue, lock or skip \
         the upgrades shadow_plan lists. Then settings_save `server.mode` active.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = ShadowLeaveInput;
@@ -288,7 +288,7 @@ impl Operation for ShadowLeave {
         let (titles, dropped) = self.engine.leave_shadow(input.upgrades, &by).await?;
         let change = format!(
             "{}, {} dropped",
-            counted(titles, "Title"),
+            counted(titles, "title"),
             counted(dropped, "choice")
         );
         Ok(ShadowLeaveOutput {

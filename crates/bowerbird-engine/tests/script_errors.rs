@@ -327,7 +327,7 @@ async fn a_failing_indexer_leaves_the_others_working() {
     let cause = "unknown field `seeder`";
     assert!(
         failing.failing.unwrap_or_default().contains(cause),
-        "the Feed names the cause"
+        "the feed names the cause"
     );
     let open = site.open().await;
     assert_eq!(open.len(), 1, "{open:?}");

@@ -83,7 +83,7 @@ pub struct StorageProbe {
     /// read-only mount.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub denied: Option<String>,
-    /// Why Move to cannot put a file here; placing a Download still works.
+    /// Why Move to cannot put a file here; placing a download still works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cannot_move: Option<String>,
 }
@@ -171,7 +171,7 @@ impl SourcePath {
     }
 }
 
-/// Where a Placement puts the file. Never replaced: a file there makes the Placement fail.
+/// Where a placement puts the file. Never replaced: a file there makes the placement fail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct DestinationPath(PathBuf);

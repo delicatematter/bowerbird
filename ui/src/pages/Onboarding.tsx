@@ -202,10 +202,10 @@ function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
       {mode !== undefined && inShadow(mode) ? (
         <>
           <p>
-            <b>In Active,</b> Bowerbird downloads what is missing, and replaces a file when a better Release turns up.
+            <b>In active,</b> Bowerbird downloads what is missing, and replaces a file when a better release turns up.
           </p>
           <p>
-            <b>In Shadow,</b> Bowerbird downloads nothing. The Compare page shows its picks beside those of Radarr and Sonarr.
+            <b>In shadow,</b> Bowerbird downloads nothing. The Compare page shows its picks beside those of Radarr and Sonarr.
           </p>
           <p className="actions">
             <ButtonPrimary disabled={off || pinned} onClick={() => end(`${SWITCH_PATH}?${FROM_SETUP}`)}>
@@ -219,7 +219,7 @@ function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
       ) : (
         <p className="actions">
           <ButtonPrimary disabled={off} onClick={() => end("/")}>
-            Finish setup and take me to Library
+            Finish setup and take me to library
           </ButtonPrimary>
         </p>
       )}

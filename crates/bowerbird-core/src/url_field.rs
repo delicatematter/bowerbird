@@ -41,7 +41,7 @@ fn refused(
         Err(_) => return Some(ValidationError::new(field, "not an address")),
     };
     let goes_in = secret_field
-        .map(|secret| format!(": a key goes in `{secret}`, as a Secret"))
+        .map(|secret| format!(": a key goes in `{secret}`, as a secret"))
         .unwrap_or_default();
     let message = if !matches!(url.scheme(), "http" | "https") {
         NOT_HTTP.to_owned()

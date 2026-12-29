@@ -58,35 +58,19 @@ const SWAP = new RegExp(
 // Not a writing.md swap: that table also governs docs, which still name the Indexer service.
 const INDEXER = /(?<![\p{L}\p{N}_])indexers?(?![\p{L}\p{N}_])/iu;
 
-// The product's nouns keep their capital on pages (docs/architecture/ui.md, "One case rule on pages").
+// Bowerbird's own nouns are plain words on a page (docs/design-language.md, rule 78).
 const VOCABULARY = "docs/architecture/vocabulary.md";
 const vocabulary = readFileSync(join(root, VOCABULARY), "utf8");
-const caseRow = (name) => (vocabulary.match(new RegExp(`^\\| ${name} \\| (.+) \\|$`, "m"))?.[1] ?? "").split(", ").filter(Boolean);
-const NOUNS = caseRow("Product noun");
-// A plain phrase may hold a noun's word: "user name", "log level".
-const PLAIN = caseRow("Plain word");
-if (!NOUNS.includes("Title") || !PLAIN.includes("download")) throw new Error(`copy-check: no case rows read from ${VOCABULARY}`);
-const wordsOf = (list) => new RegExp(`(?<![\\p{L}\\p{N}_-])(${[...list].sort((a, b) => b.length - a.length).map(escape).join("|")})(s?)(?![\\p{L}\\p{N}_-])`, "giu");
-const NOUN = wordsOf(NOUNS);
-const PLAIN_WORD = wordsOf(PLAIN);
-// An address, a load key or a setting key ("/settings/trackers", "activity:jobs", "pruning.keep_activity") is not words.
-const ADDRESS = /\S*(?:\/|[:.](?=\p{L}))\S*/gu;
-
-/** Each product noun in `words` written in lower case. */
-const lowerNouns = (words) =>
-  [...words.replace(ADDRESS, " ").replace(PLAIN_WORD, " ").matchAll(NOUN)]
-    .filter(([, noun]) => !/^\p{Lu}/u.test(noun))
-    .map(([, noun, s]) => {
-      const name = NOUNS.find((n) => n.toLowerCase() === squash(noun).toLowerCase());
-      return `"${squash(noun)}${s}", say "${name}${s}"`;
-    });
+const NOUNS = (vocabulary.match(/^\| Plain noun \| (.+) \|$/m)?.[1] ?? "").split(", ").filter(Boolean);
+if (!NOUNS.includes("title") || !NOUNS.includes("download")) throw new Error(`copy-check: no plain nouns read from ${VOCABULARY}`);
+const NOUN = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${[...NOUNS].sort((a, b) => b.length - a.length).map(escape).join("|")})s?(?![\\p{L}\\p{N}_-])`, "giu");
 
 /**
- * Each plain word in `words` capitalized after a word or a comma. Another app's menu path,
+ * Each noun in `words` capitalized after a word or a comma. Another app's menu path,
  * "Settings > General", keeps its own case.
  */
-const capitalPlain = (words) =>
-  [...(/ > /.test(words) ? [] : words.matchAll(PLAIN_WORD))]
+const capitalNouns = (words) =>
+  [...(/ > /.test(words) ? [] : words.matchAll(NOUN))]
     .filter(([word]) => /^\p{Lu}/u.test(word))
     .filter(({ index }) => /[\p{L}\p{N},]\s+$/u.test(words.slice(0, index)))
     .map(([word]) => `"${squash(word)}", say "${squash(word).toLowerCase()}"`);
@@ -106,9 +90,9 @@ function unplain(text, tooltip) {
   const problems = [...new Set([...words.matchAll(SWAP)].map(([, word]) => squash(word).toLowerCase()))].map(
     (word) => `"${word}", say "${SWAPS.get(word)}"`,
   );
-  // Indexer is the service inside Bowerbird; what a person sets up is a Tracker.
-  if (INDEXER.test(words)) problems.push(`"indexer", say "Tracker"`);
-  problems.push(...new Set([...lowerNouns(words), ...capitalPlain(words)]));
+  // Indexer is the service inside Bowerbird; what a person sets up is a tracker.
+  if (INDEXER.test(words)) problems.push(`"indexer", say "tracker"`);
+  problems.push(...new Set(capitalNouns(words)));
   const shown = text.replace(/`/g, "").length;
   if (tooltip && shown > TOOLTIP_MAX) problems.push(`a tooltip of ${shown} characters, over ${TOOLTIP_MAX}`);
   return problems;
@@ -250,7 +234,7 @@ function strings(file, code) {
       case "CallExpression":
         walk(node.callee);
         for (const argument of node.arguments) {
-          // A count's unit is a word on the page: countOf(n, "Title").
+          // A count's unit is a word on the page: countOf(n, "title").
           if (COUNTS.has(node.callee.name) && argument.type === "Literal" && typeof argument.value === "string") {
             found.push({ text: argument.value, words: 1, start: argument.start, unit: true });
           } else asCode(argument);

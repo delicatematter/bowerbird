@@ -186,7 +186,7 @@ export function missedLines(want: WantDetail, parts: Part[]): ReactNode[] {
     return [
       <span key="no_tracker">
         {which && `${which} · `}
-        <Link to="/settings/trackers">No Tracker</Link>
+        <Link to="/settings/trackers">No tracker</Link>
       </span>,
     ];
   }
@@ -248,7 +248,7 @@ export function TagEditor({ of, listed, edits, onEdit }: { of: Pick<Title, "kind
           <li key={tag} className={`tag${edited ? " edited" : ""}`}>
             {off ? <s>{tag}</s> : tag}
             {isShow(of.kind) && <Help tip={`tag.${tag}`} about={tag} />}
-            <button type="button" className="link" aria-label={`${off ? "Keep" : "Remove"} Tag ${tag}`} onClick={() => (off ? add(tag) : onEdit(tagRemoved(of, edits, tag)))}>
+            <button type="button" className="link" aria-label={`${off ? "Keep" : "Remove"} tag ${tag}`} onClick={() => (off ? add(tag) : onEdit(tagRemoved(of, edits, tag)))}>
               {off ? "+" : "×"}
             </button>
           </li>
@@ -262,7 +262,7 @@ export function TagEditor({ of, listed, edits, onEdit }: { of: Pick<Title, "kind
 }
 
 /** The Add Tag box: known Tags offered as it is typed. Enter adds, and so does leaving the box, so no Save drops a typed Tag. */
-export function TagAdder({ has, word = "Add Tag", facts, onAdd }: { has: string[]; /** Its label. */ word?: string; /** Offers the facts an Automation adds as Tags, but for those held. */ facts?: { held: string[]; onAdd: (fact: string) => void }; onAdd: (tag: string) => void }) {
+export function TagAdder({ has, word = "Add tag", facts, onAdd }: { has: string[]; /** Its label. */ word?: string; /** Offers the facts an Automation adds as Tags, but for those held. */ facts?: { held: string[]; onAdd: (fact: string) => void }; onAdd: (tag: string) => void }) {
   const [typed, setTyped] = useState("");
   // The box holds what a save will keep, as it is typed.
   const form = tagOf(typed);

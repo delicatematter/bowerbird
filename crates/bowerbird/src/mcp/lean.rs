@@ -29,7 +29,7 @@ pub fn lean(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
 /// Descriptions the full schema carries, that say no more than the property's name or its `enum`.
 const REPEATS: [&str; 3] = [
     Limit::DESCRIPTION,
-    "Its Config item's name.",
+    "Its config item's name.",
     "`film` or `show`.",
 ];
 
@@ -333,7 +333,7 @@ mod tests {
             },
             "$defs": {
                 "Scope": {
-                    "description": "Parts of a Title.",
+                    "description": "Parts of a title.",
                     "type": "object",
                     "properties": {"part": {"$ref": "#/$defs/Part"}},
                 },
@@ -457,7 +457,7 @@ mod tests {
             },
             "$defs": {
                 "Profile": {"type": "object", "properties": {"level": {"$ref": "#/$defs/Level"}}},
-                "Saved": {"type": "object", "description": "A Profile as saved."},
+                "Saved": {"type": "object", "description": "A profile as saved."},
                 "Level": {"type": "string"},
             },
         });

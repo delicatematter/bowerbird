@@ -184,7 +184,7 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
             json!(7),
             json!(1),
         ),
-        "every Media path counted, whichever is asked for"
+        "every media path counted, whichever is asked for"
     );
     for spelled in ["standup", "stand-up", "stand up"] {
         let listed = rig
@@ -474,12 +474,12 @@ async fn a_lowest_rating_lists_only_titles_at_or_above_it() {
     assert_eq!(
         listed(json!({"held": null})).await.len(),
         4,
-        "no lowest rating: every Title, unrated too"
+        "no lowest rating: every title, unrated too"
     );
     assert_eq!(
         listed(json!({"held": null, "min_rating": 0})).await.len(),
         3,
-        "an unrated Title is below every rating"
+        "an unrated title is below every rating"
     );
 }
 

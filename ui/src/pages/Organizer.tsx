@@ -883,7 +883,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
         title="Apply"
         className="organizer-dialog"
         busy={calculating}
-        action={failed ? undefined : `Apply and ${deletesSome ? "delete" : "remove"} ${countOf(removals, "Title")}`}
+        action={failed ? undefined : `Apply and ${deletesSome ? "delete" : "remove"} ${countOf(removals, "title")}`}
         doing={DOING_LABEL.Apply}
         onConfirm={apply}
         onClose={onClose}
@@ -1169,7 +1169,7 @@ function useDoctor(onRan: () => void, rows: ListedTitle[]): { button: ReactNode;
   return {
     button: (
       <button type="button" disabled={scanning} onClick={run}>
-        {scanning ? RUNNING_LABEL : "Run Doctor"}
+        {scanning ? RUNNING_LABEL : "Run doctor"}
       </button>
     ),
     result: (

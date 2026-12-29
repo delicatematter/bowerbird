@@ -233,7 +233,7 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             walks: TASKS,
         },
         Screen {
-            name: "Every Task, by when it starts",
+            name: "Every task, by when it starts",
             run: Run::Operation("task_list", json!({"waiting": true})),
             walks: TASKS,
         },
@@ -248,7 +248,7 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             walks: FEEDBACK,
         },
         Screen {
-            name: "A Title's Jobs",
+            name: "A title's jobs",
             run: Run::Operation("job_list", json!({"title_id": title_id})),
             walks: &[],
         },
@@ -258,7 +258,7 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             walks: EVENTS,
         },
         Screen {
-            name: "Older Events",
+            name: "Older events",
             run: Run::Operation("event_list", json!({"before": event_id})),
             walks: &[],
         },
@@ -271,7 +271,7 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             walks: &[],
         },
         Screen {
-            name: "Older Events by name",
+            name: "Older events by name",
             run: Run::Operation(
                 "event_list",
                 json!({"names": ["title.requested", "title.request_canceled"], "before": event_id}),
@@ -279,12 +279,12 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             walks: &[],
         },
         Screen {
-            name: "A Title's Events",
+            name: "A title's events",
             run: Run::Operation("event_list", json!({"title_id": title_id})),
             walks: &[],
         },
         Screen {
-            name: "A Title's older Events",
+            name: "A title's older events",
             run: Run::Operation(
                 "event_list",
                 json!({"title_id": title_id, "before": event_id}),
@@ -300,7 +300,7 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             walks: WANT,
         },
         Screen {
-            name: "A Title's Want",
+            name: "A title's want",
             run: Run::Operation("title_read", json!({"want_id": want_id})),
             walks: WANT,
         },
@@ -594,10 +594,10 @@ async fn every_page_finds_its_rows_through_an_index() {
             Ok((title_id, want_id, event_id))
         })
         .await
-        .expect("a Want and a Job add");
+        .expect("a want and a job add");
     // Dune's Media path, so `media_path_list` reads.
     let media = dir.path().join("media");
-    std::fs::create_dir_all(&media).expect("the Media path's folder");
+    std::fs::create_dir_all(&media).expect("the media path's folder");
     let library = json!({"config": [{"kind": "library", "id": "library", "item": {
         "media_paths": [{"id": "media", "path": media, "download_folder": crate::testing::DOWNLOADS, "films": true, "shows": true}],
     }}]});
@@ -608,7 +608,7 @@ async fn every_page_finds_its_rows_through_an_index() {
         .registry
         .call(context, "settings_save", library)
         .await
-        .expect("the Library saves");
+        .expect("the library saves");
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let mut faults = Vec::new();
     for screen in screens(title_id.as_str(), want_id.as_str(), event_id.as_str()) {

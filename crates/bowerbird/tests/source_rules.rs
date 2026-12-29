@@ -726,23 +726,23 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
     (
         "crates/bowerbird-engine/src/cleaning_up.rs",
         2,
-        "nothing is queued for cleanup in Shadow, and a Task queued before a restart is refused",
+        "nothing is queued for cleanup in shadow, and a task queued before a restart is refused",
     ),
     (
         "crates/bowerbird-engine/src/cross_seed.rs",
         1,
-        "no cross-seed is looked for or added in Shadow",
+        "no cross-seed is looked for or added in shadow",
     ),
     (
         "crates/bowerbird-engine/src/engine.rs",
         5,
-        "start probes no Media path; remove_title and keep_file refuse to delete files; follow_room starts no Job; \
-         the Fetch arm: in Shadow a pick is recorded and waits, in Active one goes back to Search",
+        "start probes no media path; remove_title and keep_file refuse to delete files; follow_room starts no job; \
+         the Fetch arm: in shadow a pick is recorded and waits, in active one goes back to Search",
     ),
     (
         "crates/bowerbird-engine/src/moving.rs",
         2,
-        "Move to is refused in Shadow, at the plan and at each file's Task queued before a restart",
+        "Move to is refused in shadow, at the plan and at each file's task queued before a restart",
     ),
     (
         "crates/bowerbird-engine/src/title_update.rs",
@@ -757,28 +757,28 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
     (
         "ui/src/onboarding.ts",
         1,
-        "setup's Import turns Shadow on with a Radarr or Sonarr, and off without",
+        "setup's import turns shadow on with a Radarr or Sonarr, and off without",
     ),
     (
         "crates/bowerbird/src/main.rs",
         1,
-        "the Compare poller runs only in Shadow",
+        "the Compare poller runs only in shadow",
     ),
     (
         "crates/bowerbird/src/setup_mode.rs",
         1,
-        "a new install starts in Shadow",
+        "a new install starts in shadow",
     ),
     (
         "ui/src/nav.ts",
         1,
-        "in Shadow the header says so and shows Compare in place of Activity, /compare is a page, setup's last step explains it, and \
-         Settings leaves it only through Switch to Active",
+        "in shadow the header says so and shows Compare in place of Activity, /compare is a page, setup's last step explains it, and \
+         Settings leaves it only through Switch to active",
     ),
     (
         "ui/src/client-switch.tsx",
         1,
-        "the question before another download client is chosen says that nothing is queued again in Shadow",
+        "the question before another download client is chosen says that nothing is queued again in shadow",
     ),
 ];
 

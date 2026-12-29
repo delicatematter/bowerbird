@@ -46,7 +46,7 @@ export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLe
     const lost = removed === 1 ? `1 download in progress is lost: Bowerbird permanently removes it and its files from ${old}.` : `${removed} downloads in progress are lost: Bowerbird permanently removes them and their files from ${old}.`;
     const same = moved ? `Remove ${them(stays)} there, unless it is the same ${CLIENT_NAMES[to]} at a new address.` : `Remove ${them(stays)} there.`;
     const stay = `${stays === 1 ? "1 download in progress stays" : `${stays} downloads in progress stay`} ${where}, because Bowerbird cannot remove ${them(stays)}. ${same}`;
-    const unplaced = finished === 1 ? `1 finished download not in the Library yet stays ${where}.` : `${finished} finished downloads not in the Library yet stay ${where}.`;
+    const unplaced = finished === 1 ? `1 finished download not in the library yet stays ${where}.` : `${finished} finished downloads not in the library yet stay ${where}.`;
     return [...(removed > 0 ? [lost] : []), ...(stays > 0 ? [stay] : []), ...(finished > 0 ? [unplaced] : [])];
   });
   const count = left.reduce((sum, { removed, stays, finished }) => sum + removed + stays + finished, 0);
@@ -55,7 +55,7 @@ export function switchWords(saved: unknown, edits: SettingsDraft, left: ClientLe
   return {
     ...(moved ? { title: `Change ${CLIENT_NAMES[to]}'s address?`, action: "Change" } : { title: `Switch to ${CLIENT_NAMES[to]}?`, action: "Switch" }),
     harmless: left.every(({ removed }) => removed === 0),
-    text: [...lines, shadow ? `In Shadow, Bowerbird does not queue ${them(count)} again.` : `Bowerbird queues ${them(count)} again ${next}.`, ...ends].join(" "),
+    text: [...lines, shadow ? `In shadow, Bowerbird does not queue ${them(count)} again.` : `Bowerbird queues ${them(count)} again ${next}.`, ...ends].join(" "),
   };
 }
 

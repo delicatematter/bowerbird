@@ -68,7 +68,7 @@ async fn library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_ru
         let count = |c: &mut rusqlite::Connection| Ok(c.query_row(sql, [], |row| row.get(0))?);
         rig.store.call(count).await.unwrap()
     };
-    assert_eq!(listed().await, 0, "nothing scanned before a Task runs");
+    assert_eq!(listed().await, 0, "nothing scanned before a task runs");
 
     rig.engine.run_tasks().await;
 

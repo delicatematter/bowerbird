@@ -104,7 +104,7 @@ async fn a_tracker_with_a_proxy_signs_in_polls_searches_and_fetches_through_it()
     let adapter = indexers.adapter_indexer(&id, &indexers.get(&id).unwrap());
     let adapter = adapter.unwrap();
     let page = adapter.feed_page(None).await.unwrap();
-    assert_eq!(page.releases.len(), 3, "the Feed");
+    assert_eq!(page.releases.len(), 3, "the feed");
     let found = adapter.search_releases(&film(), false).await.unwrap();
     let release = found.releases.first().unwrap();
     let fetched = adapter.fetch_link(release).await.unwrap();
@@ -134,7 +134,7 @@ async fn a_tracker_with_a_proxy_signs_in_polls_searches_and_fetches_through_it()
     assert_eq!(
         proxy.asked(),
         through,
-        "the Tracker with no proxy went direct"
+        "the tracker with no proxy went direct"
     );
 }
 

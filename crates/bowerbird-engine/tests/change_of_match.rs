@@ -168,16 +168,16 @@ async fn a_change_of_match_drops_the_old_searches_and_searches_again() {
         "nothing of the wrong film's search"
     );
     h.list(&title_id).await;
-    assert_eq!(h.tracker.searches(), 3, "the list asks the Trackers again");
+    assert_eq!(h.tracker.searches(), 3, "the list asks the trackers again");
     h.pace(start + MINUTE).await;
-    assert_eq!(h.tracker.searches(), 4, "searched at once, as a new Want");
+    assert_eq!(h.tracker.searches(), 4, "searched at once, as a new want");
     let (searched_at, missed) = h.searched(&want_id).await;
     assert!(searched_at.is_string());
     assert_eq!(missed.as_array().unwrap().len(), 1, "{missed:#}");
     let jobs = h.call("job_list", json!({ "want_id": want_id })).await;
     assert_eq!(
         jobs["total"], 2,
-        "the wrong film's Job stays in History: {jobs:#}"
+        "the wrong film's job stays in History: {jobs:#}"
     );
 }
 

@@ -19,9 +19,9 @@ use crate::title::{Kind, comparable};
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["fact", "test", "values"]))]
 pub struct Condition {
-    /// What to read of the Title.
+    /// What to read of the title.
     ///
-    /// `studio` is a film's, `network` a show's. `list` is a List the Title is or was on, by its
+    /// `studio` is a film's, `network` a show's. `list` is a list the title is or was on, by its
     /// id.
     pub fact: RuleFact,
     /// How the fact is compared with the values.
@@ -85,7 +85,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// A fact an action can add as Tags.
+    /// A fact an action can add as tags.
     pub enum TagFact ("fact to add") {
         Kind = "kind",
         Genre = "genre",
@@ -177,11 +177,11 @@ impl RuleFact {
             Self::Ongoing | Self::Wanted | Self::NewEpisodes => {
                 return word(raw, ["yes", "no"].into_iter());
             }
-            Self::Tag => (Tag::new(raw).is_some(), "a Tag"),
+            Self::Tag => (Tag::new(raw).is_some(), "a tag"),
             Self::Genre | Self::Keyword | Self::GenreOrKeyword | Self::Studio | Self::Network => {
                 (!comparable(raw).is_empty(), "text with a letter or digit")
             }
-            Self::List => (ConfigItemId::try_new(raw).is_ok(), "a List's name"),
+            Self::List => (ConfigItemId::try_new(raw).is_ok(), "a list's name"),
             Self::OriginalLanguage => (
                 language(raw).is_some(),
                 "a language's code or English name, like ja or japanese",
@@ -258,7 +258,7 @@ pub struct SeasonYear {
     pub year: Option<u16>,
 }
 
-/// What an Automation's code reads of a Title. A fact the source does not give is an empty
+/// What an automation's code reads of a title. A fact the source does not give is an empty
 /// text or list; before a source was asked it is `null`, and only `kind`, `year`, `list`,
 /// `tags` and `name` can hold.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, JsonSchema)]
@@ -279,11 +279,11 @@ pub struct TitleValues {
     pub status: Option<String>,
     pub rating: serde_json::Value,
     pub votes: serde_json::Value,
-    /// The ids of the Lists it is or was on.
+    /// The ids of the lists it is or was on.
     pub list: Vec<String>,
     pub tags: Vec<String>,
     pub seasons: Vec<SeasonYear>,
-    /// Its files in the Library.
+    /// Its files in the library.
     pub files: Vec<HeldFile>,
     /// A show's: episodes announced later are wanted. `null` but at the `enumerated` triggers.
     pub new_episodes: Option<bool>,
@@ -291,7 +291,7 @@ pub struct TitleValues {
     pub held: HeldValues,
 }
 
-/// One season, as an Automation's code reads it.
+/// One season, as an automation's code reads it.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct SeasonValues {
     pub number: u32,
@@ -309,7 +309,7 @@ pub struct HeldValues {
     pub wanted: Option<bool>,
     /// 1 for a film held.
     pub episodes_in_library: Option<u32>,
-    /// Every one listed, Specials and those not out yet included; 1 for a film.
+    /// Every one listed, specials and those not out yet included; 1 for a film.
     pub episodes_total: Option<u32>,
     /// Held ones; 1 for a film played. `null` unless a player lists it.
     pub episodes_played: Option<u32>,

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 520" width="880" height="520" role="img" aria-label="A name is split into words. The title ends at the year, the numbering or the first word that can only be a release tag. What follows is read as numbering and as tags. A part that reads one way fills its field. A part that reads two ways, or is not there, leaves its field empty. Rules and the Matcher then decide what an empty field means.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 520" width="880" height="520" role="img" aria-label="A name is split into words. The title ends at the year, the numbering or the first word that can only be a release tag. What follows is read as numbering and as tags. A part that reads one way fills its field. A part that reads two ways, or is not there, leaves its field empty. Rules and the matcher then decide what an empty field means.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -55,7 +55,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M262,413L328,413" class="l" marker-end="url(#a)"/>
 <path d="M558,413L532,413" class="l" marker-end="url(#a)"/>
 <rect x="330" y="390" width="200" height="60" rx="2" class="b"/>
-<text x="430" y="408.5" class="n" text-anchor="middle">Rules, Matcher</text>
+<text x="430" y="408.5" class="n" text-anchor="middle">Rules, matcher</text>
 <text x="430" y="424.5" class="t" text-anchor="middle">decide what</text>
 <text x="430" y="438.5" class="t" text-anchor="middle">empty means</text>
 <path d="M40,484h40" class="l g"/>

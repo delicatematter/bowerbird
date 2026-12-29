@@ -11,7 +11,7 @@ use crate::id::{ConfigItemId, LibraryId, MediaPathId};
 use crate::tag::Tag;
 use crate::title::{Kind, Title};
 
-/// Relative to its Media path, with `/` between components.
+/// Relative to its media path, with `/` between components.
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
@@ -41,14 +41,14 @@ impl fmt::Display for LibraryPath {
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["media_paths"]))]
 pub struct Library {
-    /// Where the Library lives on disk, top first.
+    /// Where the library lives on disk, top first.
     ///
-    /// A new Title goes to the first one that takes its Kind and whose Tags it has, else to the
-    /// last one that takes its Kind.
+    /// A new title goes to the first one that takes its kind and whose tags it has, else to the
+    /// last one that takes its kind.
     pub media_paths: Vec<MediaPath>,
 }
 
-/// A place on disk the Library spans.
+/// A place on disk the library spans.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["id", "path", "download_folder", "films", "shows", "tags"]))]
@@ -60,7 +60,7 @@ pub struct MediaPath {
     /// Starts with `/`.
     #[schemars(example = MediaPath::EXAMPLE)]
     pub path: PathBuf,
-    /// Where the download client saves this Media path's downloads.
+    /// Where the download client saves this media path's downloads.
     ///
     /// Required. As Bowerbird sees it. On the same filesystem as `path`, a placed file can share
     /// its space with the download.
@@ -73,25 +73,25 @@ pub struct MediaPath {
     /// New shows go here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shows: bool,
-    /// Which films and shows go here, by their Tags.
+    /// Which films and shows go here, by their tags.
     ///
-    /// Each entry is one Tag, or several a Title must all have; it goes here when it matches any
+    /// Each entry is one tag, or several a title must all have; it goes here when it matches any
     /// entry. Media paths are tried top to bottom. The last that takes films takes every film left,
     /// and the last that takes shows every show: only where it is the last for all it takes may a
-    /// Media path have no Tags.
+    /// media path have no tags.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(example = [["anime"]])]
     pub tags: Vec<Vec<Tag>>,
 }
 
-/// A Kind and the Tags a Title needs to match it.
+/// A kind and the tags a title needs to match it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["kind", "tags"]))]
 pub struct PlacementRule {
     /// Film or show.
     pub kind: Kind,
-    /// The Title must have all these Tags.
+    /// The title must have all these tags.
     ///
     /// If none, every film, or every show.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -225,13 +225,13 @@ impl ConfigKind for Library {
     fn refuse_id(id: &ConfigItemId) -> Option<String> {
         let want = Self::ID;
         (id.as_str() != want).then(|| {
-            format!("there is one Library and its id is `{want}`; write this item as `{want}`")
+            format!("there is one library and its id is `{want}`; write this item as `{want}`")
         })
     }
 
     /// Deleting it drops every Media path at once, past the rule that keeps one.
     fn refuse_delete() -> Option<String> {
-        Some("the Library is never deleted; remove a Media path from `media_paths`".to_owned())
+        Some("the library is never deleted; remove a media path from `media_paths`".to_owned())
     }
 
     /// The only Media path takes films and shows.
@@ -250,7 +250,7 @@ impl ConfigKind for Library {
         if self.media_paths.is_empty() {
             errors.push(ValidationError::new(
                 "media_paths",
-                "at least one Media path",
+                "at least one media path",
             ));
         }
         let mut seen: Vec<&MediaPathId> = Vec::new();
@@ -275,7 +275,7 @@ impl ConfigKind for Library {
             for (at, _) in (media_path.tags.iter().enumerate()).filter(|(_, tags)| tags.is_empty())
             {
                 let field = format!("{field}.tags.{at}");
-                errors.push(ValidationError::new(field, "at least one Tag"));
+                errors.push(ValidationError::new(field, "at least one tag"));
             }
         }
         errors
@@ -450,7 +450,7 @@ mod tests {
                 ],
             ),
             (
-                "one for both, with its Tags",
+                "one for both, with its tags",
                 json!("media"),
                 json!("media"),
                 vec![of("media", &[rule("film", "classics")]), old_anime()],
@@ -467,7 +467,7 @@ mod tests {
                 ],
             ),
             (
-                "one unset, one gone, and other Tags for each Kind",
+                "one unset, one gone, and other tags for each kind",
                 json!(null),
                 json!("gone"),
                 vec![of(

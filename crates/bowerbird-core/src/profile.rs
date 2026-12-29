@@ -7,8 +7,8 @@ use crate::parsed_release::{Modifier, Quality, Resolution, Source};
 use crate::size::{Percent, Rate, Size};
 use crate::text_enum;
 
-/// What we look for: Levels, best first.
-/// No id field: as a Config item its id is the file name.
+/// What we look for: levels, best first.
+/// No id field: as a config item its id is the file name.
 // Its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -16,38 +16,38 @@ use crate::text_enum;
 pub struct Profile {
     /// A note for people, shown but never acted on.
     ///
-    /// It says what this Profile prefers and when it stops upgrading.
+    /// It says what this profile prefers and when it stops upgrading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "Small files for the TV")]
     pub description: Option<String>,
-    /// The Releases to take, best first.
+    /// The releases to take, best first.
     ///
-    /// Each Level is a resolution and a size range. A release counts as the first Level it fits.
+    /// Each level is a resolution and a size range. A release counts as the first level it fits.
     /// One that fits none is never taken.
     #[serde(default)]
     pub levels: Vec<Level>,
     /// How far off target a file may be.
     ///
-    /// Measured from a Level's `target`. A file further off wants better.
+    /// Measured from a level's `target`. A file further off wants better.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     // Served, so a form shows the value in force and marks it default.
     #[schemars(extend("default" = "20%"))]
     pub tolerance: Option<Percent>,
 }
 
-/// One rung of a Profile. Sizes are per hour of running time.
+/// One rung of a profile. Sizes are per hour of running time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 // The editor's columns in the order a Level is read out
 // ("1080p 2.5GB/h to 10GB/h, target 5GB/h"), not the schema's alphabetical one.
 #[schemars(extend("x-order" = ["resolution", "remux_only", "min", "max", "target", "prefer_hdr"]))]
 pub struct Level {
-    /// The resolution this Level takes.
+    /// The resolution this level takes.
     ///
     /// SD covers 480p, 576p and DVDs of unknown resolution. Any takes every resolution, unknown
     /// included.
     pub resolution: LevelResolution,
-    /// Take only a Release whose name says Remux or full disc.
+    /// Take only a release whose name says Remux or full disc.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub remux_only: bool,
     /// The smallest file, per hour of running time.
@@ -66,7 +66,7 @@ pub struct Level {
     /// is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Rate>,
-    /// Take a Release with HDR before one without.
+    /// Take a release with HDR before one without.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub prefer_hdr: bool,
 }
@@ -235,7 +235,7 @@ impl ConfigKind for Profile {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         if self.levels.is_empty() {
-            errors.push(ValidationError::new("levels", "at least one Level"));
+            errors.push(ValidationError::new("levels", "at least one level"));
         }
         if self.tolerance.is_some_and(|t| t.value() >= 100.0) {
             errors.push(ValidationError::new(

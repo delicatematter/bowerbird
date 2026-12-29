@@ -14,7 +14,7 @@ use crate::size::{Percent, Rate};
 use crate::{Word, text_enum};
 
 text_enum! {
-    /// Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3).
+    /// Why a release betters, or does not better, the file it would replace (BEHAVIORS 2.3).
     pub enum ComparisonReason ("reason") {
         /// The file is a cam, telesync, telecine or workprint.
         HeldPreRelease = "held_pre_release",
@@ -53,7 +53,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// The first rung of the ranking on which the chosen Release beat the next best.
+    /// The first rung of the ranking on which the chosen release beat the next best.
     pub enum DecidedBy ("decided by") {
         /// No other Release was acceptable.
         Only = "only",
@@ -144,10 +144,10 @@ impl HdrSeen {
     }
 }
 
-/// The facts of the held file or the Release, as the comparison read them.
+/// The facts of the held file or the release, as the comparison read them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Facts {
-    /// 1 is best; absent for a file below every Level.
+    /// 1 is best; absent for a file below every level.
     pub level: Option<usize>,
     pub resolution: Option<Resolution>,
     pub source: Option<Source>,
@@ -158,9 +158,9 @@ pub struct Facts {
     /// Where its HDR was read; absent with no HDR; on a held file only for a disc image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr_from: Option<HdrFrom>,
-    /// As the Profile measured it, a pack over every episode it holds; absent without a size.
+    /// As the profile measured it, a pack over every episode it holds; absent without a size.
     pub bytes_per_hour: Option<u64>,
-    /// Held Parts read as one: the largest of theirs, `bytes_per_hour` the smallest.
+    /// Held parts read as one: the largest of theirs, `bytes_per_hour` the smallest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes_per_hour_up_to: Option<u64>,
     pub language: Language,
@@ -170,28 +170,28 @@ pub struct Facts {
     /// Absent when not known: an adopted file's, and `release_explain`'s.
     #[serde(default)]
     pub tracker: Option<IndexerId>,
-    /// Absent for a file below every Level.
+    /// Absent for a file below every level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<Score>,
     /// A held file that is incomplete; shown in the level row.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
-    /// Its own Level's, shown beside its size; absent with no Level or no target there.
+    /// Its own level's, shown beside its size; absent with no level or no target there.
     #[serde(default)]
     pub target: Option<Target>,
-    /// Its own Level's max, when a held file's size is over it.
+    /// Its own level's max, when a held file's size is over it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub over_max: Option<Rate>,
 }
 
-/// A Level's target and the tolerance around it that counts as on target.
+/// A level's target and the tolerance around it that counts as on target.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Target {
     pub rate: Rate,
     pub tolerance: Percent,
 }
 
-/// A Release held against a file it would replace.
+/// A release held against a file it would replace.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Comparison {
     /// Set through `new` or `with_reason` only, which keep `better` and `decided` in step.
@@ -202,7 +202,7 @@ pub struct Comparison {
     pub decided: Option<Fact>,
     pub held: Facts,
     pub release: Facts,
-    /// The Parts with this verdict and these held facts, `S03E07–E09`; absent for a film.
+    /// The parts with this verdict and these held facts, `S03E07–E09`; absent for a film.
     #[serde(default)]
     pub parts: Option<String>,
     /// The score increase `score_up` and `score_short` were judged by; absent on other

@@ -19,8 +19,8 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="85" y="71.5" class="t" text-anchor="middle">GET /metrics</text>
 <rect x="200" y="30" width="170" height="60" rx="2" class="b"/>
 <text x="285" y="48.5" class="n" text-anchor="middle">signed in?</text>
-<text x="285" y="64.5" class="t" text-anchor="middle">metrics Token, Token</text>
-<text x="285" y="78.5" class="t" text-anchor="middle">or Session</text>
+<text x="285" y="64.5" class="t" text-anchor="middle">metrics token, token</text>
+<text x="285" y="78.5" class="t" text-anchor="middle">or session</text>
 <rect x="430" y="30" width="170" height="60" rx="2" class="b"/>
 <text x="515" y="55.5" class="n" text-anchor="middle">server.metrics.enabled</text>
 <text x="515" y="71.5" class="t" text-anchor="middle">on by default</text>

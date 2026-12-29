@@ -34,7 +34,7 @@ const NOW = Date.parse("2026-12-13T10:00:00Z");
 
 const batch = (downloads: DownloadProgress[]): LiveMessage => ({ kind: "nudge", nudge: { name: "downloads", downloads } });
 
-test("the Downloads page re-reads the client on an Event, a Job moving or a save, never on progress", () => {
+test("the Downloads page re-reads the client on an event, a job moving or a save, never on progress", () => {
   assert.equal(rereadsDownloadList(batch([progress()])), false);
   assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "download", download: progress() } }), false);
   assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "feed", indexer_id: "indexer_x" } }), false);
@@ -46,7 +46,7 @@ test("the Downloads page re-reads the client on an Event, a Job moving or a save
   assert.equal(calls, 0);
 });
 
-test("the Library re-reads on a Download it does not show, never on a batch", () => {
+test("the library re-reads on a download it does not show, never on a batch", () => {
   const shown = (id: string) => id === "abc";
   const other = progress({ client_download_id: "zzz" });
   const calls = Array.from({ length: 30 }, () => batch([other])).filter((c) => rereadsLibrary(c, shown));
@@ -89,7 +89,7 @@ test("a downloading bar leads with percent, speed and time left; never 'download
   assert.deepEqual(downloadWords(bare, NOW), { lead: ["25%"], rest: [] });
 });
 
-test("a stuck Download leads with its word and how long, then its percent once it has one", () => {
+test("a stuck download leads with its word and how long, then its percent once it has one", () => {
   const lead = (over: Partial<DownloadProgress>) => downloadWords(progress(over), NOW).lead.map(numbersIn);
   assert.deepEqual(lead({ progress: 0, stuck: { kind: "not_started", since: "2026-12-13T05:00:00Z" } }), [["5"]]);
   assert.deepEqual(lead({ progress: 0.4, message: "stalled", stuck: { kind: "stalled", since: "2026-12-10T09:00:00Z" } }), [["3", "1"], ["40"]]);
@@ -108,7 +108,7 @@ test("a bar that is not downloading leads with its one state word, never the cli
   assert.deepEqual(downloadWords(completed, NOW), { lead: [STATES.processing.word], rest: ["100 MB of 100 MB"] });
 });
 
-test("a Title page re-reads its State and Episodes once a stored Download of its Part leaves the client's queue", () => {
+test("a title page re-reads its State and Episodes once a stored download of its part leaves the client's queue", () => {
   const page = {
     title: { id: "title_1" },
     seasons: [{ season: 29, parts: [{ id: "part_1" }] }],
@@ -117,7 +117,7 @@ test("a Title page re-reads its State and Episodes once a stored Download of its
   const stored = (download: DownloadProgress): Nudge => ({ name: "download", download });
   assert.equal(rereadsTitle(stored(progress({ state: "queued", progress: 0.01 })), page), false, "progress alone");
   assert.equal(rereadsTitle(stored(progress()), page), true, "queued to downloading");
-  assert.equal(rereadsTitle(stored(progress({ part_ids: ["part_9"] })), page), false, "another Title's");
+  assert.equal(rereadsTitle(stored(progress({ part_ids: ["part_9"] })), page), false, "another title's");
   assert.equal(rereadsTitle(stored(progress({ client_download_id: "new" })), page), true, "not shown yet");
   assert.equal(rereadsTitle({ name: "downloads", downloads: [progress()] }, page), false, "a batch is not stored");
   assert.equal(rereadsTitle({ name: "job", job_id: "job_1" }, page), true);
@@ -125,7 +125,7 @@ test("a Title page re-reads its State and Episodes once a stored Download of its
   assert.equal(rereadsTitle({ name: "scan", media_path_id: "films", running: true }, page), false, "a scan started");
 });
 
-test("a Title page re-reads once a stored Download of its Part turns stuck, so its State reads the same word", () => {
+test("a title page re-reads once a stored download of its part turns stuck, so its State reads the same word", () => {
   const page = {
     title: { id: "title_1" },
     seasons: [{ season: 1, parts: [{ id: "part_1" }] }],

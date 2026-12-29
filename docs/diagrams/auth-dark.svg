@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 430" width="880" height="430" role="img" aria-label="A password or OIDC gives a Session, MCP login gives an agent&#x27;s Token, a person adds a metrics Token. Every request&#x27;s signature and row are checked, or it gets 401. A Session alone manages users and sign-in; a Session or Token calls REST and the Live stream; only a Token calls MCP; all three read /metrics.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 430" width="880" height="430" role="img" aria-label="A password or OIDC gives a session, MCP login gives an agent&#x27;s token, a person adds a metrics token. Every request&#x27;s signature and row are checked, or it gets 401. A session alone manages users and sign-in; a session or token calls REST and the live stream; only a token calls MCP; all three read /metrics.">
 <style>
 .b{fill:none;stroke:#e6edf3;stroke-width:1}
 .z{fill:none;stroke:#8b949e;stroke-width:1}
@@ -30,10 +30,10 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="310" y="140.5" class="n" text-anchor="middle">Session</text>
 <text x="310" y="156.5" class="t" text-anchor="middle">30 days</text>
 <rect x="500" y="120" width="160" height="50" rx="2" class="b"/>
-<text x="580" y="140.5" class="n" text-anchor="middle">agent&#x27;s Token</text>
+<text x="580" y="140.5" class="n" text-anchor="middle">agent&#x27;s token</text>
 <text x="580" y="156.5" class="t" text-anchor="middle">90 days</text>
 <rect x="690" y="120" width="160" height="50" rx="2" class="b"/>
-<text x="770" y="140.5" class="n" text-anchor="middle">metrics Token</text>
+<text x="770" y="140.5" class="n" text-anchor="middle">metrics token</text>
 <text x="770" y="156.5" class="t" text-anchor="middle">until revoked</text>
 <path d="M260,72L260,117" class="l" marker-end="url(#a)"/>
 <path d="M360,72L360,117" class="l" marker-end="url(#a)"/>
@@ -56,11 +56,11 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M230,274L230,327" class="l g" marker-end="url(#g)"/>
 <rect x="330" y="330" width="160" height="50" rx="2" class="b"/>
 <text x="410" y="350.5" class="n" text-anchor="middle">REST, Live</text>
-<text x="410" y="366.5" class="t" text-anchor="middle">Session, agent&#x27;s Token</text>
+<text x="410" y="366.5" class="t" text-anchor="middle">Session, agent&#x27;s token</text>
 <path d="M410,274L410,327" class="l g" marker-end="url(#g)"/>
 <rect x="510" y="330" width="160" height="50" rx="2" class="b"/>
 <text x="590" y="350.5" class="n" text-anchor="middle">MCP</text>
-<text x="590" y="366.5" class="t" text-anchor="middle">agent&#x27;s Token only</text>
+<text x="590" y="366.5" class="t" text-anchor="middle">agent&#x27;s token only</text>
 <path d="M590,274L590,327" class="l g" marker-end="url(#g)"/>
 <rect x="690" y="330" width="160" height="50" rx="2" class="b"/>
 <text x="770" y="350.5" class="n" text-anchor="middle">/metrics</text>

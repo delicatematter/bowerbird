@@ -43,7 +43,7 @@ test("a fact of what is held takes no test that would hold where it is not known
   assert.deepEqual(withFact({ fact: "days_since_played", test: "from", values: ["365"] }, "days_since_added"), { fact: "days_since_added", test: "from", values: ["365"] });
 });
 
-test("setup brings each ticked rule in as an Automation of its own after the others, never one left out, and keeps what a person changed since", () => {
+test("setup brings each ticked rule in as an automation of its own after the others, never one left out, and keeps what a person changed since", () => {
   const found = {
     radarr: { automations: [{ automation: theirs("a") }, { automation: theirs("b") }, { automation: theirs("big"), left_out: "quality_profile" }] } as unknown as SourceFound,
     sonarr: { automations: [{ automation: theirs("a") }] } as unknown as SourceFound,
@@ -68,7 +68,7 @@ test("two of their rules of one name each keep an id of their own", () => {
   assert.deepEqual(automationsSave(NO_ARR, found, []).map(({ id }) => id), ["radarr-kids", "radarr-kids-2"]);
 });
 
-test("Add Tag offers the facts that fit what is typed and are not added yet", () => {
+test("Add tag offers the facts that fit what is typed and are not added yet", () => {
   const offered = (typed: string, held: string[] = []) => tagFactsFor(typed, held).map((one) => one.fact);
   assert.equal(offered("").length, 9);
   assert.deepEqual(offered("K"), ["kind", "keyword"]);

@@ -26,7 +26,7 @@ pub(crate) fn remove(job: &JobId, temp: &Path) -> io::Result<()> {
         return Err(refused("has no folder"));
     };
     if !is_placing_name(name, job) {
-        return Err(refused("is not a placing file of its Job"));
+        return Err(refused("is not a placing file of its job"));
     }
     match std::fs::symlink_metadata(temp) {
         Ok(metadata) if metadata.is_dir() => Err(refused("is a folder")),

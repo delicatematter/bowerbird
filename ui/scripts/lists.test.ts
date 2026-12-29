@@ -7,12 +7,12 @@ import type { List, SourceFound, SourceList } from "../src/types.ts";
 
 const trakt: Partial<List> = { kind: "trakt", client_id: "list.a.client_id", user: "harbor", list: "sunday", profile: "any", tags: ["kids"] };
 
-test("a List has the keys its kind takes, and another kind drops the rest", () => {
+test("a list has the keys its kind takes, and another kind drops the rest", () => {
   assert.deepEqual(["user", "list", "url", "token", "profile"].map((key) => hasKey(trakt, key)), [true, true, false, false, true]);
   assert.deepEqual(withKind(trakt, "address"), { kind: "address", profile: "any", tags: ["kids"] });
 });
 
-test("a key its kind needs is asked for, but no Secret of a List that is off", () => {
+test("a key its kind needs is asked for, but no secret of a list that is off", () => {
   const bare: Partial<List> = { kind: "trakt" };
   assert.deepEqual(["client_id", "user", "list", "url"].map((key) => keyGiven(bare, key)), [false, false, undefined, undefined]);
   assert.deepEqual(["client_id", "user"].map((key) => keyGiven({ ...bare, enabled: false }, key)), ["can wait", false]);
@@ -26,7 +26,7 @@ test("only a save that reads a list anew has a Preview", () => {
     ["turned on", trakt, { ...trakt, enabled: false }, false, true],
     ["another list", { ...trakt, list: null }, trakt, false, true],
     ["another key", trakt, trakt, true, true],
-    ["another Profile and Tags", { ...trakt, profile: "hd", tags: [] }, trakt, false, false],
+    ["another profile and tags", { ...trakt, profile: "hd", tags: [] }, trakt, false, false],
   ];
   for (const [name, item, was, typed, anew] of rows) assert.equal(readsAnew(item, was, typed), anew, name);
 });

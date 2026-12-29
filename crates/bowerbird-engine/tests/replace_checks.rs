@@ -10,7 +10,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Download and Library files"
+    reason = "tests lay out their own download and library files"
 )]
 
 use crate::common;

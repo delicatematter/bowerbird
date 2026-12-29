@@ -198,7 +198,7 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     h.ticks(1).await;
     assert_eq!(h.taken(), ["Dune.2021.1080p.WEB-DL-GROUP"]);
     let searches = h.indexer.searches();
-    assert_eq!(searches, 1, "the Feed's Releases were judged, not searched");
+    assert_eq!(searches, 1, "the feed's releases were judged, not searched");
     let recorder = PrometheusRecorder::default();
     let handle = recorder.clone();
     h.engine.set_gauges(Arc::new(recorder)).await.unwrap();
@@ -212,14 +212,14 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     let age = value(r#"bowerbird_jobs_oldest_age_seconds{stage="fetch"}"#);
     assert!((0.0..60.0).contains(&age), "fetching: {rendered}");
     let age = value(r#"bowerbird_jobs_oldest_age_seconds{stage="place"}"#);
-    assert_eq!(age, 0.0, "a Stage with no Job");
+    assert_eq!(age, 0.0, "a stage with no job");
 
     // The same Releases again, under a new head: none is judged twice.
     h.publish(&["Another.2019.1080p.WEB-DL-X"]);
     h.engine.follow(start + 30 * MINUTE).await;
     let feed = h.feed().await;
     assert_eq!((feed.seen, feed.matched), (1, 0), "a new head: {feed:?}");
-    assert_eq!(h.jobs_made().await, 2, "the search and the Feed's Job");
+    assert_eq!(h.jobs_made().await, 2, "the search and the feed's job");
 
     h.publish(&["Later.2018.1080p.WEB-DL-X"]);
     *h.indexer.down.lock().unwrap() = true;
@@ -242,7 +242,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     assert_eq!(
         h.indexer.pages_read(),
         [0],
-        "a first poll has no Cursor to page to"
+        "a first poll has no cursor to page to"
     );
 
     let batch: Vec<&str> = (2..17).map(name).collect();
@@ -251,7 +251,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     assert_eq!(
         h.indexer.pages_read(),
         [0, 1],
-        "15 new: back to the Cursor on page 2"
+        "15 new: back to the cursor on page 2"
     );
     let feed = h.feed().await;
     assert_eq!((feed.seen, feed.gap_open), (15, false));
@@ -404,7 +404,7 @@ async fn wants_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
     for offset in (0..10 * 30).step_by(30) {
         run(&engine, start + offset).await;
     }
-    assert_eq!(h.jobs_made().await, 0, "no Job without an Indexer");
+    assert_eq!(h.jobs_made().await, 0, "no job without an indexer");
     for want in &wants {
         assert_eq!(h.searched_at(want).await, None, "not searched");
     }
@@ -463,7 +463,7 @@ async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
     assert_eq!(
         jobs,
         [("failed".to_owned(), 31), ("failed".to_owned(), 31)],
-        "one Job per Part"
+        "one job per part"
     );
     let steps = h.count("SELECT count(*) FROM step_result").await;
     assert!(steps <= 6, "only the last search's step results: {steps}");
@@ -652,7 +652,7 @@ async fn a_release_naming_no_year_is_placed_only_for_the_film_it_is_picked_for()
     h.all_out().await;
     h.pace(start).await;
     h.brings(release(YEARLESS), start + 15 * MINUTE, 2).await;
-    assert_eq!(h.taken(), [""; 0], "from the Feed");
+    assert_eq!(h.taken(), [""; 0], "from the feed");
 
     h.indexer.find(vec![release(YEARLESS), release(NEW)]);
     let listed = h
@@ -667,7 +667,7 @@ async fn a_release_naming_no_year_is_placed_only_for_the_film_it_is_picked_for()
     let by_agent = json!({ "title_id": old, "release_name": NEW });
     let refused = (h.registry().call(agent(), "title_set_pick", by_agent).await).unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "the namesake's year");
-    assert!(refused.message.contains("Other Title"), "{refused:?}");
+    assert!(refused.message.contains("Other title"), "{refused:?}");
     h.ticks(1).await;
     assert_eq!(h.taken(), [""; 0], "the namesake's year picked");
 
@@ -698,14 +698,14 @@ async fn one_download_is_never_placed_as_two_titles() {
     let start = h.namesakes().await;
     h.indexer.publish([carrying(OLD, 1)]);
     h.brings(carrying(NEW, 1), start + 15 * MINUTE, 2).await;
-    assert_eq!(h.refusals().await, [], "the second Job waits");
+    assert_eq!(h.refusals().await, [], "the second job waits");
     assert_eq!(h.waiting_steps().await, 1, "it says why it waits");
 
     h.completes(vec![video(NEW)]).await;
     let live = h.live().await;
-    assert_eq!(live.len(), 1, "one Download placed as two films: {live:#?}");
+    assert_eq!(live.len(), 1, "one download placed as two films: {live:#?}");
     let refusals = h.refusals().await;
-    assert_eq!(refusals.len(), 1, "the second Job refuses: {refusals:?}");
+    assert_eq!(refusals.len(), 1, "the second job refuses: {refusals:?}");
     let reason = &refusals[0].1;
     assert!(
         reason.starts_with("its download was placed as Glass Harbor ("),
@@ -725,20 +725,20 @@ async fn a_download_another_titles_job_lets_go_of_is_taken_after_the_wait() {
         let start = h.namesakes().await;
         // Far larger than the file it holds: Process refuses it as short.
         h.brings(carrying(OLD, 8000), start + 15 * MINUTE, 2).await;
-        assert_eq!(h.client.added().len(), 1, "{what}: the 1984 Job fetched it");
+        assert_eq!(h.client.added().len(), 1, "{what}: the 1984 job fetched it");
         h.brings(carrying(NEW, 1), start + 30 * MINUTE, 4).await;
         if restart {
             h.rig.restart();
             h.ticks(3).await;
         }
-        assert_eq!(h.refusals().await, [], "{what}: the 2021 Job waits");
+        assert_eq!(h.refusals().await, [], "{what}: the 2021 job waits");
         assert_eq!(h.waiting_steps().await, 1, "{what}: one waiting step");
         assert_eq!(h.fetched(NEW), 1, "{what}: waiting asks for nothing");
 
         h.completes(vec![video(NEW)]).await;
         let refusals = h.refusals().await;
         let refused: Vec<_> = refusals.iter().map(|(name, _)| name).collect();
-        assert_eq!(refused, [OLD], "{what}: only the 1984 Job refuses");
+        assert_eq!(refused, [OLD], "{what}: only the 1984 job refuses");
         assert_eq!(h.client.removed(), [], "{what}: it seeds out");
         assert_eq!(h.fetched(NEW), 2, "{what}: the wait over, it adds it again");
         h.placed_as(2021, &what).await;
@@ -767,13 +767,13 @@ async fn a_job_waiting_on_another_titles_stuck_download_gives_it_up_too() {
         });
         let start = h.namesakes().await;
         h.brings(carrying(OLD, 8000), start + 15 * MINUTE, 2).await;
-        assert_eq!(h.client.added().len(), 1, "{what}: the 1984 Job fetched it");
+        assert_eq!(h.client.added().len(), 1, "{what}: the 1984 job fetched it");
         let moves_on = elsewhere.is_some();
         h.indexer.find(elsewhere.into_iter().collect());
         h.indexer.publish([carrying(NEW, 8000)]);
         h.engine.follow(start + 30 * MINUTE).await;
         h.ticks(4).await;
-        assert_eq!(h.waiting_steps().await, 1, "{what}: the 2021 Job waits");
+        assert_eq!(h.waiting_steps().await, 1, "{what}: the 2021 job waits");
 
         let stuck = DownloadFigures {
             bytes: Some(8000),
@@ -789,7 +789,7 @@ async fn a_job_waiting_on_another_titles_stuck_download_gives_it_up_too() {
         }
         let kept = share.is_some();
         let removed = if kept { vec![] } else { vec![fake_1()] };
-        assert_eq!(h.client.removed(), removed, "{what}: the 1984 Job's");
+        assert_eq!(h.client.removed(), removed, "{what}: the 1984 job's");
         let mut refused = h.refusals().await;
         refused.sort();
         let stuck =
@@ -818,7 +818,7 @@ async fn a_download_placed_for_another_title_and_removed_is_refused_after_the_wa
     let start = h.namesakes().await;
     h.brings(carrying(OLD, 1), start + 15 * MINUTE, 2).await;
     h.brings(carrying(NEW, 1), start + 30 * MINUTE, 2).await;
-    assert_eq!(h.waiting_steps().await, 1, "the 2021 Job waits");
+    assert_eq!(h.waiting_steps().await, 1, "the 2021 job waits");
 
     h.completes(vec![video(OLD)]).await;
     assert_eq!(h.client.removed(), [fake_1()], "0s removes it once placed");
@@ -856,7 +856,7 @@ async fn a_download_partly_placed_for_another_title_is_refused_after_its_removal
     h.brings(carrying(other, 3), start + 30 * MINUTE, 1).await;
     h.completes(episodes).await;
     let live = h.live().await;
-    assert_eq!(live.len(), 2, "the other Title's: {live:#?}");
+    assert_eq!(live.len(), 2, "the other title's: {live:#?}");
     assert!(live.iter().all(|path| path.contains("(1984)")), "{live:#?}");
     let refusals = h.refusals().await;
     let refused = (other.to_owned(), PLACED_AS_1984.to_owned());
@@ -938,7 +938,7 @@ async fn a_download_another_job_seeds_out_stays_for_its_trackers_rule() {
         h.engine.tick_at(start).await.unwrap();
     }
     h.placed_as(2021, "complete").await;
-    assert_eq!(h.client.removed(), [], "the 1984 Job seeds it out");
+    assert_eq!(h.client.removed(), [], "the 1984 job seeds it out");
     h.engine.tick_at(start + 71 * HOUR).await.unwrap();
     assert_eq!(h.client.removed(), [], "71 of 72 hours");
     h.engine.tick_at(start + 3 * DAY).await.unwrap();
@@ -1053,12 +1053,12 @@ async fn missing_episodes_are_placed_from_the_download_in_the_client_before_a_ne
     };
     let cases = [
         Case {
-            name: "a Feed's Release of the last one",
+            name: "a feed's release of the last one",
             by_feed: true,
             ..last
         },
         Case {
-            name: "a Feed's better Release, taken once the pack's is placed",
+            name: "a feed's better release, taken once the pack's is placed",
             by_feed: true,
             single: "Glass.Harbor.1984.S01E03.2160p.BluRay.x265-NEW",
             downloads: 2,
@@ -1070,7 +1070,7 @@ async fn missing_episodes_are_placed_from_the_download_in_the_client_before_a_ne
             ..last
         },
         Case {
-            name: "a search no Tracker answers with anything",
+            name: "a search no tracker answers with anything",
             listed: false,
             ..last
         },

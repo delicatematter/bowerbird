@@ -1,6 +1,6 @@
 #![allow(
     clippy::disallowed_methods,
-    reason = "the relay's own cache folder; this binary has no Library"
+    reason = "the relay's own cache folder; this binary has no library"
 )]
 
 use std::path::PathBuf;

@@ -92,7 +92,7 @@ impl OwnFolders {
             .filter(|(id, _)| except != Some(*id))
             .find_map(|(id, other)| {
                 Overlap::between(&typed, &other)
-                    .map(|overlap| overlap.takes(&format!("Media path {id}")))
+                    .map(|overlap| overlap.takes(&format!("media path {id}")))
             })
     }
 
@@ -126,16 +126,16 @@ impl OwnFolders {
                     continue;
                 };
                 let named = match overlap {
-                    Overlap::Holds => format!("Media path {other_id} is inside Media path {id}"),
-                    _ => format!("Media path {id} {} Media path {other_id}", overlap.words()),
+                    Overlap::Holds => format!("Media path {other_id} is inside media path {id}"),
+                    _ => format!("Media path {id} {} media path {other_id}", overlap.words()),
                 };
                 let ours = Clash {
                     named: named.clone(),
-                    takes: overlap.takes(&format!("Media path {other_id}")),
+                    takes: overlap.takes(&format!("media path {other_id}")),
                 };
                 let theirs = Clash {
                     named,
-                    takes: overlap.turned().takes(&format!("Media path {id}")),
+                    takes: overlap.turned().takes(&format!("media path {id}")),
                 };
                 found.entry((*id).clone()).or_insert(ours);
                 found.entry((*other_id).clone()).or_insert(theirs);
@@ -225,7 +225,7 @@ pub fn save_path_overlaps(library: &Library, folder: &Path) -> BTreeMap<MediaPat
 
 /// A Media path's `download_folder`, as a reason names it.
 pub fn download_folder_of(id: &MediaPathId) -> String {
-    format!("the download folder of Media path {id}")
+    format!("the download folder of media path {id}")
 }
 
 /// What to do when the client's save path and a Media path overlap.
@@ -262,7 +262,7 @@ pub fn save_path_in_the_way(path: &Path, folder: &Path, name: &str) -> Option<St
 pub fn media_path_in_the_way(library: &Library, folder: &Path) -> Option<String> {
     let (id, overlap) = save_path_overlaps(library, folder).pop_first()?;
     let path = &library.media_path(&id)?.path;
-    let media_path = format!("Media path {id} ({})", path.display());
+    let media_path = format!("media path {id} ({})", path.display());
     Some(save_path_refusal(overlap.turned(), &media_path))
 }
 
@@ -375,7 +375,7 @@ mod tests {
 
     fn own(data: &Path) -> OwnFolders {
         OwnFolders::state(data)
-            .with("the Config folder", data.join("config"))
+            .with("the config folder", data.join("config"))
             .with("the secrets folder", data.join("secrets"))
             .with("the cache folder", data.join("cache"))
             .with("the database", data.join("bowerbird.db"))
@@ -405,7 +405,7 @@ mod tests {
                 "is the same folder as the secrets folder",
             ),
             (data.join("secrets/x"), "is inside the secrets folder"),
-            (data.join("config/films"), "is inside the Config folder"),
+            (data.join("config/films"), "is inside the config folder"),
             (data.join("cache/a"), "is inside the cache folder"),
             (data.clone(), "holds the state folder"),
             (base.clone(), "holds the state folder"),
@@ -454,15 +454,15 @@ mod tests {
 
         assert_eq!(
             refusal(base.join("pool"), None).as_deref(),
-            Some("A folder that does not hold Media path films")
+            Some("A folder that does not hold media path films")
         );
         assert_eq!(
             refusal(base.join("pool/films/hd"), None).as_deref(),
-            Some("A folder outside Media path films")
+            Some("A folder outside media path films")
         );
         assert_eq!(
             refusal(base.join("pool/films"), None).as_deref(),
-            Some("A folder apart from Media path films")
+            Some("A folder apart from media path films")
         );
         assert_eq!(refusal(base.join("pool/films"), Some("films")), None);
         assert_eq!(refusal(base.join("pool/films/hd"), Some("films")), None);
@@ -520,9 +520,9 @@ mod tests {
             [
                 (
                     path("all"),
-                    "A folder that does not hold Media path films".into()
+                    "A folder that does not hold media path films".into()
                 ),
-                (path("films"), "A folder outside Media path all".into()),
+                (path("films"), "A folder outside media path all".into()),
             ]
         );
         assert_eq!(
@@ -531,8 +531,8 @@ mod tests {
                 ("b", base.join("pool/films/")),
             ]),
             [
-                (path("a"), "A folder apart from Media path b".into()),
-                (path("b"), "A folder apart from Media path a".into()),
+                (path("a"), "A folder apart from media path b".into()),
+                (path("b"), "A folder apart from media path a".into()),
             ]
         );
         let warned = own.overlaps(&library(&[("films", base.clone())]));

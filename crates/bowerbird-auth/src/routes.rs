@@ -144,7 +144,7 @@ pub fn page_takes_get(path: &str) -> Response {
         format!("{path} is a page and takes GET only"),
         format!(
             "set up with POST {SETUP_PATH}, sign in with POST {SIGN_IN_PATH}, then call POST \
-            {}/<name> with the Session",
+            {}/<name> with the session",
             bowerbird_http::rest::OPERATIONS_PATH
         ),
     );
@@ -230,18 +230,18 @@ pub async fn authenticate_agent(
             None => "Bearer".into(),
         };
         let rest = format!(
-            "POST {}/<name> takes a Session from POST {SIGN_IN_PATH} instead",
+            "POST {}/<name> takes a session from POST {SIGN_IN_PATH} instead",
             bowerbird_http::rest::OPERATIONS_PATH
         );
         let hint = match (auth.setup_needed().await, auth.mcp_login()) {
             (Ok(true), _) => setup_hint(),
             (_, Some(_)) => format!(
-                "get a Token through MCP login: OAuth from WWW-Authenticate's \
+                "get a token through MCP login: OAuth from WWW-Authenticate's \
                 resource_metadata, which a signed-in person allows in a browser. {rest}"
             ),
             (_, None) => format!("MCP login is off without server.public_url. {rest}"),
         };
-        return refuse("MCP needs a Token", &hint, challenge);
+        return refuse("MCP needs a token", &hint, challenge);
     };
     request.extensions_mut().insert(caller);
     next.run(request).await
@@ -253,15 +253,15 @@ fn bearer(headers: &HeaderMap) -> Option<TokenValue> {
 
 fn sign_in_hint() -> String {
     format!(
-        "send Authorization: Bearer with a Session, which POST {SIGN_IN_PATH} with \
-        Content-Type: application/json and {SIGN_IN_BODY} answers, or a Token from MCP login"
+        "send Authorization: Bearer with a session, which POST {SIGN_IN_PATH} with \
+        Content-Type: application/json and {SIGN_IN_BODY} answers, or a token from MCP login"
     )
 }
 
 fn setup_hint() -> String {
     format!(
         "create the first user with POST {SETUP_PATH}, Content-Type: application/json and \
-        {SIGN_IN_BODY}; it answers a Session to send as Authorization: Bearer"
+        {SIGN_IN_BODY}; it answers a session to send as Authorization: Bearer"
     )
 }
 
@@ -294,9 +294,9 @@ pub struct SessionState {
     oidc_button: OidcButton,
     /// A password signs in, and may be set (`auth.password.enabled`).
     password_sign_in: bool,
-    /// Who the bearer Session signs in as.
+    /// Who the bearer session signs in as.
     user: Option<User>,
-    /// The bearer Session was made by OIDC: only such a one turns password sign-in off.
+    /// The bearer session was made by OIDC: only such a one turns password sign-in off.
     by_oidc: bool,
 }
 
@@ -607,7 +607,7 @@ async fn token(State(auth): State<Auth>, bytes: Bytes) -> Response {
     let name = grant.name.clone();
     match auth.start_token(grant.session, grant.name).await {
         Ok(Some((value, expires_in))) => {
-            tracing::info!(name, "MCP login issued a Token");
+            tracing::info!(name, "MCP login issued a token");
             let issued = Issued {
                 access_token: value.into_exposed(),
                 token_type: "Bearer",
@@ -617,7 +617,7 @@ async fn token(State(auth): State<Auth>, bytes: Bytes) -> Response {
         }
         Ok(None) => refused(TokenError::new(
             "invalid_grant",
-            "the Session that allowed this code has ended",
+            "the session that allowed this code has ended",
         )),
         Err(error) => failure(error.into()),
     }
@@ -1008,8 +1008,8 @@ mod tests {
             ("alg none", none),
             ("another alg", hs512),
             ("a user that does not exist", other_user),
-            ("a Session id never recorded", never_recorded),
-            ("a Session's id as a Token", as_token),
+            ("a session id never recorded", never_recorded),
+            ("a session's id as a token", as_token),
         ] {
             let reply = answer(send(&app, "GET", "/api/x", Some(&jwt), None).await);
             assert_eq!(reply, refused, "{what}");
@@ -1236,7 +1236,7 @@ mod tests {
         assert_eq!(state["user"]["display_name"], json!("Ada Lovelace"));
         assert_eq!(state["setup"], json!(false));
         let second = oidc_sign_in(&app, &issuer).await.session();
-        assert_ne!(first, second, "a Session each");
+        assert_ne!(first, second, "a session each");
         let again = send(&app, "GET", SESSION_PATH, Some(&second), None)
             .await
             .json();
@@ -1362,7 +1362,7 @@ mod tests {
         assert_eq!(
             state["by_oidc"],
             json!(false),
-            "a Session made with a password stays"
+            "a session made with a password stays"
         );
         let by_oidc = oidc_sign_in(&app, &issuer).await.session();
         let state = send(&app, "GET", SESSION_PATH, Some(&by_oidc), None)
@@ -1650,7 +1650,7 @@ mod tests {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(challenge, format!("Bearer {pointer}"));
         let (status, challenge) = login.mcp(Some(&login.session)).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED, "a Session is not for MCP");
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "a session is not for MCP");
         assert!(
             challenge.contains(r#"error="invalid_token""#),
             "{challenge}"
@@ -1736,12 +1736,12 @@ mod tests {
         assert_eq!(
             as_person.status,
             StatusCode::UNAUTHORIZED,
-            "a Token cannot consent"
+            "a token cannot consent"
         );
         let state = send(&login.app, "GET", SESSION_PATH, Some(&token), None)
             .await
             .json();
-        assert_eq!(state["user"], Value::Null, "a Token is no Session");
+        assert_eq!(state["user"], Value::Null, "a token is no session");
 
         let revoked = login
             .operation(
@@ -1861,7 +1861,7 @@ mod tests {
         assert_eq!(
             login.mcp(Some(&token)).await.0,
             StatusCode::UNAUTHORIZED,
-            "a Token ends too"
+            "a token ends too"
         );
         let input = json!({"email": ADA, "password": "new white horse"});
         let after = send(&login.app, "POST", SIGN_IN_PATH, None, Some(input))
@@ -2047,7 +2047,7 @@ mod tests {
         );
         let bodies = serde_json::to_string(&logged).unwrap();
         for value in &values {
-            assert!(!bodies.contains(value.as_str()), "no Token value logged");
+            assert!(!bodies.contains(value.as_str()), "no token value logged");
         }
     }
 
@@ -2266,7 +2266,7 @@ mod tests {
                 "{name}: {}",
                 reply.body
             );
-            assert!(reply.body.contains("agent's Token"), "{}", reply.body);
+            assert!(reply.body.contains("agent's token"), "{}", reply.body);
         }
         let users = login
             .operation("user_list", &login.session, json!({}))
@@ -2285,7 +2285,7 @@ mod tests {
         assert_eq!(
             added.status,
             StatusCode::OK,
-            "a Session adds: {}",
+            "a session adds: {}",
             added.body
         );
         let refused = login.operation("user_remove", &token, ada.clone()).await;
@@ -2294,7 +2294,7 @@ mod tests {
         assert_eq!(
             removed.status,
             StatusCode::OK,
-            "a Session removes: {}",
+            "a session removes: {}",
             removed.body
         );
     }
@@ -2518,6 +2518,6 @@ mod tests {
             .await;
         assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
         let late = login.exchange(&code, VERIFIER, REDIRECT).await;
-        assert_eq!(late.status, StatusCode::BAD_REQUEST, "issued a Token");
+        assert_eq!(late.status, StatusCode::BAD_REQUEST, "issued a token");
     }
 }

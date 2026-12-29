@@ -30,7 +30,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   When the metadata source gives no answer, the next try is 5 minutes later. Each such failure in a row adds 5 minutes, up to an hour. Once the source answers for any film or show, the others that got no answer are tried at once. Run now tries at once too, and a try that ends the same way leaves the wait as it was.
 
-  Each look-up is a `title.lookup` Task (8.43), and Activity shows the one of a film or show you, an agent or a list asked for. After a miss the same Task waits for the next try. When you cancel it, the next look-up comes a day later, or at once when the film or show is asked for again. Many asked for at once start a second apart.
+  Each look-up is a `title.lookup` task (8.43), and Activity shows the one of a film or show you, an agent or a list asked for. After a miss the same task waits for the next try. When you cancel it, the next look-up comes a day later, or at once when the film or show is asked for again. Many asked for at once start a second apart.
 
   These rules hold for a match and for a search you type:
   - When a name finds nothing, Bowerbird asks once more with the part before "with", a colon or a dash. A result with the whole name still counts as exact.
@@ -52,7 +52,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - If the season is still airing, New episodes turns off too. The page shows that before you save.
   - No other season changes.
 
-  An episode you hold from a season you did not ask for still reads In Library. The season's count and the Library's counts include it. The request does not count it, judge it or search for it. This is also true after an import, and when a scan finds the file.
+  An episode you hold from a season you did not ask for still reads In library. The season's count and the library's counts include it. The request does not count it, judge it or search for it. This is also true after an import, and when a scan finds the file.
 
   A season announced later that New episodes took in has its tick too. New episodes can also take in episodes added later to a season you did not ask for. That season has no tick, and its line says how many of its episodes are wanted. A tick makes it wanted whole, and taking the tick out again takes those episodes out.
 
@@ -100,19 +100,19 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Two kinds of episode do not keep a request open. One is an episode the metadata source no longer lists. The other is an episode of an ended show with no air date, unless 6.1 counts it as out. A done show's request opens again when new episodes join it.
 
-  A request that holds everything it asks for reads In Library, even while a file wants better (2.9). So does a show while later episodes may still join: on its Library card, on its own page and in search results. Only its card on Wants says why it is still there: Ongoing, or Not out yet when a later episode is already listed.
+  A request that holds everything it asks for reads In library, even while a file wants better (2.9). So does a show while later episodes may still join: on its library card, on its own page and in search results. Only its card on Wants says why it is still there: Ongoing, or Not out yet when a later episode is already listed.
 
   Agents get one reason when a request has a file that wants better. When its files have different reasons, it shows the first of these:
   - Level: a file is below the profile's top level (`below_top_level`).
   - Size: a file is off its size target (`off_target`).
 
-  A request with no such file has no reason. That is so when its files are at the top level near the target, or when it is Locked. The Library's Wants better filter lists exactly the films and shows that have a reason.
-  - Tests: `a_fulfilled_want_stays_done_and_is_logged_once`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_one`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `a_dropped_part_raises_no_still_wanted_and_settles_an_open_one`; `a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay`; one core test per row of the done table, `a_film_held_is_done_at_once_whatever_its_quality` to `a_dropped_part_counts_only_with_a_file`; `a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at_once`, `the_wants_page_and_wants_better_agree_for_each_cause`, `a_want_reads_the_first_reason_among_its_held_files`, "Off target lists under In Library, from either address" (`ui/scripts/wants-filter.test.ts`); `a_done_want_on_a_title_with_no_id_reads_open_and_is_tried_for_a_match`, `a_title_kept_apart_from_the_wanted_one_reads_refused_and_not_merged`; `an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_empty_answer`; `a_canceled_or_removed_film_asked_again_comes_back_on_its_want`
+  A request with no such file has no reason. That is so when its files are at the top level near the target, or when it is locked. The library's Wants better filter lists exactly the films and shows that have a reason.
+  - Tests: `a_fulfilled_want_stays_done_and_is_logged_once`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_one`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `a_dropped_part_raises_no_still_wanted_and_settles_an_open_one`; `a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay`; one core test per row of the done table, `a_film_held_is_done_at_once_whatever_its_quality` to `a_dropped_part_counts_only_with_a_file`; `a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at_once`, `the_wants_page_and_wants_better_agree_for_each_cause`, `a_want_reads_the_first_reason_among_its_held_files`, "Off target lists under In library, from either address" (`ui/scripts/wants-filter.test.ts`); `a_done_want_on_a_title_with_no_id_reads_open_and_is_tried_for_a_match`, `a_title_kept_apart_from_the_wanted_one_reads_refused_and_not_merged`; `an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_empty_answer`; `a_canceled_or_removed_film_asked_again_comes_back_on_its_want`
 - **1.7** Removing a film or show takes it out of the library. Neither a scan nor an import brings it back. A setting decides if its files are deleted too (8.5). Files that stay on disk no longer count in the library's number of files and size.
 
-  After you remove it, the Library opens without it. Its page and its search result read Removed and offer Add film or Add show. That asks for it again and brings it back with any of its files still on disk. The add dialog counts those files under On disk. Matching another request to it also brings it back, and that request takes the place of its canceled one.
+  After you remove it, the library opens without it. Its page and its search result read Removed and offer Add film or Add show. That asks for it again and brings it back with any of its files still on disk. The add dialog counts those files under On disk. Matching another request to it also brings it back, and that request takes the place of its canceled one.
   - Tests: `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed`; `an_import_leaves_a_removed_title_removed`; `a_removed_title_asked_again_adopts_its_kept_file_and_a_better_one_replaces_it`; `an_adopted_title_removed_takes_its_kept_file_back_by_an_add_and_by_a_match`; `a_match_takes_the_place_of_a_canceled_want_and_not_of_an_open_one`; `a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced`; `a_removed_films_kept_file_is_listed_taken_back_and_ignored`; `a_removed_film_is_found_as_removed_and_asked_for_again`; `media_path_list_counts_what_each_media_path_holds`
-- **1.8** The Library lists only films and shows with a file on disk. One you asked for with nothing on disk is listed only on Wants. It joins the Library when its first file arrives and leaves when its last file is gone.
+- **1.8** The library lists only films and shows with a file on disk. One you asked for with nothing on disk is listed only on Wants. It joins the library when its first file arrives and leaves when its last file is gone.
 
   So a film is always exactly one of three things: in the library, asked for with no file yet, or neither.
   - Tests: `a_film_is_in_the_library_wanted_or_absent`; `titles_filter_page_and_count`
@@ -135,16 +135,16 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A TheTVDB link under `/series/` holds the show's short name, even when that is only digits. One under `/dereferrer/series/` or with `?tab=series&id=` holds its number.
   - Finding the number for a short name costs one call. TheTVDB can do it, directly or through the relay. TMDB cannot, so such a link then finds nothing.
   - Tests: `a_tvdb_link_reads_by_its_path_not_its_characters`; `a_tvdb_link_by_slug_finds_its_show_by_its_id_never_by_name`, `a_slug_no_show_has_finds_nothing_with_one_call`, `a_held_show_is_found_by_its_slug_with_one_call`, `a_tvdb_link_by_slug_reads_as_the_slug_of_a_show`; `a_tmdb_link_finds_its_film_with_one_lookup_direct_and_through_the_relay`, `a_tvdb_id_finds_its_show_with_no_search_by_name`, `a_title_bowerbird_has_is_found_by_any_of_its_ids_with_no_call`, `an_id_the_source_does_not_know_finds_nothing`, `an_imdb_id_is_looked_up_as_a_film_then_a_show`, `ids_and_links_read_as_ids`, `names_stay_names`; `a_person_asks_from_the_web_ui_for_a_film_in_another_place`; `a_name_and_year_shows_the_year_once`; `ui/scripts/page-frame.test.ts`; `ui/scripts/words.test.ts`; `one_name_and_year_reads_the_better_known_first_every_time`, `a_name_and_year_reads_the_better_known_first_every_time`; `films_and_shows_of_one_name_rank_by_votes_not_by_turns`, `two_shows_of_one_name_rank_the_better_known_first`, `a_two_word_query_lists_only_results_holding_it`; `a_show_without_votes_ranks_by_the_languages_it_is_named_in`, `a_show_is_found_by_its_english_name_with_its_ids`, `a_show_lists_every_aired_episode_with_its_tvdb_id`; `a_library_title_stays_in_the_answer_as_the_searched_cache_fills`
-- **1.11** You can narrow the Library, and the filters combine:
+- **1.11** You can narrow the library, and the filters combine:
   - By name, media path, kind, tag, quality held, profile, and year or decade.
   - To complete or incomplete films and shows, or to those that want better files (1.6).
-  - To Locked ones, or to those with a warning.
+  - To locked ones, or to those with a warning.
 
   A show is complete when you hold every episode that is out, wanted or not. The bar on its card is drawn from the same episodes.
 
-  Each filter that is on shows above the list, and one click takes it off. With two or more on, Clear filters takes them all off. The media path is a tab instead. While a filter is on, the count reads like `0 of 17 Titles`.
+  Each filter that is on shows above the list, and one click takes it off. With two or more on, Clear filters takes them all off. The media path is a tab instead. While a filter is on, the count reads like `0 of 17 titles`.
 
-  You can sort by name, year, size or when it was added. The Library starts at Recently added: the film or show whose newest file arrived last comes first. When a file arrived is decided like this:
+  You can sort by name, year, size or when it was added. The library starts at Recently added: the film or show whose newest file arrived last comes first. When a file arrived is decided like this:
   - For a file Bowerbird placed, it is when it was placed.
   - For a file a scan or an import found, it is the date Radarr or Sonarr gives for taking it in. Without one, it is the file's time on disk. It is never later than when Bowerbird found the file.
   - A file that replaces another, such as an upgrade, keeps the date of the file it replaced. A move changes no date.
@@ -157,7 +157,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   You type the name, tag and year filters. They follow these rules:
   - A filter applies after a short pause in typing, or at once on Enter. Emptying the box takes the filter off.
   - Text the box cannot use also takes the filter off. The box is then marked and says what it takes.
-  - The tag box takes only tags some film or show in the Library has, and offers them as you type. The year box takes only a year or a decade.
+  - The tag box takes only tags some film or show in the library has, and offers them as you type. The year box takes only a year or a decade.
   - A name matches whatever its punctuation, spaces and capitals. For example, `pj hollow` finds P.J. Hollow. A name of punctuation alone filters nothing.
 
   The name filter on Wants works the same way.
@@ -165,12 +165,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **1.12** Each request shows one word for where it stands, such as Stalled, Downloading, Choosing or Missing. While a better file downloads, the word is the download's, and a done request stays done.
 
   Pages use the same word for a request, with these exceptions:
-  - A film's or show's own page reads In Library while only better files download, with a note under it.
-  - A search result does not say No Tracker. It reads In Library when you hold a file, and Wanted when you do not.
+  - A film's or show's own page reads In library while only better files download, with a note under it.
+  - A search result does not say No tracker. It reads In library when you hold a file, and Wanted when you do not.
 
-  Wants starts with the open requests, those that need you first. In Library and Canceled requests are left out until you ask for them. A request with a file off target is one of those under In Library (3.3).
+  Wants starts with the open requests, those that need you first. In library and Canceled requests are left out until you ask for them. A request with a file off target is one of those under In library (3.3).
 
-  Above the list is a count of requests for each state, and each count is a filter. In Library and Canceled are counted even while the list leaves them out. A name filter does not change these counts.
+  Above the list is a count of requests for each state, and each count is a filter. In library and Canceled are counted even while the list leaves them out. A name filter does not change these counts.
 
   You can sort by state, name, date added, out date, last search or next search. The sort covers the whole list, not only the part loaded, and a reload keeps it.
   - Tests: `no_tracker_and_no_place_apply_only_with_something_to_search`; `a_done_wants_upgrade_shows_its_working_word_and_it_stays_done`; `a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `every_operation_serving_a_want_gives_it_the_same_word`; `title_list_wanted_hides_done_and_canceled_unless_named`; `title_list_wanted_leaves_out_an_off_target_want_unless_named`; `with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_to_search`; `a_downloads_want_and_parts_read_its_word_as_download_list_serves_it`; `ui/scripts/words.test.ts`; `ui/scripts/wants-filter.test.ts`; `wants_sort_by_name_added_and_release_before_paging`; `the_next_and_last_attempt_orders_put_those_without_one_last`; `every_state_is_counted_whatever_the_filter_keeps`
@@ -185,7 +185,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A click on a release chooses it, and a second click unchooses it. Some rows carry a word:
   - Chosen: the release you clicked. A second word stays beside it, as in Chosen · Recommended.
   - Recommended: the release Bowerbird would take. Lock does not count here (2.10). It can be the one that is downloading, which reads Running too.
-  - Same Release: the release your file came from.
+  - Same release: the release your file came from.
   - A reason, in a word or two: the release is ruled out. A language reason names the audio, such as Hungarian audio. One that is only no better than your file gives no reason, unless it cannot be picked.
   - Running: a running download already holds that episode (1.24).
   - Not wanted: it holds only an episode your request leaves out. You can still pick it.
@@ -199,7 +199,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   With no release to list, it says Nothing found, No season pack or Unreleased, or Failed when every tracker failed. When Bowerbird cannot list releases at all, the reason stands in full in a red box.
 
-  On a film's or show's page the list opens as a dialog. You pick a row and press Choose, and the pick waits for your save (1.40). From a warning, Choose takes the release at once. The tip beside Choose says which of the two it does, and that the Lock stays on when the film or show is Locked. After Choose another (5.15) it opens at the season or episode that was downloading. When it opens for a whole show, it starts at the first season with a wanted episode that is out and that you do not hold. Specials come last. A season with only one of its episodes wanted opens at that episode. A warning about one season opens at that season. A faded row cannot be chosen. A row that gives a reason and is not faded can. Two things cannot be chosen there:
+  On a film's or show's page the list opens as a dialog. You pick a row and press Choose, and the pick waits for your save (1.40). From a warning, Choose takes the release at once. The tip beside Choose says which of the two it does, and that the lock stays on when the film or show is locked. After Choose another (5.15) it opens at the season or episode that was downloading. When it opens for a whole show, it starts at the first season with a wanted episode that is out and that you do not hold. Specials come last. A season with only one of its episodes wanted opens at that episode. A warning about one season opens at that season. A faded row cannot be chosen. A row that gives a reason and is not faded can. Two things cannot be chosen there:
   - A release that may not be picked, or that is already downloading.
   - Any release while the download client is down. The dialog gives the cause once.
 
@@ -218,7 +218,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Choose is off, and its tooltip says why, in these cases:
   - Nothing of the film or season is out yet.
-  - Nothing can be searched for now, as with No Tracker.
+  - Nothing can be searched for now, as with No tracker.
   - The film's request is canceled.
   - A better file for the film is already downloading. Cancel that download first.
   - A download of the film, or of the whole season, is moving into the library (5.15).
@@ -228,15 +228,15 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The release is listed but cannot be picked (4.8).
   - The name is for a season, an episode or an absolute episode number the show does not have.
   - Tests: `a_pick_for_a_season_not_wanted_wants_that_season_alone`, `ui/scripts/want-actions.test.ts`; `with_nothing_to_pick_a_named_release_is_added_on_best_release`; `a_film_not_out_lists_nothing_and_is_added_on_best_release`; `what_a_show_lacks_lists_nothing_and_is_refused_by_name_with_no_search`; `a_name_for_an_episode_not_out_yet_is_added_on_best_release`; `ui/scripts/release-pick.test.ts`
-- **1.15** A long list loads more by itself as you scroll near its end. The Library, Wants, Downloads, Import, Activity, Warnings and Compare work this way, with no Next or Show more button. A list with another list below it scrolls in its own box, so you can still reach the one below. Going back from a film's or show's page to the Library shows the same place in the list.
+- **1.15** A long list loads more by itself as you scroll near its end. The Library, Wants, Downloads, Import, Activity, Warnings and Compare work this way, with no Next or Show more button. A list with another list below it scrolls in its own box, so you can still reach the one below. Going back from a film's or show's page to the library shows the same place in the list.
   - Waits on #14: a local run, by hand
 - **1.16** A film or show keeps its main genre and its rating from the metadata source's last answer. The genre is the first one the source lists. The rating is the source's score out of 10. TMDB gives films a score, and TheTVDB gives none. When there is no rating, or nobody voted, none is shown. The genre, rating and tags are renewed each time the film or show is looked up again (6.15).
 
-  A card in the Library shows the genre, the rating and the year. A mark and a tint tell a film from a show, never a word. The card gives a state only when there is something to know, so one you simply hold shows none. It gives the size of what you hold, but never a number of episodes or files. When a scan could not find some of its files, it reads File not found for one and Files not found for more.
+  A card in the library shows the genre, the rating and the year. A mark and a tint tell a film from a show, never a word. The card gives a state only when there is something to know, so one you simply hold shows none. It gives the size of what you hold, but never a number of episodes or files. When a scan could not find some of its files, it reads File not found for one and Files not found for more.
 
   An agent can list only the films and shows rated at least a given score. Those with no rating are then left out.
   - Tests: `a_film_has_its_genre_and_a_rating_once_voted_on`; `a_rating_is_stored_and_served_as_its_score`; `a_title_is_looked_up_again_by_age_and_takes_what_the_source_says`, `a_lowest_rating_lists_only_titles_at_or_above_it`; `an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it`
-- **1.18** Each request on Wants is a card for its film or show, drawn as in the Library, and it opens the same page. The card always gives the request's state, In Library included. While it downloads, the state has the percent. The Profile, what the last search came to and the download's other facts are on the page of the film or show.
+- **1.18** Each request on Wants is a card for its film or show, drawn as in the library, and it opens the same page. The card always gives the request's state, In library included. While it downloads, the state has the percent. The profile, what the last search came to and the download's other facts are on the page of the film or show.
 
   The card also shows:
   - When Bowerbird last searched. The time is when the trackers were asked, not when the search ended. The film's or show's page gives the same time.
@@ -253,7 +253,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Picking the release your file already came from changes nothing. The job ends as done, and its step says the file was already in place. The download keeps the time its seeding began. The step says the file was placed before a restart only when Bowerbird restarted in the middle of placing it.
   - Tests: `a_pick_replaces_the_running_download`; `a_pick_not_in_the_client_yet_can_be_canceled_or_replaced`, `a_cancel_asked_while_the_client_takes_the_release_removes_its_download`; `a_season_pick_replaces_the_pack_that_fills_a_part_of_it`; `a_pick_with_no_kept_list_searches_its_episode_and_is_then_listed_running`; `taking_the_release_a_held_file_came_from_again_places_nothing`; `a_restart_while_unpacking_verifying_or_placing_places_the_episode_once`
-- **1.29** A canceled request reads Canceled on Wants. When you hold files of that film or show, its card in the Library, its page and its search result read what you hold instead. With nothing on disk, it reads Canceled everywhere. It still shows when it was last searched.
+- **1.29** A canceled request reads Canceled on Wants. When you hold files of that film or show, its card in the library, its page and its search result read what you hold instead. With nothing on disk, it reads Canceled everywhere. It still shows when it was last searched.
 
   In search results, a canceled request with nothing on disk offers only Ask again. Ask again asks for the seasons it had before the cancel, then opens the page. A request that never had seasons asks for the whole film or show.
 
@@ -274,7 +274,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Wanted, for a film with no file. Turning it off cancels the request (1.5).
   - New episodes, for a show that has not ended.
 
-  Media path shows where the files are: the whole path of a film's file, or a show's folder. With no file it shows where the next one goes. You can always change it (8.33). A show also has its list of seasons (1.3). There, each held episode shows its quality, such as `720p TV`, and reads In Library until a better file downloads.
+  Media path shows where the files are: the whole path of a film's file, or a show's folder. With no file it shows where the next one goes. You can always change it (8.33). A show also has its list of seasons (1.3). There, each held episode shows its quality, such as `720p TV`, and reads In library until a better file downloads.
 
   Changes wait on the page, marked as changed, until you press Save (1.40). On a phone, the bar with these buttons stays at the bottom of the screen. Search, Cancel on a download, Remove, Forget and search on a refused release, and Want it again beside an incomplete file act at once.
 
@@ -284,7 +284,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Last search says why nothing was taken. Refused releases are listed below, each with Forget and search (7.11). A done request offers neither this nor Forget and search again.
   - Tests: `ask_again_offers_the_scope_a_canceled_want_had`; `ui/scripts/title-draft.test.ts`, `ui/scripts/want-actions.test.ts`, `ui/scripts/words.test.ts`
-- **1.37** You cannot ask for anything while the Library has no media path. Every way of asking is refused: the search, a film's or show's page, an agent and an import. The refusal says to add a media path in Settings > Storage. The add dialog reads No Media path, links to Settings > Storage, and its add button stays off.
+- **1.37** You cannot ask for anything while the library has no media path. Every way of asking is refused: the search, a film's or show's page, an agent and an import. The refusal says to add a media path in Settings > Storage. The add dialog reads No media path, links to Settings > Storage, and its add button stays off.
   - Tests: `title_create_is_refused_while_no_media_path_takes_the_title`; `an_import_is_refused_while_no_media_path_exists`
 - **1.40** You can change several things of a film or show and save them together (`title_update`). They are its match, tags, profile, Locked, wanted seasons, new episodes, media path, picked releases and seasons to delete (1.41). Nothing happens until you save.
 
@@ -298,7 +298,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - which running downloads a new profile rules out (2.13), and that each is removed with its files once another release that fits is found
   - the film or show as it would be saved, with the tags a new match brings
 
-  Beside a change, the page says what the save will look for, such as Larger files wanted for 3 episodes once saved, or Searches 8 missing episodes on a season. A line under the settings, Once saved, names what a new match searches for, the running downloads the save stops, with a likely hit and run (5.47), and those a new profile rules out (2.13). Save stays off until the page has worked this out for the newest change. The page and the plan say only what the request will look for once saved. A held season you do not want is not counted. Smaller or larger is said only of files at the profile's top level. Any other file is looked for as better, and so is one that already meets the profile when the save searches for it (3.3). When nothing can be searched, they say why instead, such as No Tracker.
+  Beside a change, the page says what the save will look for, such as Larger files wanted for 3 episodes once saved, or Searches 8 missing episodes on a season. A line under the settings, Once saved, names what a new match searches for, the running downloads the save stops, with a likely hit and run (5.47), and those a new profile rules out (2.13). Save stays off until the page has worked this out for the newest change. The page and the plan say only what the request will look for once saved. A held season you do not want is not counted. Smaller or larger is said only of files at the profile's top level. Any other file is looked for as better, and so is one that already meets the profile when the save searches for it (3.3). When nothing can be searched, they say why instead, such as No tracker.
 
   One refused change refuses the whole save. The page says why under each refused change as soon as you make it, and Save stays off until you change or undo it. A fault that may pass, such as a metadata source that does not answer, is said only once you save. A picked release cannot be saved together with a new match, because it was listed for the old one.
 
@@ -311,7 +311,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A file that also holds an episode of another season stays. The delete is refused in these cases:
   - The season is still wanted once saved.
   - A media path that holds one of the files is not loaded (8.4).
-  - Bowerbird is in Shadow and the season has files.
+  - Bowerbird is in shadow and the season has files.
   - Tests: `deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares`, `a_refused_save_changes_nothing`, `a_season_deleted_after_a_cancel_leaves_no_part_available_or_missing`, `in_shadow_a_save_refuses_a_move_and_a_deletion`
 - **1.42** When the tags of a film or show on disk send it to another media path (5.31), Bowerbird suggests a move there to an agent: the answer to a save that changes a tag says so, and so does its plan. The page of the film or show does not show it. Nothing moves by itself.
 
@@ -376,7 +376,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - optionally, Remux only
   - optionally, Prefer HDR
 
-  A Level's number reads "Priority 2" on every page, never "Level 2". Where no number is shown, the word is Level. The API, the MCP and the setting keys keep `level`.
+  A level's number reads "Priority 2" on every page, never "Level 2". Where no number is shown, the word is Level. The API, the MCP and the setting keys keep `level`.
 
   With Remux only on, a level takes only a release whose name says it is a remux or a full disc. It takes no web or TV release, no encode, and none whose name states no source. An x265 encode named `UHD BluRay` is an encode. Only the name decides this, never the size, because many 1080p remuxes are no larger than an encode. With Remux only off, a level takes every release of its resolution and sizes, a remux too.
 
@@ -397,14 +397,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - With a target set, an empty smallest size means half the target. An empty largest size means double the target.
   - With no target, size adds no points. When two releases score the same, the larger one wins (4.3).
 
-  A profile needs at least one level. A save that breaks this rule or a size rule is refused. The Tuner shows the problem at once, at the size you typed or under the levels.
+  A profile needs at least one level. A save that breaks this rule or a size rule is refused. The tuner shows the problem at once, at the size you typed or under the levels.
 
   Prefer HDR is off unless you set it. The 2160p levels of a new install have it on. At such a level, HDR adds points (4.3), but the level still takes a release without HDR. HDR here means HDR10, HDR10+, HLG or Dolby Vision. At a level without Prefer HDR, HDR changes nothing.
 
-  Outside the Tuner, a chosen profile shows its levels below it: name, smallest, target and largest. The name says "remux only" where that is on, such as "2160p remux only", and "prefer HDR" where that is on. Beside a film with a known running time, the numbers are sizes for that film. The page of a film or show gives only a short form with the size for it, such as "1080p, 2.5 GB an episode". Setup's Import gives only the name.
-  - Tests: `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers`, `a_target_is_left_out_or_from_the_smallest_to_the_largest`, `an_older_profile_reads_in_this_shape`; "sizes out of order are refused as the engine refuses them", "a Profile with no Level is refused as the engine refuses it" (`ui/scripts/tuner.test.ts`); `a_cinema_recording_is_always_refused`; `a_level_without_a_target_has_no_on_target_zone`; `a_remux_only_level_takes_a_release_or_a_held_file_by_its_source_alone`, `a_held_file_over_a_max_keeps_the_level_and_one_under_every_min_is_below`, `any_stops_wanting_better_once_it_holds_a_file`; `hdr_scores_where_the_level_prefers_it_and_its_base_scores_nothing`
+  Outside the tuner, a chosen profile shows its levels below it: name, smallest, target and largest. The name says "remux only" where that is on, such as "2160p remux only", and "prefer HDR" where that is on. Beside a film with a known running time, the numbers are sizes for that film. The page of a film or show gives only a short form with the size for it, such as "1080p, 2.5 GB an episode". Setup's Import gives only the name.
+  - Tests: `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers`, `a_target_is_left_out_or_from_the_smallest_to_the_largest`, `an_older_profile_reads_in_this_shape`; "sizes out of order are refused as the engine refuses them", "a profile with no level is refused as the engine refuses it" (`ui/scripts/tuner.test.ts`); `a_cinema_recording_is_always_refused`; `a_level_without_a_target_has_no_on_target_zone`; `a_remux_only_level_takes_a_release_or_a_held_file_by_its_source_alone`, `a_held_file_over_a_max_keeps_the_level_and_one_under_every_min_is_below`, `any_stops_wanting_better_once_it_holds_a_file`; `hdr_scores_where_the_level_prefers_it_and_its_base_scores_nothing`
   - Waits on #14: a local run, by hand
-- **2.3** A release replaces a file only when it is better, and the score decides that. How the release was found makes no difference: this one rule holds for a feed and for every search (3.3). Three things go past it: a release you pick (4.8), Replace in Library Doctor (8.48), and a release that fits, when the file is broken (8.1). Bowerbird scores the release and the file by the same points (4.3). The points for the level, the language and the distance from the target size are all part of the score.
+- **2.3** A release replaces a file only when it is better, and the score decides that. How the release was found makes no difference: this one rule holds for a feed and for every search (3.3). Three things go past it: a release you pick (4.8), Replace in library doctor (8.48), and a release that fits, when the file is broken (8.1). Bowerbird scores the release and the file by the same points (4.3). The points for the level, the language and the distance from the target size are all part of the score.
   - From a higher level, any higher score is better.
   - Otherwise, the release must score at least the upgrade threshold more than the file.
 
@@ -417,7 +417,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A few cases come before the score:
   - Bowerbird never takes a release that fits no level by itself, however long nothing else appears. You can still pick one (4.8).
   - A release in a language not on `engine.languages` (4.12) is never better.
-  - The same file (2.21), a picked file (4.9) and a Locked one (2.10) are kept.
+  - The same file (2.21), a picked file (4.9) and a locked one (2.10) are kept.
   - A release that fits a level, in a language on the list, replaces a file below every level (2.2), whatever the scores. The cases above still come first.
 
   The file is scored from what it is:
@@ -452,11 +452,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - 1080p-compressed: 0.8, 3.3 and 12
   - any: every resolution up to 200, with no target
 
-  Each profile but `any` also takes the resolution below, until the better one is out. 2160p-lossless and 1080p-lossless first take their own resolution at smaller sizes. Size alone tells the levels of one resolution apart. A profile added in the Tuner from one of these starts with its own level alone, and you can add a lower one yourself. A film that is out only below its profile's lowest level waits.
+  Each profile but `any` also takes the resolution below, until the better one is out. 2160p-lossless and 1080p-lossless first take their own resolution at smaller sizes. Size alone tells the levels of one resolution apart. A profile added in the tuner from one of these starts with its own level alone, and you can add a lower one yourself. A film that is out only below its profile's lowest level waits.
 
   Each user has a default profile, and a new request starts on it.
   - Until you choose a default, it is 2160p-compressed. If that profile is gone, it is 4k-web, and after that the first profile by name.
-  - You change it in the Tuner under General. An agent changes it with `new_want_profile_set`.
+  - You change it in the tuner under General. An agent changes it with `new_want_profile_set`.
   - Picking another profile for one request leaves the default as it is.
   - Every open page shows a new default at once, and every list of profiles marks it Default.
 
@@ -470,22 +470,22 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Turning on a season searches that season alone, and never the files of the others.
 
-  A profile change queued as a Task searches inside its Task (8.39). So does a change of many films and shows, unless you switch its searches off (8.40). A saved edit to the profile itself asks first (2.20).
+  A profile change queued as a task searches inside its task (8.39). So does a change of many films and shows, unless you switch its searches off (8.40). A saved edit to the profile itself asks first (2.20).
   - Tests: `a_profile_change_while_choosing_takes_the_best_at_once`; `a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once`; `reopening_a_done_want_searches_its_file_at_once`; `a_profile_change_while_missing_searches_at_once`; `a_profile_picked_just_after_placing_goes_to_the_title`; `a_new_profile_met_by_the_held_file_searches_and_the_points_decide`; `a_held_titles_collecting_upgrade_is_judged_again_under_a_new_profile`; `title_set_profile_searches_a_wanted_title`; `asking_with_another_profile_keeps_a_done_want_done`; `title_set_profile_refuses_a_profile_for_a_title_with_no_want_and_no_file`; `a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at_once`; `title_set_profile_searches_at_once_outside_the_queue`; `a_season_turned_on_is_searched_alone_and_a_new_profile_searches_every_season`
 - **2.9** A held file is good enough, or it wants better. It wants better when any of these is true:
   - It is below every level of the profile (2.2).
   - It counts as a level that is not the first.
   - It is off target. That means its size is further from the level's target than the profile's `tolerance` allows, which is 20% unless set and must be under 100%. At a level with no target, a file is never off target.
 
-  Points never make a file want better. The language and HDR are only points (4.12), so a file does not want better for either. A picked file (4.9) and a Locked one (2.10) never want better.
+  Points never make a file want better. The language and HDR are only points (4.12), so a file does not want better for either. A picked file (4.9) and a locked one (2.10) never want better.
 
   Wanting better does not decide what may replace the file. The score does (2.3), for an open and a done request, whether the file wants better or not. So a copy in a language with fewer points can still replace a file, when its other points put it far enough ahead.
 
-  A file off target keeps its request from being done (1.6). The request then reads In Library but stays open.
+  A file off target keeps its request from being done (1.6). The request then reads In library but stays open.
 
   Bowerbird never replaces a file whose request was canceled, or one never requested, unless you ask for it.
   - Tests: `levels_need_sane_numbers`; `a_file_in_a_language_with_fewer_points_is_bettered_by_the_most`; `a_file_is_replaced_for_its_language_by_points_alone`; `a_start_drops_the_language_switch_of_an_older_build`; `an_open_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a_feed`, `a_done_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a_feed`; `a_held_file_is_replaced_for_its_language_by_points_inside_its_level`
-- **2.10** Lock means no upgrades. No release replaces a file of a Locked film or show, whatever its level, score or size, and none of its files wants better (2.9). What is missing is searched for and downloaded as for any other film or show (3.2).
+- **2.10** Lock means no upgrades. No release replaces a file of a locked film or show, whatever its level, score or size, and none of its files wants better (2.9). What is missing is searched for and downloaded as for any other film or show (3.2).
 
   Lock is not a way to stop a search:
   - To stop searching for episodes, take out their season or turn off New episodes (1.3).
@@ -494,9 +494,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Three things still replace a file:
   - You pick a release yourself (4.8). Choose works as it does on any other film or show, marks the release it recommends, and gives no warning about the Lock.
   - The file is broken, such as a download that never finished. It counts as missing (8.1).
-  - You mark the file Replace in Library Doctor (8.48).
+  - You mark the file Replace in library doctor (8.48).
 
-  The film or show stays Locked after each of these, and keeps its profile.
+  The film or show stays locked after each of these, and keeps its profile.
 
   Locking stops an upgrade already under way. One waiting to search or searching ends, and does not count as failed. One downloading ends, and its download is let go. A release you picked goes on.
 
@@ -504,16 +504,16 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   You set Locked in three places:
   - With the switch on the page of the film or show, which takes effect on Save.
-  - With the Locked column in Organize (8.40). Apply queues one `title.set_locked` Task for each film or show (8.39).
+  - With the Locked column in Organize (8.40). Apply queues one `title.set_locked` task for each film or show (8.39).
   - Through an agent.
 
-  A Locked film or show says Locked on its card in the Library, and the Library can show only those. One that is not Locked shows no word.
+  A locked film or show says Locked on its card in the library, and the library can show only those. One that is not locked shows no word.
   - Tests: `locked_keeps_the_profile_and_the_want`; `upgrades_turned_on_with_a_profile_search_once_with_a_want_or_none`; `one_broken_episode_of_a_locked_show_is_fetched_again_alone`; `a_locked_titles_file_is_kept_though_a_release_is_better`; `unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned`; `unlocking_a_show_searches_only_for_better_files_and_keeps_a_pick`; `unlocking_under_a_spent_quota_owes_nothing_for_a_missing_film_and_keeps_a_pick`; `a_locked_title_is_searched_only_for_what_is_missing`; `an_old_stored_title_reads_locked`, `no_locked_or_picked_file_is_offered_for_an_upgrade`; `an_old_stored_reason_reads_locked`; `a_show_set_locked_wants_nothing_better_and_is_never_searched`, `a_pack_is_taken_for_every_episode_unless_the_show_is_locked`, `a_locked_show_held_whole_is_never_searched`, `an_upgrade_searching_when_its_show_is_locked_ends`, `an_upgrade_running_when_its_show_is_locked_ends`
 - **2.11** A film or show in the library that was never asked for can be given a profile on its page. That asks for what it already holds, under that profile: the film, or each season of the show that is held whole. A show with no whole season is refused until you choose its seasons. Bowerbird then searches at once, as for any new profile (2.8).
 
   None is not a profile. A profile can be changed but not taken away. Lock the film or show to stop upgrades (2.10), or cancel its request (1.5).
   - Tests: `a_profile_for_a_held_film_asks_for_it_and_none_takes_it_away`; `title_set_profile_refuses_a_profile_for_a_title_with_no_want_and_no_file`
-- **2.12** A profile's name on the Tuner is a field, for any profile that loads (2.14). A new name is saved with the page's other changes (2.20). An empty name and a name another profile has are refused at the field.
+- **2.12** A profile's name on the tuner is a field, for any profile that loads (2.14). A new name is saved with the page's other changes (2.20). An empty name and a name another profile has are refused at the field.
 
   Everything that uses the profile follows the new name:
   - every film and show on it
@@ -523,8 +523,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   An agent renames a profile with `renamed_from` in `settings_save`. Only an agent can set a profile's description.
 
-  Your own default profile is `profiles.default` in the Tuner's General. It is saved with the page's other changes.
-  - Tests: `a_renamed_profile_keeps_its_titles_and_the_default`; "a new name is a change, sent with the Profile's other edits and the name it had", "the default is a change of its own", "a name is refused when empty or another Profile's" (`ui/scripts/tuner.test.ts`)
+  Your own default profile is `profiles.default` in the tuner's General. It is saved with the page's other changes.
+  - Tests: `a_renamed_profile_keeps_its_titles_and_the_default`; "a new name is a change, sent with the profile's other edits and the name it had", "the default is a change of its own", "a name is refused when empty or another profile's" (`ui/scripts/tuner.test.ts`)
 - **2.13** A profile change can rule out a download that is still running. Two things count as a change: a film or show gets another profile, or someone saves new levels for its profile and starts the searches of that save (2.20). Bowerbird then judges the running download again. Without those searches the download ends as if nothing changed. An edit to anything but the levels does not do this.
 
   Bowerbird searches for another release right away, once. When one fits, Bowerbird cancels the ruled-out download and takes that one. The canceled release is not blocked.
@@ -539,12 +539,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known`; `a_profile_changes_plan_names_the_running_download_it_rules_out`; `a_change_that_still_takes_a_running_download_keeps_it`; `a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_brings_one`; `a_restart_judges_a_replacement_under_the_profile_its_release_never_fit`; `a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart`; `a_profile_edit_keeps_a_running_pick`
 - **2.14** A profile in use cannot be removed. A save refuses to remove a profile a film or show has. The refusal gives their count and names up to five.
 
-  Every profile has a bin on the Tuner. For a profile in use the bin's dialog gives the save's own reason and deletes nothing. The Tuner does the same for your default profile, though the save itself does not check that.
+  Every profile has a bin on the tuner. For a profile in use the bin's dialog gives the save's own reason and deletes nothing. The tuner does the same for your default profile, though the save itself does not check that.
 
   No film or show is left on a missing profile. A film or show given a profile while a save removes that profile is refused.
 
-  A profile file that Bowerbird cannot accept at start is no profile until it is fixed. The Tuner marks it Invalid or Not valid YAML beside its name. The line under it names the wrong field and gives the reason.
-  - Tests: `removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it`, `profile_list_serves_the_refusal_the_save_gives`; "a Profile offers Remove only where it works" (`ui/scripts/tuner.test.ts`); `title_create_lands_on_no_profile_removed_after_its_check`
+  A profile file that Bowerbird cannot accept at start is no profile until it is fixed. The tuner marks it Invalid or Not valid YAML beside its name. The line under it names the wrong field and gives the reason.
+  - Tests: `removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it`, `profile_list_serves_the_refusal_the_save_gives`; "a profile offers Remove only where it works" (`ui/scripts/tuner.test.ts`); `title_create_lands_on_no_profile_removed_after_its_check`
 - **2.18** Settings > Tuner is where you set the profiles, the points and each tracker's points. Its head shows how many films and shows in Fitting would get another pick (2.19), then Preview (2.20). The page has these parts, in this order:
   - Scoring: each kind of points (4.3) and the two upgrade thresholds (2.3).
   - Tracker Priority: each tracker's points for films and for shows. Languages stands beside it, with each language and its points.
@@ -560,24 +560,24 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Range draws the sizes, the target and the tolerance around it on one scale. The scale is logarithmic, from 0.5 to 50 GB an hour. A size outside it stands at its end.
   - Two columns show the size the level aims for in a file of 30 and of 90 minutes. That is its target, or its largest size when it has none. The smallest and the largest show on hover.
 
-  Add Profile, beside Profiles, opens a dialog for a new profile, which starts with the levels of another one. Under Not here, it also offers each profile a new install has and this one lacks.
-  - Tests: "a Level's track", "a file's sizes" (`ui/scripts/level-range.test.ts`); "a Level moves one place" (`ui/scripts/tuner.test.ts`)
-- **2.19** Fitting shows what your Tuner values would pick, before you save them. It writes nothing, takes nothing and changes no request.
+  Add profile, beside Profiles, opens a dialog for a new profile, which starts with the levels of another one. Under Not here, it also offers each profile a new install has and this one lacks.
+  - Tests: "a level's track", "a file's sizes" (`ui/scripts/level-range.test.ts`); "a level moves one place" (`ui/scripts/tuner.test.ts`)
+- **2.19** Fitting shows what your tuner values would pick, before you save them. It writes nothing, takes nothing and changes no request.
 
   Which films and shows it lists:
   - It offers the 10 films and shows added last (1.11). The search box adds another one from the library by name, and a bin takes it off again.
-  - Enter adds the one whose name matches exactly, or the only one offered. Otherwise the page says No Title named, with your text.
+  - Enter adds the one whose name matches exactly, or the only one offered. Otherwise the page says No title named, with your text.
 
   How it ranks:
   - Every edit ranks each film and show again, once you stop typing for 0.4 seconds. An edit asks no tracker.
   - The ranking is the engine's own (`release_rank`), over the last search of each film or show. So a value you try ranks exactly as it will once saved. The page computes no score.
   - A film or show is marked when its pick differs from what the saved values pick. The same release name from another tracker counts as different.
-  - The count in the Tuner's head covers only films and shows that were searched before. With none, no count shows.
+  - The count in the tuner's head covers only films and shows that were searched before. With none, no count shows.
   - While a level is refused (2.2), you cannot press Preview, and Fitting keeps its last scores.
 
   When it searches:
   - Opening the page searches nothing. Opening a film or show asks once for a search. The search runs only when no full search was made in the last 12 hours, whatever made it (3.42). A job's search counts as full once one tracker answered it.
-  - The search asks every tracker used for that film or show whose Adapter has a search, at each tracker's pace. It covers a film whole, or a show's newest season with an episode out.
+  - The search asks every tracker used for that film or show whose adapter has a search, at each tracker's pace. It covers a film whole, or a show's newest season with an episode out.
   - A second ask joins the search under way. The search goes on when the page closes. A restart ends it.
   - A spinner shows meanwhile, and the ranking updates when the search ends.
   - A search that cannot run shows its error. When a tracker fails, each tracker's answer shows (3.23). The next ask then searches again.
@@ -590,7 +590,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A click on a release shows each part of its score and the total.
   - When the search found nothing, the list says Nothing.
   - Tests: `a_tried_number_or_profile_ranks_as_it_does_once_saved`, `a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours`, `asks_answer_before_their_one_search_ends_and_it_outlives_them`, `a_failed_search_is_not_kept`, `only_a_jobs_search_stands_when_a_tracker_failed`, `a_search_stands_without_a_tracker_that_has_no_search`, `a_pick_moved_to_the_same_name_on_another_tracker_differs`, `every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own`; "a list shows ten by score, the held and the recommended among them where their scores put them" (`ui/scripts/release-pick.test.ts`)
-- **2.20** The Tuner saves through its Preview dialog, which first shows what the save would lead to. The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. Apply and Search in Organize (8.40) wait the same way. Then the Tuner's Preview shows:
+- **2.20** The tuner saves through its Preview dialog, which first shows what the save would lead to. The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. Apply and Search in Organize (8.40) wait the same way. Then the tuner's Preview shows:
   - how many running downloads the save rules out (2.13)
   - about how many films and shows the save's searches replace a file of. Each file is listed beside the release that would likely replace it, with both sizes, both scores and the date of that search.
   - about how many films and shows are searched
@@ -598,12 +598,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   When there is nothing to show, it says Nothing is searched or replaced. The estimate uses the last search of each film and show, however old (3.42). It asks no tracker.
 
-  The switch Start searches and replacements is on when the dialog opens. It shows only when the save has something to search for or a download to rule out. With it on, Save queues a search of each of those films and shows (8.39) and looks for another release for each download it rules out. With it off, Save searches nothing and leaves the downloads alone, and the Tuner may then offer a search of the library (3.43). An agent's save always leaves it off, and one that asks for the searches is refused. Cancel saves nothing, and your edits stay on the page.
+  The switch Start searches and replacements is on when the dialog opens. It shows only when the save has something to search for or a download to rule out. With it on, Save queues a search of each of those films and shows (8.39) and looks for another release for each download it rules out. With it off, Save searches nothing and leaves the downloads alone, and the tuner may then offer a search of the library (3.43). An agent's save always leaves it off, and one that asks for the searches is refused. Cancel saves nothing, and your edits stay on the page.
 
   A refused value shows its reason at its field, and nothing is saved. A refusal with no field on the page shows at the top. Leaving the page with unsaved changes asks Leave without saving? first.
 
   In Settings, only lists (1.43) also have a Preview. Every other form there saves at once.
-  - Tests: `a_number_offers_only_the_films_whose_file_it_lets_be_replaced`, `a_profile_save_searches_nothing_and_offers_each_title_under_it_once`, `a_plan_lists_the_replacements_the_last_searches_hold`, `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not`; "a plan reads as estimates, the Titles never searched apart, what is hardest to undo first, and an empty one has no rows", "the switch that starts the searches shows only for a save that searches or rules out a download" (`ui/scripts/preview.test.ts`)
+  - Tests: `a_number_offers_only_the_films_whose_file_it_lets_be_replaced`, `a_profile_save_searches_nothing_and_offers_each_title_under_it_once`, `a_plan_lists_the_replacements_the_last_searches_hold`, `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not`; "a plan reads as estimates, the titles never searched apart, what is hardest to undo first, and an empty one has no rows", "the switch that starts the searches shows only for a save that searches or rules out a download" (`ui/scripts/preview.test.ts`)
 - **2.21** A release that is the very file you hold never replaces it, whatever its score or tracker. Bowerbird checks this before any score. So a file is not downloaded again only because a tracker you prefer has it too. A different release from that tracker is judged by its score as usual (2.3).
 
   A file Bowerbird placed is the same as a release when any of these match what it kept (5.45):
@@ -654,28 +654,28 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - You add a tracker whose feed is on, or turn its feed on for the first time. The search starts after the first good read of its feed. The first tracker, at setup, counts too. So does a tracker you removed and add again. One you only switch off and on does not, nor does a site that goes from Prowlarr and comes back (3.44).
   - A gap of at least 2 hours. A poll reads back to the newest release it saw last time, 20 pages at most. When it does not get that far, some releases may have been missed. The gap runs from the last good poll to the oldest release this poll read. When the tracker gives no dates, it runs to this poll. A tracker's gaps start this search at most once a day.
 
-  This search asks only for what is missing. A season pack it finds can still replace files you hold, when it is better (2.3, 4.5). To search again for what you hold, use Organize Library (8.40).
+  This search asks only for what is missing. A season pack it finds can still replace files you hold, when it is better (2.3, 4.5). To search again for what you hold, use Organize library (8.40).
   - It makes one search a minute: one for each film, and one for each season (3.4).
-  - Each search is a Task in the queue (8.39). The Task says when it starts, and you can cancel it. A restart loses none.
+  - Each search is a task in the queue (8.39). The task says when it starts, and you can cancel it. A restart loses none.
   - What is no longer missing when its turn comes is not searched for.
   - Trackers added together share each search.
 
-  After a gap of any length, the next poll reads on from the newest release. The feed in Activity reads Had more Releases than Bowerbird read until its next good poll.
+  After a gap of any length, the next poll reads on from the newest release. The feed in Activity reads Had more releases than Bowerbird read until its next good poll.
 
   A restart starts no search.
   - Tests: `a_tracker_removed_and_added_again_starts_the_search_of_what_is_missing`; `an_added_tracker_is_asked_once_a_season_a_minute_apart`, `a_film_no_longer_missing_at_its_turn_is_not_searched`, `trackers_added_together_share_each_search`, `a_gap_of_two_hours_searches_what_is_missing_at_most_once_a_day`; `what_a_gap_missed_ends_at_the_oldest_release_read`; `an_import_asking_one_season_leaves_the_held_ones_in_the_library`; `only_a_part_never_searched_or_asked_for_is_due`; `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound`; `title_search_searches_a_held_episode_its_profile_wants_better_than`; `a_season_asked_for_is_searched_at_once_and_the_rest_waits`; `a_film_goes_from_wanted_to_placed_across_a_restart`
 - **3.3** Bowerbird takes better copies of files you have from the feeds. It searches for them only when you or an agent start that, or when the schedule `search_again` does (5.47). Whether a copy is better is decided in 2.3.
 
-  What a feed or a search finds is judged against every held file of an open or a done request, whether the file wants better (2.9) or not. Picked files (4.9) and Locked ones (2.10) are left out. While a gone file waits for your answer (8.4), a feed replaces no other file of that film or show, but a search you start still can.
+  What a feed or a search finds is judged against every held file of an open or a done request, whether the file wants better (2.9) or not. Picked files (4.9) and locked ones (2.10) are left out. While a gone file waits for your answer (8.4), a feed replaces no other file of that film or show, but a search you start still can.
 
   These start a search for better copies:
   - Switching the film's or show's profile searches at once (2.8).
   - Asking from the film's or show's page searches at once.
   - Unlocking a film or show searches at once (2.10).
-  - A change of many films and shows in Organize Library, or a save on the Tuner, starts them unless you switch them off (8.40, 2.20).
-  - Search in Organize Library searches the films and shows you picked (8.40).
-  - You can start a search of the library from the Tuner (3.43).
-  - Replace in Library Doctor searches the film or show. It takes another file for the one you marked, past Locked and the upgrade threshold (8.48).
+  - A change of many films and shows in Organize library, or a save on the tuner, starts them unless you switch them off (8.40, 2.20).
+  - Search in Organize library searches the films and shows you picked (8.40).
+  - You can start a search of the library from the tuner (3.43).
+  - Replace in library doctor searches the film or show. It takes another file for the one you marked, past Locked and the upgrade threshold (8.48).
 
   A feed may bring a better copy while another release downloads. When it holds everything the download does, Bowerbird cancels the download and takes the better copy, unless the download must finish first (5.47). The canceled release is not blocked.
 
@@ -686,33 +686,33 @@ A pull request that changes a behavior edits its statement here. Under each stat
   The episodes a season search leaves missing are not searched for one by one. They wait for a feed, or for a search you ask for.
 
   A search for one episode may find no release at all on a tracker. Bowerbird then asks that tracker once more, for the whole season, because the episode may be there only inside a pack. Such a pack is taken only when it is worth it, or already in the download client (4.5). For example, after `S02E05` it asks for `S02`. That costs one more call, on that tracker only. It is not made when:
-  - the tracker answered a search for that season in the last 24 hours; the job's step then reads `season asked lately`. Choose, the Tuner and a Library search ask anyway.
+  - the tracker answered a search for that season in the last 24 hours; the job's step then reads `season asked lately`. Choose, the tuner and a library search ask anyway.
   - the tracker answered with any release, or failed
   - the show is searched by air date, as anime or by a year season (3.35)
 
   What the season search finds is judged as any result is (4.4, 4.5).
   - Tests: `a_season_s_missing_episodes_are_one_search`; `a_season_s_held_episodes_are_one_search_apart_from_its_missing`; `ten_held_episodes_wanting_better_are_one_season_search_once_asked_for`; `episodes_a_season_search_leaves_wait_for_a_feed`; `a_want_leaving_nothing_out_takes_the_pack_the_season_search_finds`; `an_episode_search_that_needs_no_season_asks_once`; `a_season_a_tracker_answered_is_not_asked_again_within_a_day`
-- **3.6** A tracker is a site Bowerbird reads through a short script called an Adapter. One Adapter serves any number of trackers.
+- **3.6** A tracker is a site Bowerbird reads through a short script called an adapter. One adapter serves any number of trackers.
 
-  Every Adapter runs under the same limits:
-  - It reaches only the tracker's own address and the hosts the Adapter lists.
+  Every adapter runs under the same limits:
+  - It reaches only the tracker's own address and the hosts the adapter lists.
   - It never sees the tracker's keys or passwords. It can read your user name in the site's answers, so a release whose name holds the same word keeps its whole name. A magnet with that word in its name is kept too.
   - Bowerbird calls the site over https on its usual port. It uses plain http or another port only where the tracker's own address does. A secret has a stricter rule (9.7).
-  - A release the Adapter describes wrongly is dropped and counted. So is one with a name over 1,000 characters, a link over 8,192 bytes, or a line break in its link.
+  - A release the adapter describes wrongly is dropped and counted. So is one with a name over 1,000 characters, a link over 8,192 bytes, or a line break in its link.
   - A site's own id for a release is left out if it is over 8,192 bytes.
   - A regular expression over 4,096 bytes is refused.
   - Every request names Bowerbird and its version: `bowerbird/<version> (+https://github.com/delicatematter/bowerbird)`.
 
-  Setup adds six Adapters: Torznab, UNIT3D, NexusPHP, Arcadia, RSS Feed and RSS Feed with Search. From then on they are yours, like one your agent adds. You can edit and remove them.
-  - An Adapter you already have under the same id stays as it is.
-  - One you removed does not come back by itself. Add Adapter, on the Adapters headline, lists it.
-  - When a later version of Bowerbird ships a new Adapter, the next start adds it once.
+  Setup adds six adapters: Torznab, UNIT3D, NexusPHP, Arcadia, RSS Feed and RSS Feed with Search. From then on they are yours, like one your agent adds. You can edit and remove them.
+  - An adapter you already have under the same id stays as it is.
+  - One you removed does not come back by itself. Add adapter, on the Adapters headline, lists it.
+  - When a later version of Bowerbird ships a new adapter, the next start adds it once.
   - An Arcadia site may list a torrent without a release name. A film's name is then put together from the title, year, edition, languages, video, audio, source and group the site gives. A film with no year, resolution or known source is left out, and so is a show, since the site does not say which episode it is.
-  - When a later version ships a changed one, yours stays as it is. Restore Default on the Adapter's page fills in what Bowerbird ships, and Save keeps it. The button shows only while the two differ. `adapter_list` says so too.
+  - When a later version ships a changed one, yours stays as it is. Restore default on the adapter's page fills in what Bowerbird ships, and Save keeps it. The button shows only while the two differ. `adapter_list` says so too.
 
-  You or an agent can add an Adapter for a site Bowerbird does not know, with no new version of Bowerbird. You open, edit, check and save it on its own page. An agent reads `adapter_contract`: the guide with the contract, or one Adapter's source, fixtures, problems and trackers. Before there is an Adapter, an agent can look at one page of the site at a time, under the same limits. Agent Instructions, beside the Adapters headline, shows the same guide and contract to copy.
+  You or an agent can add an adapter for a site Bowerbird does not know, with no new version of Bowerbird. You open, edit, check and save it on its own page. An agent reads `adapter_contract`: the guide with the contract, or one adapter's source, fixtures, problems and trackers. Before there is an adapter, an agent can look at one page of the site at a time, under the same limits. Agent instructions, beside the Adapters headline, shows the same guide and contract to copy.
 
-  Settings > Trackers lists every Adapter under its Adapters headline. A row names the trackers that use the Adapter, on or off, and a check that fails (3.31). No row says that a check passes, and there is no Check column while none fails. The row of an Adapter that a person or an agent saved also says who and when. Only an Adapter that no tracker uses can be removed. When a save adds a host to an Adapter, the save names the host, and Activity shows it with who saved.
+  Settings > Trackers lists every adapter under its Adapters headline. A row names the trackers that use the adapter, on or off, and a check that fails (3.31). No row says that a check passes, and there is no Check column while none fails. The row of an adapter that a person or an agent saved also says who and when. Only an adapter that no tracker uses can be removed. When a save adds a host to an adapter, the save names the host, and Activity shows it with who saved.
   - Tests: `a_user_name_inside_a_release_name_leaves_the_name_whole`, `a_user_name_in_a_magnets_name_or_hash_keeps_the_release`, `a_feed_page_with_a_date_ahead_of_now_is_still_read`, `the_user_name_a_script_reads_is_not_kept`, `a_relative_time_counts_back_from_the_answer`, `hosts_hold_the_scheme_and_port`, `a_link_or_name_past_its_limits_is_dropped`, `a_date_ahead_of_now_is_now_and_an_info_url_off_the_hosts_is_left_out`, `a_page_of_too_many_elements_is_refused`, `an_adapters_error_text_is_cut`, `a_category_is_cut_and_a_site_id_past_its_limit_left_out`, `a_regex_past_its_length_is_refused`, `a_text_past_the_size_limit_is_refused_before_it_is_made`, `an_address_past_the_size_limit_is_refused_before_it_is_made`, `a_host_function_stops_once_the_time_is_over`, `a_full_jar_takes_no_more_but_the_session_cookie`, `a_header_the_connection_sets_is_refused`, `a_magnet_with_a_line_break_is_never_sent`; `the_page_adds_a_working_tracker` (every block of [adapters.md](docs/adapters.md)); `a_post_the_connection_drops_on_sets_no_hold_and_the_next_poll_signs_in`, `a_post_that_never_connects_is_given_back`, `a_proxy_that_is_down_reads_as_not_answering_and_costs_no_sign_in`, `a_timeout_and_a_refused_connection_are_no_answer`; `a_search_cut_mid_body_is_a_failed_call`; `an_unsaved_adapter_yields_every_shipped_fixture`, `an_unsaved_adapter_stops_at_the_operation_limit`, `a_login_request_that_would_not_be_sent_is_an_error`; `an_unsaved_indexer_sends_one_page_under_its_rate_limit`, `an_unsaved_indexer_calls_a_saved_indexers_quota`, `an_unsaved_adapter_whose_hosts_omit_the_site_fails_before_sending`, `an_unsaved_indexer_is_sent_only_the_values_given_with_it`; `an_unsaved_indexers_feed_page_comes_back`; `a_look_needs_no_adapter_and_never_leaves_the_site`, `a_look_with_an_adapter_is_signed_in_and_fills_a_marker`, `a_look_counts_against_the_quota`, `a_held_answer_is_read_one_at_a_time_and_in_parts`; `the_contract_names_every_host_function`, `the_contract_schemas_are_the_types`; `the_contract_only_grows`, `removed_and_retyped_are_lost_added_is_gained`; `a_script_error_is_failing`, `a_site_down_is_not_failing`; `an_adapter_names_its_saver_and_one_placed_at_setup_has_none`; `an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it`; `every_request_names_bowerbird_and_its_version`; `a_save_that_adds_a_host_names_it_and_activity_shows_it`; `an_adapters_source_comes_without_the_guide_and_the_contract`, `adapter_list_names_the_trackers_that_use_each`; `a_used_adapter_cannot_be_removed`
 - **3.7** The Schedules page lists what runs on a schedule: following feeds, the search for what had to wait (5.47), the check for stuck downloads (5.2), library scans, running the automations on what you hold (5.54), looking up films and shows again, pruning old history, watch sync, the certificate, Prowlarr's trackers and lists (1.44).
 
@@ -737,34 +737,34 @@ A pull request that changes a behavior edits its statement here. Under each stat
   When Run now fails, the whole error stands in place of Last run until the next run.
 
   Last run is empty until the first run, and Next run is empty while the schedule is off, unless a run waits until a time. The last run says what is true now:
-  - A newer scan, such as one started from the Library, shows in place of the library scan's own run, with how many media paths it scanned.
+  - A newer scan, such as one started from the library, shows in place of the library scan's own run, with how many media paths it scanned.
   - A feed run with no feed to read shows only its time. Under the run, each feed that fails or waits is named, with its error or the time it goes on.
   - A check for stuck downloads that reached no download client says Not answering, or No download client when there is none.
   - The metadata refresh says how many films and shows the run queued for a look-up, with or without a file, removed films included. One whose look-up waits already is not counted, whether for its turn or after a failed one. It leaves no line in Activity unless it fails.
 
-  The schedule that deletes old Events and finished jobs is named `pruning`. The schedule that looks films and shows up again is named `metadata_refresh`.
+  The schedule that deletes old events and finished jobs is named `pruning`. The schedule that looks films and shows up again is named `metadata_refresh`.
   - Tests: `an_off_schedule_never_runs_but_run_now_still_does`; `run_now_answers_at_once_and_its_end_is_read_later`; `retiming_moves_the_next_run_and_it_runs_at_its_new_time`; `reads_a_span_or_the_every_and_unit_older_builds_wrote`; `less_than_a_minute_is_refused`; `more_than_a_year_is_refused`; `run_now_does_the_work_each_schedule_names`, `stuck_downloads_and_search_again_wait_out_the_first_hour_however_started`; `a_run_that_waits_until_a_time_runs_then`; `a_schedule_that_waits_at_launch_starts_an_hour_after_it_at_the_soonest`; `a_schedule_that_does_not_wait_runs_at_a_launch_only_when_due`; `ui/scripts/schedule-every.test.ts`; `a_fixed_schedule_takes_no_change_and_reads_none_stored`, `certificate_and_watch_sync_are_on_exactly_while_their_feature_is`, `schedule_set_refuses_to_switch_a_followed_schedule_either_way`, `a_stored_retention_row_is_left_alone_and_pruning_runs_at_its_default`
-- **3.8** To add a tracker, you pick an Adapter on the settings page. Then you give the site's name, its address, and what the Adapter asks for. That can be a key, a password, or a value such as the name of a header. An Adapter made for one site fills in the address. The name starts empty and must be given, by an agent too. A new tracker is switched on, and its page has the switch (3.10). The page then says Added and the site's name.
+- **3.8** To add a tracker, you pick an adapter on the settings page. Then you give the site's name, its address, and what the adapter asks for. That can be a key, a password, or a value such as the name of a header. An adapter made for one site fills in the address. The name starts empty and must be given, by an agent too. A new tracker is switched on, and its page has the switch (3.10). The page then says Added and the site's name.
 
-  Each value the Adapter asks for has its own row, with the Adapter's label. A missing or wrong value is refused at its field. Every other row shows its setting key after `tracker.`. In the settings:
+  Each value the adapter asks for has its own row, with the adapter's label. A missing or wrong value is refused at its field. Every other row shows its setting key after `tracker.`. In the settings:
   - Keys and passwords are settings of the tracker, such as `tracker.api_key` or `tracker.username`. Each is stored as a secret.
   - Other values are under `tracker.variables`, such as `tracker.variables.key_header`.
-  - An Adapter cannot name a value with a key every tracker has, such as `rate_limit`.
-  - Only a value the Adapter does not ask for has a remove button.
+  - An adapter cannot name a value with a key every tracker has, such as `rate_limit`.
+  - Only a value the adapter does not ask for has a remove button.
 
   No page asks for what the site can say by itself. A Torznab site says which ids it finds a film and a show by: IMDb, TMDB or TVDB. Bowerbird asks it before a search, and keeps the answer for a day or until it restarts. Until the site says, it is searched the way the tracker was set up before, else by name.
 
-  On a tracker's page you can switch it to any Adapter. Each choice names the Adapter. A switch does this:
-  - The page shows what the new Adapter asks for, with new values empty. The save waits until every needed one is given.
-  - Values the new Adapter does not ask for are removed.
+  On a tracker's page you can switch it to any adapter. Each choice names the adapter. A switch does this:
+  - The page shows what the new adapter asks for, with new values empty. The save waits until every needed one is given.
+  - Values the new adapter does not ask for are removed.
   - The tracker's session ends, so the next call signs in once (3.17).
   - Bowerbird forgets the values the site put in its links.
   - A password on hold stays on hold when the keys stay the same (3.22).
 
-  New code in the same Adapter keeps the session.
+  New code in the same adapter keeps the session.
   - Tests: `a_shipped_adapter_is_placed_once_then_edited_removed_and_put_back`, `an_adapter_already_under_a_shipped_id_is_left_alone`; `every_shipped_adapter_yields_its_fixtures_listings`; `a_header_refuses_a_variable_no_tracker_could_fill`, `a_tracker_gives_what_its_adapter_needs_and_nothing_else`, `a_script_gets_plain_values_defaults_markers_and_nothing_for_an_unset_one`; `a_header_named_by_a_variable_carries_the_keys_marker`, `torznab_asks_by_what_the_site_said_it_knows`, `a_torznab_key_goes_in_the_address_or_the_header_named`, `unit3d_asks_by_id_in_the_categories_given`, `nexusphp_asks_by_name_with_the_tag_or_year_first`, `arcadia_asks_by_name_alone_with_the_key_in_its_header`, `an_arcadia_feed_keeps_an_old_torrent_for_its_own_page`; `an_rss_feed_keeps_its_key_and_drops_only_its_bad_items`, `an_rss_feed_with_search_asks_by_name_with_the_year_or_tag`; `a_torznab_site_is_searched_by_what_it_says_it_finds_by`, `a_site_that_does_not_say_what_it_finds_by_is_still_searched`; `a_new_tracker_needs_a_name_and_an_old_one_without_stays`; `two_trackers_share_an_adapter_each_with_its_own_name_and_values`; `a_sign_in_that_sets_pass_reads_the_feed`; `ui/scripts/tracker-add.test.ts`; `switching_a_trackers_adapter_signs_in_once_at_the_next_poll`, `a_switch_keeps_the_sign_in_hold`, `changing_an_adapters_code_keeps_the_session`, `values_are_forgotten_once_the_tracker_switches_adapter`; `a_key_the_schema_leaves_open_reads_as_its_other_field`; `the_header_calls_for_its_functions`
   - Waits on #14: a local run, by hand
-- **3.9** While a request is open, Bowerbird keeps each release that a feed brought for its film or show and that was turned down. It keeps such a release for 14 days, and at most 200 for each film or show. The keys in its links stay hidden. The Shadow comparison reads these releases.
+- **3.9** While a request is open, Bowerbird keeps each release that a feed brought for its film or show and that was turned down. It keeps such a release for 14 days, and at most 200 for each film or show. The keys in its links stay hidden. The shadow comparison reads these releases.
   - Tests: `a_wanted_film_comes_from_the_feed_with_no_search`; `a_title_keeps_its_newest_up_to_the_cap`; `feed_rejects_go_after_14_days_even_when_history_is_kept_forever`; `every_kept_feed_reject_decodes`
 - **3.10** You can switch a tracker off with Enabled on its row, or `tracker.enabled` on its page. Bowerbird then never calls it: no search, no feed and no sign-in. Its settings and keys stay, so you type nothing to switch it on again.
 
@@ -795,12 +795,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The session is kept in memory only and is never stored, not even encrypted. So Bowerbird signs in again after every restart, when a call first needs the site. For a tracker with a feed, that is the feed read at start (3.1). Calls that wait for the same sign-in share it, so ten waiting calls sign in once.
 
-  A site that asks for a CAPTCHA at every sign-in needs no form. You sign in with your own browser and paste its cookie into the tracker's page, where the Adapter asks for it. Bowerbird sends that cookie with every call to the site, the torrent file's too. When it expires, the tracker reads Unauthorized (3.26) and raises a Warning (7.4) until you paste a new one.
+  A site that asks for a CAPTCHA at every sign-in needs no form. You sign in with your own browser and paste its cookie into the tracker's page, where the adapter asks for it. Bowerbird sends that cookie with every call to the site, the torrent file's too. When it expires, the tracker reads Unauthorized (3.26) and raises a warning (7.4) until you paste a new one.
 
   A session ends in these cases:
   - The site no longer accepts it. Bowerbird drops it and signs in once.
   - You change the user name or password. The day's count of sign-ins made with the old ones goes too (3.22).
-  - You switch the tracker to another Adapter (3.8).
+  - You switch the tracker to another adapter (3.8).
   - The tracker is removed. Its stored count of sign-ins goes too, at the save or at the next start.
 
   A tracker whose settings file is there but does not load keeps its session. Once the file is fixed, the tracker works with no new sign-in.
@@ -813,14 +813,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - refuses the sign-in
   - answers the sent password with a page that is no sign-in
   - asks for a second factor or a CAPTCHA, which Bowerbird never answers
-  - does not set the cookie the Adapter names as proof of a sign-in, such as `pass`
+  - does not set the cookie the adapter names as proof of a sign-in, such as `pass`
 
   A held password is not tried again, even after a restart, until you change it or clear the hold.
 
   A sign-in with no answer is not held and does not count, not even as the free one. That is a dropped connection, a TLS, proxy or timeout failure, or an answer cut off in its body. A redirect counts as an answer by its status and headers alone. The next feed poll or search tries again, at most four times an hour. Meanwhile the tracker reads Not answering (7.4). A sign-in cut off because Bowerbird itself stops is no failure.
 
   - Tests: `a_restart_keeps_the_days_sign_ins`, `three_counted_sign_ins_hold`, `a_hold_stands_across_a_start`, `the_count_survives_a_start`; `sign_ins_are_counted_per_day`, `a_sign_in_that_never_reached_the_site_is_given_back`; `a_starts_sign_in_is_free`; `a_starts_sign_in_that_never_reached_the_site_is_given_back`; `the_pages_login_throws_challenge_on_a_captcha`; `a_sign_in_cut_off_through_its_proxy_sets_no_hold_and_the_next_poll_signs_in`; `a_post_the_connection_drops_on_sets_no_hold_and_the_next_poll_signs_in`; `a_sign_in_cut_off_by_our_own_stop_records_nothing`; `a_post_sent_back_to_the_form_is_held_and_never_posted_again`; `a_captcha_answering_the_post_is_held_and_never_posted_again`; `an_unreadable_landing_page_is_spent_and_never_posted_again`; `a_post_the_connection_drops_on_is_posted_again_at_the_next_search`; `a_proxy_that_refuses_is_tried_four_times_an_hour`; `unanswered_sign_ins_are_capped_per_hour`; `a_hold_stored_as_unanswered_is_lifted_at_start`; `a_sign_in_after_a_restart_cut_mid_body_sets_no_hold_and_the_next_poll_signs_in`; `a_sign_in_redirect_whose_body_is_cut_signs_in`; `a_sign_in_that_sets_no_pass_is_held_and_never_posted_again`; `a_sign_in_that_sets_no_pass_cookie_is_held_and_never_posted_again`
-- **3.23** Bowerbird asks for a film by its IMDb or TMDB id where the tracker takes one. If no release found is of that film, Bowerbird asks that tracker once more, by name and year. That finds the film on a tracker whose rows carry no such id. It costs one more call, on that tracker only. It is not made where the Adapter does not say what words it sends, or would send the same words again. A show is not asked for again by name. The usual title match judges what either search brings.
+- **3.23** Bowerbird asks for a film by its IMDb or TMDB id where the tracker takes one. If no release found is of that film, Bowerbird asks that tracker once more, by name and year. That finds the film on a tracker whose rows carry no such id. It costs one more call, on that tracker only. It is not made where the adapter does not say what words it sends, or would send the same words again. A show is not asked for again by name. The usual title match judges what either search brings.
 
   A tracker searched by words is asked for one episode by the show's name and `SxxEyy`.
 
@@ -834,9 +834,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   For example, `Nora Quill: What's in a Lantern?` is sent as `Nora Quill Whats in a Lantern`.
 
-  A search says what it came to at each tracker, one row for each, the same in the request's Last search row, the job's steps in Activity and Compare, and a film's or show's search in the Tuner. The row gives:
+  A search says what it came to at each tracker, one row for each, the same in the request's Last search row, the job's steps in Activity and Compare, and a film's or show's search in the tuner. The row gives:
   - A check and the releases its queries brought together, or a cross and why it failed. A tracker failed when it answered none of its queries.
-  - What it was asked, in the words sent. With more than one query, each has its own count or failure: `imdbid=tt0000042` · 0 Releases. So you can tell a site that has nothing from a query the site does not understand.
+  - What it was asked, in the words sent. With more than one query, each has its own count or failure: `imdbid=tt0000042` · 0 releases. So you can tell a site that has nothing from a query the site does not understand.
 
   Choose shows the check or the cross alone (1.13).
 
@@ -845,12 +845,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Not answering: the site gave no answer.
   - Paused: the tracker's limits, or a pause the site asked for, hold the search back.
   - Quota spent: its daily quota is used up.
-  - Answer not understood: the site answered, and the Adapter could not read it.
+  - Answer not understood: the site answered, and the adapter could not read it.
   - Failed: anything else.
   - Tests: `a_failed_search_gives_one_reason`; `ui/scripts/tracker-answers.test.ts`; `nothing_on_offer_says_what_each_tracker_was_asked`; `the_search_terms_are_the_words_sent`; `an_episode_is_asked_by_its_shows_name_and_tag`; `a_film_not_found_by_id_is_found_by_name`, `a_tracker_with_nothing_more_to_ask_is_asked_once`; `a_film_with_punctuation_is_found_by_its_release_spelling`, `a_show_is_asked_by_its_release_spelling`; `a_name_is_sent_as_release_names_spell_it`; `each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for`
 - **3.25** A tracker's page has a Connect button. Connect tests the tracker with the values on the page, saved or not. It reads the first page of the tracker's feed once, under the rate limit and daily quota of the saved tracker. It saves nothing, and a key you typed is used for that test alone. Only Save saves. It runs only when you click it, and opening the page calls no tracker. A check then stands beside it, or a cross with the reason. An edit clears it, and a save of the tested values does not. A value that a save would refuse is refused at its field, and nothing is called.
 
-  When it works with no unsaved changes on the page, it counts as a feed check that worked. The tracker stops reading Failing at once, and its Warning closes. With unsaved changes it says nothing of the saved tracker. When it fails, it records no failure.
+  When it works with no unsaved changes on the page, it counts as a feed check that worked. The tracker stops reading Failing at once, and its warning closes. With unsaved changes it says nothing of the saved tracker. When it fails, it records no failure.
 
   Connect is off for a tracker that is switched off, and for one with no changes that Bowerbird does not call: Invalid, Paused, Sign-in stopped, or missing its key (3.26).
   - Waits on #14: a local run, by hand
@@ -871,25 +871,25 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A restart keeps a tracker Working, and removing the tracker clears that. A list that is already open changes its word when a feed poll signs in or has its key answered.
 
-  With nothing set under `tracker.search_for`, it shows the kinds the tracker is searched for, never None. The Feed column is empty until the tracker's feed is first read, and so is Last read under Feeds in Activity. A tracker whose Adapter has no search, such as RSS Feed, is read for its newest releases alone, films and shows. Its page says Not searched in place of the number of pages a search reads. Settings > Trackers with no tracker reads No Trackers.
+  With nothing set under `tracker.search_for`, it shows the kinds the tracker is searched for, never None. The Feed column is empty until the tracker's feed is first read, and so is Last read under Feeds in Activity. A tracker whose adapter has no search, such as RSS Feed, is read for its newest releases alone, films and shows. Its page says Not searched in place of the number of pages a search reads. Settings > Trackers with no tracker reads No trackers.
   - Tests: `ui/scripts/words.test.ts`; `a_tracker_with_no_feed_reads_worked_from_its_search_until_removed`; `an_indexer_without_its_secret_is_off_and_with_it_ready`; `tracker_list_says_a_key_works_or_is_refused`; `tracker_list_says_signed_in_refused_and_paused`
   - Waits on #14: a local run, by hand
-- **3.31** An Adapter keeps fixtures: answers from its site, each with what the Adapter should make of it. The Adapter's check runs the Adapter on its fixtures.
+- **3.31** An adapter keeps fixtures: answers from its site, each with what the adapter should make of it. The adapter's check runs the adapter on its fixtures.
 
-  An agent runs the check with `adapter_check`, also on answers it hands over. It can also ask for the request the Adapter would send for a feed page or a search. The check builds that request and says what is wrong with it. The check calls no site. Each problem says where it is and quotes the source line. A fixture's problem says what was expected and what came back, with the Adapter's own words for a failure. On the Adapter's page, a problem marks its source line.
+  An agent runs the check with `adapter_check`, also on answers it hands over. It can also ask for the request the adapter would send for a feed page or a search. The check builds that request and says what is wrong with it. The check calls no site. Each problem says where it is and quotes the source line. A fixture's problem says what was expected and what came back, with the adapter's own words for a failure. On the adapter's page, a problem marks its source line.
 
-  Every save of an Adapter runs the same check:
+  Every save of an adapter runs the same check:
   - A problem in the header or the source refuses the save.
-  - A failing fixture refuses the save while a tracker that is on uses the Adapter. Otherwise the Adapter is saved with its problems.
-  - A save is also refused when it turns on a tracker whose Adapter fails its fixtures, or switches a tracker that is on to such an Adapter.
+  - A failing fixture refuses the save while a tracker that is on uses the adapter. Otherwise the adapter is saved with its problems.
+  - A save is also refused when it turns on a tracker whose adapter fails its fixtures, or switches a tracker that is on to such an adapter.
 
-  A tracker's recent answer can be kept as a fixture of its Adapter. Its keys and your user name are replaced by markers, also a key the Adapter or the tracker named only after the answer came. A fixture is refused while it holds:
+  A tracker's recent answer can be kept as a fixture of its adapter. Its keys and your user name are replaced by markers, also a key the adapter or the tracker named only after the answer came. A fixture is refused while it holds:
   - a cookie
   - 16 or more letters and digits in a row, with at least one of each, because that looks like a key
 
-  A 40-digit hex info hash is allowed, and so is the value of a parameter the Adapter names as plain. The refusal says where the problem is and how long, never the value.
+  A 40-digit hex info hash is allowed, and so is the value of a parameter the adapter names as plain. The refusal says where the problem is and how long, never the value.
 
-  Keeping the same fixture again under its name changes nothing. A changed Adapter keeps its fixtures, and removing an Adapter removes them. An Adapter from setup comes with fixtures, which are kept and removed like any other. The save that puts back the Adapter Bowerbird ships puts its fixtures back too. Another Adapter can take a copy of them.
+  Keeping the same fixture again under its name changes nothing. A changed adapter keeps its fixtures, and removing an adapter removes them. An adapter from setup comes with fixtures, which are kept and removed like any other. The save that puts back the adapter Bowerbird ships puts its fixtures back too. Another adapter can take a copy of them.
   - Tests: `a_request_is_built_and_checked_and_none_is_sent`, `a_key_declared_later_is_marked_in_what_is_held`; `a_kept_answer_with_a_key_shaped_run_is_refused_and_never_shows_it`, `a_recent_answer_kept_as_a_fixture_reads_back_with_markers_and_no_cookie`, `a_copy_takes_fixtures_from_another_adapter`, `a_shipped_adapters_fixtures_are_kept_and_removed_like_any_other`; `every_shipped_fixture_passes_the_keep_scan_under_its_adapter`; `a_removed_adapter_takes_its_fixtures_and_one_saved_again_has_none`; `an_adapter_s_own_error_comes_back_with_its_line`; `a_runtime_error_quotes_its_source_line`; `a_fixture_that_yields_too_few_says_expected_and_got`; `every_shipped_adapter_passes_its_own_check`; `a_failing_adapter_is_refused_over_one_an_on_tracker_uses_and_saved_when_unused`; `a_tracker_turned_on_or_switched_over_a_failing_adapter_is_refused`
 - **3.35** Some shows are not searched by season and episode number.
   - Daily: a show tagged daily is searched one episode at a time, by air date. Bowerbird takes the release dated that day.
@@ -935,19 +935,19 @@ A pull request that changes a behavior edits its statement here. Under each stat
   The tracker's page shows the calls used and left beside Used today. Agents also get those kept for the feed and those lost to a crash.
   - Tests: `searches_stop_with_exactly_the_feeds_share_left_and_the_next_poll_still_runs`, `searches_of_a_tracker_with_no_feed_spend_the_whole_quota`; `the_feeds_share_is_the_days_polls_left_times_their_pages`, `a_waiting_call_a_pause_drops_spends_no_quota`; `a_clean_restart_keeps_the_count_and_a_crash_loses_the_calls_counted_ahead`; `a_clean_stop_loses_no_calls_and_keeps_those_a_crash_lost`
 - **3.42** Every search stores what the trackers answered, with the date and the trackers that answered. Bowerbird keeps the last answer for each film, season or episode searched for, as long as the film or show stays.
-  - Under 12 hours old, an answer can be used to download. A Library search (3.43) then does not ask those trackers again. The Tuner starts no search when every tracker it would ask has answered.
-  - After 12 hours, its download links are deleted, so nothing can be downloaded from it. It serves only the estimate in Preview (2.20) and the lists on the Tuner (2.19).
+  - Under 12 hours old, an answer can be used to download. A library search (3.43) then does not ask those trackers again. The tuner starts no search when every tracker it would ask has answered.
+  - After 12 hours, its download links are deleted, so nothing can be downloaded from it. It serves only the estimate in Preview (2.20) and the lists on the tuner (2.19).
 
   An answer from before the film or show was matched anew does not count.
   - Tests: `an_answer_under_12_hours_old_spares_the_search`, `an_old_answer_keeps_its_releases_and_no_link`
-- **3.43** A save on the Tuner with its searches switched off (2.20), or an agent's, offers a search of the films and shows it can judge anew. With them on, these are the ones it searches:
+- **3.43** A save on the tuner with its searches switched off (2.20), or an agent's, offers a search of the films and shows it can judge anew. With them on, these are the ones it searches:
   - A change to a profile's levels reaches every film and show under that profile.
   - Any other change reaches those with a held file that now wants better and did not (3.3), as after a change to the tolerance. A change to the languages reaches none (2.9).
   - It also reaches those with a held file that a release could not replace by its score before, and now may.
 
-  So a higher upgrade threshold offers nothing. More points for a tracker leave out the files that came from it, and fewer points reach only those files. A number alone offers no search for something missing, because anything that fits the profile is taken there. Picked files (4.9) and Locked ones (2.10) are left out.
+  So a higher upgrade threshold offers nothing. More points for a tracker leave out the files that came from it, and fewer points reach only those files. A number alone offers no search for something missing, because anything that fits the profile is taken there. Picked files (4.9) and locked ones (2.10) are left out.
 
-  A line under the Tuner's head then says when the values changed, and how many films and shows it would search. Search library starts the search, and Dismiss removes the line. A second save before that adds to the line.
+  A line under the tuner's head then says when the values changed, and how many films and shows it would search. Search library starts the search, and Dismiss removes the line. A second save before that adds to the line.
 
   The search has its own page, Library search:
   - It searches one film or show at a time through the task queue, after the work you asked for and at each tracker's pace.
@@ -958,19 +958,19 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Apply starts the downloads with the releases found, and searches nothing again. An agent can start the search, but only a person can apply it. You can press it once everything is searched, or while a tracker's limit holds the rest back. The rest then keep their files and wait for a feed. Apply takes nothing found over 12 hours ago, and replaces no file you locked meanwhile (2.10).
 
-  Cancel drops the searches not yet made and keeps the answers. The line then shows on the Tuner again.
+  Cancel drops the searches not yet made and keeps the answers. The line then shows on the tuner again.
 
-  The search goes on when you close the page, and after a restart. While it runs or waits for Apply, no value on the Tuner can be edited or saved. The Tuner says so, with Open and Cancel search.
+  The search goes on when you close the page, and after a restart. While it runs or waits for Apply, no value on the tuner can be edited or saved. The tuner says so, with Open and Cancel search.
   - Tests: `apply_downloads_what_was_found_and_searches_nothing_again`, `an_answer_under_12_hours_old_spares_the_search`, `apply_during_a_quota_wait_takes_what_was_found`, `a_held_tracker_alone_is_asked_later`, `a_title_no_tracker_answers_reads_not_searched`; `no_tuning_value_is_saved_while_the_library_is_searched`; `a_profile_save_searches_nothing_and_offers_each_title_under_it_once`; `a_number_offers_only_the_films_whose_file_it_lets_be_replaced`; `a_number_that_reaches_only_a_picked_episode_offers_no_show`; `a_language_offers_no_film`; `title_searches_keep_a_trackers_hourly_cap`; `a_held_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_no_second`
 - **3.44** You can connect a Prowlarr you already have, and Bowerbird uses its sites as trackers. Bowerbird works the same without one.
 
-  To connect it, pick Prowlarr where you would pick an Adapter for a new tracker, and give its address and API key. Prowlarr then stands under the trackers with Connect, its state beside that, Edit and a delete button. The key is stored as a secret and sent only to that address. One Prowlarr can be connected at a time.
+  To connect it, pick Prowlarr where you would pick an adapter for a new tracker, and give its address and API key. Prowlarr then stands under the trackers with Connect, its state beside that, Edit and a delete button. The key is stored as a secret and sent only to that address. One Prowlarr can be connected at a time.
 
   Each torrent site switched on in Prowlarr becomes a tracker of its own, unless it has neither films nor shows. Bowerbird asks Prowlarr, and Prowlarr asks the site. In every other way it is a tracker like any other, with its own feed, searches, rate limit, seeding rule and points:
-  - Its row and page show Prowlarr as its Adapter, and the Torznab Adapter's row then says Prowlarr uses it.
+  - Its row and page show Prowlarr as its adapter, and the Torznab adapter's row then says Prowlarr uses it.
   - Its name, address and key follow Prowlarr. Everything else is yours to set, and stays as you set it.
   - It starts with searches for films or shows alone when the site has only those, and with its feed off when Prowlarr says the site has none.
-  - Prowlarr does not give a site's seeding rules, so it starts Unmanaged (5.8).
+  - Prowlarr does not give a site's seeding rules, so it starts unmanaged (5.8).
   - Its delete button is disabled. Switch it off here, or remove it in Prowlarr.
 
   Bowerbird reads the list from Prowlarr every hour, when you save the connection, and when you press Run now on the schedule. A site added or switched on there appears here. One removed or switched off there goes, with the settings you gave its tracker, and its history stays. When Prowlarr does not answer, refuses the key or sends something unreadable, nothing changes and the run reads Failed. The same holds while the connection lacks its address or its key (9.12).
@@ -1058,14 +1058,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - When the pick is made: Bowerbird uses the answers of the list you picked from for 30 minutes, with no second search. After that, or after a restart, it searches once more. A name no tracker lists any more is then refused before anything starts. When you pick while adding a request, a release that cannot be picked is refused before the request is added. A pick is refused while no media path can take the film or show, for example when its media path is not loaded (8.4).
   - What a pick replaces: A pick for a held film, season or episode replaces the held file, even with a release of a lower level. The old file goes only after the new one passes its check (5.4). A pick that fails keeps the old file.
   - A pick takes its episodes from a search that has not chosen yet. It also replaces a running download that holds what you asked for (1.24). It is refused as already downloading when it is that same release, when no one download can give way for it, or while that download is moving into the library (5.15).
-  - What a pick does to the request: A pick reopens the request, or makes one. So it can bring back a canceled request or a season the request leaves out. A Locked film or show stays Locked.
+  - What a pick does to the request: A pick reopens the request, or makes one. So it can bring back a canceled request or a season the request leaves out. A locked film or show stays locked.
   - The list is judged under the profile of the film or show. One with no profile is judged under your default profile (2.7).
-  - A person's pick also takes a release Bowerbird reads as one for another film or show, or as extras (4.53), because the person can know better than the name. The list still shows Other Title or Extras. Extras are taken for the film, or for the episodes asked for of the season the name gives.
+  - A person's pick also takes a release Bowerbird reads as one for another film or show, or as extras (4.53), because the person can know better than the name. The list still shows Other title or Extras. Extras are taken for the film, or for the episodes asked for of the season the name gives.
      - The file is checked as any picked file is (5.4). Its own name is not refused for the reason the person overruled. A name that gives another episode still is.
      - An agent's pick cannot take either. An agent reads the same name Bowerbird did, so it knows no better.
   - A pick cannot take any of these:
      - a release that also holds an episode the request leaves out, unless you opened the list for that episode or its season;
-     - a release refused before. One that is only Blocked, because its download was canceled (5.15) or stuck (5.2), or someone picked another release over it (1.24), can be picked. So can one that is Unsure (4.20);
+     - a release refused before. One that is only blocked, because its download was canceled (5.15) or stuck (5.2), or someone picked another release over it (1.24), can be picked. So can one that is unsure (4.20);
      - a release that would replace a file shared with an episode it does not hold;
      - a disc image, when you have not allowed files Bowerbird cannot check (5.4).
   - Tests: `a_3d_release_is_never_best_and_a_pick_takes_it`; `a_pick_wins_over_the_search_its_add_started`; `the_only_release_a_full_season_is_said_and_a_pick_takes_it`; `a_pick_replaces_the_running_download`; `a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_asked`, `a_pick_that_ends_unplaced_leaves_the_held_file_as_it_was`, `a_pick_on_a_locked_title_with_no_want_makes_one_an_agent_picks_on_again`; `a_pick_reopens_a_canceled_film_and_takes_it`, `title_create_naming_a_season_the_want_leaves_out_takes_that_pack`, `title_create_naming_a_season_a_download_holds_says_it_is_running`, `title_create_naming_what_no_tracker_lists_for_a_canceled_film_is_refused`; `a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now`, `a_pick_of_no_release_one_not_listed_or_an_agents_of_another_film_is_refused_before_adding`, `a_person_adds_a_film_with_another_films_release`; `a_person_picks_another_titles_release_or_extras_and_an_agent_may_not`, `another_episode_in_a_persons_pick_is_refused_and_not_picked_again`, `extras_of_another_season_are_not_pickable`; `a_persons_pick_of_another_film_or_extras_is_checked_before_the_held_file_goes`
@@ -1073,15 +1073,15 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A pick that is still downloading stays your pick when you search now or change the profile. After a profile change, the record says "pick kept".
   - A pick is refused like any other release when the client refuses its download, when it is stuck (5.2), or when its file fails a check of 5.4. When you hold no file for that film or episode, Bowerbird then takes the next best release at once, and you need to do nothing.
   - A pick that fails or is canceled leaves the held file as it was. That file is marked picked only if it was before.
-  - In Shadow, Bowerbird records the picked release as a Shadow choice and downloads nothing. The recorded pick stands for the file: a better release takes its place only after you search now, pick again or change the profile.
+  - In shadow, Bowerbird records the picked release as a shadow choice and downloads nothing. The recorded pick stands for the file: a better release takes its place only after you search now, pick again or change the profile.
   - A pick covers only the film, the episode or the episodes of the pack you picked. The rest of a show may still be upgraded.
   - Tests: `a_pick_the_client_refuses_gives_way_to_the_next_best`; `in_shadow_a_picked_release_is_recorded_and_nothing_is_added`; `a_better_release_replaces_a_pick_in_shadow_only_once_asked_for`, `an_episode_picked_in_shadow_leaves_the_others_to_better_releases`; `a_part_stored_without_picked_reads_as_not_picked`; `a_pick_that_ends_unplaced_leaves_the_held_file_as_it_was`, `a_canceled_then_a_failed_pick_keep_an_earlier_pick`, `a_pick_being_placed_cannot_be_canceled_and_stays_picked`; `a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it`; `search_now_and_a_profile_change_keep_a_running_pick`; `unlocking_a_show_searches_only_for_better_files_and_keeps_a_pick`; `no_locked_or_picked_file_is_offered_for_an_upgrade`; `a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now`
-- **4.10** You can use a tracker for some films and shows only. With no rule, a tracker is used for every kind its Adapter searches. A rule can only narrow that: it names films or shows, and may name tags. The film or show must have every tag of the rule.
+- **4.10** You can use a tracker for some films and shows only. With no rule, a tracker is used for every kind its adapter searches. A rule can only narrow that: it names films or shows, and may name tags. The film or show must have every tag of the rule.
   - Bowerbird never searches a tracker for a film or show it is not used for, so no call is spent. It passes over that tracker's feed releases for that film or show. The Compare page reads such a release as ruled out, not as not seen.
   - A job checks these rules at the moment it chooses. So a release that a tracker listed before you narrowed it is left out, not refused.
   - On the tracker's page, Films and Shows are switches. "Only for following tags" opens one tag list, used for both. The save waits while both switches are off or the tag list is empty. Saved rules that the switches cannot show keep their own rows.
-  - A film or show that no tracker is used for reads No Tracker. No search starts for it, so it takes no turn from others.
-  - A tracker whose Adapter has no search (3.26) is not asked, and no search waits for its answer. When a film or show has only such trackers, no search starts for it. It keeps its state, because a feed may still bring it, and its page gives No Tracker as the reason nothing is searched.
+  - A film or show that no tracker is used for reads No tracker. No search starts for it, so it takes no turn from others.
+  - A tracker whose adapter has no search (3.26) is not asked, and no search waits for its answer. When a film or show has only such trackers, no search starts for it. It keeps its state, because a feed may still bring it, and its page gives No tracker as the reason nothing is searched.
   - Tests: `used_for_follows_the_issues_examples`; `the_adapters_search_kinds_bound_it_and_a_rule_only_narrows`; `a_tracker_used_for_shows_only_is_never_searched_for_a_film`; `a_pick_with_no_tracker_used_for_the_title_is_refused`; `a_feed_release_from_a_tracker_not_used_for_the_title_is_passed_over`; `a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search`, `a_title_whose_only_tracker_has_no_search_is_followed_and_never_searched`, `a_new_tracker_without_a_search_queues_none_for_what_is_missing`; `a_want_only_a_feed_brings_reads_missing_and_not_searched`; `a_search_stands_without_a_tracker_that_has_no_search`; `a_flag_waits_for_no_tracker_without_a_search`; `a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out`; `a_tracker_saved_before_search_for_and_points_reads_with_neither`; `ui/scripts/search-for.test.ts`; `a_release_collected_before_its_tracker_was_switched_waits_until_it_is_back`
 - **4.11** A tracker has two numbers, one for films and one for shows. Bowerbird adds the number to the score of every release the tracker lists for that kind (4.3), and to the score of a file that came from it (2.3). Each number may be negative or positive, and is 0 unless you set it.
   - Tests: `a_trackers_show_number_adds_to_a_shows_release_and_not_to_a_films`; `a_trackers_show_points_are_for_shows_and_its_film_points_for_films`; `a_trackers_points_outweigh_a_source_hdr_and_size_and_never_a_level`
@@ -1091,7 +1091,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The film's own language counts as the original. So `HUN.ENG` for an English film is in the original, and is taken by default. Bowerbird reads the own language from the metadata source, and a language tag on the film or show counts too. A regional form counts as its base language: Brazilian Portuguese is the original of a Portuguese film.
   - A release that states no language is in the original. This includes a bare `MULTi` or `DUAL`. Beside a named language, `MULTi` or `DUAL` adds no original: `MULTi.VFF` is French.
   - A release that states only another language is in that language. `HUN` alone is Hungarian, and so is `HUNDUB`.
-  - Some trackers use a language to mark a dub added to the original. The tracker's Adapter names that language in `added_dub`. A release there that states only that language holds the original too, so `original` takes it. The file proves it only once it is read (5.40).
+  - Some trackers use a language to mark a dub added to the original. The tracker's adapter names that language in `added_dub`. A release there that states only that language holds the original too, so `original` takes it. The file proves it only once it is read (5.40).
   - German `ML` names English too: `GERMAN.ML` holds German and English.
   - A language code just before the group is a language, not part of the group. `DTS-HUN-RLS` is Hungarian, from the group `RLS`.
   - A language in an episode's own title does not count. `S01E01.The.French.Lesson.1080p` is in the original.
@@ -1102,7 +1102,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Published right after another reading aired. A release published within 3 days after exactly one other reading aired is that episode. This needs the aired episode to have aired more than 30 days before.
   - The name says it. When the words after the number are the name of exactly one of the readings, the release is that episode.
   - The aired order has no such number. The release is the one episode the other orders give, unless that is a special. A special needs one of the signs above.
-  - When these signs disagree, or none settles it, the release is Unsure (4.20).
+  - When these signs disagree, or none settles it, the release is unsure (4.20).
   - A number that means only an episode in no aired season names no episode, and the release is not taken.
   - Bowerbird places a file under its episode's aired numbers, whatever its name says.
   - A show with no other orders, or whose orders give the same numbers, is searched and read by its aired numbers alone. That holds for its season packs too.
@@ -1121,21 +1121,21 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - When a file's number is past the end of the aired season and another order has it, the aired reading is out. The pack is then the season of the one other order that has every file.
   - Its files go to the episodes they are in that order, under their aired numbers. The job takes those episodes if they are missing. The job's own episodes go back to missing.
   - A file whose number is in no order says nothing.
-  - The pack is Unsure (4.20) when two other orders fit its files, or none does.
-  - The pack is Unsure when the fitting order would put a special inside a season.
-  - The exception: a pack can be a whole season of another order but only part of its aired season. It is Unsure when that aired season has finished, with every episode out (6.1). While the season still airs, the aired reading stands.
+  - The pack is unsure (4.20) when two other orders fit its files, or none does.
+  - The pack is unsure when the fitting order would put a special inside a season.
+  - The exception: a pack can be a whole season of another order but only part of its aired season. It is unsure when that aired season has finished, with every episode out (6.1). While the season still airs, the aired reading stands.
   - Tests: `a_torrent_lists_its_files_under_its_name`; `a_pack_is_read_with_its_season_as_it_is_when_its_files_are_first_known`; `a_pack_whose_files_its_aired_season_lacks_is_the_season_another_order_names`; `a_pack_that_fits_two_other_orders_is_unsure_until_a_pick`; `what_no_reading_settles_is_left_until_a_hand_pick`; `a_whole_season_of_another_order_inside_a_finished_aired_season_is_unsure`; `a_half_pack_of_a_season_still_airing_is_taken_as_today`; `a_file_no_order_numbers_says_nothing`
-- **4.20** A release is Unsure when Bowerbird cannot tell which episodes it holds: its number (4.13) or its file list (4.15) fits more than one reading, or none. Bowerbird does not download an Unsure release on its own.
+- **4.20** A release is unsure when Bowerbird cannot tell which episodes it holds: its number (4.13) or its file list (4.15) fits more than one reading, or none. Bowerbird does not download an unsure release on its own.
   - The job's steps and the release list say Unsure, with the readings, such as "S03E01 or S00E01".
-  - On the show's page, a missing episode reads Unsure beside Missing when its last search found only Unsure releases for it.
-  - You can pick an Unsure release from the list of an episode or a season. The pick takes the one reading that holds all you picked, else the only reading that holds any of it. When no single reading does, the release stays Unsure.
+  - On the show's page, a missing episode reads Unsure beside Missing when its last search found only unsure releases for it.
+  - You can pick an unsure release from the list of an episode or a season. The pick takes the one reading that holds all you picked, else the only reading that holds any of it. When no single reading does, the release stays unsure.
   - Tests: `what_no_reading_settles_is_left_until_a_hand_pick`; `an_early_copy_is_unsure_and_a_late_one_is_its_aired_episode`; `a_pack_that_fits_two_other_orders_is_unsure_until_a_pick`
 - **4.41** A pack's season number is read as the aired season first. When that aired season holds none of the episodes searched for, Bowerbird reads the number in the other episode orders. For example, a pack named `S01` can be the DVD order's season 1, which is aired season 3. Bowerbird may take such a pack for the episodes in that season.
   - It places the pack only by what its file list says (4.15).
   - The pack fills or betters every episode of that season that the request covers, as any season pack does (4.5).
   - The job's step, the season's release list and `release_explain` compare it with the same held files.
   - The pack is refused when its files read as the aired season after all, when they name no episode, or when none of their episodes is wanted. That costs one torrent file and no download, and the pack is not fetched again.
-  - As a magnet, the pack is Unsure before it is added, because its files cannot be read yet. You can pick it (4.20).
+  - As a magnet, the pack is unsure before it is added, because its files cannot be read yet. You can pick it (4.20).
   - Tests: `a_season_is_asked_by_another_orders_season_after_the_aired_one`; `a_pack_under_another_order_betters_the_held_files_of_its_season_in_every_reader`; `a_pack_let_through_whose_files_are_not_the_season_is_refused_once`; `a_disc_season_spanning_aired_seasons_costs_one_torrent_file`; `a_magnet_let_through_waits_for_a_pick`
 - **4.45** When you pick a season pack of a show with other episode orders, Bowerbird first settles which season the pack is for.
   - A pick by name, as an agent makes, goes by the episodes the request covers. The pack is the aired season of its number when the request covers any of that season. Else it is another order's season of that number that the request covers, and the pick does not ask for the aired season. Else it is the aired season, which the pick then asks for.
@@ -1149,11 +1149,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - `release_explain` says where each language came from: `name`, `category`, or `tracker` for the original beside an added dub.
   - A release keeps the category it was listed under, in the tracker's own words, such as `film_hun`. A job's judged release and `release_explain` show it beside the languages.
   - Tests: `a_category_language_beside_a_named_one_holds_both`; `a_hun_category_carries_hungarian_to_the_release`; `every_shipped_adapter_yields_its_fixtures_listings`, on the hand-written search-dubbed fixture; `a_feed_rejects_category_language_gives_its_reason`; `a_release_in_the_films_own_language_is_the_original`, `every_shipped_adapter_yields_its_fixtures_listings` on `crates/bowerbird-indexers/adapters/example-token/fixtures/feed.json`, `not_english_is_a_dub_only_of_an_english_title`, `not_english_is_no_language_a_person_lists`; `a_release_listed_under_a_category_shows_that_category`, `a_judged_release_keeps_its_tracker_category_and_an_older_step_reads_without`; `an_added_dub_stated_alone_holds_the_original_too`; `a_category_language_counts_beside_the_name`; `a_held_files_language_is_read_from_its_release_or_its_own_name`
-- **4.51** A release for another film or show reads Other Title, whatever its size. The search, the release list and the request all say so, and never that it is outside the profile. Bowerbird never names such a release as the closest one a request has seen. When nothing else was seen, the request names no closest release. A release that fits more than one film or show (4.2) reads Same name, whatever its size.
+- **4.51** A release for another film or show reads Other title, whatever its size. The search, the release list and the request all say so, and never that it is outside the profile. Bowerbird never names such a release as the closest one a request has seen. When nothing else was seen, the request names no closest release. A release that fits more than one film or show (4.2) reads Same name, whatever its size.
   - Tests: `another_shows_releases_are_never_the_closest`; `another_titles_release_with_no_level_reads_its_title_rule`; `a_film_naming_another_year_is_refused_and_one_naming_none_passes`
 - **4.52** A search, the Choose list, an agent's `release_explain` and a profile's Check (`profile_check`) judge a release by one rule. Given the same facts, each gives the same verdict and the same reason.
   - `release_explain` can name a film or show in the library. It then matches the release by the alternative titles, year and ids of that film or show, as a search does. It judges each release as a pick of that name would be judged, against the files held.
-  - A held file counts by its stored quality and by the HDR in its headers, not by its name. The file's tracker counts. A picked file, a file of a Locked film or show, and a shared file are kept as in a search. Only the Choose list leaves Lock out (2.10). The release is measured over the stored running time.
+  - A held file counts by its stored quality and by the HDR in its headers, not by its name. The file's tracker counts. A picked file, a file of a locked film or show, and a shared file are kept as in a search. Only the Choose list leaves Lock out (2.10). The release is measured over the stored running time.
   - When given, a release's publish time helps to read its episode number (4.13), and its tracker ids settle which film or show it is (4.2). A row on the Compare page carries those ids.
   - A release refused for its language names every language it holds: `Italian, German audio`.
   - The Check applies only the rules that read the name alone: language, burned-in subtitles, 3D, extras and disc images.
@@ -1175,8 +1175,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Each size shows the target of its own level. A target that both sides share shows once, under the row's label.
   - Shows: Episodes with the same reason and the same held facts share one line, and their held sizes read as one range. A page shows one comparison per season. It averages sizes and scores over the episodes, each episode weighing the same. Every other fact, and the reason, is what most episodes have. A file shared with other episodes keeps its own line.
   - A job shows each comparison once, on its Found row.
-  - The chosen release: Activity's chose row shows why the release was chosen, beside its name. The job shows it under Why chosen. For example, "higher Level, best of 2 that passed" means the level decided, among two acceptable releases. A release you picked shows its name alone. A canceled download keeps the reason it was chosen for.
-  - An incomplete held file is compared too, as `held_incomplete`. Its level reads Incomplete, such as "Priority 2, 1080p, Incomplete". The release fills it whatever the other facts say.
+  - The chosen release: Activity's chose row shows why the release was chosen, beside its name. The job shows it under Why chosen. For example, "higher level, best of 2 that passed" means the level decided, among two acceptable releases. A release you picked shows its name alone. A canceled download keeps the reason it was chosen for.
+  - An incomplete held file is compared too, as `held_incomplete`. Its level reads incomplete, such as "Priority 2, 1080p, incomplete". The release fills it whatever the other facts say.
   - Tests: `each_reason_serves_its_constant_and_the_deciding_fact`; `three_parts_of_a_pack_with_one_verdict_read_as_one_line`, `a_picked_file_reads_picked`; `a_comparison_reads_the_same_on_a_page`; `every_reader_gives_one_verdict_and_reason_for_the_tolerance`; `a_not_seen_grab_carries_bowerbirds_verdict`; `the_release_chosen_event_carries_the_chosen_steps_reason`; `an_incomplete_held_file_is_compared_as_incomplete_and_still_filled`, `an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_missing`; `each_side_reads_against_its_own_levels_target`, `an_incomplete_held_file_has_no_target_and_the_release_keeps_its_own`, `a_comparison_stored_with_one_target_reads_it_as_the_held_sides`; `without_a_target_the_score_and_the_minimum_increase_decide`, `ui/scripts/words.test.ts`
 
 ## 5. Downloading and placing files
@@ -1252,9 +1252,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   It tests at the start, when you add a media path or change its path, and at once when a media path refuses a file. One that is not loaded (8.4) is tested once it is. A read-only one is tested again every 10 minutes. So one that turns read-only while Bowerbird runs is known without a restart.
 
-  A media path with no room for a file raises one Warning, which reads Full. It names the largest file or archive that did not fit, and closes once the path has room for it. If you set it aside, it returns for a larger file, or when the path fills up again.
+  A media path with no room for a file raises one warning, which reads Full. It names the largest file or archive that did not fit, and closes once the path has room for it. If you set it aside, it returns for a larger file, or when the path fills up again.
 
-  In Shadow, Bowerbird does not test for writing, and counts no media path as read-only. A film or show there is searched and chosen for like any other.
+  In shadow, Bowerbird does not test for writing, and counts no media path as read-only. A film or show there is searched and chosen for like any other.
   - Tests: `each_method_is_tried_in_order_and_the_first_that_works_places`; `a_clone_of_a_file_not_on_disk_yet_is_tried_again`; `a_clone_never_ready_goes_on_to_copy_file_range`; `between_datasets_of_one_pool_copy_file_range_places_it`; `a_pool_it_cannot_name_is_tried`; `a_real_placement_takes_the_hard_link`; `with_neither_it_is_placed_and_still_never_replaces`; `a_media_path_saved_with_its_filesystem_loads_and_its_file_is_left_as_it_is`; `what_an_older_build_warned_of_and_nothing_raises_now_is_closed`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_path`, `a_full_media_path_has_one_warning_until_the_file_has_room`; `in_shadow_the_folder_check_does_not_probe_and_leaves_nothing`; `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
 - **5.7** Bowerbird comes with four automations (5.52) that tag films and shows:
   - Genre, language, decade gives each genre, the original language and the decade.
@@ -1305,18 +1305,18 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - When Jellyfin or Plex sees the files under other paths than Bowerbird, its connection has path mappings. Each says which Path in Bowerbird is which Path in Jellyfin or Plex.
   - While a path mapping points into none of Plex's libraries, Plex's Connect shows a cross and says so. When a folder under that mapping changes, Activity says so too, and Plex is told of that change and the later ones once the mapping is corrected.
   - Tests: `jellyfin_is_told_the_folder_a_film_is_placed_in_and_deleted_from`; `jellyfin_down_is_told_once_it_answers`; `a_folder_refresh_names_the_folder_as_jellyfin_sees_it`; `a_failed_announce_is_retried_and_shows_as_failing_once`; `a_season_pack_is_one_folder`; `a_failure_keeps_the_changes_and_waits_longer_each_time`; `plex_rescans_the_changed_folders_in_the_sections_that_hold_them`; `a_folder_under_a_wrong_mapping_is_sent_once_the_mapping_is_corrected`; `a_test_reads_each_plex_in_the_client_state_words`; `keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other`
-- **5.10** In Shadow, Bowerbird chooses a release exactly as it would in Active and records the choice. It adds nothing to the download client and downloads no film or episode. This also holds for a release you pick and for one a search for what is missing finds.
+- **5.10** In shadow, Bowerbird chooses a release exactly as it would in active and records the choice. It adds nothing to the download client and downloads no film or episode. This also holds for a release you pick and for one a search for what is missing finds.
 
   It may still get a release's torrent file from the tracker, to tell whether the release is the file held (2.21).
 
-  Compare shows the choice. You can pick any release that Choose lists, as in Active, the choice too. Your pick takes the choice's place, and is yours as in 4.9. The film, episode and request read as they would without the choice, so a missing film reads Missing. A held file stays.
+  Compare shows the choice. You can pick any release that Choose lists, as in active, the choice too. Your pick takes the choice's place, and is yours as in 4.9. The film, episode and request read as they would without the choice, so a missing film reads Missing. A held file stays.
 
   A choice is recorded once and then waits:
   - A better release found later is recorded as a new choice in its place (4.9).
   - Search asks the trackers, for a choice you picked too. The choice waits until they answer, and only a better release takes its place.
-  - Search in Organize Library (8.40) asks the trackers for a waiting choice in the same way, but not for one you picked. So does a save on the Tuner that starts its searches (2.20).
+  - Search in Organize library (8.40) asks the trackers for a waiting choice in the same way, but not for one you picked. So does a save on the tuner that starts its searches (2.20).
   - Once a new file is on disk for everything the choice was for, the choice is dropped. The film or show is then treated like any other with that file, upgrades included.
-  - When Bowerbird starts in Active, it drops each choice, chooses again, and then downloads.
+  - When Bowerbird starts in active, it drops each choice, chooses again, and then downloads.
 
   A waiting choice is judged again once after each start, and when its profile or the file it would replace changes. Bowerbird then judges the releases it already has and searches no tracker. A choice you picked is not judged again.
   - A choice it would still take keeps waiting, with its comparison brought up to date. It lets go of episodes it no longer fills or improves.
@@ -1324,13 +1324,13 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters`; `what_a_search_in_shadow_takes_is_recorded_not_added`; `a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place`, `a_season_pack_is_picked_over_a_shadow_choice_for_each_episode`; `a_pack_takes_an_undecided_jobs_episode_and_leaves_a_chosen_one`; `a_season_choice_waits_for_the_episodes_still_without_a_file`; `a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait`; `a_want_whose_held_file_is_incomplete_reads_missing_once_its_search_took_a_release_in_shadow`; `a_saved_profile_that_rates_the_held_file_higher_ends_the_shadow_choice`, `a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice`, `a_step_stored_without_a_comparison_is_judged_again_at_start`; `a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_gone`; `a_pack_choice_shows_only_on_the_episodes_it_still_holds`, `a_kept_search_follows_bowerbirds_own_job_for_its_release`; `a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active`, `an_upgrade_choice_waits_beside_the_held_file_until_a_new_one_appears`, `a_better_release_is_a_new_choice_and_a_file_on_disk_ends_the_wait`, `a_better_release_replaces_a_pick_in_shadow_only_once_asked_for`, `an_episode_picked_in_shadow_leaves_the_others_to_better_releases`, `search_now_asks_the_trackers_while_a_shadow_choice_waits`, `search_now_on_a_show_in_shadow_covers_the_episodes_with_a_choice`, `a_search_of_many_titles_covers_a_waiting_shadow_choice_but_no_pick`
 - **5.11** Shadow's recorded choices survive a restart and an upgrade. Every choice still waits. None is recorded twice, even when Bowerbird stops in the middle of choosing.
 
-  One setting switches between Shadow and Active, and saving it restarts Bowerbird. Going to Active and back to Shadow keeps the record of every earlier choice.
+  One setting switches between shadow and active, and saving it restarts Bowerbird. Going to active and back to shadow keeps the record of every earlier choice.
 
-  A download added while Active still finishes in Shadow:
+  A download added while active still finishes in shadow:
   - It is removed when it is canceled or when its seeding rule says so (5.8).
-  - When it is stuck (5.2) or disappears, Bowerbird chooses the next release as in Active but only records it. Back in Active, that replacement is downloaded once.
+  - When it is stuck (5.2) or disappears, Bowerbird chooses the next release as in active but only records it. Back in active, that replacement is downloaded once.
   - Tests: `a_stuck_download_from_active_has_its_next_try_recorded_in_shadow`; `a_download_from_active_that_vanishes_in_shadow_has_its_next_try_recorded`; `a_cancel_in_shadow_removes_only_a_download_added_while_active`; `a_download_from_active_seeds_out_in_shadow_and_its_file_stays`; `a_saved_mode_restarts_serve_and_the_next_start_runs_in_it`; `waiting_choices_survive_a_restart_once_each_and_a_better_one_is_still_a_choice`; `a_restart_mid_round_records_the_choice_exactly_once`; `shadow_then_active_then_shadow_leaves_what_the_switch_table_says`; `shadow_picks_wait_across_restarts_and_active_decides_afresh`; `a_shadow_choice_reads_back_and_an_older_record_has_none`
-- **5.12** In Shadow, Compare sets Bowerbird's choices beside what Sonarr and Radarr grabbed. Each film or episode reads one word, from the latest choice on each side.
+- **5.12** In shadow, Compare sets Bowerbird's choices beside what Sonarr and Radarr grabbed. Each film or episode reads one word, from the latest choice on each side.
 
   Matched means both latest choices have the same release name. It also covers a grab of theirs that Bowerbird judged by that exact name and found no better than the file it held. Both sides then kept one file, and the reason is `same_as_their_file`.
 
@@ -1350,7 +1350,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   For each of their grabs of an episode, agents read which numbers its name gives: `S03E01`, a pack `S03`, `episode 149` or an air date. The page shows them only when the name gives another episode than the row's, as in `Named S03E01`.
   - Tests: `only_grabs_from_when_their_app_is_compared_are_rows`; `a_grab_is_a_row_once_its_own_first_search_has_run`; `compare_begins_once_the_import_is_in_and_a_feed_is_read`; `each_word_is_counted_newest_first`; `first_says_bowerbird_by_38m_when_its_choice_came_38_minutes_before_the_grab`; `a_season_choice_against_ten_single_grabs_of_the_same_pack_is_one_row`; `bowerbird_nothing_says_why_and_each_cause_is_counted`; `a_grab_for_a_canceled_held_film_reads_not_wanted`; `not_wanted_is_only_where_bowerbird_looks_for_nothing`; `a_grab_of_an_episode_not_yet_listed_under_a_want_taking_later_ones_reads_not_listed`; `not_listed_is_only_where_the_scope_takes_the_episode_once_listed`; `a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_choices`; `a_season_choice_beside_single_episodes_is_a_row_each`; `a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer`; `a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row`; `a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub`; `a_feed_reject_in_the_films_second_own_language_is_not_explained_as_a_dub`; `outcome_and_since_leave_rows_out`; `with_no_connection_stored_every_row_is_bowerbirds_alone`; `named_says_what_numbers_each_name_carries_and_whether_it_is_another_episode`; `named_is_absent_for_a_film`; `a_differed_row_lists_exactly_what_differs`; `an_hdr_choice_beside_their_sdr_grab_differs_by_hdr`; `a_bowerbird_choice_says_what_it_replaces`; `one_jobs_pack_rows_read_one_kind_that_agrees_with_its_comparison`; `a_held_file_with_no_comparison_reads_no_kind`; `a_comparison_covers_the_episodes_its_runs_name`; `an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_missing`; `ui/scripts/compare.test.ts`
-- **5.13** Switch to Active is the page that leaves Shadow in the web UI. Compare and Settings > Advanced open it, and so does setup's last step once it has ended setup. The one other way is Skip on setup's Import step (8.12), before a Radarr or Sonarr was given. In Active its address opens the Library.
+- **5.13** Switch to active is the page that leaves shadow in the web UI. Compare and Settings > Advanced open it, and so does setup's last step once it has ended setup. The one other way is Skip on setup's Import step (8.12), before a Radarr or Sonarr was given. In active its address opens the library.
 
   The page lists every film and show with files that do not meet its profile. A file does not meet it when a release of the best level's quality and size would replace it (2.1), with language and tracker left out. No tracker is asked. A locked film or show is not listed.
 
@@ -1358,14 +1358,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The page says how many of all films and shows with files do not meet their profile. It also says for how many films and shows something missing starts downloading, which are those with a waiting choice. Every number on the page counts films and shows, never files or episodes.
 
-  Three buttons switch to Active, and each says what happens to the files listed. What is missing downloads after each of them.
-  - Queue up upgrades: one search for each film or show listed, in the order of the list. They start 2 hours and 24 minutes apart, so ten a day. Each waits on the list of Tasks (8.43). One whose film or show was locked or removed since does nothing.
+  Three buttons switch to active, and each says what happens to the files listed. What is missing downloads after each of them.
+  - Queue up upgrades: one search for each film or show listed, in the order of the list. They start 2 hours and 24 minutes apart, so ten a day. Each waits on the list of tasks (8.43). One whose film or show was locked or removed since does nothing.
   - Lock in current quality: locks each film and show listed, a show as a whole. While a download of one of them is moving into the library (5.15), it locks none and names that one.
   - Skip upgrades: starts nothing. A better release that comes up later still replaces a file.
 
-  A switch covers the page with Switching to Active until Bowerbird has restarted and the Library is ready, and then shows the Library (8.12). A refused switch covers nothing, and the refusal stands under its button.
+  A switch covers the page with Switching to active until Bowerbird has restarted and the library is ready, and then shows the library (8.12). A refused switch covers nothing, and the refusal stands under its button.
 
-  All three drop the waiting choices over the files listed. Lock and Skip also drop every other choice that would replace a file, so nothing replaces a file at the start of Active. When every file meets its profile, one button Switch to Active stands in place of the three. Continue in Shadow opens the Library and changes nothing.
+  All three drop the waiting choices over the files listed. Lock and Skip also drop every other choice that would replace a file, so nothing replaces a file at the start of active. When every file meets its profile, one button Switch to active stands in place of the three. Continue in shadow opens the library and changes nothing.
 
   Agents read the same list with `shadow_plan`. They make the same choice with `shadow_leave`, then save the mode.
   - Tests: `the_mode_is_asked_only_where_listed`; `a_file_is_listed_exactly_when_a_release_at_the_target_replaces_it`, `at_target_says_whether_quality_or_size_falls_short`; `the_plan_lists_each_title_with_files_its_profile_would_replace`, `queue_lock_and_skip_leave_active_the_missing_and_their_own_share_of_the_upgrades`, `queued_upgrades_are_searched_ten_a_day`, `lock_changes_nothing_while_a_title_listed_is_moving_in`; `ui/scripts/switch-active.test.ts`
@@ -1373,7 +1373,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   It unpacks, checks and moves one download at a time, and the next one waits its turn. Meanwhile the other downloads keep downloading and searching.
 
-  Unpacking needs free space for what it writes, and as much again to spare, up to 1 GiB. With less, the job says "No room on Media path films: needs 20 GB, has 12 GB", the download stays, and the media path's Full Warning opens. RAR files over 4 GiB and compressed RAR sets are unpacked too.
+  Unpacking needs free space for what it writes, and as much again to spare, up to 1 GiB. With less, the job says "No room on media path films: needs 20 GB, has 12 GB", the download stays, and the media path's Full warning opens. RAR files over 4 GiB and compressed RAR sets are unpacked too.
 
   An archive that claims to hold more than ten times its own size, and more than 16 MiB, is not unpacked. Neither is a 7z archive or one with a password. Each counts as one that cannot be read. An archive that cannot be read refuses the release only if it may hold a wanted video. For example, a damaged subtitle archive beside a good video is left alone, and the job says so in one line. A video that is empty after unpacking is refused as a failed unpack.
 
@@ -1417,7 +1417,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A lone video marked `part1` is placed. So is an episode in a box set's disc folder.
   - Tests: `a_film_on_two_discs_is_placed_as_both_pieces`; `an_episode_in_pieces_or_on_one_disc_of_several_is_refused`; `whole_episodes_with_a_part_or_a_disc_in_their_name_are_placed`; `numbered_videos_not_certainly_the_whole_film_are_refused`; `a_whole_film_alone_or_beside_another_video_is_placed_alone`; `an_upgrade_in_pieces_replaces_the_held_file_only_with_both`; `a_part_2_film_on_two_discs_is_placed_as_both_pieces`; `a_disc_mark_is_cd_disc_or_dvd_with_a_number`; `placed_pieces_join_again_as_they_were_joined`; `what_a_switch_refuses_is_placed_with_it_off`
-- **5.18** In Shadow, where only Sonarr or Radarr grabbed, Bowerbird's side on Compare says why it took nothing:
+- **5.18** In shadow, where only Sonarr or Radarr grabbed, Bowerbird's side on Compare says why it took nothing:
   - Not wanted: Bowerbird looks for nothing there. There is no request, it is canceled, or it leaves the episode out. Or Bowerbird already held a file at their grab and wanted nothing better. A film or show that came in after their grab, with the file it brought, never reads Not wanted.
   - Not matched: the request still waits for its film or show to be identified.
   - Not listed: Bowerbird does not list the episode yet, and the request takes it once it does. This also covers a show Bowerbird had at their grab, when it listed the episode only later.
@@ -1429,11 +1429,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A Not seen row also shows what Bowerbird thinks of their release. Bowerbird judges the name now, with no tracker, against the file it held at their grab. The size is the grab's, or else that of the files it imported. The verdict is one of these:
   - Takes: the release meets a level and is better than that file.
   - Turned down: a rule, the levels or that file turn it down, and the verdict names which.
-  - Other Title: the name reads to another film or show.
+  - Other title: the name reads to another film or show.
   - Other episode: the name gives none of the row's episodes.
   - Size unknown: the levels have a size range, and the release's size per hour is not known. This is not a refusal by level.
   - Tests: `a_film_that_came_with_the_grabbed_file_never_reads_not_wanted`; `a_not_seen_grab_carries_bowerbirds_verdict`; `a_held_two_episode_file_is_measured_as_decide_measures_it`; `a_pack_grabbed_over_two_held_episodes_reads_one_judged_row`; `a_not_seen_row_with_no_profile_has_a_null_verdict`; `a_pack_grab_of_unknown_size_is_measured_by_the_files_it_imported`; `a_grab_of_unknown_size_with_no_import_reads_size_unknown`; `a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films`; `ui/scripts/compare.test.ts`; `compare_list_pages_through_thousands_of_judged_rows`; `an_episode_listed_after_their_grab_reads_not_listed`; `an_id_tells_when_it_was_made`
-- **5.21** In Shadow, Compare's other side says why Sonarr or Radarr did what it did.
+- **5.21** In shadow, Compare's other side says why Sonarr or Radarr did what it did.
 
   A grab of theirs gives its quality and indexer, and what found it: Feed, Search, Pick or Push. It gives its score when that is not 0.
 
@@ -1445,7 +1445,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Bowerbird reads their files every hour. A file they deleted reads No file after the next full read.
   - Tests: `the_hourly_import_keeps_each_files_cutoff_and_a_whole_read_drops_a_file_gone`; `shows_map_to_scopes_and_files`; `a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate`; `ui/scripts/compare.test.ts`
-- **5.25** In Shadow, Compare searches once for a film, episode or season pack they grabbed and Bowerbird made no choice for. It does so only when all of these hold:
+- **5.25** In shadow, Compare searches once for a film, episode or season pack they grabbed and Bowerbird made no choice for. It does so only when all of these hold:
   - They grabbed it after Compare started for that app (5.12), and within the last day.
   - Bowerbird holds a file for it now. One it still looks for is left to Bowerbird's own search.
   - Bowerbird made no choice for it in the day before their grab, or since.
@@ -1460,7 +1460,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Not seen, when every tracker answered and none listed it.
   - Otherwise the row keeps the reason it had, because a tracker did not answer.
   - Tests: `a_film_added_and_grabbed_there_reads_both_choices_after_one_poll`; `a_grab_from_before_compare_began_costs_no_tracker_call`; `a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call`; `a_search_that_lists_their_release_judges_it`; `a_list_held_at_a_time_before_the_file_judges_as_none_was_held`; `every_kept_compare_search_decodes`; `a_search_that_takes_nothing_says_why`; `a_search_no_tracker_answered_does_not_read_not_seen`; `a_film_added_and_grabbed_there_reads_both_choices_after_one_poll`
-- **5.29** In Shadow, the web UI's header reads Shadow beside the name and shows Compare in place of Activity. Shadow there is a link to Compare, except during setup, which shuts the other pages. In Active there is no Compare page.
+- **5.29** In shadow, the web UI's header reads Shadow beside the name and shows Compare in place of Activity. Shadow there is a link to Compare, except during setup, which shuts the other pages. In active there is no Compare page.
 
   Compare has a row per film or episode, with three columns: the film or show, their side, and Bowerbird's side. On a narrow screen the three stack in that order. Each side says what it chose and why, or that it chose nothing and why, with no click. A choice and a grab within an hour of each other sit on one line.
 
@@ -1520,7 +1520,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Where no two media paths share a kind, order decides nothing. Then there are no numbers and no arrows. A media path that is the only one, and takes everything, shows no glyphs and no tags.
   - The question mark beside Media paths says how the order works. It is there only with the numbers.
 
-  The editor starts with two switches, Films and Shows. One that no other media path takes stays on. Tags is one line: a chip for each entry, and Add Tag. It shows while another media path shares a kind with this one, or while it has tags. Enter, or leaving the box, adds the tag typed. Tags typed with a comma between them are one entry that needs them all. Save waits until a switch is on, and until there is a tag where 5.31 needs one.
+  The editor starts with two switches, Films and Shows. One that no other media path takes stays on. Tags is one line: a chip for each entry, and Add tag. It shows while another media path shares a kind with this one, or while it has tags. Enter, or leaving the box, adds the tag typed. Tags typed with a comma between them are one entry that needs them all. Save waits until a switch is on, and until there is a tag where 5.31 needs one.
 
   An agent makes the same changes with `settings_save`, by the order of `media_paths` and each one's `films`, `shows` and `tags`.
 
@@ -1557,7 +1557,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The job and the request's Refused list show the same.
 
-  A `below_claim` refusal shows only its line, such as "Lower Level: claimed Priority 1, 2160p, measured Priority 2, 1080p". The level the release claimed decided it, and neither file shows that.
+  A `below_claim` refusal shows only its line, such as "Lower level: claimed Priority 1, 2160p, measured Priority 2, 1080p". The level the release claimed decided it, and neither file shows that.
   - Tests: `paper_harbor_replaced_by_a_95_minute_film_is_refused_and_the_next_tried`, `a_file_with_no_audio_but_commentary_is_refused`, `a_film_in_another_language_is_decided_by_its_audio`; `an_avi_sample_is_refused_like_a_matroska_one`; `a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_again`
 - **5.45** Bowerbird keeps where each placed file came from for good, even after its job is deleted:
   - the release's name exactly as the tracker listed it, and the torrent's own name when it differs
@@ -1569,7 +1569,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A film's page shows the release's name beside the file's facts. An episode's shows behind the mark on its row.
   - Tests: `a_placed_file_keeps_where_it_came_from_after_its_job_is_pruned`, `a_placed_file_takes_its_info_hash_from_the_client_when_the_tracker_gave_none`; `a_media_file_stored_without_not_found_decodes`
 
-- **5.47** Some trackers count a download you stop as a hit and run. So a tracker can set the share from which a download must finish, as `hit_and_run_threshold` on its page. A tracker that leaves it empty uses the share on its Adapter's page. When both are empty, Bowerbird may cancel any download.
+- **5.47** Some trackers count a download you stop as a hit and run. So a tracker can set the share from which a download must finish, as `hit_and_run_threshold` on its page. A tracker that leaves it empty uses the share on its adapter's page. When both are empty, Bowerbird may cancel any download.
 
   The share is of the whole torrent, with the files Bowerbird does not want. So one episode out of a season pack can be almost done and still be under it.
 
@@ -1579,7 +1579,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A film or show also gets this mark when something for it is passed over because its media path is not loaded (8.4).
 
-  Once a day (3.7), the schedule `search_again` queues one search, a `title.search` Task (8.43), for each marked film and show whose download has ended and whose media path is loaded. The others keep the mark. One that by then wants no better file, such as a Locked one, loses the mark without a search. The mark goes once every tracker asked has answered. When a tracker does not answer, fails or cannot be searched, or when you cancel the Task, the mark stays and the next run queues the search again. A pick, a cancel and a download that fails also remove the mark.
+  Once a day (3.7), the schedule `search_again` queues one search, a `title.search` task (8.43), for each marked film and show whose download has ended and whose media path is loaded. The others keep the mark. One that by then wants no better file, such as a locked one, loses the mark without a search. The mark goes once every tracker asked has answered. When a tracker does not answer, fails or cannot be searched, or when you cancel the task, the mark stays and the next run queues the search again. A pick, a cancel and a download that fails also remove the mark.
 
   You and your agents can always stop a download that is not finished (5.15). From the share on, the dialog or the agent's plan first says "Counts as a Hit&Run on" and the tracker's name. It says so when you:
   - cancel the download
@@ -1593,12 +1593,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - It writes a file of 1 MiB in the media path's download folder, places it in the media path under a hidden name the way it places any file (5.6), and removes both.
   - It is copied when 5.6 would name it a copy.
   - It does this once for each media path. It does it again only when the media path's folder or the download folder is another one. A media path that is not loaded (8.4) is checked once it is.
-  - It checks in Shadow too. Its file is the one thing Shadow writes in a media path.
+  - It checks in shadow too. Its file is the one thing shadow writes in a media path.
   - With no download client or no download folder, or when a folder cannot be written, there is no answer, and nothing is said.
 
   The dialog that adds or edits a media path marks the download folder given there. It turns while the folder is checked. Then it is a check, a cross with the reason when there is no such folder or it overlaps a media path, or an amber mark when files will be copied. Save works all the same when files will be copied. In the table of media paths, in setup and in Settings > Storage, one that is copied into says so in amber beside its download folder.
 
-  A start raises one Warning that names those media paths. It closes when none is copied into any more. Once you dismiss it, it never comes back.
+  A start raises one warning that names those media paths. It closes when none is copied into any more. Once you dismiss it, it never comes back.
   - Tests: `a_check_answers_with_what_its_file_was_placed_as`, `a_check_removes_a_crashed_ones_files_and_no_other`, `a_folder_that_is_not_there_has_no_answer`; `a_media_path_is_checked_again_only_when_a_folder_changes`, `a_start_raises_one_warning_naming_what_is_copied`, `a_dismissed_copy_warning_never_comes_back`, `with_no_client_nothing_is_checked`, `a_media_path_not_there_is_checked_once_it_is`, `a_typed_folder_says_whether_files_would_be_copied`; `in_shadow_the_folder_check_does_not_probe_and_leaves_nothing`; `ui/scripts/folder-mark.test.ts`
 
 - **5.49** Bowerbird starts a download only when its media path has room for it. What it needs depends on how files get into that media path (5.48):
@@ -1611,25 +1611,25 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Room that downloads underway still need does not count as free. That is what is left of each to download, and its whole size again where its files will be copied. So two downloads never count on the same room.
 
-  With too little room, nothing is downloaded. The film or show page and Activity say why in one line, such as "No room on Media path films: needs 20 GB, has 12 GB". The media path's Full Warning opens (5.6).
+  With too little room, nothing is downloaded. The film or show page and Activity say why in one line, such as "No room on media path films: needs 20 GB, has 12 GB". The media path's Full warning opens (5.6).
 
   Bowerbird looks at the free space every 30 seconds. Once there is room:
   - A download that waited starts.
   - A finished download whose file did not fit, or whose archive had no room to be unpacked, is placed from the download client, for films and episodes alike. No tracker is asked, and nothing is downloaded again. The profile must still allow the release, unless you picked it. If it does not fit after all, Bowerbird waits until more is free.
-  - The Warning closes when nothing on that media path waits for room any more.
+  - The warning closes when nothing on that media path waits for room any more.
   - Tests: `room_counts_a_copy_twice_where_the_folders_share_a_disk`, `downloads_underway_claim_room_only_on_their_own_disks`; `a_release_with_no_room_waits_until_there_is`, `two_downloads_never_count_the_same_room`, `a_kept_download_is_placed_once_its_file_has_room`
 - **5.50** The form of an automation (5.52) has conditions and actions. It does its actions when its conditions hold for a film or show.
   - A condition tests one fact: film or show, genre, keyword, studio, network, country, original language, show type, status, year, rating, number of votes, a list it is on (1.43), or a tag it has. A form needs all of its conditions, or any one of them, as you choose. A form with no condition holds for every film and show.
   - A fact the source does not give meets only a condition that says "is not".
-  - At `title.enumerated` and `season.enumerated` a condition can also test what you hold: whether any of it is wanted, days since the last play, days since added, episodes played, episodes not played, episodes in the Library, total episodes and size. Episodes in the Library and total episodes count Specials, the total also episodes not out yet, and a film counts as one. A season adds whether it is ongoing, which it is until the show has ended or a later season is listed. A film or show adds whether new episodes are wanted. The numbers take "is", "at least" and "at most", the others "is" with yes or no.
+  - At `title.enumerated` and `season.enumerated` a condition can also test what you hold: whether any of it is wanted, days since the last play, days since added, episodes played, episodes not played, episodes in the library, total episodes and size. Episodes in the library and total episodes count specials, the total also episodes not out yet, and a film counts as one. A season adds whether it is ongoing, which it is until the show has ended or a later season is listed. A film or show adds whether new episodes are wanted. The numbers take "is", "at least" and "at most", the others "is" with yes or no.
   - Plays are known only of what a Jellyfin or a Plex lists (8.44), and days since the last play only when a play has a date. No condition holds on one that is not known. A condition on plays, and a test on a film or show from your library, say "No player connected" while none is, or that its sync is off, with a link to Connections. What was never played has 0 episodes played.
   - A film or show on several lists matches a condition on each of them. So does one taken off a list since (1.44).
   - The actions add tags, remove tags you name, mark for cleanup (5.54), and send a webhook (5.53). The tags to add are ones you type, and facts of the film or show, such as its genre: each of its genres is then a tag. One that would be over 40 characters as a tag (1.30) is not added, and the automation does the rest. A test and the line in Activity about the changed tags name it as not added. A list of tags in a script is read the same way, and a single tag over 40 characters in a script is an error.
   - An action does what it does when it runs, and nothing takes it back. A tag that an automation added stays when the conditions no longer hold, when the automation is changed, turned off or deleted, and when the film or show is matched to another entry.
   - A tag you added or removed on a film or show stays as you left it, whatever an automation says.
-  - Changed tags make one line in Activity. On the page of a film or show, Why these Tags says of each tag whether an automation or a person gave it.
+  - Changed tags make one line in Activity. On the page of a film or show, Why these tags says of each tag whether an automation or a person gave it.
   - Tests: `a_form_tests_each_fact`, `a_form_holds_by_all_or_any_of_its_conditions`, `a_form_adds_a_fact_as_tags`, `a_fact_too_long_for_a_tag_fails_no_run`, `a_form_is_refused_by_field`, `a_form_tests_what_is_held`, `a_form_is_refused_a_test_that_says_nothing`, `a_tag_an_automation_added_stays_whatever_becomes_of_it`, `a_persons_tags_outlast_an_automation`; `conditions_on_tags_hold_by_letters_and_digits`; `an_automation_tags_every_title_a_list_holds`; `a_persons_tags_outlast_a_match_a_refresh_and_a_new_file`, `a_refresh_logs_the_tags_and_poster_it_changed_but_keeps_a_persons_tags`; `a_film_says_what_is_held_and_played`, `a_show_and_its_seasons_say_what_is_held_and_played`, `plays_of_an_older_build_are_not_known`; `ui/scripts/conditions.test.ts`
-- **5.51** Downloads from the other trackers can be cross-seeded to a tracker. The section Cross-seeding to this Tracker on its page has `cross_seeding.enabled`, off at first. The tracker may count each one as a full download. Once a download is placed, the same release on that tracker is added to the download client over the files already there. `cross_seeding.match` says how much must be the same: Strict, as at first, or Partial.
+- **5.51** Downloads from the other trackers can be cross-seeded to a tracker. The section Cross-seeding to this tracker on its page has `cross_seeding.enabled`, off at first. The tracker may count each one as a full download. Once a download is placed, the same release on that tracker is added to the download client over the files already there. `cross_seeding.match` says how much must be the same: Strict, as at first, or Partial.
   - Bowerbird makes no search for it. It looks at what the trackers answered when the download was searched for, at what the feeds showed in the 14 days before, and at what they bring while it seeds. How long the download takes does not matter.
   - The release must have the same name and about the same size (2.21). Its torrent file is then fetched, which counts toward the tracker's daily limit.
   - Strict: every file name and size must be the same, and Bowerbird reads the files to check every byte. If anything differs, nothing is added. Nothing is downloaded again, and no library file is touched.
@@ -1652,7 +1652,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The job says what came of it. Downloads names each download's tracker, and says Cross-seed under it.
   - Cancel on Downloads works while one is checked or downloads. It removes the torrent, and with Partial its folder. The files of the first download stay, and that one seeds on. It is not added again.
   - While the download client is down, it waits, and is added once the client is back. When the tracker does not answer, or the client answers with an error or does not add it, it is tried again after 10 minutes, then after twice as long each time, up to a day. New downloads go on meanwhile. The other releases of a tracker that does not answer wait 10 minutes too. A link the tracker refuses is not asked for again.
-  - In Shadow none is added. One added before is followed to its end.
+  - In shadow none is added. One added before is followed to its end.
   - None is added when the first tracker's rule removes the download as soon as it is placed, or once the film or show is removed from the library.
 
   Only downloads that finish from now on are seeded this way. A torrent with only v2 hashes, and a magnet, are left out. It works in every download client Bowerbird uses (10.3), but qBittorrent must be 4.4 or later.
@@ -1674,7 +1674,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A tag that an automation adds or removes runs nothing. Each automation runs once and the run ends, also when two of them undo each other.
   - A script reads the film or show, its files, and the release where there is one. It reaches no network, file or setting. Bowerbird sends the webhook, and only to the automation's own URL.
   - Each script gets 2 seconds of its own. One that takes longer is stopped and does nothing, and the next one runs.
-  - A script that fails does nothing, and the step goes on. A Warning names the automation, the line and the error. It closes when the automation is saved or deleted, and until then the automation shows Failed.
+  - A script that fails does nothing, and the step goes on. A warning names the automation, the line and the error. It closes when the automation is saved or deleted, and until then the automation shows Failed.
   - An automation is saved only when its script runs and every test event passes. Beside edited code, the form it came from is kept for Reset and not checked. An agent's save is checked the same way.
 
   On the pages:
@@ -1691,8 +1691,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The private key is a secret (9.7). No page, answer, log or export shows it, and no one can set or name it.
   - You can add headers, such as a password the receiver asks for. Each value is a secret (9.7). A new address needs the values typed again. A script can add headers that are no secret. None can replace a header Bowerbird sets itself. The signature is in `X-BB-Sig`, which stands first among the headers and cannot be edited or removed.
   - A webhook is sent within about a second, after its step is stored. It holds up no step, and no answer changes one. A step that is not stored sends none.
-  - Each is sent by a Task of its own (8.43), which the pages show under the name the automation had when it was queued, also once that is deleted. It waits behind no other Task and holds back none, and one that waited while Bowerbird stopped goes out after the next start. An answer other than 2xx, a redirect, or none in 10 seconds is a failure. The automation then shows Failed, and a Warning says why.
-  - A failed webhook is sent again after 5 minutes, then after 10, and so on up to an hour apart, until it is taken. Once a webhook of an automation is taken, those of it that wait are sent at once, oldest first. Its Warning closes when a later webhook of that automation is taken, or when the automation is saved or deleted. Deleting the automation, turning it off or removing its URL drops those that wait: their tasks end as canceled, and none is sent. The line in Activity then says what was done and how many were not sent, and the question before a delete says that waiting webhooks are not sent.
+  - Each is sent by a task of its own (8.43), which the pages show under the name the automation had when it was queued, also once that is deleted. It waits behind no other task and holds back none, and one that waited while Bowerbird stopped goes out after the next start. An answer other than 2xx, a redirect, or none in 10 seconds is a failure. The automation then shows Failed, and a warning says why.
+  - A failed webhook is sent again after 5 minutes, then after 10, and so on up to an hour apart, until it is taken. Once a webhook of an automation is taken, those of it that wait are sent at once, oldest first. Its warning closes when a later webhook of that automation is taken, or when the automation is saved or deleted. Deleting the automation, turning it off or removing its URL drops those that wait: their tasks end as canceled, and none is sent. The line in Activity then says what was done and how many were not sent, and the question before a delete says that waiting webhooks are not sent.
   - In a form the URL and headers stand beside the action and go when it is removed. In code they are always shown.
   - The address can be on your own network or on the internet, with http or https. A link-local address is refused, also when a name leads there. The refusal says why.
   - Test shows what would be sent, and sends nothing.
@@ -1702,9 +1702,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Mark for cleanup marks the film, show or season the automation runs on. An automation with it, or a script with `cleanup_mark()`, is saved only when it has no other trigger than these two. The form keeps the action when another trigger is added, says at its row which two it needs, and is not saved until the trigger or the action is removed. In the menu of the actions it is off with the same words.
   - What has no file is not marked. What is marked already keeps its first date. A mark stays when the conditions no longer hold, and when a better file takes the place of the one it has.
   - A show and one of its seasons can both be marked. 5.55 says how the two are listed and approved. A show's mark leaves out its kept seasons.
-  - A mark takes Wanted off, so nothing more is searched for: no missing episode, no better file and no new episode of that season. On a whole show it takes off every season and New episodes. A running download of it is canceled. While one is being moved into the Library, the mark waits for the next run of `enumerate`.
+  - A mark takes Wanted off, so nothing more is searched for: no missing episode, no better file and no new episode of that season. On a whole show it takes off every season and New episodes. A running download of it is canceled. While one is being moved into the library, the mark waits for the next run of `enumerate`.
   - While the mark stands, the tick of the season and the New episodes of a marked show cannot be turned on, and Search and Choose are off, on a marked film too. Each says to keep it first, and the API refuses the same. Only Keep asks for it again: an import, a scan or an answer to a warning leaves the mark and what it stopped as they are.
-  - Keep ends the mark, and no automation marks it again. It wants the film or the season again, whatever was wanted before the mark, and searches for what is missing. On a show it wants the seasons that have files, and New episodes stays off until you turn it on. With no Profile, nothing is wanted until you pick one.
+  - Keep ends the mark, and no automation marks it again. It wants the film or the season again, whatever was wanted before the mark, and searches for what is missing. On a show it wants the seasons that have files, and New episodes stays off until you turn it on. With no profile, nothing is wanted until you pick one.
   - Only what is marked can be kept, and Keep stays for good, also once its files are deleted. The page says so while there is a file.
   - A mark and its approval end with the last file, however it went, and Keep stays. They also end when the film or show is matched to another entry or joined with another one, and for both seasons when an episode you hold moves from one to the other. Wanted then stays off. When a film or show is removed, its Keep goes too.
   - `title_update` keeps: `keep` for a film or show, and `seasons_kept` for seasons. `title_read` gives the marks and Keeps as `cleanup`.
@@ -1716,8 +1716,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Keep takes the row off the list (5.54). A season kept under a marked show stays on it as "Kept from cleanup", with no button. Keep on the show keeps every season, also those with their own date and Keep.
   - The page of a film or show says the same words, and a season that differs from its show as on the tab says its own. A marked season's row is amber, with Keep in it and its Wanted tick off. A marked film or whole show has an amber Cleanup row under the settings, with the Keep of all of it: only a season that differs from its show has a Keep of its own too. That row says No upgrades, unless a kept season is still wanted. The `?` beside Cleanup, and the tooltip of Keep, say that Keep is for good. The tooltip of a whole show's Keep says instead, here and on the tab, that it keeps every season. Once kept, the row says so in gray and has no button. While something waits or is approved, a Cleanup link beside Activity opens the tab. With nothing marked or kept, the page shows none of it.
   - While `cleanup.auto_approve.enabled` is on, as at first, a mark is approved by itself once it is `cleanup.auto_approve.after` old, 14 days at first. What is approved stays approved when the settings change. Both stand in Settings > Automations, under Auto-approve.
-  - In Shadow, marks and approvals work the same.
-  - Each mark, approval and Keep is an Event in Activity. A mark names its automation, and an approval the person, or Bowerbird.
+  - In shadow, marks and approvals work the same.
+  - Each mark, approval and Keep is an event in Activity. A mark names its automation, and an approval the person, or Bowerbird.
   - `cleanup_list` and `cleanup_approve` give agents the same.
   - Tests: `a_mark_is_listed_approved_and_kept`, `a_shows_approval_is_of_its_seasons_too`, `a_season_that_differs_from_its_show_has_its_own_row`, `a_season_due_before_its_show_has_its_own_row`, `a_show_says_all_that_its_approval_covers`, `a_show_with_each_season_approved_is_its_seasons`, `the_timer_approves_by_its_settings`; `only_what_is_marked_and_not_kept_is_approved`, `the_timer_approves_at_its_day_and_never_what_is_kept`, `the_timer_approves_a_show_once_with_its_seasons`, `a_row_counts_what_its_approval_covers`, `a_row_says_when_the_timer_approves_it`; `ui/scripts/words.test.ts`, `ui/scripts/cleanup-state.test.ts`
 - **5.56** Bowerbird deletes what is approved for cleanup when room is needed, and only then.
@@ -1729,8 +1729,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - An approved film or season stays whole, and its row in Activity > Cleanup says why, without a reload, while its media path is not loaded, its folder is read-only, a download of that film or season is moving into the library, or one of its files is not the size the last scan read. It also stays when none of its files can go: each is missing, a link, another film's or show's too, or holds an episode of another season. Where only some can go, those go and the rest stay.
   - A delete that fails for one file goes on with the others. Activity says that files are left, and the task names them. After a restart in the middle, nothing more of that film or season is deleted. Activity says that files are left, the limit counts only what went, and the next scan takes in what is still there.
   - When Cleanup deletes the last files of a film or show that wants nothing more, with no season wanted and New episodes off, Bowerbird removes it too. An ended show wants no new episodes, whatever its New episodes was. Activity says so, and no list or scan brings it back, as when you remove it. Bowerbird never does this when you delete the files yourself or take Wanted off.
-  - Activity > Cleanup lists what was deleted under Cleaned up, the newest on top, with its size, when and why: Low space, No room for a download, or No room to place a file, and whether files are left. Each delete is an Event in Activity. One where every file stayed is only an Event, which says that nothing was deleted.
-  - In Shadow nothing is deleted or removed. While room is needed for what is approved, its row in Activity > Cleanup says that Bowerbird moves and deletes no files in Shadow.
+  - Activity > Cleanup lists what was deleted under Cleaned up, the newest on top, with its size, when and why: Low space, No room for a download, or No room to place a file, and whether files are left. Each delete is an event in Activity. One where every file stayed is only an event, which says that nothing was deleted.
+  - In shadow nothing is deleted or removed. While room is needed for what is approved, its row in Activity > Cleanup says that Bowerbird moves and deletes no files in shadow.
   - Both settings stand in Settings > Automations, under Cleanup.
   - Tests: `only_what_room_is_needed_for_goes_and_the_first_added_first`, `nothing_goes_that_is_not_approved_or_is_kept`, `a_kept_season_stays_when_its_whole_show_is_approved`, `the_timer_approves_and_a_kept_show_keeps_every_season`, `a_download_of_another_season_holds_nothing_back`, `never_more_than_the_limit_goes`, `a_limit_of_0_deletes_nothing`, `a_delete_that_frees_nothing_does_not_stop_the_next`, `an_unread_disk_needs_no_room`, `a_changed_reason_is_told_to_open_pages`, `what_cannot_go_stays_whole_and_the_next_goes`, `a_file_another_season_needs_stays`, `a_file_of_two_titles_stays`, `the_task_judges_again`, `two_looks_at_once_queue_one_delete`, `what_is_deleted_is_no_longer_wanted`, `a_title_left_empty_and_unwanted_is_removed`, `a_person_who_deletes_the_last_files_keeps_the_title`, `a_download_or_a_file_with_no_room_deletes_too`, `in_shadow_nothing_is_deleted`, `a_delete_that_fails_part_way_says_what_went`, `a_delete_cut_short_is_ended_and_not_made_again`, `random_shelves_lose_what_the_rule_says_and_no_more`; `the_folders_short_of_room_are_named`; `ui/scripts/units.test.ts`, `ui/scripts/words.test.ts`
 
@@ -1764,21 +1764,21 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - An episode the source stops listing is no longer searched for.
   - An answer that lists no episodes changes nothing when the last answer listed some. A show whose source never listed its episodes takes that answer like any other.
   - Asked to look up one film or show, Bowerbird asks the source itself once, not its saved answer.
-  - Asked to look up every show, Bowerbird reads the saved answers. It queues one Task for each show whose request may still grow, and answers at once (8.43). Each Task ends Done or Failed, and a failed one keeps why. Asking again while they wait queues none twice.
+  - Asked to look up every show, Bowerbird reads the saved answers. It queues one task for each show whose request may still grow, and answers at once (8.43). Each task ends Done or Failed, and a failed one keeps why. Asking again while they wait queues none twice.
   - Tests: `refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went`; `a_closed_want_waiting_on_an_unreleased_episode_is_still_refreshed`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `an_answer_with_no_episodes_changes_nothing`; `a_show_whose_source_never_listed_its_episodes_is_refreshed`; `facts_age_by_release_date`; `a_film_not_out_yet_is_looked_up_daily_until_it_is_out`; `refreshing_one_title_asks_past_the_cache_once_and_every_show_does_not`; `a_show_that_still_airs_is_looked_up_daily_from_its_match_and_an_ended_one_is_not`; `an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_empty_answer`, `a_show_is_looked_up_as_often_as_it_may_change`, `a_cancel_stops_the_download_and_keeps_the_held_files`
 - **6.5** Switching to another metadata source keeps each film and show and its files. An episode on disk that the new source does not list stays too.
-  - For a show read from TheTVDB, a file on disk can carry a number that TheTVDB's aired order does not have, but another numbering does. The file then belongs to the episode of that other number, with no Warning. Every other numbering that has the number must mean the same episode, and that episode must hold no file yet.
+  - For a show read from TheTVDB, a file on disk can carry a number that TheTVDB's aired order does not have, but another numbering does. The file then belongs to the episode of that other number, with no warning. Every other numbering that has the number must mean the same episode, and that episode must hold no file yet.
     - A special can carry TMDB's number. Bowerbird asks TMDB for the show's list only when a held special needs it. TMDB's special and TheTVDB's are the same when they have the same name, no other episode in either list has that name, and they aired within 30 days of each other. A file name that gives another episode name rules it out.
     - TheTVDB's other orders, like the DVD order, count only when the file name also gives the episode's name, and no other episode of the show has that name.
     - A file whose number the aired order has is always that episode.
-  - When no other numbering settles such a file, one Warning per show names those files. It reads Not in the episode list. The files stay, whatever you answer.
-  - Never warn again closes the Warning, and Bowerbird never asks about those episodes again. Dismiss only sets it aside (7.6): it returns when the show gets another such episode.
-  - An episode the source lists later leaves the Warning at the next look-up. When none is left, the Warning closes by itself.
+  - When no other numbering settles such a file, one warning per show names those files. It reads Not in the episode list. The files stay, whatever you answer.
+  - Never warn again closes the warning, and Bowerbird never asks about those episodes again. Dismiss only sets it aside (7.6): it returns when the show gets another such episode.
+  - An episode the source lists later leaves the warning at the next look-up. When none is left, the warning closes by itself.
   - Tests: `switching_a_show_between_sources_keeps_its_title_and_says_what_it_cannot_keep`; `unlisted_parts_say_whether_the_source_ever_listed_them`, `a_special_under_tmdbs_number_joins_its_listed_episode_unless_that_holds_a_file`; `a_file_with_an_unlisted_number_is_the_one_episode_every_other_list_says`, `a_special_another_order_numbers_otherwise_is_none`; `a_special_thetvdb_has_no_number_for_is_found_in_tmdbs_list`; `switching_a_film_between_sources_keeps_its_title_and_file`
 - **6.7** For a show read from TheTVDB, Bowerbird keeps each episode's TheTVDB id. It also keeps the show's other episode orders, like the DVD order, joined to the episodes by those ids (4.13). Agents can read both on the show.
   - When TheTVDB lacks one page of a show's episodes, the pages before it are kept.
   - A show stored without them, such as one read from TMDB, gets them at its next look-up from TheTVDB. Its episodes, files and request stay as they were.
-  - A wrong TheTVDB key raises a Warning that names TheTVDB. Choosing another source for shows closes that Warning.
+  - A wrong TheTVDB key raises a warning that names TheTVDB. Choosing another source for shows closes that warning.
   - Neither the key nor its sign-in reaches a log or a page.
   - Tests: `shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_id`; `a_show_lists_every_aired_episode_with_its_tvdb_id`; `a_show_keeps_the_orders_it_has_by_episode_id`; `a_show_stored_without_episode_ids_gains_them_and_orders_and_keeps_its_files`; `a_wrong_key_raises_a_warning_naming_thetvdb`; `a_refused_token_signs_in_again`; `a_missing_page_of_episodes_keeps_the_pages_before_it`; `a_title_and_a_part_stored_before_episode_ids_read`; `a_show_stored_from_skyhook_reads`; `a_warning_closes_once_no_call_goes_to_its_source`
 - **6.8** A request for a show whose source lists no episode yet reads Not out yet, on its page and on Wants. It never reads done, even if the show has ended.
@@ -1786,25 +1786,25 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_show_listing_no_episode_reads_unreleased`; `new_episodes_only_on_a_running_show_is_never_done`; `ui/scripts/words.test.ts`; `a_whole_show_matched_before_any_episode_takes_the_first_ones_listed`; `a_title_listing_nothing_takes_its_first_parts_as_before_or_later`; `a_name_is_not_listed_when_the_scope_would_take_what_the_title_lacks`; `a_feed_release_not_listed_yet_looks_the_show_up_hourly_until_it_is_and_is_chosen`
 - **6.14** By default, films and shows come through a relay, which needs no key of yours. Through it, films come from TMDB and shows from TheTVDB. Bowerbird asks one relay address, and never another relay in its place. The project's relay is the default, Reset puts it back, and you may set your own relay's address instead. A source you saved stays.
   - When the relay refuses or does not answer, Bowerbird asks TMDB or TheTVDB itself, if you set that source's key.
-  - Without that key, your films and shows keep what they have. You get one Warning, which names the relay and why it refused.
+  - Without that key, your films and shows keep what they have. You get one warning, which names the relay and why it refused.
   - A relay that does not serve TMDB or TheTVDB counts as refusing. Its refusal never makes a film or show read as not found.
   - No key of yours and no sign-in goes to a relay.
   - With the address empty, the relay cannot be used. Set your own keys and pick TMDB or TheTVDB instead.
   - Settings > Metadata ends with a credit and the logo of each source in use. The last step of setup shows the logos of TMDB and TheTVDB. The page of a film or show has one line, which names both and links to them. No other page or dialog shows a credit. A relayed source gets the credit the relay gives for it.
   - Settings > Metadata has one Relay switch, on by default. It is on when films or shows use the relay.
   - Turned on, both use the relay, and the page shows its address and not the key boxes.
-  - Turned off, films use TMDB and shows use TheTVDB. The page then shows a box for each key, saved as Secrets, and not the relay's address.
+  - Turned off, films use TMDB and shows use TheTVDB. The page then shows a box for each key, saved as secrets, and not the relay's address.
   - The TMDB box reads required while no TMDB key is set. The TheTVDB box reads required while shows use TheTVDB with no key.
   - Every `tmdb` and `tvdb` setting is on that page, TMDB's rate limit and TheTVDB's PIN included.
   - The page can delete the metadata caches, after it asks. They hold what the sources and the relay answered, for up to a day. Every film and show is then due (6.15). The question says so. A delete that fails shows its error in the question, which stays open.
   - Tests: `a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_it`, `a_refusing_relay_waits_its_retry_after_then_the_own_key`, `each_refusal_of_the_relays_own_goes_on_to_the_own_key`, `a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found`; `a_fresh_instance_uses_the_project_relay_address`, `reset_sets_the_relay_address_back_to_the_project_one`, `an_own_relay_address_is_asked_like_the_project_one`, `a_refused_relay_falls_back_to_the_own_key_not_to_another_address`, `an_empty_relay_address_asks_no_relay`; `the_project_relay_address_is_spelled_once`
 - **6.15** The `metadata_refresh` schedule looks films and shows up again at a steady pace, however many are due (6.3).
-  - Each run queues one `title.refresh` Task for each film and show that is due. These are background Tasks, so no page shows them (8.43). One that waits already is not queued twice, and a restart drops none.
+  - Each run queues one `title.refresh` task for each film and show that is due. These are background tasks, so no page shows them (8.43). One that waits already is not queued twice, and a restart drops none.
   - Look-ups go one at a time, and at most one starts each second. A slow source makes the run slower, and its own limit always holds. The first look-ups of films and shows a scan or an import brought keep the same pace and go first (8.6).
   - A look-up takes a saved answer when there is one. Through the relay it is one call. With your own keys, a film is one call to TMDB, and a show is one call to TheTVDB and one for each page of each of its episode orders.
   - What is due most often goes first, and then what has waited longest.
   - A film or show stored without the facts that conditions read (5.50) is due at once, whatever its age. A removed one is left out.
-  - A failed look-up keeps what is stored, and its Task keeps why. Only when the source answers that it does not know the film or show does the Task wait a day, then two, up to a week. After any other failure it runs again in 5 minutes: no answer, an error or a refusal, a show answered with no episodes, or an error of Bowerbird's own database. Each such failure in a row adds 5 minutes, up to an hour, and the first good answer ends the wait. The two waits count apart. One the source never answered for is no failed look-up: Bowerbird was leaving the source alone, its daily quota was spent, it asked Bowerbird to wait, or a page in front of the relay came back (6.18). This holds for the relay and for your own key. It is tried again when that wait ends, or after an hour when no end is known.
+  - A failed look-up keeps what is stored, and its task keeps why. Only when the source answers that it does not know the film or show does the task wait a day, then two, up to a week. After any other failure it runs again in 5 minutes: no answer, an error or a refusal, a show answered with no episodes, or an error of Bowerbird's own database. Each such failure in a row adds 5 minutes, up to an hour, and the first good answer ends the wait. The two waits count apart. One the source never answered for is no failed look-up: Bowerbird was leaving the source alone, its daily quota was spent, it asked Bowerbird to wait, or a page in front of the relay came back (6.18). This holds for the relay and for your own key. It is tried again when that wait ends, or after an hour when no end is known.
   - Deleting the metadata caches (6.14) makes every film and show due once, but a removed one. A wait after a failed look-up ends with it. Nothing is looked up until the next run.
   - A removed film is looked up once its facts are over 180 days old, whatever its release date. It leaves no line in Activity, and it stays removed. A removed show is not looked up. Its text is dropped instead (6.16).
   - Posters are not stored. The browser loads them from the source.
@@ -1823,9 +1823,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **6.18** Bowerbird follows the pace and the paths each relay gives, and leaves a relay alone when the relay asks for that. While it does, your own key answers if you set it (6.14).
   - Pace: Bowerbird reads the pace and paths at the first call after a start, and again when the relay says they expire. The last ones read hold through a restart while the relay is down.
   - A relay that gives no pace is asked at most 120 times a minute, 20 at once. A relay that lists no paths is asked for any path. Otherwise Bowerbird never asks for a path the relay does not serve.
-  - Too old: a relay may say this Bowerbird is too old. It is then not asked until you update Bowerbird or the relay changes the version it asks for. If the relay only refused a call, it is asked again after a day. You get one Warning, which says to update Bowerbird or set your own keys.
+  - Too old: a relay may say this Bowerbird is too old. It is then not asked until you update Bowerbird or the relay changes the version it asks for. If the relay only refused a call, it is asked again after a day. You get one warning, which says to update Bowerbird or set your own keys.
   - Busy: a relay may answer 503 and say when to ask again. Bowerbird waits that long, but never more than 5 minutes. A relay busy with searches still gets look-ups, and the other way around.
-  - Not the relay: a 403, 404 or 5xx page that is not the relay's own comes from something in front of it. So does one with no body. That address is not asked for 5 minutes. Each further such page in a row adds 5 minutes, up to 60. An answer from the relay itself, or a restart, starts again at 5. Without your own key, the one metadata Warning says so. The page itself is never shown.
+  - Not the relay: a 403, 404 or 5xx page that is not the relay's own comes from something in front of it. So does one with no body. That address is not asked for 5 minutes. Each further such page in a row adds 5 minutes, up to 60. An answer from the relay itself, or a restart, starts again at 5. Without your own key, the one metadata warning says so. The page itself is never shown.
   - Silent: an answer that stops part way is asked for again on a new connection. For a day after that, each answer from that relay comes on a new connection.
   - Tests: `a_served_pace_is_the_addresss_rate_limit`, `a_served_per_day_once_spent_sends_the_days_calls_to_the_own_key`, `the_document_is_fetched_again_after_keep_secs_and_its_new_pace_holds`, `a_document_kept_from_before_a_restart_holds_while_the_relay_is_down`, `with_no_document_the_built_in_defaults_hold`, `a_path_the_document_does_not_serve_is_never_called`, `a_relay_that_says_bowerbird_is_too_old_is_not_asked_again_and_one_warning_says_so`, `a_min_version_above_bowerbird_warns_with_no_call_and_a_lower_one_asks_again`, `a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again`, `an_answer_from_the_file_cache_leaves_too_old_open`, `a_refused_own_key_raises_its_own_warning_beside_too_old`, `an_edge_page_holds_the_address_and_the_own_key_answers`, `a_restart_ends_the_stop_after_an_edge_page`, `a_relay_held_back_beside_a_refused_own_key_is_asked_again_when_its_stop_ends`, `a_relay_that_failed_beside_an_own_key_held_back_is_a_failed_lookup`, `an_edge_page_with_no_own_key_is_the_one_metadata_warning_and_is_never_shown`, `a_search_503_pauses_searches_alone_and_at_most_five_minutes`; `a_silent_relay_answer_is_asked_again_and_each_answer_after_gets_a_new_connection`, `a_relay_query_goes_out_in_one_order_whatever_the_callers`, `an_answer_of_the_relays_own_makes_the_next_edge_page_a_first_one`, `a_call_is_held_back_unless_the_source_answered_for_the_title`, `a_spent_quota_holds_a_call_back_until_it_resets`; `a_served_path_takes_only_its_query_names`, `each_edge_page_in_a_row_adds_five_minutes_up_to_an_hour`, `a_min_version_above_this_bowerbird_refuses_it`; `ui/scripts/words.test.ts`
 - **6.19** A relay answers in one format, its own. One call then brings a whole film or show with every episode order, and one call brings a search. A film or show reads the same as with your own key.
@@ -1869,45 +1869,45 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - each tracker that could not be asked, named once
   - how many trackers were asked, counting only those that answered
   - Tests: `a_search_under_an_unknown_profile_sends_the_part_back_to_missing`; `a_miss_says_how_many_releases_why_and_what_the_best_lacked`; `a_miss_says_how_many_indexers_were_asked`
-- **7.4** Bowerbird calls each tracker and metadata source at a limited pace. It calls a tracker no more times a day than you allow, and a restart does not reset that count. A service may be down, refuse its key or ask Bowerbird to slow down. Bowerbird then waits and tries again later. A lasting problem raises one Warning, which says what is wrong and closes when the service works again. After a restart, work in progress picks up where it stopped.
-  - Tracker, at once: a tracker raises a Warning when it refuses its key, or when its Adapter no longer understands its site. That Warning always says the latest failure, and stays the same Warning.
-  - Tracker, after an hour: a tracker reads Not answering while its feed checks and searches go unanswered. After an hour of that it raises a Warning. An answer that breaks off part way counts as no answer.
-  - Tracker, after a day: a tracker that answers every call with 429 or 503 is asking Bowerbird to wait. After a day of that it raises the same Warning. A spent daily quota does not count. The tracker's first real answer closes the Warning.
+- **7.4** Bowerbird calls each tracker and metadata source at a limited pace. It calls a tracker no more times a day than you allow, and a restart does not reset that count. A service may be down, refuse its key or ask Bowerbird to slow down. Bowerbird then waits and tries again later. A lasting problem raises one warning, which says what is wrong and closes when the service works again. After a restart, work in progress picks up where it stopped.
+  - Tracker, at once: a tracker raises a warning when it refuses its key, or when its adapter no longer understands its site. That warning always says the latest failure, and stays the same warning.
+  - Tracker, after an hour: a tracker reads Not answering while its feed checks and searches go unanswered. After an hour of that it raises a warning. An answer that breaks off part way counts as no answer.
+  - Tracker, after a day: a tracker that answers every call with 429 or 503 is asking Bowerbird to wait. After a day of that it raises the same warning. A spent daily quota does not count. The tracker's first real answer closes the warning.
   - A feed check that meets such a pause has not failed. It reads Waiting, with the time the pause ends.
-  - A 4xx error page is an answer, except 408 and 429. A 401 or 403 means a refused key. Any other one means the Adapter no longer understands the site. A 408 or a 5xx page counts as no answer, unless it asks Bowerbird to wait.
+  - A 4xx error page is an answer, except 408 and 429. A 401 or 403 means a refused key. Any other one means the adapter no longer understands the site. A 408 or a 5xx page counts as no answer, unless it asks Bowerbird to wait.
   - During a sign-in, a 401 or 403 means a refused password, which Bowerbird holds (3.22).
   - A refused key, token, or user name and password reads Unauthorized everywhere: from a tracker, the download client, Prowlarr, Radarr, Sonarr, Jellyfin or Plex. What the site itself said goes to the log.
   - A browser check in front of a site is not a refused key. It shows as the check it is.
   - A call with no answer reads as one word and the host, such as `connection_closed · tracker.example`. A page shows plain words and the host instead, such as "connection dropped by tracker.example". The other words are `timed_out`, `refused`, `tls_failed` and `dns_failed`. A cause with no word of its own keeps its own text. An answer that cannot be decoded reads `unreadable_body`. The full cause goes to the log.
-  - The download client raises a Warning when it has no address, stops answering, refuses its login, or fails at its own work, like a full disk.
-  - Metadata source: a source raises a Warning when it does not answer, refuses, has no key set, or asks Bowerbird to wait.
-  - At a start, the download client and each metadata source get time to come up. A first call with no answer is tried again after 5, 10, 20 and 40 seconds, and only then raises a Warning. A refusal, a missing key or a request to wait raises it at once.
+  - The download client raises a warning when it has no address, stops answering, refuses its login, or fails at its own work, like a full disk.
+  - Metadata source: a source raises a warning when it does not answer, refuses, has no key set, or asks Bowerbird to wait.
+  - At a start, the download client and each metadata source get time to come up. A first call with no answer is tried again after 5, 10, 20 and 40 seconds, and only then raises a warning. A refusal, a missing key or a request to wait raises it at once.
   - Tests: the rate limiter's, as for invariant 4 in [docs/invariants-tests.md](docs/invariants-tests.md); `a_script_error_is_failing`; `a_failing_indexer_leaves_the_others_working`; `a_page_failing_the_contract_fails_closed_with_its_reason`; `a_release_waits_out_a_client_that_does_not_answer`; `a_download_the_client_stops_on_its_own_error_waits`; `a_refusing_source_raises_one_warning_that_its_next_answer_closes`; `a_client_down_at_each_call_is_waited_out_and_loses_nothing`; `a_tracker_unanswered_for_an_hour_raises_one_warning_its_first_answer_closes`; `a_tracker_with_no_feed_whose_searches_fail_reads_unanswered`, `a_tracker_that_refuses_every_search_for_a_day_raises_one_warning`, `a_feed_whose_site_asks_for_a_pause_waits_and_warns_after_a_day`; `a_refused_connection_names_its_cause_but_not_the_key`, `a_search_cut_mid_body_is_a_failed_call`, `ui/scripts/words.test.ts`; `a_4xx_page_is_an_answer`; `a_sign_in_steps_4xx_page_is_an_answer`, `a_challenge_page_reads_as_challenge_not_a_refused_key`, `a_sign_in_answered_with_a_challenge_page_stops_as_a_challenge`; `a_link_answering_a_challenge_is_retried_not_refused`; `a_metadata_source_down_at_a_start_warns_only_after_the_tries`, `a_refusal_at_start_is_a_warning_at_once`, `only_the_first_call_after_a_start_is_tried_again`, `an_unusable_source_at_start_is_tried_once`, `a_source_asking_to_wait_at_start_is_a_warning_at_once`, `a_first_search_at_a_busy_relay_is_refused_at_once`; `a_client_that_answers_a_moment_after_a_start_raises_no_warning`, `a_client_that_never_answers_after_a_start_is_one_warning_after_the_tries`, `a_refused_login_at_start_is_a_warning_without_the_tries`, `an_unreadable_list_is_an_answer_marked_down`; `an_open_failing_warning_follows_the_latest_failure`; `a_film_goes_from_wanted_to_placed_across_a_restart`, `a_turned_down_link_marks_the_indexer_failing_until_it_is_removed`; `one_warning_follows_the_client_from_off_to_down_to_refused_until_it_answers`
 - **7.5** When nothing has been found long after a film or episode came out, Bowerbird asks if you still want it. The request stays open until you answer.
   - Long is 180 days unless you change `schedules.ask_if_still_wanted_after`. That time must also have passed since the request was matched, and since you last chose Keep looking.
   - The question goes away by itself if the film or episode turns up.
   - Tests: `a_want_long_out_with_nothing_found_asks_if_still_wanted`; `a_still_wanted_warning_closes_when_it_no_longer_applies`; `a_month_of_finding_nothing_keeps_one_job_per_part`
-- **7.6** Open questions and problems are Warnings, listed on Settings > Warnings. While at least one is open and not set aside, Settings in the header shows how many, in red, and opens the Warnings page. With none, Settings opens its first page and shows no number. No other header entry shows a number.
-  - You can set a Warning aside without answering it. Its Dismiss does that at once. Dismiss all sets every open Warning aside in one step.
-  - A Warning set aside does not count and leaves the list. It returns when its problem comes back, changes or grows. The one about copied files never returns (5.48).
-  - The Dismissed tab lists the Warnings set aside. Each one can be restored there.
-  - Each Warning has its own row: what it is about, what was found, when it was raised, its answers and its Dismiss. What was found is never empty. For files, it names the first three and says when there are more.
+- **7.6** Open questions and problems are warnings, listed on Settings > Warnings. While at least one is open and not set aside, Settings in the header shows how many, in red, and opens the Warnings page. With none, Settings opens its first page and shows no number. No other header entry shows a number.
+  - You can set a warning aside without answering it. Its Dismiss does that at once. Dismiss all sets every open warning aside in one step.
+  - A warning set aside does not count and leaves the list. It returns when its problem comes back, changes or grows. The one about copied files never returns (5.48).
+  - The Dismissed tab lists the warnings set aside. Each one can be restored there.
+  - Each warning has its own row: what it is about, what was found, when it was raised, its answers and its Dismiss. What was found is never empty. For files, it names the first three and says when there are more.
   - Tests: `a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back`; `a_dismissed_file_gone_shows_again_when_another_file_goes`; `all_open_warnings_are_dismissed_at_once_and_one_is_restored`
-- **7.9** The top of every page, under the top menu, shows only hard errors. A hard error means Bowerbird cannot do its work until a person fixes something. Everything else is a Warning (7.6). Each hard error has a line that names what is broken and links to the settings that fix it. When several lead to the same page, only the first shows. During setup the line links to the step that sets the same thing, and to nothing when no step does. Agents read the same list, apart from the Warnings. A page that already shows an error leaves its line out: Downloads for a download client that has an address, Warnings for errors that have a Warning it lists, and setup for a client with no address yet or no tracker on. Dismissing the Warning does not clear the error, so its line then stays on the Warnings page too. Until onboarding is finished, only errors with a Warning or a Config file behind them show. There are five hard errors:
-  - The download client is off, does not answer or refuses the sign-in. The line says which. A client that answers but stopped a download is only a Warning.
+- **7.9** The top of every page, under the top menu, shows only hard errors. A hard error means Bowerbird cannot do its work until a person fixes something. Everything else is a warning (7.6). Each hard error has a line that names what is broken and links to the settings that fix it. When several lead to the same page, only the first shows. During setup the line links to the step that sets the same thing, and to nothing when no step does. Agents read the same list, apart from the warnings. A page that already shows an error leaves its line out: Downloads for a download client that has an address, Warnings for errors that have a warning it lists, and setup for a client with no address yet or no tracker on. Dismissing the warning does not clear the error, so its line then stays on the Warnings page too. Until onboarding is finished, only errors with a warning or a config file behind them show. There are five hard errors:
+  - The download client is off, does not answer or refuses the sign-in. The line says which. A client that answers but stopped a download is only a warning.
   - No media path is set, or every one is not loaded (8.4) or is read-only.
   - There are media paths, but none takes films or none takes shows. The line names which.
   - No tracker is on, or every tracker that is on is invalid, failing or not answering. The line says which: no tracker is turned on, or no tracker is working.
-  - A Config file does not load, so nothing in it is used. Each such file has its own line, with its name and the reason, and hides no other line. A tracker that is switched off, or whose key is not set yet, gets no such line. While the library's file does not load, the line for no media path is left out, and onboarding does not open again.
+  - A config file does not load, so nothing in it is used. Each such file has its own line, with its name and the reason, and hides no other line. A tracker that is switched off, or whose key is not set yet, gets no such line. While the library's file does not load, the line for no media path is left out, and onboarding does not open again.
   - Tests: `a_working_instance_has_none_whatever_its_warnings`; `nothing_set_is_a_hard_error_with_no_warning`; `the_client_unavailable_is_a_hard_error_naming_its_warning`; `the_client_hard_error_carries_its_warnings_client_state`; `a_hard_error_stands_and_says_so_once_its_warnings_are_dismissed`; `a_client_that_answers_but_stopped_a_download_is_no_hard_error`; `every_media_path_absent_or_read_only_is_a_hard_error`; `every_tracker_on_failing_is_a_hard_error`; `no_tracker_on_and_every_tracker_invalid_are_different_errors`; `an_invalid_tracker_counts_as_on_unless_its_file_says_off`; `a_library_that_does_not_load_is_a_hard_error_beside_the_others`; `a_config_file_of_any_kind_that_does_not_load_is_a_hard_error`; `a_tracker_switched_off_or_with_no_key_yet_is_no_hard_error`; `ui/scripts/banner-lines.test.ts`; `a_library_that_takes_no_shows_loads_with_a_hard_error_naming_them`
-- **7.10** A Warning shows what you can do about it on its own row.
+- **7.10** A warning shows what you can do about it on its own row.
   - A media path that is not loaded (8.4) offers Scan. When its folder reads but holds none of its files, it offers The files are really gone instead. That asks you to confirm, and then marks them gone.
   - A file that is incomplete, too short or unreadable offers Choose for its film or episode, beside Want it again (8.38).
-  - A Warning fixed on another page has a button that opens it. This covers a download client with no address, files not imported, password sign-in, OIDC that allows no one, and a setting that is needed (9.12).
-  - The Warning about an unreadable file reads Unreadable, the word its card uses.
-  - The page of a film or show shows a gone or incomplete file too. A gone file links to its Warning, and an incomplete one offers Want it again when it can be asked for.
-  - Agents get every open Warning about a request's film or show from `warning_list` with `want_id`. That includes a Warning that a file is gone, which names no request itself.
-  - With a Warning about a gone or incomplete file, agents also get the open request and its state.
+  - A warning fixed on another page has a button that opens it. This covers a download client with no address, files not imported, password sign-in, OIDC that allows no one, and a setting that is needed (9.12).
+  - The warning about an unreadable file reads Unreadable, the word its card uses.
+  - The page of a film or show shows a gone or incomplete file too. A gone file links to its warning, and an incomplete one offers Want it again when it can be asked for.
+  - Agents get every open warning about a request's film or show from `warning_list` with `want_id`. That includes a warning that a file is gone, which names no request itself.
+  - With a warning about a gone or incomplete file, agents also get the open request and its state.
   - Tests: `a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed`; `an_open_wants_deleted_episode_is_fetched_only_once_wanted_again`
 - **7.11** A Refused list holds only the releases still refused. The page of a film or show has one, and a job has one for itself.
   - On the page of a film or show, Forget and search on a row clears that release, and the request searches. Forget and search again, once you confirm, clears every row and searches.
@@ -1918,9 +1918,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Waits on #14: a local run, by hand
 - **7.14** Failed means something unexpected happened. A search that takes nothing is no failure. Activity and the film's or show's history say what a search came to:
   - Nothing found: the trackers that answered listed nothing. A request that is still looking reads Nothing found yet.
-  - None fits: they listed releases, and none was acceptable. That history then names the closest release, with its quality and size. That release reads In Library when a held file came from it.
+  - None fits: they listed releases, and none was acceptable. That history then names the closest release, with its quality and size. That release reads In library when a held file came from it.
   - Failed: no tracker answered, or there was an error. A job that fails later, like a download the client refuses, also reads Failed, with its reason.
-  - When one tracker fails and another answers, the search is not Failed. It names the tracker it could not ask. That tracker's own fault shows on its row, and as its Warning (7.4).
+  - When one tracker fails and another answers, the search is not Failed. It names the tracker it could not ask. That tracker's own fault shows on its row, and as its warning (7.4).
   - The page of a missing film shows the word, with the time of its last search below it. The page of a show with a missing episode shows the word after that time. It shows neither when the show was never searched. When its last search took a release or still runs, it shows only the time, and only while an earlier search of a missing episode took nothing. So a job that failed or was canceled never reads Nothing found yet. A search still running is dated no earlier than its job, so Searching never stands beside an older time.
   - Agents get the word as `outcome`, on the job and on the request's last search.
   - A feed whose tracker has spent its daily quota has not failed. It reads Quota spent, with the time of the reset. Searches leave feeds their share of the quota (3.39).
@@ -1964,7 +1964,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A file has one warning, however many scans find it wrong. A warning you dismiss is not raised again while the file stays as it is, unless another file of the same film or show is found wrong. The warning closes when a later scan reads the file fine, or when the file is gone from disk.
 
-  A film with no request shows the wrong file's word as its state, such as Unreadable, instead of In Library.
+  A film with no request shows the wrong file's word as its state, such as Unreadable, instead of In library.
 
   A file Bowerbird is placing while the scan runs is left to the placement, which records it once. So is a file it was placing when it stopped.
   - Tests: `every_way_a_file_is_recorded_reads_its_resolution`, `a_files_resolution_is_its_pictures`, `a_file_recorded_without_a_resolution_says_why`; `a_placed_file_keeps_its_releases_source`, `a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links`, `a_later_import_drops_no_source`, `a_confirmed_folder_brings_in_everything_that_was_missing_under_it`; `adopts_film_folders_and_lists_the_rest`; `a_want_reuses_the_title_a_scan_adopted`; `an_incomplete_file_raises_one_warning_until_it_is_gone`; `a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed`; `an_unreadable_library_file_is_not_whole_until_a_read_works`; `an_imported_film_that_never_finished_is_fetched_again_under_its_profile_or_the_askers`, `a_canceled_want_leaves_the_broken_files_warning_until_fetched_gone_or_whole`; `ui/scripts/words.test.ts`; `a_scan_while_a_file_is_placed_leaves_it_to_the_placement`; `headers_that_state_a_color_prove_hdr_and_silent_ones_leave_the_name`; `held_files_are_read_for_their_hdr_once_each`, `a_held_file_whose_read_finds_nothing_is_not_opened_again`, `a_scan_reads_every_held_file_that_needs_its_headers`, `a_scan_stopped_half_way_keeps_what_it_read_and_the_next_reads_the_rest`; `a_held_file_is_read_again_only_when_its_size_or_modified_time_changed`, `the_first_scan_by_another_header_reader_reads_every_held_file_once`, `a_new_build_with_the_same_header_reader_reads_no_held_file`, `a_failed_read_is_tried_at_every_scan_and_warns_once_from_the_second`, `a_held_file_that_will_not_open_warns_and_starts_no_search`, `a_file_not_read_says_why_and_one_that_would_not_open_or_parse_is_tried_again`; `every_reader_compares_with_the_held_file_as_it_is_stored`; `paper_harbor_holding_a_95_minute_film_warns_once_and_keeps_it`, `kingdom_of_heaven_directors_cut_35_percent_over_raises_nothing`, `a_film_in_pieces_is_compared_as_its_pieces_together`, `a_film_bowerbird_places_58_percent_over_warns_at_placement`, `half_again_or_more_is_longer`; `a_restart_while_unpacking_verifying_or_placing_places_the_episode_once`; `a_scan_takes_an_episodes_hdr_from_its_headers_and_first_frame_else_from_its_name`
@@ -1974,7 +1974,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A scan never writes to the library. A new file of a film or show in the library joins it. Any other waits on the Import tab (8.8).
 
-  Each media path's scan is one Task (8.43), and scans of different media paths run at the same time. A scan you ask for answers at once and goes on in the background. Asked for again while it waits or runs, it starts nothing. Setup's Scan step (8.12) and a media path just added each ask for its first scan, and it runs once. Each media path shows its last scan when that scan ends. While one runs, `media_path_list` and the live updates say how many video files it found. Once it has listed every folder, they also say how many of them it is done with.
+  Each media path's scan is one task (8.43), and scans of different media paths run at the same time. A scan you ask for answers at once and goes on in the background. Asked for again while it waits or runs, it starts nothing. Setup's Scan step (8.12) and a media path just added each ask for its first scan, and it runs once. Each media path shows its last scan when that scan ends. While one runs, `media_path_list` and the live updates say how many video files it found. Once it has listed every folder, they also say how many of them it is done with.
 
   A scan that finds no file missing takes files in a few hundred at a time, so pages answer in between. A scan stopped part way keeps what it took in. The next scan takes in the rest.
   - Tests: `run_now_does_the_work_each_schedule_names`; `library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_runs`; `the_library_is_scanned_when_onboarding_timed_it`; `what_a_person_settles_stays_settled`; `a_media_path_added_is_scanned_at_once`, `a_start_scans_a_media_path_never_scanned`, `an_added_media_path_scanned_while_it_is_probed_is_scanned_once`, `only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched`; `adopts_film_folders_and_lists_the_rest`; `a_scan_lists_what_no_title_has_and_takes_in_what_one_has`; `a_scan_an_upgrade_and_a_removal_change_only_their_own_files`; `each_chunk_is_committed_before_the_next`, `a_scan_stopped_between_chunks_leaves_the_rest_to_the_next`, `a_scan_counts_the_files_it_is_done_with_against_all_it_found`, `a_file_an_upgrade_replaced_during_a_chunked_scan_is_not_adopted_again`
@@ -1984,7 +1984,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A scan lists what it cannot recognize on the Import tab, each with its reason (8.27). For example, a folder reads Titles below when it has no video of its own but its folders hold a video, a disc or a season. This happens when a media path is set one level too high.
   - Tests: `identifies_films_on_disk`; `reads_show_folders`; `reads_an_nfo`; `identifies_films_by_what_they_carry`; `a_film_its_name_cannot_place_is_placed_by_what_it_carries`; `adopts_film_folders_and_lists_the_rest`; `an_id_in_a_folder_name_is_its_own_title`; `a_plain_folder_never_joins_the_title_of_an_id_folder`; `a_named_or_tagged_film_in_a_shows_media_path_is_outside_a_show_folder`; `a_loose_video_in_a_shows_media_path_is_outside_a_show_folder`; `a_folder_of_title_folders_is_listed_as_titles_below`
-- **8.4** When a scan finds a file gone, it asks if you want the file again or want the film or show removed. It is not downloaded again until you answer; 3.3 says what happens to the other files. Until then, a request that covers the file reads Missing instead of In Library.
+- **8.4** When a scan finds a file gone, it asks if you want the file again or want the film or show removed. It is not downloaded again until you answer; 3.3 says what happens to the other files. Until then, a request that covers the file reads Missing instead of In library.
 
   These files are not gone, or are new:
   - A file that was moved or renamed keeps its record.
@@ -2000,7 +2000,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A download that was already running finishes and waits. It keeps seeding, and is neither failed nor refused.
   - You get one warning, Media path not loaded, which names the media path.
 
-  Only a scan looks at it again. One runs when Bowerbird starts, once it has created the missing folder of a media path that never held a file. One runs when the schedule `library_scan` is due (every 6 hours by default), and when you press Scan in the Library or on the warning. One also runs at once when the folder reads but none of its files is found, since they may have new names. When the scan finds the media path loaded, the warning closes and the downloads that waited are placed. Each film or show that a release was passed over for is marked `search_again`, and that schedule searches for it (5.47).
+  Only a scan looks at it again. One runs when Bowerbird starts, once it has created the missing folder of a media path that never held a file. One runs when the schedule `library_scan` is due (every 6 hours by default), and when you press Scan in the library or on the warning. One also runs at once when the folder reads but none of its files is found, since they may have new names. When the scan finds the media path loaded, the warning closes and the downloads that waited are placed. Each film or show that a release was passed over for is marked `search_again`, and that schedule searches for it (5.47).
 
   When the folder reads and none of its files is there, the warning shows The files are really gone in place of Scan. If you really deleted every file, it marks them gone. Any smaller number needs no answer.
 
@@ -2015,9 +2015,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A film or episode has two files and you keep the other one with Keep this (8.48).
   - You delete the files of a season you no longer want (1.41).
   - Cleanup deletes what is approved when room is needed (5.56).
-  - A Partial cross-seed writes an edge piece into a download whose file in the library is a hard link to the same bytes (5.51).
+  - A partial cross-seed writes an edge piece into a download whose file in the library is a hard link to the same bytes (5.51).
 
-  In Shadow only the first and the last can happen, for a download or a cross-seed added while Active (5.11, 5.51). The four after the first are refused when they would move or delete a file, and Cleanup deletes nothing.
+  In shadow only the first and the last can happen, for a download or a cross-seed added while active (5.11, 5.51). The four after the first are refused when they would move or delete a file, and Cleanup deletes nothing.
 
   Bowerbird deletes nothing on a media path that is not loaded (8.4). It keeps a file it cannot prove is that film's or episode's own, and points it out to you. It also keeps a file another film or show uses.
 
@@ -2025,9 +2025,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A file with two episodes may arrive while one of them has its own file. The double file is taken for that episode once its own file goes.
 
-  A removal does only what you were shown. If the setting changes before you confirm, nothing is removed and you are told. In Shadow, a removal that would delete videos is refused, and one that keeps them goes ahead.
+  A removal does only what you were shown. If the setting changes before you confirm, nothing is removed and you are told. In shadow, a removal that would delete videos is refused, and one that keeps them goes ahead.
   - Tests: every test in `crates/bowerbird-engine/tests/file_safety.rs`, among them `an_apply_refuses_when_deleting_changed_since_its_plan`; `old_pieces_put_back_beside_new_pieces_survive_an_upgrade`; `a_film_in_pieces_that_went_comes_back_whole` and `a_piece_that_went_alone_comes_back`; `a_rescan_keeps_sonarrs_word_on_a_double_episode`; `canceling_leaves_the_library_alone`; `a_removed_titles_files_are_deleted_until_a_save_turns_it_off`; `adding_a_folder_and_its_first_scan_change_no_file_in_it`; `an_upgrade_replaces_a_moved_file_where_it_is_now`; `a_video_dropped_beside_a_held_file_survives_its_upgrade`, `a_double_episode_is_recorded_only_for_an_episode_that_holds_no_file`, `removing_a_title_deletes_only_its_videos_and_only_when_set_to`; `in_shadow_only_a_removal_that_deletes_files_is_refused`; `in_shadow_a_save_refuses_a_move_and_a_deletion`; `a_hard_link_of_a_held_file_is_not_listed_and_a_copy_is_a_second_copy`, `a_listed_hard_link_leaves_the_list_once_its_file_is_held`
-- **8.6** Bowerbird looks up the films and shows it holds on the metadata source, in the background. So they get tags and a poster without anyone asking. Each has one `title.lookup` Task until it is matched or waits for your pick. For what a scan or an import brought it is a background Task, so no page shows it (8.43). A folder you match on the Import tab is one you asked for, so its Task shows. So does the Task of an imported film or show that you or an agent then ask for by itself. They go one at a time, at most one a second, oldest first. A restart drops none. A film or show you ask for does not wait behind them.
+- **8.6** Bowerbird looks up the films and shows it holds on the metadata source, in the background. So they get tags and a poster without anyone asking. Each has one `title.lookup` task until it is matched or waits for your pick. For what a scan or an import brought it is a background task, so no page shows it (8.43). A folder you match on the Import tab is one you asked for, so its task shows. So does the task of an imported film or show that you or an agent then ask for by itself. They go one at a time, at most one a second, oldest first. A restart drops none. A film or show you ask for does not wait behind them.
 
   The lookup uses the folder's name. When that finds nothing, or only a near match, the lookup also tries the name the files give. An exact match by the files' name wins over a near match by the folder's.
 
@@ -2041,9 +2041,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A film or show with no match is looked up again as 1.2 says. A scan does not start such a lookup.
   - Tests: every test in `crates/bowerbird-engine/tests/adopted.rs`; `only_what_came_in_bulk_is_looked_up_in_the_background`, `first_look_ups_go_one_a_second_before_refreshes`, `an_imported_film_asked_for_by_itself_is_an_ordinary_ask`, `a_film_asked_for_again_is_looked_up_at_once`, `an_import_that_runs_again_leaves_a_look_up_as_it_is`, `a_source_that_is_back_ends_the_wait_of_every_look_up_that_failed`, `run_now_adds_nothing_to_the_wait`, `a_miss_waits_in_its_task_through_a_restart`, `a_canceled_look_up_comes_back_a_day_later`, `look_ups_never_take_every_place`; `a_recorded_miss_is_asked_again_when_its_wait_ends_not_at_a_scan`, `a_recorded_miss_joins_the_film_held_without_a_file`, `a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_not_merged`
-- **8.7** At setup, or whenever you ask, an import reads what a Radarr and a Sonarr hold. In Shadow, Bowerbird repeats the import on its own (8.15). An import never changes anything in Radarr or Sonarr. Only setup keeps the address and key you typed (8.12).
+- **8.7** At setup, or whenever you ask, an import reads what a Radarr and a Sonarr hold. In shadow, Bowerbird repeats the import on its own (8.15). An import never changes anything in Radarr or Sonarr. Only setup keeps the address and key you typed (8.12).
 
-  Connect in setup asks each app only for its lists and brings nothing in, so a large library answers at once. It counts films or shows, and those monitored and locked. It lists each quality profile in use and the profile its films or shows take here. The name decides that. A 4K name takes 2160p-compressed, or 2160p-lossless when it also says disc, Bluray or remux. A 1080p name that says one of those takes 1080p-lossless. A name with no resolution takes 2160p-lossless when it says remux, and 2160p-compressed when it says only disc or Bluray. HD and SD count as a resolution. Any other takes 1080p-compressed. You can change each one before Next, and later imports in Shadow keep your choice.
+  Connect in setup asks each app only for its lists and brings nothing in, so a large library answers at once. It counts films or shows, and those monitored and locked. It lists each quality profile in use and the profile its films or shows take here. The name decides that. A 4K name takes 2160p-compressed, or 2160p-lossless when it also says disc, Bluray or remux. A 1080p name that says one of those takes 1080p-lossless. A name with no resolution takes 2160p-lossless when it says remux, and 2160p-compressed when it says only disc or Bluray. HD and SD count as a resolution. Any other takes 1080p-compressed. You can change each one before Next, and later imports in shadow keep your choice.
 
   Connect in setup also lists the rules each app gives its tags by. Each says what it tests and which tags it adds, and has a tick. Next saves each ticked one as an automation (5.52), after those already there and before the app's films or shows come in. A rule that tests a quality profile, a root folder, what is monitored or the length is listed with that reason and cannot be ticked. So is one that no single form can say. A rule that adds no tag is left out of the list. A second setup keeps what you changed in an automation since, and a rule you left out with Next stays without a tick. An import by itself changes no rule.
 
@@ -2065,16 +2065,16 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A request for each film or show they monitor, held or not, covering what they monitor. A season they monitor only in part is not requested (1.3).
   - A film or show already requested here adds what they monitor, unless you canceled the request.
   - Their tags, but not one you removed here.
-  - What they do not monitor comes in Locked, not ticked, or not at all (8.20).
+  - What they do not monitor comes in locked, not ticked, or not at all (8.20).
   - A file they list that is gone from a mounted media path is missing, so it is requested.
 
   Each import also fills this in for files already in the library. It changes no file on disk, and nothing on a file that Bowerbird downloaded. A file whose size differs from the one they list takes nothing. A file they did not download has no release, tracker or date. They also call a file HDTV when they do not know its source, so HDTV gives a file its resolution and no source. When their history does not answer, the import goes on, and the next one reads it again.
 
-  An import starts no search, at setup, by hand or in Shadow. What is missing comes as 3.2 says. Better files come from the feeds, or when you ask (3.3).
+  An import starts no search, at setup, by hand or in shadow. What is missing comes as 3.2 says. Better files come from the feeds, or when you ask (3.3).
 
-  One kind of show is skipped, and the import lists it as ended. Sonarr reads it as ended, they monitor only its new episodes, and no file of it is here. No new episode will come. An ended show with a file here is requested and reads In Library.
+  One kind of show is skipped, and the import lists it as ended. Sonarr reads it as ended, they monitor only its new episodes, and no file of it is here. No new episode will come. An ended show with a file here is requested and reads In library.
 
-  A film or show whose profile here was removed, or that has none there, takes the import's own profile. The film or show goes to the media path that matches the folder they kept it in, or the one you chose for that folder. A file under a folder you chose one for is looked for at the same place in that media path. Later imports in Shadow keep your choice.
+  A film or show whose profile here was removed, or that has none there, takes the import's own profile. The film or show goes to the media path that matches the folder they kept it in, or the one you chose for that folder. A file under a folder you chose one for is looked for at the same place in that media path. Later imports in shadow keep your choice.
 
   The folders and profiles you choose in setup are kept as soon as you go on, also when you go on without an import. Shadow's own imports use them, and Connect shows them again.
 
@@ -2098,13 +2098,13 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A suggestion is never used until you confirm it. A folder you type is checked the same way, and shows how many files it has and how many have another size. It must be a media path or a folder in one. It is refused when it has none of the files, when at least as many have another size as the same size, or when another film or show has files there. A refused folder changes nothing.
 
-  A folder you confirm is kept, so later imports look there too. A folder you left out stays left out in Shadow's own imports, and an import you start asks again. Its files count as they do without this check. A folder with files of one film or show only is not asked about. An import after setup never waits and suggests nothing: files at a path it does not see count as outside every media path.
+  A folder you confirm is kept, so later imports look there too. A folder you left out stays left out in shadow's own imports, and an import you start asks again. Its files count as they do without this check. A folder with files of one film or show only is not asked about. An import after setup never waits and suggests nothing: files at a path it does not see count as outside every media path.
 
   A media path may look unmounted during an import: its folder is missing, unreadable or empty. The files Radarr or Sonarr list there then count as held, so the import requests none of them. It counts them as not loaded and raises the warning a scan raises (8.4). Once the media path is back, the next import takes the files in as usual.
   - Tests: `a_list_left_out_comes_in_later_from_the_saved_connection`, `an_import_brings_the_ticked_lists_and_one_both_follow_once`, `what_their_lists_were_kept_from_no_list_here_asks_for`, `their_names_become_formats`, `a_name_that_cannot_be_written_is_left_out_with_its_reason`, `an_id_of_another_service_is_told_apart`, `what_stands_for_a_character_is_told_where_it_differs`; `ui/scripts/naming.test.ts`; `their_tests_become_conditions`, `a_rule_that_cannot_be_said_is_left_out_with_its_reason`; `ui/scripts/conditions.test.ts`; `a_bare_named_file_takes_what_the_source_knows_of_it`, `an_import_goes_on_without_the_history`; `the_next_import_fills_what_a_held_files_name_does_not_say`, `a_file_of_another_size_takes_nothing_from_the_source`; `their_indexer_is_one_tracker_of_ours_or_none`; `a_confirmed_folder_brings_in_everything_that_was_missing_under_it`; `an_import_brings_in_what_they_hold_and_changes_nothing_else`; the tests of crates/bowerbird-compare/src/import, among them `a_monitored_films_file_gone_from_a_mounted_media_path_is_wanted`, `each_monitored_item_gets_its_one_want`, `an_import_names_the_title_a_scan_made_for_its_files`, `an_import_moves_files_a_scan_put_on_another_show`, `a_quality_profiles_name_says_its_profile`, `a_confirmed_profile_wins_over_the_name_while_it_exists`, `a_file_under_a_named_root_folder_lies_at_the_same_place_here`, `a_later_import_takes_the_media_path_confirmed_for_a_root_folder`, `a_folder_is_unseen_when_no_file_of_two_titles_in_it_is_found`, `a_name_whose_profile_is_not_here_takes_the_default`, `a_film_in_a_root_folder_is_picked_for_its_media_path_and_gains_no_tag`, `an_import_widens_a_done_want_and_leaves_a_canceled_one` and `an_import_leaves_a_removed_title_removed`; `a_confirmed_folder_brings_in_everything_that_was_missing_under_it`; `a_folder_is_suggested_only_when_its_files_prove_it`; `a_typed_folder_is_checked_before_it_is_taken`; `a_folder_with_another_titles_files_is_refused`; `two_folders_never_take_the_same_files`; `a_folder_set_aside_stops_nothing_until_a_person_imports_again`; `an_import_after_setup_asks_about_no_folder`; `a_restart_keeps_what_an_import_waits_for`; `a_restart_finishes_an_import_whose_folders_are_answered`; `with_no_media_path_titles_come_first_and_their_files_once_there_is_one`; `a_check_counts_from_the_lists_alone`; `what_setup_read_is_shown_again_once_it_is_in`; `the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes`, `what_setup_picked_without_an_import_is_what_shadow_imports_by`; `setup_turned_to_shadow_keeps_its_mode_and_connection_after_the_restart`; `an_imported_ended_complete_show_reads_done_after_its_match`; `an_import_keeps_a_persons_locked`; `an_import_keeps_its_own_locked_when_the_source_starts_to_monitor`; `an_import_keeps_a_profile_a_person_gave_a_scanned_title`; `an_import_keeps_a_cancel_on_a_scanned_title`; `an_import_keeps_a_tag_removed_from_a_scanned_title`; `an_import_leaves_a_removed_scanned_title_removed`; `sonarrs_episode_wins_over_the_scans_on_the_same_show`; `two_files_the_scan_read_swapped_take_sonarrs_episodes`; `the_episode_a_scan_wrongly_held_reads_missing`; `a_want_the_move_completes_is_done`; `an_import_leaves_a_file_a_person_placed_by_hand`; `only_an_episode_a_person_names_is_by_hand`; `a_move_leaves_no_empty_seasonless_part`; `a_seasonless_part_that_still_holds_a_file_stays`; `only_a_seasonless_part_nothing_names_is_deleted` in crates/bowerbird-wants/src/want.rs; `an_ended_show_asking_only_new_episodes_with_no_file_is_skipped`, `an_ended_show_asking_nothing_reads_nothing_wanted`, `an_ended_show_asking_only_new_episodes_holding_files_reads_done`, `a_running_show_asking_only_new_episodes_with_no_file_is_imported`, `shows_map_to_scopes_and_files`; `an_import_while_a_media_path_is_not_mounted_wants_nothing_held_there`; `once_the_media_path_is_back_the_usual_rules_apply`; `a_mounted_media_path_missing_one_file_is_not_unmounted`; `an_import_while_unmounted_does_not_set_a_monitored_show_never_to_upgrade`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`; `a_held_show_is_locked_only_when_the_source_monitors_nothing_of_it`
 - **8.8** A film or show found on disk joins the library only when you import it. Until then it waits on the Import tab, and one warning says how many wait. The warning comes back when more are found.
 
-  The Import tab lists each film's file and each show's folder, with the match Bowerbird suggests and a profile. The profile starts on your default. A match is sure when it is the only one with that name and year, or when an id in the folder's name gives it. A row with one match starts ticked, also when that match is Unsure. A row with several matches or none becomes ticked when you choose its film or show. A row you unticked yourself stays unticked when you change its match. A film the library has a file of starts unticked, and so does an episode. So does a show's folder when the library has a file of every episode in it, unless its files are named by air date or absolute number. Such a row reads Already in the Library and names the held file, or the folder of a show's files. If you tick it, the import lists it as Duplicate file (8.5). A show opens to its seasons, where you choose which ones are wanted, and whether New episodes is on. Until the show is looked up, only the seasons on disk are listed, and their ticks cannot be changed.
+  The Import tab lists each film's file and each show's folder, with the match Bowerbird suggests and a profile. The profile starts on your default. A match is sure when it is the only one with that name and year, or when an id in the folder's name gives it. A row with one match starts ticked, also when that match is unsure. A row with several matches or none becomes ticked when you choose its film or show. A row you unticked yourself stays unticked when you change its match. A film the library has a file of starts unticked, and so does an episode. So does a show's folder when the library has a file of every episode in it, unless its files are named by air date or absolute number. Such a row reads Already in the library and names the held file, or the folder of a show's files. If you tick it, the import lists it as Duplicate file (8.5). A show opens to its seasons, where you choose which ones are wanted, and whether New episodes is on. Until the show is looked up, only the seasons on disk are listed, and their ticks cannot be changed.
 
   A show can lie in more than one folder, with a row for each. Importing them requests the seasons of every row together, in one import or later. It keeps the profile of the first. New episodes is on when any of the rows has it on. A request you made or changed yourself, or that came from Radarr or Sonarr, keeps what it asks for. So does a canceled one.
 
@@ -2120,7 +2120,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A season with no file is wanted only when you tick it.
   - New episodes starts on. If you take out a season still airing, it turns off too (1.3).
 
-  - Tests: `a_scan_lists_what_no_title_has_and_takes_in_what_one_has`, `an_import_takes_its_files_off_the_list`, `one_warning_names_what_is_not_imported`; `what_a_scan_listed_is_judged_again_once_an_import_made_its_title`, `a_scan_lists_no_show_as_new_that_an_import_made_while_it_ran`; `a_second_copy_a_person_names_is_listed_and_survives_the_upgrade`, `a_second_copy_recorded_by_an_older_build_is_never_deleted_by_an_upgrade`; `an_imported_film_is_never_searched_and_a_feed_upgrades_it`, `an_imported_show_wants_whole_each_season_it_has_a_file_of`, `an_imported_show_wants_the_seasons_a_person_chose`, `a_show_found_in_two_folders_wants_the_seasons_of_both`; `only_one_exact_result_fits_for_sure`; "a row with one match starts ticked, sure or not; several or none do not", "a match a person gives ticks the row, unless they unticked it by hand", "a row the Library holds already starts unticked, and a person's tick stands", "a show's folder is held only when each episode in it is", "no row moves as matches arrive, a new one goes to the end, and another view puts those that wait first", "each season on disk starts wanted, the specials like any other, and one with no file does not", "a person's seasons and New episodes are what the import asks for" (`ui/scripts/import-rows.test.ts`)
+  - Tests: `a_scan_lists_what_no_title_has_and_takes_in_what_one_has`, `an_import_takes_its_files_off_the_list`, `one_warning_names_what_is_not_imported`; `what_a_scan_listed_is_judged_again_once_an_import_made_its_title`, `a_scan_lists_no_show_as_new_that_an_import_made_while_it_ran`; `a_second_copy_a_person_names_is_listed_and_survives_the_upgrade`, `a_second_copy_recorded_by_an_older_build_is_never_deleted_by_an_upgrade`; `an_imported_film_is_never_searched_and_a_feed_upgrades_it`, `an_imported_show_wants_whole_each_season_it_has_a_file_of`, `an_imported_show_wants_the_seasons_a_person_chose`, `a_show_found_in_two_folders_wants_the_seasons_of_both`; `only_one_exact_result_fits_for_sure`; "a row with one match starts ticked, sure or not; several or none do not", "a match a person gives ticks the row, unless they unticked it by hand", "a row the library holds already starts unticked, and a person's tick stands", "a show's folder is held only when each episode in it is", "no row moves as matches arrive, a new one goes to the end, and another view puts those that wait first", "each season on disk starts wanted, the specials like any other, and one with no file does not", "a person's seasons and New episodes are what the import asks for" (`ui/scripts/import-rows.test.ts`)
 - **8.9** A film stored as several numbered files (cd1, cd2) counts as one copy only when it is clearly one film cut in pieces. An upgrade then replaces all of them.
 
   New pieces that take the old pieces' names replace them all, or none. If one new piece cannot be placed, every old piece stays as it was. The same holds when an old piece changed or went since the check.
@@ -2129,7 +2129,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_numbered_set_is_one_film_only_when_certain`; `a_film_in_pieces_is_one_part_holding_every_piece`; `a_part_2_film_on_two_discs_is_joined`; `films_numbered_by_part_are_not_joined_and_an_old_join_is_split`; `a_scanned_film_in_pieces_is_upgraded_whole`; `a_scanned_set_not_clearly_one_film_keeps_its_other_film_at_an_upgrade`; `an_upgrade_beside_a_second_film_leaves_it_and_warns`; `an_upgrade_in_pieces_under_the_same_names_replaces_both_or_neither`
 - **8.10** A media path's folder must exist and be readable when you add or move it. It may not lie inside another media path, or overlap one of Bowerbird's own folders. A save that breaks this is refused. The refusal stands under the folder's path. It names the folder in the way and says to use a folder apart from it.
 
-  The dialog that adds or edits a media path checks a typed folder before the save. A mark beside the folder shows the result: a spinner while it is checked, a check when it can be used, or a cross. The reason stands in words under the field, an overlap too. Add Media path and Save wait until the folder is found and overlaps nothing. Next in setup looks at every media path's folder again and goes on only then. The check writes nothing in a folder that overlaps. A media path you are moving does not count as overlapping itself. The other media paths count as you have edited them, saved or not.
+  The dialog that adds or edits a media path checks a typed folder before the save. A mark beside the folder shows the result: a spinner while it is checked, a check when it can be used, or a cross. The reason stands in words under the field, an overlap too. Add media path and Save wait until the folder is found and overlaps nothing. Next in setup looks at every media path's folder again and goes on only then. The check writes nothing in a folder that overlaps. A media path you are moving does not count as overlapping itself. The other media paths count as you have edited them, saved or not.
 
   A media path's folder can be typed, or picked from the server's folders with Browse. Browse shows the folders in columns, from the server's top-level folders down. A click on a folder selects it and lists the folders in it. The button names the selected folder and takes it. With none selected the button is off, since the top itself, `/`, cannot be a media path or a download folder. Browse opens at the folder in the field. When that is not there, it names the missing folder and opens at the nearest folder above it. With an empty field it opens at the top. It lists folders only, never files, and leaves out Bowerbird's own folders, such as `/state`, and the system's own folders at the top, such as `/proc` and `/etc`. A folder Bowerbird may not read says so and cannot be picked.
 
@@ -2147,21 +2147,21 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **8.12** After the first account is made, setup asks for what Bowerbird needs. It has six steps. A step can be opened once every step before it is done or skipped:
   - Import: a short welcome, then the address and key of Radarr, Sonarr or both. One Connect, before Next, asks both at once, or the one whose address and key are filled in. It saves nothing. Each app shows its own answer under its fields. An app that answers shows what it holds, and which profile each of its quality profiles takes (8.7), which you can change there. It also shows its rules for tags and its names (8.7). One that fails, or does not answer within 30 seconds, says why there, and the other still connects. Next waits until one is connected. A kept app counts as connected until its address or key is typed over or it fails. It also waits while an app has an address without a key, or a key without an address. It brings in their films and shows, with how far each app is beside its name. Two seconds after the last one, Download client opens. Opened again, also after a reload or a restart, it shows each kept address, dots for a kept key, what the app held when it was imported, and the profiles you chose. A check stands under its fields, and its card reads Imported once its films and shows are in. Typing another address asks for its key.
   - Download client: the address and sign-in from Settings > Downloads. After an import, the download client that Radarr and Sonarr use is chosen, with its address and user name filled in. Where the two differ, it is Radarr's. They never give a password or a key, so those are left for you to type. Connect, under the fields, tests the client with them and saves nothing. The client's state shows only beside it: a spinner, a check, or a cross with the reason. An edit clears it. Next waits until the client answers with the address and sign-in in the fields. Until then what is filled in or typed is marked as changed, and the count of changes stands beside Next. Next then saves them and goes on. Skip saves nothing, and asks first when you typed something or Connect worked.
-  - Media paths: the table of Settings > Storage (5.35), with the same Add Media path, Edit, Remove and arrows. A folder that cannot be used says why under its path (8.10). After an import, each folder Radarr and Sonarr use is filled in at its own path. The one with most films takes films, and the one with most shows takes shows. When neither app has a folder for a kind, the first media path takes it. The others wait for you to say what they take. Each media path without a download folder (5.1) gets the one Radarr's downloads go to in the download client, for a folder of Radarr's, or Sonarr's, for one of Sonarr's. One both use with two different folders is left empty, for you to pick. Without either app it is the download client's default folder. Bowerbird reads their categories only for this, and never changes them. What is filled in, and each change to it, is saved by Next. Until then a changed media path is marked, and the count of changes stands beside Next. With nothing filled in, each change is saved at once, as in Settings. Next waits until each folder is found and overlaps nothing (8.10), and each media path takes films or shows (5.31) and has a download folder (5.1). The media path says what it still needs. One that was not found is looked for again when you come back to the window. The import from Radarr and Sonarr then goes on with the files.
+  - Media paths: the table of Settings > Storage (5.35), with the same Add media path, Edit, Remove and arrows. A folder that cannot be used says why under its path (8.10). After an import, each folder Radarr and Sonarr use is filled in at its own path. The one with most films takes films, and the one with most shows takes shows. When neither app has a folder for a kind, the first media path takes it. The others wait for you to say what they take. Each media path without a download folder (5.1) gets the one Radarr's downloads go to in the download client, for a folder of Radarr's, or Sonarr's, for one of Sonarr's. One both use with two different folders is left empty, for you to pick. Without either app it is the download client's default folder. Bowerbird reads their categories only for this, and never changes them. What is filled in, and each change to it, is saved by Next. Until then a changed media path is marked, and the count of changes stands beside Next. With nothing filled in, each change is saved at once, as in Settings. Next waits until each folder is found and overlaps nothing (8.10), and each media path takes films or shows (5.31) and has a download folder (5.1). The media path says what it still needs. One that was not found is looked for again when you come back to the window. The import from Radarr and Sonarr then goes on with the files.
   - Scan: opening it scans each media path not scanned yet (8.2). One already scanned is not scanned again. With no media path it says so, and only Skip goes on. It shows each media path with its name, its folder and how far its scan is, two to a line where they fit. A running scan shows the files it is done with, of all it found. Two film reels show how far it is, and wind once it has listed every folder. They follow the count four times a second, and never wind back during one scan. A finished one shows how many video files it saw, however deep they lie. Nothing comes in over what already shows while they run. Once no scan runs, the import shows how far it is in the same place. Below stands each folder of Radarr's or Sonarr's that is not seen here (8.7). Next waits until each has a folder here or is left out. It sends the answers, and tries a refused or failed scan and a failed import again. Until each folder is answered, this step reads Folders to confirm while another is open.
-  - Scan, once every scan and the import ended: one line says how many films and shows the library holds, or how many files were found when it holds none. It opens to the media paths. A media path that could not be read stays under it, with the reason. When all were read, one line of up to eight posters follows, the films and shows added last, in turn. The media paths stay for two seconds first. Meanwhile the eight are picked, once each time the step opens, and looked up before the rest of the library. The line and the posters then come together. One not ready within ten seconds comes without its poster, or within two when the step opens with all of it ended. Nothing in that row changes after that, however much is looked up. The posters do not say No Tracker, since trackers are set up in the next step, or Looking up. Issues stands below when something waits for you: the list of the Import tab, with the same count (8.8, 8.27). Import takes in what is ticked, ignores the rest and opens the next step. Continue opens it and leaves the issues for the Library's Import tab.
+  - Scan, once every scan and the import ended: one line says how many films and shows the library holds, or how many files were found when it holds none. It opens to the media paths. A media path that could not be read stays under it, with the reason. When all were read, one line of up to eight posters follows, the films and shows added last, in turn. The media paths stay for two seconds first. Meanwhile the eight are picked, once each time the step opens, and looked up before the rest of the library. The line and the posters then come together. One not ready within ten seconds comes without its poster, or within two when the step opens with all of it ended. Nothing in that row changes after that, however much is looked up. The posters do not say No tracker, since trackers are set up in the next step, or Looking up. Issues stands below when something waits for you: the list of the Import tab, with the same count (8.8, 8.27). Import takes in what is ticked, ignores the rest and opens the next step. Continue opens it and leaves the issues for the library's Import tab.
   - Trackers: Next waits until there is a tracker that is on and every tracker shown is connected, with nothing typed since. A line taken off the list, or a pick you cancel, holds nothing. Each tracker of your own must answer. For a Prowlarr, the Prowlarr itself or one tracker from it is enough. When none of its trackers has answered yet, Next asks them in turn, and goes on once one does. One switched off is not asked and holds nothing. What failed has a cross and the reason beside its Connect.
 
-    The step lists each tracker with its Adapter, Connect and a delete button, over the Site part of Settings > Trackers' add page. Connect, under its fields, tests the tracker or the Prowlarr you picked and saves nothing. One that answers joins the list, not saved yet, and the form is free for one more. One that does not stays in the form, to be corrected. After an import, it also lists the Prowlarr that Radarr's and Sonarr's indexers come through, and each other Torznab indexer they use. Each is a whole line: its name, the Adapter it is added with, its address to change, and its key to type. Connect on a line tests it alone and saves nothing. A line found with all it needs, which is one that needs no key, connects by itself, once: as the step opens, or when the line is found later. Such lines connect at the same time. A line you typed in, or that failed, waits for you to press Connect. The line stays in place, so a wrong key can be typed again there. Each line but Prowlarr has a box, No API key, for a site that needs none. Ticking it clears the key and turns its field off. It starts ticked where the indexer has no key there. A line's delete button takes it off the list, and removes the tracker if it was saved.
+    The step lists each tracker with its adapter, Connect and a delete button, over the Site part of Settings > Trackers' add page. Connect, under its fields, tests the tracker or the Prowlarr you picked and saves nothing. One that answers joins the list, not saved yet, and the form is free for one more. One that does not stays in the form, to be corrected. After an import, it also lists the Prowlarr that Radarr's and Sonarr's indexers come through, and each other Torznab indexer they use. Each is a whole line: its name, the adapter it is added with, its address to change, and its key to type. Connect on a line tests it alone and saves nothing. A line found with all it needs, which is one that needs no key, connects by itself, once: as the step opens, or when the line is found later. Such lines connect at the same time. A line you typed in, or that failed, waits for you to press Connect. The line stays in place, so a wrong key can be typed again there. Each line but Prowlarr has a box, No API key, for a site that needs none. Ticking it clears the key and turns its field off. It starts ticked where the indexer has no key there. A line's delete button takes it off the list, and removes the tracker if it was saved.
 
     What waits for Next is marked as changed. Next saves the whole list at once and goes on. Prowlarr's sites come in with that Next, which waits until they are trackers here. If the Prowlarr cannot be read or has no sites, the step stays and says so, and what was saved stays saved. Skip or a reload loses what is not saved, and both ask first when you typed or added something.
-  - Complete: in Shadow, what Active and Shadow each do, with two buttons that both end setup. Switch to Active opens its page (5.13). Continue in Shadow, here and on that page, opens the Library and keeps Shadow on. In Active, one button instead: Finish setup and take me to Library. On the way to the Library, the window turns black over 1 second with the words Setup Complete 🎉. They stand for 2 seconds, or longer until the Library is drawn, and fade out to it. A person who asked for less motion sees no fade.
+  - Complete: in shadow, what active and shadow each do, with two buttons that both end setup. Switch to active opens its page (5.13). Continue in shadow, here and on that page, opens the library and keeps shadow on. In active, one button instead: Finish setup and take me to library. On the way to the library, the window turns black over 1 second with the words Setup complete 🎉. They stand for 2 seconds, or longer until the library is drawn, and fade out to it. A person who asked for less motion sees no fade.
 
   Every step but Complete has the same two buttons, but for Scan once it has ended. Next is enabled only when the step can go on as it stands: something is there to confirm, every required field is filled in, nothing is refused, and no Connect in the step is still being answered. In a step that connects something, the last Connect must also have succeeded with the values now in the fields. An edit after it turns Next off until Connect succeeds again. What is missing is marked where it is. Next applies what the step holds. A spinner beside it shows while it works, then a check, and only then the next step opens. When something fails, the step stays and says what. Skip always goes on with only what is saved, as the question mark beside it says. On Media paths with none saved it goes past Scan too, since there is nothing to scan.
 
-  During setup a person can open no other page: any other address leads back to setup. The open step changes only by Next, Skip, Import or Continue on Scan, a click on a step, or a link in a hard error. Back and Forward do not change it: moving between steps adds nothing to the browser's history. A reload opens the same step. The address of a step that cannot be opened yet, such as one kept from an earlier install, opens the first step still to do. What a browser tab keeps from another user or another install is dropped at sign-in. The header shows only the mode, the restart line and Sign out: no menu, no search and no account link. A link to a closed page is plain text. The pages for signing in and for approving an agent's sign-in (9.2) stay open. The API and MCP do not wait for setup. Setup has no step for an agent, because an agent needs a public address. Settings > Sign-in and Tokens has the MCP address and a guide.
+  During setup a person can open no other page: any other address leads back to setup. The open step changes only by Next, Skip, Import or Continue on Scan, a click on a step, or a link in a hard error. Back and Forward do not change it: moving between steps adds nothing to the browser's history. A reload opens the same step. The address of a step that cannot be opened yet, such as one kept from an earlier install, opens the first step still to do. What a browser tab keeps from another user or another install is dropped at sign-in. The header shows only the mode, the restart line and Sign out: no menu, no search and no account link. A link to a closed page is plain text. The pages for signing in and for approving an agent's sign-in (9.2) stay open. The API and MCP do not wait for setup. Setup has no step for an agent, because an agent needs a public address. Settings > Sign-in and tokens has the MCP address and a guide.
 
-  A new install starts in Shadow, so nothing is downloaded before setup ends. Next on Import keeps each Radarr and Sonarr that is connected, in Shadow and in Active. Shadow imports from them by itself (8.15); Active asks them nothing. Skip on Import with none kept turns Shadow off, because there is nothing to compare with, and Complete then says nothing about it. Giving a first Radarr or Sonarr after that turns it on again. Each change of the mode restarts Bowerbird. A mode the environment sets is never changed.
+  A new install starts in shadow, so nothing is downloaded before setup ends. Next on Import keeps each Radarr and Sonarr that is connected, in shadow and in active. Shadow imports from them by itself (8.15); active asks them nothing. Skip on Import with none kept turns shadow off, because there is nothing to compare with, and Complete then says nothing about it. Giving a first Radarr or Sonarr after that turns it on again. Each change of the mode restarts Bowerbird. A mode the environment sets is never changed.
 
   A tracker you add starts a search for everything missing (3.2), so the Scan step comes before it. Once the scans and the import end, Scan says how many films and shows Radarr and Sonarr have files of that are not found here, when there are any. It holds up nothing. `import_get` also gives what is missing under each media path.
 
@@ -2180,11 +2180,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The download client is qBittorrent, Transmission, Deluge or rTorrent. Each has its own settings, and only the chosen one's are shown and used. What you typed for another one is not saved. A save of the choice applies at once. Bowerbird removes its own downloads in progress or in error from the client used before, with their files (5.1), and queues them again in the new client: the same releases, and none is refused for it. A finished download stays in the client used before, and Bowerbird no longer removes it there. Every other program's stays too. A download in progress that Bowerbird cannot remove stays there too, for example when that client does not answer. The history on Activity says what became of each. The same holds when the client gets another address. If it is the same client there, leave the downloads that stay: Bowerbird goes on with them. When its address is emptied, they wait until a client is set.
 
-  When downloads are in progress in the client used before, a dialog asks before the save. It says how many are lost and removed there, how many stay there for you to remove, how many finished ones are not in the library yet, and that Bowerbird queues them again in the new client. One whose files are being checked stays. In Shadow it says that they are not queued again. Cancel saves nothing.
+  When downloads are in progress in the client used before, a dialog asks before the save. It says how many are lost and removed there, how many stay there for you to remove, how many finished ones are not in the library yet, and that Bowerbird queues them again in the new client. One whose files are being checked stays. In shadow it says that they are not queued again. Cancel saves nothing.
 
   The download client's user name, password and API key are each optional, and all three may be saved. Transmission and rTorrent have no API key, and Deluge has only a password. rTorrent's are those of the web server in front of it. Bowerbird uses the API key when there is one, else the user name and password, else no sign-in. It sends a user name without a password, or the reverse, as it is, and the client's answer decides. An API key goes with every call, with no sign-in before it. qBittorrent takes API keys from version 5.2 on. With an older one, Bowerbird says that it needs 5.2. Deluge must have its Label plugin on. With it off, Bowerbird says so and adds nothing. When Deluge's web page is connected to no daemon and lists exactly one, Bowerbird connects it. rTorrent makes no download folder, so a release waits while its folder is missing. It also waits while Deluge has no such folder, which a missing path mapping causes. A client that sees a folder at another path than Bowerbird has a path mapping: Path in Deluge, named after the client, and Path in Bowerbird. A warning then says so. The password and the key are kept as secrets. A save is never refused because the client does not answer. The save tests the client at once. Connect tests the client with what is typed, or with what is saved when nothing is typed, and saves nothing. It signs in each time, so a wrong password fails also while Bowerbird is signed in. A new password you save signs in again at once. A check beside it says Bowerbird reaches the client and signs in, and a cross says why not. This holds on the step and on Settings > Downloads. A user name and password that qBittorrent refused on Connect are not sent again for 15 minutes, because it bans an address after five wrong passwords. Until then Connect gives the same answer.
   - Tests: `the_library_is_scanned_when_onboarding_timed_it`; `the_folder_check_probes_a_folder_and_records_nothing`; `onboarding_is_skipped_once_with_no_media_path`; `onboarding_says_whether_a_tracker_is_set`; `the_download_client_step_saves_a_secret_and_its_test_answers`; `the_chosen_client_is_the_one_asked`; `only_another_client_or_address_is_a_switch`; `an_onboarding_ended_without_a_download_client_leaves_it_off`; `onboarding_goes_on_past_the_media_paths_until_it_is_ended`; `a_step_gone_on_from_stays_passed_and_does_not_end_setup`; `an_install_already_set_up_never_goes_back_to_setup`; `ui/scripts/onboarding.test.ts`; `ui/scripts/kept-for.test.ts`; `ui/scripts/setup-arr.test.ts`; `ui/scripts/scan-progress.test.ts`; `ui/scripts/film-ease.test.ts`; `ui/scripts/setup-cards.test.ts`; `ui/scripts/tracker-confirm.test.ts`; `ui/scripts/import-offers.test.ts`; `ui/scripts/download-client.test.ts`; `a_test_of_a_typed_prowlarr_stores_nothing`; `a_clients_address_is_put_together_from_its_fields`, `radarrs_client_is_offered_where_the_two_differ`, `another_client_is_offered_with_the_folder_its_downloads_go_to`, `a_prowlarr_is_found_by_its_numbered_addresses`, `no_password_or_key_is_kept_masked_or_not`; `a_user_name_a_password_and_an_api_key_are_each_optional`; `a_key_goes_before_a_user_name_and_password_and_those_before_nothing`, `a_qbittorrent_that_trusts_the_address_needs_no_sign_in`, `an_api_key_goes_with_every_call_and_nothing_signs_in`, `a_client_test_asks_with_the_typed_values_and_stores_nothing`, `a_client_test_asks_the_client_picked_and_leaves_the_saved_one`, `a_wrong_password_fails_while_the_client_is_signed_in`, `a_client_test_sends_no_saved_password_to_a_new_address`, `a_refused_password_tested_again_is_not_sent_again`, `a_refused_api_key_is_told_apart_from_a_qbittorrent_too_old_for_one`; `a_deluge_without_labels_is_down_and_is_given_nothing`, `a_restarted_deluge_is_signed_in_to_and_connected_again`; `ui/scripts/import-offers.test.ts`; `a_scan_counts_each_video_however_deep_it_lies`; `after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing`; `a_client_address_saves_whether_or_not_it_answers_and_its_test_says_which`; `ui/scripts/live-downloads.test.ts`; `setup_turned_to_shadow_keeps_its_mode_and_connection_after_the_restart`; `ui/scripts/compare-connection.test.ts`; `only_a_new_install_starts_in_shadow_and_a_saved_mode_stays`, `an_install_with_anything_of_its_own_keeps_active`; `what_onboarding_has_not_set_up_waits_for_it_to_end`, `no_media_path_waits_for_onboarding_to_end`, `a_skipped_onboarding_wakes_the_worker`; `the_folders_radarr_and_sonarr_use_are_listed_beside_the_default`; `the_folder_of_another_programs_category_is_read`; `a_clients_category_is_kept_and_does_not_part_it`
-- **8.13** Before you remove a media path, Bowerbird says how many films and shows it holds, counted together. Their files stay on disk and in the library, but are no longer scanned. After that they are under no media path. The Library counts them in Everything and in no media path's tab.
+- **8.13** Before you remove a media path, Bowerbird says how many films and shows it holds, counted together. Their files stay on disk and in the library, but are no longer scanned. After that they are under no media path. The library counts them in Everything and in no media path's tab.
 
   What waited on the Import tab from that media path leaves it at once, with its counts and its waiting scan. If another media path has a hard link of a file the removed one held, the next scan there records the file at that place.
 
@@ -2201,7 +2201,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Each film in the results shows its listed running time beside the held file's. One more than a tenth off reads Shorter or Longer. Where the source's search lists no running time, Bowerbird looks up the first 8 films, one lookup each. A film whose lookup fails shows no time. No other search makes these lookups.
   - Tests: `a_matched_show_is_matched_again_and_keeps_its_files_and_want`; `a_change_of_match_drops_the_old_searches_and_searches_again`; `a_change_of_match_wakes_the_worker`; `ui/scripts/rematch.test.ts`; `a_running_search_looks_up_the_first_8_films_and_a_failed_lookup_leaves_one_out`, `a_search_not_for_matching_a_file_looks_nothing_up`
-- **8.15** In Shadow, Bowerbird reads the history of the stored Radarr and Sonarr at start and then every 15 minutes. It keeps what each grabbed, imported, failed and deleted for an upgrade, each record once. The first read of a source starts 30 days back. After that, each read goes on from the newest record, also after a restart or a new version. In Active, Bowerbird asks them nothing.
+- **8.15** In shadow, Bowerbird reads the history of the stored Radarr and Sonarr at start and then every 15 minutes. It keeps what each grabbed, imported, failed and deleted for an upgrade, each record once. The first read of a source starts 30 days back. After that, each read goes on from the newest record, also after a restart or a new version. In active, Bowerbird asks them nothing.
 
   Each poll also imports the films and shows added there since the last import. A full import (8.7) runs every hour, and as soon as a source first answers. So a film or show they start to monitor is requested here. What you decided here stays (8.7).
 
@@ -2225,9 +2225,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Each episode that joins follows the request's choice of seasons. An episode outside that choice is not upgraded, and its file stays. An episode whose file is gone is not requested, and neither is one the source does not list.
   - Tests: `a_refresh_merges_the_title_that_holds_the_id`; `a_refresh_leaves_the_id_off_when_both_hold_an_episode_until_the_holder_is_removed`; `not_merged_does_not_stop_the_merge_that_closes_it`; `an_adopted_title_whose_match_names_a_held_one_joins_it`; `an_adopted_title_stays_apart_when_both_hold_the_same_episode`; `an_adopted_title_a_person_chose_for_stays_apart_until_the_choice_is_undone`; `an_adopted_title_stays_apart_from_a_removed_one`; `a_joined_episode_reads_by_the_wants_scope_and_keeps_its_file`; `a_moved_episode_the_want_takes_is_missing_and_an_unlisted_one_stays_skipped`; `a_moved_episode_whose_file_a_person_let_go_stays_skipped`; `an_episode_both_titles_hold_or_one_holds_twice_keeps_them_apart`; `a_recorded_miss_joins_the_film_held_without_a_file` and `a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_not_merged`; `a_title_kept_apart_from_the_wanted_one_reads_refused_and_not_merged`
 - **8.20** What an import does with something Radarr or Sonarr does not monitor depends on its files:
-  - A film with a file comes in Locked (2.10), with the profile of its quality profile (8.7). One with no file is left out.
+  - A film with a file comes in locked (2.10), with the profile of its quality profile (8.7). One with no file is left out.
   - A show they monitor nothing of comes in the same way when it has a file. With no file it is left out.
-  - A show they monitor in part does not come in Locked. The seasons they monitor whole come in ticked, and the others not ticked (1.3).
+  - A show they monitor in part does not come in locked. The seasons they monitor whole come in ticked, and the others not ticked (1.3).
 
   Nothing else sets Locked at an import. A film or show they monitor under a quality profile with upgrades off comes in unlocked and is upgraded like any other.
 
@@ -2235,7 +2235,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   An import never changes Locked on a film or show that has a profile. It stays on or off, whether you set it or an earlier import did.
   - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else`; `an_import_changes_no_locked_beside_a_profile`; `a_persons_off_stands_for_an_unmonitored_held_film`; `a_held_show_is_locked_only_when_the_source_monitors_nothing_of_it`; `each_skip_says_why`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`
-- **8.27** The Library's Import tab has one list, and the tab's number is how many rows it has. In this order, it holds:
+- **8.27** The library's Import tab has one list, and the tab's number is how many rows it has. In this order, it holds:
   - What no film or show has yet and has a match (8.8).
   - The same with several matches or none.
   - What cannot be imported as it lies, such as a folder with no video or a Duplicate file (8.48). Each says its reason in place of a match, and has no box to tick.
@@ -2248,12 +2248,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The kept files of a removed film or show are among what cannot be imported, with the reason Title removed. Each links to the film or show it was kept from. The next scan lists them, whether they stayed in the library or came back later. Requesting the film or show again takes them off the list.
 
-  A film or show with no match says No match on its card in the Library, where other cards show their state. It still counts in Everything and in its media path's tab, and again under Import.
+  A film or show with no match says No match on its card in the library, where other cards show their state. It still counts in Everything and in its media path's tab, and again under Import.
 
   When you pick a match for a film, in the library or not yet imported, each entry shows its listed running time beside the file's, with Shorter or Longer as in 8.14.
   - Tests: `a_held_film_with_a_want_and_no_match_is_listed_as_no_match`; `library_unmatched_counts_agree_with_what_each_filter_lists`; `library_unmatched_filters_and_pages`; `an_unimported_films_running_time_is_read_only_when_asked`; `a_removed_title_stays_removed`; `a_removed_films_kept_file_is_listed_taken_back_and_ignored`; `what_a_person_settles_stays_settled`; `a_person_picks_the_show_and_episode_a_file_holds`; `an_ignore_is_listed_repeated_without_a_change_and_taken_back`; `an_ignore_taken_back_lists_what_the_last_scan_found_at_once`; `an_ignore_taken_back_lists_what_a_scan_would_adopt_at_once`
   - Waits on #14: a local run, by hand
-- **8.29** The top of the Library says what the last scan really did. A media path that is not loaded (8.4) reads Media path not loaded until a scan finds it loaded. One whose scan was refused for another cause, an overlap or a failure, reads Scan refused until a scan of it succeeds. Dismissing its warning does not hide either. Its own tab says why and when the last good scan was, and gives the path of one that is not loaded. The tab of any other media path shows the free space on its disk. Everything and Import name the media path.
+- **8.29** The top of the library says what the last scan really did. A media path that is not loaded (8.4) reads Media path not loaded until a scan finds it loaded. One whose scan was refused for another cause, an overlap or a failure, reads Scan refused until a scan of it succeeds. Dismissing its warning does not hide either. Its own tab says why and when the last good scan was, and gives the path of one that is not loaded. The tab of any other media path shows the free space on its disk. Everything and Import name the media path.
 
   Everything shows the oldest scan among the media paths, so it never reads just now over one that was left alone. The size, and the file count in `media_path_list`, leave out files that a refused scan did not find. A page opened during a scan shows that the scan is running.
   - Tests: `a_refusal_lists_past_its_dismissed_warning_and_counts_only_files_found`, `media_path_list_says_a_media_path_is_scanning_until_its_scan_ends`
@@ -2277,22 +2277,22 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Until some media path takes a kind, a film or show of that kind is refused.
   - Tests: `media_paths_save_only_while_films_and_shows_are_both_taken`; `a_media_path_says_what_a_save_removing_it_refuses`; `a_media_path_remove_says_every_refusal_of_the_librarys_save`; `a_library_that_takes_no_shows_loads_with_a_hard_error_naming_them`; `a_film_in_the_films_default_whose_rules_take_only_shows_is_adopted`; `a_want_for_a_read_only_default_is_refused_with_its_name`; `title_create_is_refused_while_no_media_path_takes_the_title`; `once_a_media_path_takes_films_a_waiting_film_is_searched_and_its_warning_closes`
-- **8.33** Move to moves a film's or show's folder to another media path, only when you ask. On its page you choose the media path in a dialog, and the save moves it (1.40). The Organizer can mark many moves at once (8.40).
+- **8.33** Move to moves a film's or show's folder to another media path, only when you ask. On its page you choose the media path in a dialog, and the save moves it (1.40). The organizer can mark many moves at once (8.40).
 
   The dialog shows the old and new place, how many files move and their size. For a copy it also shows the space needed and the space free. An agent's plan lists each file, whether it is renamed or copied, and whether a seeding download shares it. It also names the old folder the move deletes and the media path a new file would go to if none were picked (5.31). A move does only what its plan showed. If the files changed since, nothing moves and you are told.
 
-  A film or show with no file moves nothing, in Shadow too. The next file goes to the media path you choose. This is refused only when that media path is not loaded (8.4), is read-only or takes only the other kind, or while a download is being placed. The Organizer and its Tasks move only what is on disk.
+  A film or show with no file moves nothing, in shadow too. The next file goes to the media path you choose. This is refused only when that media path is not loaded (8.4), is read-only or takes only the other kind, or while a download is being placed. The organizer and its tasks move only what is on disk.
 
-  A move queues one Task per file (8.39):
+  A move queues one task per file (8.39):
   - On the same filesystem a file is renamed in one step that never replaces anything. Hard links to seeding downloads stay.
   - To another filesystem a file is copied and checked byte for byte. Only then is the old file deleted. A copy that fails or differs deletes nothing old and removes its own copy.
-  - A file's Task fails when its new place holds another file, or when the file changed since it was queued. That file stays whole in its old place, and the other files still move. The folders made for it in the new place are removed if they are empty. A folder that was there before stays.
-  - On a disk that cannot rename a file without the risk of replacing another, such as exFAT on macOS, each file's Task fails in the same way. The Task and the check of a media path's folder say it in the same words. The dialog that adds or edits a media path shows it as an amber mark after the folder, and Save works all the same. In Shadow the folder is not checked for it.
+  - A file's task fails when its new place holds another file, or when the file changed since it was queued. That file stays whole in its old place, and the other files still move. The folders made for it in the new place are removed if they are empty. A folder that was there before stays.
+  - On a disk that cannot rename a file without the risk of replacing another, such as exFAT on macOS, each file's task fails in the same way. The task and the check of a media path's folder say it in the same words. The dialog that adds or edits a media path shows it as an amber mark after the folder, and Save works all the same. In shadow the folder is not checked for it.
 
   The old folder is removed once it is empty.
 
   Moving files is refused when:
-  - Bowerbird runs in Shadow.
+  - Bowerbird runs in shadow.
   - A download of the film or show is being placed, or a move of it is already queued.
   - Either media path is not loaded (8.4) or is read-only.
   - The new place already has a folder of that name that this move did not fill.
@@ -2303,7 +2303,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   While files move, the film or show is listed under its old media path until the last of its own files has moved. Later scans and new files then use the new place.
 
-  A restart in the middle of a file leaves it whole in its old or new place, and its Task then runs again or is done. A move queued before a restart in Shadow moves nothing, and its Tasks fail.
+  A restart in the middle of a file leaves it whole in its old or new place, and its task then runs again or is done. A move queued before a restart in shadow moves nothing, and its tasks fail.
   - Tests: every test in `crates/bowerbird-engine/tests/moving.rs`; `a_save_that_leaves_no_file_still_changes_the_media_path`; `a_start_after_the_rename_records_the_move_and_finishes_it`, `a_start_that_finds_a_strangers_file_ends_the_move_failed`, `a_start_after_a_copy_was_renamed_into_place_deletes_the_old_file`; `a_restart_during_the_third_files_copy_leaves_it_whole_and_the_queue_finishes`, `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title`, `a_titles_recorded_file_moves_last_so_it_is_listed_where_it_was_until_then`, `a_move_queued_before_a_restart_in_shadow_moves_nothing`; `a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs`; `copies_past_the_room_are_refused_in_one_list_and_beside_the_queued_ones`; `copies_within_one_pool_are_not_summed`; `a_running_copy_takes_only_the_room_it_has_left`; `a_disk_without_a_noreplace_rename_moves_nothing`, `a_failed_move_removes_only_the_folders_it_made`; `a_probe_says_a_disk_cannot_move_files_only_without_a_noreplace_rename`; `ui/scripts/folder-mark.test.ts`
 - **8.36** Bowerbird reads a file's HDR and tracks from its headers, in Matroska, MP4, AVI and MPEG-TS. It reads them when it places a download and when a scan reads the file (8.1). A fact the headers do not state is not known.
 
@@ -2345,7 +2345,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_matroska_file_reads_back_two_audio_and_two_subtitle_tracks`, `an_mp4_file_reads_back_two_audio_and_two_subtitle_tracks`, `an_avi_file_reads_back_two_audio_and_two_subtitle_tracks`, `a_transport_stream_reads_back_two_audio_and_two_subtitle_tracks`, `a_track_whose_headers_state_no_language_reads_not_known`, `a_matroska_track_without_a_language_element_is_english`, `thousands_of_tracks_keep_64_and_cut_headers_end_in_a_value`; `an_imported_film_serves_its_tracks_through_title_read`, `a_record_written_before_tracks_reads_and_gains_them_at_the_next_scan`; `a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_reader`; `ui/scripts/words.test.ts`; `a_track_and_a_release_naming_the_same_codec_are_equal`, `a_stored_quality_from_before_reads`, `every_codec_and_audio_has_a_word`; `a_blu_ray_transport_stream_reads_channels_from_each_audio_tracks_first_frame`, `an_h264_transport_stream_reads_its_frame_rate_from_its_sequence_header`, `a_matroska_dts_track_reads_its_kind_from_its_first_frame`, `a_matroska_truehd_and_eac3_track_read_atmos_from_their_first_frame`, `an_mp4_dts_and_truehd_track_read_their_first_sample`, `subtitle_and_audio_kinds_come_from_flags_else_from_the_whole_word_in_the_name`, `a_scanned_remux_serves_its_tracks_by_their_first_frames_and_names`; `an_eac3_seven_one_track_reads_eight_channels_and_atmos_from_either_substream`; `a_scan_takes_an_episodes_hdr_from_its_headers_and_first_frame_else_from_its_name`; `a_placed_dolby_vision_release_keeps_dolby_vision_in_its_name_and_record`; `headers_that_state_a_color_prove_hdr_and_silent_ones_leave_the_name`; `hdr10_hlg_dolby_vision_and_sdr_files_read_as_such_from_their_headers`; `a_placed_hdr_file_keeps_its_hdr_word_and_reads_back`; `a_held_file_with_unread_headers_and_no_hdr_in_its_name_reads_not_known`; `a_placed_file_read_again_keeps_its_releases_hdr`; `an_mkv_with_no_colour_element_and_a_pq_stream_reads_hdr10`; `an_mp4_with_no_colr_box_and_a_pq_stream_reads_hdr10`; `an_mpeg_ts_with_a_pq_stream_reads_hdr10`; `an_mpeg_ts_with_the_dolby_vision_descriptor_reads_dolby_vision`; `a_stream_stating_bt709_reads_not_hdr`; `eight_bits_with_nothing_stated_reads_not_hdr`; `ten_bits_with_nothing_stated_in_a_read_first_frame_reads_not_hdr`; `a_container_fact_wins_over_the_streams`; `reads_the_color_an_hevc_sequence_header_states`; `reads_the_color_of_h264_and_av1_records`; `a_stream_stating_transfer_14_with_an_hlg_alternative_transfer_reads_hlg`; `an_mp4_with_dolby_vision_only_in_its_first_frame_reads_dolby_vision`; `a_first_frame_with_hdr10_plus_metadata_reads_hdr10_plus`; `reads_each_signal_of_a_frames_units`; `a_placed_disc_stream_takes_its_headers_hdr_at_the_first_scan_that_reads_them`
 - **8.38** The warning on a wrong file that counts as missing (8.1) offers Want it again, and so does the page beside the file. So does the warning on a file gone from disk (8.4).
 
-  Want it again requests the film, or the whole season of the episode. It does not turn on New episodes. In a Locked show, only the missing or broken episode is downloaded. It uses the film's or show's own profile, or your default profile (2.7) when it has none. For a file gone from disk with no profile, the warning asks which profile to use, and your default is already selected.
+  Want it again requests the film, or the whole season of the episode. It does not turn on New episodes. In a locked show, only the missing or broken episode is downloaded. It uses the film's or show's own profile, or your default profile (2.7) when it has none. For a file gone from disk with no profile, the warning asks which profile to use, and your default is already selected.
 
   It searches at once. On the page of a film whose file is gone, it waits for your save instead (1.40). The wrong file is replaced only once the new one is in place.
 
@@ -2353,42 +2353,42 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A film or show no metadata service matched has no Want it again. With no id there is nothing to search for.
   - Tests: `a_broken_file_on_a_title_with_no_match_offers_no_want_it_again`; `a_gone_file_on_a_title_with_no_match_offers_no_want_it_again`; `one_broken_episode_of_a_locked_show_is_fetched_again_alone`; `a_canceled_want_leaves_the_broken_files_warning_until_fetched_gone_or_whole`; `an_imported_film_that_never_finished_is_fetched_again_under_its_profile_or_the_askers`
-- **8.39** A list of changes to films and shows is queued as Tasks, such as new profiles, Locked on or off, moves and removals. 8.43 lists every kind. Each change is checked first as its own action would check it. One that is refused says why and is not queued. A move or a removal does only what its check showed.
+- **8.39** A list of changes to films and shows is queued as tasks, such as new profiles, Locked on or off, moves and removals. 8.43 lists every kind. Each change is checked first as its own action would check it. One that is refused says why and is not queued. A move or a removal does only what its check showed.
 
   Tasks run in the background, up to four at once, in this order:
-  - First, Tasks that start no search of their own, such as moves and removals.
-  - Then, Tasks that search: new profiles, Locked changes and Replace.
-  - Last, bulk work. That includes the searches for what is missing after a tracker is added or a gap (3.2). They start a minute apart, and each Task says when.
+  - First, tasks that start no search of their own, such as moves and removals.
+  - Then, tasks that search: new profiles, Locked changes and Replace.
+  - Last, bulk work. That includes the searches for what is missing after a tracker is added or a gap (3.2). They start a minute apart, and each task says when.
 
-  Within each group, Tasks start in the order queued. These limits hold too:
-  - Two Tasks of one film or show never run at once.
+  Within each group, tasks start in the order queued. These limits hold too:
+  - Two tasks of one film or show never run at once.
   - Tasks that move or delete files run one at a time, and never beside a scan. One that waits goes before the scans that have not started.
   - Up to eight scans, each of another media path, run at once. They take none of the four places.
   - Tasks that search or look up take at most three of the four places, so one is always free for a move, a removal or a lock. A new profile or Locked change planned with no search does not count as one that searches.
-  - A file has at most one queued or running Task. A second move of it adds none.
+  - A file has at most one queued or running task. A second move of it adds none.
 
-  Run now, on a queued Task, puts it before all others, whatever the time it was put off to. It starts as soon as the limits above let it, and after an earlier Task of the same film or show that could start too. A film or show locked or removed since its search was put off is still not searched. The trackers' limits hold (3.38): a Task that waits for them cannot be run now, and one run now that meets them waits as any search does.
+  Run now, on a queued task, puts it before all others, whatever the time it was put off to. It starts as soon as the limits above let it, and after an earlier task of the same film or show that could start too. A film or show locked or removed since its search was put off is still not searched. The trackers' limits hold (3.38): a task that waits for them cannot be run now, and one run now that meets them waits as any search does.
 
-  A queued Task can be canceled, alone or with all the others. A running one cannot. Each one that runs ends Done or Failed, and a failed one keeps why.
+  A queued task can be canceled, alone or with all the others. A running one cannot. Each one that runs ends Done or Failed, and a failed one keeps why.
 
-  A Task runs until its own work ends or quits (8.43). While it works, it stores a sign of life once a minute, and the list shows when. A running Task with no sign of life for 30 minutes has failed, and its place is free. Its work may still go on beside the next Task.
+  A task runs until its own work ends or quits (8.43). While it works, it stores a sign of life once a minute, and the list shows when. A running task with no sign of life for 30 minutes has failed, and its place is free. Its work may still go on beside the next task.
 
-  The Task of a new profile or an unlock ends only once no search of its film or show runs, one that already ran included. While it waits, it reads Searching. Each search waits only at its own trackers (3.37).
+  The task of a new profile or an unlock ends only once no search of its film or show runs, one that already ran included. While it waits, it reads Searching. Each search waits only at its own trackers (3.37).
 
-  The queue is stored. After a restart, the Tasks left run, and none that ended runs again. A Task the restart cut short runs again. A new profile then starts no second search, but waits for the first.
+  The queue is stored. After a restart, the tasks left run, and none that ended runs again. A task the restart cut short runs again. A new profile then starts no second search, but waits for the first.
 
-  While a Task runs, every page shows a slim bar under the top menu. It shows one running Task, the first queued, and names what it works on. Once a scan has listed its folders, the bar fills with the files it has read, and their count stands beside it. For any other Task the whole bar is lit. A click opens a list of the running Tasks and those just ended over the page. A queued Task is in neither, whether it waits for its turn, its trackers or a later time (5.13, 3.2). While none runs there is no bar. While some are put off to a later time, the list has an ended Task only if it ended after the oldest one now running or due could start. In Shadow, where the top menu has no Activity, Compare links to it while the list holds a Task. It moves nothing on the page as it comes and goes.
+  While a task runs, every page shows a slim bar under the top menu. It shows one running task, the first queued, and names what it works on. Once a scan has listed its folders, the bar fills with the files it has read, and their count stands beside it. For any other task the whole bar is lit. A click opens a list of the running tasks and those just ended over the page. A queued task is in neither, whether it waits for its turn, its trackers or a later time (5.13, 3.2). While none runs there is no bar. While some are put off to a later time, the list has an ended task only if it ended after the oldest one now running or due could start. In shadow, where the top menu has no Activity, Compare links to it while the list holds a task. It moves nothing on the page as it comes and goes.
 
-  Tasks in Activity lists every Task at any time but the background ones (8.43), in three parts: In progress, Waiting and Ended. A part with no Task is not there. Waiting has the queued Tasks, first to start first, grouped by the day they start. One that could start now is under Today and reads Queued. A look-up that waits for its next try also says what the last one came to. Each row has Run now, which reads Run next on a Task that could start already, and a Cancel that names what it cancels, such as Cancel look-up. Run now is off once it was pressed, and while the Task waits for its trackers. Waiting says how many films and shows its Tasks are of and when the last one starts. Its Cancel all asks first and names what it cancels.
+  Tasks in Activity lists every task at any time but the background ones (8.43), in three parts: In progress, Waiting and Ended. A part with no task is not there. Waiting has the queued tasks, first to start first, grouped by the day they start. One that could start now is under Today and reads Queued. A look-up that waits for its next try also says what the last one came to. Each row has Run now, which reads Run next on a task that could start already, and a Cancel that names what it cancels, such as Cancel look-up. Run now is off once it was pressed, and while the task waits for its trackers. Waiting says how many films and shows its tasks are of and when the last one starts. Its Cancel all asks first and names what it cancels.
 
-  In Shadow, each Task does what its own action does in Shadow. Tasks of a run that ended more than 30 days ago are deleted.
+  In shadow, each task does what its own action does in shadow. Tasks of a run that ended more than 30 days ago are deleted.
   - Tests: `a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed`, `a_restart_during_the_third_files_copy_leaves_it_whole_and_the_queue_finishes`, `a_queued_task_canceled_never_runs_and_its_run_is_deleted_after_30_days`, `the_task_list_pages_past_500`; `a_long_run_of_tasks_takes_each_next_task_without_reading_the_whole_run`, `only_running_and_just_ended_tasks_are_in_progress`, `a_task_run_now_starts_before_the_rest_within_the_limits`, `canceling_all_takes_every_queued_task_and_no_running_one`, `the_waiting_tasks_are_listed_first_to_start_first`; `a_queued_upgrade_run_now_waits_only_for_its_tracker`; `ui/scripts/task-days.test.ts`; `ui/scripts/task-strip.test.ts`; `a_kind_made_for_the_test_is_planned_run_and_listed_through_its_handler`, `the_alive_mark_is_stored_once_a_minute_while_a_handler_works`, `the_queue_starts_no_second_task_of_a_title_while_a_handler_works_however_long`, `a_task_stored_before_the_alive_mark_reads_and_runs`, `task_add_takes_no_unknown_kind_and_no_second_move_of_a_waiting_file`; `a_profile_change_over_many_titles_searches_each_within_the_rate_limit`, `a_restart_mid_search_runs_the_task_again_and_loses_no_search`, `a_move_asked_behind_20_profile_changes_waits_only_for_the_search_running`, `the_plan_counts_the_search_apply_starts_for_a_held_film`; `the_plan_and_the_queue_refuse_what_title_set_profile_refuses_in_its_words`; `unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned`; `with_tinker_comet_waiting_on_a_paced_tracker_the_tasks_behind_it_finish`, `at_most_four_tasks_run_at_once`, `two_tasks_on_files_never_run_together`, `two_tasks_for_one_title_run_in_the_order_queued`, `a_restart_resumes_every_running_task`, `a_task_silent_for_30_minutes_fails_and_frees_its_place`, `three_searches_running_take_a_task_planned_with_none_past_20000_that_search`
-- **8.40** Organize on the Library page opens Organize Library, where you change many films and shows at once. It shows the Library's films and shows as one table, one row each. The Library's own filters, search text, tabs and sort choose the rows. Back to Library shows the cards again, with the same filters. A reload keeps the view.
+- **8.40** Organize on the Library page opens Organize library, where you change many films and shows at once. It shows the library's films and shows as one table, one row each. The library's own filters, search text, tabs and sort choose the rows. Back to library shows the cards again, with the same filters. A reload keeps the view.
 
   The columns are, in this order:
   - Kind: a television for a show and a clapperboard for a film.
   - Title, with the year.
-  - Profile: one column per profile, in the Tuner's order. A dot shows the row's profile now.
+  - Profile: one column per profile, in the tuner's order. A dot shows the row's profile now.
   - Media path: one column per media path, with a dot in the same way.
   - Locked: a tick.
   - Res: what the held file shows, such as `1080p`, or `2160p HDR` for any HDR format. Hovering it names the format.
@@ -2404,14 +2404,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A click on a row picks it, and a click on a picked row unpicks it. The other rows stay as they are. Shift and a click picks a range.
   - A drag from an unpicked row picks every row it passes. A drag from a picked row unpicks them. A press on a column's control starts no drag.
   - While the list has focus, arrow keys move, and Space picks or unpicks.
-  - All picks every row shown, and None unpicks every row. They stand over Kind and Title, with the count of rows picked and shown, such as `3/40`, Run Doctor and Search. Hovering the count lists the keys. Apply stands over Remove. In a narrow window they share a line over the names.
+  - All picks every row shown, and None unpicks every row. They stand over Kind and Title, with the count of rows picked and shown, such as `3/40`, Run doctor and Search. Hovering the count lists the keys. Apply stands over Remove. In a narrow window they share a line over the names.
   - A click on a column then marks every picked row. A click on Locked makes them all the opposite of what the clicked row shows.
 
   Search looks for missing and better files (3.3) for the picked rows, and says how many are picked. With none picked it is off. It first lists what it will search, and what it leaves out with the reason: Locked (2.10) with nothing missing, queued already, or nothing to search. Confirming queues one search for each (8.43). An agent cannot start it.
 
-  A mark on a row the filters hide still counts. Reset clears every mark, and so does Back to Library. Leaving the page with marks asks first.
+  A mark on a row the filters hide still counts. Reset clears every mark, and so does Back to library. Leaving the page with marks asks first.
 
-  The line under the table says what Apply will do, in counts, such as 3 Profiles · 1 lock · 2 moves. It also shows each profile whose count changes and each media path whose used space changes, before and after. A removal changes the used space only while it deletes files.
+  The line under the table says what Apply will do, in counts, such as 3 profiles · 1 lock · 2 moves. It also shows each profile whose count changes and each media path whose used space changes, before and after. A removal changes the used space only while it deletes files.
 
   Apply opens one list of every change, in groups, with one confirmation that also covers the removals. The hardest to undo comes first: Removals, Keep, Replace, Moves, Profiles, Locked, Ignore.
   - Profiles and Locked each say how many searches they start, as the server plans them.
@@ -2421,26 +2421,26 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The button says Apply and delete when a removal deletes files, and Apply and remove when files stay.
 
-  Confirming queues each change as a Task (8.39). A list of changes an agent queues starts no search. Cancel keeps every mark. A refused change is not queued. Its row reads Refused, the reason stands under it, and it keeps its mark.
+  Confirming queues each change as a task (8.39). A list of changes an agent queues starts no search. Cancel keeps every mark. A refused change is not queued. Its row reads Refused, the reason stands under it, and it keeps its mark.
 
-  A row shows its Tasks while they wait or run, such as `Unlock queued`, or `Move 1 / 3` for several. The word names the running one, or else the next in line, and the numbers count that kind alone, without what ended before these were queued. A search put off to a later time is named last. The row shows Failed, and why under it, after any fails, until that one is queued again. Once all are done it shows nothing, and the mark is gone.
+  A row shows its tasks while they wait or run, such as `Unlock queued`, or `Move 1 / 3` for several. The word names the running one, or else the next in line, and the numbers count that kind alone, without what ended before these were queued. A search put off to a later time is named last. The row shows Failed, and why under it, after any fails, until that one is queued again. Once all are done it shows nothing, and the mark is gone.
 
-  Library Doctor works in this table too (8.48).
+  Library doctor works in this table too (8.48).
   - Tests: `a_titles_moves_are_counted_apart_from_a_search_put_off`; `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title`; `a_change_of_many_titles_with_its_searches_off_searches_nothing`, `an_agents_change_of_many_titles_starts_no_search`, `a_search_of_many_titles_searches_each_once_and_only_for_a_person`; picks, marks, Apply's list and the footer: `ui/scripts/organizer.test.ts`
-- **8.41** `title_list` gives these facts for each film and show, and the Library and the Organizer read them:
+- **8.41** `title_list` gives these facts for each film and show, and the library and the organizer read them:
   - The media path it is listed under.
   - When it was added (1.11).
   - The HDR of its held files. It is `unread` when one file's HDR is not known, else `sdr` when one file has none.
   - Its size per hour, and the target of the level it meets, or of the first level when it is below every level. A show's are the average over its held episodes.
   - What its files would weigh at that target. The film's page shows the same size.
   - Whether the Wants better filter and the Warning filter would keep it, whether or not you filter.
-  - What Library Doctor found (8.48).
+  - What library doctor found (8.48).
   - Tests: `a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at_once`; `the_list_and_the_page_give_one_target_the_first_levels_where_none_fits`; `ui/scripts/size-scale.test.ts`; `a_film_lists_what_the_organizer_sorts_and_filters_by_from_the_store_alone`
 - **8.42** A finished download of a film or show waits while a move of that film or show is being checked, queued or running. Bowerbird places it once the move ends, in the new place. So no file stays behind in the old place, and the move's list of files misses none.
 
   The other way round, a download that is already being placed refuses the move (8.33).
   - Tests: `a_download_finished_while_a_move_is_queued_is_placed_where_the_title_moved`, `a_download_finished_while_a_move_is_planned_waits_and_lands_with_the_rest`
-- **8.43** A Task's kind reads `entity.action`. You or an agent queue these:
+- **8.43** A task's kind reads `entity.action`. You or an agent queue these:
   - `file.move`: one file of a move (8.33).
   - `title.remove`: a removal.
   - `title.set_profile` and `title.set_locked`: a new profile, and Locked on or off.
@@ -2454,11 +2454,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - `media_path.scan`: one per media path, for a scan you ask for, the scan schedule or an added media path (8.2).
   - `title.lookup`: one per film or show not matched yet, for its first look-up (1.2, 8.6).
   - `title.refresh`: one per show, when you ask to look up every show again.
-  - `title.search`: one per film or show, for Search in Organize Library (8.40), a save on the Tuner that starts its searches (2.20), Queue up upgrades when leaving Shadow (5.13), the schedule `search_again` (5.47), and a search that waits for trackers held back by their limits (3.38).
+  - `title.search`: one per film or show, for Search in Organize library (8.40), a save on the tuner that starts its searches (2.20), Queue up upgrades when leaving shadow (5.13), the schedule `search_again` (5.47), and a search that waits for trackers held back by their limits (3.38).
   - `title.search_missing`: one per film, and per season or single episode, for the search of everything missing after a tracker is added or a gap (3.2).
-  - `title.preview`: one per film or show, for a search of the Library after a change on the Tuner (3.43).
+  - `title.preview`: one per film or show, for a search of the library after a change on the tuner (3.43).
 
-  A film, show or media path has at most one Task of a bulk kind queued or running. Only `title.search_missing` can have several for a show. A Task that waits for its time does not count, so another search of its film or show runs before it. So a schedule that fires while its Tasks still wait queues none twice. Anything else you ask for waits only for what already runs, not for the bulk work queued.
+  A film, show or media path has at most one task of a bulk kind queued or running. Only `title.search_missing` can have several for a show. A task that waits for its time does not count, so another search of its film or show runs before it. So a schedule that fires while its tasks still wait queues none twice. Anything else you ask for waits only for what already runs, not for the bulk work queued.
 
   Each kind but `file.ignore` and `file.keep`, which end at once, quits by its own rule, and then fails and says why:
   - A copy that writes nothing for 10 minutes.
@@ -2468,11 +2468,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A webhook with no answer in 10 seconds. It is sent again (5.53).
   - A scan that reads no folder and no file header for 10 minutes. What it took in stays.
 
-  A refresh of one film or show is no Task.
+  A refresh of one film or show is no task.
 
-  A Task can be marked as background: `background` on the Task. No page shows, counts or cancels one. `task_list` gives them after the others and counts them in its totals by state, unless asked `without_background`. `task_cancel` with `all` leaves them, and one can still be canceled or run by its id. They run beside the other Tasks and hold none back.
+  A task can be marked as background: `background` on the task. No page shows, counts or cancels one. `task_list` gives them after the others and counts them in its totals by state, unless asked `without_background`. `task_cancel` with `all` leaves them, and one can still be canceled or run by its id. They run beside the other tasks and hold none back.
 
-  Only work that is queued in bulk is marked: each `title.refresh` of the metadata refresh schedule (6.15) and each `title.lookup` of what a scan, or an import in bulk, brought (8.6). What such a Task finds to do is ordinary work, which pages show: a new season is searched as any missing one is (3.2).
+  Only work that is queued in bulk is marked: each `title.refresh` of the metadata refresh schedule (6.15) and each `title.lookup` of what a scan, or an import in bulk, brought (8.6). What such a task finds to do is ordinary work, which pages show: a new season is searched as any missing one is (3.2).
 
   - Tests: `library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_runs`; `a_profile_change_queued_behind_scans_runs_before_them`, `first_look_ups_wait_behind_no_search_and_leave_a_place`; `a_scan_that_reads_nothing_for_10_minutes_quits`; `refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went`; `a_profile_change_quits_after_an_hour_and_a_removal_after_10_minutes`; `a_scan_schedule_fired_while_its_tasks_wait_queues_nothing_twice`; `tasks_whose_kind_has_no_handler_are_not_run_listed_counted_or_changed`; `scans_of_different_media_paths_run_together_in_places_of_their_own`, `a_change_of_files_runs_beside_no_scan_and_before_the_next`; `background_tasks_are_listed_only_without_the_filter_and_no_page_counts_them`, `a_background_task_holds_back_no_task_of_its_title`, `a_season_a_background_task_finds_is_searched_by_an_ordinary_job`, `ended_background_tasks_go_after_30_days_though_one_still_waits`; `tasks_stored_under_an_old_kind_word_are_ignored_and_a_move_still_plans`; `task_add_takes_no_unknown_kind_and_no_second_move_of_a_waiting_file`
 - **8.44** Bowerbird can read what was watched from Jellyfin and Plex. Each connection has one switch, Sync watch data, which is off until you turn it on. While any is on, the watch sync schedule reads the plays every 6 hours (3.7). Turning a switch on or off also runs it at once.
@@ -2487,16 +2487,16 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   `title_list` and `title_read` serve the result as `watched`. `title_list` can list only what was never watched, with `unwatched`, and can sort by the last play. In Organize you can filter and sort by it (8.45). No page shows when something was watched.
   - Tests: `a_pass_stores_each_titles_last_watch_and_how_much_was_watched`, `with_the_switch_off_a_pass_reads_nothing`; `turning_a_jellyfins_or_plexs_watch_sync_on_runs_it_at_once`, `run_now_does_the_work_each_schedule_names`; `a_plex_pass_stores_every_accounts_plays_by_their_ids`, `with_jellyfin_and_plex_syncing_the_latest_play_of_either_wins`; `an_items_ids_come_from_its_guids_and_plexs_own_is_skipped`
-- **8.45** In Organize, you can filter and sort the Library by what was watched. This is there only while a Jellyfin or a Plex syncs watch data (8.44).
+- **8.45** In Organize, you can filter and sort the library by what was watched. This is there only while a Jellyfin or a Plex syncs watch data (8.44).
   - Never watched is a switch in the filters, beside Locked and Warning. It shows only films and shows that were never watched.
   - Last watched is a choice in Sort. It puts the latest play first, then those watched on an unknown day, then those never watched.
 
-  The Library's cards never have the two.
+  The library's cards never have the two.
   - Tests: `ui/scripts/library-filter.test.ts`
   - Waits on #14: a local run, by hand
 - **8.47** A transport stream joined from clips whose clocks restart reads as long as its clips together, not about 26 hours.
   - Tests: `a_clock_that_restarts_reads_both_clips_added_up`, `a_restart_that_a_wrap_could_explain_reads_both_clips_added_up`, `a_clock_that_jumps_further_than_its_bytes_hold_reads_both_clips_added_up`, `a_straight_clock_makes_no_sample_read`, `a_clock_that_wraps_once_reads_straight`, `a_straight_clock_of_uneven_pace_reads_last_minus_first`
-- **8.48** Library Doctor finds wrong files in the library and lets you act on them. Run Doctor in the Organizer (8.40) queues a scan of every media path. The list then sorts Findings first, an order only the Organizer has. When the scan ends, the number of films and shows with findings stands over the button, or No findings. A media path whose scan was refused is named there with the reason.
+- **8.48** Library doctor finds wrong files in the library and lets you act on them. Run doctor in the organizer (8.40) queues a scan of every media path. The list then sorts findings first, an order only the organizer has. When the scan ends, the number of films and shows with findings stands over the button, or No findings. A media path whose scan was refused is named there with the reason.
 
   A finding is one of five:
   - `short`: a film under half its listed running time (8.1).
@@ -2506,15 +2506,15 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - `duplicate`: two films or shows were kept apart (8.17), and both hold a file for the same film or episode. It reads Duplicate file.
 
   A row with a finding is tinted, and its title shows the finding, such as "Shorter · 16 mins instead of 2 hrs 27 mins". With several it shows the first and how many more. A click opens the row and lists its files:
-  - Replace searches for the file again, past Locked and the upgrade threshold. The film or show stays Locked. The held file is replaced only by one that passes every check after download (5.42). In Shadow, Replace records the release it would take and fetches nothing (5.10). With the searches switched off (8.40), the file counts as missing, and waits for a feed or a search you ask for (3.2).
+  - Replace searches for the file again, past Locked and the upgrade threshold. The film or show stays locked. The held file is replaced only by one that passes every check after download (5.42). In shadow, Replace records the release it would take and fetches nothing (5.10). With the searches switched off (8.40), the file counts as missing, and waits for a feed or a search you ask for (3.2).
   - Ignore sets the finding aside until the file changes on disk. The row loses its tint and its place at the top. The file reads Ignored, with Unignore to bring the finding back.
   - Keep this stands on each file of a duplicate, in place of Replace and Ignore. Both files are listed with their path, size, resolution, HDR, language and score.
 
-  Each is a mark like the Organizer's others. The line under the table counts them, and Apply queues one Task per mark.
+  Each is a mark like the organizer's others. The line under the table counts them, and Apply queues one task per mark.
 
-  The Import tab lists a second video beside a held file in the same way. Keep this there queues the Task at once.
+  The Import tab lists a second video beside a held file in the same way. Keep this there queues the task at once.
 
-  Keep this makes the kept file the file of its film or episode. The other file leaves the Library. It is deleted while `storage.delete_files_of_removed_titles` is on. While that is off, it stays on disk and is ignored.
+  Keep this makes the kept file the file of its film or episode. The other file leaves the library. It is deleted while `storage.delete_files_of_removed_titles` is on. While that is off, it stays on disk and is ignored.
 
   When the other file belonged to the other film or show of a pair kept apart, nothing searches for it again. A film or show left with no file is removed, and the warning about the pair closes.
 
@@ -2522,9 +2522,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The file to keep is missing or empty.
   - Both are one file.
   - The other is not known as a copy of the same film or episode. So it never drops one piece of a film (cd1, cd2) for another.
-  - Bowerbird runs in Shadow and the setting would delete the other file.
+  - Bowerbird runs in shadow and the setting would delete the other file.
   - The setting would delete the other file, but its media path is not loaded (8.4), or another film or show uses it.
-  - The setting changed since the Task was queued. The Task fails and says so.
+  - The setting changed since the task was queued. The task fails and says so.
   - Tests: `a_scan_reads_a_film_short_long_or_unreadable_and_no_episode`, `a_not_merged_pair_reads_duplicate_until_one_side_is_kept`, `an_ignored_finding_stays_ignored_after_the_next_scan_and_returns_after_unignore`, `replace_on_a_locked_title_places_only_a_file_that_passes_the_checks`, `replacing_one_episode_plans_every_search_it_starts`, `replace_with_its_searches_off_waits_for_a_feed`, `keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other`, `a_keep_that_could_lose_the_film_is_refused_and_changes_nothing`, `a_keep_checks_the_file_again_when_its_task_runs`, `a_keep_fails_when_deleting_changed_since_its_plan`, `keeping_one_piece_of_a_film_never_drops_another`
 - **8.49** Bowerbird never follows a symlink that leads out of a download or a media path. The folder itself may be a symlink you set up, and a link that stays inside is followed.
   - A download with a file that leads out is not placed, and its job stops. This is checked when the download is read, and again as each file is linked, copied or moved.
@@ -2552,14 +2552,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Nobody can change another person's password.
   - An agent cannot add or remove people, change a password, make a metrics token or revoke a token.
   - An agent cannot change who signs in, or where. That covers every `auth` setting and secret, `server.public_url`, `server.lets_encrypt.enabled` and `server.lets_encrypt_email`. The refusal tells the agent that a person does this on the web pages.
-  - An agent cannot start a search of many films and shows with a save or a list of changes (2.20, 8.40), and cannot apply Library search (3.43).
+  - An agent cannot start a search of many films and shows with a save or a list of changes (2.20, 8.40), and cannot apply library search (3.43).
   - A metrics token can only read the metrics (9.27).
   - Tests: `nobody_resets_another_users_password`; `a_token_does_not_manage_users`; `a_token_does_not_change_who_signs_in`; `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not`; `apply_downloads_what_was_found_and_searches_nothing_again`
 - **9.4** The library, profiles and trackers are kept as files. Bowerbird writes those files when you or an agent saves a change. Agents never edit them on disk.
   - An agent makes every change through one save. Bowerbird checks the whole save first. If anything in it is refused, nothing is saved.
   - An agent can ask what a save would do before it saves. The answer lists each setting and field that would change, with its value before and after, each item added or removed, and each secret that would be deleted. For a secret it says only that it changes.
   - On the settings pages, adding or editing something opens its form. The changes wait there until you save.
-  - Some changes save at once: a removal you confirmed, moving a media path up or down (5.35), the order and the switch of an automation (5.52), the profile you pick on Switch to Active (5.13), the mode when setup's Import step goes on (8.12), and the Enabled tick in the list of trackers.
+  - Some changes save at once: a removal you confirmed, moving a media path up or down (5.35), the order and the switch of an automation (5.52), the profile you pick on Switch to active (5.13), the mode when setup's Import step goes on (8.12), and the Enabled tick in the list of trackers.
   - A save changes only what you edited. A change made elsewhere since you opened the form stays, for example in another tab or by an agent.
   - If the other change was to the same key, your save is refused at that key. An agent's save is refused so when it says what it read (`was`); otherwise it replaces the key.
   - Bowerbird judges a save by what it leaves behind. For example, one save can replace the only media path with two folders inside it.
@@ -2574,12 +2574,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `events_before_the_cutoff_go_unless_something_still_needs_them`; `the_database_is_its_owners_alone_one_an_older_build_made_included`; `a_written_file_is_its_owners_alone`
 - **9.7** A secret is a key, passkey or password. Bowerbird stores every secret encrypted and never shows it. It sends a secret only to the address the secret was saved for.
   - Each secret belongs to one tracker or one setting. If the address redirects to another site, the secret does not go along.
-  - An address is its scheme, host and port. A tracker's secrets go to the tracker's own address and to the other hosts its Adapter lists. On the tracker's own host they go to no other scheme or port, except in a magnet, which may name any port there.
+  - An address is its scheme, host and port. A tracker's secrets go to the tracker's own address and to the other hosts its adapter lists. On the tracker's own host they go to no other scheme or port, except in a magnet, which may name any port there.
   - When a site moves from http to https, give the tracker the new address and type its secrets again. Until then, a release whose link takes a key to the new address is dropped. A redirect there from a release's link is followed without the tracker's cookies and headers.
   - A release's link shows a placeholder where the tracker's key belongs. Only the download request to that tracker carries the real key. If the link holds no key and the tracker takes one in a header, that header goes with the download request.
   - A save that moves an address to another scheme, host or port needs the secret typed again. So does a save that uses a stored secret at another address. For an `http://` tracker, so does another proxy, because a proxy can read what goes through it unencrypted.
   - An agent must also give the secret again when it sets an address where there was none. A new tracker is the exception.
-  - An agent must give a tracker's secrets again when its save lets the tracker reach a new host. That is so when the tracker's Adapter gains a host, and when the tracker moves to an Adapter that lists another one. A person's save needs no secret for this.
+  - An agent must give a tracker's secrets again when its save lets the tracker reach a new host. That is so when the tracker's adapter gains a host, and when the tracker moves to an adapter that lists another one. A person's save needs no secret for this.
   - A test of a tracker that is not saved yet, or whose changed form reaches another site, uses only the values given with the test. If a stored secret would be needed, the test names that secret and does not send it. A test of the download client's unsaved values refuses what a save of them would refuse.
   - Bowerbird has secrets of its own, such as the key that signs sign-ins. No setting can use them.
   - Tests: `every_spelling_is_marked_and_filled_back`; `every_spelling_a_site_echoes_is_marked`; `a_saved_secret_goes_only_where_its_saved_tracker_does`; `a_secret_goes_to_its_trackers_own_port_only`; `hosts_hold_the_scheme_and_port`; `a_request_url_keeps_its_secrets_off_the_host`; `a_marked_link_is_filled_and_its_redirect_to_a_magnet_followed`; `a_key_in_a_header_goes_with_a_link_that_holds_none`; `a_link_on_a_site_with_a_form_gets_the_session_and_the_header`; `the_indexers_own_values_are_marked_wherever_they_sit`; `a_redirect_to_another_host_carries_no_header_and_no_referer`; `a_redirect_elsewhere_carries_no_secret_there`; `a_moved_address_needs_its_secret_again`; `a_token_that_lets_a_tracker_reach_a_new_host_gives_its_secrets_again`; `a_value_inside_a_marker_of_no_known_name_is_marked`; `an_adapter_reads_its_url_as_it_wrote_it_and_no_marker_or_cookie_of_the_site`; `a_redirect_to_a_host_that_holds_a_value_is_refused_without_naming_it`; `a_magnet_sending_a_marker_off_the_hosts_is_dropped`; `a_key_bowerbird_was_never_given_is_not_kept`; `a_secret_moves_with_its_scheme_host_or_port_and_not_its_path`; `a_stored_secret_with_no_address_gets_one_from_a_person_only`; `a_test_sends_no_stored_secret_to_another_site`; `the_signing_key_is_no_client_secret`
@@ -2599,7 +2599,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Clearing refused releases says how many were cleared.
   - Saving settings, a media path, a profile, a tracker or a server names each key that changed, with its value before and after. For example: `film_points` 100 → 200.
   - A changed secret shows only its key, never a value. A changed group, a list of groups, or a text over 80 characters also shows only its key.
-  - The Event filter lists the kinds of event in groups: Wants, Downloads, Library, Warnings, Trackers and Settings. Choosing a group shows every event in it.
+  - The event filter lists the kinds of event in groups: Wants, Downloads, Library, Warnings, Trackers and Settings. Choosing a group shows every event in it.
   - Tests: `each_write_names_its_caller_by_session_and_by_token`; `adding_or_changing_a_user_logs_who_did_it`; `a_removed_user_and_their_token_keep_their_names`; `the_event_of_a_deleted_automation_keeps_its_name`; `names_read_the_events_of_each_name_given`; `an_update_names_the_fields_it_changed`; `changed_fields_name_each_dotted_field_that_differs`; `an_update_tells_each_value_but_a_secrets_and_deletes_the_one_it_unnames`; `a_save_tells_each_keys_value_before_and_after`; `changed_values_tell_each_value_and_hide_a_secret_fields`
 - **9.10** One key opens every secret. The person who installs Bowerbird provides that key, or provides an empty folder in which the first start makes one.
   - Bowerbird refuses to start when secrets exist and their key is missing or does not open them.
@@ -2632,20 +2632,20 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - In a list of choices, such as `engine.languages`, nothing is added until you pick a choice. The box offers only choices that are not in the list yet. Typing narrows them, and Enter takes the last one left.
   - A value you must give has an asterisk after its name, on every page. While it is empty, Save stays off. The field says Required once you leave it. The pages before the app show no asterisk, because every field there must be given: sign-in, the first account, and your name. The Sign in button stays on, and an empty field says Required when you press it.
   - A Torznab tracker's API key must be given, unless No API key under it is on.
-  - The page of a new Tracker shows one Add Tracker and one Cancel.
+  - The page of a new tracker shows one Add tracker and one Cancel.
   - Escape closes the dialogs Choose, Change match and Move to, wherever the cursor is.
   - Tests: `a_save_with_the_unchanged_form_of_a_secret_keeps_it`; `errors_name_the_nested_key_in_the_fields_words`; `ui/scripts/cancel-off.test.ts`, `ui/scripts/settings-save.test.ts`
   - Waits on #14: a local run, by hand
 - **9.15** A new password needs at least 10 characters. There is no maximum and no rule about which characters. This holds at setup, when you change your password, and when you add a user.
   - At setup and when you add a user, the password is typed twice. Save waits until the two agree. If they differ, the second box says Passwords differ.
-  - You change your own password on Settings > Sign-in and Tokens. You type the new one in the Password row and press Save. The current password is not asked for.
+  - You change your own password on Settings > Sign-in and tokens. You type the new one in the Password row and press Save. The current password is not asked for.
   - A new password signs you out everywhere, revokes your agents' tokens, and ends any agent sign-in that is not finished. The page signs you in again with the new password.
   - A forgotten password cannot be reset. Another signed-in person can remove you and add you again with a new password. You can also sign in through OIDC (9.39). If neither is possible, Bowerbird must be wiped and set up again.
   - While password sign-in is on, about 10 tries a minute and 100 an hour are allowed, for everyone together. Right and wrong passwords both count.
   - A try over the limit is refused before its password is checked, and the page says in how many seconds to try again. With these limits the wait is at most 36 seconds.
   - You change the limits with `auth.password.tries` and `auth.password.hourly_tries`. A restart clears the count. OIDC and setup have no such limit.
   - A display name has at most 64 characters, and a longer one is refused. The header and the table of users cut a long name short with an ellipsis.
-  - Add User explains what an email address looks like when the typed one is not valid.
+  - Add user explains what an email address looks like when the typed one is not valid.
   - Tests: `a_display_name_over_the_limit_is_refused`, `a_name_nobody_typed_is_cut_to_the_limit`; `setup_refuses_a_password_shorter_than_10_characters`; `a_new_password_shorter_than_10_characters_is_refused`; `a_new_password_ends_every_session_of_its_user_at_once`; `a_new_password_ends_codes_not_yet_redeemed`; `ten_sign_ins_a_minute_then_one_each_6_seconds`; `after_an_hour_of_attempts_the_next_fits_within_36_seconds`; `over_the_limit_no_password_signs_in_and_oidc_does`
 - **9.16** A page address that names nothing reads Page not found, and the page looks the same everywhere. That covers an unknown path, also for a person who is not signed in, and an address of a film, show, request, warning, tracker or adapter whose id is wrong. Its one button opens the library. A closed warning also reads Page not found, because Bowerbird keeps no page for closed warnings.
   - Tests: `ui/scripts/address.test.ts`
@@ -2674,12 +2674,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **9.21** No message pops up to say that an action worked. The page shows the result: the new row, the changed value, or a check beside Save. What the page does not show stands where the action was taken, such as why a search started nothing.
   - Adding from search closes the search.
   - A schedule you start with Run now reads Running until its result shows.
-  - Scan in the library reads Running until the scan ends. Then the Library's head says when it was scanned, or why the scan was refused. Activity says what the scan found.
+  - Scan in the library reads Running until the scan ends. Then the library's head says when it was scanned, or why the scan was refused. Activity says what the scan found.
   - Waits on #14: a local run, by hand
-- **9.25** Every list, settings and form page has the same head. The page's name comes first, with one count or state beside it, and tabs sit on the line below. The button that adds to a list names what it adds, such as Add Tracker. It stands at the end of the list's heading, or of the page's name when the list has no heading of its own. A list with no rows shows no column labels. The page of a film or show and the sign-in page have heads of their own.
+- **9.25** Every list, settings and form page has the same head. The page's name comes first, with one count or state beside it, and tabs sit on the line below. The button that adds to a list names what it adds, such as Add tracker. It stands at the end of the list's heading, or of the page's name when the list has no heading of its own. A list with no rows shows no column labels. The page of a film or show and the sign-in page have heads of their own.
   - Waits on #14: a local run, by hand
 - **9.26** Reasons and names read in plain words, the same on every page.
-  - The reason a search took nothing gives counts. For example: 12 meeting no Level of the Profile, 1 already refused.
+  - The reason a search took nothing gives counts. For example: 12 meeting no level of the profile, 1 already refused.
   - A tracker reads by its name.
   - A language with a region reads by that region, such as Portuguese (Brazil) or Spanish (Latin America). Agents get the same words.
   - Each metadata source has one name: TMDB, TheTVDB or Relay. The relay is named with the source it serves, as Relay (TMDB). Settings > Metadata names the source asked now for films and for shows.
@@ -2687,7 +2687,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `missed_reasons_read_as_words`; `an_install_that_set_its_sources_keeps_them`; `ui/scripts/words.test.ts`; `a_regional_language_reads_by_its_region`; `a_choice_titled_in_the_schema_is_served_by_name`
 - **9.27** Bowerbird serves its metrics at `/metrics`, unless `server.metrics.enabled` is off. Turned off, that address answers Not found. A change applies at the next read.
   - A monitoring tool must sign in like everyone else, by sending a token.
-  - A person makes a metrics token for that tool on Settings > Sign-in and Tokens. The token can only read `/metrics`.
+  - A person makes a metrics token for that tool on Settings > Sign-in and tokens. The token can only read `/metrics`.
   - The token is shown once. It never expires, unless the person gives it a lifetime when they make it. A lifetime cannot be changed later. Once it is over, the token is refused as an unknown one is, and it leaves the list of tokens.
   - The list says when each token ends, or Never.
   - A metrics token also ends when it is revoked on that page or the person who made it is removed. A new password does not end it.
@@ -2727,7 +2727,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Both rules hold on the page and in `settings_save`. A start with either one on and no DNS name goes on with it off, and a warning names `server.public_url` (9.12).
   - Without the DNS name, agents cannot sign in over MCP and there is no MCP address.
   - Every address Bowerbird states about itself for MCP is built from the DNS name, whatever address a request came in on.
-  - Settings > Sign-in and Tokens shows two addresses to copy: the MCP address, and the Redirect URL. The Redirect URL shows only while OIDC is switched on. It is the DNS name followed by `/sign-in`. You allow it at the OIDC provider.
+  - Settings > Sign-in and tokens shows two addresses to copy: the MCP address, and the Redirect URL. The Redirect URL shows only while OIDC is switched on. It is the DNS name followed by `/sign-in`. You allow it at the OIDC provider.
   - Tests: `oidc_needs_a_public_url_by_every_way_it_is_set`, `the_dns_name_cannot_be_cleared_while_oidc_is_on`, `the_dns_name_cannot_be_cleared_while_lets_encrypt_is_on`, `oidc_cannot_be_turned_on_without_the_dns_name`, `lets_encrypt_cannot_be_turned_on_without_the_dns_name`; `every_address_mcp_login_states_starts_with_the_dns_name_whatever_the_host`, `without_a_dns_name_mcp_login_states_no_address`
 - **9.38** Only one Bowerbird runs on a state folder at a time. A second `serve` on the same folder stops at once with an error that names the folder. The second one starts no work, runs no schedule and writes nothing.
   - A `serve` that was killed leaves nothing behind that stops the next start.
@@ -2735,7 +2735,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A start stops when Bowerbird may not write the state folder, or the key folder while it holds no key. The error names the folder, its owner, the user Bowerbird runs as, and the `chown` or `chmod` that fixes it. A folder mounted read-only says that instead. A secrets or cache folder it may not write gets the same words in the log, and the start goes on.
   - The command `bowerbird secret` works while `serve` runs, because it never opens the database.
   - Tests: `a_second_serve_on_one_folder_ends_naming_it_and_the_first_keeps_answering`, `a_serve_killed_without_a_clean_end_leaves_nothing_that_stops_the_next`, `two_state_folders_run_side_by_side`, `a_refused_serve_writes_nothing`; `a_wrong_owner_is_told_from_a_read_only_mount`, `only_a_folder_the_start_writes_stops_it`; `a_second_lock_on_one_folder_fails_naming_it_and_another_folder_does_not`
-- **9.39** Password sign-in is on by default. You can turn it off with `auth.password.enabled`, but only while OIDC is on. OIDC is turned on and off with `auth.oidc.enabled`. Both are on Settings > Sign-in and Tokens.
+- **9.39** Password sign-in is on by default. You can turn it off with `auth.password.enabled`, but only while OIDC is on. OIDC is turned on and off with `auth.oidc.enabled`. Both are on Settings > Sign-in and tokens.
   - Someone signed in with a password cannot turn password sign-in off. That takes a person who signed in through OIDC, which proves that OIDC works.
   - In the same way, only a person who signed in with a password can turn OIDC off. An agent can do neither (9.3).
   - A switch you cannot change is drawn disabled, and its question mark says why.

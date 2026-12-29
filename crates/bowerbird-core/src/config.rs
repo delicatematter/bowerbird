@@ -81,7 +81,7 @@ pub struct ValidationError {
     /// Dotted path inside the item; empty for the item as a whole.
     pub field: String,
     /// What the field takes, with its bound, as its form says it: "an absolute path, like
-    /// /media/films", "at least one Level". Never "must": a page shows it beside the
+    /// /media/films", "at least one level". Never "must": a page shows it beside the
     /// form's own refusals.
     pub message: String,
 }
@@ -195,9 +195,9 @@ pub struct ConfigChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create,
-    /// delete or reset. `None` in older Events, on a first save over a built-in item. Kept beside `values` so Events logged by an older build still read.
+    /// delete or reset. `None` in older events, on a first save over a built-in item. Kept beside `values` so events logged by an older build still read.
     pub changed: Option<Vec<String>>,
-    /// `changed` with each field's value before and after. Empty in Events logged by an older build.
+    /// `changed` with each field's value before and after. Empty in events logged by an older build.
     #[serde(default)]
     pub values: Vec<ChangedValue>,
 }
@@ -209,7 +209,7 @@ pub struct ChangedValue {
     pub key: String,
     pub from: serde_json::Value,
     pub to: serde_json::Value,
-    /// A Secret field: `from` and `to` are null, and only the change is told.
+    /// A secret field: `from` and `to` are null, and only the change is told.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret: bool,
 }

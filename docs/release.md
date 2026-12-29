@@ -121,7 +121,7 @@ To start a new minor or major, edit `version` under `[workspace.package]` in `Ca
 - The third number in `Cargo.toml` is always 0, and no crate sets its own version. `the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant` refuses anything else.
 - `.github/version.sh` counts, and the image is labeled with its answer. How it gets into the binary is in [build.md](architecture/build.md#the-version-is-counted-by-ci-and-compiled-in). A line rewritten with the same value resets nothing.
 - A plain `cargo build` reads `X.Y.0+unstamped`, and a build of a commit off main `X.Y.0+branch`. Against a relay's `min_version` both count as `X.Y.0`. The hosted relay's count of installs leaves both out.
-- The relay's `/about` `version` is that of its last Relay build, so it is behind main's count until the relay next changes.
+- The relay's `/about` `version` is that of its last relay build, so it is behind main's count until the relay next changes.
 
 ## When the minor changes
 

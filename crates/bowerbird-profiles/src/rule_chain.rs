@@ -42,11 +42,11 @@ pub const RULE_CHAIN: [(&str, Rule); 8] = [
     (REJECT_DISC, reject_disc),
 ];
 
-/// What the whole chain says about one Release.
+/// What the whole chain says about one release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ChainDecision {
     pub verdict: Verdict,
-    /// One per Rule, in chain order.
+    /// One per rule, in chain order.
     pub rules: Vec<RuleDecision>,
 }
 
@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(
             rejected.rules.len(),
             RULE_CHAIN.len(),
-            "every Rule runs after a reject"
+            "every rule runs after a reject"
         );
     }
 

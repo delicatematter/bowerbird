@@ -145,9 +145,9 @@ test("a hint no component reaches is caught", () => {
   uses.scopes.add("tracker.");
   uses.starts.add("want.");
   assert.ok(reached("server.mode", uses), "a setting");
-  assert.ok(reached("tracker.proxy", uses), "a Tracker's key under its scope");
+  assert.ok(reached("tracker.proxy", uses), "a tracker's key under its scope");
   assert.ok(reached("want.paused", uses), "under an id's start");
-  assert.ok(!reached("tracker.no_such_key", uses), "no such Tracker key");
+  assert.ok(!reached("tracker.no_such_key", uses), "no such tracker key");
   assert.ok(!reached("adapter.url", uses), "no adapter scope");
   assert.ok(!reached("nobody.reads.this", uses));
 });

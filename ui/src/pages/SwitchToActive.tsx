@@ -141,7 +141,7 @@ function UnmetTable(props: { rows: UnmetTitle[]; disabled: boolean; onProfile: (
             <th>Target quality</th>
             <th className="num">Your size</th>
             <th className="num">Target size</th>
-            <th>Selected Profile</th>
+            <th>Selected profile</th>
           </TableRow>
         </thead>
         <tbody>

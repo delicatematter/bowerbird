@@ -7,7 +7,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Download and Library files"
+    reason = "tests lay out their own download and library files"
 )]
 
 use crate::common;
@@ -124,7 +124,7 @@ impl Library {
             .into_iter()
             .map(|w| {
                 let title = w.title.unwrap().name;
-                assert_eq!(title, self.want.title.name, "whose Warning");
+                assert_eq!(title, self.want.title.name, "whose warning");
                 (w.paths, w.reason, w.dismissed.is_some())
             })
             .collect()
@@ -185,7 +185,7 @@ async fn paper_harbor_holding_a_95_minute_film_warns_once_and_keeps_it() {
     let open = library.longer().await;
     assert_eq!(open, warned(PAPER_HARBOR, true), "dismissed, scanned again");
     let open = library.open_warnings(WarningKind::FileLonger).await;
-    assert_eq!(json!(open[0].id), id, "dismissed: the same Warning");
+    assert_eq!(json!(open[0].id), id, "dismissed: the same warning");
 
     library
         .store

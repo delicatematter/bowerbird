@@ -8,5 +8,5 @@ test("a waiting run's time is read from what the server wrote; any other outcome
   const until = "2027-01-01T01:00:00Z";
   const now = Date.parse("2027-01-01T00:20:00Z");
   assert.equal(runWords(`waiting until ${until}`, now), waitingUntilLabel(until, now));
-  assert.equal(runWords("2 Downloads canceled", now), "2 Downloads canceled");
+  assert.equal(runWords("2 downloads canceled", now), "2 downloads canceled");
 });

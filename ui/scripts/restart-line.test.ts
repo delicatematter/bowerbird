@@ -109,7 +109,7 @@ test("the countdown's end is the loss even before the stream says so", async () 
   assert.equal(line, RESTART_WORDS.connecting);
 });
 
-test("the save's restart_in starts the countdown before the first Nudge", () => {
+test("the save's restart_in starts the countdown before the first nudge", () => {
   void watch.restarted(3);
   assert.deepEqual(numbersIn(line), ["3"]);
 });

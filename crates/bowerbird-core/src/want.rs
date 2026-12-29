@@ -15,13 +15,13 @@ use crate::text_enum;
 use crate::title::Kind;
 use crate::title::Title;
 
-/// Its Profile is its Title's `profile_id`, which stays with the Title if the Want is canceled.
+/// Its profile is its title's `profile_id`, which stays with the title if the want is canceled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Want {
     pub id: WantId,
     pub title: Title,
     pub scope: Scope,
-    /// False until a metadata source matches the Title; the Parts come with the match.
+    /// False until a metadata source matches the title; the parts come with the match.
     pub matched: bool,
     pub progress: WantProgress,
     /// One word for where it stands, the same in every answer and on every page.
@@ -30,58 +30,58 @@ pub struct Want {
     pub added_at: String,
 }
 
-/// A Want with what only `title_list_wanted` and `title_read` read: its last search and what its
-/// Jobs saw.
+/// A want with what only `title_list_wanted` and `title_read` read: its last search and what its
+/// jobs saw.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct WantDetail {
     #[serde(flatten)]
     pub want: Want,
-    /// When a Job last searched for any of its Parts; RFC 3339, UTC.
+    /// When a job last searched for any of its parts; RFC 3339, UTC.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub searched_at: Option<String>,
-    /// For its missing Parts whose last search took nothing, what that search saw, newest
+    /// For its missing parts whose last search took nothing, what that search saw, newest
     /// first.
     pub missed: Vec<Missed>,
-    /// Jobs collecting Releases better than what is held, to choose among at `choose_at`.
+    /// Jobs collecting releases better than what is held, to choose among at `choose_at`.
     pub choosing: Vec<Choosing>,
-    /// The read-only Media path it waits on, while its `state` is `read_only`.
+    /// The read-only media path it waits on, while its `state` is `read_only`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_only_media_path: Option<MediaPathId>,
-    /// `YYYY-MM-DD`, UTC: the day its first Part not out yet is out. Absent when every Part
+    /// `YYYY-MM-DD`, UTC: the day its first part not out yet is out. Absent when every part
     /// is out or none not out yet is dated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub out_date: Option<String>,
-    /// Why no Job searches for it: null while one may.
+    /// Why no job searches for it: null while one may.
     pub not_searched: Option<NotSearched>,
-    /// Releases refused for its missing Parts, each counted once.
+    /// Releases refused for its missing parts, each counted once.
     pub refusals: u32,
-    /// Parts whose Release a person picked: no better one replaces their file until the
+    /// Parts whose release a person picked: no better one replaces their file until the
     /// person asks again.
     pub picked: Vec<PartId>,
-    /// RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
+    /// RFC 3339, UTC: when the worker's match of a pending want is due. Absent once matched
     /// and while it needs a match.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_at: Option<String>,
     /// Its last search, or while it is not matched its last match try.
     pub last_attempt: Option<Attempt>,
-    /// RFC 3339, UTC: when the worker's next search for one of its Parts starts, as the
+    /// RFC 3339, UTC: when the worker's next search for one of its parts starts, as the
     /// pacing stands now. Absent while one runs and when nothing would search it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub search_at: Option<String>,
-    /// `YYYY-MM-DD`, UTC: the day its first Part in Scope is out, or was. Absent when none
+    /// `YYYY-MM-DD`, UTC: the day its first part in scope is out, or was. Absent when none
     /// is dated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub released: Option<String>,
-    /// While nothing is held, the best Release its last search saw and did not take: one for
+    /// While nothing is held, the best release its last search saw and did not take: one for
     /// a film, and for a show one per season of which nothing is held.
     pub best_seen: Vec<BestSeen>,
-    /// While canceled, the Scope Ask again sets: the one it had before its cancel, or the
-    /// whole Title when no record of that is kept.
+    /// While canceled, the scope Ask again sets: the one it had before its cancel, or the
+    /// whole title when no record of that is kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask_again: Option<Scope>,
 }
 
-/// A Want's last search or match try.
+/// A want's last search or match try.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Attempt {
     /// RFC 3339, UTC.
@@ -122,7 +122,7 @@ text_enum! {
     }
 }
 
-/// The best Release one season's last search saw, or a film's, and why it was not taken.
+/// The best release one season's last search saw, or a film's, and why it was not taken.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct BestSeen {
     /// Null for a film.
@@ -130,7 +130,7 @@ pub struct BestSeen {
     pub job_id: JobId,
     #[serde(flatten)]
     pub best: BestMissed,
-    /// The Trackers that offered it. Empty once Retention pruned its Job's judgments.
+    /// The trackers that offered it. Empty once retention pruned its job's judgments.
     pub indexers: Vec<IndexerId>,
     /// Why it was not taken, in a word or two.
     pub why: String,
@@ -159,7 +159,7 @@ impl From<Want> for WantDetail {
 }
 
 text_enum! {
-    /// What a held file's Want looks for in its place.
+    /// What a held file's want looks for in its place.
     pub enum Seeks ("seeks") {
         /// A higher Level, or a language with more points.
         Better = "better",
@@ -171,7 +171,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent
+    /// Why no job searches for a title, named as the [`WantState`] it shows as; Quota spent
     /// shows beside its state.
     pub enum NotSearched ("not searched") {
         NoTracker = "no_tracker",
@@ -213,7 +213,7 @@ impl NotSearched {
     /// As an Event's `change` says it.
     pub const fn words(self) -> &'static str {
         match self {
-            Self::NoTracker => "no Tracker",
+            Self::NoTracker => "no tracker",
             Self::NotMatched => "not matched",
             Self::ReadOnly => "read-only",
             Self::NotLoaded => "not loaded",
@@ -232,51 +232,51 @@ pub struct SearchWait {
     pub until: i64,
 }
 
-/// A Job choosing for some of a Want's Parts: what it has seen and when it chooses.
+/// A job choosing for some of a want's parts: what it has seen and when it chooses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Choosing {
     pub job_id: JobId,
     /// RFC 3339, UTC.
     pub choose_at: String,
     /// Releases kept so far, each better than what is held; one name offered by several
-    /// Indexers counts once.
+    /// indexers counts once.
     pub releases: u32,
     /// The best of them now.
     pub best: String,
-    /// The Level it meets, 1 best.
+    /// The level it meets, 1 best.
     pub level: u32,
     pub on_target: bool,
-    /// Every Release kept so far, best first as the Job ranks them.
+    /// Every release kept so far, best first as the job ranks them.
     pub collected: Vec<CollectedRelease>,
 }
 
-/// One Release a choosing Job has kept: one row per name, however many Indexers offer it.
+/// One release a choosing job has kept: one row per name, however many indexers offer it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CollectedRelease {
     pub name: String,
-    /// Every Indexer that offered it.
+    /// Every indexer that offered it.
     pub indexers: Vec<IndexerId>,
     /// RFC 3339, UTC: its publish time, else when it was first seen.
     pub published_at: String,
-    /// The Level it meets, 1 best.
+    /// The level it meets, 1 best.
     pub level: u32,
     pub on_target: bool,
-    /// Size per Part.
+    /// Size per part.
     // Required once the engine's `collected_release.quality` is NOT NULL.
     pub quality: Option<Quality>,
-    /// Its size against the running time of the Parts it holds.
+    /// Its size against the running time of the parts it holds.
     pub rate: Option<Rate>,
-    /// Distinct, from the Releases of this name.
+    /// Distinct, from the releases of this name.
     pub info_hashes: Vec<InfoHash>,
 }
 
-/// Which Parts of a Title a Want covers; those outside are `skipped`.
+/// Which parts of a title a want covers; those outside are `skipped`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Scope {
     #[serde(default)]
     pub selection: Selection,
-    /// Whether Parts announced later join; a chosen season's always do. False for a
+    /// Whether parts announced later join; a chosen season's always do. False for a
     /// film.
     #[serde(default = "default_future")]
     pub future: bool,
@@ -309,13 +309,13 @@ impl Default for Scope {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(from = "SelectionText", into = "SelectionText")]
 pub enum Selection {
-    /// Every Part known now.
+    /// Every part known now.
     #[default]
     All,
     Chosen {
-        /// Every Part of these seasons, also ones announced later.
+        /// Every part of these seasons, also ones announced later.
         seasons: BTreeSet<u32>,
-        /// Every Part with no season, also ones announced later.
+        /// Every part with no season, also ones announced later.
         seasonless: bool,
     },
 }
@@ -339,7 +339,7 @@ enum AllWord {
 struct Chosen {
     #[serde(default)]
     seasons: BTreeSet<u32>,
-    /// Single episodes, as Wants and Events stored before whole seasons only hold them. Read
+    /// Single episodes, as wants and events stored before whole seasons only hold them. Read
     /// and left out; [`Scope::asked`] refuses one asked for now.
     #[serde(default, rename = "parts", skip_serializing)]
     #[schemars(skip)]
@@ -544,7 +544,7 @@ impl Scope {
         let parts = asked.pointer("/selection/parts");
         if parts.is_some_and(|parts| parts.as_array().is_none_or(|parts| !parts.is_empty())) {
             return Err(D::Error::custom(
-                "a Want takes whole seasons, never single episodes: name them in seasons",
+                "a want takes whole seasons, never single episodes: name them in seasons",
             ));
         }
         serde_json::from_value(asked).map_err(D::Error::custom)
@@ -714,7 +714,7 @@ pub fn counts_toward_done(
     part.state == PartState::Available || !(dropped || never_airs)
 }
 
-/// A Part a Scope change moves into or out of `skipped`: the Part as it was, and its new
+/// A part a scope change moves into or out of `skipped`: the part as it was, and its new
 /// state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PartChange {
@@ -722,7 +722,7 @@ pub struct PartChange {
     pub to: PartState,
 }
 
-/// Where a Want stands: its Parts in scope, each counted once under its [`WantState`] word.
+/// Where a want stands: its parts in scope, each counted once under its [`WantState`] word.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WantProgress {
     /// Parts in scope.
@@ -731,32 +731,32 @@ pub struct WantProgress {
     /// Out, and nothing running for it.
     pub missing: u32,
     pub searching: u32,
-    /// Searching or missing, its Job choosing among Releases at its `choose_at`.
+    /// Searching or missing, its job choosing among releases at its `choose_at`.
     pub choosing: u32,
-    /// Downloading, its Download not Stuck, paused or in error.
+    /// Downloading, its download not stuck, paused or in error.
     pub downloading: u32,
-    /// Downloading, its Download paused in the client.
+    /// Downloading, its download paused in the client.
     #[serde(default)]
     pub paused: u32,
-    /// Downloading, its Download stopped by the client on its own error.
+    /// Downloading, its download stopped by the client on its own error.
     #[serde(default)]
     pub error: u32,
-    /// Downloading, its Download Stuck with no byte yet.
+    /// Downloading, its download stuck with no byte yet.
     #[serde(default)]
     pub not_started: u32,
-    /// Downloading, its Download Stuck with no new byte.
+    /// Downloading, its download stuck with no new byte.
     #[serde(default)]
     pub stalled: u32,
-    /// Its Release taken, its Download not started: not sent yet, or waiting in the client's
+    /// Its release taken, its download not started: not sent yet, or waiting in the client's
     /// queue.
     pub queued: u32,
     pub processing: u32,
     pub unreleased: u32,
-    /// Of `available`, those whose file the Profile wants better: below its top Level, off
-    /// its target, a cam, or below every Level.
+    /// Of `available`, those whose file the profile wants better: below its top level, off
+    /// its target, a cam, or below every level.
     #[serde(default)]
     pub wants_better: u32,
-    /// Of `wants_better`, those of a fulfilled Want whose file is off its Level's target: they keep
+    /// Of `wants_better`, those of a fulfilled want whose file is off its level's target: they keep
     /// it from Done.
     #[serde(default)]
     pub off_target: u32,
@@ -766,8 +766,8 @@ pub struct WantProgress {
 }
 
 text_enum! {
-    /// Why a held file wants better, in the order a Want with several reads them: Level
-    /// first, as a Release is judged (2.3), then target.
+    /// Why a held file wants better, in the order a want with several reads them: level
+    /// first, as a release is judged (2.3), then target.
     #[derive(PartialOrd, Ord)]
     pub enum WantsBetterReason ("wants better reason") {
         // A cam, or a file below every Level, is below the top Level too.
@@ -957,7 +957,7 @@ pub struct WantFacts {
 }
 
 text_enum! {
-    /// A Want's state is the first of these that holds; canceled is read before every other.
+    /// A want's state is the first of these that holds; canceled is read before every other.
     // Plain comments, not docs, on the variants: a doc splits the schema's one ordered
     // `enum`, and the agents' tool list has a size budget. vocabulary.md says each.
     pub enum WantState ("want state") {
@@ -1451,7 +1451,7 @@ mod tests {
         assert_eq!(
             WantState::of(&done, &better),
             WantState::Available,
-            "a done Want searches nothing for better"
+            "a done want searches nothing for better"
         );
         let downloading = WantProgress {
             parts: 1,
@@ -1954,7 +1954,7 @@ mod tests {
         assert_eq!(seasons.widened(&with), with);
 
         let only = scope(r#"{"selection": {"seasonless": true}, "future": false}"#);
-        assert!(!only.is_empty(), "seasonless Parts alone are not a cancel");
+        assert!(!only.is_empty(), "seasonless parts alone are not a cancel");
 
         let later_season = [ep(1, 1, Available).part, ep(3, 1, Missing).part];
         assert!(seasons.closed(RUNNING, &later_season));

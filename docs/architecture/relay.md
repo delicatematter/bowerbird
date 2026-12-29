@@ -6,7 +6,7 @@ What the relay answers, and how to run your own, is in [its README](../../crates
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/relay-dark.svg">
-  <img src="../diagrams/relay-light.svg" alt="A request from Bowerbird reaches Workers Cache, which answers a repeat at once. A miss goes to the Worker, then to the one Durable Object, which counts the install, removes its id and forwards to the one relay container. The container asks the Durable Object's SQLite for a stored answer, and TMDB or TheTVDB when there is none. Every hour an alarm wakes the container, which reads what changed at both sources. A title that is not in SQLite costs nothing. For one that is, its row and the searches that list it are deleted, and their edge copies are purged. Only then does the feed's position move on, and the next run reads from there. A push to main computes the Relay build. A new build is made and published. When /about does not name the build, it is deployed, and the Durable Object replaces the container.">
+  <img src="../diagrams/relay-light.svg" alt="A request from Bowerbird reaches Workers Cache, which answers a repeat at once. A miss goes to the Worker, then to the one Durable Object, which counts the install, removes its id and forwards to the one relay container. The container asks the Durable Object's SQLite for a stored answer, and TMDB or TheTVDB when there is none. Every hour an alarm wakes the container, which reads what changed at both sources. A title that is not in SQLite costs nothing. For one that is, its row and the searches that list it are deleted, and their edge copies are purged. Only then does the feed's position move on, and the next run reads from there. A push to main computes the relay build. A new build is made and published. When /about does not name the build, it is deployed, and the Durable Object replaces the container.">
 </picture>
 
 There is one container, because the budgets toward the sources live in its memory. Workers Cache answers repeats before they reach it. The Durable Object makes sure every miss reaches the same container, and keeps its answers while it sleeps.
@@ -112,7 +112,7 @@ There is one container, because the budgets toward the sources live in its memor
 
 ## Build and deploy
 
-### A Relay build decides what is built and deployed
+### A relay build decides what is built and deployed
 **Chose:** one hash, from `deploy/relay/release.sh id`, is compiled into the binary and served at `/about`. GHCR holding `<build>-cloudflare` means it is built. `/about` naming it means it is deployed.
 **Over:** a list of paths in `relay.yml`; the commit as the build; asking Cloudflare's API what is deployed.
 **Because:** a path list is a second copy of the rule and misses a crate the relay comes to link; the hash follows `cargo metadata`. A commit would rebuild on every merge. `/about` is what clients reach, so it proves the deploy end to end.

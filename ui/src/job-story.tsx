@@ -219,11 +219,11 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
   return (
     <>
       <h4>
-        Found <span className="muted">{countOf(total, "Release")}{feed && " · Feed"}</span>
+        Found <span className="muted">{countOf(total, "release")}{feed && " · feed"}</span>
       </h4>
       {offered.length > SEEN_OPEN ? (
         <details>
-          <summary>{offered.length} Releases</summary>
+          <summary>{offered.length} releases</summary>
           {table}
         </details>
       ) : (
@@ -285,7 +285,7 @@ function Outcome({ step }: { step: StepResult }) {
       <>
         {shownError(step.reason)}
         <details>
-          <summary>{countOf(step.detail.release_names.length, "Release")}</summary>
+          <summary>{countOf(step.detail.release_names.length, "release")}</summary>
           <ul>
             {step.detail.release_names.map((name, at) => (
               <li key={at}>

@@ -192,7 +192,7 @@ async fn a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active
         assert!(job["job"]["shadowed_at"].is_string(), "{job}");
         let steps = job["steps"].as_array().unwrap();
         let judged = (steps.iter()).filter(|step| step["step"] == "rule chain");
-        assert_eq!(judged.count(), 2, "one per judged Release: {steps:?}");
+        assert_eq!(judged.count(), 2, "one per judged release: {steps:?}");
         assert!(steps.iter().any(|step| step["step"] == "choose"));
 
         // Ten more rounds, then another a day on.
@@ -224,14 +224,14 @@ async fn a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active
         let job = h.newest_job().await;
         assert!(
             shadow_step(&job, "Shadow pick dropped"),
-            "client {client}: restarted in Active: {job}"
+            "client {client}: restarted in active: {job}"
         );
         for round in 1..=4 {
             h.run(after + round * HOUR).await;
         }
         let job = h.newest_job().await;
-        assert_eq!(h.taken(), [CHOSEN], "client {client}: in Active: {job}");
-        assert_eq!(job["job"]["shadowed_at"], Value::Null, "in Active: {job}");
+        assert_eq!(h.taken(), [CHOSEN], "client {client}: in active: {job}");
+        assert_eq!(job["job"]["shadowed_at"], Value::Null, "in active: {job}");
     }
 }
 
@@ -313,7 +313,7 @@ async fn a_better_release_is_a_new_choice_and_a_file_on_disk_ends_the_wait() {
     };
     assert_eq!(better["release_name"], CHOSEN);
     assert_eq!(better["replaces"], HD);
-    assert_eq!(&better["job_id"], first, "a better one: the same Job");
+    assert_eq!(&better["job_id"], first, "a better one: the same job");
     assert_eq!(better["level_name"], "Level 1, 2160p");
     assert_eq!(better["quality"]["resolution"], "2160p");
     let job = h.newest_job().await;
@@ -345,7 +345,7 @@ async fn a_better_release_is_a_new_choice_and_a_file_on_disk_ends_the_wait() {
         panic!("a later upgrade: {shadowed:?}");
     };
     assert_eq!(upgrade["release_name"], later, "a later upgrade");
-    assert_ne!(&upgrade["job_id"], first, "an upgrade has a Job of its own");
+    assert_ne!(&upgrade["job_id"], first, "an upgrade has a job of its own");
     assert_eq!(upgrade["replaces"], Value::Null, "a later upgrade");
     assert_eq!(h.fetched(), [later], "only its file list is read");
     assert_eq!(h.taken(), NOTHING, "a later upgrade");
@@ -355,7 +355,7 @@ async fn a_better_release_is_a_new_choice_and_a_file_on_disk_ends_the_wait() {
 /// beside it until they search now or change the Profile, and then takes its place.
 #[tokio::test(start_paused = true)]
 async fn a_better_release_replaces_a_pick_in_shadow_only_once_asked_for() {
-    for asked in ["search now", "a Profile change"] {
+    for asked in ["search now", "a profile change"] {
         let h = Harness::shadow(false);
         let start = now();
         let (want, _) = h
@@ -532,7 +532,7 @@ async fn a_search_of_many_titles_covers_a_waiting_shadow_choice_but_no_pick() {
         h.work(30).await;
         assert_eq!(h.tracker.searches() - before, covered.len());
         let tasks = h.call("task_list", json!({})).await;
-        assert_eq!(tasks["total"], 1, "one Task a Title: {tasks}");
+        assert_eq!(tasks["total"], 1, "one task a title: {tasks}");
         assert_eq!(tasks["items"][0]["state"], "done", "{tasks}");
         let job = h.newest_job().await;
         let holds = if picked { HD } else { CHOSEN };

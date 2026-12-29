@@ -1,7 +1,7 @@
 use crate::text_enum;
 
 text_enum! {
-    /// What a Test of a stored connection (a Radarr, a Sonarr, a Jellyfin server) found, in
+    /// What a test of a stored connection (a Radarr, a Sonarr, a Jellyfin server) found, in
     /// `ClientState`'s words.
     pub enum Reached ("reached") {
         Ready = "ready",

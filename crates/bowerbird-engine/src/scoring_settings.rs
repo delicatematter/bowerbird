@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 #[schemars(extend("x-order" = ["wait_for_better", "level", "on_target", "full_season", "hdr", "dolby_vision", "hdr10_plus", "recorded_from_tv", "upscaled", "films_upgrade_threshold", "shows_upgrade_threshold"]))]
 pub struct ScoringSettings {
-    /// How long a Feed's Release waits for better before choosing.
+    /// How long a feed's release waits for better before choosing.
     ///
     /// Counted from the first better release's publish time. A search never waits: it chooses
-    /// at once. 0s takes the first release that meets a Level.
+    /// at once. 0s takes the first release that meets a level.
     pub wait_for_better: Span,
     #[serde(flatten)]
     pub points: Scoring,

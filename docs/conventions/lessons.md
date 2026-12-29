@@ -15,14 +15,14 @@ A lesson is one line. It guides; it does not bind. The list holds 25. When it is
 
 ## Races and limits
 
-- **A read that fails refuses.** An unreadable Rate limit must not allow a fresh burst, and a long-lived connection checks its sign-in again as it runs.
+- **A read that fails refuses.** An unreadable rate limit must not allow a fresh burst, and a long-lived connection checks its sign-in again as it runs.
 - **Work that must finish runs in a task of its own.** Inside a request, a closed tab or a timeout stops it halfway.
 - **After an `await`, read again inside the transaction.** If what you decided on has changed, start over.
 - **Follow an item by its whole identity.** A list index, part of a key or a row's id can all point at something else later.
 - **Moving or removing an id touches every table that holds it.** Otherwise the next item under that id takes over the old one's rows.
-- **A change of state raises a Warning, and every way out of that state closes it.** A read writes nothing.
+- **A change of state raises a warning, and every way out of that state closes it.** A read writes nothing.
 - **What a page shows, and any limit promised to a site, lives in the store.** Memory forgets it at a restart. Count only what the limit guards against.
-- **A page reads each state from an operation.** A Nudge only tells it to read again.
+- **A page reads each state from an operation.** A nudge only tells it to read again.
 - **Test the fact itself, not a field that usually comes with it.** Better, let a type carry the proof.
 - **Use the `now` you were given.**
 - **An error names the field and the reason, never the value.** The value may be a key typed into the wrong field.

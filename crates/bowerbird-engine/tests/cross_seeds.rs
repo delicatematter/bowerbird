@@ -207,7 +207,7 @@ async fn the_same_release_on_another_tracker_seeds_from_the_same_files() {
 
     seeds.at(MINUTE).await;
     let fetched = seeds.home.fetched.lock().unwrap().len();
-    assert_eq!(fetched, 1, "its own is no other Tracker's");
+    assert_eq!(fetched, 1, "its own is no other tracker's");
 
     // Never removed by a rule while it is checked.
     seeds.at(3 * DAY).await;

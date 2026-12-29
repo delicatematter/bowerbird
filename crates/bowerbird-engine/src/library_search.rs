@@ -90,7 +90,7 @@ pub struct LibrarySearchOutput {
     /// RFC 3339, UTC: the last such save.
     pub changed_at: Option<String>,
     pub started_at: Option<String>,
-    /// The Titles it searches.
+    /// The titles it searches.
     pub titles: u32,
     /// Those done.
     pub searched: u32,
@@ -100,7 +100,7 @@ pub struct LibrarySearchOutput {
     pub added: u32,
     /// What Apply downloads.
     pub bytes: u64,
-    /// The Trackers its queued searches wait for.
+    /// The trackers its queued searches wait for.
     pub waits_for: Vec<IndexerId>,
     /// When the first of them takes a search again; null while it searches.
     pub waits: Option<TaskWait>,
@@ -118,7 +118,7 @@ pub enum LibrarySearchState {
     Offered,
     /// Titles are searched; the values it judges by cannot be saved.
     Searching,
-    /// Every Title is searched: Apply or cancel.
+    /// Every title is searched: Apply or cancel.
     Searched,
 }
 
@@ -141,7 +141,7 @@ pub struct TitleNotSearched {
     pub title_id: TitleId,
     pub title: String,
     pub reason: String,
-    /// When Trackers did not answer: what each was asked, and why it failed.
+    /// When trackers did not answer: what each was asked, and why it failed.
     pub terms: Vec<SearchTerms>,
 }
 
@@ -163,7 +163,7 @@ pub struct LibrarySearchInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibrarySearchDone {
-    /// With `start`, the Titles queued; with `apply`, the Jobs started.
+    /// With `start`, the titles queued; with `apply`, the jobs started.
     pub started: u32,
 }
 
@@ -366,7 +366,7 @@ impl Engine {
         if self.inner.store.call(|c| active(c)).await? {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                "the Library is searched by these values: apply or cancel that search first",
+                "the library is searched by these values: apply or cancel that search first",
             ));
         }
         Ok(())
@@ -380,7 +380,7 @@ impl Engine {
                     return Err(conflict("no saved value changed: nothing to search for"));
                 };
                 if search.started_at.is_some() {
-                    return Err(conflict("the Library is searched already"));
+                    return Err(conflict("the library is searched already"));
                 }
                 search.started_at = Some(date::timestamp(date::now_seconds()));
                 write(&transaction, &search)?;
@@ -417,7 +417,7 @@ impl Engine {
                 let transaction = c.transaction()?;
                 let Some(mut search) = read(&transaction)?.filter(|s| s.started_at.is_some())
                 else {
-                    return Err(conflict("the Library is not searched now"));
+                    return Err(conflict("the library is not searched now"));
                 };
                 search.started_at = None;
                 write(&transaction, &search)?;
@@ -436,7 +436,7 @@ impl Engine {
             .call(|c| {
                 let transaction = c.transaction()?;
                 if active(&transaction)? {
-                    return Err(conflict("the Library is searched now: cancel that instead"));
+                    return Err(conflict("the library is searched now: cancel that instead"));
                 }
                 forget(&transaction)?;
                 transaction.commit()?;
@@ -458,7 +458,7 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 if !active(&transaction)? {
-                    return Err(conflict("the Library is not searched now"));
+                    return Err(conflict("the library is not searched now"));
                 }
                 let mut started = Vec::new();
                 for (title, searched) in titles(&transaction)? {
@@ -848,7 +848,7 @@ pub struct LibrarySearchGet {
 
 impl Operation for LibrarySearchGet {
     const NAME: &'static str = "library_search_get";
-    const DESCRIPTION: &'static str = "The Library search a tuning save offers, and what it found.";
+    const DESCRIPTION: &'static str = "The library search a tuning save offers, and what it found.";
     const READ_ONLY: bool = true;
     type Input = LibrarySearchGetInput;
     type Output = LibrarySearchOutput;
@@ -888,9 +888,9 @@ impl Operation for LibrarySearchOp {
                 if matches!(context.caller, Caller::Token { .. }) {
                     return Err(OperationError::new(
                         ErrorKind::Forbidden,
-                        "an agent does not apply a Library search",
+                        "an agent does not apply a library search",
                     )
-                    .with_hint("a person presses Apply on the Library search page"));
+                    .with_hint("a person presses Apply on the library search page"));
                 }
                 let jobs = engine.apply_library_search().await?;
                 u32::try_from(jobs.len()).unwrap_or(u32::MAX)

@@ -7,7 +7,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "the test lays out its own Library"
+    reason = "the test lays out its own library"
 )]
 
 use crate::common;
@@ -188,7 +188,7 @@ async fn scan_want_refresh(world: World) -> (Rig, TitleId) {
 
 /// The engine refreshes the Want's show a week after its match and learns the TVDB id.
 async fn refresh(rig: &Rig) {
-    assert_eq!(holders(rig).await.len(), 1, "only the scan's Title");
+    assert_eq!(holders(rig).await.len(), 1, "only the scan's title");
     let at = now() + WEEK;
     rig.engine.refresh_titles_since(at).await.unwrap();
     for second in 0..2 {
@@ -273,7 +273,7 @@ async fn a_refresh_leaves_the_id_off_when_both_hold_an_episode_until_the_holder_
     let (scanned, _) = holding(&rig, THEIRS).await;
     let open = || rig.open_warnings(WarningKind::NotMerged);
 
-    assert_ne!(scanned.id, wanted, "refreshed: two Titles");
+    assert_ne!(scanned.id, wanted, "refreshed: two titles");
     let holder = std::slice::from_ref(&scanned.id);
     assert_eq!(holders(&rig).await, holder, "refreshed");
     let (title, state) = holding(&rig, OURS).await;
@@ -320,7 +320,7 @@ async fn not_merged_does_not_stop_the_merge_that_closes_it() {
     assert_eq!(open.len(), 1);
     assert_eq!(
         open[0].reason.as_deref(),
-        Some("Tin Orchard (2024) has a Profile")
+        Some("Tin Orchard (2024) has a profile")
     );
 
     refresh_again(&rig, &wanted).await;
@@ -606,7 +606,7 @@ async fn an_adopted_title_a_person_chose_for_stays_apart_until_the_choice_is_und
     let open = rig.open_warnings(WarningKind::NotMerged).await;
     assert_eq!(open.len(), 1, "locked");
     let reason = open[0].reason.as_deref();
-    assert_eq!(reason, Some("Tin Orchard (2024) is Locked"));
+    assert_eq!(reason, Some("Tin Orchard (2024) is locked"));
 
     let id = scanned.clone();
     (rig.store)

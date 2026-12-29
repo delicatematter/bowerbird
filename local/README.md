@@ -19,9 +19,9 @@ docker compose -f local/compose.yaml down   # stop
 docker compose -f local/compose.yaml down && rm -rf ~/.config/bowerbird-local/{state,secrets,cache,key,qbittorrent}   # wipe
 ```
 
-On the first visit, create the account. Then add the Media paths: `/library/movies` for films and `/library/series` for shows, each with `/library/downloads` as its download folder.
+On the first visit, create the account. Then add the media paths: `/library/movies` for films and `/library/series` for shows, each with `/library/downloads` as its download folder.
 
-The first start writes the key to `key/key`. Without it the Secrets cannot be opened, and Bowerbird refuses to start. Back it up apart from `secrets/`.
+The first start writes the key to `key/key`. Without it the secrets cannot be opened, and Bowerbird refuses to start. Back it up apart from `secrets/`.
 
 Bowerbird reaches qBittorrent without a password. To open qBittorrent yourself, use the temporary password in `docker compose -f local/compose.yaml logs qbittorrent`. Its version is pinned, because private trackers accept only client versions they know.
 
@@ -55,7 +55,7 @@ BOWERBIRD_SERVER__LISTEN=127.0.0.1:7979 cargo run --release -p bowerbird -- \
   --state-folder $D/state --secrets-folder $D/secrets --cache-folder $D/cache --key-folder $D/key
 ```
 
-## Set a Secret
+## Set a secret
 
 Type it on its field in Settings. Or set it on the machine, with Bowerbird running or not:
 
@@ -63,7 +63,7 @@ Type it on its field in Settings. Or set it on the machine, with Bowerbird runni
 docker compose -f local/compose.yaml exec -T bowerbird /bowerbird secret set <name> < file
 ```
 
-Or send it from a file over HTTP without showing it, with a Session from `/auth/sign-in`:
+Or send it from a file over HTTP without showing it, with a session from `/auth/sign-in`:
 
 ```sh
 read -rs PASSWORD
@@ -73,8 +73,8 @@ jq -Rs '{secrets: {"tracker.<id>.api_key": .}}' < file \
   | curl -fsS -H "Authorization: Bearer $SESSION" --json @- http://127.0.0.1:7979/api/v1/operations/settings_save
 ```
 
-## Add a Tracker
+## Add a tracker
 
-Go to Settings > Trackers, press Add Tracker, pick an Adapter, fill in its fields and press Add Tracker. A site that no Adapter fits needs one first: [adapters.md](../docs/adapters.md). A Tracker whose Secret is not set reads Not checked, and Bowerbird starts without it.
+Go to Settings > Trackers, press Add tracker, pick an adapter, fill in its fields and press Add tracker. A site that no adapter fits needs one first: [adapters.md](../docs/adapters.md). A tracker whose secret is not set reads Not checked, and Bowerbird starts without it.
 
 Prowlarr and Bowerbird behind one public address count together against a tracker's limits.

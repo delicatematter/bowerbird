@@ -6,14 +6,14 @@ How Bowerbird is built, tested and released, the heaviest principle first. Each 
 
 Hard code belongs in choosing, matching and placing, and everything around them stays plain.
 
-- **Means:** Searches spread over days are Tasks with a start time on the one queue, with no timer of their own. An entity is stored as one JSON document, so a new field changes no table. A feature nobody uses is deleted.
+- **Means:** Searches spread over days are tasks with a start time on the one queue, with no timer of their own. An entity is stored as one JSON document, so a new field changes no table. A feature nobody uses is deleted.
 - **Not:** A guard against a fault nobody has seen. An abstraction that is harder to follow than the copies it replaces. A second queue.
 
 ## E2. One home per rule
 
 A rule is written once, and everything that needs it asks that one place.
 
-- **Means:** An operation is defined once and served to both pages and agents. One function, `decide()`, picks the Release for a search, a Feed and the pages. The web UI's types are generated from the Rust types.
+- **Means:** An operation is defined once and served to both pages and agents. One function, `decide()`, picks the release for a search, a feed and the pages. The web UI's types are generated from the Rust types.
 - **Not:** A page that works out a result the server already has. A fix in one of two copies.
 
 ## E3. A rule has a check
@@ -83,14 +83,14 @@ A release is an image that `main` already built and tested.
 
 A number or a design rests on real data.
 
-- **Means:** The score a replacement must gain was modeled over two years of Releases. Build settings are kept for their timings: optimized dependencies cut the test run from 732 to 477 seconds. A site's stand-in in a test starts from its recorded answer.
+- **Means:** The score a replacement must gain was modeled over two years of releases. Build settings are kept for their timings: optimized dependencies cut the test run from 732 to 477 seconds. A site's stand-in in a test starts from its recorded answer.
 - **Not:** A round number that feels right. A stand-in written from memory. A rule tried on one title.
 
 ## E13. One name per thing
 
 A thing has one name in the code, the API, the docs and the pages.
 
-- **Means:** `vocabulary.md` holds each term. Events read `entity.actioned`, like `title.placed`, and Tasks read `entity.action`, like `title.refresh`. A rename changes every use in one pull request.
+- **Means:** `vocabulary.md` holds each term. Events read `entity.actioned`, like `title.placed`, and tasks read `entity.action`, like `title.refresh`. A rename changes every use in one pull request.
 - **Not:** A second word for an idea that has one. An alias that keeps an old name working.
 
 ## E14. Docs say why, code says what

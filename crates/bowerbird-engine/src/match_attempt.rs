@@ -18,10 +18,10 @@ use crate::pacing::{self, Backoff};
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct MatchAttempt {
     pub title_id: TitleId,
-    /// The pending Want; absent for a Title a scan adopted, which has none.
+    /// The pending want; absent for a title a scan adopted, which has none.
     pub want_id: Option<WantId>,
     pub kind: Kind,
-    /// The Title as named.
+    /// The title as named.
     pub name: String,
     pub year: Option<u16>,
     /// One of its files on disk; absent when it holds none.

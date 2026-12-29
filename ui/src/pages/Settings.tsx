@@ -35,7 +35,7 @@ export const SETTINGS: Entry[] = [
   { page: "downloads", label: "Downloads" },
   { page: "metadata", label: "Metadata" },
   { page: "automations", label: "Automations" },
-  { page: "account", label: "Sign-in and Tokens" },
+  { page: "account", label: "Sign-in and tokens" },
   { page: "connections", label: "Connections" },
   { page: "schedules", label: "Schedules" },
   { page: "warnings", label: "Warnings" },
@@ -147,7 +147,7 @@ function MetadataCaches() {
       <PlainRow name="Metadata caches" tip="metadata.caches">
         <ButtonSecondary
           label="Delete the metadata caches"
-          confirm={{ ...deleteOf("the metadata caches"), text: "The next metadata refresh looks every Title up again" }}
+          confirm={{ ...deleteOf("the metadata caches"), text: "The next metadata refresh looks every title up again" }}
           onClick={async () => {
             setDeleted(false);
             await call<CacheClearOutput>("cache_clear", {});

@@ -173,7 +173,7 @@ async fn refused_then_placed(levels: Value, bad: Video) -> (String, String) {
     assert_eq!(
         placed,
         ["Quiet Acre (2024)/Season 01/Quiet Acre - S01E03 [WEBDL-720p].mkv"],
-        "the next Release is placed: {refused:?}"
+        "the next release is placed: {refused:?}"
     );
     let [refusal] = <[_; 1]>::try_from(refused).unwrap();
     refusal
@@ -238,7 +238,7 @@ async fn a_sample_another_episode_or_show_or_one_under_its_levels_size_is_refuse
             "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv",
             44,
             "verify",
-            "44 mins, 1920x1080: WEB-DL 1080p, 600MB meets no Level of hd: 818MB/h, min 1.5GB/h",
+            "44 mins, 1920x1080: WEB-DL 1080p, 600MB meets no level of hd: 818MB/h, min 1.5GB/h",
         ),
     ] {
         let header = mkv(minutes * 60, 1920, 1080);

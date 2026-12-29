@@ -10,7 +10,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Library files"
+    reason = "tests lay out their own library files"
 )]
 
 use crate::common;
@@ -374,7 +374,7 @@ async fn comparisons_within_their_jobs(h: &Harness, at: &str) {
             let named = episodes(compared["parts"].as_str().unwrap());
             assert!(
                 named.iter().all(|episode| labels.contains(episode)),
-                "{at}: {named:?} outside the Job's {labels:?}: {step}"
+                "{at}: {named:?} outside the job's {labels:?}: {step}"
             );
         }
     }

@@ -135,7 +135,7 @@ async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
         let checked = call(registry, "media_path_check", json!({"path": &media})).await;
         assert_eq!(checked["folder"], true, "{mode}: {checked}");
         let probed = checked.get("found").is_some();
-        assert_eq!(probed, mode == "active", "only Active probes: {checked}");
+        assert_eq!(probed, mode == "active", "only active probes: {checked}");
         save_media_paths(registry, &[("media", &media)]).await;
         let set = json!({"schedule_id": "library_scan", "enabled": true, "when": "2h"});
         call(registry, "schedule_set", set).await;
@@ -359,7 +359,7 @@ async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
     assert!(!shows.join(episode).exists());
     let started = call(registry, "schedule_run", scan).await;
     let run = crate::ended(&app, &started).await;
-    assert_eq!(run["outcome"], "1 Media path queued", "{run}");
+    assert_eq!(run["outcome"], "1 media path queued", "{run}");
     assert_eq!(library(registry).await, both);
     let listed = call(registry, "media_path_list", json!({})).await;
     assert_eq!(
@@ -429,16 +429,16 @@ async fn a_save_refuses_a_media_path_with_no_kind_or_with_no_tag_above_the_last_
     let last = last_at(&media);
     for (case, media_paths, refused) in [
         (
-            "added with no Kind",
+            "added with no kind",
             vec![kids.clone(), last.clone()],
             Some("kids.films"),
         ),
         (
-            "added with no Tag",
+            "added with no tag",
             vec![film, last.clone()],
             Some("kids.tags"),
         ),
-        ("added with a Tag", vec![anime.clone(), last.clone()], None),
+        ("added with a tag", vec![anime.clone(), last.clone()], None),
         (
             "a last one moved up",
             vec![last.clone(), anime.clone()],

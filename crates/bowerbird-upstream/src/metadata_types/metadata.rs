@@ -7,7 +7,7 @@ use crate::metadata_types::language::Language;
 use crate::metadata_types::title::{ExternalIds, Kind, LanguageName};
 use crate::text_enum;
 
-/// What a metadata source knows about a Title.
+/// What a metadata source knows about a title.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct TitleMetadata {
@@ -15,7 +15,7 @@ pub struct TitleMetadata {
     pub name: String,
     pub year: Option<u16>,
     pub ids: ExternalIds,
-    /// A film has exactly one; a show one per episode; a Search row none.
+    /// A film has exactly one; a show one per episode; a search row none.
     pub parts: Vec<PartMetadata>,
     /// An image URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -29,7 +29,7 @@ pub struct TitleMetadata {
     /// The name in its original language and script, when it differs from `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_name: Option<String>,
-    /// The source's synopsis of the Title. A Search row has none.
+    /// The source's synopsis of the title. A search row has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overview: Option<String>,
     /// A show's; `None` for a film or when the source does not say.
@@ -37,7 +37,7 @@ pub struct TitleMetadata {
     pub status: Option<ShowStatus>,
     #[serde(default)]
     pub facts: TitleFacts,
-    /// A show's other Episode orders; empty when the source gives none.
+    /// A show's other episode orders; empty when the source gives none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub orders: Vec<EpisodeOrder>,
     /// TMDB's episodes of a show TheTVDB lists, asked for when the Library holds a special
@@ -140,7 +140,7 @@ impl From<SearchRow> for TitleMetadata {
 }
 
 text_enum! {
-    /// One of TheTVDB's episode orders besides the aired one, which numbers the Parts.
+    /// One of TheTVDB's episode orders besides the aired one, which numbers the parts.
     pub enum EpisodeOrderName ("episode order") {
         Dvd = "dvd",
         Absolute = "absolute",
@@ -151,7 +151,7 @@ text_enum! {
     }
 }
 
-/// A show's episodes numbered another way, joined to its Parts by TheTVDB's episode id.
+/// A show's episodes numbered another way, joined to its parts by TheTVDB's episode id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct EpisodeOrder {
@@ -159,7 +159,7 @@ pub struct EpisodeOrder {
     pub episodes: Vec<OrderedEpisode>,
 }
 
-/// Where one episode sits in an Episode order.
+/// Where one episode sits in an episode order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct OrderedEpisode {
@@ -168,14 +168,14 @@ pub struct OrderedEpisode {
     pub number: u32,
 }
 
-/// What the source says a Title is, as it words it. Automations read it; search ranks by
+/// What the source says a title is, as it words it. Automations read it; search ranks by
 /// `votes`.
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct TitleFacts {
-    /// In the source's order: the first is the Title's genre.
+    /// In the source's order: the first is the title's genre.
     pub genres: Vec<String>,
     /// Finer than genres: `stand-up comedy`, `based on novel`.
     pub keywords: Vec<String>,
@@ -298,7 +298,7 @@ pub struct PartMetadata {
     pub number: Option<u32>,
     pub name: Option<String>,
     pub release_dates: ReleaseDates,
-    /// What a Level's sizes per hour are measured against.
+    /// What a level's sizes per hour are measured against.
     #[serde(default)]
     pub running_minutes: Option<u32>,
     /// The episode's number counted across seasons, when the source gives one (TheTVDB).

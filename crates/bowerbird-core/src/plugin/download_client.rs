@@ -13,7 +13,7 @@ use crate::size::Percent;
 use crate::text_enum;
 
 text_enum! {
-    /// The programs Bowerbird can hand a Release to.
+    /// The programs Bowerbird can hand a release to.
     #[derive(Default)]
     pub enum DownloadClientKind ("download client") {
         #[default]
@@ -46,7 +46,7 @@ pub struct ClientLeft {
     pub removed: u32,
     /// Those it cannot remove: they stay until a person removes them there.
     pub stays: u32,
-    /// Finished ones not in the Library yet: they stay too.
+    /// Finished ones not in the library yet: they stay too.
     pub finished: u32,
 }
 
@@ -163,12 +163,12 @@ pub trait DownloadClient: Send + Sync {
     }
 }
 
-/// One Download as the client reports it. Only these fields: the client's own record can
+/// One download as the client reports it. Only these fields: the client's own record can
 /// carry a tracker URL with a passkey. `None` where the client does not say.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ClientDownload {
     pub client_download_id: ClientDownloadId,
-    /// The client's name for it, mostly the Release's.
+    /// The client's name for it, mostly the release's.
     pub name: String,
     pub state: DownloadState,
     /// 0.0 to 1.0 by contract, unchecked: clients can send NaN or more than 1, so the
@@ -180,11 +180,11 @@ pub struct ClientDownload {
     pub figures: DownloadFigures,
 }
 
-/// What a client reports of a Download beyond its state and progress. `None` where it
+/// What a client reports of a download beyond its state and progress. `None` where it
 /// does not say.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DownloadFigures {
-    /// The client's own word for the Download's state, e.g. qBittorrent's `stalledDL`.
+    /// The client's own word for the download's state, e.g. qBittorrent's `stalledDL`.
     pub reported_state: Option<String>,
     pub bytes: Option<u64>,
     pub bytes_done: Option<u64>,
@@ -218,7 +218,7 @@ impl DownloadFigures {
     }
 }
 
-/// The client's own id for a Download, e.g. a torrent's info hash.
+/// The client's own id for a download, e.g. a torrent's info hash.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct ClientDownloadId(String);
@@ -239,14 +239,14 @@ impl fmt::Display for ClientDownloadId {
     }
 }
 
-/// A running Download as its client last reported it, without its files, with the Parts
+/// A running download as its client last reported it, without its files, with the parts
 /// it is for: what a page shows without asking the client.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DownloadProgress {
     pub client_download_id: ClientDownloadId,
-    /// Every Part the Download is for.
+    /// Every part the download is for.
     pub part_ids: Vec<PartId>,
-    /// `queued` waits in the client's queue; the Parts are `downloading` either way.
+    /// `queued` waits in the client's queue; the parts are `downloading` either way.
     pub state: DownloadState,
     /// 0.0 to 1.0.
     pub progress: f32,
@@ -263,7 +263,7 @@ pub struct DownloadProgress {
     /// not say it downloads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slow: Option<Slow>,
-    /// No Part it is for is wanted any more: its Job lets go of it at the worker's next round.
+    /// No part it is for is wanted any more: its job lets go of it at the worker's next round.
     #[serde(default)]
     pub stopping: bool,
 }
@@ -277,7 +277,7 @@ text_enum! {
     }
 }
 
-/// A Download the client says is downloading that has made no progress, or less than
+/// A download the client says is downloading that has made no progress, or less than
 /// `downloads.least_daily_progress` for `downloads.stuck_after`, since `since`.
 /// Time queued or paused in the client does not count.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -285,19 +285,19 @@ pub struct Stuck {
     pub kind: StuckKind,
     /// RFC 3339, UTC.
     pub since: String,
-    /// Why, in the download client's words, such as its Tracker's error.
+    /// Why, in the download client's words, such as its tracker's error.
     #[serde(default)]
     pub reason: Option<String>,
 }
 
-/// How long a Download gains less than `downloads.least_daily_progress`.
+/// How long a download gains less than `downloads.least_daily_progress`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Slow {
     /// RFC 3339, UTC: when it last gained that much.
     pub since: String,
     /// RFC 3339, UTC: when the day measured now began.
     pub day_from: String,
-    /// How far it was then: bytes, or millionths of a Download whose client gives no bytes.
+    /// How far it was then: bytes, or millionths of a download whose client gives no bytes.
     pub day_done: u64,
 }
 

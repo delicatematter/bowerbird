@@ -85,7 +85,7 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
                     None,
                     None,
                     "search",
-                    "a Tuner save by an agent starts no search",
+                    "a tuner save by an agent starts no search",
                 ));
                 return Ok(joint);
             }
@@ -112,7 +112,7 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
                     engine.offer_library_search(changed, titles).await
                 };
                 if let Err(error) = done {
-                    tracing::error!(%error, "searching the Library after a tuning save");
+                    tracing::error!(%error, "searching the library after a tuning save");
                 }
             }));
             Ok::<_, OperationError>(joint)
@@ -218,7 +218,7 @@ mod tests {
                 .collect::<Result<_, _>>()?)
             })
             .await
-            .expect("offered Titles");
+            .expect("offered titles");
         assert_eq!(search["titles"], names.len(), "{search}");
         let state = if names.is_empty() { "none" } else { "offered" };
         assert_eq!(search["state"], state, "{search}");
@@ -325,7 +325,7 @@ mod tests {
         let part_id = (app.store)
             .call(move |c| want::film_part(c, &title_id))
             .await
-            .expect("film's Part");
+            .expect("film's part");
         hold_part(app, part_id, source, tracker).await;
     }
 
@@ -396,7 +396,7 @@ mod tests {
                 vec![],
             ),
             (
-                "more for the Tracker one came from",
+                "more for the tracker one came from",
                 points(50),
                 vec!["Dun Hill"],
             ),
@@ -413,7 +413,7 @@ mod tests {
             ),
             ("a season", value("scoring.full_season", 5000), vec![]),
             (
-                "HDR where no Level prefers it",
+                "HDR where no level prefers it",
                 value("scoring.hdr", 900),
                 vec![],
             ),

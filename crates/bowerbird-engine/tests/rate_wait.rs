@@ -184,7 +184,7 @@ async fn the_queue_waits_for_a_held_tracker_and_goes_on() {
         for task in h.tasks().await {
             assert_eq!((&task["state"], &task["waits"]), (&json!("queued"), &waits));
         }
-        assert_eq!(h.jobs_made().await, 0, "{limit:?}: no Job");
+        assert_eq!(h.jobs_made().await, 0, "{limit:?}: no job");
         let want = h.want(&films[0]).await;
         assert_eq!(want["not_searched"], limit.why());
         assert_eq!(want["search_at"], date::timestamp(until));
@@ -388,7 +388,7 @@ async fn a_search_made_meanwhile_answers_for_the_waiting_one() {
     h.hold(Limit::Quota, 0, None);
     h.engine.pace_at(now()).await;
     h.engine.tick().await.unwrap();
-    assert_eq!(h.trackers[0].searches(), 1, "the Schedule's");
+    assert_eq!(h.trackers[0].searches(), 1, "the schedule's");
     h.work(120).await;
     assert_eq!(h.states().await, ["done"]);
     assert_eq!(h.trackers[0].searches(), 1);

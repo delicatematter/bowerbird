@@ -26,7 +26,7 @@ test("setup shows the kept address until another is typed, and what is taken bac
   assert.deepEqual(type("url", kept.url, type("url", "")), { typed: none, edited: false }, "typed again as it was");
 });
 
-test("setup's connections: one save of each source given, its key a Secret, and no mode", () => {
+test("setup's connections: one save of each source given, its key a secret, and no mode", () => {
   assert.deepEqual(connectionsSave({ radarr: { url: " http://radarr:7878 ", api_key: "made-up-radarr-key" }, sonarr: none }), {
     values: {
       "compare.radarr.url": "http://radarr:7878",
@@ -40,7 +40,7 @@ test("setup's connections: no address given saves nothing", () => {
   assert.equal(connectionsSave({ radarr: none, sonarr: none }), undefined);
 });
 
-test("setup's connections: an address without a key names no Secret, so the save refuses it", () => {
+test("setup's connections: an address without a key names no secret, so the save refuses it", () => {
   assert.deepEqual(connectionsSave({ radarr: { url: "http://radarr:7878", api_key: "" }, sonarr: none }), {
     values: { "compare.radarr.url": "http://radarr:7878" },
     secrets: {},

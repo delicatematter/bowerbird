@@ -8,54 +8,54 @@ use serde::{Deserialize, Serialize};
 
 use crate::tracker::{OWN_KEYS, Tracker};
 
-/// A value each Tracker using the Adapter fills in.
+/// A value each tracker using the adapter fills in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["name", "label", "help", "secret", "optional", "found", "choices", "default", "example"]))]
 pub struct Variable {
-    /// Its key in the Script and on the Tracker.
+    /// Its key in the script and on the tracker.
     ///
-    /// Lowercase letters, digits and `_`. The Script reads `feed.variables.<name>`. A Tracker sets a
+    /// Lowercase letters, digits and `_`. The script reads `feed.variables.<name>`. A tracker sets a
     /// secret one as `<name>`, any other as `variables.<name>`.
     #[schemars(example = &"key_header")]
     pub name: String,
-    /// What a Tracker's page calls it.
+    /// What a tracker's page calls it.
     #[schemars(example = "Key Header Name")]
     pub label: String,
     /// One line of help.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "The header the site reads its key from.")]
     pub help: Option<String>,
-    /// A key or password, kept as a Secret.
+    /// A key or password, kept as a secret.
     ///
-    /// The Script gets a marker, never the value.
+    /// The script gets a marker, never the value.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret: bool,
-    /// A Tracker may leave it out.
+    /// A tracker may leave it out.
     ///
-    /// The Script then gets `()`.
+    /// The script then gets `()`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
-    /// The site tells it, so no Tracker's page asks for it.
+    /// The site tells it, so no tracker's page asks for it.
     ///
     /// `capabilities_request` asks the site, and `parse` gives the value under `found`. Until the
-    /// site answers, the Tracker's own value holds, else `default`, which it needs.
+    /// site answers, the tracker's own value holds, else `default`, which it needs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub found: bool,
     /// The only values it takes.
     ///
-    /// A Tracker's page offers them in a list. Never for a secret one.
+    /// A tracker's page offers them in a list. Never for a secret one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(example = ["header", "query"])]
     pub choices: Vec<String>,
-    /// The value when a Tracker sets none.
+    /// The value when a tracker sets none.
     ///
     /// Never for a secret one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
     /// A value of the right form.
     ///
-    /// A Tracker's empty field shows it, and `adapter_check` runs with it. Needed when a plain
+    /// A tracker's empty field shows it, and `adapter_check` runs with it. Needed when a plain
     /// variable has no `default` or `choices` and is not optional.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "X-Api-Key")]
@@ -114,7 +114,7 @@ pub(crate) fn validate(variables: &[Variable]) -> Vec<ValidationError> {
         } else if OWN_KEYS.contains(&name.as_str()) {
             refuse(
                 "name",
-                format!("a Tracker has its own `{name}`: use another name"),
+                format!("a tracker has its own `{name}`: use another name"),
             );
         } else if variables[..index].iter().any(|other| other.name == *name) {
             refuse("name", "another variable has this name".to_owned());
@@ -180,7 +180,7 @@ pub(crate) fn tracker_errors(variables: &[Variable], tracker: &Tracker) -> Vec<V
             if variable.required() && !tracker.access.contains_key(name) {
                 errors.push(ValidationError::new(
                     name.clone(),
-                    "The Adapter needs a Secret here. Name one.",
+                    "The adapter needs a secret here. Name one.",
                 ));
             }
             continue;
@@ -189,7 +189,7 @@ pub(crate) fn tracker_errors(variables: &[Variable], tracker: &Tracker) -> Vec<V
             Some(value) if one_line(value) && variable.takes(value) => continue,
             Some(_) if !variable.choices.is_empty() => String::new(),
             Some(_) => ONE_LINE.to_owned(),
-            None if variable.required() => "the Adapter needs it".to_owned(),
+            None if variable.required() => "the adapter needs it".to_owned(),
             None => continue,
         };
         let form = match (&variable.example, variable.choices.join(", ")) {
@@ -209,9 +209,9 @@ pub(crate) fn tracker_errors(variables: &[Variable], tracker: &Tracker) -> Vec<V
     errors.extend(unknown.map(|name| {
         let secret = variables.iter().any(|v| v.secret && v.name == *name);
         let message = if secret {
-            "a secret variable: name its Secret beside `url`, not under `variables`"
+            "a secret variable: name its secret beside `url`, not under `variables`"
         } else {
-            "the Adapter has no such variable"
+            "the adapter has no such variable"
         };
         ValidationError::new(format!("variables.{name}"), message)
     }));
@@ -323,7 +323,7 @@ mod tests {
             said(validate(&wrong)),
             [
                 "variables.0.name: lowercase letters, digits and _, e.g. api_key",
-                "variables.1.name: a Tracker has its own `rate_limit`: use another name",
+                "variables.1.name: a tracker has its own `rate_limit`: use another name",
                 "variables.2.label: one line of text",
                 "variables.2.default: a secret variable has no default",
                 "variables.3.name: another variable has this name",
@@ -343,9 +343,9 @@ mod tests {
         assert_eq!(
             errors(json!({})),
             [
-                "api_key: The Adapter needs a Secret here. Name one.",
-                "variables.key_header: the Adapter needs it, e.g. X-Api-Key",
-                "variables.key_in: the Adapter needs it, one of header, query",
+                "api_key: The adapter needs a secret here. Name one.",
+                "variables.key_header: the adapter needs it, e.g. X-Api-Key",
+                "variables.key_in: the adapter needs it, one of header, query",
             ]
         );
         assert_eq!(
@@ -363,8 +363,8 @@ mod tests {
             [
                 "variables.key_header: one line of text, e.g. X-Api-Key",
                 "variables.key_in: one of header, query",
-                "variables.passkey: a secret variable: name its Secret beside `url`, not under `variables`",
-                "variables.zone: the Adapter has no such variable",
+                "variables.passkey: a secret variable: name its secret beside `url`, not under `variables`",
+                "variables.zone: the adapter has no such variable",
             ]
         );
     }

@@ -298,7 +298,7 @@ fn seq_of(connection: &Connection, id: &EventId) -> Result<i64, StoreError> {
             row.get(0)
         })
         .optional()?
-        .ok_or_else(|| StoreError::NotFound(format!("Event {id}")))
+        .ok_or_else(|| StoreError::NotFound(format!("event {id}")))
 }
 
 pub fn contains(connection: &Connection, id: &EventId) -> Result<bool, StoreError> {
@@ -335,7 +335,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Read> {
         Ok(event) => event,
         Err(error) => {
             let name: String = row.get(3)?;
-            tracing::error!(event_id = %id, %name, %error, "a logged Event does not decode; skipped");
+            tracing::error!(event_id = %id, %name, %error, "a logged event does not decode; skipped");
             return Ok(Read { id, event: None });
         }
     };
@@ -395,7 +395,7 @@ mod tests {
         assert_eq!((ids, second.next_offset), (vec![&before.id], None));
 
         let caught_up = after(&connection, Some(&before.id), 1).unwrap();
-        assert_eq!(caught_up.len(), 1, "a Sink reads past them");
+        assert_eq!(caught_up.len(), 1, "a sink reads past them");
         assert_eq!(caught_up[0].id, later.id);
         assert!(after(&connection, Some(&later.id), 1).unwrap().is_empty());
 

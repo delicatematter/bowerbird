@@ -129,7 +129,7 @@ impl Harness {
             }
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "waited 30s for the Sink's status; last saw: {status:#}"
+                "waited 30s for the sink's status; last saw: {status:#}"
             );
         }
     }

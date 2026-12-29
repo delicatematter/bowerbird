@@ -79,7 +79,7 @@ pub(crate) const HOST_FUNCTIONS: &[HostFunction] = &[
     HostFunction {
         name: "date",
         signature: "date(text: string, format: string) -> string",
-        meaning: "`text` read by a strftime `format` as an RFC 3339 UTC time; a time without an offset is UTC. Text it cannot read comes back as it is, so the Listing is dropped naming the value.",
+        meaning: "`text` read by a strftime `format` as an RFC 3339 UTC time; a time without an offset is UTC. Text it cannot read comes back as it is, so the listing is dropped naming the value.",
     },
     HostFunction {
         name: "date",
@@ -124,17 +124,17 @@ pub(crate) const HOST_FUNCTIONS: &[HostFunction] = &[
     HostFunction {
         name: "url_encode",
         signature: "url_encode(text: string) -> string",
-        meaning: "`text` percent-encoded, Access markers kept whole.",
+        meaning: "`text` percent-encoded, access markers kept whole.",
     },
     HostFunction {
         name: "episode_tag",
         signature: "episode_tag(query: map) -> string | ()",
-        meaning: "How a release name writes the Part a search query asks for: `S02E05`, `S02` for a season, `2024 03 05` for an `air_date`, `03` for an `absolute` number; `()` for a film.",
+        meaning: "How a release name writes the part a search query asks for: `S02E05`, `S02` for a season, `2024 03 05` for an `air_date`, `03` for an `absolute` number; `()` for a film.",
     },
     HostFunction {
         name: "access",
         signature: "access(name: string) -> string",
-        meaning: "The marker `⟦access:<name>⟧` for the Tracker's Access `name`. Bowerbird fills the value as the request leaves; the Adapter never sees it.",
+        meaning: "The marker `⟦access:<name>⟧` for the tracker's access `name`. Bowerbird fills the value as the request leaves; the adapter never sees it.",
     },
 ];
 
@@ -154,28 +154,28 @@ impl Failure {
 }
 
 /// What any error but a typed failure makes the Indexer read.
-pub(crate) const UNTYPED_ERROR: &str = "Any other error (a Rhai error, a limit hit, a returned value that is not the function's output, a request off the hosts, a Feed not newest first) fails the call `unavailable`, naming the Adapter and function, and makes the Tracker failing (`changed`), with a Warning. A host function's throw on a 5xx, 408 or 429 page reads as the site down: the Tracker is not failing. On a 401 or 403 page it reads as `signed_out`, on any other 4xx page as `changed`. A page with more than half its Listings dropped makes the Tracker failing (`mostly_dropped`).";
+pub(crate) const UNTYPED_ERROR: &str = "Any other error (a Rhai error, a limit hit, a returned value that is not the function's output, a request off the hosts, a feed not newest first) fails the call `unavailable`, naming the adapter and function, and makes the tracker failing (`changed`), with a warning. A host function's throw on a 5xx, 408 or 429 page reads as the site down: the tracker is not failing. On a 401 or 403 page it reads as `signed_out`, on any other 4xx page as `changed`. A page with more than half its listings dropped makes the tracker failing (`mostly_dropped`).";
 
 pub(crate) const FAILURES: &[Failure] = &[
     Failure {
         name: "signed_out",
         when: "The site does not know who is asking: a key it refuses, a sign-in page, or from `login` a wrong user name or password.",
-        reads: "From `parse` with a form Sign-in, Bowerbird signs in again once and asks again; otherwise the call fails `forbidden` with `Unauthorized`, and the Tracker is failing (`refused`). The message goes to the log and to adapter_check. From `login`, the form sign-in is held (a Sign-in hold) until `sign_in_hold_clear` or the Tracker's Access changes.",
+        reads: "From `parse` with a form sign-in, Bowerbird signs in again once and asks again; otherwise the call fails `forbidden` with `Unauthorized`, and the tracker is failing (`refused`). The message goes to the log and to adapter_check. From `login`, the form sign-in is held (a sign-in hold) until `sign_in_hold_clear` or the tracker's access changes.",
     },
     Failure {
         name: "site_said",
         when: "The site answered with an error of its own: down for maintenance, a call limit, a refusal that is not about who is asking.",
-        reads: "The call fails `unavailable` with the message as the Feed's `error`, as a site down does; the next poll or search tries again. The Tracker is not failing. From `parse` or `login` on a 4xx page the status decides: 401 and 403 read as `signed_out` (held, from `login`); any other but 408 and 429 makes the Tracker failing (`changed`).",
+        reads: "The call fails `unavailable` with the message as the feed's `error`, as a site down does; the next poll or search tries again. The tracker is not failing. From `parse` or `login` on a 4xx page the status decides: 401 and 403 read as `signed_out` (held, from `login`); any other but 408 and 429 makes the tracker failing (`changed`).",
     },
     Failure {
         name: "changed",
-        when: "The page is not the shape the Adapter reads: a missing table, an unknown field.",
-        reads: "The call fails `unavailable` and the Tracker is failing (`changed`), with a Warning, until a poll or search succeeds.",
+        when: "The page is not the shape the adapter reads: a missing table, an unknown field.",
+        reads: "The call fails `unavailable` and the tracker is failing (`changed`), with a warning, until a poll or search succeeds.",
     },
     Failure {
         name: "challenge",
         when: "The site asks for a second factor, a CAPTCHA or a browser check.",
-        reads: "Bowerbird never answers one. The call fails `forbidden` and the Tracker is failing (`refused`). From `login`, the form sign-in is held (a Sign-in hold).",
+        reads: "Bowerbird never answers one. The call fails `forbidden` and the tracker is failing (`refused`). From `login`, the form sign-in is held (a sign-in hold).",
     },
 ];
 

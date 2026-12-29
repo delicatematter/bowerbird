@@ -37,28 +37,28 @@ use crate::pick::{ChosenPick, refuse_marked};
 #[serde(deny_unknown_fields)]
 pub struct TitleUpdateInput {
     pub title_id: TitleId,
-    /// Say what saving would do, change nothing. Asks no Tracker.
+    /// Say what saving would do, change nothing. Asks no tracker.
     #[serde(default)]
     pub plan: bool,
     /// The entry to match it to, by one id from metadata_search or match_attempt_list. Its files
-    /// stay on the Parts of the same season and number.
+    /// stay on the parts of the same season and number.
     #[serde(default)]
     pub match_ids: Option<ExternalIds>,
-    /// They stay through every refresh, and can change which Media path new files go to.
+    /// They stay through every refresh, and can change which media path new files go to.
     /// Refused over 40 characters.
     #[serde(default)]
     pub tags_added: Vec<Tag>,
-    /// No Automation brings them back.
+    /// No automation brings them back.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// True: only file.replace replaces a held file, and no scan changes the Profile; missing
-    /// Parts are still fetched. False searches for better files, and an Import then leaves it as
+    /// True: only file.replace replaces a held file, and no scan changes the profile; missing
+    /// parts are still fetched. False searches for better files, and an import then leaves it as
     /// set.
     #[serde(default)]
     pub locked: Option<bool>,
-    /// A film's Want: on or off.
+    /// A film's want: on or off.
     #[serde(default)]
     pub wanted: Option<bool>,
     /// Seasons to want whole; those named in no list stay as they are.
@@ -103,7 +103,7 @@ impl TitleUpdateInput {
             .iter()
             .any(|tag| self.tags_removed.contains(tag))
         {
-            return invalid("a Tag is in both tags_added and tags_removed");
+            return invalid("a tag is in both tags_added and tags_removed");
         }
         if !self.seasons_wanted.is_disjoint(&self.seasons_unwanted) {
             return invalid("a season is in both seasons_wanted and seasons_unwanted");
@@ -192,11 +192,11 @@ impl SaveRefusal {
 pub struct SaveSearch {
     /// Empty for a film.
     pub seasons: Vec<u32>,
-    /// The Trackers it waits for first; null when it starts at once.
+    /// The trackers it waits for first; null when it starts at once.
     pub waits: Option<NotSearched>,
 }
 
-/// What the Title looks for once saved.
+/// What the title looks for once saved.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct SaveLooks {
     /// Films or episodes missing.
@@ -207,7 +207,7 @@ pub struct SaveLooks {
     pub better_seasons: Vec<u32>,
     /// What it takes for those: `better` where they differ; null with none.
     pub seeks: Option<Seeks>,
-    /// Why nothing would search or take a Release for them; null while something may.
+    /// Why nothing would search or take a release for them; null while something may.
     pub not_searched: Option<NotSearched>,
 }
 
@@ -215,7 +215,7 @@ pub struct SaveLooks {
 pub struct SaveMove {
     pub from: MediaPathId,
     pub to: MediaPathId,
-    /// The Title's folder before and after, absolute.
+    /// The title's folder before and after, absolute.
     pub from_folder: PathBuf,
     pub to_folder: PathBuf,
     pub files: u32,
@@ -232,13 +232,13 @@ pub struct SeasonDeletion {
     pub bytes: u64,
 }
 
-/// A Download that stops and leaves the client with its data.
+/// A download that stops and leaves the client with its data.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct CanceledDownload {
     pub job_id: JobId,
     pub release_name: Option<String>,
     pub seasons: Vec<u32>,
-    /// To tell the person first: its Tracker likely counts this a hit and run.
+    /// To tell the person first: its tracker likely counts this a hit and run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hit_and_run: Option<String>,
 }
@@ -246,7 +246,7 @@ pub struct CanceledDownload {
 /// Only what the save does: a part that does nothing is null or empty.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleUpdateOutput {
-    /// As saved, or for a plan as it would be. A new match can join it into the Title that is
+    /// As saved, or for a plan as it would be. A new match can join it into the title that is
     /// that entry already: `id` is then that one's.
     pub title: Title,
     /// Null when nothing is searched for.
@@ -259,20 +259,20 @@ pub struct TitleUpdateOutput {
     /// Files of `seasons_deleted` that stay, each with why.
     pub kept: Vec<String>,
     pub canceled: Vec<CanceledDownload>,
-    /// Running Downloads the new Profile rules out. Each goes on until another Release that
+    /// Running downloads the new profile rules out. Each goes on until another release that
     /// fits is found, then leaves the client with its data.
     pub ruled_out: Vec<CanceledDownload>,
-    /// The Releases taken.
+    /// The releases taken.
     pub release_names: Vec<String>,
     /// Whether new episodes are wanted once saved; null when that stays.
     pub new_episodes: Option<bool>,
     /// A plan's: any one refuses the whole save.
     pub refused: Vec<SaveRefusal>,
-    /// Another Media path whose Tags it has once saved: a move to offer. Null when the save changes no Tag or moves it.
+    /// Another media path whose tags it has once saved: a move to offer. Null when the save changes no tag or moves it.
     pub suggested_media_path_id: Option<MediaPathId>,
     /// False for a plan.
     pub applied: bool,
-    /// The Jobs started; empty for a plan.
+    /// The jobs started; empty for a plan.
     pub jobs: Vec<Job>,
     /// Once saved: why what it asked for was not searched.
     pub not_searched: Option<NotSearched>,
@@ -286,11 +286,11 @@ pub struct TitleUpdate {
 
 impl Operation for TitleUpdate {
     const NAME: &'static str = "title_update";
-    const DESCRIPTION: &'static str = "Change one Title, one thing or several at once, and \
-        search once: its match, Tags, Profile, Locked, wanted seasons, new episodes, Keep, Media \
-        path, picked Releases, and files of seasons no longer wanted to delete. What is left out \
-        stays. A new Profile or match searches every season, a season turned on only that \
-        season, unlocking for better files; Tags, locking and a move search nothing. One refused \
+    const DESCRIPTION: &'static str = "Change one title, one thing or several at once, and \
+        search once: its match, tags, profile, Locked, wanted seasons, new episodes, Keep, media \
+        path, picked releases, and files of seasons no longer wanted to delete. What is left out \
+        stays. A new profile or match searches every season, a season turned on only that \
+        season, unlocking for better files; tags, locking and a move search nothing. One refused \
         part refuses the whole save.";
     type Input = TitleUpdateInput;
     type Output = TitleUpdateOutput;
@@ -383,7 +383,7 @@ impl Engine {
             let output = self.apply_move(plan, None, &writing.by).await?;
             said.push(match output.folder {
                 Some(_) => format!("moving to {to}"),
-                None => format!("Media path {to}"),
+                None => format!("media path {to}"),
             });
             planned.moves = self.save_move(&output, &BTreeSet::new());
         }
@@ -910,7 +910,7 @@ fn write(
         input.profile_id.is_some() || want::title(transaction, &title_id)?.profile_id.is_some();
     let asked = part(transaction, &mut written, SavePart::Wanted, |c| {
         if input.asks() && !profiled {
-            return Err(StoreError::Conflict("no Profile: give profile_id".into()));
+            return Err(StoreError::Conflict("no profile: give profile_id".into()));
         }
         if let Some(on) = input.wanted {
             if want::title(c, &title_id)?.kind.is_show() {

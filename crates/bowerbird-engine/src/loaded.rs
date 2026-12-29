@@ -161,7 +161,7 @@ impl Engine {
             ..LibraryScanInput::default()
         };
         if let Err(error) = self.queue_scans(input, OWN).await {
-            tracing::warn!(media_path = %media_path_id, %error, "queuing a Media path's scan");
+            tracing::warn!(media_path = %media_path_id, %error, "queuing a media path's scan");
         }
     }
 
@@ -193,7 +193,7 @@ impl Engine {
         let scanned = (self.inner.store).read(move |c| gauges::scanned_since(c, &of, i64::MIN));
         match scanned.await {
             Ok(scanned) => library.media_paths.retain(|one| scanned.contains(&one.id)),
-            Err(error) => tracing::error!(%error, "reading which Media paths were scanned"),
+            Err(error) => tracing::error!(%error, "reading which media paths were scanned"),
         }
         Some(library)
     }

@@ -334,7 +334,7 @@ impl Engine {
         let judged = match (self.judge_kept(title, parts, job_parts, None, releases)).await {
             Ok((judged, ..)) => judged,
             Err(error) => {
-                tracing::warn!(title_id = %title.id, %error, "judging which Releases may be a held file");
+                tracing::warn!(title_id = %title.id, %error, "judging which releases may be a held file");
                 return;
             }
         };
@@ -414,7 +414,7 @@ impl Engine {
         let (judged, profile, _) = match judged {
             Ok(judged) => judged,
             Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "judging a Release by its file list");
+                tracing::warn!(job_id = %job.id, %error, "judging a release by its file list");
                 return None;
             }
         };
@@ -513,7 +513,7 @@ impl Engine {
             })
             .await;
         if let Err(error) = written {
-            tracing::warn!(%error, "recording the Release a held file is");
+            tracing::warn!(%error, "recording the release a held file is");
         }
     }
 }

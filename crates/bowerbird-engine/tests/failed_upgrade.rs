@@ -371,7 +371,7 @@ async fn a_failed_upgrade_keeps_the_held_file_whatever_fails() {
             assert_eq!(
                 lib.files(),
                 [holder.old_path()],
-                "{case}: left in the Media path"
+                "{case}: left in the media path"
             );
             assert_eq!(
                 lib.state().await,

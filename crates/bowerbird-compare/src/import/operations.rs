@@ -102,7 +102,7 @@ impl Importer {
     /// Imports name a file's Tracker from here on. Called once Config's Trackers are read.
     pub fn name_trackers(&self, trackers: Arc<Indexers>) {
         if self.0.trackers.set(trackers).is_err() {
-            tracing::error!("an Importer was given its Trackers twice");
+            tracing::error!("an Importer was given its trackers twice");
         }
     }
 
@@ -121,7 +121,7 @@ impl Importer {
             saved: saved.clone(),
         };
         if self.0.lists.set(bring).is_err() {
-            tracing::error!("an Importer was given its Lists twice");
+            tracing::error!("an Importer was given its lists twice");
         }
     }
 
@@ -264,11 +264,11 @@ pub struct ImportInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub radarr_api_key: Option<ApiKey>,
-    /// Radarr's root folder to the Media path that is the same folder here. Kept: one not named
-    /// takes the last given, else the Media path at its own path.
+    /// Radarr's root folder to the media path that is the same folder here. Kept: one not named
+    /// takes the last given, else the media path at its own path.
     #[serde(default)]
     pub radarr_root_folders: BTreeMap<String, MediaPathId>,
-    /// Radarr's quality profile, by name, to the Profile its films take. Kept: one not named
+    /// Radarr's quality profile, by name, to the profile its films take. Kept: one not named
     /// takes the last given, else what its name says.
     #[serde(default)]
     pub radarr_profiles: BTreeMap<String, ProfileId>,
@@ -291,10 +291,10 @@ pub struct ImportInput {
     /// The same list in both becomes one.
     #[serde(default)]
     pub sonarr_lists: Vec<String>,
-    /// The Profile of an item whose own is none or not here. Default: 2160p-compressed.
+    /// The profile of an item whose own is none or not here. Default: 2160p-compressed.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// Only keep the folders and Profiles named and bring in the lists named.
+    /// Only keep the folders and profiles named and bring in the lists named.
     #[serde(default)]
     pub keep_only: bool,
 }
@@ -314,13 +314,13 @@ pub struct SourceFound {
     /// Films or shows.
     pub titles: u32,
     pub files: u32,
-    /// Monitored: gets its one Want.
+    /// Monitored: gets its one want.
     pub wanted: u32,
-    /// Holding a file and not monitored: comes in Locked.
+    /// Holding a file and not monitored: comes in locked.
     pub locked: u32,
     /// Its root folders by path.
     pub root_folders: Vec<RootFolderFound>,
-    /// Its quality profiles in use, each with the Profile its items take.
+    /// Its quality profiles in use, each with the profile its items take.
     pub profiles: Vec<ProfileMapped>,
     /// The rules it gives its tags by, as `automation` items to save: none is brought in by
     /// itself.
@@ -330,7 +330,7 @@ pub struct SourceFound {
     /// itself.
     #[serde(default)]
     pub names: Vec<SourceName>,
-    /// The lists it adds Titles from: import_run brings in those it is told to.
+    /// The lists it adds titles from: import_run brings in those it is told to.
     #[serde(default)]
     pub lists: Vec<SourceList>,
 }
@@ -385,26 +385,26 @@ pub struct ImportState {
     pub running: bool,
     /// So far while running; zero before the first run.
     pub counts: ImportCounts,
-    /// The first files under no Media path, as their source gave them.
+    /// The first files under no media path, as their source gave them.
     pub outside: Vec<String>,
     /// The first films and shows left out, and why; `counts.skipped_by` has the totals.
     pub skipped: Vec<SkippedItem>,
     /// In setup alone: the folders none of whose files are found. The run waits, and nothing is
     /// brought in, until import_rescan has an answer for each.
     pub unseen: Vec<UnseenFolder>,
-    /// In setup alone: what a run read while the Library had no Media path. Its Titles are in;
-    /// import_run with no address brings in their files and Wants once there is one.
+    /// In setup alone: what a run read while the library had no media path. Its titles are in;
+    /// import_run with no address brings in their files and wants once there is one.
     pub waits_for_path: bool,
-    /// `import_get` alone: what setup's last run read of each, with the Profiles kept since.
+    /// `import_get` alone: what setup's last run read of each, with the profiles kept since.
     pub found: Option<ImportFound>,
-    /// `import_get` in setup alone: the download client and Trackers Radarr and Sonarr use, to
+    /// `import_get` in setup alone: the download client and trackers Radarr and Sonarr use, to
     /// offer to the person.
     pub offers: Option<ImportOffers>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
     /// Why the run stopped short, its message led by the input field to fix.
     pub error: Option<OperationError>,
-    /// `import_get` alone: what each Media path misses, and what is found of Radarr's and Sonarr's.
+    /// `import_get` alone: what each media path misses, and what is found of Radarr's and Sonarr's.
     /// Null while one runs.
     pub compared: Option<LibraryCompared>,
 }
@@ -1570,7 +1570,7 @@ pub struct ImportCheck(Arc<Shared>);
 impl Operation for ImportCheck {
     const NAME: &'static str = "import_check";
     const DESCRIPTION: &'static str = "Count what import_run would find in a Radarr, a Sonarr or \
-        both, with each root folder's Media path, each quality profile's Profile and the lists \
+        both, with each root folder's media path, each quality profile's profile and the lists \
         they add from. Reads no episode and no disk. Changes nothing; the API key is not kept.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
@@ -1610,17 +1610,17 @@ pub struct ImportRun(Arc<Shared>);
 impl Operation for ImportRun {
     const NAME: &'static str = "import_run";
     const DESCRIPTION: &'static str = "Bring what a Radarr, a Sonarr or both hold into the \
-        Library, writing nothing to them: each film and show becomes a Title with its ids and \
-        tags, its files under a Media path are adopted where they lie (others are listed, never \
-        moved), and each monitored one gets its Want, scoped to what the source monitors, under \
-        the Profile its quality profile maps to. A held Title the source monitors nothing of \
-        takes that Profile too, set Locked. A Title with a Want widens it; a canceled one stays \
-        canceled. Under a Media path that may not be mounted, files count as held, nothing is \
-        wanted, and a scan_refused Warning opens. Answers at once; import_get follows it. \
+        library, writing nothing to them: each film and show becomes a title with its ids and \
+        tags, its files under a media path are adopted where they lie (others are listed, never \
+        moved), and each monitored one gets its want, scoped to what the source monitors, under \
+        the profile its quality profile maps to. A held title the source monitors nothing of \
+        takes that profile too, set Locked. A title with a want widens it; a canceled one stays \
+        canceled. Under a media path that may not be mounted, files count as held, nothing is \
+        wanted, and a scan_refused warning opens. Answers at once; import_get follows it. \
         Running it again adds only what is new. In setup it brings nothing in while import_get \
-        lists `unseen` folders: import_rescan answers them. In setup with no Media path only the \
-        Titles come in; import_get's `found` then lists the root folders and `waits_for_path` is \
-        set: save a Media path, then import_run with no address goes on.";
+        lists `unseen` folders: import_rescan answers them. In setup with no media path only the \
+        titles come in; import_get's `found` then lists the root folders and `waits_for_path` is \
+        set: save a media path, then import_run with no address goes on.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = ImportInput;
     type Output = ImportState;
@@ -1673,7 +1673,7 @@ impl Operation for ImportGet {
     const NAME: &'static str = "import_get";
     const DESCRIPTION: &'static str = "The import running, or the last one since Bowerbird \
         started: its counts, what it did and why it stopped, if it did. `compared`: what \
-        is missing here; look at it before the first Tracker, which starts a search for all of \
+        is missing here; look at it before the first tracker, which starts a search for all of \
         it. `offers`, in setup: the download client, Prowlarr and Torznab indexers they use, to save \
         with settings_save once the person agrees and gives the password or key.";
     const READ_ONLY: bool = true;
@@ -1741,7 +1741,7 @@ impl Operation for ImportFolderCheck {
 pub struct FolderAnswer {
     pub source: ImportSource,
     pub folder: String,
-    /// The same folder here: a Media path, or a folder in one. Always given: null imports without its files.
+    /// The same folder here: a media path, or a folder in one. Always given: null imports without its files.
     // Required, so one forgotten leaves no files out.
     #[serde(deserialize_with = "Option::deserialize")]
     pub path: Option<String>,
@@ -1761,7 +1761,7 @@ impl Operation for ImportRescan {
     const NAME: &'static str = "import_rescan";
     const DESCRIPTION: &'static str = "In setup: say where the folders in import_get's `unseen` \
         are here, and look again. Take a `suggested` path, or one import_folder_check finds the \
-        files in. Later Imports keep it. Once none is left the import goes on by itself.";
+        files in. Later imports keep it. Once none is left the import goes on by itself.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = ImportRescanInput;
     type Output = ImportState;

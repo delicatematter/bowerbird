@@ -122,7 +122,7 @@ test("design-check: styles, style.css takes every text look from the Styles bloc
   assert.deepEqual(styleViolations(read("src/style.css")), [], "docs/design-language.md, Styles");
 });
 
-test("design-check: tokens, the Organizer's ROW is --row-height-dense", () => {
+test("design-check: tokens, the organizer's ROW is --row-height-dense", () => {
   const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
   const organizer = readFileSync(new URL("../src/pages/Organizer.tsx", import.meta.url), "utf8");
   assert.equal(`${/^const ROW = (\d+);/m.exec(organizer)?.[1]}px`, /--row-height-dense: (\d+px);/.exec(css)?.[1]);
@@ -421,7 +421,7 @@ function sourceFaults(source: Source): Found[] {
     if (file !== "src/checkbox.tsx" && /^(switch|checkbox)$/.test(literal(attributes.get("role")) ?? "")) add("input", line, "rule 6: on or off is a Checkbox (checkbox.tsx)");
     if (name === "input") {
       const type = literal(attributes.get("type"));
-      const instead = { checkbox: "rule 6: on or off is a Checkbox (checkbox.tsx)", radio: "rule 6: a choice is Segmented (segmented.tsx) or a select", number: "rule 43: a number is UnitInput (fields.tsx)", range: "rule 6: a number is an input with its unit after it", color: "rule 53: colors come from the theme", password: "rule 19: a Secret is SecretBox (secret-box.tsx)" }[type ?? ""];
+      const instead = { checkbox: "rule 6: on or off is a Checkbox (checkbox.tsx)", radio: "rule 6: a choice is Segmented (segmented.tsx) or a select", number: "rule 43: a number is UnitInput (fields.tsx)", range: "rule 6: a number is an input with its unit after it", color: "rule 53: colors come from the theme", password: "rule 19: a secret is SecretBox (secret-box.tsx)" }[type ?? ""];
       if (instead && !(type === "password" && OWN.password.includes(file))) add("input", line, instead);
       const placeholder = literal(attributes.get("placeholder")) ?? "";
       if (/\d\s*(%|[TGMK]i?B(\/[hs])?|d|h|m|s|days?|hrs?|mins?|secs?)\b/.test(placeholder)) add("unit", line, `rule 43: "${placeholder}"; the unit stands after the field`);
@@ -510,12 +510,12 @@ test("design-check: rule 21, a feature's switch is the first row of its section"
 
 /** Pages and the words they take from a `.ts` file: a count of files, episodes or parts of a Title that Exceptions does not list. */
 const countFaults = ({ file, counted }: Source): Found[] =>
-  counted.map(({ what, line }) => ({ check: "count", where: file, at: `${file}:${line}`, say: `rule 74: a count of ${what}; films and shows are counted in Titles` }));
+  counted.map(({ what, line }) => ({ check: "count", where: file, at: `${file}:${line}`, say: `rule 74: a count of ${what}; films and shows are counted in titles` }));
 
-test("design-check: rule 74, a count of files, episodes or parts of a Title is listed with its reason", () => {
+test("design-check: rule 74, a count of files, episodes or parts of a title is listed with its reason", () => {
   const of = (jsx: string) => countFaults(sourceOf("src/x.tsx", `const x = ${jsx};`)).length;
   for (const bad of [`countOf(n, "file")`, `wholeCountOf(n, "missing file")`, "`${n} of ${m} episodes`", "<p>{n} of {m} episodes</p>", "<p>{n} missing files</p>", "`${held} of ${outOf(progress)}`", "<p><b>{held}</b> of {out}</p>", "<p>{n} not out yet</p>", "`${n} not found`"]) assert.equal(of(bad), 1, bad);
-  for (const good of [`countOf(n, "Title")`, "`${n} Titles`", "<p>{name}, files kept</p>", "`${n} of ${countOf(m, \"Title\")}`", "<p>{n} of {m} Titles</p>", "<p>{countOf(n, \"Title\")} not found</p>", "<p>{verb} of <Name /></p>", `<Help about="files" />`]) assert.equal(of(good), 0, good);
+  for (const good of [`countOf(n, "title")`, "`${n} titles`", "<p>{name}, files kept</p>", "`${n} of ${countOf(m, \"title\")}`", "<p>{n} of {m} titles</p>", "<p>{countOf(n, \"title\")} not found</p>", "<p>{verb} of <Name /></p>", `<Help about="files" />`]) assert.equal(of(good), 0, good);
   const words = globSync("src/**/*.ts", { cwd: new URL("..", import.meta.url) }).filter((file) => file !== "src/types.ts" && !file.startsWith("src/library/"));
   holds(["count"], [...SOURCES, ...words.map((file) => sourceOf(file, read(file)))].filter(({ file }) => !file.startsWith("src/library/")).flatMap(countFaults));
 });
@@ -557,13 +557,13 @@ const addFaults = (source: Source, words?: Source): Found[] => {
   }));
   return shownIn({ ...source, elements, fragments: [] }, words)
     .filter(({ text }) => text === "Add")
-    .map(({ line }) => ({ check: "add", where: source.file, at: `${source.file}:${line}`, say: "rule 10: an add control names what it adds, `Add Tracker`; a bare `Add` is an exception, only where the name does not fit" }));
+    .map(({ line }) => ({ check: "add", where: source.file, at: `${source.file}:${line}`, say: "rule 10: an add control names what it adds, `Add tracker`; a bare `Add` is an exception, only where the name does not fit" }));
 };
 
 test("design-check: rule 10, an add control names what it adds", () => {
   const of = (jsx: string) => addFaults(sourceOf("src/x.tsx", `const LABEL = "Add"; const x = <p>${jsx}</p>;`)).length;
   for (const bad of ["<button>Add</button>", "<ButtonPrimary>Add</ButtonPrimary>", "<button><span>Add</span></button>", "<SubmitButton>{LABEL}</SubmitButton>", `<Dialog submit={adding ? "Add" : "Save"} />`, `<input placeholder="Add" />`]) assert.equal(of(bad), 1, bad);
-  for (const good of ["<button>Add Tracker</button>", "<button>{`Add ${one}`}</button>", "<button>Add {kind}</button>", `<Dialog submit="Add Tracker" />`, "<b>Add</b>"]) assert.equal(of(good), 0, good);
+  for (const good of ["<button>Add tracker</button>", "<button>{`Add ${one}`}</button>", "<button>Add {kind}</button>", `<Dialog submit="Add tracker" />`, "<b>Add</b>"]) assert.equal(of(good), 0, good);
   const words = sourceOf("src/words.ts", read("src/words.ts"));
   holds(["add"], SOURCES.flatMap((source) => addFaults(source, words)));
 });

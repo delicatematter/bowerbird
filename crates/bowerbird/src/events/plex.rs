@@ -31,8 +31,8 @@ use crate::events::server_calls;
 use crate::events::sink::{SinkError, SinkName, secret};
 use crate::events::watch_history::{MAX_PAGES, PAGE, SHOWS_PER_CALL};
 
-/// Tells a Plex server what changed in the Library, defined in
-/// `config/plex_servers/<id>.yaml`. A new id starts at the newest Event.
+/// Tells a Plex server what changed in the library, defined in
+/// `config/plex_servers/<id>.yaml`. A new id starts at the newest event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["url", "token", "sync_watch_data", "path_mappings"]))]
@@ -49,7 +49,7 @@ pub struct PlexServer {
     pub token: SecretName,
     /// Reads what was watched in Plex.
     ///
-    /// The `watch_sync` Schedule reads the plays of every account.
+    /// The `watch_sync` schedule reads the plays of every account.
     #[serde(default)]
     pub sync_watch_data: bool,
     /// Bowerbird tells Plex which folders changed, by Bowerbird's paths. If Plex runs in its own
@@ -68,7 +68,7 @@ pub struct PlexServer {
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["path_in_bowerbird", "path_in_plex"]))]
 pub struct PlexPathMapping {
-    /// A path as Bowerbird sees it, like a Media path's.
+    /// A path as Bowerbird sees it, like a media path's.
     #[schemars(example = MediaPath::EXAMPLE)]
     pub path_in_bowerbird: PathBuf,
     /// That path as Plex sees it.

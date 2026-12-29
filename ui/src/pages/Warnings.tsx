@@ -172,7 +172,7 @@ export function Warnings() {
       {!list.items && list.loading && <Loading />}
       {list.items &&
         (shown.length === 0 ? (
-          <Empty title={dismissed ? "No dismissed Warnings" : "No Warnings"} />
+          <Empty title={dismissed ? "No dismissed warnings" : "No warnings"} />
         ) : (
           <ColumnTable columns={WARNING_COLUMNS} className="stack">
             <thead>
@@ -554,7 +554,7 @@ function useAnswers(warning: WarningDetail) {
               disabled={action.pending}
               confirm={{
                 ...deleteOf(film ? nameAndYear(film.name, film.year) : episodes || "these episodes", "Remove"),
-                text: film ? want && "Its Want is canceled" : "If nothing else is on disk, the show is removed too.",
+                text: film ? want && "Its want is canceled" : "If nothing else is on disk, the show is removed too.",
               }}
               onClick={() => call("warning_answer", { warning_id: warning.id, answer: choice }).then(() => setSent(choice))}
             >

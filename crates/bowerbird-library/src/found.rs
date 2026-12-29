@@ -26,11 +26,11 @@ pub struct FoundOnDisk {
     pub bytes: u64,
     /// Those of its files, highest first.
     pub resolutions: Vec<Resolution>,
-    /// By season, 0 the specials. Episodes named by air date or Absolute number are not in it.
+    /// By season, 0 the specials. Episodes named by air date or absolute number are not in it.
     pub seasons: BTreeMap<u32, SeasonOnDisk>,
     /// The air dates episodes are named by.
     pub aired: BTreeSet<String>,
-    /// The Absolute numbers episodes are named by.
+    /// The absolute numbers episodes are named by.
     pub absolute: BTreeSet<u32>,
 }
 

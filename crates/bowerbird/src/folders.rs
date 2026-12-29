@@ -20,15 +20,15 @@ pub(crate) const FLAGS: [(&str, &str, &str); 4] = [
     (
         "state-folder",
         "/state",
-        "The database, Config and settings.yaml",
+        "The database, config and settings.yaml",
     ),
     (
         "secrets-folder",
         "/secrets",
-        "One <name>.sealed file per Secret",
+        "One <name>.sealed file per secret",
     ),
     ("cache-folder", "/cache", "What can be fetched again"),
-    ("key-folder", "/key", "The key that opens the Secrets"),
+    ("key-folder", "/key", "The key that opens the secrets"),
 ];
 
 impl Folders {

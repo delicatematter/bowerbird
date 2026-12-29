@@ -8,6 +8,7 @@ import { ListHead } from "../page-head";
 import { TableRow } from "../table-row";
 import type { SecretUse } from "../types";
 import {
+  capitalized,
   choiceWords,
   configItemWords,
   METADATA_SOURCE_LABEL,
@@ -33,7 +34,7 @@ function By({ use }: { use: SecretUse }) {
   const itemName = useItemName();
   if (use.by === "session") return <Link to="/settings/account">Sessions</Link>;
   if (!use.id) return PART_WORDS[use.by] ?? use.by;
-  const words = configItemWords(use.by, use.id, itemName(use.by, use.id));
+  const words = capitalized(configItemWords(use.by, use.id, itemName(use.by, use.id)) ?? "");
   const page = kindHome(use.by);
   return page ? <Link to={`/settings/${page}`}>{words}</Link> : words;
 }
@@ -47,7 +48,7 @@ export function Secrets() {
     <>
       <ListHead title="Secrets" />
       {secrets.length === 0 ? (
-        <Empty title="No Secrets" />
+        <Empty title="No secrets" />
       ) : (
         <div className="table-scroll">
           <table className="stack">
@@ -69,7 +70,7 @@ export function Secrets() {
                   <td data-label="By">{secret.last_use && <By use={secret.last_use} />}</td>
                   <td>
                     {secret.set && secret.used_by.length === 0 && (
-                      <BinButton what={`Secret ${secret.name}`} onDelete={() => call("secret_remove", { name: secret.name })} />
+                      <BinButton what={`secret ${secret.name}`} onDelete={() => call("secret_remove", { name: secret.name })} />
                     )}
                   </td>
                 </TableRow>

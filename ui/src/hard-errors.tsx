@@ -19,17 +19,17 @@ type StateKind = Exclude<HardErrorKind, "config_item">;
 const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; /** The download client's own name where there is none. */ fix?: string; to: string }> = {
   download_client: { broken: "The download client is not available", to: "/settings/downloads" },
   media_paths: {
-    broken: "No Media path can be written to, so nothing can be added to the Library",
-    unset: "No Media path is set, so nothing can be added to the Library",
+    broken: "No media path can be written to, so nothing can be added to the library",
+    unset: "No media path is set, so nothing can be added to the library",
     to: "/settings/storage",
     fix: "Media paths",
   },
   trackers: {
-    broken: "No Tracker is working, so nothing can be searched",
+    broken: "No tracker is working, so nothing can be searched",
     to: "/settings/trackers",
     fix: "Trackers",
   },
-  media_path_defaults: { broken: "No Media path takes films or shows", to: "/settings/storage", fix: "Media paths" },
+  media_path_defaults: { broken: "No media path takes films or shows", to: "/settings/storage", fix: "Media paths" },
 };
 
 /** The client's own state, as its Settings page says it. */
@@ -42,7 +42,7 @@ const CLIENT_BANNER: Record<ClientState, string> = {
 };
 
 const TRACKERS_BANNER: Record<TrackersCause, string> = {
-  none_on: "No Tracker is turned on, so nothing can be searched",
+  none_on: "No tracker is turned on, so nothing can be searched",
   none_working: HARD_ERROR.trackers.broken,
 };
 
@@ -57,7 +57,7 @@ function hardErrorWords({ kind, warning_ids, missing, client, trackers }: HardEr
   const { broken, unset } = HARD_ERROR[kind as StateKind];
   if (client) return CLIENT_BANNER[client];
   if (trackers) return TRACKERS_BANNER[trackers];
-  if (missing.length > 0) return `No Media path takes ${listWords(missing.map(kindsWord), "or")}, so none can be added to the Library`;
+  if (missing.length > 0) return `No media path takes ${listWords(missing.map(kindsWord), "or")}, so none can be added to the library`;
   return warning_ids.length === 0 && unset ? unset : broken;
 }
 

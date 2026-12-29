@@ -41,7 +41,7 @@ export function connectionTyped(typed: Given[Source], kept: Kept | undefined, ed
 export const connectionKeys = (source: Source) => [`compare.${source}.url`, `compare.${source}.api_key`];
 
 /**
- * One save of each source given as its Compare connection; undefined when none is. An address without a key
+ * One save of each source given as its compare connection; undefined when none is. An address without a key
  * names no Secret, so the save refuses it there and then.
  */
 export function connectionsSave(given: Given): SettingsSaveInput | undefined {

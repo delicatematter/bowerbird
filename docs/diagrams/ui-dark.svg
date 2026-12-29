@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 640" width="880" height="640" role="img" aria-label="The server sends Events, Nudges and reload down one Live stream. A SharedWorker holds it and passes each message to every tab. A Download&#x27;s progress goes straight into the bars. For any other message a page asks if it names something it shows. If so it reads its operation again, at most once a second, and draws the server&#x27;s new answer. If not, it keeps what it has.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 640" width="880" height="640" role="img" aria-label="The server sends events, nudges and reload down one live stream. A SharedWorker holds it and passes each message to every tab. A download&#x27;s progress goes straight into the bars. For any other message a page asks if it names something it shows. If so it reads its operation again, at most once a second, and draws the server&#x27;s new answer. If not, it keeps what it has.">
 <style>
 .b{fill:none;stroke:#e6edf3;stroke-width:1}
 .z{fill:none;stroke:#8b949e;stroke-width:1}
@@ -27,7 +27,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="716" y="78.5" class="n" text-anchor="middle">reload</text>
 <text x="716" y="94.5" class="t" text-anchor="middle">read everything again</text>
 <rect x="260" y="164" width="360" height="46" rx="2" class="b"/>
-<text x="440" y="182.5" class="n" text-anchor="middle">one Live stream</text>
+<text x="440" y="182.5" class="n" text-anchor="middle">one live stream</text>
 <text x="440" y="198.5" class="t" text-anchor="middle">held by a SharedWorker for every tab</text>
 <path d="M440,124L440,162" class="l" marker-end="url(#a)"/>
 <rect x="20" y="250" width="840" height="262" rx="2" class="z"/>
@@ -60,6 +60,6 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="440" y="594.5" class="t" text-anchor="middle">with the server&#x27;s counts,</text>
 <text x="440" y="608.5" class="t" text-anchor="middle">states and order</text>
 <path d="M440,498L440,558" class="l" marker-end="url(#a)"/>
-<text x="36" y="356" class="t">a Download&#x27;s progress</text>
+<text x="36" y="356" class="t">a download&#x27;s progress</text>
 <text x="36" y="371" class="t">needs no second read</text>
 </svg>

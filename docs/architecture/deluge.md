@@ -12,9 +12,9 @@ This doc records how Bowerbird works with Deluge, and what Deluge really answers
 **Revisit if:** Deluge gets labels of its own.
 
 ### The name says whose it is until the label does
-**Chose:** the add gives the torrent the Release's name with ` [bowerbird]` at its end, the label in the brackets. The label follows in a second call, and a third takes the brackets off. An add that finds the torrent there with that end finishes the job.
+**Chose:** the add gives the torrent the release's name with ` [bowerbird]` at its end, the label in the brackets. The label follows in a second call, and a third takes the brackets off. An add that finds the torrent there with that end finishes the job.
 **Over:** the add and then the label alone.
-**Because:** an add takes no label. After a crash between the two calls the torrent would belong to nobody, and its Release would be refused as another program's. Deluge keeps the name over a restart.
+**Because:** an add takes no label. After a crash between the two calls the torrent would belong to nobody, and its release would be refused as another program's. Deluge keeps the name over a restart.
 **Revisit if:** an add takes a label.
 
 ### 2.0 is the oldest supported
@@ -22,17 +22,17 @@ This doc records how Bowerbird works with Deluge, and what Deluge really answers
 **Because:** 1.3 has neither that call nor the name of an add, and drops the name without a word.
 **Revisit if:** many people need 1.3.
 
-### Only an unreadable torrent refuses the Release
-**Chose:** an add answered with `decoding filedump failed` or `invalid magnet info` refuses the Release. The words of an error that quotes a link are never shown.
-**Because:** these two are about the torrent, v2-only magnets among them. Deluge quotes the whole magnet in its error, with the passkeys of its Trackers.
+### Only an unreadable torrent refuses the release
+**Chose:** an add answered with `decoding filedump failed` or `invalid magnet info` refuses the release. The words of an error that quotes a link are never shown.
+**Because:** these two are about the torrent, v2-only magnets among them. Deluge quotes the whole magnet in its error, with the passkeys of its trackers.
 **Revisit if:** Deluge gives its faults codes.
 
 ### A finished torrent stays in its folder
 **Chose:** the add turns `move_completed` off for the torrent.
-**Because:** Deluge would move the files out of the Media path's download folder, where a Move or hardlink may not reach.
+**Because:** Deluge would move the files out of the media path's download folder, where a move or hardlink may not reach.
 
 ### An add waits while Deluge has no such folder
-**Chose:** when the download folder exists for Bowerbird, Bowerbird asks `core.get_free_space` for it before each add. -1 means that Deluge has no such folder. Only the Titles of that Media path wait, and the client's Warning names the folder.
+**Chose:** when the download folder exists for Bowerbird, Bowerbird asks `core.get_free_space` for it before each add. -1 means that Deluge has no such folder. Only the titles of that media path wait, and the client's warning names the folder.
 **Because:** Deluge takes the torrent and stays at `Downloading` 0% with the message `OK`. This is what a missing path mapping looks like. A folder missing on both sides is Deluge's to make.
 **Revisit if:** Deluge reports the fault itself.
 
@@ -57,7 +57,7 @@ This doc records how Bowerbird works with Deluge, and what Deluge really answers
 **Because:** a paused torrent on a recheck keeps `is_finished`, while its `progress` starts from 0.
 
 ### Only the state `Error` is the client's fault
-**Chose:** `Error` maps to `error` with Deluge's message. A Stuck reason comes from `tracker_status`.
+**Chose:** `Error` maps to `error` with Deluge's message. A stuck reason comes from `tracker_status`.
 **Because:** `Error` is missing or broken files, and `is_finished` may still say yes.
 
 ## Signing in

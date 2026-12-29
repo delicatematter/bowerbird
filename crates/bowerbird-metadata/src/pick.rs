@@ -561,7 +561,7 @@ pub async fn find_adopted(
                 Ok((theirs, false)) => return Ok(theirs),
                 Ok((theirs, true)) if !theirs.metadata.ids.shares_any(&near.metadata.ids) => {
                     let reason = format!(
-                        "{}: Near match; files' name finds {}",
+                        "{}: near match; files' name finds {}",
                         name_and_year(&near.metadata.name, near.metadata.year),
                         name_and_year(&theirs.metadata.name, theirs.metadata.year)
                     );
@@ -571,7 +571,7 @@ pub async fn find_adopted(
                 Err(miss) if miss.not_found() => (near, true),
                 Err(miss) if miss.needs_pick => {
                     let reason = format!(
-                        "{}: Near match; files' name: {}",
+                        "{}: near match; files' name: {}",
                         name_and_year(&near.metadata.name, near.metadata.year),
                         miss.reason
                     );
@@ -589,7 +589,7 @@ pub async fn find_adopted(
         && let Some((season, episode)) = unlisted.first()
     {
         let reason = format!(
-            "{}: Near match, lacks {} of {} episodes on disk, S{season:02}E{episode:02} first",
+            "{}: near match, lacks {} of {} episodes on disk, S{season:02}E{episode:02} first",
             name_and_year(&matched.metadata.name, matched.metadata.year),
             unlisted.len(),
             on_disk.len(),
@@ -626,7 +626,7 @@ async fn by_files(
 ) -> Result<(Matched, bool), NoMatch> {
     if let FilesName::Several(names) = &files {
         let reason = format!(
-            "{}; its files name {} Titles: {}",
+            "{}; its files name {} titles: {}",
             miss.reason,
             names.len(),
             names.join(", ")
@@ -1345,7 +1345,7 @@ mod tests {
         assert!(miss.needs_pick, "{miss:?}");
         assert_eq!(
             miss.reason,
-            "the metadata source found nothing; its files name 2 Titles: Harbour Lights, Copper Street"
+            "the metadata source found nothing; its files name 2 titles: Harbour Lights, Copper Street"
         );
         assert_eq!(calls, 1, "no call to guess");
     }
@@ -1455,7 +1455,7 @@ mod tests {
         assert!(miss.needs_pick, "{miss:?}");
         assert_eq!(
             miss.reason,
-            "Q-Files (2027): Near match, lacks 2 of 3 episodes on disk, S02E01 first"
+            "Q-Files (2027): near match, lacks 2 of 3 episodes on disk, S02E01 first"
         );
         let held = adopted_show(&source, "Q-Files", "Q-Files", &[(1, 1)]).await;
         assert_eq!(held.ok(), Some(50), "it lists them: taken");
@@ -1499,7 +1499,7 @@ mod tests {
         assert!(miss.needs_pick, "{miss:?}");
         assert_eq!(
             miss.reason,
-            "Copper Street (2005): Near match, lacks 2 of 155 episodes on disk, S09E18 first"
+            "Copper Street (2005): near match, lacks 2 of 155 episodes on disk, S09E18 first"
         );
 
         // Past 1 in 50: 4 of 155.
@@ -1521,7 +1521,7 @@ mod tests {
         assert!(miss.needs_pick, "{miss:?}");
         assert_eq!(
             miss.reason,
-            "Copper Street (2027): Near match, lacks 138 of 155 episodes on disk, S02E01 first"
+            "Copper Street (2027): near match, lacks 138 of 155 episodes on disk, S02E01 first"
         );
     }
 }

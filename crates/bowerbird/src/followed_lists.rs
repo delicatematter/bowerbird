@@ -261,7 +261,7 @@ async fn a_saved_list_asks_for_what_is_new_on_it_and_leaves_the_rest_alone() {
     let run = read(&app).await;
 
     assert_eq!(run["cause"], "list_saved", "{run}");
-    assert_eq!(run["outcome"], "1 List read, 1 Title wanted", "{run}");
+    assert_eq!(run["outcome"], "1 list read, 1 title wanted", "{run}");
     let titles = titles(&app).await;
     assert_eq!(
         titles.keys().collect::<Vec<_>>(),
@@ -283,7 +283,7 @@ async fn a_saved_list_asks_for_what_is_new_on_it_and_leaves_the_rest_alone() {
     let whole = json!({"selection": "all", "future": true});
     assert_eq!(got["want"]["scope"], whole, "{got}");
     let run = read_again(&app).await;
-    assert_eq!(run["outcome"], "1 List read, 0 Titles wanted", "{run}");
+    assert_eq!(run["outcome"], "1 list read, 0 titles wanted", "{run}");
 }
 
 /// A Title canceled or removed here stays away while the List still holds it, and one taken off
@@ -308,7 +308,7 @@ async fn a_list_only_adds_and_never_brings_back_what_a_person_took_away() {
     sites.lock().unwrap().address = json!([listed("movie", 1, "Harbor Film")]);
     let run = read_again(&app).await;
 
-    assert_eq!(run["outcome"], "1 List read, 0 Titles wanted", "{run}");
+    assert_eq!(run["outcome"], "1 list read, 0 titles wanted", "{run}");
     let after = titles(&app).await;
     assert_eq!(
         after["Lantern Show"]["want_state"],
@@ -367,7 +367,7 @@ async fn plex_and_trakt_are_read_whole_and_one_that_fails_stops_no_other() {
     save(&app, plex_list("ours")).await;
     assert_eq!(
         read(&app).await["outcome"],
-        "1 List read, 101 Titles wanted"
+        "1 list read, 101 titles wanted"
     );
     let trakt = |id: &str, user: &str| {
         json!({"config": [{"kind": "list", "id": id, "item": {"kind": "trakt", "profile": "1080p-compressed",
@@ -375,7 +375,7 @@ async fn plex_and_trakt_are_read_whole_and_one_that_fails_stops_no_other() {
             "secrets": {format!("list.{id}.client_id"): CLIENT_ID}})
     };
     save(&app, trakt("sunday", "harbor")).await;
-    assert_eq!(read(&app).await["outcome"], "2 Lists read, 2 Titles wanted");
+    assert_eq!(read(&app).await["outcome"], "2 lists read, 2 titles wanted");
     save(&app, trakt("nobody", "nobody")).await;
     let page =
         json!({"kind": "address", "url": format!("{url}/page"), "profile": "1080p-compressed"});
@@ -385,7 +385,7 @@ async fn plex_and_trakt_are_read_whole_and_one_that_fails_stops_no_other() {
     let run = read_again(&app).await;
 
     assert_eq!(
-        run["outcome"], "2 Lists read, 0 Titles wanted, 2 failed: nobody, page",
+        run["outcome"], "2 lists read, 0 titles wanted, 2 failed: nobody, page",
         "{run}"
     );
     let found = titles(&app).await;
@@ -600,7 +600,7 @@ async fn an_import_brings_the_ticked_lists_and_one_both_follow_once() {
             .map(|one| (one["id"].as_str().unwrap().to_owned(), one["item"].clone()));
         each.collect::<std::collections::BTreeMap<_, _>>()
     };
-    assert!(brought().await.is_empty(), "a refused import saves no List");
+    assert!(brought().await.is_empty(), "a refused import saves no list");
 
     let same = json!({"sonarr_profiles": {"HD-1080p": "1080p-compressed"}});
     let mut input = both(&url, ticked);
@@ -726,7 +726,7 @@ async fn a_title_is_not_on_another_list_that_takes_an_id() {
     read(&app).await;
     assert_eq!(on().await, ["Harbor Film"]);
     save(&app, list("friends", Value::Null)).await;
-    assert_eq!(on().await, ["Harbor Film"], "a delete changes no Title");
+    assert_eq!(on().await, ["Harbor Film"], "a delete changes no title");
     save(&app, plex_list("friends")).await;
     read(&app).await;
     let watched = on().await;
@@ -755,7 +755,7 @@ async fn what_their_lists_were_kept_from_no_list_here_asks_for() {
     sites.lock().unwrap().address = json!([
         listed("movie", 3, "Kept Out"),
         listed("show", 4, "Kept Out Too"),
-        listed("show", 3, "Another Kind"),
+        listed("show", 3, "Another kind"),
     ]);
     let app = with_a_media_path(dir.path(), &url).await;
     let mut input = both(&url, json!({}));
@@ -777,11 +777,11 @@ async fn what_their_lists_were_kept_from_no_list_here_asks_for() {
     save(&app, list("friends", at_address(&url))).await;
     let run = read(&app).await;
 
-    assert_eq!(run["outcome"], "1 List read, 1 Title wanted", "{run}");
-    assert_eq!(names(&app).await, ["Another Kind"]);
+    assert_eq!(run["outcome"], "1 list read, 1 title wanted", "{run}");
+    assert_eq!(names(&app).await, ["Another kind"]);
     let film = json!({"kind": "film", "name": "Kept Out", "ids": {"tmdb_id": 900_003}});
     call(&app, "title_create", film).await;
-    assert_eq!(names(&app).await, ["Another Kind", "Kept Out"]);
+    assert_eq!(names(&app).await, ["Another kind", "Kept Out"]);
 }
 
 /// While setup is not finished no List is read: nothing is asked for before the person is done.
@@ -801,5 +801,5 @@ async fn no_list_is_read_before_setup_ends() {
     call(&app, "onboarding_skip", json!({})).await;
     let run = read_again(&app).await;
 
-    assert_eq!(run["outcome"], "1 List read, 2 Titles wanted", "{run}");
+    assert_eq!(run["outcome"], "1 list read, 2 titles wanted", "{run}");
 }

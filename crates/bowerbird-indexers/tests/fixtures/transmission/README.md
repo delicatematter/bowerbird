@@ -1,6 +1,6 @@
 # Transmission answers
 
-Every file under `recorded-4.1.5/` was recorded from the real Transmission 4.1.5 (RPC version 19), then put through the Fixture scrubber ([how](../README.md#record-an-answer)).
+Every file under `recorded-4.1.5/` was recorded from the real Transmission 4.1.5 (RPC version 19), then put through the fixture scrubber ([how](../README.md#record-an-answer)).
 
 Two Transmission containers, 4.1.5 and 4.0.6, stood on a private Docker network with DHT, PeX and LPD off in both. A small announce server on the same machine named each to the other. The torrents were random bytes. The fetching side had a speed limit and an incomplete folder.
 

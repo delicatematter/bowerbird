@@ -8,34 +8,34 @@ use crate::title::Title;
 use crate::want::Want;
 use crate::{Word, text_enum};
 
-/// Something a person should look at and decide on. Not a state of a Want: it stays open
+/// Something a person should look at and decide on. Not a state of a want: it stays open
 /// until answered, while everything else carries on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Warning {
     pub id: WarningId,
     pub kind: WarningKind,
-    /// The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
-    /// Indexer or the download client.
+    /// The title it asks about; absent for a warning about a media path, a metadata source, an
+    /// indexer or the download client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Title>,
-    /// The Media path a `scan_refused`, `read_only`, `save_path_overlap` or `media_path_full` is about.
+    /// The media path a `scan_refused`, `read_only`, `save_path_overlap` or `media_path_full` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_path_id: Option<MediaPathId>,
-    /// The Metadata source a `metadata_unavailable` is about; a gone source's word as stored.
+    /// The metadata source a `metadata_unavailable` is about; a gone source's word as stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_source: Option<Word<MetadataSourceName>>,
-    /// The Tracker an `indexer_failing` or `tracker_unavailable` is about.
+    /// The tracker an `indexer_failing` or `tracker_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indexer_id: Option<IndexerId>,
     /// Where the download client stands, for a `client_unavailable`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<ClientState>,
-    /// The Want it asks about, if any; answering may change it.
+    /// The want it asks about, if any; answering may change it.
     pub want_id: Option<WantId>,
-    /// The Parts it is about; empty for the whole Title.
+    /// The parts it is about; empty for the whole title.
     pub parts: Vec<Part>,
-    /// The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
-    /// `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
+    /// The files it is about, relative to their media path: a `file_gone`'s gone ones, a
+    /// `videos_beside`'s other videos, a `file_incomplete`'s file, in its download when
     /// `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
     /// `parts_unlisted`'s files on disk now.
     pub paths: Vec<String>,
@@ -43,22 +43,22 @@ pub struct Warning {
     /// `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
     /// or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file.
     pub reason: Option<String>,
-    /// The Release a `file_incomplete` refused; absent for a file a scan found.
+    /// The release a `file_incomplete` refused; absent for a file a scan found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_id: Option<ReleaseId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_name: Option<String>,
-    /// The whole Warning in one phrase of values, for agents and logs; pages show the
+    /// The whole warning in one phrase of values, for agents and logs; pages show the
     /// fields. Never an instruction.
     pub message: String,
     /// What `warning_answer` takes for this kind.
     pub answers: Vec<WarningAnswer>,
     /// RFC 3339, UTC.
     pub raised_at: String,
-    /// Left out of the Warnings count, still open; raising it again clears this.
+    /// Left out of the warnings count, still open; raising it again clears this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<Dismissal>,
-    /// The Titles a `no_media_path` holds back; the other Title
+    /// The titles a `no_media_path` holds back; the other title
     /// a `not_merged` names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub titles: Vec<Title>,
@@ -75,27 +75,27 @@ impl Warning {
     }
 }
 
-/// A Warning as `warning_list` and `warning_get` answer it; Events carry the Warning alone.
+/// A warning as `warning_list` and `warning_get` answer it; events carry the warning alone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct WarningDetail {
     #[serde(flatten)]
     pub warning: Warning,
-    /// A `file_gone`'s or `file_incomplete`'s Title's open Want: answering `want` on a
-    /// `file_gone` puts the gone Parts back under it instead of adding one.
+    /// A `file_gone`'s or `file_incomplete`'s title's open want: answering `want` on a
+    /// `file_gone` puts the gone parts back under it instead of adding one.
     pub title_want: Option<Want>,
 }
 
-/// Who set a Warning aside, and when. Not an answer.
+/// Who set a warning aside, and when. Not an answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Dismissal {
-    /// The Caller, as `Caller` displays.
+    /// The caller, as `Caller` displays.
     pub by: String,
     /// RFC 3339, UTC.
     pub at: String,
 }
 
 text_enum! {
-    /// Why two Titles for one film or show stay two (BEHAVIORS.md 8.17).
+    /// Why two titles for one film or show stay two (BEHAVIORS.md 8.17).
     pub enum KeptApart ("kept apart reason") {
         /// Their ids other than the shared one differ.
         IdsDiffer = "ids_differ",

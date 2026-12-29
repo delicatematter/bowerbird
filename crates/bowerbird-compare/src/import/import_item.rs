@@ -33,16 +33,16 @@ pub struct ImportCounts {
     pub wants_added: u32,
     pub locked: u32,
     pub files_adopted: u32,
-    /// Already in the Library.
+    /// Already in the library.
     pub files_known: u32,
-    /// On another Title, or other episodes, than the source names, as a scan guessed them:
+    /// On another title, or other episodes, than the source names, as a scan guessed them:
     /// moved there.
     pub files_moved: u32,
-    /// Under no Media path: counted, never moved.
+    /// Under no media path: counted, never moved.
     pub files_outside: u32,
     /// Recorded by the source, not on disk.
     pub files_not_found: u32,
-    /// Under a Media path that may not be mounted: held, so nothing is wanted for them.
+    /// Under a media path that may not be mounted: held, so nothing is wanted for them.
     pub files_absent: u32,
     pub tags_added: u32,
     /// Films and shows left out, by reason.
@@ -700,7 +700,7 @@ mod tests {
         );
         assert_eq!(at("/movies/Up (2009)/Up.mkv"), None);
         assert_eq!(at("/srv/media/../etc/passwd"), None);
-        assert_eq!(at("/srv/media"), None, "the Media path itself is no file");
+        assert_eq!(at("/srv/media"), None, "the media path itself is no file");
     }
 
     async fn with_store<T: Send + 'static>(
@@ -817,7 +817,7 @@ mod tests {
                     (Some(Source::BluRay), Some(Modifier::Remux)),
                 ),
                 ("C.1999.1080p.WEB-DL-GRP.mkv", (Some(Source::WebDl), None)),
-                ("Placed by a Job.mkv", (None, None)),
+                ("Placed by a job.mkv", (None, None)),
             ];
             let items = |read: bool, told: Told| -> Vec<_> {
                 (rows.iter().zip(1..))
@@ -934,7 +934,7 @@ mod tests {
                 (4, 3, 3, 1, 1),
                 "{first:?}"
             );
-            assert_eq!(first.tags_added, 3, "one Tag each for the films: {first:?}");
+            assert_eq!(first.tags_added, 3, "one tag each for the films: {first:?}");
             let wants = want::list(
                 connection,
                 None,
@@ -972,7 +972,7 @@ mod tests {
             )?
             .unwrap();
             assert!(gump.locked, "unmonitored and held: Locked");
-            assert_eq!(gump.profile_id, matrix.profile_id, "under its Profile");
+            assert_eq!(gump.profile_id, matrix.profile_id, "under its profile");
 
             // A person takes the Tag off and gives The Matrix another Profile.
             tag::set(
@@ -1006,7 +1006,7 @@ mod tests {
                 "a person's stands"
             );
             let kept = matrix.tags.iter().any(|tag| tag.as_str() == "4k-kids");
-            assert!(!kept, "a removed Tag stays removed");
+            assert!(!kept, "a removed tag stays removed");
             assert_eq!(
                 want::list(
                     connection,
@@ -1795,7 +1795,7 @@ mod tests {
             show.seasons[1].episodes[0].monitored = true;
             let items = [(item, copper_street_files())];
             let again = run(connection, &items);
-            assert_eq!(again.wants_added, 0, "the same Want");
+            assert_eq!(again.wants_added, 0, "the same want");
             assert_eq!(state(connection, &title.id), WantState::Missing, "reopened");
 
             let held = want::of_title(connection, &title.id)?.unwrap();
@@ -1996,7 +1996,7 @@ mod tests {
                 Some(2009),
                 &item.ids,
             )?
-            .expect("the scan's Title");
+            .expect("the scan's title");
             assert!(!title.locked, "unmounted: {:?}", absent.counts);
 
             let back = run(connection, &[(item, copper_street_files())]);
@@ -2051,7 +2051,7 @@ mod tests {
             }];
             let counts = run(connection, &[(item.clone(), Vec::new())]);
             let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?
-                .expect("the scan's Title");
+                .expect("the scan's title");
             assert!(!title.locked, "{counts:?}");
             Ok(())
         })

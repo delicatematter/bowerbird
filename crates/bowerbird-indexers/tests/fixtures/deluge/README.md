@@ -1,6 +1,6 @@
 # Deluge answers
 
-Every file under `recorded-2.2.0/` was recorded from the real Deluge 2.2.0 (libtorrent 2.0.13), then put through the Fixture scrubber ([how](../README.md#record-an-answer)).
+Every file under `recorded-2.2.0/` was recorded from the real Deluge 2.2.0 (libtorrent 2.0.13), then put through the fixture scrubber ([how](../README.md#record-an-answer)).
 
 Deluge containers of 2.2.0, 2.1.1 and 2.0.5 stood on a private Docker network with DHT, PeX and LSD off in each. A small announce server on the same machine named each to the others. The torrents were random bytes, and the fetching side had a speed limit.
 

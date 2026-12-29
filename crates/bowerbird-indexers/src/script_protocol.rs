@@ -46,7 +46,7 @@ const MAX_ERROR_CHARS: usize = 300;
 /// the rest say where the body ends.
 const OWN_HEADERS: [&str; 4] = ["host", "content-length", "transfer-encoding", "connection"];
 
-const REPAIR: &str = "the Adapter is out of step with its site: read the site's answer with \
+const REPAIR: &str = "the adapter is out of step with its site: read the site's answer with \
      indexer_response, and try a fix with adapter_check";
 
 /// What an Adapter call is for: a search leaves the Feed its share of the daily quota,
@@ -115,7 +115,7 @@ impl AdapterIndexer {
         sessions: SiteSessions,
     ) -> Result<Self, OperationError> {
         let compiled = host.compile(&adapter.source).map_err(|error| {
-            OperationError::new(ErrorKind::InvalidInput, format!("its Adapter: {error}"))
+            OperationError::new(ErrorKind::InvalidInput, format!("its adapter: {error}"))
         })?;
         let url = Url::parse(&indexer.url)
             .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
@@ -175,7 +175,7 @@ impl AdapterIndexer {
                     OperationError::new(
                         ErrorKind::Unavailable,
                         format!(
-                            "Feed not newest first: {} is newer than the Listing above it",
+                            "Feed not newest first: {} is newer than the listing above it",
                             release.name
                         ),
                     )
@@ -371,7 +371,7 @@ impl AdapterIndexer {
             signed_in,
             parsed = parsed.is_ok(),
             took_ms = started.elapsed().as_millis(),
-            "called a Tracker"
+            "called a tracker"
         );
         // `site_said` is how Adapters pass on any non-200, so on an error page it defers to
         // the status, as an untyped host function's error (`json` on a 503's page) does.
@@ -412,7 +412,7 @@ impl AdapterIndexer {
             return Err(OperationError::new(
                 ErrorKind::Unavailable,
                 format!(
-                    "{}: parse: more than half its Listings dropped ({}){first}",
+                    "{}: parse: more than half its listings dropped ({}){first}",
                     self.adapter_name(),
                     reasons.join(", ")
                 ),
@@ -738,7 +738,7 @@ impl AdapterIndexer {
                 format!("signed out: today's {SIGN_INS_PER_DAY} sign-ins are spent"),
             )
             .with_hint(
-                "sign in to the site in a browser to check the account; Bowerbird signs in again at 00:00 UTC, or once the Tracker's access changes",
+                "sign in to the site in a browser to check the account; Bowerbird signs in again at 00:00 UTC, or once the tracker's access changes",
             ));
         };
         // Cut and redacted here, as a hold stores it.
@@ -751,7 +751,7 @@ impl AdapterIndexer {
             signed_in = signed_in.is_ok(),
             access_sent = signed_in.as_ref().err().map(|failed| failed.access_sent),
             refused = signed_in.as_ref().err().map(|failed| failed.refused),
-            "signed in to a Tracker"
+            "signed in to a tracker"
         );
         match signed_in {
             Ok(jar) => {
@@ -912,7 +912,7 @@ impl AdapterIndexer {
         let refused = |message: &str| SignInFailed {
             error: self
                 .unauthorized(message, false)
-                .with_hint("check the user name and password in the Tracker's access"),
+                .with_hint("check the user name and password in the tracker's access"),
             access_sent,
             refused: true,
             unanswered: false,
@@ -973,11 +973,11 @@ impl AdapterIndexer {
     fn unauthorized(&self, said: &str, signed_in: bool) -> OperationError {
         let logged = self.redacted(OperationError::new(ErrorKind::Forbidden, said));
         tracing::info!(indexer_id = %self.indexer_id, signed_in, said = logged.message,
-            "a Tracker refused who is asking");
+            "a tracker refused who is asking");
         OperationError::new(ErrorKind::Forbidden, UNAUTHORIZED).with_hint(if signed_in {
             "sign in to the site in a browser to see why"
         } else {
-            "check the Tracker's access"
+            "check the tracker's access"
         })
     }
 
@@ -1101,7 +1101,7 @@ pub(crate) fn request_url(
     let url = Url::parse(&access.fill_text(marked)?).map_err(|_| {
         OperationError::new(
             ErrorKind::InvalidInput,
-            "the Adapter's request URL is not a URL",
+            "the adapter's request URL is not a URL",
         )
         .with_hint(REPAIR)
     })?;
@@ -1113,7 +1113,7 @@ pub(crate) fn request_url(
     if !Url::parse(marked).is_ok_and(|marked| place(&marked) == place(&url)) {
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
-            "the Adapter put a Secret in its request's host",
+            "the adapter put a secret in its request's host",
         )
         .with_hint("send it in the path, the query, a header or the body"));
     }
@@ -1121,13 +1121,13 @@ pub(crate) fn request_url(
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
             format!(
-                "the Adapter asked for {}, which is not one of its hosts",
+                "the adapter asked for {}, which is not one of its hosts",
                 access.mark(&url.origin().ascii_serialization())
             ),
         )
         .with_hint(
-            "add the host to the Adapter's hosts, if it belongs to the site; plain http or \
-             another port needs the Tracker's url to have it",
+            "add the host to the adapter's hosts, if it belongs to the site; plain http or \
+             another port needs the tracker's url to have it",
         ));
     }
     Ok(url)
@@ -1169,7 +1169,7 @@ pub(crate) fn well_formed(request: &SiteRequest) -> Result<(), OperationError> {
     if own {
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
-            "the Adapter's request sets a header Bowerbird sets itself",
+            "the adapter's request sets a header Bowerbird sets itself",
         )
         .with_hint("leave out host, content-length, transfer-encoding and connection"));
     }
@@ -1181,7 +1181,7 @@ pub(crate) fn well_formed(request: &SiteRequest) -> Result<(), OperationError> {
     if bodies.iter().filter(|&&given| given).count() > 1 {
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
-            "the Adapter's request has more than one of body, json and form",
+            "the adapter's request has more than one of body, json and form",
         )
         .with_hint(REPAIR));
     }
@@ -1208,7 +1208,7 @@ fn keys_at_own_address(
     let keyed = serde_json::to_string(&sent)
         .map_or(true, |text| SecretMarker::names_in(&text).next().is_some());
     if session || keyed {
-        return Err(off_own_address("the Adapter's request", url));
+        return Err(off_own_address("the adapter's request", url));
     }
     Ok(())
 }
@@ -1217,13 +1217,13 @@ fn off_own_address(what: &str, url: &Url) -> OperationError {
     OperationError::new(
         ErrorKind::InvalidInput,
         format!(
-            "{what} takes a Secret to {}, which is not the Tracker's address",
+            "{what} takes a secret to {}, which is not the tracker's address",
             url.origin().ascii_serialization()
         ),
     )
     .with_hint(
-        "a Secret goes only to the scheme, host and port of the Tracker's url: if the site \
-         moved, change the url and give the Secrets again",
+        "a secret goes only to the scheme, host and port of the tracker's url: if the site \
+         moved, change the url and give the secrets again",
     )
 }
 
@@ -1476,7 +1476,7 @@ impl IndexerProtocol for AdapterIndexer {
                 && within(&url)
                 && self.hosts.off_own_address(&url)
             {
-                return Err(self.redacted(off_own_address("the Release link", &url)));
+                return Err(self.redacted(off_own_address("the release link", &url)));
             }
             self.http
                 .fetch_link(
@@ -1523,11 +1523,11 @@ mod tests {
             (format!("https://ada:{key}@tracker.example/"), None),
             (
                 format!("https://{key}.tracker.example/"),
-                Some("a Secret in its request's host"),
+                Some("a secret in its request's host"),
             ),
             (
                 format!("https://{at}@tracker.example/"),
-                Some("a Secret in its request's host"),
+                Some("a secret in its request's host"),
             ),
             (
                 "http://tracker.example/".to_owned(),

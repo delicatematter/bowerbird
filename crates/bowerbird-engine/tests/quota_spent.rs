@@ -69,7 +69,7 @@ async fn a_spent_quota_starts_no_search_and_the_want_reads_it_until_the_reset() 
     h.spend(0, Some(start + 5 * HOUR));
     h.spend(1, Some(start + 3 * HOUR));
     h.pace(start).await;
-    assert_eq!(h.jobs_made().await, 0, "no Job");
+    assert_eq!(h.jobs_made().await, 0, "no job");
     assert!(h.trackers.iter().all(|t| t.searches() == 0));
 
     let asked = h

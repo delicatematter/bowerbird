@@ -89,7 +89,7 @@ impl Harness {
     /// [`Harness::wanted`] in Active: [`FIRST`] is added and downloading.
     async fn downloading(rules: Arc<SeedingRules>) -> Self {
         let h = Self::wanted(Mode::Active, &[FIRST, SECOND], rules).await;
-        assert_eq!(h.taken(), [FIRST], "added in Active");
+        assert_eq!(h.taken(), [FIRST], "added in active");
         h
     }
 
@@ -190,21 +190,21 @@ async fn a_stuck_download_from_active_has_its_next_try_recorded_in_shadow() {
     assert_eq!(h.logged("title.refused", "release_name").await, [FIRST]);
     assert_eq!(h.world.client.removed(), [fake(1)], "the stuck one goes");
     assert_eq!(h.choices().await, [SECOND], "the next try is recorded");
-    assert_eq!(h.taken(), [FIRST], "nothing added in Shadow");
-    assert_eq!(h.fetched(), [FIRST], "nothing fetched in Shadow");
+    assert_eq!(h.taken(), [FIRST], "nothing added in shadow");
+    assert_eq!(h.fetched(), [FIRST], "nothing fetched in shadow");
     assert_eq!(h.state().await, "missing");
     h.after(DAY).await;
     h.rounds(10).await;
     assert_eq!(h.choices().await, [SECOND], "recorded once");
-    assert_eq!(h.taken(), [FIRST], "a day on in Shadow");
+    assert_eq!(h.taken(), [FIRST], "a day on in shadow");
 
     h.restart(Mode::Active);
     h.rounds(5).await;
-    assert_eq!(h.taken(), [FIRST, SECOND], "added once back in Active");
+    assert_eq!(h.taken(), [FIRST, SECOND], "added once back in active");
     h.after(HOUR).await;
     h.rounds(10).await;
-    assert_eq!(h.taken(), [FIRST, SECOND], "an hour on in Active");
-    assert_eq!(h.world.client.removed(), [fake(1)], "an hour on in Active");
+    assert_eq!(h.taken(), [FIRST, SECOND], "an hour on in active");
+    assert_eq!(h.world.client.removed(), [fake(1)], "an hour on in active");
 }
 
 /// A download added while Active that vanishes in Shadow is refused, and the next Release
@@ -245,7 +245,7 @@ async fn a_cancel_in_shadow_removes_only_a_download_added_while_active() {
         h.rounds(3).await;
         assert_eq!(h.state().await, "canceled");
         assert_eq!(h.world.client.removed(), removed);
-        assert_eq!(h.taken(), added, "nothing added in Shadow");
+        assert_eq!(h.taken(), added, "nothing added in shadow");
     }
 }
 
@@ -263,7 +263,7 @@ async fn a_download_from_active_seeds_out_in_shadow_and_its_file_stays() {
     h.world.client.complete(&fake(1), vec![file]);
     h.rounds(2).await;
     let placed = h.world.live().await;
-    assert_eq!(placed.len(), 1, "placed in Active");
+    assert_eq!(placed.len(), 1, "placed in active");
 
     h.restart(Mode::Shadow);
     h.after(2 * DAY).await;

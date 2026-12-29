@@ -1278,7 +1278,7 @@ pub fn no_media_path(
     let kind = WarningKind::NoMediaPath;
     let message = |cause: &str, titles: &[Title]| {
         let names: Vec<&str> = titles.iter().map(|title| title.name.as_str()).collect();
-        format!("no Media path takes these {cause}: {}", names.join(", "))
+        format!("no media path takes these {cause}: {}", names.join(", "))
     };
     let ids = |titles: &[Title]| -> Vec<TitleId> { titles.iter().map(|t| t.id.clone()).collect() };
     let mut logged = Vec::new();
@@ -1598,14 +1598,14 @@ pub fn answer(
     let warning = get(&transaction, id)?;
     if warning.answers.is_empty() {
         return Err(StoreError::Conflict(format!(
-            "a {} Warning takes no answer: it closes by itself once what it is about is fixed",
+            "a {} warning takes no answer: it closes by itself once what it is about is fixed",
             warning.kind
         )));
     }
     if !warning.answers.contains(&answer) {
         let answers: Vec<&str> = warning.answers.iter().map(|a| a.as_str()).collect();
         return Err(StoreError::Conflict(format!(
-            "a {} Warning takes {}",
+            "a {} warning takes {}",
             warning.kind,
             answers.join(" or ")
         )));
@@ -1709,15 +1709,15 @@ pub fn answer(
     })
 }
 
-/// What [`answer`] did, so its caller need not read the Event log.
+/// What [`answer`] did, so its caller need not read the event log.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Answered {
     /// As it was before the answer closed it.
     pub warning: Warning,
-    /// The Want the answer left its Parts under: `want` on a `file_gone` (a new Want, or the
-    /// Title's one widened), `keep` on a `still_wanted`. Null otherwise.
+    /// The want the answer left its parts under: `want` on a `file_gone` (a new want, or the
+    /// title's one widened), `keep` on a `still_wanted`. Null otherwise.
     pub want_id: Option<WantId>,
-    /// `remove` on a `file_gone` took the Title out of the Library; false when other files of
+    /// `remove` on a `file_gone` took the title out of the library; false when other files of
     /// it on disk kept it there.
     pub title_removed: bool,
 }
@@ -1851,7 +1851,7 @@ fn titled(warning: &Warning) -> Result<&bowerbird_core::Title, StoreError> {
     warning
         .title
         .as_ref()
-        .ok_or_else(|| StoreError::Conflict(format!("Warning {} names no Title", warning.id)))
+        .ok_or_else(|| StoreError::Conflict(format!("Warning {} names no title", warning.id)))
 }
 
 /// Reads the library area's `media_file` table, which the binary always creates.

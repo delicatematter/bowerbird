@@ -7,7 +7,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Download and read their own Library"
+    reason = "tests lay out their own download and read their own library"
 )]
 
 use crate::common;
@@ -88,10 +88,10 @@ async fn run(scene: &Scene) {
         }
     };
     let jobs = rig.engine.search(want.id).await.unwrap();
-    assert_eq!(jobs.len(), 1, "{release}: one Job");
+    assert_eq!(jobs.len(), 1, "{release}: one job");
     rig.tick().await;
     // One Release taken, so its Download is `fake-1`.
-    assert_eq!(rig.taken(), [release], "the Release taken");
+    assert_eq!(rig.taken(), [release], "the release taken");
 
     let download = rig.path("downloads").join(release);
     for (relative, bytes) in &seeded {
@@ -154,7 +154,7 @@ async fn run(scene: &Scene) {
     assert_eq!(
         files(&download),
         seeded,
-        "{release}: the Download is untouched"
+        "{release}: the download is untouched"
     );
     let left: Vec<String> = std::fs::read_dir(rig.path("films"))
         .unwrap()
@@ -163,7 +163,7 @@ async fn run(scene: &Scene) {
         .collect();
     assert!(
         left.is_empty(),
-        "{release}: an Unpack folder was left: {left:?}"
+        "{release}: an unpack folder was left: {left:?}"
     );
 }
 

@@ -335,7 +335,7 @@ fn set_bytes(archives: &[DownloadFile], key: &(Option<&Path>, String)) -> u64 {
 fn remove<'a>(dir: &Path, paths: impl IntoIterator<Item = &'a PathBuf>) {
     for path in paths {
         if let Err(error) = confined::remove_file(dir, path) {
-            tracing::warn!(path = %path.display(), %error, "removing from the Unpack folder");
+            tracing::warn!(path = %path.display(), %error, "removing from the unpack folder");
         }
     }
 }
@@ -711,7 +711,7 @@ fn below_unpack_folder(path: &Path, name: &str) -> Result<PathBuf, Extract> {
 
 fn outside(name: &str) -> Extract {
     Extract::Unread(format!(
-        "{} would be written outside the Unpack folder",
+        "{} would be written outside the unpack folder",
         clipped(name)
     ))
 }
@@ -1213,7 +1213,7 @@ mod tests {
             &vec![("cut.zip".to_owned(), zip[..zip.len() / 2].to_vec())],
         );
         let Ok(unpacked) = unpack(into.path(), &cut_short, free_bytes) else {
-            panic!("a zip cut short is the Release's");
+            panic!("a zip cut short is the release's");
         };
         assert_eq!(unpacked.unread.len(), 1, "a zip cut short is left unread");
     }
@@ -1402,7 +1402,7 @@ mod tests {
             run(&[first, ("../Show.S01E02.mkv", VIDEO, false)]),
             ran(
                 &[],
-                &["show.rar: ../Show.S01E02.mkv would be written outside the Unpack folder"]
+                &["show.rar: ../Show.S01E02.mkv would be written outside the unpack folder"]
             ),
             "a name that leaves the folder"
         );
@@ -1440,7 +1440,7 @@ mod tests {
                 set.reader.extract(0, &mut &mut full[..]),
                 Err(Extract::Io(_))
             ),
-            "a write error is the Unpack folder's"
+            "a write error is the unpack folder's"
         );
     }
 

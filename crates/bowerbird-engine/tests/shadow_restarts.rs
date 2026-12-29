@@ -347,8 +347,8 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
     for round in 1..=90 {
         h.run(back + round * MINUTE).await;
     }
-    assert_eq!(h.taken(), tried, "nothing added in Shadow");
-    assert_eq!(h.fetched(), fetched, "nothing fetched in Shadow");
+    assert_eq!(h.taken(), tried, "nothing added in shadow");
+    assert_eq!(h.fetched(), fetched, "nothing fetched in shadow");
     let got = h.call("title_read", json!({ "want_id": dune })).await;
     assert_eq!(
         got["want"]["progress"]["available"], 1,
@@ -358,7 +358,7 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
     assert_eq!(
         h.shadowed().await[0],
         first[0],
-        "the first Shadow's choice is kept"
+        "the first shadow's choice is kept"
     );
     for want_id in [&arrival, &tenet] {
         assert_eq!(h.state(want_id).await, "missing");

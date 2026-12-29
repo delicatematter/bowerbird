@@ -73,7 +73,7 @@ test("at an add, a condition on a fact not known then holds the save until it is
   const from: Automation = { ...family, form: { conditions: [...(family.form?.conditions ?? []), year], add: ["old"] } };
   for (const triggers of [["title.requested"], ["title.placed", "title.requested"]] as Trigger[][]) {
     const moved = withTriggers(from, triggers);
-    assert.deepEqual(moved.form, { conditions: [{ fact: "", test: "is", values: [], cleared: "Genre cleared: not known at New Want added" }, year], add: ["old"] });
+    assert.deepEqual(moved.form, { conditions: [{ fact: "", test: "is", values: [], cleared: "Genre cleared: not known at New want added" }, year], add: ["old"] });
     assert.ok(!isWholeForm(moved.form));
   }
   const placed = withTriggers(from, ["title.placed", "title.matched"]);
@@ -114,7 +114,7 @@ test("Mark for cleanup alone makes a form whole, is saved, read back, and counts
 test("beside code a changed When leaves the form, and Reset fits it", () => {
   const edited = withTriggers({ ...family, code: MADE }, ["title.requested"]);
   assert.deepEqual(toSave(edited).form, family.form);
-  assert.deepEqual(resetCode(edited).form, { conditions: [{ fact: "", test: "is", values: [], cleared: "Genre cleared: not known at New Want added" }], add: ["family"] });
+  assert.deepEqual(resetCode(edited).form, { conditions: [{ fact: "", test: "is", values: [], cleared: "Genre cleared: not known at New want added" }], add: ["family"] });
   assert.deepEqual(resetCode(withTriggers(edited, family.triggers)), family);
 });
 
@@ -173,7 +173,7 @@ test("a URL is asked for by the form's action and by a header, not by code", () 
   assert.ok(!needsUrl({ ...own, form: tell.form }, []));
 });
 
-test("a header's value goes to its Secret beside the item, never into it", () => {
+test("a header's value goes to its secret beside the item, never into it", () => {
   const rows = [...headerRows(tell.webhook), { name: "x-team", typed: "films" }];
   assert.ok(areWholeHeaders(rows));
   const { automation, secrets } = withHeaders(tell, rows, "tell");
@@ -247,18 +247,18 @@ test("an emptied description is not saved, and is no change where there was none
   assert.deepEqual(toSave(emptied), family);
 });
 
-test("a test's answers read as Tags and marked lines", () => {
+test("a test's answers read as tags and marked lines", () => {
   assert.deepEqual(outcomeOf([{ action: "tag_add", tag: "a" }, { action: "tag_remove", tag: "b" }, { action: "tag_too_long", tag: "c" }]), { add: ["a"], remove: ["b"], too_long: ["c"], cleanup_mark: false, webhook: undefined });
   const error = { line: 3, column: 7, message: "no" };
   assert.deepEqual([...errorMarks([error, error, null, { message: "nowhere" }])], [[3, ["3:7 no"]]]);
 });
 
-test("an Automation is named as one where its name is not known", () => {
+test("an automation is named as one where its name is not known", () => {
   assert.notEqual(unnamedCaller("automation"), "automation");
   assert.equal(unnamedCaller("user_1"), "user_1");
 });
 
-test("a failed Automation's Warning splits into its name and its error", () => {
+test("a failed automation's warning splits into its name and its error", () => {
   assert.deepEqual(failedAutomation("Kids: films: line 3, column 7: no: such"), { name: "Kids: films", error: "3:7 no: such" });
   assert.deepEqual(failedAutomation("Kids: took too long"), { name: "Kids", error: "took too long" });
   assert.equal(failedAutomation("Kids: films: webhook: 500 from a.example").name, "Kids: films");

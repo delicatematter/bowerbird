@@ -13,9 +13,9 @@ Page text also follows the [design principles](../design-principles.md): what ma
 
 1. **Say the one thing that matters here. Cut the rest.**
 2. **Use the simple word.** See the table below.
-3. **Write short sentences, in the order you would say them.** Subject, verb, object, one idea each. No clause inside a clause ("a Title the Library holds that has none") and no stack of nouns. Say "if empty" or "when off", not "Unset:". Say what happens, rather than comparing it with something the reader has to look up ("as a Want's would be").
+3. **Write short sentences, in the order you would say them.** Subject, verb, object, one idea each. No clause inside a clause ("a title the library holds that has none") and no stack of nouns. Say "if empty" or "when off", not "Unset:". Say what happens, rather than comparing it with something the reader has to look up ("as a want's would be").
 4. **Talk to the reader.** "How long to wait…", "How many downloads to try".
-5. **Use the word the reader sees.** Use a product term (Title, Want, Release) only where the page shows it. Otherwise use the everyday word: download, file, show.
+5. **Use the word the reader sees.** Use a product term (title, want, release) only where the page shows it. Otherwise use the everyday word: download, file, show.
 6. **Keep it short and true.** If the short version would say something false, find another short one. If it leaves something out, that is fine.
 7. **Say the same thing the same way.** The same kind of thing gets the same word, the same form and the same place on the page. Look at the ones beside it first. If you change one, change them all. A reason shown to a person is one short line, with the same wording every time.
 8. **Read it aloud.** If you would not say it to a friend who runs a media server, rewrite it.
@@ -51,8 +51,8 @@ Two settings:
 
 | Before | After |
 |---|---|
-| The number of days for which a Task that has ended, along with a record of every change it made, stays in the list prior to its removal by the cleanup that runs each night. | Days to keep finished tasks |
-| While a Media path has less than this amount of space left on its disk, Bowerbird refrains from adding any further Download whose files would be placed there. | Space to leave free |
+| The number of days for which a task that has ended, along with a record of every change it made, stays in the list prior to its removal by the cleanup that runs each night. | Days to keep finished tasks |
+| While a media path has less than this amount of space left on its disk, Bowerbird refrains from adding any further download whose files would be placed there. | Space to leave free |
 
 ## Use the simple word
 
@@ -105,7 +105,7 @@ Two settings:
 - a tooltip longer than 60 characters;
 - a string over twelve words, or one of three or more that reads as prose, unless `copy-allow.json` gives its reason;
 - an operation's name, a `hint`, or a key such as `media_path` outside `<code>`;
-- a word cased against "Case on pages" in [vocabulary.md](../architecture/vocabulary.md#case-on-pages).
+- a noun from "Case on pages" in [vocabulary.md](../architecture/vocabulary.md#case-on-pages) with a capital in the middle of a label.
 
 Descriptions written in Rust reach it through `ui/scripts/tooltips.json`, which `cargo test` rewrites with the first paragraph of each. `described.rs` fails when that paragraph is more than one sentence.
 

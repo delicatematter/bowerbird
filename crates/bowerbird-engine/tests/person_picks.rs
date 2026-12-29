@@ -121,14 +121,14 @@ async fn a_person_picks_another_titles_release_or_extras_and_an_agent_may_not() 
         (
             Kind::Film,
             OTHER_FILM,
-            "Other Title",
+            "Other title",
             "Brightwater.2020.mkv",
         ),
         (Kind::Film, FILM_EXTRAS, "Extras", "Larkspur-featurette.mkv"),
         (
             Kind::Show,
             OTHER_SHOW,
-            "Other Title",
+            "Other title",
             // The show's name in the file is not its Release's.
             "Lantern.Hill.US.S01E01.mkv",
         ),

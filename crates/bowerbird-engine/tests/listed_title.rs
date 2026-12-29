@@ -85,7 +85,7 @@ async fn a_film_lists_what_the_organizer_sorts_and_filters_by_from_the_store_alo
         .unwrap();
     #[allow(
         clippy::disallowed_methods,
-        reason = "the test unmounts its own Media path"
+        reason = "the test unmounts its own media path"
     )]
     std::fs::remove_dir_all(rig.path("films")).unwrap();
 

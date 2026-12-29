@@ -111,11 +111,11 @@ pub struct Adopted {
     pub path: LibraryPath,
     pub media_file_id: MediaFileId,
     pub title_id: TitleId,
-    /// The Title's name, which may differ from the file's when its ids matched a Title.
+    /// The title's name, which may differ from the file's when its ids matched a title.
     pub title_name: String,
     pub part_id: PartId,
-    /// No Title matched the name and year, so one was created: true on the first adopted
-    /// of a new Title only.
+    /// No title matched the name and year, so one was created: true on the first adopted
+    /// of a new title only.
     pub title_created: bool,
 }
 
@@ -1909,7 +1909,7 @@ impl NewMediaFile {
     }
 }
 
-/// What a media file's container headers say, as Verify or a scan read them. Each is absent
+/// What a media file's container headers say, as `verify` or a scan read them. Each is absent
 /// when unread or unsaid; a scan fills a file that has none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Header {
@@ -1966,7 +1966,7 @@ impl MediaFile {
     }
 }
 
-/// A media file: one file in the Library, for one Part it holds.
+/// A media file: one file in the library, for one part it holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MediaFile {
     pub id: MediaFileId,
@@ -1977,7 +1977,7 @@ pub struct MediaFile {
     pub quality: Quality,
     pub revision: Revision,
     /// Why Bowerbird did not read its container: one it does not read, or a scan could not
-    /// read this file. A placed one had only its size held to the Profile's Levels; an
+    /// read this file. A placed one had only its size held to the profile's levels; an
     /// adopted one, like every adopted file, was not checked.
     pub unchecked: Option<Unchecked>,
     /// Why `quality` has no resolution; none when it has one, or in a record made before this
@@ -1999,7 +1999,7 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(skip)]
     pub arrival_kept: bool,
-    /// The file an upgrade put in its place; its own is gone from the Library. Left out of
+    /// The file an upgrade put in its place; its own is gone from the library. Left out of
     /// the schema: only `job_list`'s `replaced` serves a replaced file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
@@ -2025,9 +2025,9 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(skip)]
     pub read_failed: bool,
-    /// What a Level measures a file a Job placed by: its share, by running time, of the
-    /// size its Release was judged at, so a sample left out of the Library does not move it
-    /// out of the Level that took it. None: its own `bytes`, as for an adopted file.
+    /// What a level measures a file a job placed by: its share, by running time, of the
+    /// size its release was judged at, so a sample left out of the library does not move it
+    /// out of the level that took it. None: its own `bytes`, as for an adopted file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub judged_bytes: Option<u64>,
@@ -2035,60 +2035,60 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declared_bytes: Option<u64>,
     /// A refused scan found it missing from its path, and no scan has since found it moved
-    /// or marked it gone. No Warning, search or Part state reads it.
+    /// or marked it gone. No warning, search or part state reads it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub not_found: bool,
-    /// A person said which film or episode it is (`library_adopt`), so an Import leaves it
+    /// A person said which film or episode it is (`library_adopt`), so an import leaves it
     /// where they put it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(skip)]
     pub by_hand: bool,
-    /// The Release a Job placed it from; none for an adopted file or one placed before.
+    /// The release a job placed it from; none for an adopted file or one placed before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_name: Option<String>,
-    /// The Tracker of that Release: an upgrade ranks it as a Release is ranked.
+    /// The tracker of that release: an upgrade ranks it as a release is ranked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indexer_id: Option<IndexerId>,
-    /// That Release's info hash; none when neither the Tracker nor the client stated it.
+    /// That release's info hash; none when neither the tracker nor the client stated it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub info_hash: Option<InfoHash>,
-    /// The Tracker's page for that Release, never its download link.
+    /// The tracker's page for that release, never its download link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub info_url: Option<String>,
-    /// The Tracker's own id for that torrent.
+    /// The tracker's own id for that torrent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_id: Option<String>,
     /// The name inside the torrent file, where it is not `release_name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torrent_name: Option<String>,
-    /// The size its Tracker listed for the whole Release.
+    /// The size its tracker listed for the whole release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub release_bytes: Option<u64>,
-    /// The Release a Job placed the file from that was at this path before a scan found another
+    /// The release a job placed the file from that was at this path before a scan found another
     /// size there. None for a file that never changed, and for one that changed before this was
     /// kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub placed_before: Option<PlacedBefore>,
-    /// The Release a file with no `release_name` was recognized as.
+    /// The release a file with no `release_name` was recognized as.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recognized: Option<Recognized>,
-    /// RFC 3339, UTC: when its Job, or Radarr or Sonarr, sent its Release to the download client.
+    /// RFC 3339, UTC: when its job, or Radarr or Sonarr, sent its release to the download client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grabbed_at: Option<String>,
-    /// That Release's `category_language`: a bare-named dub stays a dub once placed.
+    /// That release's `category_language`: a bare-named dub stays a dub once placed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub category_language: Option<Language>,
-    /// That Release's `added_dub`.
+    /// That release's `added_dub`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub added_dub: Option<Language>,
 }
 
 text_enum! {
-    /// What told that a file is a Release's.
+    /// What told that a file is a release's.
     pub enum RecognizedBy ("evidence") {
         /// The Release is one video, exactly as long as the file.
         Size = "size",
@@ -2097,7 +2097,7 @@ text_enum! {
     }
 }
 
-/// What tells a Release again, of a file a Job placed ([`MediaFile::placed_before`]).
+/// What tells a release again, of a file a job placed ([`MediaFile::placed_before`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PlacedBefore {
     pub release_name: String,
@@ -2127,15 +2127,15 @@ impl PlacedBefore {
     }
 }
 
-/// The Release an adopted file is taken to be: never what a Job recorded.
+/// The release an adopted file is taken to be: never what a job recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Recognized {
-    /// None when it was not inferred: Radarr or Sonarr grabbed the file as this Release.
+    /// None when it was not inferred: Radarr or Sonarr grabbed the file as this release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<RecognizedBy>,
-    /// As its Tracker listed it.
+    /// As its tracker listed it.
     pub release_name: String,
-    /// None when Radarr or Sonarr grabbed it from a Tracker that is not here.
+    /// None when Radarr or Sonarr grabbed it from a tracker that is not here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indexer_id: Option<IndexerId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2754,16 +2754,16 @@ pub fn media_path_is_new(
     )?)
 }
 
-/// What the store holds in a Media path.
+/// What the store holds in a media path.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct MediaPathHeld {
-    /// Held Titles with a live file in the Media path, found or not.
+    /// Held titles with a live file in the media path, found or not.
     pub titles: u32,
     /// The films of `titles`.
     pub films: u32,
     /// The shows of `titles`.
     pub shows: u32,
-    /// Live files in the Media path, not a removed Title's kept ones: the Library lists
+    /// Live files in the media path, not a removed title's kept ones: the library lists
     /// neither. Nor not found ones: a refused scan did not find them.
     pub files: u32,
     /// Those files' bytes.
@@ -3081,13 +3081,13 @@ mod tests {
         assert!(!file.not_found);
         assert!(
             !file.by_hand,
-            "a row stored before by_hand reads as a scan's or a Job's"
+            "a row stored before by_hand reads as a scan's or a job's"
         );
         assert_eq!(
             file.release_name, None,
             "a row stored before reads as unknown"
         );
-        assert_eq!(file.indexer_id, None, "so does its Tracker");
+        assert_eq!(file.indexer_id, None, "so does its tracker");
         assert_eq!(
             (file.info_hash, file.info_url, file.grabbed_at),
             (None, None, None),

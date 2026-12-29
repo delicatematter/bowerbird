@@ -254,7 +254,7 @@ async fn a_cancel_mid_unpack_waits_for_it_and_places_nothing() {
         assert_eq!(
             f.job_now(&packed).await,
             (Stage::Process, JobState::Running),
-            "{case}: the Download's files are in use until the unpack ends"
+            "{case}: the download's files are in use until the unpack ends"
         );
 
         f.engine.tick().await.unwrap();
@@ -262,17 +262,17 @@ async fn a_cancel_mid_unpack_waits_for_it_and_places_nothing() {
         assert_eq!(job.state, JobState::Canceled, "{case}: unpack over");
         assert!(
             steps.iter().all(|step| step.step != "refuse"),
-            "{case}: the Release is not refused"
+            "{case}: the release is not refused"
         );
         assert_eq!(
             f.in_films(),
             Vec::<String>::new(),
-            "{case}: no file, no Unpack folder"
+            "{case}: no file, no unpack folder"
         );
         assert!(f.live().await.is_empty(), "{case}: nothing recorded");
         assert!(
             f.path(&download).exists(),
-            "{case}: the Download is left as it was"
+            "{case}: the download is left as it was"
         );
     }
 }

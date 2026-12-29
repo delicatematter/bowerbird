@@ -179,7 +179,7 @@ function Listed(props: {
 
 function Nothing({ empty, clear }: { empty: ReturnType<typeof emptyOf>; clear: () => void }) {
   if (empty === "no_matches") return <NoMatches clear={clear} />;
-  if (empty === "no_rows") return <Empty title="No Compare rows" />;
+  if (empty === "no_rows") return <Empty title="No compare rows" />;
   return (
     <Empty title="Sonarr and Radarr are not connected">
       <Link className="button" to="/settings/connections">

@@ -2,7 +2,7 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// What happens to files on disk, beside the Library's Media paths.
+/// What happens to files on disk, beside the library's media paths.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["delete_files_of_removed_titles", "allow_unchecked_files"]))]

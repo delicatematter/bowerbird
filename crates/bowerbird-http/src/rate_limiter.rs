@@ -209,14 +209,14 @@ pub enum RateLimitError {
         resets_in: Duration,
     },
     /// What its stored state allows is unknown, so nothing goes.
-    #[error("{key}: its stored Rate limit cannot be read: {error}")]
+    #[error("{key}: its stored rate limit cannot be read: {error}")]
     Unread { key: RateLimitKey, error: String },
 }
 
 fn kept_words(kept_for_feed: u32) -> String {
     match kept_for_feed {
         0 => String::new(),
-        kept => format!(" but for {kept} kept for its Feed"),
+        kept => format!(" but for {kept} kept for its feed"),
     }
 }
 
@@ -716,7 +716,7 @@ impl RateLimiter {
         }
         // The limit in memory still holds; only a restart would forget this turn.
         if let Err(error) = store.save(id, state).await {
-            tracing::warn!(indexer_id = %id, %error, "storing the Rate limit");
+            tracing::warn!(indexer_id = %id, %error, "storing the rate limit");
         }
     }
 
@@ -737,7 +737,7 @@ impl RateLimiter {
             if let Some((store, id)) = self.store_for(&key)
                 && let Err(error) = store.replace(id, state).await
             {
-                tracing::warn!(indexer_id = %id, %error, "storing the exact Rate limit");
+                tracing::warn!(indexer_id = %id, %error, "storing the exact rate limit");
             }
         }
     }
@@ -1222,7 +1222,7 @@ mod tests {
             "the burst was spent before the restart: {after:?}"
         );
         let other = starts(&restarted, &key("b"), 1).await;
-        assert_eq!(other, [0], "another Tracker keeps its burst");
+        assert_eq!(other, [0], "another tracker keeps its burst");
     }
 
     #[tokio::test(start_paused = true)]
@@ -1404,7 +1404,7 @@ mod tests {
         let limit = per_minute_and_day(6000, 100, 1);
         let limiter = kept(limit, &Arc::new(MemoryStore::default()), start);
         let a = key("a");
-        assert_eq!(limiter.refused_until(&a).await, None, "a fresh Tracker");
+        assert_eq!(limiter.refused_until(&a).await, None, "a fresh tracker");
         limiter.pause(&a, Some(Duration::from_secs(120))).await;
         assert_eq!(limiter.refused_until(&a).await, Some(start + 120));
         tokio::time::advance(Duration::from_secs(120)).await;

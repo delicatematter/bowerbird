@@ -103,7 +103,7 @@ async fn fetched(
     };
     let jobs = rig.engine.search(want.id).await.unwrap();
     rig.engine.tick().await.unwrap();
-    assert_eq!(rig.taken(), [release], "the Release taken");
+    assert_eq!(rig.taken(), [release], "the release taken");
     let mut downloaded = Vec::new();
     for (n, video) in (1..).zip(videos) {
         let folder = if videos.len() > 1 {

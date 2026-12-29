@@ -62,7 +62,7 @@ The base is the [Google Rust Style Guide](https://google.github.io/styleguide/ru
 
 ## Stored records
 
-A record struct is stored as JSON in its row's `body` ([store.md](../architecture/store.md)), and serde must read every body an installed store holds, however old. An Event is stored too, and holds whole served structs (`Title`, `Want`, `Part`, `Warning`, ...). A field added to one of those follows these rules as well.
+A record struct is stored as JSON in its row's `body` ([store.md](../architecture/store.md)), and serde must read every body an installed store holds, however old. An event is stored too, and holds whole served structs (`Title`, `Want`, `Part`, `Warning`, ...). A field added to one of those follows these rules as well.
 
 | Change | Rule |
 |---|---|
@@ -73,7 +73,7 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 | Table | `tables.sql` only adds: an index, or a table whose reader copes with it being empty on an older store. |
 | Anything else: a rename, a new shape, a change to a fixed column or an id's format | Ask on the radio ([AGENTS.md](../../AGENTS.md)) and wait for a yes. |
 
-**A stored field keeps its default forever.** Installed stores still hold rows written before the field. `crates/bowerbird/tests/kept_state.rs` reads a row of every table an older build wrote ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)). A new table adds its row there. Before v1 an Event kind may be renamed or removed: its older rows are not shown.
+**A stored field keeps its default forever.** Installed stores still hold rows written before the field. `crates/bowerbird/tests/kept_state.rs` reads a row of every table an older build wrote ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)). A new table adds its row there. Before v1 an event kind may be renamed or removed: its older rows are not shown.
 
 **A missing field must not read as permission.** For a pause or a spent quota, refuse the record instead: `date::stored_option` for a time, as `RateLimitState.paused_until` does, else `deserialize_with = "Option::deserialize"`.
 
@@ -94,7 +94,7 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 
 Take no key out of that file, and change none but a renamed one. It is what 0.4.104 saved with every setting filled, plus each key added since. One test starts from it, and fails when a key stops the start or its value is lost.
 
-A renamed key of a Config item stops the start the same way. `ConfigKind::rename_old_keys` reads the keys renamed before this rule.
+A renamed key of a config item stops the start the same way. `ConfigKind::rename_old_keys` reads the keys renamed before this rule.
 
 ## Code shape
 

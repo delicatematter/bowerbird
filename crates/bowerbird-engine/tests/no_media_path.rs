@@ -74,8 +74,8 @@ async fn title_create_is_refused_while_no_media_path_takes_the_title() {
     let rig = Rig::with(world, hd(), |_| {});
     let show = json!({"kind": "show", "name": "Severance"});
     for (step, library) in [
-        ("no Library", Arc::new(BTreeMap::new())),
-        ("no Media path", common::library(&[])),
+        ("no library", Arc::new(BTreeMap::new())),
+        ("no media path", common::library(&[])),
     ] {
         config.send_replace(library);
         let refused = rig
@@ -86,7 +86,7 @@ async fn title_create_is_refused_while_no_media_path_takes_the_title() {
             (refused.kind, refused.message.as_str()),
             (
                 ErrorKind::Conflict,
-                "the Library has no Media path: add one in Settings > Storage"
+                "the library has no media path: add one in Settings > Storage"
             ),
             "{step}"
         );
@@ -99,7 +99,7 @@ async fn title_create_is_refused_while_no_media_path_takes_the_title() {
     assert_eq!(refused.kind, ErrorKind::Conflict, "a film no rule takes");
     assert_eq!(
         refused.message,
-        "no Media path takes this film: turn on `films` for one in Settings > Storage, or \
+        "no media path takes this film: turn on `films` for one in Settings > Storage, or \
          give title_create a media_path_id",
         "a film no rule takes"
     );
@@ -122,10 +122,10 @@ async fn a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_
     rig.pace(now()).await;
     assert_eq!(tracker.searches(), 0, "rule gone: nothing searched");
     let raised = rig.open_warnings(WarningKind::NoMediaPath).await;
-    assert_eq!(raised.len(), 1, "one per cause, not per Title: {raised:?}");
+    assert_eq!(raised.len(), 1, "one per cause, not per title: {raised:?}");
     assert_eq!(
         raised[0].message,
-        "no Media path takes these films: Dune, Arrival"
+        "no media path takes these films: Dune, Arrival"
     );
     assert!(raised[0].answers.is_empty(), "rule gone");
     let names: Vec<&str> = raised[0].titles.iter().map(|t| t.name.as_str()).collect();
@@ -137,7 +137,7 @@ async fn a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_
     let got = rig.call("title_read", json!({"want_id": want.id})).await;
     assert_eq!(got["want"]["not_searched"], "no_place", "asked: {got}");
     assert_eq!(got["want"]["state"], "no_place", "asked: {got}");
-    assert_eq!(rig.jobs_made().await, 0, "asked: no Job");
+    assert_eq!(rig.jobs_made().await, 0, "asked: no job");
 
     while events.try_recv().is_ok() {}
     rig.engine.pace_at(now()).await;
@@ -195,7 +195,7 @@ async fn finished_with_no_media_path() -> (Rig, LibrarySender, Want) {
     rig.engine.tick().await.unwrap();
     rig.engine.tick().await.unwrap();
     assert!(rig.world.placer.destinations().is_empty(), "nothing placed");
-    assert_eq!(rig.jobs_made().await, 1, "still its one Job");
+    assert_eq!(rig.jobs_made().await, 1, "still its one job");
     (rig, config, want)
 }
 

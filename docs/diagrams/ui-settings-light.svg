@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 680" width="880" height="680" role="img" aria-label="An edited value waits in the page&#x27;s one Draft. The page checks what it can know by itself, and a wrong value holds Save. Save sends every edit in one call. The server checks each value and writes all of them or none. A refusal goes back under its own field. After a save the page reads the values back, then lets go of the edits.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 680" width="880" height="680" role="img" aria-label="An edited value waits in the page&#x27;s one draft. The page checks what it can know by itself, and a wrong value holds Save. Save sends every edit in one call. The server checks each value and writes all of them or none. A refusal goes back under its own field. After a save the page reads the values back, then lets go of the edits.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -37,7 +37,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M370,342L370,384" class="l" marker-end="url(#a)"/>
 <rect x="354" y="426" width="280" height="46" rx="2" class="b"/>
 <text x="494" y="444.5" class="n" text-anchor="middle">every value right?</text>
-<text x="494" y="460.5" class="t" text-anchor="middle">against its Field, then as a whole</text>
+<text x="494" y="460.5" class="t" text-anchor="middle">against its field, then as a whole</text>
 <rect x="36" y="426" width="256" height="46" rx="2" class="b"/>
 <text x="164" y="444.5" class="n" text-anchor="middle">written</text>
 <text x="164" y="460.5" class="t" text-anchor="middle">may restart Bowerbird</text>

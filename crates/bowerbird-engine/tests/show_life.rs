@@ -7,7 +7,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests write their Downloads and read the Media path"
+    reason = "tests write their downloads and read the media path"
 )]
 
 use crate::common;

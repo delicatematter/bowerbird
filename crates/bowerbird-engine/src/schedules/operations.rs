@@ -24,7 +24,7 @@ pub struct ScheduleList(Schedules);
 
 impl Operation for ScheduleList {
     const NAME: &'static str = "schedule_list";
-    const DESCRIPTION: &'static str = "Every Schedule (Bowerbird's recurring work), each with \
+    const DESCRIPTION: &'static str = "Every schedule (Bowerbird's recurring work), each with \
         whether it is on, how often it runs (`when`, like `6h`, counted from the last run's \
         start), its next run, whether it runs now, and its last few runs with what each did.";
     const READ_ONLY: bool = true;
@@ -71,7 +71,7 @@ pub struct ScheduleSet(Schedules);
 
 impl Operation for ScheduleSet {
     const NAME: &'static str = "schedule_set";
-    const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it: \
+    const DESCRIPTION: &'static str = "Switch a schedule on or off, or retime it: \
         turned on or retimed, it next runs one `when` from now, but a run it waits for keeps its \
         time. A field left out stays. \
         Given what it has, `change` is null. A `fixed` one is refused.";
@@ -101,9 +101,9 @@ pub struct ScheduleRunNow(Schedules);
 
 impl Operation for ScheduleRunNow {
     const NAME: &'static str = "schedule_run";
-    const DESCRIPTION: &'static str = "Start a run of a Schedule now, on or off. Answers at \
+    const DESCRIPTION: &'static str = "Start a run of a schedule now, on or off. Answers at \
         once; schedule_list shows its outcome when it ends, and a run that did something logs a \
-        schedule.ran Event. Its next run is one full `when` later. Refused while the Schedule runs.";
+        schedule.ran event. Its next run is one full `when` later. Refused while the schedule runs.";
     type Input = ScheduleIdInput;
     type Output = ScheduleRun;
 

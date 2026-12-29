@@ -16,20 +16,20 @@ pub struct ServerSettings {
     ///
     /// Like `https://bowerbird.example.com`. Without it, agents cannot use MCP login and
     /// `auth.oidc` cannot be turned on. Its `/sign-in` is the address to allow at the OIDC
-    /// provider. Only a signed-in person changes it, never a Token.
+    /// provider. Only a signed-in person changes it, never a token.
     #[schemars(example = "https://bowerbird.example")]
     pub public_url: Option<String>,
     /// An HTTPS certificate from Let's Encrypt.
     pub lets_encrypt: LetsEncryptSettings,
     /// The email of the Let's Encrypt account.
     ///
-    /// Only a signed-in person changes it, never a Token.
+    /// Only a signed-in person changes it, never a token.
     #[schemars(example = "you@example.com")]
     pub lets_encrypt_email: Option<String>,
     /// The address and port to serve pages, REST and MCP on.
     #[schemars(example = "127.0.0.1:7979")]
     pub listen: SocketAddr,
-    /// In Shadow, Bowerbird chooses Releases but fetches nothing.
+    /// In shadow, Bowerbird chooses releases but fetches nothing.
     pub mode: Mode,
     /// The lowest level Bowerbird writes to its own log.
     pub log_level: LogLevel,
@@ -61,7 +61,7 @@ pub struct LetsEncryptSettings {
     /// On, Bowerbird gets one for the DNS name in `public_url`, serves HTTPS with it on `listen`
     /// and renews it. Let's Encrypt checks the name on port 443, which must reach `listen`. If
     /// empty, on while `lets_encrypt_email` is set. Only a signed-in person changes it, never a
-    /// Token.
+    /// token.
     // Not a plain bool: a build before this key stored the email alone, and that meant on.
     pub enabled: Option<bool>,
 }

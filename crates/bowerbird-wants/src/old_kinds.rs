@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(
             bodies(&connection, "title"),
             titles,
-            "a second open changes no Title"
+            "a second open changes no title"
         );
         assert_eq!(bodies(&connection, "match_attempt"), attempts);
         assert_eq!(rewrite(&connection).unwrap(), Rewritten::default());

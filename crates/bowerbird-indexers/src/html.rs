@@ -54,7 +54,7 @@ enum Child {
 
 pub(crate) fn parse_html(text: &str) -> Result<HtmlNode, Box<EvalAltResult>> {
     check_deadline()?;
-    let refused = |why: String| format!("not HTML an Adapter can read: {why}").into();
+    let refused = |why: String| format!("not HTML an adapter can read: {why}").into();
     let started = Instant::now();
     let mut parser = html5ever::parse_document(Counted::default(), html5ever::ParseOpts::default());
     let mut rest = text;

@@ -173,7 +173,7 @@ impl Engine {
             Ok(left) => left,
             Err(reason) => {
                 tracing::warn!(job_id = %running.job.id, client = %running.client, %reason,
-                    "a Download stays in the client chosen before");
+                    "a download stays in the client chosen before");
                 Left::Stays
             }
         }
@@ -262,7 +262,7 @@ impl Engine {
             {
                 continue;
             }
-            tracing::info!(%id, "removing a Download no Job holds, to add it again");
+            tracing::info!(%id, "removing a download no job holds, to add it again");
             match client.remove(&id, RemoveFiles::Keep).await {
                 Err(error) if error.kind != ErrorKind::NotFound => return Err(error),
                 _ => {}
@@ -308,7 +308,7 @@ async fn until_deleted(id: &ClientDownloadId, files: DownloadFiles) {
         }
         tokio::time::sleep(wait).await;
     }
-    tracing::warn!(%id, "the files of a removed Download are still there");
+    tracing::warn!(%id, "the files of a removed download are still there");
 }
 
 fn is_finished(download: &ClientDownload) -> bool {

@@ -34,7 +34,7 @@ use futures::future::BoxFuture;
 use serde_json::json;
 
 const OLD: &[u8] = b"the 720p film, on disk before Bowerbird";
-const NEW: &[u8] = b"the 1080p film from the Download";
+const NEW: &[u8] = b"the 1080p film from the download";
 
 struct Lib {
     rig: Rig,
@@ -289,7 +289,7 @@ async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
     for path in beside {
         assert_eq!(read(&lib.path(path)), path.as_bytes(), "{path}");
     }
-    assert_eq!(read(&lib.path("downloads/dune.mkv")), NEW, "the Download");
+    assert_eq!(read(&lib.path("downloads/dune.mkv")), NEW, "the download");
 }
 
 /// A placed file's source is its Release's. Renamed to a bare name outside Bowerbird, it keeps
@@ -667,7 +667,7 @@ async fn nothing_outside_the_media_path_is_written_or_deleted() {
     let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Failed, "upgrade: {steps:#?}");
     assert!(
-        guard_step(&steps).is_some_and(|r| r.contains("leads out of Media path films")),
+        guard_step(&steps).is_some_and(|r| r.contains("leads out of media path films")),
         "upgrade: {steps:#?}"
     );
     assert_eq!(lib.state(&part).await, PartState::Available, "upgrade");
@@ -677,7 +677,7 @@ async fn nothing_outside_the_media_path_is_written_or_deleted() {
     let removed = remove!(lib, title, Apply).unwrap();
     assert!(removed.title.removed, "removal");
     assert!(
-        removed.kept.len() == 1 && removed.kept[0].contains("leads out of Media path films"),
+        removed.kept.len() == 1 && removed.kept[0].contains("leads out of media path films"),
         "removal: {:?}",
         removed.kept
     );
@@ -776,7 +776,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
         assert!(
             declined != nested
                 && (declined
-                    || guard_step(&steps).is_some_and(|r| r.contains("is inside Media path all"))),
+                    || guard_step(&steps).is_some_and(|r| r.contains("is inside media path all"))),
             "nested {nested}: {steps:#?}"
         );
         assert_eq!(
@@ -788,9 +788,9 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
         let removed = remove!(lib, other_title, Apply).unwrap();
         // Nested Media paths delete nothing either.
         let why = if nested {
-            "is inside Media path all"
+            "is inside media path all"
         } else {
-            "a file of another Title"
+            "a file of another title"
         };
         assert!(
             removed.kept.len() == 1 && removed.kept[0].contains(why),
@@ -865,7 +865,7 @@ async fn a_placement_cut_short_finishes_and_a_strangers_file_is_kept() {
             assert!(!lib.exists(OLD_PATH));
         } else {
             assert!(
-                guard_step(&steps).is_some_and(|r| r.contains("is not this Title's file")),
+                guard_step(&steps).is_some_and(|r| r.contains("is not this title's file")),
                 "{steps:#?}"
             );
             assert_eq!(lib.film_bytes(OLD_PATH), OLD);
@@ -925,7 +925,7 @@ async fn removing_a_title_deletes_only_its_videos_and_only_when_set_to() {
             "{delete}: again: {:?}",
             again.change
         );
-        assert_eq!(lib.count(events).await, before, "{delete}: again: no Event");
+        assert_eq!(lib.count(events).await, before, "{delete}: again: no event");
         let plan = remove!(lib, title, Plan).unwrap();
         assert_eq!(plan.change, None, "{delete}: planned again");
     }
@@ -958,7 +958,7 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
     assert_eq!(read(&lib.path(format!("films/{FILM}"))), OLD);
     let id = title.clone();
     let kept = lib.store.call(move |c| want::title(c, &id)).await.unwrap();
-    assert!(!kept.removed, "the Title was removed");
+    assert!(!kept.removed, "the title was removed");
 
     let plan = remove(Commit::Plan, None).await.unwrap();
     assert!(plan.deletes_files);
@@ -1247,7 +1247,7 @@ async fn an_absent_media_path_takes_no_removal_that_deletes() {
 
         for refused in [remove!(lib, title, Plan), remove!(lib, title, Apply)] {
             let Err(refused) = refused else {
-                panic!("{case}: removed from an absent Media path");
+                panic!("{case}: removed from an absent media path");
             };
             assert_eq!(refused.kind, bowerbird_core::ErrorKind::Conflict, "{case}");
             assert_eq!(refused.message, format!("{why}; nothing removed"), "{case}");

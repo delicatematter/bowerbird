@@ -60,7 +60,7 @@ struct Shared {
     secrets: Secrets,
 }
 
-/// Each stored connection's answer; null for one not stored or whose key Secret is unset.
+/// Each stored connection's answer; null for one not stored or whose key secret is unset.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CompareTestOutput {
     pub sonarr: Option<Reached>,

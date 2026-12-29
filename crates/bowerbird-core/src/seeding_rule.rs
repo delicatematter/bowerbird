@@ -9,9 +9,9 @@ use crate::{Span, ValidationError};
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["enabled", "ratio", "seed_time", "remove_when"]))]
 pub struct SeedingRule {
-    /// Bowerbird removes this Tracker's downloads.
+    /// Bowerbird removes this tracker's downloads.
     ///
-    /// Off, Unmanaged: the client's own limits apply.
+    /// Off, unmanaged: the client's own limits apply.
     pub enabled: bool,
     /// Removed once its upload ratio reaches this.
     #[serde(default, skip_serializing_if = "Option::is_none")]

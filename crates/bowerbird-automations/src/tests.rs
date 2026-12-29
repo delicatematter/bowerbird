@@ -721,7 +721,7 @@ fn a_save_refuses_what_a_test_event_fails() {
             true,
         ),
         (
-            "not a Tag",
+            "not a tag",
             changed,
             r#"fn run(event) { [tag_add("!")] }"#,
             false,

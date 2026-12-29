@@ -152,7 +152,7 @@ pub struct NoMediaPath {
 
 /// The refusal of every way a Want is made while the Library has no Media path.
 pub const NO_MEDIA_PATH_AT_ALL: &str =
-    "the Library has no Media path: add one in Settings > Storage";
+    "the library has no media path: add one in Settings > Storage";
 
 impl NoMediaPath {
     /// "films" or "shows": one `no_media_path` Warning each.
@@ -169,7 +169,7 @@ impl NoMediaPath {
             return NO_MEDIA_PATH_AT_ALL.to_owned();
         }
         format!(
-            "no Media path takes this {}: turn on `{}` for one in Settings > Storage, or give \
+            "no media path takes this {}: turn on `{}` for one in Settings > Storage, or give \
              title_create a media_path_id",
             self.kind,
             self.cause()
@@ -808,11 +808,11 @@ pub fn ask_again(
     let mut said = Vec::new();
     let mut events = Vec::new();
     if back {
-        said.push("back in the Library".to_owned());
+        said.push("back in the library".to_owned());
         events.push(Event::TitleReopened {
             by: by.clone(),
             title: title.clone(),
-            change: "back in the Library".into(),
+            change: "back in the library".into(),
         });
     }
     if !rematched.is_empty() {
@@ -2186,7 +2186,7 @@ fn refresh_in(
     };
     if want.as_ref().is_some_and(|want| !want.matched) {
         return Err(StoreError::Conflict(format!(
-            "title {title_id} has a Want not matched yet"
+            "title {title_id} has a want not matched yet"
         )));
     }
     let mut record = read_title(transaction, title_id)?;
@@ -2347,7 +2347,7 @@ pub fn match_adopted_in(
 ) -> Result<(Result<MatchedAdopted, StoreError>, Vec<LoggedEvent>), StoreError> {
     if held_by(transaction, title_id, None)?.is_some() {
         return Err(StoreError::Conflict(format!(
-            "title {title_id} has a Want; title_update's match_ids matches it"
+            "title {title_id} has a want; title_update's match_ids matches it"
         )));
     }
     let mut record = read_title(transaction, title_id)?;
@@ -3558,7 +3558,7 @@ pub fn due_at_any_age(connection: &Connection) -> Result<HashSet<TitleId>, Store
 /// `listed` is every Part the source lists; it and `film_year` are what [`part::out_day`] reads.
 #[allow(
     clippy::too_many_arguments,
-    reason = "the Part, and what its out day reads"
+    reason = "the part, and what its out day reads"
 )]
 pub fn add_part(
     connection: &Connection,
@@ -3600,7 +3600,7 @@ pub enum Commit {
 fn fitted(kind: Kind, scope: &Scope) -> Result<Scope, StoreError> {
     if kind == Kind::Film && scope.selection != Selection::All && !scope.is_empty() {
         return Err(StoreError::Conflict(
-            "a film is one Part; its selection is \"all\"".into(),
+            "a film is one part; its selection is \"all\"".into(),
         ));
     }
     Ok(Scope {
@@ -4449,7 +4449,7 @@ pub fn set_title_in(
     let profile_id = change.profile_id.clone().or(title.profile_id.clone());
     if profile_id.is_none() && change.locked.is_none() {
         return Err(StoreError::Conflict(format!(
-            "{} has no Profile; give profile_id",
+            "{} has no profile; give profile_id",
             title.name
         )));
     }
@@ -4589,7 +4589,7 @@ pub fn title_of_want(connection: &Connection, id: &WantId) -> Result<TitleId, St
 }
 
 bowerbird_core::text_enum! {
-    /// The order `title_list_wanted` gives Wants in. Ties go by `state`.
+    /// The order `title_list_wanted` gives wants in. Ties go by `state`.
     #[derive(Default)]
     pub enum WantSort ("want sort") {
         // Unlike `TitleSort` there is no `order_by`: a Want's state is worked out in Rust,
@@ -4611,7 +4611,7 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// How many Wants are in one state.
+/// How many wants are in one state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct StateCount {
     pub state: WantState,
@@ -5073,8 +5073,8 @@ pub fn profile_in_use(
     };
     Ok(match names.len() {
         0 => None,
-        1 => Some(format!("used by 1 Title: {shown}")),
-        n => Some(format!("used by {n} Titles: {shown}{more}")),
+        1 => Some(format!("used by 1 title: {shown}")),
+        n => Some(format!("used by {n} titles: {shown}{more}")),
     })
 }
 
@@ -5176,7 +5176,7 @@ pub struct TitleFilter {
 }
 
 bowerbird_core::text_enum! {
-    /// The order `title_list` gives Titles in.
+    /// The order `title_list` gives titles in.
     #[derive(Default)]
     pub enum TitleSort ("title sort") {
         /// A leading The, A or An aside.
@@ -5287,24 +5287,24 @@ const HELD_BYTES: &str = "(SELECT coalesce(sum(held_file.bytes), 0) FROM (
         AND json_extract(media_file.body, '$.replaced_by') IS NULL
         AND json_extract(media_file.body, '$.gone_at') IS NULL) AS held_file)";
 
-/// A Title's Parts counted by the one rule `title_list`, `title_read` and each season on
-/// the Title page share. All of them read each Part by [`held_state`].
+/// A title's parts counted by the one rule `title_list`, `title_read` and each season on
+/// the title page share. All of them read each part by [`held_state`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PartCounts {
-    /// Parts out and not `skipped`, whether a Want covers them or they are already in the
-    /// Library.
+    /// Parts out and not `skipped`, whether a want covers them or they are already in the
+    /// library.
     pub parts_out: u32,
     /// Of `parts_out`, the ones `available`.
     pub parts_available: u32,
     /// Parts not out yet and not `skipped`; not in `parts_out`.
     pub parts_unreleased: u32,
-    /// What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
-    /// [`counted_out`]. Every episode out, `skipped` ones too, and a Special only once wanted
-    /// or held; a show's seasons add up to its Title's.
+    /// What held parts count against, on the card and by [`PartCounts::complete`]: the parts
+    /// [`counted_out`]. Every episode out, `skipped` ones too, and a special only once wanted
+    /// or held; a show's seasons add up to its title's.
     pub parts_out_all: u32,
     /// Parts `processing`: fetched, their files being put in place.
     pub parts_processing: u32,
-    /// Parts `missing`, and those a running Job holds with a Shadow choice.
+    /// Parts `missing`, and those a running job holds with a shadow choice.
     pub parts_missing: u32,
 }
 
@@ -5409,23 +5409,23 @@ fn skipped_holding_files(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// A Title with counts of its Parts and Wants, as `title_list` and `title_read` give it.
+/// A title with counts of its parts and wants, as `title_list` and `title_read` give it.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct TitleSummary {
     pub title: Title,
     #[serde(flatten)]
     pub counts: PartCounts,
-    /// Its Want's `state`, by [`WantState::of_title`].
+    /// Its want's `state`, by [`WantState::of_title`].
     pub want_state: Option<WantState>,
     /// While `want_state` is `not_matched`, what its last look-up came to; null while the first
     /// is under way.
     pub look_up: Option<AttemptOutcome>,
-    /// In the Library: at least one of its files is on disk. A Title wanted with nothing
-    /// held yet is only a Want.
+    /// In the library: at least one of its files is on disk. A title wanted with nothing
+    /// held yet is only a want.
     pub held: bool,
-    /// Its running Downloads, one each, by the first episode each covers.
+    /// Its running downloads, one each, by the first episode each covers.
     pub downloads: Vec<DownloadProgress>,
-    /// A running Job holds one of its `available` Parts: an upgrade.
+    /// A running job holds one of its `available` parts: an upgrade.
     pub upgrading: bool,
     /// Bytes of its files on disk, a multi-episode file once.
     pub bytes: u64,
@@ -5971,7 +5971,7 @@ fn counted(
     Ok(summaries)
 }
 
-/// An `available` Part a running Job holds: an upgrade.
+/// An `available` part a running job holds: an upgrade.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PartUpgrade {
     #[serde(skip)]
@@ -6399,7 +6399,7 @@ pub fn is_canceled(connection: &Connection, title_id: &TitleId) -> Result<bool, 
 }
 
 /// Why nothing cancels a Download between its last byte and its place in the Library.
-pub const MOVING: &str = "its download is moving into the Library";
+pub const MOVING: &str = "its download is moving into the library";
 
 /// A running Job whose Download is complete and not placed yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -7107,11 +7107,11 @@ fn kept_apart_by(
     }
     let name = name_and_year(&other.name, other.year);
     let chosen = if other.profile_id.is_some() {
-        Some((KeptApart::HasProfile, "has a Profile"))
+        Some((KeptApart::HasProfile, "has a profile"))
     } else if other.locked {
-        Some((KeptApart::Locked, "is Locked"))
+        Some((KeptApart::Locked, "is locked"))
     } else if other.picked_media_path_id.is_some() {
-        Some((KeptApart::PickedMediaPath, "has a picked Media path"))
+        Some((KeptApart::PickedMediaPath, "has a picked media path"))
     } else if other.removed_at.is_some() {
         Some((KeptApart::Removed, "was removed"))
     } else {
@@ -7134,7 +7134,7 @@ fn kept_apart_by(
     let busy = match busy.as_deref() {
         Some("has_want") => Some((KeptApart::HasWant, "has a request")),
         Some("has_download") => Some((KeptApart::HasDownload, "has a download")),
-        Some("has_warning") => Some((KeptApart::HasWarning, "has a Warning")),
+        Some("has_warning") => Some((KeptApart::HasWarning, "has a warning")),
         _ => None,
     };
     if let Some((why, busy)) = busy {
@@ -8628,7 +8628,7 @@ mod tests {
     fn a_part_stored_without_picked_reads_as_not_picked() {
         let body = r#"{"id":"part_0VdiYHxQU2XywSZjz","title_id":"title_0VdiYHxQU2XywSZjz","state":"available","season":null,"number":null,"name":null,"release_dates":{"cinema":null,"digital":null,"physical":null,"air":null},"absolute":null,"searched_at":null,"running_minutes":null,"download":null,"unlisted_kept":false,"listed":true,"dropped":false,"asked":false}"#;
         let record: PartRecord = record::decode("part", "part_0VdiYHxQU2XywSZjz", body).unwrap();
-        assert!(!record.picked, "an older Part was never picked");
+        assert!(!record.picked, "an older part was never picked");
     }
 
     /// A seasonless Part goes only when nothing names it: a numbered one, one with a gone
@@ -8885,7 +8885,7 @@ mod tests {
             (true, _, false) => Where::Wanted,
             (false, true, false) => Where::Library,
             (false, _, true) | (false, false, false) => Where::Absent,
-            (true, _, true) => panic!("a removed Title has a Want"),
+            (true, _, true) => panic!("a removed title has a want"),
         }
     }
 
@@ -9178,13 +9178,13 @@ mod tests {
             let listed = listed(connection, WantSort::State, 0)?;
             assert!(
                 listed.is_empty(),
-                "title_list_wanted leaves a done Want out"
+                "title_list_wanted leaves a done want out"
             );
             let title = title(connection, &title_id)?;
             assert_eq!(
                 title.profile_id,
                 Some(ProfileId::new("hd")),
-                "the Profile stays"
+                "the profile stays"
             );
             assert_eq!(
                 states(connection, &title_id),
@@ -9209,12 +9209,12 @@ mod tests {
             assert_eq!(parts.len(), 2, "what it got");
             assert!(
                 available(connection)?.is_empty(),
-                "a done Want searches nothing"
+                "a done want searches nothing"
             );
             assert_eq!(
                 available_done(connection)?.len(),
                 2,
-                "a Feed may still move its files up a Level"
+                "a feed may still move its files up a level"
             );
             assert!(missing(connection)?.is_empty());
             Ok(())
@@ -9282,7 +9282,7 @@ mod tests {
                 part(connection, &refreshed.added[0])?.state,
                 PartState::Unreleased
             );
-            let same = of_title(connection, &title_id)?.expect("the Want stays");
+            let same = of_title(connection, &title_id)?.expect("the want stays");
             assert_eq!(same.id, want.id);
             assert_eq!(same.scope, chosen(&[1], true), "future takes it");
             assert_eq!(same.progress.unreleased, 1);
@@ -9298,7 +9298,7 @@ mod tests {
                 PartState::Skipped,
                 "canceled"
             );
-            let canceled = of_title(connection, &title_id)?.expect("the Want stays");
+            let canceled = of_title(connection, &title_id)?.expect("the want stays");
             assert_eq!(canceled.state, WantState::Canceled);
             Ok(())
         })
@@ -9597,12 +9597,12 @@ mod tests {
             refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
             let said = title_changes(connection)?[logged..].join("\n");
             assert!(said.starts_with("tagged noir · "), "{said}");
-            assert!(said.contains(&long), "the Event names what it left out: {said}");
+            assert!(said.contains(&long), "the event names what it left out: {said}");
             let tags = title(connection, &title_id)?.tags;
-            assert!(tags.contains(&added), "a person's Tag stays");
+            assert!(tags.contains(&added), "a person's tag stays");
             assert!(
                 !tags.contains(&removed),
-                "a Tag a person removed stays removed"
+                "a tag a person removed stays removed"
             );
             Ok(())
         })
@@ -9900,7 +9900,7 @@ mod tests {
                 )
             };
             let first = open(connection)?;
-            assert_eq!(first.len(), 1, "one per Title");
+            assert_eq!(first.len(), 1, "one per title");
             assert_eq!(
                 first[0].message,
                 "2 files the source does not list: S00E300, S00E301"
@@ -9922,7 +9922,7 @@ mod tests {
                     "Lantern Hollow/3.mkv",
                     "Lantern Hollow/1.mkv"
                 ],
-                "in the Parts' order"
+                "in the parts' order"
             );
 
             // Some listed since: they leave it, and a person's dismissal stands.
@@ -10065,7 +10065,7 @@ mod tests {
                 },
                 "local",
             )?;
-            assert_eq!(again.id, first.id, "one Want per Title");
+            assert_eq!(again.id, first.id, "one want per title");
             assert_eq!(
                 again.title.profile_id,
                 Some(ProfileId::new("2160p-compressed"))
@@ -10140,7 +10140,7 @@ mod tests {
                     (2, 1, PartState::Skipped),
                     (3, 1, PartState::Skipped)
                 ],
-                "the file stays; the rest is no longer wanted, so a running Job stops"
+                "the file stays; the rest is no longer wanted, so a running job stops"
             );
             let logged = event_names(connection).len();
             assert_eq!(cancel(connection, &bus, &want.id, "local")?, canceled);
@@ -10157,7 +10157,7 @@ mod tests {
                     (2, 1, PartState::Missing),
                     (3, 1, PartState::Skipped)
                 ],
-                "asking again takes what it names; a held Part joins only when named"
+                "asking again takes what it names; a held part joins only when named"
             );
             Ok(())
         })
@@ -10268,7 +10268,7 @@ mod tests {
             assert_eq!(super::part(connection, &part)?.state, PartState::Missing);
             let want = of_title(connection, &dune)?.unwrap();
             assert_eq!(want.title.profile_id, Some(ProfileId::new("hd")));
-            assert_eq!(answered.want_id, Some(want.id), "the answer names its Want");
+            assert_eq!(answered.want_id, Some(want.id), "the answer names its want");
 
             let (heat, _, removed) = gone(connection, "Heat")?;
             let before = event_names(connection).len();
@@ -10434,7 +10434,7 @@ mod tests {
             assert_eq!(
                 warning::ask_still_wanted(connection, &bus, TODAY, 180)?,
                 0,
-                "a canceled Want is not asked about"
+                "a canceled want is not asked about"
             );
             let names = event_names(connection);
             for name in [
@@ -10800,7 +10800,7 @@ mod tests {
                     outcome,
                 })
             };
-            assert_eq!(attempt(connection)?, None, "no Job");
+            assert_eq!(attempt(connection)?, None, "no job");
             let job = |connection: &Connection, state, updated_at| {
                 insert_job(
                     connection,
@@ -10818,7 +10818,7 @@ mod tests {
             assert_eq!(
                 attempt(connection)?,
                 at("2026-12-10T09:00:00Z", AttemptOutcome::Searching),
-                "a first search not sent yet: its Job's time"
+                "a first search not sent yet: its job's time"
             );
             set_searched(connection, std::slice::from_ref(&part_id), dec_10)?;
             assert_eq!(
@@ -11088,11 +11088,11 @@ mod tests {
             let ran = ran.lock().unwrap();
             let runs = |of: &str| ran.iter().filter(|sql| sql.contains(of)).count();
             // One read of the Parts of every Want listed, not one a Want.
-            assert_eq!(runs("FROM part WHERE title_id = ?1"), 0, "no read a Want");
+            assert_eq!(runs("FROM part WHERE title_id = ?1"), 0, "no read a want");
             assert_eq!(
                 runs("'$.choose_at') IS NOT NULL"),
                 1,
-                "the listed Wants' Parts in one read"
+                "the listed wants' parts in one read"
             );
             Ok(())
         })
@@ -11229,7 +11229,7 @@ mod tests {
         assert_eq!(gone, ["Alien: Earth"], "gone: a file went and none is live");
         assert_eq!(
             page.total, 4,
-            "case aside, every Kind, the removed one hidden"
+            "case aside, every kind, the removed one hidden"
         );
         assert_eq!(
             held.0,
@@ -11260,7 +11260,7 @@ mod tests {
                 show.want_state.is_some(),
             ),
             (3, 0, 1, 3, true),
-            "wanted, available, unreleased, missing, open Want"
+            "wanted, available, unreleased, missing, open want"
         );
         assert_eq!(
             literal.titles[0].title.name, "100%_Wolf",
@@ -11324,7 +11324,7 @@ mod tests {
         assert_eq!(
             sorted[2],
             ["The Birds", "Arrival", "Aliens"],
-            "latest file first, whenever the Title was made; no file last"
+            "latest file first, whenever the title was made; no file last"
         );
     }
 
@@ -11459,15 +11459,15 @@ mod tests {
             assert_eq!(
                 title(connection, &adopted)?.profile_id,
                 Some(ProfileId::new("hd")),
-                "the adopted Title took the Want's Profile"
+                "the adopted title took the want's profile"
             );
-            assert_eq!(parts(connection, &adopted)?.len(), 1, "no second Part");
+            assert_eq!(parts(connection, &adopted)?.len(), 1, "no second part");
             let dropped: i64 = connection.query_row(
                 "SELECT count(*) FROM title WHERE id = ?1",
                 [&undated.title.id],
                 |row| row.get(0),
             )?;
-            assert_eq!(dropped, 0, "the empty Title is gone");
+            assert_eq!(dropped, 0, "the empty title is gone");
             Ok(())
         })
         .await;
@@ -11545,7 +11545,7 @@ mod tests {
                     (2, 1, Missing),
                     (3, 1, Skipped)
                 ],
-                "matched under the Scope"
+                "matched under the scope"
             );
 
             let narrow = chosen(&[1, 2, 3], false);
@@ -11571,12 +11571,12 @@ mod tests {
                     (2, 1, Skipped),
                     (3, 1, Skipped)
                 ],
-                "the filed Part is outside the Scope"
+                "the filed part is outside the scope"
             );
             assert!(!elsewhere.fulfilled);
 
             let nothing = rescope(connection, &want.id, chosen(&[2], false))?;
-            assert!(nothing.fulfilled, "only the filed Part is in scope");
+            assert!(nothing.fulfilled, "only the filed part is in scope");
             let done = of_title(connection, &title)?.map(|want| want.state);
             assert_eq!(done, Some(WantState::Available));
             assert_eq!(
@@ -11587,7 +11587,7 @@ mod tests {
                     (2, 1, Available),
                     (3, 1, Skipped)
                 ],
-                "a Want done: what has a file is available"
+                "a want done: what has a file is available"
             );
             Ok(())
         })
@@ -12270,19 +12270,19 @@ mod tests {
             let mut second = WantRecord::new(title_id.clone(), &Scope::default(), None);
             let refusals = vec![
                 (
-                    "a second Want for the Title",
+                    "a second want for the title",
                     write_want(connection, &second)
                         .map_err(|error| error.to_string())
                         .unwrap_err(),
                 ),
-                ("a Want for no Title", {
+                ("a want for no title", {
                     second.title_id = unknown_title.clone();
                     write_want(connection, &second)
                         .map_err(|error| error.to_string())
                         .unwrap_err()
                 }),
                 (
-                    "a Part of no Title",
+                    "a part of no title",
                     write_part(
                         connection,
                         &PartRecord::new(Part {
@@ -12294,14 +12294,14 @@ mod tests {
                     .unwrap_err(),
                 ),
                 (
-                    "a Warning about no Title",
+                    "a warning about no title",
                     refused(
                         "INSERT INTO warning (id, title_id, body) VALUES (?1, ?2, '{}')",
                         &[&bowerbird_core::id::WarningId::generate(), &unknown_title],
                     ),
                 ),
                 (
-                    "a Warning about no Want",
+                    "a warning about no want",
                     refused(
                         "INSERT INTO warning (id, want_id, body) VALUES (?1, ?2, '{}')",
                         &[&bowerbird_core::id::WarningId::generate(), &unknown_want],
@@ -12315,10 +12315,10 @@ mod tests {
                     ),
                 ),
                 (
-                    "deleting a Title with a Part and a Want",
+                    "deleting a title with a part and a want",
                     refused("DELETE FROM title WHERE id = ?1", &[&title_id]),
                 ),
-                ("deleting a Part a media file holds", {
+                ("deleting a part a media file holds", {
                     connection.execute(
                         "INSERT INTO media_file (id, part_id, media_path_id, path, body)
                              VALUES ('a', ?1, 'films', 'Dune.mkv', '{}')",

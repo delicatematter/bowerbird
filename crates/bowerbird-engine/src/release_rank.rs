@@ -42,14 +42,14 @@ pub struct ReleaseRankInput {
     /// As `engine`.
     #[serde(default)]
     pub scoring: Map<String, Value>,
-    /// Points to try, by Tracker.
+    /// Points to try, by tracker.
     #[serde(default)]
     pub trackers: BTreeMap<IndexerId, TrackerPoints>,
     /// Whole, as config_schema describes them.
     #[serde(default)]
     pub profiles: BTreeMap<ProfileId, Value>,
-    /// Search every Tracker as title_list_releases does, unless the Title has a search under
-    /// 12 hours old. Starts no Job.
+    /// Search every tracker as title_list_releases does, unless the title has a search under
+    /// 12 hours old. Starts no job.
     #[serde(default)]
     pub search: bool,
 }
@@ -65,30 +65,30 @@ pub struct TrackerPoints {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ReleaseRankOutput {
-    /// The Profile it is ranked under.
+    /// The profile it is ranked under.
     pub profile_id: ProfileId,
-    /// RFC 3339, UTC: when the search ran; null when the Title was never searched.
+    /// RFC 3339, UTC: when the search ran; null when the title was never searched.
     pub searched_at: Option<String>,
-    /// A Job's or the Tuner's search of the Title runs now; a `tuner_search` Nudge tells
-    /// when the Tuner's ends.
+    /// A job's or the tuner's search of the title runs now; a `tuner_search` nudge tells
+    /// when the tuner's ends.
     pub searching: bool,
-    /// The Tuner's last search of the Title failed, and none ran since.
+    /// The tuner's last search of the title failed, and none ran since.
     pub search_failed: Option<SearchFailed>,
-    /// One row per Release name, as Decide ranks them under what is tried: the one it takes,
+    /// One row per release name, as `decide` ranks them under what is tried: the one it takes,
     /// the rest it accepts, those only no better than the held file, then those ruled out.
     pub releases: Vec<RankedRelease>,
-    /// The Release the saved settings take; null when they take none.
+    /// The release the saved settings take; null when they take none.
     pub saved_best: Option<String>,
-    /// The pick under what is tried is another Release than `saved_best`, one of the same
-    /// name from another Tracker included.
+    /// The pick under what is tried is another release than `saved_best`, one of the same
+    /// name from another tracker included.
     pub differs: bool,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SearchFailed {
-    /// The Trackers that failed; empty when the search could not run.
+    /// The trackers that failed; empty when the search could not run.
     pub indexer_ids: Vec<IndexerId>,
-    /// What each search asked, and how many Releases it brought or why it failed.
+    /// What each search asked, and how many releases it brought or why it failed.
     pub terms: Vec<SearchTerms>,
     pub error: OperationError,
 }
@@ -101,25 +101,25 @@ pub(crate) enum TunerSearching {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct RankedRelease {
-    /// A held file with no known Release is named by its file, or by the folder of several.
+    /// A held file with no known release is named by its file, or by the folder of several.
     pub name: String,
-    /// Null for a held file with no known Release.
+    /// Null for a held file with no known release.
     pub indexer_id: Option<IndexerId>,
-    /// Size per Part included.
+    /// Size per part included.
     pub quality: Quality,
-    /// The whole size; null when its Tracker gave none.
+    /// The whole size; null when its tracker gave none.
     pub bytes: Option<u64>,
     /// Bytes per hour of running time; null without a size or a running time.
     pub per_hour: Option<u64>,
-    /// Null when its Tracker gave none.
+    /// Null when its tracker gave none.
     pub seeders: Option<u32>,
-    /// The Level its size and resolution meet, 1 being best.
+    /// The level its size and resolution meet, 1 being best.
     pub level: Option<usize>,
-    /// Every row's, ruled out or not. One that meets no Level has no `on_target` or HDR rows.
+    /// Every row's, ruled out or not. One that meets no level has no `on_target` or HDR rows.
     pub score: Score,
-    /// The one Decide takes.
+    /// The one `decide` takes.
     pub best: bool,
-    /// A held file of the Title came from it.
+    /// A held file of the title came from it.
     pub held: bool,
     /// Its size and facts are the held file's, and its file list is not read yet: never taken.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -129,7 +129,7 @@ pub struct RankedRelease {
     /// Why it is ruled out; `not_upgrade` is no worse than the rest, only no better than the
     /// held file.
     pub cause: Option<RuledOut>,
-    /// The Rule that rules it out, like `min_seeders`; null when no Rule does.
+    /// The rule that rules it out, like `min_seeders`; null when no rule does.
     pub rule: Option<String>,
 }
 

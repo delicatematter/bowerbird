@@ -11,10 +11,10 @@ use crate::language::Language;
 use crate::plugin::ClientDownloadId;
 use crate::title::ExternalIds;
 
-/// One offering as an Indexer found it.
+/// One offering as an indexer found it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Release {
-    /// The same for every sighting: a hash of the Indexer and the name.
+    /// The same for every sighting: a hash of the indexer and the name.
     pub id: ReleaseId,
     pub indexer_id: IndexerId,
     pub name: String,
@@ -25,25 +25,25 @@ pub struct Release {
     pub peers: Option<u32>,
     /// RFC 3339, UTC.
     pub published_at: Option<String>,
-    /// What the Indexer says the Release is; often empty.
+    /// What the indexer says the release is; often empty.
     pub ids: ExternalIds,
-    /// The Indexer's page for it, for a person to look at.
+    /// The indexer's page for it, for a person to look at.
     pub info_url: Option<String>,
-    /// Lowercase, when the Indexer gives it.
+    /// Lowercase, when the indexer gives it.
     #[serde(default)]
     pub info_hash: Option<InfoHash>,
-    /// The audio language its Category states, as one ending in `_hun` may. Held beside
+    /// The audio language its category states, as one ending in `_hun` may. Held beside
     /// those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
-    /// The language its Tracker marks only as a dub added to the original, as some mark
-    /// Hungarian: a Release stating that one alone holds the original too.
+    /// The language its tracker marks only as a dub added to the original, as some mark
+    /// Hungarian: a release stating that one alone holds the original too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added_dub: Option<Language>,
-    /// The Tracker category it was listed under, as the Tracker names it, such as `film_hun`.
+    /// The tracker category it was listed under, as the tracker names it, such as `film_hun`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
-    /// The Tracker's own id for the torrent.
+    /// The tracker's own id for the torrent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_id: Option<String>,
 }
@@ -110,9 +110,9 @@ impl From<InfoHash> for ClientDownloadId {
     }
 }
 
-/// Where a Release is fetched from: a magnet or a torrent URL, as stored and shown.
-/// Each of its Indexer's secret values stands as a Secret marker; only [`Access::fill`]
-/// puts them back, in the Indexer's fetch.
+/// Where a release is fetched from: a magnet or a torrent URL, as stored and shown.
+/// Each of its indexer's secret values stands as a secret marker; only [`Access::fill`]
+/// puts them back, in the indexer's fetch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct DownloadLink(String);

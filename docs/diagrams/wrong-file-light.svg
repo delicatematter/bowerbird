@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 608" width="880" height="608" role="img" aria-label="How a wrong file is stopped. Before download, a Release is refused when the Tracker's id is another title's, the name is not the title's, the year is another, or it holds extras. After download, a video is refused when it runs under half the listed time, is one disc of a set, is named as another episode, or has no audio but commentary. At replacement, when a file is held, a new file is refused when its length is over 40% off both the held file and the listed time. A refusal keeps the held file and the next Release is tried. A file that passes is placed, and only then is the held file deleted. Later scans only raise a Warning.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 608" width="880" height="608" role="img" aria-label="How a wrong file is stopped. Before download, a release is refused when the tracker's id is another title's, the name is not the title's, the year is another, or it holds extras. After download, a video is refused when it runs under half the listed time, is one disc of a set, is named as another episode, or has no audio but commentary. At replacement, when a file is held, a new file is refused when its length is over 40% off both the held file and the listed time. A refusal keeps the held file and the next release is tried. A file that passes is placed, and only then is the held file deleted. Later scans only raise a warning.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -70,11 +70,11 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M400,518V548" class="l" marker-end="url(#a)"/>
 <rect x="265" y="550" width="270" height="42" rx="2" class="b"/>
 <text x="400" y="568" class="n" text-anchor="middle">4 Later scans</text>
-<text x="400" y="584" class="t" text-anchor="middle">a Warning; nothing is deleted</text>
+<text x="400" y="584" class="t" text-anchor="middle">a warning; nothing is deleted</text>
 <rect x="724" y="214" width="136" height="96" rx="2" class="b"/>
 <text x="792" y="245" class="n" text-anchor="middle">refused</text>
 <text x="792" y="265" class="t" text-anchor="middle">held file stays</text>
-<text x="792" y="281" class="t" text-anchor="middle">next Release tried</text>
+<text x="792" y="281" class="t" text-anchor="middle">next release tried</text>
 <path d="M650,130H792V212" class="l r"/>
 <path d="M784,212H800" class="l rs"/>
 <path d="M650,262H722" class="l r"/>

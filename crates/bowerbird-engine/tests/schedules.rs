@@ -182,7 +182,7 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
             .iter()
             .filter(|b| b.follows.is_none())
             .all(|b| h.runs_of(b.name) == 1),
-        "every Schedule runs at first start"
+        "every schedule runs at first start"
     );
     let certificate = h.runs_of(ScheduleName::Certificate);
     assert_eq!(certificate, 0, "its feature is off");
@@ -562,7 +562,7 @@ async fn run_now_answers_at_once_and_its_end_is_read_later() {
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     let seeded = h.next_run(ScheduleName::LibraryScan).await.unwrap();
     let before = date::now_seconds();
-    assert!(seeded <= before + 1, "a new Schedule is due at once");
+    assert!(seeded <= before + 1, "a new schedule is due at once");
     let held = h.gate.acquire_many(1000).await.unwrap();
     let scan_ref = ScheduleRef::Id(scan.id.clone());
     let call = h.schedules.run(&scan_ref, "test".into());

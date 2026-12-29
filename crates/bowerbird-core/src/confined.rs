@@ -4,7 +4,7 @@
 //! instead. See docs/architecture/file-safety.md.
 #![allow(
     clippy::disallowed_methods,
-    reason = "the one place outside the Library guard that removes and renames"
+    reason = "the one place outside the library guard that removes and renames"
 )]
 
 use std::fs::{self, File, OpenOptions};

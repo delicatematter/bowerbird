@@ -39,7 +39,7 @@ pub(crate) async fn read(
         .await
         .unwrap_or(true);
     let read = if outside {
-        Err(ReadFailure::cannot_open("it leads out of its Media path"))
+        Err(ReadFailure::cannot_open("it leads out of its media path"))
     } else {
         reader.read(&media_path.join(path.as_str())).await
     };
@@ -59,7 +59,7 @@ pub struct FileRead {
 impl FileRead {
     pub async fn of(reader: &dyn ContainerReader, media_path: &Path, path: &LibraryPath) -> Self {
         if check_path(path).is_err() {
-            return Self::failed("not a path inside the Media path");
+            return Self::failed("not a path inside the media path");
         }
         let metadata = tokio::fs::metadata(media_path.join(path.as_str())).await;
         Self {

@@ -229,7 +229,7 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     assert_eq!(
         (&flatmates["id"], &flatmates["ids"]["tvdb_id"]),
         (&guessed["Flatmates"]["title"]["id"], &json!(800_224)),
-        "the scan's Title took Sonarr's ids"
+        "the scan's title took Sonarr's ids"
     );
     assert_eq!(
         (&flatmates["locked"], &flatmates["profile_id"]),
@@ -241,7 +241,7 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     assert_eq!(
         (&panel["title"]["locked"], &panel["title"]["profile_id"]),
         (&json!(false), &json!("any")),
-        "the Profile named for it: {panel}"
+        "the profile named for it: {panel}"
     );
     assert_ne!(panel["want_state"], Value::Null, "monitored: asked for");
     let film = |name: &str| (&titles[name]["held"], &titles[name]["want_state"]);
@@ -379,7 +379,7 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
             json!(["movies", 5, 4, 0, 1]),
             json!(["tv", 3, 1, 0, 1]),
         ],
-        "the null row holds what lies under no Media path"
+        "the null row holds what lies under no media path"
     );
 
     // As their match leaves them: Metropolis (1927), whose file is gone, Charade (1963), which

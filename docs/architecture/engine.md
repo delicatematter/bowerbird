@@ -1,176 +1,176 @@
 # Engine
 
-This doc exists so that a change to how a Job runs keeps three promises: a restart repeats work but loses none, a Part never loses its file to a failed upgrade, and every choice can be explained afterward. Read it before you change a Job's Steps, what is stored between them, how files are placed, Shadow, or `title_update`. Without it, the likely mistakes are storing too much, writing a judgment that is already out of date, and stopping a placement halfway.
+This doc exists so that a change to how a job runs keeps three promises: a restart repeats work but loses none, a part never loses its file to a failed upgrade, and every choice can be explained afterward. Read it before you change a job's steps, what is stored between them, how files are placed, shadow, or `title_update`. Without it, the likely mistakes are storing too much, writing a judgment that is already out of date, and stopping a placement halfway.
 
-Three docs cover the work around a Job:
+Three docs cover the work around a job:
 
-- [searching.md](searching.md): when a search starts, what it asks, and what a Feed brings.
-- [downloads.md](downloads.md): progress, stuck Downloads, refusals, cancels and seeding.
+- [searching.md](searching.md): when a search starts, what it asks, and what a feed brings.
+- [downloads.md](downloads.md): progress, stuck downloads, refusals, cancels and seeding.
 - [tasks.md](tasks.md): the queue for lists of changes, moves and bulk work.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/engine-dark.svg">
-  <img src="../diagrams/engine-light.svg" alt="A Job runs Search and Decide, then Fetch, then Process and Place. It is stored after each of the three, and a restart repeats only the one it stopped in. A refused Release sends the Job back to Search. In Shadow the Job stops before Fetch. When nothing fits, the Job ends failed. After Place the new file is recorded, then the old file is deleted.">
+  <img src="../diagrams/engine-light.svg" alt="A job runs search and `decide`, then `fetch`, then `process` and `place`. It is stored after each of the three, and a restart repeats only the one it stopped in. A refused release sends the job back to search. In shadow the job stops before `fetch`. When nothing fits, the job ends failed. After `place` the new file is recorded, then the old file is deleted.">
 </picture>
 
-A Job is one attempt to get a file for one or more Parts of a Title. A worker runs a round every 30 seconds, or sooner when something wakes it. Each round moves every running Job as far as it can go.
+A job is one attempt to get a file for one or more parts of a title. A worker runs a round every 30 seconds, or sooner when something wakes it. Each round moves every running job as far as it can go.
 
-Two kinds of work are too slow for a round, so they run beside it: a Job's search, and its Process and Place. The round that finds one ended writes its result.
+Two kinds of work are too slow for a round, so they run beside it: a job's search, and its `process` and `place`. The round that finds one ended writes its result.
 
-Between reading a Job and writing it, a person or another Job may change what the judgment was based on. So the write reads those facts again in its own transaction, and the Job judges again if one moved.
+Between reading a job and writing it, a person or another job may change what the judgment was based on. So the write reads those facts again in its own transaction, and the job judges again if one moved.
 
-## What a Job stores
+## What a job stores
 
-### Resume by unit, not by Step
-**Chose:** a Job is stored at three points:
+### Resume by unit, not by step
+**Chose:** a job is stored at three points:
 
-1. the chosen Release, after Search and Decide
-2. the client's download id, after Fetch
-3. the end, after Process and Place
+1. the chosen release, after search and `decide`
+2. the client's download id, after `fetch`
+3. the end, after `process` and `place`
 
 A restart runs again the unit it stopped in. A unit's step results are written in one transaction with the state change.
-**Over:** storing after every Step.
+**Over:** storing after every step.
 **Because:** searching again is harmless. Unpacking again reads the archives the client still holds. A unit cut short leaves no trace to explain.
 **Revisit if:** a unit gets expensive to repeat, like a long unpack.
 
-### One step result per Release in Decide
-**Chose:** each Release gets one `rule chain` step result. Every Rule's Decision sits in its `detail`, rejects included, since every Rule always runs ([rules.md](rules.md)).
-**Over:** one step result per Rule per Release.
-**Because:** a search returns dozens of Releases, so a row per Rule buries the output of `job_get`. The reason line already names the Rules that lost it.
-**Revisit if:** someone needs to query step results by Rule.
+### One step result per release in `decide`
+**Chose:** each release gets one `rule chain` step result. Every rule's decision sits in its `detail`, rejects included, since every rule always runs ([rules.md](rules.md)).
+**Over:** one step result per rule per release.
+**Because:** a search returns dozens of releases, so a row per rule buries the output of `job_get`. The reason line already names the rules that lost it.
+**Revisit if:** someone needs to query step results by rule.
 
-### Search and Decide steps carry typed detail
-**Chose:** a typed `StepDetail` on Search and Decide step results. In `decided_by`, the same Release from another Tracker is not a rival.
+### Search and decide steps carry typed detail
+**Chose:** a typed `StepDetail` on search and decide step results. In `decided_by`, the same release from another tracker is not a rival.
 **Over:** free JSON in `detail`, with a reason string per step.
-**Because:** the Activity page groups Releases and says why one won. Reading that out of reasons would tie the page to their wording. The UI types are made from the schema.
-**Revisit if:** Fetch, Process or Place need grouping too.
+**Because:** the Activity page groups releases and says why one won. Reading that out of reasons would tie the page to their wording. The UI types are made from the schema.
+**Revisit if:** `fetch`, `process` or `place` need grouping too.
 
 ### Job filters read the body, with no index
-**Chose:** the worker's round, pacing, `job_list`, Retention and the gauges filter Jobs with `json_extract` on `body`. There is no expression index.
+**Chose:** the worker's round, pacing, `job_list`, retention and the gauges filter jobs with `json_extract` on `body`. There is no expression index.
 **Over:** expression indexes on `state`, `want_id`, `seeding_since` and `updated_at`.
-**Because:** with 10,000 Jobs and 100,000 step results, a `job_list` page takes 21 ms and a round's `running` 8 ms. An index is worth it from 50 ms.
-**Revisit if:** a Job query passes 50 ms. Then `CREATE INDEX IF NOT EXISTS` on the same `json_extract` expression the query uses.
+**Because:** with 10,000 jobs and 100,000 step results, a `job_list` page takes 21 ms and a round's `running` 8 ms. An index is worth it from 50 ms.
+**Revisit if:** a job query passes 50 ms. Then `CREATE INDEX IF NOT EXISTS` on the same `json_extract` expression the query uses.
 
-## Matching comes before a Job
+## Matching comes before a job
 
-### Matching is not a Job Step
-**Chose:** `title_search` refuses a Want that is not matched. A [`title.lookup` Task](tasks.md#a-title-not-matched-yet-has-one-titlelookup-task) matches it, outside any Job.
-**Over:** a match Step at the start of every Job.
-**Because:** matching writes Titles and Parts, not one attempt at a Part. With one writer of Parts, the two paths cannot disagree.
+### Matching is not a job step
+**Chose:** `title_search` refuses a want that is not matched. A [`title.lookup` task](tasks.md#a-title-not-matched-yet-has-one-titlelookup-task) matches it, outside any job.
+**Over:** a match step at the start of every job.
+**Because:** matching writes titles and parts, not one attempt at a part. With one writer of parts, the two paths cannot disagree.
 
-## What a Job can reach
+## What a job can reach
 
-### A missing plugin fails its Step, not the start
-**Chose:** the download client is an `Option` in `Plugins`. Without one, Fetch fails and says so. With no Tracker, neither the worker nor `title_search` starts a search.
-**Over:** refusing to start `serve` until both exist; starting Jobs that fail at once.
-**Because:** Trackers come from Config, which can be empty at start, and `serve` must be up for a person to add them. Pacing reads Job history, where a Job that failed at once looks like a search. Wants asked for before the first Tracker would then never get their first search.
+### A missing plugin fails its step, not the start
+**Chose:** the download client is an `Option` in `Plugins`. Without one, `fetch` fails and says so. With no tracker, neither the worker nor `title_search` starts a search.
+**Over:** refusing to start `serve` until both exist; starting jobs that fail at once.
+**Because:** trackers come from config, which can be empty at start, and `serve` must be up for a person to add them. Pacing reads job history, where a job that failed at once looks like a search. Wants asked for before the first tracker would then never get their first search.
 
-### Tests fake Indexers, so only Indexers are a plugin
-**Chose:** `Plugins.indexers` is a closure over `bowerbird_indexers::Indexers::indexers`, set in `main.rs`. Profiles, media files, the Matcher and the Parsers are concrete crates the engine depends on. `bowerbird_profiles::parser::for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`.
+### Tests fake indexers, so only indexers are a plugin
+**Chose:** `Plugins.indexers` is a closure over `bowerbird_indexers::Indexers::indexers`, set in `main.rs`. Profiles, media files, the matcher and the parsers are concrete crates the engine depends on. `bowerbird_profiles::parser::for_kind` is the one place a kind picks its parser, shared with `release_parse` and `release_explain`.
 **Over:** one pattern for all: every piece a plugin, or every piece a direct dependency.
-**Because:** the closure keeps the engine off `bowerbird_indexers` and its protocols, and tests hand it fake Indexers. The others have one implementation each and no test fakes them, so a trait would only hide it. A new piece per Kind follows the same test: a plugin if tests fake it, else a `for_kind` function.
-**Revisit if:** a Kind needs a Parser or Matcher that tests must fake.
+**Because:** the closure keeps the engine off `bowerbird_indexers` and its protocols, and tests hand it fake indexers. The others have one implementation each and no test fakes them, so a trait would only hide it. A new piece per kind follows the same test: a plugin if tests fake it, else a `for_kind` function.
+**Revisit if:** a kind needs a parser or matcher that tests must fake.
 
 ## Choosing
 
-[choosing.md](choosing.md) holds the rule for which Release is better. These entries hold how a Job applies it.
+[choosing.md](choosing.md) holds the rule for which release is better. These entries hold how a job applies it.
 
-### A Job takes every Part its Release holds
-**Chose:** a Job holds a set of Parts (`job_part`). A season's missing episodes that are out are one Job, which searches for the season when there is more than one. The Job keeps the Parts its winner holds.
+### A job takes every part its release holds
+**Chose:** a job holds a set of parts (`job_part`). A season's missing episodes that are out are one job, which searches for the season when there is more than one. The job keeps the parts its winner holds.
 
-- When other accepted Releases hold episodes it leaves out, one more Job starts for those. It judges the same answers (`found_by`) and asks no Tracker again. It is one Job for all of them, so two Jobs never take the same double episode.
+- When other accepted releases hold episodes it leaves out, one more job starts for those. It judges the same answers (`found_by`) and asks no tracker again. It is one job for all of them, so two jobs never take the same double episode.
 - Otherwise they go back to `missing`.
-- A Release that holds an episode a person left out is refused, unless it is a pack that upgrades held episodes of a Scope nobody narrowed (BEHAVIORS.md 4.4).
-- A Release that holds an `available` Part must better it.
-- A Release that replaces one Part of a multi-episode file must hold every Part of that file.
+- A release that holds an episode a person left out is refused, unless it is a pack that upgrades held episodes of a scope nobody narrowed (BEHAVIORS.md 4.4).
+- A release that holds an `available` part must better it.
+- A release that replaces one part of a multi-episode file must hold every part of that file.
 
-A multi-episode file is one media file row per Part. It is deleted only when no Part still lives in it.
+A multi-episode file is one media file row per part. It is deleted only when no part still lives in it.
 **Over:** taking a pack over a partly skipped season and leaving the skipped episodes unplaced.
 **Because:** a person picks seasons and episodes, so a pack that brings back what they left out should lose to single episodes. One rule then covers packs and multi-episode files.
-**Revisit if:** a partly skipped season is often offered only as a pack, or the media file key (Media path, path, Part) gets in a rescan's way.
+**Revisit if:** a partly skipped season is often offered only as a pack, or the media file key (media path, path, part) gets in a rescan's way.
 
 ### A full season wins, but never for one missing episode
 **Chose:** a season pack is taken only when it fills or betters at least two episodes of a season, or when the client still has its finished download and an episode is missing: that one costs no download. It takes every missing episode, and of those with a file only the ones it betters.
 
-| The episode's own Job | What the pack does |
+| The episode's own job | What the pack does |
 |---|---|
-| has not chosen (Search or Decide) | counts and takes the episode |
-| has chosen (from Fetch on, a Shadow choice too) | leaves it and does not count it |
+| has not chosen (search or `decide`) | counts and takes the episode |
+| has chosen (from `fetch` on, a shadow choice too) | leaves it and does not count it |
 
-`job::apply` moves the Parts in the pack's own write. The Job that loses them gets a `step aside` step, and ends `canceled` when it has none left. The Feed Releases it had not judged pass to the taker as `alternatives`, to judge once it places. A Job whose Parts moved, or whose claim meets a Job that chose meanwhile, judges again (`job::claim_moved`).
+`job::apply` moves the parts in the pack's own write. The job that loses them gets a `step aside` step, and ends `canceled` when it has none left. The feed releases it had not judged pass to the taker as `alternatives`, to judge once it places. A job whose parts moved, or whose claim meets a job that chose meanwhile, judges again (`job::claim_moved`).
 
-With one episode left, the pack is ruled out and the episode waits for its own Release. A person can still take the pack by hand.
-**Over:** leaving the episode to a Job that has not chosen. Every upgrade Job then picked the pack and each write was refused forever, and a waiting single beat the pack. Also over one Job per season for every ask.
-**Because:** a season's download is not worth it for one episode. A Part has at most one Job, so a pack is downloaded once. A Job that has not chosen has fetched nothing, so taking its episode costs nothing. One that has chosen may be nearly done. A file the pack does not better would be a near-identical download.
+With one episode left, the pack is ruled out and the episode waits for its own release. A person can still take the pack by hand.
+**Over:** leaving the episode to a job that has not chosen. Every upgrade job then picked the pack and each write was refused forever, and a waiting single beat the pack. Also over one job per season for every ask.
+**Because:** a season's download is not worth it for one episode. A part has at most one job, so a pack is downloaded once. A job that has not chosen has fetched nothing, so taking its episode costs nothing. One that has chosen may be nearly done. A file the pack does not better would be a near-identical download.
 **Revisit if:** packs often arrive while singles download, or a pack that betters a season with one episode missing should be taken.
 
 ### A choice judged from old facts is dropped at the write
-**Chose:** the write of a Search or Decide reads these again in its transaction:
+**Chose:** the write of a search or `decide` reads these again in its transaction:
 
-- the Title's Profile and the Job's `choose_at`
-- what a Feed offered the Job
-- the Job's Parts, and who holds the ones it claims
-- whether its Parts are still wanted
+- the title's profile and the job's `choose_at`
+- what a feed offered the job
+- the job's parts, and who holds the ones it claims
+- whether its parts are still wanted
 
-If one moved, nothing is written and the Job runs again from the top. A Feed poll writing to a choosing Job, and `title_set_profile` judging one again, make the same check. `title_set_profile` also compares what the Job collected.
-**Over:** holding the store across the search; handing what was found to the second judging; `title_set_profile` replacing only what it read and keeping a Feed's later Releases unjudged.
-**Because:** a search waits for Trackers outside the store, and the store has one connection. A change mid-search is rare, so a second search costs little and still goes through the Rate limit. Judging collected or Feed Releases again asks no Tracker.
-**Revisit if:** Profile changes get so frequent that the repeated searches show in a Tracker's budget.
+If one moved, nothing is written and the job runs again from the top. A feed poll writing to a choosing job, and `title_set_profile` judging one again, make the same check. `title_set_profile` also compares what the job collected.
+**Over:** holding the store across the search; handing what was found to the second judging; `title_set_profile` replacing only what it read and keeping a feed's later releases unjudged.
+**Because:** a search waits for trackers outside the store, and the store has one connection. A change mid-search is rare, so a second search costs little and still goes through the rate limit. Judging collected or feed releases again asks no tracker.
+**Revisit if:** profile changes get so frequent that the repeated searches show in a tracker's budget.
 
 ## When a search takes nothing
 
-### A search that finds nothing again folds into the last Job
-**Chose:** a Job that ends `failed` without choosing a Release replaces the previous Job, if that one held exactly the same Parts and ended the same way. The count of `searches` carries over. The earlier Job and its step results go. Each Part's `searched_at` is set when Trackers were asked or a Feed's Releases were judged. Judging collected Releases again, or finding no Tracker, is no search.
-**Over:** a failed Job per search, trimmed by Retention; a search record on the Part, with no Job until something is chosen.
-**Because:** a person may search for such a Part again and again, and Retention keeps every Job of a Wanted Title. So failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and pacing already read. Any other outcome breaks the run: a choice, a Refusal, a Part let go. So a new Job always tells something new.
+### A search that finds nothing again folds into the last job
+**Chose:** a job that ends `failed` without choosing a release replaces the previous job, if that one held exactly the same parts and ended the same way. The count of `searches` carries over. The earlier job and its step results go. Each part's `searched_at` is set when trackers were asked or a feed's releases were judged. Judging collected releases again, or finding no tracker, is no search.
+**Over:** a failed job per search, trimmed by retention; a search record on the part, with no job until something is chosen.
+**Because:** a person may search for such a part again and again, and retention keeps every job of a wanted title. So failed jobs grew for as long as the want lasted. Folding keeps the job, which `job_list`, Activity and pacing already read. Any other outcome breaks the run: a choice, a refusal, a part let go. So a new job always tells something new.
 
-`searched_at` lets `title_list_wanted` say when it last looked without reading Jobs. The worker still paces from Job history, which also knows that a Job is running. The two can differ by a Job's run time.
-**Revisit if:** people need each fruitless search's results, like when a Tracker started failing.
+`searched_at` lets `title_list_wanted` say when it last looked without reading jobs. The worker still paces from job history, which also knows that a job is running. The two can differ by a job's run time.
+**Revisit if:** people need each fruitless search's results, like when a tracker started failing.
 
 ### A search that takes nothing stays `failed`; its outcome is read from its last step
-**Chose:** the Job state stays `failed`. `want::ended_outcome` reads the newest step. A `choose` miss reads `nothing_found` or `none_fit` once a Tracker answered. Anything else reads `failed`. `job_list`, `job_get`, the Want's last attempt and the metric all ask it.
-**Over:** a `nothing_found` Job state.
-**Because:** folding, pacing and the canceled reading all key on `failed`, and a new state would touch each of them. The step already holds the facts, so older stored Jobs read right too.
-**Revisit if:** something other than a page needs to filter Jobs by outcome in SQL.
+**Chose:** the job state stays `failed`. `want::ended_outcome` reads the newest step. A `choose` miss reads `nothing_found` or `none_fit` once a tracker answered. Anything else reads `failed`. `job_list`, `job_get`, the want's last attempt and the metric all ask it.
+**Over:** a `nothing_found` job state.
+**Because:** folding, pacing and the canceled reading all key on `failed`, and a new state would touch each of them. The step already holds the facts, so older stored jobs read right too.
+**Revisit if:** something other than a page needs to filter jobs by outcome in SQL.
 
-### Why a Want took nothing is read from its Job's steps
-**Chose:** a Decide that takes nothing records a Missed as the detail of its failed `choose` step. `title_list_wanted` and `title_read`, in the wants crate, read it from each missing Part's latest failed Job.
-**Over:** a column on the Part or Want; working it out from the `judged` steps at each read.
-**Because:** a folded Job keeps only its latest search's steps, so the step already is the last look. Retention keeps each Part's latest Job. Naming the best that missed needs a ranking only Decide has.
+### Why a want took nothing is read from its job's steps
+**Chose:** a `decide` that takes nothing records a `Missed` as the detail of its failed `choose` step. `title_list_wanted` and `title_read`, in the wants crate, read it from each missing part's latest failed job.
+**Over:** a column on the part or want; working it out from the `judged` steps at each read.
+**Because:** a folded job keeps only its latest search's steps, so the step already is the last look. Retention keeps each part's latest job. Naming the best that missed needs a ranking only `decide` has.
 
 The cost: the wants crate reads the engine's tables, so its tests create every area's tables (`bowerbird_wants::testing`). It finds the detail by its serde tag `"missed"`, since it cannot see `StepDetail`. **Renaming that variant silently empties `WantDetail::missed`.**
-**Revisit if:** listing Wants slows on that read per Want.
+**Revisit if:** listing wants slows on that read per want.
 
-## Stopping a Job
+## Stopping a job
 
-### Cancel at a Step boundary
-**Chose:** before each advance, the worker ends a Job `canceled` when its Want is canceled or every Part it holds is `skipped`. A step result says why. Its Download is let go under [its Tracker's rule](downloads.md#a-complete-download-nothing-was-placed-from-follows-its-trackers-rule). A `canceled` Job does not count as a search.
-**Over:** stopping Jobs inside `want::widen` or `title_cancel`.
-**Because:** the worker already owns every Job transition and every client call. A canceled Job never searched to the end, so a Part back in its Scope is searched at once.
+### Cancel at a step boundary
+**Chose:** before each advance, the worker ends a job `canceled` when its want is canceled or every part it holds is `skipped`. A step result says why. Its download is let go under [its tracker's rule](downloads.md#a-complete-download-nothing-was-placed-from-follows-its-trackers-rule). A `canceled` job does not count as a search.
+**Over:** stopping jobs inside `want::widen` or `title_cancel`.
+**Because:** the worker already owns every job transition and every client call. A canceled job never searched to the end, so a part back in its scope is searched at once.
 
-### A Job that stops mid-search ends; the start does not wait for the Import
-**Chose:** the transaction that writes a searched Job's Decide reads `stop_reason` again. If the Job should stop, nothing is written and the next advance ends it `canceled`.
-**Over:** a start that holds the worker until the first Import has run.
-**Because:** in Shadow the first Import waits for Sonarr and Radarr to answer, which would delay every Job. It would also cover only the start, while a person can set Locked mid-search at any time.
+### A job that stops mid-search ends; the start does not wait for the import
+**Chose:** the transaction that writes a searched job's `decide` reads `stop_reason` again. If the job should stop, nothing is written and the next advance ends it `canceled`.
+**Over:** a start that holds the worker until the first import has run.
+**Because:** in shadow the first import waits for Sonarr and Radarr to answer, which would delay every job. It would also cover only the start, while a person can set Locked mid-search at any time.
 
-## Process and Place
+## Process and `place`
 
-### Unpack into the Media path, then move
-**Chose:** a Processor reads the Download's files where they seed. It writes what it makes into the Job's Unpack folder, at the root of the Media path the Title goes to. Place then renames each made file into the Library. It places the Download's loose files straight from the Download. [file-safety.md](file-safety.md) says when the folder is removed.
-**Over:** copying the Download into a folder to unpack in; unpacking beside the archives; a folder under the state folder.
-**Because:** the archives keep seeding, untouched. The Media path is the one place sure to share a filesystem with the destination, so the video is written once. Beside the archives, Bowerbird would write into a folder the client owns, often on another filesystem, and write the video twice. The state folder is usually another filesystem too. The folder is hidden, so a scan never adopts it, and a crash's leftover is removed at startup.
-**Revisit if:** a Processor needs to change a Download's file rather than make new ones.
+### Unpack into the media path, then move
+**Chose:** a processor reads the download's files where they seed. It writes what it makes into the job's unpack folder, at the root of the media path the title goes to. Place then renames each made file into the library. It places the download's loose files straight from the download. [file-safety.md](file-safety.md) says when the folder is removed.
+**Over:** copying the download into a folder to unpack in; unpacking beside the archives; a folder under the state folder.
+**Because:** the archives keep seeding, untouched. The media path is the one place sure to share a filesystem with the destination, so the video is written once. Beside the archives, Bowerbird would write into a folder the client owns, often on another filesystem, and write the video twice. The state folder is usually another filesystem too. The folder is hidden, so a scan never adopts it, and a crash's leftover is removed at startup.
+**Revisit if:** a processor needs to change a download's file rather than make new ones.
 
-### Process and Place run apart from the round, one Job at a time
-**Chose:** a Job's file work (unpack, Verify, a copy across filesystems) runs in a task of its own while the round goes on. One Job's file work runs at a time. Nothing about it is stored, so a restart runs Process and Place again from the top. Nothing cancels it (`want::MOVING`). If a Title is removed or a Want canceled just before, the Job still waits for the file work to end, and what it placed is recorded.
+### Process and `place` run apart from the round, one job at a time
+**Chose:** a job's file work (unpack, `verify`, a copy across filesystems) runs in a task of its own while the round goes on. One job's file work runs at a time. Nothing about it is stored, so a restart runs `process` and `place` again from the top. Nothing cancels it (`want::MOVING`). If a title is removed or a want canceled just before, the job still waits for the file work to end, and what it placed is recorded.
 **Over:** waiting for it in the round; any number at once; aborting the task on a cancel.
-**Because:** a large season pack unpacks for minutes, and every other Job stood still meanwhile. Two unpacks at once could both pass the free-space check and fill the disk together. An abort cannot stop the blocking unpack thread, and it could cut a placement between its rename and its record.
-**Revisit if:** a Job with no archive waits long behind another's unpack.
+**Because:** a large season pack unpacks for minutes, and every other job stood still meanwhile. Two unpacks at once could both pass the free-space check and fill the disk together. An abort cannot stop the blocking unpack thread, and it could cut a placement between its rename and its record.
+**Revisit if:** a job with no archive waits long behind another's unpack.
 
-### A Part with a media file stays available
-**Chose:** while a Part has a live media file, every Job transition leaves it `available`. An upgrade shows as its running Job (in `job_list` and `title_read`'s `jobs`) and as Download progress on the Part.
+### A part with a media file stays available
+**Chose:** while a part has a live media file, every job transition leaves it `available`. An upgrade shows as its running job (in `job_list` and `title_read`'s `jobs`) and as download progress on the part.
 **Over:** `searching` and `downloading` during an upgrade.
-**Because:** the file is in the Library the whole time, and a failed upgrade would otherwise send the Part to `missing`.
+**Because:** the file is in the library the whole time, and a failed upgrade would otherwise send the part to `missing`.
 
 ### Retire the old file after the commit
 **Chose:** the new file is placed, then recorded, then the old one is deleted ([why](file-safety.md#retire-checks-in-the-transaction-deletes-after-the-commit)). What an upgrade deletes, and that it never deletes a second copy, is in [file-safety.md](file-safety.md#placing-and-replacing). Placing a film raises `videos_beside`, which names other videos in its folder that may be films.
@@ -178,43 +178,43 @@ The cost: the wants crate reads the engine's tables, so its tests create every a
 **Because:** a crash leaves at worst an extra file. A video beside may be another film, so a person decides about it (BEHAVIORS.md 8.9).
 **Revisit if:** extra files from crashes show up. A sweep over replaced rows can remove them.
 
-### A Job keeps the ids of the files it replaced, and each file as it was
-**Chose:** a Job's record lists the media files its placements replaced (`replaced`), and each one's path, Quality and size from before (`replaced_files`). A row taken over at the same path counts too. `job_list` serves these for the Title page's History, with the chosen Release's Tracker, size and Quality.
-**Over:** a `placed_by` Job id on each media file; reading the path out of a step's `reason`; a new row for a file placed under the old name; reading the Job's `title.placed` Event.
-**Because:** nothing else says which Job replaced a file. The record is never trimmed, while Retention trims step results and Events. The list is written only in an upgrade, where `placed_by` would touch every media file write. An upgrade under the same name rewrites the old row, so only a copy taken first still says what was there.
-**Revisit if:** a page needs, from a file, the Job that placed it.
+### A job keeps the ids of the files it replaced, and each file as it was
+**Chose:** a job's record lists the media files its placements replaced (`replaced`), and each one's path, quality and size from before (`replaced_files`). A row taken over at the same path counts too. `job_list` serves these for the title page's History, with the chosen release's tracker, size and quality.
+**Over:** a `placed_by` job id on each media file; reading the path out of a step's `reason`; a new row for a file placed under the old name; reading the job's `title.placed` event.
+**Because:** nothing else says which job replaced a file. The record is never trimmed, while retention trims step results and events. The list is written only in an upgrade, where `placed_by` would touch every media file write. An upgrade under the same name rewrites the old row, so only a copy taken first still says what was there.
+**Revisit if:** a page needs, from a file, the job that placed it.
 
 ## Shadow
 
-### A Shadow choice is a running Job held at Fetch
-**Chose:** in Shadow, a Job that reaches Fetch records `title.shadow_matched` once, sets `shadowed_at` and waits. This is the one place Shadow stops a Job. A start in Active sends the Job back to Search. Going back clears `choose_at`, so the Job searches rather than choose from a collection it no longer has. A Refusal does the same. The Event's Level is read from the Job's `rule chain` step for the choice.
-**Over:** a final `shadowed` Job state; judging the choice again at Fetch for its Level.
-**Because:** a running Job already holds its Parts against other searches, Decide and the Feeds.
-**Revisit if:** the Compare page needs a Level for a choice that no step judged.
+### A shadow choice is a running job held at `fetch`
+**Chose:** in shadow, a job that reaches `fetch` records `title.shadow_matched` once, sets `shadowed_at` and waits. This is the one place shadow stops a job. A start in active sends the job back to search. Going back clears `choose_at`, so the job searches rather than choose from a collection it no longer has. A refusal does the same. The event's level is read from the job's `rule chain` step for the choice.
+**Over:** a final `shadowed` job state; judging the choice again at `fetch` for its level.
+**Because:** a running job already holds its parts against other searches, `decide` and the feeds.
+**Revisit if:** the Compare page needs a level for a choice that no step judged.
 
-### A waiting Shadow choice takes a better Release and ends on a new file
+### A waiting shadow choice takes a better release and ends on a new file
 **Chose:** a waiting choice changes in these ways:
 
 - A better alternative becomes the choice at once.
-- Once every Part has a file that was not there when it decided, the Job ends.
-- It is judged again after a start, and when its Profile or the held file changes. If it would no longer be taken, the Job ends. A pick is not judged again.
+- Once every part has a file that was not there when it decided, the job ends.
+- It is judged again after a start, and when its profile or the held file changes. If it would no longer be taken, the job ends. A pick is not judged again.
 
 **Over:** waiting `wait_for_better` for a better choice; ending on any live file.
 **Because:** a choice downloads nothing, so a wait would only delay the Compare page. An upgrade holds a file from the start, so only a new file can end it. A file replaced at its own path counts as new only when its size changed ([library.md](library.md)). Judged alternatives are dropped, which leaves room for later ones.
 
-The cost: each decided Job stores one list of files, Active ones too. A Part with a new file stays held until the Job's other Parts get theirs.
+The cost: each decided job stores one list of files, active ones too. A part with a new file stays held until the job's other parts get theirs.
 **Revisit if:** a waiting season pack should let go of each episode as its file appears.
 
-## Saving a Title
+## Saving a title
 
-### A Title is saved in one call, and its plan is the save rolled back
-**Chose:** `title_update` runs its store writes (match, Tags, Scope, season deletion) in one transaction. Each part has its own savepoint, so every refusal is named at once, and one refusal stops the whole save. The plan runs the same writes and drops the transaction. Then the operations that own them do the rest, in this order:
+### A title is saved in one call, and its plan is the save rolled back
+**Chose:** `title_update` runs its store writes (match, tags, scope, season deletion) in one transaction. Each part has its own savepoint, so every refusal is named at once, and one refusal stops the whole save. The plan runs the same writes and drops the transaction. Then the operations that own them do the rest, in this order:
 
-1. the move's Tasks are queued, before anything is fetched, so no placement is in their way
+1. the move's tasks are queued, before anything is fetched, so no placement is in their way
 2. a pick is taken
-3. the Profile and Locked are set, and their search leaves the picked Parts alone
-4. one last search takes only the Parts the save asked for
+3. the profile and Locked are set, and their search leaves the picked parts alone
+4. one last search takes only the parts the save asked for
 
 **Over:** the page calling each operation in turn; a plan worked out apart from the save.
-**Because:** nothing should happen until Save, and calls in turn would search several times and stop halfway at a refusal. A second copy of the rules would drift from what a save does. The plan asks no Tracker: it says what will be searched for, not what will be found.
+**Because:** nothing should happen until Save, and calls in turn would search several times and stop halfway at a refusal. A second copy of the rules would drift from what a save does. The plan asks no tracker: it says what will be searched for, not what will be found.
 **Revisit if:** a part fails after the transaction often enough to matter. The earlier parts then stay saved.

@@ -407,7 +407,7 @@ async fn a_title_passed_over_is_searched_again_once_its_disk_is_back() {
     let flagged = json!(["search_again"]);
     assert_eq!(disk.flags().await, flagged);
     let noted = "SELECT count(*) FROM feed_reject WHERE json_extract(body, '$.not_loaded')";
-    assert_eq!(disk.count(noted).await, 1, "the Release passed over");
+    assert_eq!(disk.count(noted).await, 1, "the release passed over");
     let asked = disk.call("title_search", search.clone()).await;
     assert_eq!(asked["not_searched"], "not_loaded", "{asked}");
     assert_eq!(disk.search_again().await, 0, "not loaded");

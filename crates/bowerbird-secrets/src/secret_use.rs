@@ -5,14 +5,14 @@ use bowerbird_core::id::ConfigItemId;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-/// What names a Secret, or what read it to use it.
+/// What names a secret, or what read it to use it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct SecretUse {
-    /// A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
+    /// A config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
     /// `tvdb`, `qbittorrent`, `transmission`, `deluge`, `rtorrent`, `oidc`, `sonarr`,
     /// `radarr`). `settings` appears in `used_by` alone; no read records it as a last use.
     pub by: String,
-    /// The Config item.
+    /// The config item.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<ConfigItemId>,
     /// The item's dotted field, or the setting's key.
@@ -56,7 +56,7 @@ impl fmt::Display for SecretUse {
     }
 }
 
-/// A Secret's last read for use since start: in memory alone (secrets.md).
+/// A secret's last read for use since start: in memory alone (secrets.md).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LastUse {
     #[serde(with = "date::stored")]

@@ -247,7 +247,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
       <FormHold hold={hold}>
         <Back />
         <PageHead
-          title={saved?.name || automation.name.trim() || "Add Automation"}
+          title={saved?.name || automation.name.trim() || "Add automation"}
           summary={
             <>
               {!adding && lastRuns.status === "loading" && <LastRunAt loading />}
@@ -357,7 +357,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
         <ListHead
           title={
             <>
-              Test Events <Help tip="automation.test_events" about="Test Events" />
+              Test events <Help tip="automation.test_events" about="Test events" />
             </>
           }
           add={

@@ -74,7 +74,7 @@ test("an unsure match says what differs from disk", () => {
   assert.equal(unsureWords(row("Heatt", 1995), heat), "Other name");
 });
 
-test("a row is imported as its match with its Profile, and an episode goes only to a show", () => {
+test("a row is imported as its match with its profile, and an episode goes only to a show", () => {
   const episode = { season: 1, number: 2 };
   assert.equal(adoptInput(row("Heat", 1995), { sure: "several", several: 2 }, "any"), undefined);
   const film = adoptInput(row("Heat", 1995), { sure: "picked", title: heat, episode }, "any");
@@ -109,7 +109,7 @@ test("each season on disk starts wanted, the specials like any other, and one wi
   assert.deepEqual(seasonAsks(held, matched, running).map(({ out, year }) => [out, year]), [[1, "2026"], [2, "2017"], [1, "2016"]]);
 });
 
-test("files named by air date, Absolute number or a lone video's name put their season on disk", () => {
+test("files named by air date, absolute number or a lone video's name put their season on disk", () => {
   const held = (one: Listed, match = matched, known = running) => seasonAsks(one, match, known).filter((season) => season.held > 0).map(({ season }) => season);
   assert.deepEqual(held(show({ aired: ["2026-12-01"] })), [2]);
   assert.deepEqual(held(show({ absolute: [3] })), [2], "counted without the specials");
@@ -146,7 +146,7 @@ const inLibrary = (episodes: [number | null, number | null][], files: [at: numbe
     media_files: files.map(([at, path]) => ({ part_id: `part_${at}`, media_path_id: "films", path })),
   }) as unknown as Parameters<typeof heldFiles>[2];
 
-test("a film the Library holds names its file; one it only wants does not", () => {
+test("a film the library holds names its file; one it only wants does not", () => {
   assert.deepEqual(heldFiles(row("Heat", 1995), undefined, inLibrary([[null, null]], [[0, "Heat/a.mkv"]])), ["films/Heat/a.mkv"]);
   assert.equal(heldFiles(row("Heat", 1995), undefined, inLibrary([[null, null]], [])), undefined);
 });
@@ -168,7 +168,7 @@ test("a lone episode is the one a person gave, else the one its name gives", () 
   assert.equal(heldFiles(lone("Dark.mkv"), undefined, held), undefined);
 });
 
-test("a row the Library holds already starts unticked, and a person's tick stands", () => {
+test("a row the library holds already starts unticked, and a person's tick stands", () => {
   const held: Match = { sure: "yes", title: heat, held: ["films/Heat/a.mkv"] };
   assert.deepEqual([isTicked(held), isTicked(held, true)], [false, true]);
   const known = (files: boolean) => matchOf({ titles: [{ title: heat, known: { held: files, title_id: "title_1" } }] as unknown as MetadataSearchOutput["titles"], fit: { sure: "yes", ids: [{ tmdb_id: 949 }] } }).titleId;
@@ -186,6 +186,6 @@ test("a reload keeps Import's name filter, and the rest of the address", () => {
   const written = (address: string, name: string) => withImportName(new URLSearchParams(address), name);
   assert.equal(written("unmatched", "wild harbor"), "unmatched&path=wild+harbor");
   assert.equal(importNameOf(new URLSearchParams("unmatched&path=wild+harbor")), "wild harbor");
-  assert.equal(written("unmatched&path=wild", ""), "unmatched", "the Library still opens its Import tab");
+  assert.equal(written("unmatched&path=wild", ""), "unmatched", "the library still opens its Import tab");
   assert.equal(written("step=import", "wild"), "step=import&path=wild", "setup stays on its step");
 });

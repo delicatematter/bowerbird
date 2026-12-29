@@ -146,8 +146,8 @@ fn the_contract_only_grows() {
     let Changes { lost, gained } = changes(&then, &now);
     assert!(
         lost.is_empty(),
-        "Adapters saved in an install's Config use what the contract served; this \
-         change takes it away, so such an Adapter stops working:\n  {}\nKeep it, or add \
+        "Adapters saved in an install's config use what the contract served; this \
+         change takes it away, so such an adapter stops working:\n  {}\nKeep it, or add \
          beside it.",
         lost.join("\n  ")
     );

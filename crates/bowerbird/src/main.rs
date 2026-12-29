@@ -228,7 +228,7 @@ fn app(
     let matching = settings.section::<bowerbird_engine::MatchingSettings>()?;
     let cleanup_settings = settings.section::<bowerbird_engine::CleanupSettings>()?;
     let storage_settings = settings.section::<bowerbird_engine::StorageSettings>()?;
-    let own_folders = own_folders.with("the Config folder", config_dir.clone());
+    let own_folders = own_folders.with("the config folder", config_dir.clone());
     if bowerbird_settings::config::rewrite_before_load::<bowerbird_core::Library>(
         &config_dir,
         bowerbird_core::Library::ID,
@@ -1112,7 +1112,7 @@ pub(crate) async fn ended(app: &App, started: &serde_json::Value) -> serde_json:
 /// Each Secret the environment tried to set, by key alone: it may hold a value.
 fn warn_left_out(settings: &bowerbird_settings::Effective) {
     for (key, origin) in &settings.secrets_in_environment {
-        tracing::warn!(key, %origin, "the environment sets no Secret; left out");
+        tracing::warn!(key, %origin, "the environment sets no secret; left out");
     }
 }
 

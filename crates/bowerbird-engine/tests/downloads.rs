@@ -56,7 +56,7 @@ async fn downloading(count: usize, seeding_rules: Arc<SeedingRules>) -> (Rig, Ve
         titles.push(want.title.id);
     }
     rig.engine.tick_at(common::now()).await.unwrap();
-    assert_eq!(rig.taken().len(), count, "every Download added");
+    assert_eq!(rig.taken().len(), count, "every download added");
     (rig, titles)
 }
 
@@ -150,7 +150,7 @@ async fn a_canceled_wants_download_reads_stopping_until_it_leaves_the_client() {
     rig.engine.tick_at(common::now()).await.unwrap();
     assert_eq!(rig.client.removed(), [id(0)]);
     let got = rig.call("title_read", input.clone()).await;
-    assert_eq!(got["downloads"], json!([]), "gone with the Download");
+    assert_eq!(got["downloads"], json!([]), "gone with the download");
 }
 
 /// Two Jobs share one Download, each for its own episode. The newer one's episode
@@ -187,7 +187,7 @@ async fn a_download_another_job_still_holds_does_not_read_stopping() {
     rig.call("title_update", season_2("seasons_wanted")).await;
     rig.engine.search_title(title_id.clone()).await.unwrap();
     rig.engine.tick_at(common::now()).await.unwrap();
-    assert_eq!(rig.client.added().len(), 2, "each Job added its Release");
+    assert_eq!(rig.client.added().len(), 2, "each job added its release");
     // `listed` finds one Download: the client keeps one per info hash.
     listed().await;
 
@@ -212,7 +212,7 @@ async fn a_download_another_job_still_holds_does_not_read_stopping() {
     assert_eq!(got["downloads"][0]["stopping"], false, "{got}");
 
     rig.engine.tick_at(common::now()).await.unwrap();
-    assert!(rig.client.removed().is_empty(), "the first Job holds it");
+    assert!(rig.client.removed().is_empty(), "the first job holds it");
     assert_eq!(listed().await["stopping"], false);
 }
 
@@ -356,7 +356,7 @@ async fn a_placed_download_follows_its_tracker_s_rule_as_saved_now() {
     saved.set(None);
     seed_to(&rig, Some(5.0));
     rig.engine.tick_at(start + 6 * DAY).await.unwrap();
-    assert_eq!(rig.client.removed(), [], "its Tracker removed");
+    assert_eq!(rig.client.removed(), [], "its tracker removed");
 
     saved.set(Some(SeedingRule::UNMANAGED));
     rig.engine.tick_at(start + 7 * DAY).await.unwrap();
@@ -429,17 +429,17 @@ async fn running_downloads_are_read_every_two_seconds_only_while_a_live_stream_i
         before + 5,
         "at 0, 2, 4, 6 and 8 s"
     );
-    assert_eq!(writes(&rig).await, stored, "nothing stored, no Event");
+    assert_eq!(writes(&rig).await, stored, "nothing stored, no event");
     let mut batches = Vec::new();
     while let Ok(nudge) = nudges.try_recv() {
         if let Nudge::Downloads { downloads } = nudge {
             batches.push(downloads);
         }
     }
-    assert_eq!(batches.len(), 5, "one Nudge per read");
+    assert_eq!(batches.len(), 5, "one nudge per read");
     assert!(
         batches.iter().all(|batch| batch.len() == 2),
-        "every Download in each"
+        "every download in each"
     );
     let progress = |batch: &[DownloadProgress]| {
         batch
@@ -508,7 +508,7 @@ async fn a_download_reads_one_word_in_title_read_title_list_wanted_and_download_
     assert_eq!(
         [want_word().await, listed_word().await],
         ["downloading"; 2],
-        "the Live read"
+        "the live read"
     );
     assert_eq!(download_row().await, (json!("downloading"), json!(null)));
 
@@ -532,7 +532,7 @@ async fn a_download_reads_one_word_in_title_read_title_list_wanted_and_download_
     assert_eq!(
         [want_word().await, listed_word().await],
         ["paused"; 2],
-        "the Live read"
+        "the live read"
     );
     assert_eq!(download_row().await, (json!("paused"), json!(null)));
 
@@ -561,7 +561,7 @@ async fn live_read(rig: &Rig, state: DownloadState) {
     let waited = tokio::time::timeout(Duration::from_secs(60), stored).await;
     drop(open);
     reading.abort();
-    assert!(waited.is_ok(), "the Live read stored no {state:?}");
+    assert!(waited.is_ok(), "the live read stored no {state:?}");
 }
 
 /// The sample of `series` exactly, e.g. `bowerbird_download_client_failing`.

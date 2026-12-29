@@ -34,17 +34,17 @@ text_enum! {
     }
 }
 
-/// A Library file a placement replaced, as it was before.
+/// A library file a placement replaced, as it was before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReplacedFile {
-    /// None: recorded by an older build, when a replaced file did not name its Media path.
+    /// None: recorded by an older build, when a replaced file did not name its media path.
     pub media_path_id: Option<MediaPathId>,
     pub path: LibraryPath,
     pub quality: Quality,
     pub bytes: u64,
 }
 
-/// The constant that decided a choice and how many Releases were acceptable (BEHAVIORS 4.54).
+/// The constant that decided a choice and how many releases were acceptable (BEHAVIORS 4.54).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ChosenWhy {
     pub decided_by: Word<DecidedBy>,
@@ -56,11 +56,11 @@ pub struct ChosenWhy {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MatchedFile {
     pub media_path_id: MediaPathId,
-    /// Relative to the Media path.
+    /// Relative to the media path.
     pub path: String,
 }
 
-/// A save that ended an Automation's failed webhook.
+/// A save that ended an automation's failed webhook.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WebhookSave {
     pub change: WebhookSaveChange,
@@ -78,78 +78,78 @@ text_enum! {
     }
 }
 
-/// Something that happened, named `entity.actioned`. Variants carry a snapshot, so a Sink or a reader of the event
+/// Something that happened, named `entity.actioned`. Variants carry a snapshot, so a sink or a reader of the event
 /// log never has to look the row up again (it may have changed since).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "name")]
 pub enum Event {
     #[serde(rename = "title.requested")]
     TitleRequested {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         want: Want,
     },
-    /// A person or agent picked the Want's match, and the metadata source filled in the Title
-    /// and its Parts. A match nobody picked logs nothing.
+    /// A person or agent picked the want's match, and the metadata source filled in the title
+    /// and its parts. A match nobody picked logs nothing.
     #[serde(rename = "title.identified")]
     TitleIdentified {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         want: Want,
     },
-    /// The Want's Scope changed and Parts moved into or out of `skipped`.
+    /// The want's scope changed and parts moved into or out of `skipped`.
     #[serde(rename = "title.scope_updated")]
     TitleScopeUpdated {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         want: Want,
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
     },
-    /// The Title got another Profile, and with it its Want.
+    /// The title got another profile, and with it its want.
     #[serde(rename = "title.profile_updated")]
     TitleProfileUpdated {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
-        /// The Profiles and what the change did, e.g. `profile hd → 4k · searching 1 for better`.
+        /// The profiles and what the change did, e.g. `profile hd → 4k · searching 1 for better`.
         change: String,
     },
-    /// Tags came or went: by a person, by a List or by an Automation. A refresh that
+    /// Tags came or went: by a person, by a list or by an automation. A refresh that
     /// changes them logs `title.metadata_refreshed`.
     #[serde(rename = "title.tags_updated")]
     TitleTagsUpdated {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
         /// `tagged <new> · untagged <gone> · not added <too long>: at most 40 characters`, each
         /// only when some are.
         change: String,
     },
-    /// A refresh changed what a person sees of the Title.
+    /// A refresh changed what a person sees of the title.
     #[serde(rename = "title.metadata_refreshed")]
     TitleMetadataRefreshed {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
         /// `renamed from <old> · tagged <new> · untagged <gone> · not added <too long>: at most 40
         /// characters · new poster`, only what changed.
         change: String,
     },
-    /// The Title's match changed: one a scan found was matched, it needs a match, its Kind or ids
-    /// changed, or another Title was merged into it.
+    /// The title's match changed: one a scan found was matched, it needs a match, its kind or ids
+    /// changed, or another title was merged into it.
     #[serde(rename = "title.match_updated")]
     TitleMatchUpdated {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
         /// In words, e.g. `matched`, `needs a match`, `merged Dune (2021)`.
         change: String,
     },
-    /// The Title gets another Media path at its next file; `title.moved` is one whose files moved.
+    /// The title gets another media path at its next file; `title.moved` is one whose files moved.
     #[serde(rename = "title.media_path_updated")]
     TitleMediaPathUpdated {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
         /// `media path <old> → <new>`.
@@ -158,63 +158,63 @@ pub enum Event {
     /// Locked was turned on: only missing files are searched for.
     #[serde(rename = "title.locked")]
     TitleLocked {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
     },
     /// Locked was turned off.
     #[serde(rename = "title.unlocked")]
     TitleUnlocked {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
         /// What it did besides, e.g. `searching 4 for better`.
         change: Option<String>,
     },
-    /// Asked for again, back in the Library, or a completed Title missing something again.
+    /// Asked for again, back in the library, or a completed title missing something again.
     #[serde(rename = "title.reopened")]
     TitleReopened {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
-        /// Which: `asked again`, `back in the Library` or `reopened`.
+        /// Which: `asked again`, `back in the library` or `reopened`.
         change: String,
     },
-    /// The Want became done: nothing more can come into its Scope and every Part it counts
-    /// is in the Library. Logged once each time. `parts` are what it got, as they are now.
+    /// The want became done: nothing more can come into its scope and every part it counts
+    /// is in the library. Logged once each time. `parts` are what it got, as they are now.
     #[serde(rename = "title.completed")]
     TitleCompleted { want: Want, parts: Vec<Part> },
-    /// The Want is gone; what is in the Library stays.
+    /// The want is gone; what is in the library stays.
     #[serde(rename = "title.request_canceled")]
     TitleRequestCanceled {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         want: Want,
     },
-    /// Taken out of the Library; any Want for it is gone.
+    /// Taken out of the library; any want for it is gone.
     #[serde(rename = "title.removed")]
     TitleRemoved {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         title: Title,
         /// Its files were deleted from disk, as `storage.delete_files_of_removed_titles` permits.
         files_deleted: bool,
         /// The files deleted, absolute; empty when none were.
         files: Vec<PathBuf>,
-        /// Files the Guard refused to delete, each with why; they stay on disk.
+        /// Files the guard refused to delete, each with why; they stay on disk.
         kept: Vec<String>,
     },
-    /// One of two files for one film or episode kept, the others taken out of the Library.
+    /// One of two files for one film or episode kept, the others taken out of the library.
     #[serde(rename = "title.deduplicated")]
     TitleDeduplicated {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
-        /// The kept file's Title.
+        /// The kept file's title.
         title: Title,
         media_path_id: MediaPathId,
-        /// The kept file, relative to its Media path.
+        /// The kept file, relative to its media path.
         path: String,
-        /// The files taken out, relative to their Media paths.
+        /// The files taken out, relative to their media paths.
         dropped: Vec<String>,
         /// They were deleted from disk; otherwise they stay and are ignored.
         files_deleted: bool,
@@ -224,13 +224,13 @@ pub enum Event {
     /// Seasons no longer wanted, their files deleted from disk by a person.
     #[serde(rename = "season.deleted")]
     SeasonDeleted {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         title: Title,
         seasons: Vec<u32>,
         /// The files deleted, absolute.
         files: Vec<PathBuf>,
-        /// Files the Guard refused to delete, each with why; they stay on disk.
+        /// Files the guard refused to delete, each with why; they stay on disk.
         kept: Vec<String>,
     },
     /// An automation marked a film or a whole show for cleanup.
@@ -255,14 +255,14 @@ pub enum Event {
     /// A marked film or show was approved for cleanup.
     #[serde(rename = "title.cleanup_approved")]
     TitleCleanupApproved {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
     },
     /// A marked season was approved for cleanup.
     #[serde(rename = "season.cleanup_approved")]
     SeasonCleanupApproved {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
         season: u32,
@@ -270,14 +270,14 @@ pub enum Event {
     /// A person kept a marked film or whole show.
     #[serde(rename = "title.kept")]
     TitleKept {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         title: Title,
     },
     /// A person kept a marked season.
     #[serde(rename = "season.kept")]
     SeasonKept {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         title: Title,
         season: u32,
@@ -306,19 +306,19 @@ pub enum Event {
         kept: Vec<String>,
         reason: Word<CleanupReason>,
     },
-    /// Moved to another Media path by Move to.
+    /// Moved to another media path by Move to.
     #[serde(rename = "title.moved")]
     TitleMoved {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         title: Title,
         from: MediaPathId,
         to: MediaPathId,
-        /// The Title's folder before and after the move, absolute; the Media path's own when it
+        /// The title's folder before and after the move, absolute; the media path's own when it
         /// had no file.
         from_folder: PathBuf,
         to_folder: PathBuf,
-        /// 0 when it had none: only its Media path changed.
+        /// 0 when it had none: only its media path changed.
         files: u32,
         /// Copied to another file system, then the old files deleted; else one rename.
         copied: bool,
@@ -327,7 +327,7 @@ pub enum Event {
     WarningRaised { warning: Warning },
     #[serde(rename = "warning.answered")]
     WarningAnswered {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         warning: Warning,
         answer: WarningAnswer,
@@ -340,25 +340,25 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         saved: Option<WebhookSave>,
     },
-    /// Left out of the Warnings count; still open and answerable.
+    /// Left out of the warnings count; still open and answerable.
     #[serde(rename = "warning.dismissed")]
     WarningDismissed {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         warning: Warning,
     },
-    /// A dismissed Warning a person brought back.
+    /// A dismissed warning a person brought back.
     #[serde(rename = "warning.restored")]
     WarningRestored {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         warning: Warning,
     },
-    /// `settings_save` or an operation changed Config items (`changes`) or single settings
+    /// `settings_save` or an operation changed config items (`changes`) or single settings
     /// (`keys`, `values`). A setting that changes a running value restarts `serve`.
     #[serde(rename = "config.updated")]
     ConfigUpdated {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         changes: Vec<ConfigChange>,
         /// Dotted keys as the save named them.
@@ -366,70 +366,70 @@ pub enum Event {
         /// Each setting under `keys` with its value before and after.
         values: Vec<crate::config::ChangedValue>,
     },
-    /// A Secret was set by `settings_save`; the Event never holds its value.
+    /// A secret was set by `settings_save`; the event never holds its value.
     #[serde(rename = "secret.saved")]
     SecretSaved {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         secret: String,
     },
-    /// `secret_remove` deleted a Secret.
+    /// `secret_remove` deleted a secret.
     #[serde(rename = "secret.removed")]
     SecretRemoved {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         secret: String,
     },
-    /// MCP login or `token_add` made a Token; the Event never holds its value.
+    /// MCP login or `token_add` made a token; the event never holds its value.
     #[serde(rename = "token.added")]
     TokenAdded {
-        /// The User who allowed or made it, as `Caller` displays.
+        /// The user who allowed or made it, as `Caller` displays.
         by: String,
         token_id: TokenId,
-        /// The Token's name: the agent's, or as typed.
+        /// The token's name: the agent's, or as typed.
         token: String,
-        /// The email of the User it signs in as.
+        /// The email of the user it signs in as.
         user: String,
     },
-    /// `token_remove` revoked a Token.
+    /// `token_remove` revoked a token.
     #[serde(rename = "token.removed")]
     TokenRemoved {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         token_id: TokenId,
-        /// The Token's name: the agent's.
+        /// The token's name: the agent's.
         token: String,
-        /// The email of the User it signed in as.
+        /// The email of the user it signed in as.
         user: String,
     },
-    /// `user_remove` removed a User with their Sessions and Tokens. Activity names the
-    /// User's earlier Events from it.
+    /// `user_remove` removed a user with their sessions and tokens. Activity names the
+    /// user's earlier events from it.
     #[serde(rename = "user.removed")]
     UserRemoved {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         user_id: UserId,
         /// What Activity called them: their display name, else their email.
         user_name: String,
     },
-    /// `user_add` added a User, or OIDC did at their first sign-in: then `by` is that User.
+    /// `user_add` added a user, or OIDC did at their first sign-in: then `by` is that user.
     #[serde(rename = "user.added")]
     UserAdded {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         user_id: UserId,
-        /// The User's email.
+        /// The user's email.
         user: String,
         /// What Activity called them when added, as `user.removed`'s.
         user_name: String,
     },
-    /// `user_set` changed a User; the Event never holds a password.
+    /// `user_set` changed a user; the event never holds a password.
     #[serde(rename = "user.changed")]
     UserChanged {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         user_id: UserId,
-        /// The User's email.
+        /// The user's email.
         user: String,
         /// What Activity called them before the change, as `user.removed`'s.
         user_name: String,
@@ -438,81 +438,81 @@ pub enum Event {
         /// The password changed.
         password: bool,
     },
-    /// Decide chose the Release a Job grabs, or a person picked it.
+    /// Decide chose the release a job grabs, or a person picked it.
     #[serde(rename = "title.matched")]
     TitleMatched {
-        /// The Caller who picked it, as `Caller` displays; none when Decide chose it.
+        /// The caller who picked it, as `Caller` displays; none when `decide` chose it.
         by: Option<String>,
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade of a Title with no Want.
+        /// The want the job is for; none for an upgrade of a title with no want.
         want_id: Option<WantId>,
-        /// Every Part the Release holds that the Job takes.
+        /// Every part the release holds that the job takes.
         parts: Vec<Part>,
         release_id: ReleaseId,
         release_name: String,
-        /// Why Decide chose it, from the Job's `chosen` step. None: a person's pick.
+        /// Why `decide` chose it, from the job's `chosen` step. None: a person's pick.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<ChosenWhy>,
     },
-    /// In Shadow, the Release a Job would fetch: nothing was fetched or added (invariant 7).
-    /// Why the others lost is in the Job's steps.
+    /// In shadow, the release a job would fetch: nothing was fetched or added (invariant 7).
+    /// Why the others lost is in the job's steps.
     #[serde(rename = "title.shadow_matched")]
     TitleShadowMatched {
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade of a Title with no Want.
+        /// The want the job is for; none for an upgrade of a title with no want.
         want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
         release_name: String,
         indexer_id: IndexerId,
-        /// `Level 1, 2160p`, from Decide's step; none when no step of the Job judged it.
+        /// `Level 1, 2160p`, from `decide`'s step; none when no step of the job judged it.
         level_name: Option<String>,
-        /// Read from the name; `size` is bytes per Part.
+        /// Read from the name; `size` is bytes per part.
         quality: Quality,
-        /// The Release's bytes, when the Tracker said.
+        /// The release's bytes, when the tracker said.
         size: Option<u64>,
-        /// The name of the same Job's earlier Shadow choice, which this better one replaces.
+        /// The name of the same job's earlier shadow choice, which this better one replaces.
         replaces: Option<String>,
     },
-    /// Fetch handed the Release to the download client.
+    /// Fetch handed the release to the download client.
     #[serde(rename = "title.download_started")]
     TitleDownloadStarted {
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade of a Title with no Want.
+        /// The want the job is for; none for an upgrade of a title with no want.
         want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
         release_name: String,
         client_download_id: ClientDownloadId,
     },
-    /// Place put files in the Library: one per Job, with the Parts it placed.
+    /// Place put files in the library: one per job, with the parts it placed.
     #[serde(rename = "title.placed")]
     TitlePlaced {
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade of a Title with no Want.
+        /// The want the job is for; none for an upgrade of a title with no want.
         want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
         release_name: String,
         /// The files placed, absolute, as Bowerbird sees them.
         files: Vec<PathBuf>,
-        /// The Library files an upgrade's placement replaced.
+        /// The library files an upgrade's placement replaced.
         replaced: Vec<ReplacedFile>,
     },
-    /// The Release is refused for these Parts: its Download failed, stalled or vanished,
+    /// The release is refused for these parts: its download failed, stalled or vanished,
     /// or held no video for them. Decide skips it for them from now on.
     #[serde(rename = "title.refused")]
     TitleRefused {
-        /// The Caller who canceled its Download, as `Caller` displays; none when Bowerbird
+        /// The caller who canceled its download, as `Caller` displays; none when Bowerbird
         /// refused it.
         by: Option<String>,
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade of a Title with no Want.
+        /// The want the job is for; none for an upgrade of a title with no want.
         want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
@@ -520,13 +520,13 @@ pub enum Event {
         reason: String,
         cause: RefusalCause,
     },
-    /// A running Download was removed for another Release found for its Parts, and `replacement`
+    /// A running download was removed for another release found for its parts, and `replacement`
     /// downloads instead. `release_name` is refused for them, but for cause `bettered`.
     #[serde(rename = "title.download_replaced")]
     TitleDownloadReplaced {
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade of a Title with no Want.
+        /// The want the job is for; none for an upgrade of a title with no want.
         want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
@@ -535,20 +535,20 @@ pub enum Event {
         cause: RefusalCause,
         replacement: String,
     },
-    /// A person or agent cleared the Part's Refusals.
+    /// A person or agent cleared the part's refusals.
     #[serde(rename = "title.refusal_cleared")]
     TitleRefusalCleared {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         title: Title,
         part: Part,
         cleared: u32,
     },
-    /// A scan of one Media path finished. One per Media path, never one per file: a first scan
+    /// A scan of one media path finished. One per media path, never one per file: a first scan
     /// adopts hundreds of films at once.
     #[serde(rename = "media_path.scanned")]
     MediaPathScanned {
-        /// The Caller of `library_scan`; `None` when Bowerbird scanned on its own.
+        /// The caller of `library_scan`; `None` when Bowerbird scanned on its own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
         media_path_id: MediaPathId,
@@ -565,22 +565,22 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         replaced: Vec<ReplacedFile>,
     },
-    /// A person said what a file the scan left alone is, or an Import moved files to the Title
+    /// A person said what a file the scan left alone is, or an import moved files to the title
     /// or the episode its source names: they are media files of `title` now.
     #[serde(rename = "title.file_matched")]
     TitleFileMatched {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
-        /// The one file a person matched; none for an Import's.
+        /// The one file a person matched; none for an import's.
         file: Option<MatchedFile>,
-        /// What an Import moved, e.g. `2 files moved here from Dune (1984)`.
+        /// What an import moved, e.g. `2 files moved here from Dune (1984)`.
         change: Option<String>,
     },
     /// A person said a path is not media: no scan lists or adopts it again.
     #[serde(rename = "library.ignored")]
     LibraryIgnored {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         media_path_id: MediaPathId,
         path: String,
@@ -588,43 +588,43 @@ pub enum Event {
     /// A person took an ignore back: the next scan lists the path again.
     #[serde(rename = "library.unignored")]
     LibraryUnignored {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         media_path_id: MediaPathId,
         path: String,
     },
-    /// A person or agent cleared the Indexer's Sign-in hold: its next Feed poll or search
+    /// A person or agent cleared the indexer's sign-in hold: its next feed poll or search
     /// signs in once.
     #[serde(rename = "tracker.auth_hold_cleared")]
     TrackerAuthHoldCleared {
-        /// The Caller, as `Caller` displays.
+        /// The caller, as `Caller` displays.
         by: String,
         indexer_id: IndexerId,
     },
-    /// A Sink cannot send: logged once per reason until it sends again. `sink_list` shows
+    /// A sink cannot send: logged once per reason until it sends again. `sink_list` shows
     /// its state.
     #[serde(rename = "sink.failed")]
     SinkFailed {
-        /// The Sink's Config kind, e.g. `jellyfin_sink`.
+        /// The sink's config kind, e.g. `jellyfin_sink`.
         kind: String,
-        /// Not `id`, which is the Event's own beside it in a [`crate::LoggedEvent`].
+        /// Not `id`, which is the event's own beside it in a [`crate::LoggedEvent`].
         sink_id: ConfigItemId,
         reason: String,
     },
-    /// Retention deleted Events and finished Jobs older than `pruning.keep_activity` and
+    /// Retention deleted events and finished jobs older than `pruning.keep_activity` and
     /// `pruning.keep_jobs`.
     #[serde(rename = "history.pruned")]
     HistoryPruned { events: u64, jobs: u64 },
-    /// A Schedule's run ended.
+    /// A schedule's run ended.
     #[serde(rename = "schedule.ran")]
     ScheduleRan {
         schedule_id: ScheduleId,
-        /// The Schedule's name, e.g. `library_scan`.
+        /// The schedule's name, e.g. `library_scan`.
         schedule: ScheduleName,
         run_id: ScheduleRunId,
-        /// The Caller of `schedule_run`; none when it ran on time.
+        /// The caller of `schedule_run`; none when it ran on time.
         by: Option<String>,
-        /// What started it, when neither its time nor a Caller did.
+        /// What started it, when neither its time nor a caller did.
         cause: Option<RunCause>,
         /// RFC 3339, UTC.
         started_at: String,
@@ -632,7 +632,7 @@ pub enum Event {
         /// What the run did, or why it failed, in a few words.
         outcome: String,
     },
-    /// `schedule_set` switched a Schedule on or off or retimed it.
+    /// `schedule_set` switched a schedule on or off or retimed it.
     #[serde(rename = "schedule.changed")]
     ScheduleChanged {
         schedule_id: ScheduleId,
@@ -647,11 +647,11 @@ pub enum Event {
     /// Onboarding was skipped.
     #[serde(rename = "onboarding.skipped")]
     OnboardingSkipped { by: String },
-    /// An import from Radarr or Sonarr ended having changed something: one Event per run,
+    /// An import from Radarr or Sonarr ended having changed something: one event per run,
     /// with counts.
     #[serde(rename = "import.finished")]
     ImportFinished {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         films: u32,
         shows: u32,

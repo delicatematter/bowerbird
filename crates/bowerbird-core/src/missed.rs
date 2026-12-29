@@ -6,7 +6,7 @@ use crate::parsed_release::Quality;
 use crate::text_enum;
 
 text_enum! {
-    /// Why Decide rejected a Release.
+    /// Why `decide` rejected a release.
     pub enum RuledOut ("ruled out") {
         /// Holds none of the Job's Parts, names no episode, or holds a Part it must not.
         Parts = "parts",
@@ -33,7 +33,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// What a failed Job came to; served only for failed Jobs. Failed is only for the unexpected.
+    /// What a failed job came to; served only for failed jobs. Failed is only for the unexpected.
     pub enum JobOutcome ("job outcome") {
         /// The Trackers asked listed nothing for its Parts.
         NothingFound = "nothing_found",
@@ -46,45 +46,45 @@ text_enum! {
     }
 }
 
-/// What a Decide that took nothing saw: the failed `choose` step's detail, and what
-/// `title_read` and `title_list_wanted` answer for a Want's missing Parts.
+/// What a `decide` that took nothing saw: the failed `choose` step's detail, and what
+/// `title_read` and `title_list_wanted` answer for a want's missing parts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Missed {
     pub job_id: JobId,
-    /// The Parts the Job looked for.
+    /// The parts the job looked for.
     pub part_ids: Vec<PartId>,
     pub profile_id: ProfileId,
-    /// Distinct Releases judged: one two Indexers offered counts once.
+    /// Distinct releases judged: one two indexers offered counts once.
     pub releases: usize,
-    /// Indexers that answered this search, or whose Releases were judged (by Feed or
-    /// collected earlier). 0 with none unsearched is no Indexer asked; `releases` 0 with
+    /// Indexers that answered this search, or whose releases were judged (by feed or
+    /// collected earlier). 0 with none unsearched is no indexer asked; `releases` 0 with
     /// some answering is Nothing found.
     pub asked: usize,
-    /// Why none was taken, the cause of most Releases first.
+    /// Why none was taken, the cause of most releases first.
     pub causes: Vec<MissCause>,
-    /// The best Release that missed, absent when none held the Parts.
+    /// The best release that missed, absent when none held the parts.
     pub best: Option<BestMissed>,
     /// Indexers that could not be searched, so `releases` may be short.
     pub unsearched: Vec<IndexerId>,
-    /// The Parts every Release that held them held only as Unsure: their page says Unsure.
+    /// The parts every release that held them held only as unsure: their page says Unsure.
     #[serde(default)]
     pub unsure: Vec<PartId>,
-    /// Why none was taken, in a few words: `3 found, outside the Profile, 1 too few seeders`.
+    /// Why none was taken, in a few words: `3 found, outside the profile, 1 too few seeders`.
     // Rewritten on every read, so older steps get it.
     #[serde(default, skip_deserializing)]
     pub lead: String,
-    /// What each search asked and how many Releases it brought, so an empty site reads
+    /// What each search asked and how many releases it brought, so an empty site reads
     /// apart from a query it does not understand.
     #[serde(default)]
     pub terms: Vec<SearchTerms>,
-    /// What the search came to: `failed` when no Tracker answered.
+    /// What the search came to: `failed` when no tracker answered.
     // Rewritten on every read, like `lead`.
     #[serde(default, skip_deserializing)]
     pub outcome: Option<JobOutcome>,
 }
 
 text_enum! {
-    /// Why a Tracker's search failed.
+    /// Why a tracker's search failed.
     pub enum SearchFailure ("search failure") {
         /// The site refused the key or the sign-in.
         Refused = "refused",
@@ -99,14 +99,14 @@ text_enum! {
     }
 }
 
-/// One search of one Tracker. A Tracker failed when each of its searches did.
+/// One search of one tracker. A tracker failed when each of its searches did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SearchTerms {
     pub indexer_id: IndexerId,
-    /// The words or filter the search sent: `Made Up Show S01E07`. Null when its Adapter names
+    /// The words or filter the search sent: `Made Up Show S01E07`. Null when its adapter names
     /// none.
     pub terms: Option<String>,
-    /// The Releases it brought.
+    /// The releases it brought.
     // Terms stored by an older build were kept only for a search that found nothing.
     #[serde(default)]
     pub releases: usize,
@@ -141,7 +141,7 @@ impl Missed {
         let none_answered = self.releases == 0 && self.asked == 0 && !self.unsearched.is_empty();
         self.lead = match self.causes.as_slice() {
             _ if none_answered => format!("Not searched: {unsearched}"),
-            _ if self.asked == 0 => "No Tracker".to_owned(),
+            _ if self.asked == 0 => "No tracker".to_owned(),
             _ if self.releases == 0 => "Nothing found".to_owned(),
             _ if matches!(holding.as_slice(), [only] if only.ruled_out == RuledOut::OneMissing) => {
                 "Only season packs, 1 episode missing".to_owned()
@@ -171,7 +171,7 @@ impl RuledOut {
             Self::Parts => "Other episodes",
             Self::LeftOut => "Left out",
             Self::Refused => "Refused",
-            Self::NoLevel => "Outside the Profile",
+            Self::NoLevel => "Outside the profile",
             Self::NotUpgrade => "Not better",
             Self::OneMissing => "1 episode missing",
             Self::Narrower => "Narrower one",
@@ -180,14 +180,14 @@ impl RuledOut {
         }
     }
 
-    /// Why Releases were ruled out, after their count: `3 found, outside the Profile`. `rule` is the
+    /// Why Releases were ruled out, after their count: `3 found, outside the profile`. `rule` is the
     /// Rule that turned them down, when `self` is `Rules`.
     pub fn words(self, rule: Option<&str>) -> &'static str {
         match self {
             Self::Parts => "for other episodes",
             Self::LeftOut => "season packs hold episodes left out",
             Self::Refused => "already refused",
-            Self::NoLevel => "found, outside the Profile",
+            Self::NoLevel => "found, outside the profile",
             Self::NotUpgrade => "no better than the existing file",
             Self::OneMissing => "season packs, 1 episode missing",
             Self::Narrower => "packs of several seasons, a narrower one first",
@@ -205,45 +205,45 @@ struct RuleWords {
 
 fn rule_words(rule: Option<&str>) -> RuleWords {
     let (short, after_count) = match rule {
-        Some("title_match") => ("Other Title", "for another show or film"),
-        Some("same_named") => ("Same name", "fit more than one Title"),
+        Some("title_match") => ("Other title", "for another show or film"),
+        Some("same_named") => ("Same name", "fit more than one title"),
         Some("min_seeders") => ("Few seeders", "too few seeders"),
         Some("languages") => ("Other language", "in other languages"),
         Some("reject_hardcoded_subs") => ("Hardcoded subs", "with hardcoded subtitles"),
         Some("reject_3d") => ("3D", "in 3D"),
         Some("reject_extras") => ("Extras", "of extras"),
         Some("reject_disc") => ("Disc image", "disc images"),
-        _ => ("Ruled out", "turned down by a Rule"),
+        _ => ("Ruled out", "turned down by a rule"),
     };
     RuleWords { short, after_count }
 }
 
-/// Distinct Releases ruled out for one reason.
+/// Distinct releases ruled out for one reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MissCause {
     pub ruled_out: RuledOut,
-    /// The Rule, when `ruled_out` is `rules`.
+    /// The rule, when `ruled_out` is `rules`.
     pub rule: Option<String>,
     pub releases: usize,
 }
 
-/// The Release that came closest, never one of another title: meeting the best Level, else
+/// The release that came closest, never one of another title: meeting the best level, else
 /// of the highest resolution, then the largest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct BestMissed {
     pub release_name: String,
-    /// Size per Part.
+    /// Size per part.
     pub quality: Quality,
     pub ruled_out: RuledOut,
-    /// The Rule, when `ruled_out` is `rules`.
+    /// The rule, when `ruled_out` is `rules`.
     pub rule: Option<String>,
     /// In words, as its `rule chain` step says it.
     pub reason: String,
-    /// When it met no Level, why, read after its Quality, with the numbers for the Title in
+    /// When it met no level, why, read after its quality, with the numbers for the title in
     /// hand: `32.9GB/h, max 28GB/h`.
     #[serde(default)]
     pub lacked: Option<String>,
-    /// A file the Title holds came from this Release, by what the Import stored. Absent on a
+    /// A file the title holds came from this release, by what the import stored. Absent on a
     /// step stored by an older build.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
@@ -256,7 +256,7 @@ mod tests {
     /// A closest Release stored by the fixture's first build has no `held`.
     #[test]
     fn a_best_stored_without_held_still_reads() {
-        let stored = r#"{"release_name":"Salt.Meridian.2021.480p-GRP","quality":{"source":"web_dl","resolution":"1080p","modifier":null,"codec":null,"hdr":null,"audio":null,"size":4000000000},"ruled_out":"no_level","rule":"level","reason":"meets no Level","lacked":"1080p"}"#;
+        let stored = r#"{"release_name":"Salt.Meridian.2021.480p-GRP","quality":{"source":"web_dl","resolution":"1080p","modifier":null,"codec":null,"hdr":null,"audio":null,"size":4000000000},"ruled_out":"no_level","rule":"level","reason":"meets no level","lacked":"1080p"}"#;
         let old: BestMissed = serde_json::from_str(stored).expect("a stored best reads");
         assert!(!old.held);
         assert!(!serde_json::to_string(&old).unwrap().contains("held"));
@@ -303,12 +303,12 @@ mod tests {
         some.write_words();
         assert_eq!(
             some.lead,
-            "12 found, outside the Profile, 4 in other languages, 1 already refused"
+            "12 found, outside the profile, 4 in other languages, 1 already refused"
         );
 
         let mut one = missed(3, vec![cause(RuledOut::NoLevel, None, 3)]);
         one.write_words();
-        assert_eq!(one.lead, "3 found, outside the Profile", "no Profile id");
+        assert_eq!(one.lead, "3 found, outside the profile", "no profile id");
 
         for (ruled_out, rule, words, short) in [
             (
@@ -321,8 +321,8 @@ mod tests {
             (
                 RuledOut::NoLevel,
                 None,
-                "found, outside the Profile",
-                "Outside the Profile",
+                "found, outside the profile",
+                "Outside the profile",
             ),
             (
                 RuledOut::NotUpgrade,
@@ -346,7 +346,7 @@ mod tests {
                 RuledOut::Rules,
                 Some("title_match"),
                 "for another show or film",
-                "Other Title",
+                "Other title",
             ),
             (
                 RuledOut::Rules,
@@ -380,11 +380,11 @@ mod tests {
         for (packs, lead) in [
             (
                 1,
-                "3 found, outside the Profile, 1 season pack, 1 episode missing",
+                "3 found, outside the profile, 1 season pack, 1 episode missing",
             ),
             (
                 2,
-                "3 found, outside the Profile, 2 season packs, 1 episode missing",
+                "3 found, outside the profile, 2 season packs, 1 episode missing",
             ),
         ] {
             let mut missed = missed(

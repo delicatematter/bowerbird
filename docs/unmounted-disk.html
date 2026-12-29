@@ -63,9 +63,9 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 </head>
 <body>
 <h1>When a disk is not mounted</h1>
-<p>A Media path that is not loaded is a mistake, never a deletion. Until it is back, Bowerbird reads it, changes nothing there, and downloads nothing new for it.</p>
+<p>A media path that is not loaded is a mistake, never a deletion. Until it is back, Bowerbird reads it, changes nothing there, and downloads nothing new for it.</p>
 <div class="day" tabindex="0" role="region" aria-label="One day with a disk gone">
-<svg viewBox="0 0 1080 356" role="img" aria-label="One day with a disk gone. Until the first check, all goes on. From then until the disk returns, scans mark nothing gone, no download starts, a finished download waits, deletes and replaces are refused, and one Warning is open. The first scan after its return finds the disk, the download is placed and the Warning closes. Each film or show passed over is searched by the next daily search_again run.">
+<svg viewBox="0 0 1080 356" role="img" aria-label="One day with a disk gone. Until the first check, all goes on. From then until the disk returns, scans mark nothing gone, no download starts, a finished download waits, deletes and replaces are refused, and one warning is open. The first scan after its return finds the disk, the download is placed and the warning closes. Each film or show passed over is searched by the next daily search_again run.">
 <path d="M160 30V356" class="tick"/><text x="160" y="20" class="when">Disk goes</text>
 <path d="M300 30V356" class="tick"/><text x="300" y="20" class="when">+15 min</text>
 <path d="M430 30V356" class="tick"/><text x="430" y="20" class="when">+1 h</text>
@@ -83,7 +83,7 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <rect x="160" y="108" width="266" height="52" class="n"/>
 <text x="172" y="130" class="on-n main">Read as usual</text><text x="172" y="147" class="on-n">A download may start on the last answer</text>
 <rect x="430" y="108" width="466" height="52" class="h"/>
-<text x="442" y="130" class="on-h main">No download starts for this Media path</text><text x="442" y="147" class="on-h">Each film or show passed over is marked search_again</text>
+<text x="442" y="130" class="on-h main">No download starts for this media path</text><text x="442" y="147" class="on-h">Each film or show passed over is marked search_again</text>
 <rect x="900" y="108" width="176" height="52" class="g"/>
 <text x="912" y="130" class="on-g main">Read as usual</text><text x="912" y="147" class="on-g">Marked: next daily search</text>
 <text x="0" y="201" class="lane">A download</text>
@@ -102,16 +102,16 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <rect x="160" y="294" width="266" height="52" class="n"/>
 <text x="172" y="325" class="on-n main">None yet</text>
 <rect x="430" y="294" width="466" height="52" class="h"/>
-<text x="442" y="316" class="on-h main">One open Warning: Media path not loaded</text><text x="442" y="333" class="on-h">Raised by the first scan, placing or download start that finds the disk gone</text>
+<text x="442" y="316" class="on-h main">One open warning: Media path not loaded</text><text x="442" y="333" class="on-h">Raised by the first scan, placing or download start that finds the disk gone</text>
 <rect x="900" y="294" width="176" height="52" class="g"/>
 <text x="912" y="325" class="on-g main">Closed</text>
 </svg>
 </div>
-<p class="note">A Media path at <code>/media/films</code>, last looked at just before its disk goes. A download for it finishes an hour later. Schedules are the defaults.</p>
+<p class="note">A media path at <code>/media/films</code>, last looked at just before its disk goes. A download for it finishes an hour later. Schedules are the defaults.</p>
 <section>
 <h2>Loaded</h2>
 <table>
-<thead><tr><th scope="col">The Media path</th><th scope="col">Is</th></tr></thead>
+<thead><tr><th scope="col">The media path</th><th scope="col">Is</th></tr></thead>
 <tbody>
 <tr><th scope="row">Its folder is missing, does not read, or gives no answer in 30 seconds</th><td>Not loaded</td></tr>
 <tr><th scope="row">Its folder reads, and one media file recorded there is on the disk</th><td>Loaded</td></tr>
@@ -141,14 +141,14 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <table>
 <thead><tr><th scope="col">What</th><th scope="col">Is</th></tr></thead>
 <tbody>
-<tr><th scope="row">Files in the Media path</th><td>Never written, moved, replaced, deleted or marked gone</td></tr>
-<tr><th scope="row">Its films and shows</th><td>Still in the Library, their files read not found, unless the folder is there but does not read</td></tr>
+<tr><th scope="row">Files in the media path</th><td>Never written, moved, replaced, deleted or marked gone</td></tr>
+<tr><th scope="row">Its films and shows</th><td>Still in the library, their files read not found, unless the folder is there but does not read</td></tr>
 <tr><th scope="row">A request</th><td>Reads Not loaded</td></tr>
-<tr><th scope="row">A Release in a feed</th><td>Not taken; the film or show is marked <code>search_again</code></td></tr>
+<tr><th scope="row">A release in a feed</th><td>Not taken; the film or show is marked <code>search_again</code></td></tr>
 <tr><th scope="row">A search a person or an agent asks for</th><td>Answers <code>not_loaded</code> and searches nothing</td></tr>
 <tr><th scope="row">A download already running</th><td>Finishes, then waits in the client</td></tr>
-<tr><th scope="row">Other Media paths</th><td>Work as usual</td></tr>
-<tr><th scope="row">The Warning</th><td>One, <b>Media path not loaded</b>, naming the path, with <b>The files are really gone</b> when the folder reads, else Scan</td></tr>
+<tr><th scope="row">Other media paths</th><td>Work as usual</td></tr>
+<tr><th scope="row">The warning</th><td>One, <b>Media path not loaded</b>, naming the path, with <b>The files are really gone</b> when the folder reads, else Scan</td></tr>
 </tbody>
 </table>
 </section>
@@ -157,8 +157,8 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <table class="steps">
 <thead><tr><th scope="col">Step</th><th scope="col">What happens</th></tr></thead>
 <tbody>
-<tr><th scope="row">1</th><td>The Media path is scanned: when Bowerbird starts, when <code>library_scan</code> is due (every 6 hours by default), or when a person or an agent asks for a scan. Nothing else closes the Warning or lets a download go there</td></tr>
-<tr><th scope="row">2</th><td>The scan finds a recorded file: the Media path is loaded, and the Warning closes</td></tr>
+<tr><th scope="row">1</th><td>The media path is scanned: when Bowerbird starts, when <code>library_scan</code> is due (every 6 hours by default), or when a person or an agent asks for a scan. Nothing else closes the warning or lets a download go there</td></tr>
+<tr><th scope="row">2</th><td>The scan finds a recorded file: the media path is loaded, and the warning closes</td></tr>
 <tr><th scope="row">3</th><td>Each download that waited is placed</td></tr>
 <tr><th scope="row">4</th><td>The next <code>search_again</code> run, once a day by default and no sooner than an hour after Bowerbird starts, searches for each film or show marked. The mark goes once every tracker asked has answered</td></tr>
 </tbody>
@@ -173,8 +173,8 @@ code { font: 13px/1.5 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospac
 <tr><th scope="row">Loaded, and nothing asks</th><td>Nothing</td></tr>
 <tr><th scope="row">Loaded, and something asks</th><td>One file: the recorded file found last</td></tr>
 <tr><th scope="row">That file is not there</th><td>The other recorded files, until one is found</td></tr>
-<tr><th scope="row">Not loaded</th><td>Nothing until the next scan, except when a file is to be placed, deleted, replaced or moved on any Media path: then the folder is read again</td></tr>
-<tr><th scope="row">A scan</th><td>The whole Media path, every 6 hours by default</td></tr>
+<tr><th scope="row">Not loaded</th><td>Nothing until the next scan, except when a file is to be placed, deleted, replaced or moved on any media path: then the folder is read again</td></tr>
+<tr><th scope="row">A scan</th><td>The whole media path, every 6 hours by default</td></tr>
 </tbody>
 </table>
 </section>

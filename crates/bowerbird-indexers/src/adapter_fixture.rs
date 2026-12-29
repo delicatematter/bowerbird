@@ -72,17 +72,17 @@ impl JsonSchema for FixtureName {
     }
 }
 
-/// Unset: no error, no failure thrown, and at most half a Listing page's Listings dropped.
+/// Unset: no error, no failure thrown, and at most half a listing page's listings dropped.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FixtureExpect {
     /// The failure thrown, e.g. `signed_out` for a wrong-password page.
     Failure(String),
-    /// A Listing page with at least this many Listings.
+    /// A listing page with at least this many listings.
     AtLeast(u32),
 }
 
-/// A Recorded response kept with an Adapter, and what it should yield.
+/// A recorded response kept with an adapter, and what it should yield.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct AdapterFixture {
     pub name: FixtureName,
@@ -92,7 +92,7 @@ pub struct AdapterFixture {
     pub expect: Option<FixtureExpect>,
     /// RFC 3339, UTC.
     pub kept_at: String,
-    /// Absent for one that came with the Adapter.
+    /// Absent for one that came with the adapter.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<CallerName>,
 }
@@ -320,7 +320,7 @@ fn check_keys(response: &SiteResponse, plain: &[String]) -> Result<(), Operation
     }
     Err(
         OperationError::new(ErrorKind::InvalidInput, message).with_hint(
-            "replace each with SCRUBBED, or name its query parameter in the Adapter's plain_params",
+            "replace each with SCRUBBED, or name its query parameter in the adapter's plain_params",
         ),
     )
 }
@@ -390,7 +390,7 @@ pub fn delete_fixtures(c: &Connection, adapter: &AdapterId) -> Result<(), StoreE
 }
 
 fn no_adapter(adapter: &AdapterId) -> OperationError {
-    OperationError::new(ErrorKind::NotFound, format!("no Adapter {adapter}"))
+    OperationError::new(ErrorKind::NotFound, format!("no adapter {adapter}"))
         .with_hint("adapter_list shows them")
 }
 
@@ -437,9 +437,9 @@ pub(crate) async fn fixtures(
 pub enum FixtureSource {
     /// An entry of `indexer_response`; `index` 0 is the newest.
     Recent { indexer_id: IndexerId, index: usize },
-    /// A Site response written by hand.
+    /// A site response written by hand.
     Response(RecordedResponse),
-    /// Another Adapter's fixture, with its `expect` unless one is given.
+    /// Another adapter's fixture, with its `expect` unless one is given.
     Fixture {
         adapter: AdapterId,
         name: FixtureName,
@@ -473,9 +473,9 @@ pub struct AdapterFixtureKeep {
 
 impl Operation for AdapterFixtureKeep {
     const NAME: &'static str = "adapter_fixture_keep";
-    const DESCRIPTION: &'static str = "Keep a Site response as a fixture of an Adapter, \
+    const DESCRIPTION: &'static str = "Keep a site response as a fixture of an adapter, \
         with what it should yield. Refused while the response holds a cookie or a run of 16 or \
-        more letters and digits that looks like a key, outside a query parameter the Adapter's \
+        more letters and digits that looks like a key, outside a query parameter the adapter's \
         `plain_params` names; the refusal says where, never the value.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = AdapterFixtureKeepInput;
@@ -515,7 +515,7 @@ impl Operation for AdapterFixtureKeep {
                 let Some(found) = found else {
                     return Err(OperationError::new(
                         ErrorKind::NotFound,
-                        format!("no fixture {from_name} of Adapter {from}"),
+                        format!("no fixture {from_name} of adapter {from}"),
                     )
                     .with_hint("adapter_fixture_list names them"));
                 };
@@ -584,7 +584,7 @@ pub struct AdapterFixtureRemove {
 
 impl Operation for AdapterFixtureRemove {
     const NAME: &'static str = "adapter_fixture_remove";
-    const DESCRIPTION: &'static str = "Remove a fixture of an Adapter.";
+    const DESCRIPTION: &'static str = "Remove a fixture of an adapter.";
     const CLASS: ToolClass = ToolClass::Settings;
     const DESTRUCTIVE: bool = true;
     type Input = AdapterFixtureInput;
@@ -603,7 +603,7 @@ impl Operation for AdapterFixtureRemove {
         if !deleted {
             return Err(OperationError::new(
                 ErrorKind::NotFound,
-                format!("no fixture {name} of Adapter {adapter}"),
+                format!("no fixture {name} of adapter {adapter}"),
             )
             .with_hint("adapter_fixture_list names them"));
         }
@@ -629,7 +629,7 @@ pub struct AdapterFixtureList {
 
 impl Operation for AdapterFixtureList {
     const NAME: &'static str = "adapter_fixture_list";
-    const DESCRIPTION: &'static str = "An Adapter's fixtures, each a Site response with what it \
+    const DESCRIPTION: &'static str = "An adapter's fixtures, each a site response with what it \
         should yield.";
     const READ_ONLY: bool = true;
     type Input = AdapterFixtureListInput;
@@ -712,7 +712,7 @@ mod tests {
         assert_eq!(
             expect("example-form", "search-show"),
             Some(FixtureExpect::AtLeast(2)),
-            "its Listings"
+            "its listings"
         );
         assert_eq!(
             expect("example-form", "feed-empty"),

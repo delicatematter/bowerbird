@@ -55,7 +55,7 @@ pub struct FolderList {
 impl Operation for FolderList {
     const NAME: &'static str = "folder_list";
     const DESCRIPTION: &'static str = "The folders in a folder on Bowerbird's server, to find \
-        one for a Media path. Names no files, none of Bowerbird's own folders, and at `/` none of \
+        one for a media path. Names no files, none of Bowerbird's own folders, and at `/` none of \
         the system's.";
     const READ_ONLY: bool = true;
     type Input = FolderListInput;
@@ -245,7 +245,7 @@ mod tests {
             .with("the cache folder", at("cache"))
             .with("the secrets folder", at("secrets"))
             .with("the key folder", at("not-made-yet"))
-            .with("the Config folder", at("state/config"));
+            .with("the config folder", at("state/config"));
         for (case, path, items) in [
             ("links to one too", dir.path().into(), json!(["films"])),
             ("only the name is the same", at("films"), json!(["cache"])),

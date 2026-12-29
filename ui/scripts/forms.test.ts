@@ -9,14 +9,14 @@ const library = [
   { id: "films", path: "/media/films" },
 ];
 
-test("adding a Media path puts it last and leaves the others as they were", () => {
+test("adding a media path puts it last and leaves the others as they were", () => {
   assert.deepEqual(put(library, { id: "archive", path: "/media/archive" }), [
     ...library,
     { id: "archive", path: "/media/archive" },
   ]);
 });
 
-test("saving an edited Media path keeps its place", () => {
+test("saving an edited media path keeps its place", () => {
   assert.deepEqual(put(library, { id: "standup", path: "/media/comedy" }), [
     { id: "standup", path: "/media/comedy" },
     { id: "films", path: "/media/films" },

@@ -6,12 +6,12 @@
   },
   {
     "file": "src/hints.ts",
-    "text": "A film or show goes to the first Media path in this order whose Tags it has. The last one for films and the last one for shows take the rest: Any.",
-    "reason": "The one place that says how the order of the Media paths decides, and what Any means."
+    "text": "A film or show goes to the first media path in this order whose tags it has. The last one for films and the last one for shows take the rest: Any.",
+    "reason": "The one place that says how the order of the media paths decides, and what Any means."
   },
   {
     "file": "src/hints.ts",
-    "text": "Cross-seeds new downloads from your other Trackers to this one: some sites count each one as a full download.",
+    "text": "Cross-seeds new downloads from your other trackers to this one: some sites count each one as a full download.",
     "reason": "Which way it goes, and what the site counts: a person must know both before turning this on."
   },
   {
@@ -27,11 +27,11 @@
   {
     "file": "src/scan.tsx",
     "text": "The files are really gone, mark them…",
-    "reason": "The one answer that lets a scan mark every file of a Media path gone."
+    "reason": "The one answer that lets a scan mark every file of a media path gone."
   },
   {
     "file": "src/scan.tsx",
-    "text": "Each raises a File gone Warning",
+    "text": "Each raises a File gone warning",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
@@ -61,12 +61,12 @@
   },
   {
     "file": "src/download-client.ts",
-    "text": "1 finished download not in the Library yet stays x .",
+    "text": "1 finished download not in the library yet stays x .",
     "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
   },
   {
     "file": "src/download-client.ts",
-    "text": "x finished downloads not in the Library yet stay x .",
+    "text": "x finished downloads not in the library yet stay x .",
     "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
   },
   {
@@ -76,7 +76,7 @@
   },
   {
     "file": "src/download-client.ts",
-    "text": "In Shadow, Bowerbird does not queue x again.",
+    "text": "In shadow, Bowerbird does not queue x again.",
     "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
   },
   {
@@ -86,8 +86,8 @@
   },
   {
     "file": "src/pages/Warnings.tsx",
-    "text": "Its Want is canceled",
-    "reason": "A destructive action's consequence, in the Title page's own words."
+    "text": "Its want is canceled",
+    "reason": "A destructive action's consequence, in the title page's own words."
   },
   {
     "file": "src/pages/Warnings.tsx",
@@ -98,26 +98,6 @@
     "file": "src/words.ts",
     "text": "x instead of x",
     "reason": "Two values, a length found and the one listed: which is which reads at once."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "No title",
-    "reason": "The file's name holds no title, not a Title."
-  },
-  {
-    "file": "scripts/tooltips.json",
-    "text": "The lowest level Bowerbird writes to its own log.",
-    "reason": "A log level, not a Profile's Level."
-  },
-  {
-    "file": "scripts/tooltips.json",
-    "text": "How long without a find before asking if you still want it.",
-    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
-  },
-  {
-    "file": "scripts/tooltips.json",
-    "text": "`[form]` when the site wants a user name and password.",
-    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
   },
   {
     "file": "scripts/tooltips.json",
@@ -151,22 +131,12 @@
   },
   {
     "file": "src/hints.ts",
-    "text": "Asks if you still want something not found for this long.",
-    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
-  },
-  {
-    "file": "src/hints.ts",
-    "text": "Checks each Tracker's newest Releases for what you want.",
-    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
-  },
-  {
-    "file": "src/hints.ts",
-    "text": "Refuses a Release whose name is none of the Title's names, even when the Tracker's id matches.",
+    "text": "Refuses a release whose name is none of the title's names, even when the tracker's id matches.",
     "reason": "This hint needs the longer text to be clear."
   },
   {
     "file": "src/hints.ts",
-    "text": "Refuses a Release named only in a language that is not the Title's, one of yours or English.",
+    "text": "Refuses a release named only in a language that is not the title's, one of yours or English.",
     "reason": "This hint needs the longer text to be clear."
   },
   {
@@ -207,77 +177,67 @@
   {
     "file": "src/banner-lines.ts",
     "text": "x does not load, so it is not used: x x",
-    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; the reason follows as Config words it."
+    "reason": "A hard error banner: what is wrong and what it stops, as a sentence; the reason follows as config words it."
   },
   {
     "file": "src/hard-errors.tsx",
     "text": "The download client is not available",
-    "reason": "A Hard error banner: what is wrong, as a sentence; \"No Tracker on\" was not understood."
+    "reason": "A hard error banner: what is wrong, as a sentence; \"No tracker on\" was not understood."
   },
   {
     "file": "src/hard-errors.tsx",
     "text": "The download client is not answering",
-    "reason": "A Hard error banner: what is wrong, as a sentence; \"No Tracker on\" was not understood."
+    "reason": "A hard error banner: what is wrong, as a sentence; \"No tracker on\" was not understood."
   },
   {
     "file": "src/hard-errors.tsx",
-    "text": "No Media path can be written to, so nothing can be added to the Library",
-    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+    "text": "No media path can be written to, so nothing can be added to the library",
+    "reason": "A hard error banner: what is wrong and what it stops, as a sentence; \"No tracker on\" was not understood."
   },
   {
     "file": "src/hard-errors.tsx",
-    "text": "No Media path is set, so nothing can be added to the Library",
-    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+    "text": "No media path is set, so nothing can be added to the library",
+    "reason": "A hard error banner: what is wrong and what it stops, as a sentence; \"No tracker on\" was not understood."
   },
   {
     "file": "src/hard-errors.tsx",
-    "text": "No Media path takes x , so none can be added to the Library",
-    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence."
+    "text": "No media path takes x , so none can be added to the library",
+    "reason": "A hard error banner: what is wrong and what it stops, as a sentence."
   },
   {
     "file": "src/hard-errors.tsx",
-    "text": "No Tracker is working, so nothing can be searched",
-    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+    "text": "No tracker is working, so nothing can be searched",
+    "reason": "A hard error banner: what is wrong and what it stops, as a sentence; \"No tracker on\" was not understood."
   },
   {
     "file": "src/hard-errors.tsx",
-    "text": "No Tracker is turned on, so nothing can be searched",
-    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+    "text": "No tracker is turned on, so nothing can be searched",
+    "reason": "A hard error banner: what is wrong and what it stops, as a sentence; \"No tracker on\" was not understood."
   },
   {
     "file": "src/words.ts",
     "text": "Nothing is searched or replaced.",
-    "reason": "The words of the agreed Library search design."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "Search library",
-    "reason": "The words of the agreed Library search design."
+    "reason": "The words of the agreed library search design."
   },
   {
     "file": "src/words.ts",
     "text": "Library search is running",
-    "reason": "The words of the agreed Library search design."
+    "reason": "The words of the agreed library search design."
   },
   {
     "file": "src/words.ts",
     "text": "Library search is done",
-    "reason": "The words of the agreed Library search design."
+    "reason": "The words of the agreed library search design."
   },
   {
     "file": "src/words.ts",
     "text": "'s daily search limit is used up",
-    "reason": "The words of the agreed Library search design."
+    "reason": "The words of the agreed library search design."
   },
   {
     "file": "src/words.ts",
     "text": "x until x",
-    "reason": "The words of the agreed Library search design."
-  },
-  {
-    "file": "src/pages/TrackerPage.tsx",
-    "text": "Only for following tags",
-    "reason": "The agreed words for this switch."
+    "reason": "The words of the agreed library search design."
   },
   {
     "file": "src/hints.ts",
@@ -286,38 +246,28 @@
   },
   {
     "file": "src/words.ts",
-    "text": "its Want is canceled",
-    "reason": "The words of the agreed Title page design."
+    "text": "its want is canceled",
+    "reason": "The words of the agreed title page design."
   },
   {
     "file": "src/words.ts",
     "text": "Another disk, so each file is copied",
-    "reason": "The words of the agreed Title page design."
+    "reason": "The words of the agreed title page design."
   },
   {
     "file": "src/words.ts",
     "text": "Same disk, so nothing is copied",
-    "reason": "The words of the agreed Title page design."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "Digital release",
-    "reason": "A film's release date, not a Release."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "Disc release",
-    "reason": "A film's release date, not a Release."
+    "reason": "The words of the agreed title page design."
   },
   {
     "file": "src/words.ts",
     "text": "A better file is downloading",
-    "reason": "The Title page's heading as designed."
+    "reason": "The title page's heading as designed."
   },
   {
     "file": "src/words.ts",
     "text": "Better files are downloading",
-    "reason": "The Title page's heading as designed."
+    "reason": "The title page's heading as designed."
   },
   {
     "file": "src/pages/ImportStep.tsx",
@@ -326,7 +276,7 @@
   },
   {
     "file": "src/pages/ImportStep.tsx",
-    "text": "You start in Shadow Mode: Bowerbird picks Releases and downloads nothing until you turn it off in the last step.",
+    "text": "You start in shadow mode: Bowerbird picks releases and downloads nothing until you turn it off in the last step.",
     "reason": "Setup's first step welcomes a person and says what it does (BEHAVIORS.md 8.12)."
   },
   {
@@ -336,7 +286,7 @@
   },
   {
     "file": "src/pages/Onboarding.tsx",
-    "text": "Bowerbird downloads what is missing, and replaces a file when a better Release turns up.",
+    "text": "Bowerbird downloads what is missing, and replaces a file when a better release turns up.",
     "reason": "Setup's last step says what its two buttons choose between (BEHAVIORS.md 8.12)."
   },
   {
@@ -347,32 +297,22 @@
   {
     "file": "src/switch-active.ts",
     "text": "Switching also downloads missing files for x .",
-    "reason": "What each choice does with the files of many Titles (BEHAVIORS.md 5.13)."
+    "reason": "What each choice does with the files of many titles (BEHAVIORS.md 5.13)."
   },
   {
     "file": "src/switch-active.ts",
     "text": "Upgrade x . Searches will be spaced out",
-    "reason": "What each choice does with the files of many Titles (BEHAVIORS.md 5.13)."
+    "reason": "What each choice does with the files of many titles (BEHAVIORS.md 5.13)."
   },
   {
     "file": "src/switch-active.ts",
-    "text": "Do nothing. Upgrades may happen over time as Trackers receive new uploads",
-    "reason": "What each choice does with the files of many Titles (BEHAVIORS.md 5.13)."
+    "text": "Do nothing. Upgrades may happen over time as trackers receive new uploads",
+    "reason": "What each choice does with the files of many titles (BEHAVIORS.md 5.13)."
   },
   {
     "file": "src/words.ts",
     "text": "Files will be copied and take their space twice.",
-    "reason": "What saving the typed Media path costs, shown before a person saves it."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "Not imported: tests a quality profile",
-    "reason": "Names Radarr's and Sonarr's own quality profile, which is no Profile here."
-  },
-  {
-    "file": "src/tag-menu.tsx",
-    "text": "Type your tag or choose",
-    "reason": "The one line that says a person can type a Tag of their own over the list. It is in plain sentence case, a capital only at its start."
+    "reason": "What saving the typed media path costs, shown before a person saves it."
   },
   {
     "file": "src/words.ts",
@@ -398,5 +338,15 @@
     "file": "src/words.ts",
     "text": "Kept. No automation marks it for cleanup again.",
     "reason": "What Keep did, for good, in the one row that says it."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Already in the library or on Wants",
+    "reason": "Wants is the page's name, as its menu entry reads."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Not imported: does not start with Title (Year)",
+    "reason": "Title (Year) is the pattern of a file name, as it is written there."
   }
 ]

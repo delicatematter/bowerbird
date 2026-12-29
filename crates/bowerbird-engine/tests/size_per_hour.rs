@@ -5,7 +5,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Library files"
+    reason = "tests lay out their own library files"
 )]
 
 use crate::common;
@@ -54,7 +54,7 @@ async fn a_release_for_other_episodes_reads_its_own_size_per_hour() {
         .await
         .unwrap();
     let jobs = rig.engine.search_title(want.title.id).await.unwrap();
-    assert_eq!(jobs.len(), 1, "one Job for episodes 1 to 3");
+    assert_eq!(jobs.len(), 1, "one job for episodes 1 to 3");
     rig.engine.tick_at(now()).await.unwrap();
     let output = rig.job_output(&rig.engine, &jobs[0]).await;
     let of = |name: &str| {
@@ -133,7 +133,7 @@ async fn a_pack_taken_for_two_of_ten_episodes_gives_each_file_a_tenth() {
     assert_eq!(
         jobs.len(),
         2,
-        "one Job for episodes 9 and 10, one for the rest"
+        "one job for episodes 9 and 10, one for the rest"
     );
     rig.engine.tick_at(now()).await.unwrap();
     assert_eq!(rig.taken(), [pack], "the pack is grabbed");

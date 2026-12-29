@@ -103,37 +103,37 @@ impl Worked {
     }
 }
 
-/// An Indexer's Feed in `feed_list`.
+/// An indexer's feed in `feed_list`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Feed {
     pub indexer_id: IndexerId,
-    /// Whether the `new_releases` Schedule follows it: without one, only an ask or a first search asks the
-    /// Indexer.
+    /// Whether the `new_releases` schedule follows it: without one, only an ask or a first search asks the
+    /// indexer.
     pub has_feed: bool,
     /// RFC 3339, UTC.
     pub polled_at: Option<String>,
     /// Why the last poll failed.
     pub error: Option<String>,
     /// RFC 3339, UTC: when the daily quota that refused the last poll resets; null when none
-    /// did. The Feed waits for it, which is no failure.
+    /// did. The feed waits for it, which is no failure.
     pub quota_resets_at: Option<String>,
     /// RFC 3339, UTC: when the pause or pace that held back the last poll ends; null when none
-    /// did. The Feed waits for it, which is no failure.
+    /// did. The feed waits for it, which is no failure.
     pub waits_until: Option<String>,
-    /// Why the Indexer is failing, for any cause.
+    /// Why the indexer is failing, for any cause.
     pub failing: Option<String>,
-    /// RFC 3339, UTC: since when its Feed polls and searches have gone unanswered; null
+    /// RFC 3339, UTC: since when its feed polls and searches have gone unanswered; null
     /// once one answers.
     pub unanswered_since: Option<String>,
-    /// RFC 3339, UTC: when a Feed poll, search or link last worked; null while none has.
+    /// RFC 3339, UTC: when a feed poll, search or link last worked; null while none has.
     pub worked_at: Option<String>,
-    /// New Releases the last poll read, and how many of those started a Job.
+    /// New releases the last poll read, and how many of those started a job.
     pub seen: u32,
     pub matched: u32,
-    /// Listings the last poll's contract check dropped, by reason; an Adapter that drops
+    /// Listings the last poll's contract check dropped, by reason; an adapter that drops
     /// many is out of step with its site.
     pub dropped: Dropped,
-    /// Whether the last poll that read the Feed may have missed Releases: it could not page back
+    /// Whether the last poll that read the feed may have missed releases: it could not page back
     /// to the newest one of the poll before, and moved on.
     pub gap_open: bool,
     /// RFC 3339, UTC.
@@ -525,7 +525,7 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(asked, 2, "stops on the page with the Cursor");
+        assert_eq!(asked, 2, "stops on the page with the cursor");
         assert!(read.reached);
         assert_eq!(names(&read), ["f", "e", "d"]);
     }

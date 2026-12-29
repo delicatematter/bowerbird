@@ -11,37 +11,37 @@ const adapter = (id: string, name: string | null, variables: Variable[] = [], ur
 
 const KEY = adapter(
   "key",
-  "Key Site",
+  "Key site",
   [
     secret("api_key", { label: "API Key", help: "On the account page." }),
-    { name: "key_header", label: "Key Header Name", example: "X-Api-Key" },
+    { name: "key_header", label: "Key header Name", example: "X-Api-Key" },
     { name: "key_in", label: "Key In", choices: ["header", "query"], optional: true },
     { name: "path", label: "Path", default: "api" },
     secret("passkey", { optional: true }),
   ],
   null,
 );
-const FORM = adapter("form", "Form Site", [secret("user"), secret("password")]);
+const FORM = adapter("form", "Form site", [secret("user"), secret("password")]);
 
 const FIELDS = [{ key: "url" }, { key: "variables", shape: "map", item: { key: "", shape: "text" } }, { key: "*", shape: "secret" }] as Field[];
 
-test("each named Adapter is offered, used or not", () => {
+test("each named adapter is offered, used or not", () => {
   const used = { ...FORM, used_by: ["mine"] };
   assert.deepEqual(offeredAdapters([KEY, used, adapter("raw", null)]), [KEY, used]);
 });
 
-test("a picked Adapter becomes a Tracker at its address with each Secret it needs left to fill in", () => {
+test("a picked adapter becomes a tracker at its address with each secret it needs left to fill in", () => {
   assert.deepEqual(newTracker(FORM), { adapter: "form", url: "https://form.example", user: "", password: "" });
   assert.deepEqual(newTracker(KEY, "Mine"), { adapter: "key", name: "Mine", url: "", api_key: "" });
 });
 
-test("a Tracker has a row for each variable, then one for each value its Adapter no longer reads", () => {
+test("a tracker has a row for each variable, then one for each value its adapter no longer reads", () => {
   const item = { adapter: "key", enabled: true, variables: { path: "v2", zone: "UTC" }, cookie: "tracker.key.cookie" };
   assert.deepEqual(
     variableRows(FIELDS, KEY.variables, item).map(({ field, label, help }) => [field.key, field.shape, field.required, field.default, label, help]),
     [
       ["api_key", "secret", true, undefined, "API Key", "On the account page."],
-      ["variables.key_header", "text", true, null, "Key Header Name", undefined],
+      ["variables.key_header", "text", true, null, "Key header Name", undefined],
       ["variables.key_in", "choice", false, null, "Key In", undefined],
       ["variables.path", "text", true, "api", "Path", undefined],
       ["passkey", "secret", false, undefined, "passkey", undefined],
@@ -57,15 +57,15 @@ test("what the site says by itself has no row, a stored value of it neither", ()
   assert.ok(rows.every(({ field }) => field.key !== "variables.film_by"));
 });
 
-test("only a value the Adapter does not name is unread", () => {
+test("only a value the adapter does not name is unread", () => {
   assert.deepEqual(["url", "adapter", "seeding.enabled", "rate_limit.calls", "api_key", "variables.path", "cookie", "variables.api_key"].filter((key) => isUnread(key, KEY.variables)), ["cookie", "variables.api_key"]);
 });
 
-test("a removed Tracker's id is not given again while its Secret is kept", () => {
+test("a removed tracker's id is not given again while its secret is kept", () => {
   assert.equal(newTrackerId("", "key", idsWithSecrets(["tracker.key.api_key", "tmdb.api_key"])), "key-2");
 });
 
-test("a variable emptied is left out, a Secret it needs is not", () => {
+test("a variable emptied is left out, a secret it needs is not", () => {
   const written = (key: string, value: unknown) => variableValue(key, value, KEY.variables);
   assert.equal(written("variables.path", ""), undefined);
   assert.equal(written("variables.key_in", null), undefined);
@@ -76,7 +76,7 @@ test("a variable emptied is left out, a Secret it needs is not", () => {
   assert.deepEqual([null, ""].map((value) => variableValue("api_key", value, keyless)), [undefined, ""], "none, and one to come");
 });
 
-test("a switched Tracker keeps what both Adapters ask for, and drops the rest", () => {
+test("a switched tracker keeps what both adapters ask for, and drops the rest", () => {
   const saved = { adapter: "key", name: "Mine", url: "https://a.example", api_key: "tracker.a.api_key", variables: { path: "v2", key_header: "X-Key" } };
   const copy = adapter("copy", "Copy", [secret("api_key"), secret("extra"), { name: "path", label: "Path", default: "api" }]);
   assert.deepEqual(switchedAdapter(saved, copy), {
@@ -90,14 +90,14 @@ test("switching away and back in one draft brings the saved values back", () => 
   assert.deepEqual(switchedAdapter(switchedAdapter(saved, FORM, saved), KEY, saved), saved);
 });
 
-test("a new Tracker's id is its name's, else its Adapter's, and never one in use", () => {
-  assert.equal(newTrackerId("Café Tracker (HD)", "key", []), "cafe-tracker-hd");
+test("a new tracker's id is its name's, else its adapter's, and never one in use", () => {
+  assert.equal(newTrackerId("Café tracker (HD)", "key", []), "cafe-tracker-hd");
   assert.equal(newTrackerId("", "key", []), "key");
   assert.equal(newTrackerId("日本", "key", ["key", "key-2"]), "key-3");
   assert.equal(newTrackerId("New", "key", []), "new-2");
 });
 
-test("a Tracker named after its Secrets were typed takes them along", () => {
+test("a tracker named after its secrets were typed takes them along", () => {
   const item = { adapter: "key", api_key: "tracker.key.api_key", passkey: "tracker.other.passkey" };
   assert.deepEqual(renamedTracker(item, "key", "mine"), { adapter: "key", api_key: "tracker.mine.api_key", passkey: "tracker.other.passkey" });
   assert.deepEqual(renamedSecrets({ "tracker.key.api_key": "typed", "tracker.key-2.api_key": "other" }, "key", "mine"), [
@@ -105,7 +105,7 @@ test("a Tracker named after its Secrets were typed takes them along", () => {
   ]);
 });
 
-test("a test of a Tracker takes the typed Secrets it names, and no other", () => {
+test("a test of a tracker takes the typed secrets it names, and no other", () => {
   const item = { adapter: "quay", api_key: "tracker.quay.api_key" };
   assert.deepEqual(secretsOf(item, { "tracker.quay.api_key": "k", "tracker.quay.cookie": "c" }), { "tracker.quay.api_key": "k" });
 });

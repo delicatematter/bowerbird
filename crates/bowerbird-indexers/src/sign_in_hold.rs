@@ -24,12 +24,12 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// A Sign-in hold: why no form sign-in is tried, and since when.
+/// A sign-in hold: why no form sign-in is tried, and since when.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SignInHold {
     pub since: String,
     pub why: HoldWhy,
-    /// The error each Feed poll and search fails with meanwhile.
+    /// The error each feed poll and search fails with meanwhile.
     pub message: String,
 }
 
@@ -79,7 +79,7 @@ impl SignInHoldRecord {
             (bowerbird_core::blocking(move || hashed::hash(&input)).await?).map_err(|error| {
                 OperationError::new(
                     ErrorKind::Internal,
-                    format!("a Sign-in hold's hash: {error}"),
+                    format!("a sign-in hold's hash: {error}"),
                 )
             })?;
         Ok(Self {

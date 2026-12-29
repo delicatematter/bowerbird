@@ -79,7 +79,7 @@ impl Engine {
                 }
                 // Not through `client_said`, which writes: the tick raises the Warning, and
                 // pages keep the last report with its age.
-                Err(error) => tracing::debug!(%error, "reading running Downloads for open pages"),
+                Err(error) => tracing::debug!(%error, "reading running downloads for open pages"),
             }
             tokio::time::sleep(READ_EVERY).await;
         }
@@ -132,7 +132,7 @@ impl Engine {
                     });
                 }
             }
-            Err(error) => tracing::warn!(%error, "keeping running Downloads' states"),
+            Err(error) => tracing::warn!(%error, "keeping running downloads' states"),
         }
     }
 }

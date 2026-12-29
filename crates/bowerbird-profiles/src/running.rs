@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 pub struct Running {
     /// Whole minutes, like `2h10m`.
     pub length: Span,
-    /// The metadata source did not give it for at least one Part, so a usual length
+    /// The metadata source did not give it for at least one part, so a usual length
     /// stands in.
     pub assumed: bool,
 }

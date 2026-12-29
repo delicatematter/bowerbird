@@ -419,7 +419,7 @@ async fn a_typed_folder_is_checked_before_it_is_taken() {
         ),
         ("movies", 0, 0, Some("none of the files are in this folder")),
         ("movies/gone", 0, 0, Some("no such folder")),
-        ("outside", 0, 0, Some("in no Media path")),
+        ("outside", 0, 0, Some("in no media path")),
     ];
     for (path, found, differ, refused) in cases {
         let looked = world
@@ -676,7 +676,7 @@ async fn with_no_media_path_titles_come_first_and_their_files_once_there_is_one(
         assert_eq!(folders(&state), (json!("/data/movies"), json!(1)));
         assert_eq!(state["unseen"], json!([]), "nothing to look in yet");
         let error = world.call("import_run", json!({})).await.unwrap_err();
-        assert_eq!(error.kind, ErrorKind::Conflict, "still no Media path");
+        assert_eq!(error.kind, ErrorKind::Conflict, "still no media path");
 
         world.libraries.send_replace(saved);
         let confirmed = json!({

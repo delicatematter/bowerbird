@@ -25,8 +25,8 @@ pub struct Part {
     pub id: PartId,
     pub title_id: TitleId,
     pub state: PartState,
-    /// Shows numbered by season; `None` for a film, and for a show Part a scan adopted by
-    /// air date or Absolute number before any match.
+    /// Shows numbered by season; `None` for a film, and for a show part a scan adopted by
+    /// air date or absolute number before any match.
     pub season: Option<u32>,
     pub number: Option<u32>,
     /// An episode's name from the metadata source.
@@ -162,7 +162,7 @@ impl AbsoluteNumbers {
         numbers.dedup_by(|(absolute, at), (kept, first)| {
             let duplicate = absolute == kept;
             if duplicate {
-                tracing::debug!(absolute = *absolute, ?first, dropped = ?at, "two Parts share an Absolute number");
+                tracing::debug!(absolute = *absolute, ?first, dropped = ?at, "two parts share an absolute number");
             }
             duplicate
         });

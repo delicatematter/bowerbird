@@ -3,8 +3,8 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The safety nets against taking another work's Release or file, by the stage they run at.
-/// Each is on by default. Always on, with no key: primary matching (the Tracker's id, the name,
+/// The safety nets against taking another work's release or file, by the stage they run at.
+/// Each is on by default. Always on, with no key: primary matching (the tracker's id, the name,
 /// the year), extras, a video named as another episode, a video with no audio, and one heard
 /// only in languages not taken.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -14,14 +14,14 @@ use serde::{Deserialize, Serialize};
     "refuse_film_under_half_length", "refuse_replacement_of_other_length",
 ]))]
 pub struct MatchingSettings {
-    /// Refuses a name none of the Title's, even with its id.
+    /// Refuses a name none of the title's, even with its id.
     ///
-    /// Compares the Release's name with the Title's names after its id agrees. A Release of
+    /// Compares the release's name with the title's names after its id agrees. A release of
     /// "Quill and Lantern" tagged with the id of "Nora Quill: Paper Harbor" is refused.
     pub refuse_unrelated_name: bool,
     /// Refuses a name in a language that does not count.
     ///
-    /// An alternative name or translation counts in the Title's own language, one on
+    /// An alternative name or translation counts in the title's own language, one on
     /// `engine.languages`, or English. A film named by one alone, with no id, must give its year.
     /// A source may list "Quill & Lantern" as the Spanish name of "Nora Quill: Paper Harbor". It
     /// never names that English film.

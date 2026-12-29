@@ -386,7 +386,7 @@ async fn a_bare_named_file_takes_what_the_source_knows_of_it() {
             });
             let expected = grabbed
                 .map(|(name, ours, at)| (name, (ours && tracker_here).then_some("example"), at));
-            assert_eq!(read, expected, "{file}, its Tracker here: {tracker_here}");
+            assert_eq!(read, expected, "{file}, its tracker here: {tracker_here}");
         }
     }
 }

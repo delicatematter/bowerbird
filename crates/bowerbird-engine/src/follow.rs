@@ -169,7 +169,7 @@ impl FeedPaces for StoredFeedPaces {
                 })
                 .await;
             pace.unwrap_or_else(|error| {
-                tracing::error!(indexer_id = %indexer, %error, "reading a Feed's pace");
+                tracing::error!(indexer_id = %indexer, %error, "reading a feed's pace");
                 None
             })
         })
@@ -199,7 +199,7 @@ impl Engine {
                 Ok(Poll::Paused) => polls.waiting += 1,
                 Err(error) => {
                     polls.failed += 1;
-                    tracing::error!(indexer_id = %id, %error, "following a Feed");
+                    tracing::error!(indexer_id = %id, %error, "following a feed");
                 }
             }
         }
@@ -209,14 +209,14 @@ impl Engine {
             .collect();
         // Like `matched`, before they are marked seen.
         if let Err(error) = self.cross_seeds_in(&unseen, now).await {
-            tracing::error!(%error, "finding cross-seeds in the Feeds' Releases");
+            tracing::error!(%error, "finding cross-seeds in the feeds' releases");
         }
         // Marked seen only once judged, so a failed judgment leaves them for the next poll.
         let matched = match self.judge(unseen, now, Rejects::Keep).await {
             Ok(matched) => matched,
             Err(error) => {
                 polls.failed += u32::try_from(polled.len()).unwrap_or(u32::MAX);
-                tracing::error!(%error, "judging the Feeds' Releases");
+                tracing::error!(%error, "judging the feeds' releases");
                 return polls;
             }
         };
@@ -226,7 +226,7 @@ impl Engine {
                 Ok(()) => polls.read += 1,
                 Err(error) => {
                     polls.failed += 1;
-                    tracing::error!(indexer_id = %id, %error, "following a Feed");
+                    tracing::error!(indexer_id = %id, %error, "following a feed");
                 }
             }
         }
@@ -303,12 +303,12 @@ impl Engine {
             }
             let ended = match (row.quota_resets_at, row.waits_until) {
                 (Some(at), _) => {
-                    tracing::debug!(indexer_id = %id, error = %error.message, "a Feed waits");
+                    tracing::debug!(indexer_id = %id, error = %error.message, "a feed waits");
                     row.error = None;
                     Poll::QuotaSpent(at)
                 }
                 (None, Some(_)) => {
-                    tracing::debug!(indexer_id = %id, error = %error.message, "a Feed waits");
+                    tracing::debug!(indexer_id = %id, error = %error.message, "a feed waits");
                     self.tracker_refused(id, &error.message, now).await;
                     row.error = None;
                     Poll::Paused
@@ -351,7 +351,7 @@ impl Engine {
             reached = read.reached,
             gap,
             long_gap,
-            "read a Feed"
+            "read a feed"
         );
         Ok(Poll::Read(Box::new(Polled {
             indexer_id: id.clone(),
@@ -365,7 +365,7 @@ impl Engine {
     }
 
     async fn poll_failed(&self, id: &IndexerId, error: &OperationError, now: i64) {
-        tracing::warn!(indexer_id = %id, error = %error.message, "polling a Feed");
+        tracing::warn!(indexer_id = %id, error = %error.message, "polling a feed");
         metrics::counter!("bowerbird_new_releases_failures_total", "indexer" => id.to_string())
             .increment(1);
         if let Some(cause) = failing_cause(error) {
@@ -401,7 +401,7 @@ impl Engine {
         row.succeeded_at = Some(now);
         row.gap_opened_at = gap.then_some(now);
         if long_gap {
-            tracing::warn!(indexer_id = %id, pages, "the Feed moved past its Cursor");
+            tracing::warn!(indexer_id = %id, pages, "the feed moved past its cursor");
         }
         // The first poll of an added Tracker, or a long stretch missed: what is missing may be there.
         let rested = (row.missing_searched_at)
@@ -460,9 +460,9 @@ impl Engine {
                 Err(error) => Err(error),
             };
             match judged {
-                Ok(()) => tracing::debug!(%job_id, "judged a placed Job's alternatives"),
+                Ok(()) => tracing::debug!(%job_id, "judged a placed job's alternatives"),
                 Err(error) => {
-                    tracing::error!(%job_id, %error, "judging a placed Job's alternatives");
+                    tracing::error!(%job_id, %error, "judging a placed job's alternatives");
                 }
             }
         }
@@ -512,7 +512,7 @@ impl Engine {
             releases = released,
             targets = targets.targets.len(),
             named = found.len(),
-            "judging the Feeds' new Releases"
+            "judging the feeds' new releases"
         );
         let mut matched = HashSet::new();
         for (index, releases) in found {
@@ -590,7 +590,7 @@ impl Engine {
                 .collect();
             if !still.is_empty() {
                 tracing::info!(title_id = %id, releases = still.len(),
-                    "a Feed named episodes the source does not list");
+                    "a feed named episodes the source does not list");
             }
             self.keep_feed_rejects(&id, still).await;
         }
@@ -659,7 +659,7 @@ impl Engine {
                     let start = vec![(target.title.id.clone(), held.clone(), Asks::Followed)];
                     if self.start_jobs(start, offered).await? > 0 {
                         tracing::info!(title_id = %target.title.id, title = %target.title.name,
-                            parts = ?held, "a Feed offered something wanted");
+                            parts = ?held, "a feed offered something wanted");
                         started.extend(ids);
                     }
                 }
@@ -729,7 +729,7 @@ impl Engine {
                 .await?;
             let Some((title, title_parts, latest)) = moved else {
                 tracing::info!(title_id = %target.title.id, title = %target.title.name,
-                    "a Feed offered something to a running Job");
+                    "a feed offered something to a running job");
                 return Ok(ids);
             };
             // A Job that chose or ended meanwhile keeps its choice.
@@ -739,14 +739,14 @@ impl Engine {
                 && !latest.chosen()
             {
                 tracing::debug!(job_id = %latest.job.id, stage = %latest.job.stage,
-                    "a Feed's offer came after the Job chose; dropped");
+                    "a feed's offer came after the job chose; dropped");
                 return Ok(Vec::new());
             }
             // A Title without a Profile wants nothing.
             let Some(profile_id) = title.profile_id.clone() else {
                 return Ok(Vec::new());
             };
-            tracing::info!(job_id = %latest.job.id, "the Job or its Title changed while judging; judging again");
+            tracing::info!(job_id = %latest.job.id, "the job or its title changed while judging; judging again");
             target.profile_id = profile_id;
             target.title = title;
             target.parts = title_parts;
@@ -768,7 +768,7 @@ impl Engine {
             Ok(profile) => profile,
             Err(error) => {
                 tracing::warn!(profile_id = %target.profile_id, %error,
-                    "a Feed's Releases skipped: no Profile to judge them");
+                    "a feed's releases skipped: no profile to judge them");
                 return Ok(None);
             }
         };
@@ -826,7 +826,7 @@ impl Engine {
             Ok(decided) => decided,
             Err(error) => {
                 tracing::warn!(title = %target.title.name, %error,
-                    "a Feed's Releases skipped: judging them failed");
+                    "a feed's releases skipped: judging them failed");
                 return Ok(None);
             }
         };
@@ -876,7 +876,7 @@ impl Engine {
             })
             .await;
         if let Err(error) = kept {
-            tracing::error!(%title_id, %error, "keeping a Feed's rejected Releases");
+            tracing::error!(%title_id, %error, "keeping a feed's rejected releases");
         }
     }
 

@@ -8,7 +8,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Library files"
+    reason = "tests lay out their own library files"
 )]
 
 use crate::common;

@@ -83,7 +83,7 @@ pub fn is_past_the_cache() -> bool {
 }
 
 text_enum! {
-    /// Which service a Metadata source asks.
+    /// Which service a metadata source asks.
     pub enum MetadataSourceName ("metadata source") {
         /// The Movie Database: films and shows.
         Tmdb = "tmdb",

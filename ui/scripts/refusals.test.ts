@@ -74,7 +74,7 @@ test("an edit clears the server's refusal of that value and no other", () => {
   assert.deepEqual(standing(all, refusedValue, draft, { ...draft, trackers: { one: { film_points: 5, show_points: 2 } } }), [target, wait]);
 });
 
-test("a Level's size and a Profile's tolerance that are no number are refused", () => {
+test("a level's size and a profile's tolerance that are no number are refused", () => {
   const profiles = { mine: { tolerance: "abc", levels: [{ resolution: "1080p", max: "abc" }] } } as unknown as Draft["profiles"];
   assert.deepEqual(levelRefusals({ ...draft, profiles }), { "profile/mine/tolerance": A_NUMBER, "profile/mine/levels.0.max": A_NUMBER });
 });

@@ -28,8 +28,8 @@ export function LibraryTitleSearch({ held, onPick }: { held?: true; onPick: (tit
     <>
       <input
         type="search"
-        aria-label="Add Title"
-        placeholder="Add Title"
+        aria-label="Add title"
+        placeholder="Add title"
         list={list}
         value={typed}
         autoComplete="off"
@@ -54,7 +54,7 @@ export function LibraryTitleSearch({ held, onPick }: { held?: true; onPick: (tit
           <option key={title.id} value={titleWords(title)} />
         ))}
       </datalist>
-      {unknown !== undefined && <FieldError aside role="alert">{`No Title named "${unknown}"`}</FieldError>}
+      {unknown !== undefined && <FieldError aside role="alert">{`No title named "${unknown}"`}</FieldError>}
     </>
   );
 }

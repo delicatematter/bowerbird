@@ -34,12 +34,12 @@ text_enum! {
 #[schemars(inline)]
 #[schemars(extend("x-order" = ["level", "on_target", "full_season", "hdr", "dolby_vision", "hdr10_plus", "recorded_from_tv", "upscaled", "films_upgrade_threshold", "shows_upgrade_threshold"]))]
 pub struct Scoring {
-    /// Each Level above the Profile's lowest.
+    /// Each level above the profile's lowest.
     #[schemars(example = 5000)]
     pub level: i32,
     /// A whole season in one download.
     ///
-    /// Added once, not per episode. Ranks Releases only: a held episode is no worse for coming
+    /// Added once, not per episode. Ranks releases only: a held episode is no worse for coming
     /// singly.
     #[schemars(example = 1000)]
     pub full_season: i32,
@@ -49,7 +49,7 @@ pub struct Scoring {
     /// A broadcast capture: HDTV, PDTV, DSR or SDTV.
     #[schemars(example = -300)]
     pub recorded_from_tv: i32,
-    /// Any HDR, at a Level that prefers HDR.
+    /// Any HDR, at a level that prefers HDR.
     #[schemars(example = 200)]
     pub hdr: i32,
     /// A Dolby Vision layer, added to `hdr`.
@@ -58,20 +58,20 @@ pub struct Scoring {
     /// HDR10+, added to `hdr`.
     #[schemars(example = 10)]
     pub hdr10_plus: i32,
-    /// At the Level's target size.
+    /// At the level's target size.
     ///
-    /// Falls in a straight line to 0 at the Level's min and at its max. A Level with no target gives 0.
+    /// Falls in a straight line to 0 at the level's min and at its max. A level with no target gives 0.
     #[schemars(example = 1000)]
     pub on_target: i32,
-    /// Points a film's Release must be better by to replace.
+    /// Points a film's release must be better by to replace.
     ///
-    /// From a higher Level any higher score replaces.
+    /// From a higher level any higher score replaces.
     // 0 would let a copy of the same score replace the file, and the next like it that one.
     #[schemars(range(min = 1), example = 200)]
     pub films_upgrade_threshold: i64,
-    /// Points a show's Release must be better by to replace.
+    /// Points a show's release must be better by to replace.
     ///
-    /// From a higher Level any higher score replaces.
+    /// From a higher level any higher score replaces.
     #[schemars(range(min = 1), example = 200)]
     pub shows_upgrade_threshold: i64,
 }
@@ -116,7 +116,7 @@ pub struct ScorePart {
     pub points: i64,
 }
 
-/// A Release's or a held file's score: the sum of its parts. A row that adds 0 is left out.
+/// A release's or a held file's score: the sum of its parts. A row that adds 0 is left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Score {
     pub total: i64,

@@ -147,7 +147,7 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
         })
         .await
         .unwrap();
-    let held = wants.expect("the Want stays");
+    let held = wants.expect("the want stays");
     assert!(held.matched);
     assert_eq!(held.state, WantState::Available, "{held:?}");
     assert_eq!(events, ["title.requested", "title.completed"]);

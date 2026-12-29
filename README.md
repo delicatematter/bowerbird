@@ -8,7 +8,7 @@ It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpacker
 
 [Install](#install)
 
-![The Library page: posters under a tab for each Media path](docs/previews/pictures/library.webp)
+![The Library page: posters under a tab for each media path](docs/previews/pictures/library.webp)
 
 <details>
 <summary>More pages</summary>
@@ -19,11 +19,11 @@ Tagging, webhooks, cleanup
 
 Edit many titles at once
 
-![The Organize Library page: a table of titles with their profile and place](docs/previews/pictures/organize.webp)
+![The Organize library page: a table of titles with their profile and place](docs/previews/pictures/organize.webp)
 
 Quality and size
 
-![The Tuner's profiles: sizes and a bar for each level](docs/previews/pictures/profiles.webp)
+![The tuner's profiles: sizes and a bar for each level](docs/previews/pictures/profiles.webp)
 
 Size against target
 
@@ -31,7 +31,7 @@ Size against target
 
 Import from Radarr and Sonarr
 
-![Setup's fourth step: two reels for each Media path, turning while its files are scanned](docs/previews/pictures/import.webp)
+![Setup's fourth step: two reels for each media path, turning while its files are scanned](docs/previews/pictures/import.webp)
 
 </details>
 
@@ -231,9 +231,9 @@ Then open `http://<machine>:7979`, create your account and walk through setup.
 ## Setup
 
 - If you use Radarr and Sonarr now, give their addresses and API keys in the first step.
-- Bowerbird then starts in Shadow: it picks releases but acts on none of them. The Compare page shows where its picks differ from theirs.
-- When you are ready, press Switch to Active on the Compare page and stop Radarr and Sonarr.
-- Without them, press Skip there. Bowerbird is Active from then on.
+- Bowerbird then starts in shadow: it picks releases but acts on none of them. The Compare page shows where its picks differ from theirs.
+- When you are ready, press Switch to active on the Compare page and stop Radarr and Sonarr.
+- Without them, press Skip there. Bowerbird is active from then on.
 - A file takes its space once when Bowerbird can hardlink it: your media and the client's folder are on one filesystem, in one mount. Where it cannot, Bowerbird asks the filesystem to share the space, which ZFS, Btrfs and XFS can do within one pool or filesystem. Else it copies the file, and the file takes its space twice.
 - To let Bowerbird hardlink, run the client as the same user as Bowerbird, or in the same group with umask 002. Change the files it already has too, with `chown` or `chmod -R g+w`.
 
@@ -245,13 +245,13 @@ A site with Torznab, UNIT3D, NexusPHP, Arcadia or an RSS feed of your own needs 
 
 ## Tuning & Organizing
 
-- The Tuner, in Settings, decides which release Bowerbird picks. You set the quality and sizes you accept, and what earns extra points. The goal is the best file at a size you are happy with.
-- The Library Organizer changes many films and shows at once. Press Organize on the Library page to change their profile, move them, lock them against upgrades or remove them. The goal is a tidy library.
+- The tuner, in Settings, decides which release Bowerbird picks. You set the quality and sizes you accept, and what earns extra points. The goal is the best file at a size you are happy with.
+- The library organizer changes many films and shows at once. Press Organize on the Library page to change their profile, move them, lock them against upgrades or remove them. The goal is a tidy library.
 - Automations, in Settings, act by themselves at a step you pick, like when a download starts or files are placed. They add or remove tags, send webhooks and mark titles for cleanup. The goal is less to do by hand.
 
 ## Agents
 
-Claude needs an HTTPS address for Bowerbird. Tailscale or Cloudflare Tunnel can give you one. The address is open to the internet, so create your account first and use a strong password. An agent can call `/mcp` only with its own Token, which it gets after you sign in to Bowerbird and allow it.
+Claude needs an HTTPS address for Bowerbird. Tailscale or Cloudflare Tunnel can give you one. The address is open to the internet, so create your account first and use a strong password. An agent can call `/mcp` only with its own token, which it gets after you sign in to Bowerbird and allow it.
 
 [Tailscale](https://tailscale.com):
 
@@ -288,7 +288,7 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 - Bowerbird runs as an ordinary user, not root, and with no special Linux rights.
 - Few dependencies. CI refuses one with a known advisory or an unapproved license.
 - Automated patching: updates are opened, tested and merged by a bot, and go out with the next daily release.
-- No anonymous access: every page and every API call needs a sign-in. The one exception is a new install, where the first person to open it creates the first user. An agent gets its own Token, which a signed-in person must allow.
+- No anonymous access: every page and every API call needs a sign-in. The one exception is a new install, where the first person to open it creates the first user. An agent gets its own token, which a signed-in person must allow.
 - Sign in with a password or through OIDC.
 - Secrets are encrypted before they are stored and are never shown again.
 - HTTPS is built in, through Let's Encrypt. It is off until you set it up, and it needs a public DNS name that reaches Bowerbird on port 443.

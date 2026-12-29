@@ -454,7 +454,7 @@ async fn media_paths_save_only_while_films_and_shows_are_both_taken() {
     let uhd = entry("uhd", "films", &[["4k"]]);
     let none = [(
         "media_paths".to_owned(),
-        "no Media path takes shows".to_owned(),
+        "no media path takes shows".to_owned(),
     )];
 
     let answer = call(&app, "settings_save", save(json!([uhd, films]))).await;
@@ -516,10 +516,10 @@ async fn a_media_path_says_what_a_save_removing_it_refuses() {
     for (ids, refused) in [
         (
             &["extra", "films", "shows"][..],
-            [&[][..], &[], &["no Media path takes shows"]].as_slice(),
+            [&[][..], &[], &["no media path takes shows"]].as_slice(),
         ),
         (&["films", "shows"], &[&[], &[]]),
-        (&["films"], &[&["at least one Media path"]]),
+        (&["films"], &[&["at least one media path"]]),
     ] {
         let answer = call(&app, "settings_save", library(ids)).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
@@ -570,8 +570,8 @@ async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
     .map_or(Value::Null, |m| m["remove_refused"].clone());
     // Each half says what its own path takes, so Remove names whose path it is.
     let halves = json!([
-        "`media_paths.films.path` A folder that does not hold Media path shows",
-        "`media_paths.shows.path` A folder outside Media path films",
+        "`media_paths.films.path` A folder that does not hold media path shows",
+        "`media_paths.shows.path` A folder outside media path films",
     ]);
     assert_eq!(extra, halves, "{listed}");
 
@@ -1000,7 +1000,7 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     .await;
     assert_eq!(
         answer["errors"],
-        json!([{"kind": null, "id": null, "field": "auth.session_signing_key", "message": "auth.session_signing_key is Bowerbird's own Secret: it is never set"}]),
+        json!([{"kind": null, "id": null, "field": "auth.session_signing_key", "message": "auth.session_signing_key is Bowerbird's own secret: it is never set"}]),
         "{answer}"
     );
     let (kind, message, hint) = refused("tracker.ok.password").await;
@@ -1011,7 +1011,7 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     );
     assert_eq!(
         hint.as_deref(),
-        Some("name another Secret there, or remove the field, first")
+        Some("name another secret there, or remove the field, first")
     );
 
     call(&app, "secret_remove", json!({"name": "spare"})).await;
@@ -1127,7 +1127,7 @@ async fn a_repeated_save_changes_nothing_and_logs_nothing() {
     assert_eq!(again["settings"], json!([]), "{again}");
     assert_eq!(again["secrets"], json!([]), "{again}");
     assert_eq!(again["config"], json!([]), "{again}");
-    assert_eq!(event_count(&app).await, logged, "no Event");
+    assert_eq!(event_count(&app).await, logged, "no event");
 
     let unset = json!({"reset": ["schedules.ask_if_still_wanted_after"]});
     let reset = call(&app, "settings_save", unset).await;
@@ -1136,7 +1136,7 @@ async fn a_repeated_save_changes_nothing_and_logs_nothing() {
         json!([]),
         "a key at its default: {reset}"
     );
-    assert_eq!(event_count(&app).await, logged, "no Event");
+    assert_eq!(event_count(&app).await, logged, "no event");
 }
 
 /// A save refuses a Media path whose folder is missing or unreadable, by its `path`;
@@ -1517,10 +1517,10 @@ async fn a_failing_adapter_is_refused_over_one_an_on_tracker_uses_and_saved_when
         "{refused}"
     );
     assert_eq!(
-        error["message"], "fixture feed: 0 Listings, expected at least 1 Listing",
+        error["message"], "fixture feed: 0 listings, expected at least 1 listing",
         "{refused}"
     );
-    assert_eq!(error["problems"][0]["got"], "0 Listings", "{refused}");
+    assert_eq!(error["problems"][0]["got"], "0 listings", "{refused}");
     assert_eq!(refused["config"], json!([]), "{refused}");
 
     for first in [json!([tracker(false)]), json!([])] {
@@ -1595,10 +1595,10 @@ async fn a_tracker_turned_on_or_switched_over_a_failing_adapter_is_refused() {
             "{refused}"
         );
         assert_eq!(
-            error["message"], "fixture feed: 0 Listings, expected at least 1 Listing",
+            error["message"], "fixture feed: 0 listings, expected at least 1 listing",
             "{refused}"
         );
-        assert_eq!(error["problems"][0]["got"], "0 Listings", "{refused}");
+        assert_eq!(error["problems"][0]["got"], "0 listings", "{refused}");
         assert_eq!(refused["config"], json!([]), "{refused}");
     }
 
@@ -1697,8 +1697,8 @@ async fn a_token_that_lets_a_tracker_reach_a_new_host_gives_its_secrets_again() 
     };
     let wider = adapter("first", &["api.example", "new.example"]);
     for (case, change) in [
-        ("the Adapter gains a host", json!([wider])),
-        ("another Adapter", json!([tracker("second")])),
+        ("the adapter gains a host", json!([wider])),
+        ("another adapter", json!([tracker("second")])),
         (
             "both in one save",
             json!([adapter("third", &["new.example"]), tracker("third")]),
@@ -2008,7 +2008,7 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     assert_eq!(
         answer["errors"],
         json!([{"kind": "profile", "id": "kept", "field": "",
-            "message": "used by 2 Titles: A Film (2001), Another Film (2001)"}]),
+            "message": "used by 2 titles: A Film (2001), Another Film (2001)"}]),
         "{answer}"
     );
     let listed = call(&app, "profile_list", json!({})).await;
@@ -2111,7 +2111,7 @@ async fn profile_list_serves_the_refusal_the_save_gives() {
         ask(used).await;
         let said = save(vec![change(used, &Value::Null)]).await;
         let message = &said["errors"][0]["message"];
-        assert_eq!(message, "used by 1 Title: A Film (2001)", "{said}");
+        assert_eq!(message, "used by 1 title: A Film (2001)", "{said}");
         assert_eq!(refused().await, json!({used: [message]}));
     }
     let said = save(vec![change("kept", &Value::Null)]).await;
@@ -3149,7 +3149,7 @@ async fn a_plan_lists_what_its_save_changes_and_deletes() {
     });
     let steps = [
         (
-            "a new Tracker",
+            "a new tracker",
             json!({"config": [tracker], "secrets": secrets}),
             json!({
                 "config": wrote("create", json!([])),
@@ -3167,7 +3167,7 @@ async fn a_plan_lists_what_its_save_changes_and_deletes() {
             json!({"change": null}),
         ),
         (
-            "a Secret under another name",
+            "a secret under another name",
             json!({
                 "config": [{"kind": "tracker", "id": "ok", "item": {
                     "name": "Site", "adapter": "example-form", "url": "http://127.0.0.1:1/", "show_points": 200,

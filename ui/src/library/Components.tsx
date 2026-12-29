@@ -229,7 +229,7 @@ export function Components() {
         </Part>
         <Part name="confirm of a button" from="confirm.tsx">
           <div className="part-line">
-            <ButtonSecondary confirm={{ ...deleteOf("Profile Example"), text: "Also deletes its Trackers" }} onClick={() => new Promise((done) => setTimeout(done, 1500))}>
+            <ButtonSecondary confirm={{ ...deleteOf("profile Example"), text: "Also deletes its trackers" }} onClick={() => new Promise((done) => setTimeout(done, 1500))}>
               Delete…
             </ButtonSecondary>
             <ButtonSecondary confirm={{ title: "Retry Example's sign-in?", action: "Retry sign-in", harmless: true }} onClick={() => undefined}>
@@ -242,7 +242,7 @@ export function Components() {
         </Part>
         <Part name=".control-small" from="style.css">
           <div className="part-line">
-            <input className="control-small" aria-label="Tag" placeholder="Add Tag" />
+            <input className="control-small" aria-label="Tag" placeholder="Add tag" />
             <button type="button" className="control-small">
               Edit
             </button>
@@ -252,7 +252,7 @@ export function Components() {
           <BrowseFolder folder="/media" label="path" onPick={() => undefined} />
         </Part>
         <Part name="BinButton" from="bin.tsx">
-          <BinButton what="Profile Example" onDelete={() => undefined} />
+          <BinButton what="profile Example" onDelete={() => undefined} />
         </Part>
         <Part name="ResetIconButton" from="icons.tsx">
           <ResetIconButton />
@@ -485,7 +485,7 @@ export function Components() {
           <button type="button" className="primary" onClick={() => setFollowing(true)}>
             Preview
           </button>
-          {following && <ListPreviewDialog name="sunday-films" submit="Add List" counts={{ total: 214, known: 151, away: 6, barred: 0, unidentified: 3, wanted: 54 }} onSave={() => setFollowing(false)} onCancel={() => setFollowing(false)} />}
+          {following && <ListPreviewDialog name="sunday-films" submit="Add list" counts={{ total: 214, known: 151, away: 6, barred: 0, unidentified: 3, wanted: 54 }} onSave={() => setFollowing(false)} onCancel={() => setFollowing(false)} />}
         </Part>
         <Part name="DeleteSeasonsDialog" from="title-dialogs.tsx">
           <button type="button" className="primary" onClick={() => setSaving(true)}>
@@ -525,7 +525,7 @@ export function Components() {
 
       <Section title="States">
         <Part name="Empty" from="common.tsx">
-          <Empty title="No Wants" />
+          <Empty title="No wants" />
         </Part>
         <Part name="Loading" from="common.tsx">
           <Loading />
@@ -563,7 +563,7 @@ export function Components() {
           <Progress style="film" frames={["held", "held", "fetching", "fetching", "wanted", "empty", "off"]} value={0.5} />
           <Progress style="reel" value={0} label="412 files so far" />
           {["1,655", "3,310"].map((done, at) => (
-            <Progress key={done} style="reel" value={at + 1} total={2} label={`${done} of 3,310 Titles`} />
+            <Progress key={done} style="reel" value={at + 1} total={2} label={`${done} of 3,310 titles`} />
           ))}
         </Part>
       </Section>

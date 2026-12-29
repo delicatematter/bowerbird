@@ -279,8 +279,8 @@ async fn a_fixture_that_yields_too_few_says_expected_and_got() {
     assert_eq!(problem["at"], "fixture feed", "{answer}");
     assert_eq!(problem["fixture"], "feed", "{answer}");
     assert_eq!(problem["kind"], "expect", "{answer}");
-    assert_eq!(problem["expected"], "at least 2 Listings", "{answer}");
-    assert_eq!(problem["got"], "1 Listing, 1 of 2 dropped", "{answer}");
+    assert_eq!(problem["expected"], "at least 2 listings", "{answer}");
+    assert_eq!(problem["got"], "1 listing, 1 of 2 dropped", "{answer}");
     assert_eq!(problem["dropped"], json!({ "bad_link": 1 }), "{answer}");
     assert_eq!(problem["first_dropped"]["field"], "link", "{answer}");
     assert_eq!(problem["first_dropped"]["reason"], "bad_link", "{answer}");
@@ -316,11 +316,11 @@ async fn a_login_request_that_would_not_be_sent_is_an_error() {
     for (request, message) in [
         (
             r#"#{ url: "https://elsewhere.example/login.php" }"#,
-            "the Adapter asked for https://elsewhere.example, which is not one of its hosts",
+            "the adapter asked for https://elsewhere.example, which is not one of its hosts",
         ),
         (
             r#"#{ url: "https://site.example/login.php", headers: #{ Host: "a" } }"#,
-            "the Adapter's request sets a header Bowerbird sets itself",
+            "the adapter's request sets a header Bowerbird sets itself",
         ),
     ] {
         let source = format!(

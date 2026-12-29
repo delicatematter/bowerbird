@@ -139,7 +139,7 @@ async fn a_talk_show_is_tagged_daily() {
 
     let (title, _) = bowerbird.matched("Nightly with Orla Penn", 9400004).await;
     let title = json!(title);
-    assert_eq!(title["kind"], "show", "the Kind asked for wins");
+    assert_eq!(title["kind"], "show", "the kind asked for wins");
     assert_eq!(title["show_type"], "talk_show");
     assert!(has_tag(&title["tags"], "daily"), "{}", title["tags"]);
 

@@ -138,7 +138,7 @@ async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() 
         library.media_paths.reverse();
     });
     config.send_replace(ruled.clone());
-    assert_eq!(next_scanned(&mut nudges).await, "more", "added, new Tags");
+    assert_eq!(next_scanned(&mut nudges).await, "more", "added, new tags");
     config.send_replace(changed(&ruled, |library| {
         library.media_paths[1].path = moved.clone();
     }));
@@ -146,7 +146,7 @@ async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() 
     assert_eq!(world.placer.probed(), [films, shows, more, moved]);
 
     assert_eq!(feed.searches(), 1, "no search");
-    assert_eq!(feed.pages_read(), Vec::<u32>::new(), "no Feed read");
+    assert_eq!(feed.pages_read(), Vec::<u32>::new(), "no feed read");
 }
 
 /// A Media path whose first scan a restart came before is scanned at the start, and one scanned

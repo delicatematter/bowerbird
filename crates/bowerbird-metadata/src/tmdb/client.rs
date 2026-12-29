@@ -28,7 +28,7 @@ pub struct Tmdb {
     secrets: Secrets,
 }
 
-const NO_KEY_HINT: &str = "settings_save a Secret holding the key in `secrets` and name it \
+const NO_KEY_HINT: &str = "settings_save a secret holding the key in `secrets` and name it \
     in `tmdb.api_key`, or set `metadata.films` and `metadata.shows` to `relay`, which needs no \
     key";
 

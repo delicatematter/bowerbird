@@ -36,7 +36,7 @@ pub struct JellyfinSink {
     pub api_key: SecretName,
     /// Reads what was watched in Jellyfin.
     ///
-    /// The `watch_sync` Schedule reads every Jellyfin user's plays; any one counts.
+    /// The `watch_sync` schedule reads every Jellyfin user's plays; any one counts.
     #[serde(default)]
     pub sync_watch_data: bool,
     /// Bowerbird tells Jellyfin which folders changed, by Bowerbird's paths. If Jellyfin runs in
@@ -53,7 +53,7 @@ pub struct JellyfinSink {
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["path_in_bowerbird", "path_in_jellyfin"]))]
 pub struct PathMapping {
-    /// A path as Bowerbird sees it, like a Media path's.
+    /// A path as Bowerbird sees it, like a media path's.
     #[schemars(example = MediaPath::EXAMPLE)]
     pub path_in_bowerbird: PathBuf,
     /// That path as Jellyfin sees it.

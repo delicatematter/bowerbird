@@ -38,7 +38,7 @@ impl RelayFormat {
         let path = path.ok_or_else(|| {
             OperationError::new(
                 ErrorKind::InvalidInput,
-                "no id the relay looks a Title up by",
+                "no id the relay looks a title up by",
             )
         })?;
         self.client.get_read(&path, &[], relay::decode).await

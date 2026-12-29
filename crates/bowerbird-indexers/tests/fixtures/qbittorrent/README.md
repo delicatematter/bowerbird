@@ -1,10 +1,10 @@
 # qBittorrent answers
 
-Every file under `recorded-5.3.1/` was recorded from the real qBittorrent v5.3.1 (Web API 2.16.2), then put through the Fixture scrubber ([how](../README.md#record-an-answer)). How the client reads each answer, on every version, is in [qbittorrent.md](../../../../../docs/architecture/qbittorrent.md).
+Every file under `recorded-5.3.1/` was recorded from the real qBittorrent v5.3.1 (Web API 2.16.2), then put through the fixture scrubber ([how](../README.md#record-an-answer)). How the client reads each answer, on every version, is in [qbittorrent.md](../../../../../docs/architecture/qbittorrent.md).
 
 Written by hand, not recorded: `hand-written/torrents_info_seeding.json` and `torrents_files.json`. They hold a finished single-file private torrent while it seeds (`stalledUP`, `eta` 8640000, `ratio` 0), in the shape 5.3.1 sends with `tracker` and `comment` empty. Name, hash and sizes are invented.
 
-`hand-written/torrents_trackers_unreachable.json` is a private torrent's `torrents/trackers` while its one Tracker cannot be reached: the DHT, PeX and LSD rows qBittorrent lists first, then the Tracker `not working` (4) with libtorrent's message. URL and passkey are invented.
+`hand-written/torrents_trackers_unreachable.json` is a private torrent's `torrents/trackers` while its one tracker cannot be reached: the DHT, PeX and LSD rows qBittorrent lists first, then the tracker `not working` (4) with libtorrent's message. URL and passkey are invented.
 
 For finding a download by its id, from a qBittorrent of its own with DHT, PeX and LSD off and tiny trackerless torrents of random bytes, so it talked to nobody. Nothing is edited: they hold no tracker, password or cookie.
 

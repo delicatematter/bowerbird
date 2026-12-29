@@ -11,25 +11,25 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 
 **Finding and choosing**
 
-- [wants.md](wants.md): what a Want covers, and when it is done
+- [wants.md](wants.md): what a want covers, and when it is done
 - [searching.md](searching.md): when a search starts and what it asks
-- [choosing.md](choosing.md): how Levels and Scores pick one Release
-- [rules.md](rules.md): what refuses a Release whatever its Profile
+- [choosing.md](choosing.md): how levels and scores pick one release
+- [rules.md](rules.md): what refuses a release whatever its profile
 - [parser.md](parser.md): how a release name is read
-- [indexers.md](indexers.md): Adapters, and how a site's pages become Releases
-- [trackers.md](trackers.md): calls to a Tracker: sign-ins, limits and failures
+- [indexers.md](indexers.md): adapters, and how a site's pages become releases
+- [trackers.md](trackers.md): calls to a tracker: sign-ins, limits and failures
 
 **Downloading and filing**
 
-- [engine.md](engine.md): how a Job runs, stops and resumes
-- [tasks.md](tasks.md): queued changes to Titles, and moves
-- [downloads.md](downloads.md): watching, canceling and seeding a Download
+- [engine.md](engine.md): how a job runs, stops and resumes
+- [tasks.md](tasks.md): queued changes to titles, and moves
+- [downloads.md](downloads.md): watching, canceling and seeding a download
 - [qbittorrent.md](qbittorrent.md): what qBittorrent does that we must allow for
 - [transmission.md](transmission.md): what Transmission does that we must allow for
 - [deluge.md](deluge.md): what Deluge does that we must allow for
 - [rtorrent.md](rtorrent.md): what rTorrent does that we must allow for
 - [process.md](process.md): unpacking and checking a video before it is placed
-- [placement.md](placement.md): which Media path a file goes to, and how it gets there
+- [placement.md](placement.md): which media path a file goes to, and how it gets there
 - [naming.md](naming.md): the folder and file names Bowerbird writes
 - [file-safety.md](file-safety.md): what keeps a delete or a rename to the right file
 
@@ -37,19 +37,19 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 
 - [library.md](library.md): how a scan reads what is on disk
 - [unmounted-disk.html](../unmounted-disk.html): what happens while a disk is not mounted
-- [matching.md](matching.md): which film or show a Title is
+- [matching.md](matching.md): which film or show a title is
 - [metadata.md](metadata.md): dates, episodes and names from TMDB and TheTVDB
 - [relay.md](relay.md): the hosted cache in front of them
 - [lists.md](lists.md): what is on a followed list becomes wanted
 - [import.md](import.md): reading an existing Radarr or Sonarr
-- [compare.md](compare.md): Shadow's choices against theirs
+- [compare.md](compare.md): shadow's choices against theirs
 
 **Running it**
 
 - [settings.md](settings.md): how a setting is defined, saved and applied
 - [config.md](config.md): the items agents manage as files
 - [secrets.md](secrets.md): how a secret is kept and used
-- [auth.md](auth.md): Users, sign-in and Tokens
+- [auth.md](auth.md): users, sign-in and tokens
 - [lets-encrypt.md](lets-encrypt.md): Bowerbird's own certificate
 - [schedules.md](schedules.md): the timed jobs
 - [observability.md](observability.md): logs and metrics
@@ -64,8 +64,8 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 - [plugins.md](plugins.md): the traits outside services sit behind
 - [automations.md](automations.md): what runs at a trigger, and what it may do
 - [ui.md](ui.md): decisions behind every page
-- [ui-library.md](ui-library.md): the Library and a Title's page
-- [ui-settings.md](ui-settings.md): Settings and the Tuner
+- [ui-library.md](ui-library.md): the library and a title's page
+- [ui-settings.md](ui-settings.md): Settings and the tuner
 - [build.md](build.md): how the binary and image are built
 - [ci.md](ci.md): what CI runs, where and when
 

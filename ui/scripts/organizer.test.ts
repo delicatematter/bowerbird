@@ -80,8 +80,8 @@ test("a second click clears the mark, and so does a click on what the row alread
     assert.deepEqual(click(on), marks);
     marks = on;
   }
-  assert.deepEqual(marked(marked({}, [dune], "profile", "uhd"), [dune], "profile", "hd"), {}, "its own Profile");
-  assert.deepEqual(marked(marks, [dune], "profile", "sd").dune?.profile, "sd", "another Profile takes the mark over");
+  assert.deepEqual(marked(marked({}, [dune], "profile", "uhd"), [dune], "profile", "hd"), {}, "its own profile");
+  assert.deepEqual(marked(marks, [dune], "profile", "sd").dune?.profile, "sd", "another profile takes the mark over");
   assert.deepEqual(fileMarked(marks, dune, "file", "ignore").dune?.files, { file: "ignore" });
   assert.deepEqual(keepMarked(marks, dune, "copy", mine).dune?.keeps, { copy: mine });
 });
@@ -99,10 +99,10 @@ test("a click for many rows marks them all until every one is marked, and none f
   assert.deepEqual(removeMarked(removed, rows), {});
 });
 
-test("a click on Locked makes every row the opposite of what the clicked row shows", () => {
+test("a click on locked makes every row the opposite of what the clicked row shows", () => {
   const [open, locked] = [row("open"), row("locked", { locked: true })];
   const all = [open, locked];
-  assert.deepEqual(lockMarked({}, all, open), { open: { locked: true } }, "the other is already Locked");
+  assert.deepEqual(lockMarked({}, all, open), { open: { locked: true } }, "the other is already locked");
   assert.deepEqual(lockMarked({}, all, locked), { locked: { locked: false } });
   // The clicked row shows its mark, not what it is now.
   assert.deepEqual(lockMarked({ open: { locked: true } }, all, open), { locked: { locked: false } });
@@ -133,7 +133,7 @@ test("a removal is the only change its row makes, and every other mark is one ch
     { kind: "file.ignore", media_file_id: "ignored", ignored: false },
     { kind: "file.keep", keep: other, drop: [mine] },
   ]);
-  assert.deepEqual(titlesOf(plan), ["a", "a", "a", "gone", "a", "a", "a"], "each change's Title");
+  assert.deepEqual(titlesOf(plan), ["a", "a", "a", "gone", "a", "a", "a"], "each change's title");
 });
 
 test("a refused change keeps its mark and a queued one loses it", () => {
@@ -163,7 +163,7 @@ test("a refused change keeps its mark and a queued one loses it", () => {
   assert.deepEqual(answered((_, title) => title === "c"), { c: { remove: true } }, "one of two removals");
 });
 
-test("a mark goes once the row shows it done, and with a Title or a file no longer listed", () => {
+test("a mark goes once the row shows it done, and with a title or a file no longer listed", () => {
   const marks: Marks = {
     a: { profile: "uhd", mediaPath: "archive", locked: true, files: { one: "ignore", two: "unignore", gone: "replace", bad: "replace" }, keeps: { copy: other } },
     gone: { remove: true },

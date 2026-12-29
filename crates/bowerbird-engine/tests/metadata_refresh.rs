@@ -558,9 +558,9 @@ async fn a_removed_film_is_looked_up_at_180_days_and_says_nothing() {
     let title = library.title(gone).await;
     assert_eq!(title.name, "Lantern Bay Returns", "refreshed");
     assert!(title.removed, "still removed");
-    assert_eq!(title.ids.imdb_id, None, "the film in the Library keeps it");
+    assert_eq!(title.ids.imdb_id, None, "the film in the library keeps it");
     assert_eq!(library.title(held).await.name, "Tide Clock", "not merged");
-    assert_eq!(events().await.unwrap(), before, "no Event");
+    assert_eq!(events().await.unwrap(), before, "no event");
 }
 
 /// A show whose source lists no episodes holds one a scan numbered. Its daily
@@ -748,7 +748,7 @@ async fn background_tasks_are_listed_only_without_the_filter_and_no_page_counts_
     assert_eq!(listed(&library, shown()).await, before, "queued");
     assert_eq!(library.engine.cancel_queued_tasks().await.unwrap(), 0);
     library.engine.run_tasks().await;
-    assert_eq!(library.source.total(), 0, "the Task worker runs none");
+    assert_eq!(library.source.total(), 0, "the task worker runs none");
 
     let film = |n: u32| (format!("Quay Film {n}"), true);
     let (counts, total, tasks) = listed(&library, json!({})).await;

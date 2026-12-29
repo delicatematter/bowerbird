@@ -7,7 +7,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out, move and delete their own Library files"
+    reason = "tests lay out, move and delete their own library files"
 )]
 
 use crate::common;
@@ -257,7 +257,7 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
     let before = lib.kept().await;
     assert_eq!(
         before[0].quality["codec"], "h265",
-        "the placed film's Release named its codec: {before:#?}"
+        "the placed film's release named its codec: {before:#?}"
     );
     assert!(before[0].judged_bytes.is_some(), "{before:#?}");
     assert!(
@@ -268,7 +268,7 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
 
     let cases: [(&str, [(&'static str, String); 4]); 4] = [
         (
-            "a, e: renamed in its folder, four of five files in the Media path",
+            "a, e: renamed in its folder, four of five files in the media path",
             [
                 ("films", "Arrow Lake (2019)/Arrow Lake.mkv".into()),
                 (
@@ -298,7 +298,7 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
             ],
         ),
         (
-            "c: its Title's folder renamed",
+            "c: its title's folder renamed",
             [
                 ("films", "Arrow Lake [2019]/Feature/Arrow Lake.mkv".into()),
                 (
@@ -313,7 +313,7 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
             ],
         ),
         (
-            "d: moved to another Media path",
+            "d: moved to another media path",
             [
                 ("other", "Arrow Lake (2019)/Arrow Lake.mkv".into()),
                 (

@@ -13,16 +13,16 @@ use serde::Serialize;
 use crate::naming_settings::NamingSettings;
 use crate::own_folders::OwnFolders;
 
-/// Where a Title's files go, and why.
+/// Where a title's files go, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct MediaPathChoice {
     pub media_path_id: MediaPathId,
-    /// The Media path's absolute path.
+    /// The media path's absolute path.
     pub path: PathBuf,
     pub reason: MediaPathReason,
-    /// The Tags that chose it; null unless `reason` is `rule`.
+    /// The tags that chose it; null unless `reason` is `rule`.
     pub tags: Option<Vec<Tag>>,
-    /// Every Media path whose Tags the Title has, in order. A person may pick any of them
+    /// Every media path whose tags the title has, in order. A person may pick any of them
     /// at title_create.
     pub matches: Vec<MediaPathId>,
 }
@@ -42,7 +42,7 @@ bowerbird_core::text_enum! {
 
 /// Why a Title has no Media path: an error naming it, for a caller that cannot place it.
 pub fn none_takes(title: &Title) -> String {
-    format!("no Media path takes {}", title.name)
+    format!("no media path takes {}", title.name)
 }
 
 /// For `Config::kind_checked`: a Media path overlapping `own_folders` or another Media path is
@@ -94,7 +94,7 @@ fn untagged(library: &Library) -> Vec<ValidationError> {
             let kind = [Kind::Film, Kind::Show].into_iter().find(|kind| {
                 media_path.takes(*kind) && library.default_for(*kind) != Some(&media_path.id)
             })?;
-            let why = format!("at least one Tag: it is not the last that takes {kind}s");
+            let why = format!("at least one tag: it is not the last that takes {kind}s");
             Some(ValidationError::new(
                 format!("media_paths.{}.tags", media_path.id),
                 why,
@@ -124,7 +124,7 @@ fn unreadable_folders(library: &Library, before: Option<&Library>) -> Vec<Valida
 
 fn missing_defaults(library: &Library) -> Vec<ValidationError> {
     (library.missing_defaults().into_iter())
-        .map(|kind| ValidationError::new("media_paths", format!("no Media path takes {kind}s")))
+        .map(|kind| ValidationError::new("media_paths", format!("no media path takes {kind}s")))
         .collect()
 }
 
@@ -180,32 +180,32 @@ pub fn choose(
     })
 }
 
-/// Where a new Title goes by its Kind and Tags alone, its files and pick set aside: [`choose`]
+/// Where a new title goes by its kind and tags alone, its files and pick set aside: [`choose`]
 /// for it step by step, as Move to's By rules reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ByRules {
-    /// Each Media path that takes the Title's Kind, top to bottom. The last is one of them only
-    /// by its Tags.
+    /// Each media path that takes the title's kind, top to bottom. The last is one of them only
+    /// by its tags.
     pub steps: Vec<PlacementStep>,
-    /// The last Media path that takes its Kind, for what no Tags take; null when none does.
+    /// The last media path that takes its kind, for what no tags take; null when none does.
     pub default: Option<PlacementStep>,
-    /// Where the Title lands and by what; null when none takes it.
+    /// Where the title lands and by what; null when none takes it.
     pub lands: Option<Landing>,
-    /// The folder a new Title gets in the Media path that takes it; null when none takes it or
-    /// the Title has no year.
+    /// The folder a new title gets in the media path that takes it; null when none takes it or
+    /// the title has no year.
     pub folder: Option<PathBuf>,
 }
 
-/// One Media path tried for a Title, and what it found.
+/// One media path tried for a title, and what it found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PlacementStep {
     pub media_path_id: MediaPathId,
     pub verdict: PlacementVerdict,
-    /// `takes`: those it matched. `lacks`: its Tags the Title lacks.
+    /// `takes`: those it matched. `lacks`: its tags the title lacks.
     pub tags: Vec<Tag>,
 }
 
-/// The Media path that takes a new Title.
+/// The media path that takes a new title.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Landing {
     pub media_path_id: MediaPathId,
@@ -537,7 +537,7 @@ media_paths:
                 None,
             ),
             (
-                "a Media path gone from Config is passed over",
+                "a media path gone from config is passed over",
                 film,
                 &["film"],
                 placed(Some("gone"), Some("gone")),
@@ -597,7 +597,7 @@ media_paths:
         assert_eq!(choice(&library, &plain), None, "none takes films");
         let picked = choose(&library, &plain, &placed(None, Some("anime"))).expect("picked");
         assert_eq!(picked.reason, MediaPathReason::Picked);
-        assert_eq!(none_takes(&plain), "no Media path takes Inside");
+        assert_eq!(none_takes(&plain), "no media path takes Inside");
     }
 
     /// As a `library.yaml` written by hand may say, which no save takes.
@@ -661,7 +661,7 @@ media_paths:
             .steps
             .last()
             .map(|step| step.media_path_id.as_str());
-        assert_eq!(ends, Some("movies"), "the last one is a step by its Tags");
+        assert_eq!(ends, Some("movies"), "the last one is a step by its tags");
         assert_eq!(untagged.lands.map(|landing| landing.by), Some(LandsBy::Tag));
         let comedy = by_rules(
             &library,
@@ -700,7 +700,7 @@ media_paths:
         assert_eq!(
             offered(&special, TitleMediaPaths::default()),
             ["standup", "comedy-horror", "movies"],
-            "no show's Media path for a film"
+            "no show's media path for a film"
         );
         let show = title(Kind::Show, &["anime", "show"]);
         assert_eq!(

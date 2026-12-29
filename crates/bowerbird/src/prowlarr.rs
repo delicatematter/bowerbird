@@ -265,7 +265,7 @@ async fn trackers_follow_the_prowlarr_connected() {
     save(&app, connection(&url, KEY)).await;
     let run = synced(&app).await;
     assert_eq!(run["cause"], "prowlarr_saved", "{run}");
-    assert_eq!(run["outcome"], "2 Trackers, 2 added", "{run}");
+    assert_eq!(run["outcome"], "2 trackers, 2 added", "{run}");
     assert_eq!(trackers(&app).await, ["Harbor", "Lantern"]);
     assert_eq!(test().await["prowlarr"], "ready");
 
@@ -305,7 +305,7 @@ async fn trackers_follow_the_prowlarr_connected() {
     assert_eq!(trackers(&app).await, ["Harbor", "Lantern"]);
     let secrets = json!({"secrets": {"prowlarr.api_key": "made-up-second-key"}});
     save(&app, secrets).await;
-    assert_eq!(synced(&app).await["outcome"], "2 Trackers");
+    assert_eq!(synced(&app).await["outcome"], "2 trackers");
     let input = json!({"indexer_id": "harbor", "feed": true});
     call(&app, "indexer_test", input).await;
 
@@ -315,7 +315,7 @@ async fn trackers_follow_the_prowlarr_connected() {
     assert_eq!(stored.await.unwrap(), 1);
     prowlarr.lock().unwrap().indexers = json!([indexer(2, "Lantern"), indexer(3, "Quay")]);
     let run = sync(&app).await;
-    assert_eq!(run["outcome"], "2 Trackers, 1 added, 1 removed", "{run}");
+    assert_eq!(run["outcome"], "2 trackers, 1 added, 1 removed", "{run}");
     assert_eq!(trackers(&app).await, ["Lantern", "Quay"]);
     let kept = "SELECT count(*) FROM feed WHERE indexer_id = 'harbor'";
     let kept = (app.store).call(move |c| Ok(c.query_row(kept, [], |r| r.get::<_, u32>(0))?));
@@ -342,7 +342,7 @@ async fn trackers_follow_the_prowlarr_connected() {
         json!({"values": {"prowlarr.url": null, "prowlarr.api_key": null}}),
     )
     .await;
-    assert_eq!(synced(&app).await["outcome"], "0 Trackers, 2 removed");
+    assert_eq!(synced(&app).await["outcome"], "0 trackers, 2 removed");
     assert_eq!(trackers(&app).await, Vec::<String>::new());
     assert_eq!(secrets().await, Vec::<String>::new());
 }

@@ -169,7 +169,7 @@ async fn a_saved_profile_that_rates_the_held_file_higher_ends_the_shadow_choice(
     for round in 1..5 {
         h.run(start + (10 + round) * MINUTE).await;
     }
-    assert_eq!(h.tracker.searches(), searches, "no Tracker asked");
+    assert_eq!(h.tracker.searches(), searches, "no tracker asked");
     assert_eq!(h.shadowed().await, [UHD], "nothing chosen again");
 }
 

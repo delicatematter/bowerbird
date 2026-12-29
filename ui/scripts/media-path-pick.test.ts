@@ -30,7 +30,7 @@ test("with nothing writable nothing is preselected", () => {
   assert.equal(mediaPathPick([offer("movies", true), offer("extra", true)], choice()).preselected, undefined);
 });
 
-test("files already in a read-only Media path leave no choice", () => {
+test("files already in a read-only media path leave no choice", () => {
   assert.deepEqual(mediaPathPick([offer("movies", true)], choice("already_there")), {
     offers: [offer("movies", true)],
     preselected: undefined,

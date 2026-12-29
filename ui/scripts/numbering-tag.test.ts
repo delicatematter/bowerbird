@@ -6,7 +6,7 @@ import { numberingBox } from "../src/numbering-tag.ts";
 
 const lookup = (tags: string[], known = false) => ({ tags, known: known ? ({} as Known) : null });
 
-test("a Numbering Tag's switch starts as the Title's Tags say, follows the person, and stays on once the Title is in the Library", () => {
+test("a numbering tag's switch starts as the title's tags say, follows the person, and stays on once the title is in the library", () => {
   for (const tag of ["daily", "anime"]) {
     assert.deepEqual(numberingBox(tag, lookup(["show", tag]), undefined), { checked: true, fixed: false, given: true });
     assert.deepEqual(numberingBox(tag, lookup(["show", tag]), false), { checked: false, fixed: false, given: true });

@@ -200,8 +200,8 @@ impl Engine {
             marked == 0,
             match marked {
                 0 => "Nothing marked".to_owned(),
-                1 => "1 Title marked".to_owned(),
-                n => format!("{n} Titles marked"),
+                1 => "1 title marked".to_owned(),
+                n => format!("{n} titles marked"),
             },
         ))
     }

@@ -297,7 +297,7 @@ mod tests {
             none,
             "nothing but a hidden name"
         );
-        assert_eq!(absent(root, &[], 2), none, "an Import's files");
+        assert_eq!(absent(root, &[], 2), none, "an import's files");
 
         fs::write(root.join("stray.txt"), b"").unwrap();
         assert_eq!(absent(root, &recorded, 0), none, "a stray entry");

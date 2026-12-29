@@ -244,7 +244,7 @@ fn a_script_neither_sleeps_nor_reads_the_clock() {
         let error =
             run(&host(), &format!("fn main(x) {{ {call} }}"), json!(null)).expect_err("refused");
         assert!(
-            error.message.contains("is not available to a Script"),
+            error.message.contains("is not available to a script"),
             "{error:?}"
         );
         assert!(started.elapsed() < Duration::from_secs(1), "{call}");

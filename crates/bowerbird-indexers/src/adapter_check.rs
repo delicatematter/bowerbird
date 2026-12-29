@@ -55,7 +55,7 @@ impl From<ScriptErrorKind> for AdapterProblemKind {
     }
 }
 
-/// One thing wrong with an Adapter.
+/// One thing wrong with an adapter.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct AdapterProblem {
     /// `source:41:17`, `source`, `header.hosts.0`, `fixture feed`, `request 0` or
@@ -78,7 +78,7 @@ pub struct AdapterProblem {
     /// The fixture whose run found it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fixture: Option<FixtureName>,
-    /// Its Listings the Contract check dropped, by reason.
+    /// Its listings the contract check dropped, by reason.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dropped: Dropped,
     /// The first of them: its field, and why.
@@ -207,7 +207,7 @@ pub(crate) fn check(host: &ScriptHost, adapter: &Adapter, on: &RunOn) -> Found {
     for (index, asked) in requests.iter().enumerate() {
         let tested = run_request(host, &script, adapter, asked);
         let at = format!("request {index}");
-        problems.extend(judge(&adapter.source, &at, None, "a Site request", &tested));
+        problems.extend(judge(&adapter.source, &at, None, "a site request", &tested));
         built.push(tested);
     }
     let mut tested_responses = Vec::with_capacity(responses.len());
@@ -235,7 +235,7 @@ pub(crate) fn check(host: &ScriptHost, adapter: &Adapter, on: &RunOn) -> Found {
 fn page_or_step(tested: &TestedResponse) -> &'static str {
     match tested.function {
         RequestFunction::Login => "no failure",
-        _ => "a Listing page, at most half its Listings dropped",
+        _ => "a listing page, at most half its listings dropped",
     }
 }
 
@@ -266,7 +266,7 @@ fn judge(
             let got = if request.is_null() {
                 "signed in"
             } else {
-                "a Site request"
+                "a site request"
             };
             (got.to_owned(), None)
         }
@@ -314,26 +314,26 @@ fn judge(
 
 fn listings_words(count: u32) -> String {
     match count {
-        1 => "1 Listing".to_owned(),
-        count => format!("{count} Listings"),
+        1 => "1 listing".to_owned(),
+        count => format!("{count} listings"),
     }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdapterCheckInput {
-    /// A saved Adapter.
+    /// A saved adapter.
     #[serde(default)]
     pub id: Option<AdapterId>,
-    /// An unsaved Adapter, header and `source`. With `id`, it runs on that Adapter's
+    /// An unsaved adapter, header and `source`. With `id`, it runs on that adapter's
     /// fixtures.
     #[serde(default)]
     pub adapter: Option<Adapter>,
-    /// Site requests to build and check, sending none: at the Adapter's `url`, each variable at
+    /// Site requests to build and check, sending none: at the adapter's `url`, each variable at
     /// its default or example.
     #[serde(default)]
     pub requests: Vec<RequestAsked>,
-    /// More Site responses to run it on: entries of `indexer_response`, or fixtures.
+    /// More site responses to run it on: entries of `indexer_response`, or fixtures.
     /// Each should yield as a fixture with no `expect`.
     #[serde(default)]
     pub responses: Vec<RecordedResponse>,
@@ -347,14 +347,14 @@ pub struct AdapterCheckOutput {
     pub problems: Vec<AdapterProblem>,
     /// Problems found.
     pub total: usize,
-    /// The fixtures it ran on: none for an unsaved Adapter without `id`, or once a header or
+    /// The fixtures it ran on: none for an unsaved adapter without `id`, or once a header or
     /// source problem kept them from running.
     pub fixtures_run: usize,
-    /// What the Adapter built for each of `requests`, in order.
+    /// What the adapter built for each of `requests`, in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requests: Vec<TestedResponse>,
-    /// What the Adapter made of each of `responses`, in order: a Listing page with each
-    /// Listing's report, the typed failure, login's next Site request, or the Adapter's
+    /// What the adapter made of each of `responses`, in order: a listing page with each
+    /// listing's report, the typed failure, login's next site request, or the adapter's
     /// `error`. Empty when a header or source problem kept them from running.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub responses: Vec<TestedResponse>,
@@ -382,7 +382,7 @@ impl AdapterCheckOutput {
     }
 }
 
-/// An Adapter's check, counted.
+/// An adapter's check, counted.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedCheck {
     pub passes: bool,
@@ -405,7 +405,7 @@ pub struct AdapterCheck {
 
 impl Operation for AdapterCheck {
     const NAME: &'static str = "adapter_check";
-    const DESCRIPTION: &'static str = "Checks an Adapter, saved (`id`) or not (`adapter`), \
+    const DESCRIPTION: &'static str = "Checks an adapter, saved (`id`) or not (`adapter`), \
         calling no site: its header, that its source compiles and defines the functions the \
         header calls for, then each fixture, each of `requests` and each of `responses`. Each \
         problem says where \
@@ -427,7 +427,7 @@ impl Operation for AdapterCheck {
             responses,
         } = input;
         let not_found = |id: &AdapterId| {
-            OperationError::new(ErrorKind::NotFound, format!("no Adapter {id}"))
+            OperationError::new(ErrorKind::NotFound, format!("no adapter {id}"))
                 .with_hint("adapter_list shows them")
         };
         let (adapter, fixtures) = match (id, adapter) {

@@ -133,18 +133,18 @@ pub struct TitleRemoval {
     pub change: Option<String>,
 }
 
-/// What [`Engine::set_title`] did, so its caller need not read the Event log.
+/// What [`Engine::set_title`] did, so its caller need not read the event log.
 #[derive(Debug, Default, serde::Serialize, schemars::JsonSchema)]
 pub struct Changed {
-    /// What its Events say, e.g. `profile none → hd ·
-    /// not searched: no Tracker`; null when the call changed nothing.
+    /// What its events say, e.g. `profile none → hd ·
+    /// not searched: no tracker`; null when the call changed nothing.
     pub change: Option<String>,
-    /// The Jobs a new Profile judged again or started, for missing Parts and held files, as
+    /// The jobs a new profile judged again or started, for missing parts and held files, as
     /// they stand after.
     pub jobs: Vec<Job>,
-    /// Why a new Profile searched nothing; null when it searched or the Profile stayed.
+    /// Why a new profile searched nothing; null when it searched or the profile stayed.
     pub not_searched: Option<NotSearched>,
-    /// It started a search. A Job only judged again is not one.
+    /// It started a search. A job only judged again is not one.
     pub searching: bool,
 }
 
@@ -273,7 +273,7 @@ impl FileTask {
     async fn output(self) -> Option<Transition> {
         match self {
             Self::Running(handle) => handle.await.unwrap_or_else(|error| {
-                tracing::error!(%error, "processing and placing a Download");
+                tracing::error!(%error, "processing and placing a download");
                 None
             }),
             Self::Done(output) => *output,
@@ -330,23 +330,23 @@ const NO_FOLDER: &str = "no folder there";
 
 /// Why a Title's download waits: only a Library an older build saved, or a hand-written one, has
 /// such a Media path.
-const NO_DOWNLOAD_FOLDER: &str = "The Media path has no download folder";
+const NO_DOWNLOAD_FOLDER: &str = "The media path has no download folder";
 
 /// What [`Engine::check_folder`] found at a path.
 #[derive(Debug, Default, serde::Serialize, schemars::JsonSchema)]
 pub struct FolderCheck {
     /// A folder is there.
     pub folder: bool,
-    /// What placing a file there can do, as `media_path_list` shows a Media path's probe.
-    /// Absent with no folder, and in Shadow, which does not probe.
+    /// What placing a file there can do, as `media_path_list` shows a media path's probe.
+    /// Absent with no folder, and in shadow, which does not probe.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub found: Option<bowerbird_core::plugin::StorageProbe>,
     /// Why there is no folder, or why the probe could not write there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// What a Media path there would overlap, as its field takes it: another Media path, one of
+    /// What a media path there would overlap, as its field takes it: another media path, one of
     /// Bowerbird's own folders or a folder downloads are saved in. Nothing is probed there. Of a
-    /// download folder, the Media path it would overlap.
+    /// download folder, the media path it would overlap.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlaps: Option<String>,
     /// Files would be copied here from `download_folder`, so each takes its space twice.
@@ -427,7 +427,7 @@ pub(crate) struct NoRoom {
 impl NoRoom {
     fn reason(&self) -> String {
         format!(
-            "{} · no room on Media path {}: needs {}, has {}",
+            "{} · no room on media path {}: needs {}, has {}",
             DiskFault::Full,
             self.media_path_id,
             bowerbird_core::words::size(self.needs),
@@ -1065,7 +1065,7 @@ impl Engine {
             // After the probe, which creates a missing folder: a scan before it is refused, and
             // the Warning stays until the next one.
             if let Err(error) = library.scan_not_loaded().await {
-                tracing::error!(%error, "scanning the Media paths not loaded");
+                tracing::error!(%error, "scanning the media paths not loaded");
             }
             loop {
                 match library.check_copies(starting).await {
@@ -1073,7 +1073,7 @@ impl Engine {
                     Err(error) => tracing::error!(%error, "checking whether files are copied"),
                 }
                 if let Err(error) = library.follow_room().await {
-                    tracing::error!(%error, "following the room on Media paths");
+                    tracing::error!(%error, "following the room on media paths");
                 }
                 if let Err(error) = library.approve_marks().await {
                     tracing::error!(%error, "approving what is marked for cleanup");
@@ -1106,7 +1106,7 @@ impl Engine {
             loop {
                 every_second.tick().await;
                 if let Err(error) = background.work_background_at(date::now_seconds()).await {
-                    tracing::error!(%error, "running a background Task");
+                    tracing::error!(%error, "running a background task");
                 }
             }
         });
@@ -1119,7 +1119,7 @@ impl Engine {
                     Ok(logged) if wakes_worker(&logged.event) => woken.inner.wake.notify_one(),
                     Ok(_) => {}
                     Err(RecvError::Lagged(skipped)) => {
-                        tracing::debug!(skipped, "the worker missed Events; waking it");
+                        tracing::debug!(skipped, "the worker missed events; waking it");
                         woken.inner.wake.notify_one();
                     }
                     // Never: `woken` keeps the bus sender alive.
@@ -1142,7 +1142,7 @@ impl Engine {
             loop {
                 engine.pace().await;
                 if let Err(error) = engine.round_at(date::now_seconds()).await {
-                    tracing::error!(%error, "reading Jobs");
+                    tracing::error!(%error, "reading jobs");
                 }
                 metrics::counter!("bowerbird_worker_rounds_total").increment(1);
                 tokio::select! {
@@ -1192,7 +1192,7 @@ impl Engine {
                         continue;
                     }
                     Err(error) => {
-                        tracing::error!(media_path = %media_path_id, %error, "looking at a Media path");
+                        tracing::error!(media_path = %media_path_id, %error, "looking at a media path");
                         continue;
                     }
                 }
@@ -1228,7 +1228,7 @@ impl Engine {
                             .as_ref()
                             .is_none_or(|before| before.error != READ_ONLY)
                         {
-                            tracing::info!(media_path = %media_path_id, "a Media path is read-only; nothing is placed there");
+                            tracing::info!(media_path = %media_path_id, "a media path is read-only; nothing is placed there");
                         }
                         Some(ProbeFailure {
                             at: Instant::now(),
@@ -1238,12 +1238,12 @@ impl Engine {
                     }
                     Ok(found) => {
                         tracing::info!(media_path = %media_path_id, filesystem = %found.filesystem,
-                        methods = ?found.methods, "probed a Media path's storage");
+                        methods = ?found.methods, "probed a media path's storage");
                         None
                     }
                     Err(error) => {
                         if before.as_ref().is_none_or(|before| before.error != *error) {
-                            tracing::warn!(media_path = %media_path_id, %error, "probing a Media path's storage");
+                            tracing::warn!(media_path = %media_path_id, %error, "probing a media path's storage");
                         }
                         Some(ProbeFailure {
                             at: Instant::now(),
@@ -1269,7 +1269,7 @@ impl Engine {
                 .await
             {
                 tracing::info!(media_path = %media_path_id, %error,
-                    "an added Media path was not queued for a scan; it waits for the next Library scan");
+                    "an added media path was not queued for a scan; it waits for the next library scan");
             }
         }
     }
@@ -1312,7 +1312,7 @@ impl Engine {
                 }
             }
             Err(error) => {
-                tracing::error!(media_path = %media_path.id, %error, "recording a Media path's probe")
+                tracing::error!(media_path = %media_path.id, %error, "recording a media path's probe")
             }
         }
     }
@@ -1365,7 +1365,7 @@ impl Engine {
             DiskFault::Other => "the file could not be put on",
         };
         Some(format!(
-            "{} · {line} Media path {media_path_id}",
+            "{} · {line} media path {media_path_id}",
             fault.as_str()
         ))
     }
@@ -1385,7 +1385,7 @@ impl Engine {
         match raised {
             Ok(logged) => logged.into_iter().for_each(|e| self.inner.bus.publish(e)),
             Err(error) => {
-                tracing::error!(media_path = %media_path_id, %error, "raising a full Media path")
+                tracing::error!(media_path = %media_path_id, %error, "raising a full media path")
             }
         }
     }
@@ -1410,7 +1410,7 @@ impl Engine {
         let mut claims = Claims::default();
         let underway = self.inner.store.call(|c| job::underway(c)).await;
         let underway = underway.unwrap_or_else(|error| {
-            tracing::error!(%error, "reading the Downloads underway");
+            tracing::error!(%error, "reading the downloads underway");
             Vec::new()
         });
         for one in underway {
@@ -1638,7 +1638,7 @@ impl Engine {
             Ok(true) => {}
             Ok(false) => return,
             Err(error) => {
-                tracing::error!(media_path = %media_path_id, %error, "reading a Media path's files");
+                tracing::error!(media_path = %media_path_id, %error, "reading a media path's files");
                 return;
             }
         }
@@ -1646,11 +1646,11 @@ impl Engine {
         let created = tokio::task::spawn_blocking(move || std::fs::create_dir(folder)).await;
         match created {
             Ok(Ok(())) => tracing::info!(media_path = %media_path_id, path = %path.display(),
-                "created a Media path's folder"),
+                "created a media path's folder"),
             // The probe that follows says what is wrong.
             Ok(Err(_)) => {}
             Err(error) => {
-                tracing::error!(media_path = %media_path_id, %error, "creating a Media path's folder")
+                tracing::error!(media_path = %media_path_id, %error, "creating a media path's folder")
             }
         }
     }
@@ -1856,7 +1856,7 @@ impl Engine {
                     }
                 }
                 Err(error) => {
-                    tracing::error!(%error, "putting Parts that needed help back to work")
+                    tracing::error!(%error, "putting parts that needed help back to work")
                 }
             }
         }
@@ -1866,7 +1866,7 @@ impl Engine {
             .call(|c| job::forget_stale_collected(c))
             .await
         {
-            tracing::error!(%error, "forgetting collected Releases");
+            tracing::error!(%error, "forgetting collected releases");
         }
         let task_now = self.now();
         if let Err(error) = (self.inner.store)
@@ -1882,14 +1882,14 @@ impl Engine {
             .await
         {
             Ok(out) if !out.is_empty() => {
-                tracing::info!(parts = out.len(), "unreleased Parts are out, now missing");
+                tracing::info!(parts = out.len(), "unreleased parts are out, now missing");
             }
             Ok(_) => {}
-            Err(error) => tracing::error!(%error, "marking out Parts missing"),
+            Err(error) => tracing::error!(%error, "marking out parts missing"),
         }
         // Before reading the running Jobs, so a Feed's Job this starts judges in this round.
         if let Err(error) = self.judge_left_alternatives(now).await {
-            tracing::error!(%error, "judging placed Jobs' alternatives");
+            tracing::error!(%error, "judging placed jobs' alternatives");
         }
         let running = self.inner.store.call(|c| job::running(c)).await?;
         let runs = |id: &JobId| running.iter().any(|row| row.job.id == *id);
@@ -1915,7 +1915,7 @@ impl Engine {
                 && let Some(placed) = work.task.output().await
                 && !placed.media_files.is_empty()
             {
-                tracing::warn!(job_id = %work.job_id, "files placed for an ended Job are unrecorded");
+                tracing::warn!(job_id = %work.job_id, "files placed for an ended job are unrecorded");
             }
         }
         let polled = self.poll(&running).await;
@@ -1936,7 +1936,7 @@ impl Engine {
                     Ok(Advanced::Moved) => {}
                     Ok(Advanced::TookFrom(ids)) => took_from.extend(ids),
                     Err(error) => {
-                        tracing::error!(job_id = %id, %error, "advancing a Job");
+                        tracing::error!(job_id = %id, %error, "advancing a job");
                         break;
                     }
                 }
@@ -1954,7 +1954,7 @@ impl Engine {
         // The sweep reads Jobs after the list. Safe while only this tick sets seeding_since:
         // a Job placed between the two would be missing from the list and stop seeding.
         if let Err(error) = self.end_seeding(now, listed.as_deref()).await {
-            tracing::error!(%error, "removing placed Downloads");
+            tracing::error!(%error, "removing placed downloads");
         }
         Ok(())
     }
@@ -2028,7 +2028,7 @@ impl Engine {
                 Ok(reason) => {
                     reasons.insert(id, reason);
                 }
-                Err(error) => tracing::debug!(%error, "asking the client why a Download is stuck"),
+                Err(error) => tracing::debug!(%error, "asking the client why a download is stuck"),
             }
         }
         reasons
@@ -2075,7 +2075,7 @@ impl Engine {
                         let moved = self.inner.transfer.lock().await.read(&listed, &indexers);
                         transfer::count(moved);
                     }
-                    Err(error) => tracing::error!(%error, "reading held Downloads' Indexers"),
+                    Err(error) => tracing::error!(%error, "reading held downloads' indexers"),
                 }
                 Some(listed)
             }
@@ -2135,7 +2135,7 @@ impl Engine {
                     Some(ratio) => *ratio,
                     // Gone from the client's category: no longer Bowerbird's to remove.
                     None => {
-                        tracing::debug!(%job_id, "seeding Download gone from the client");
+                        tracing::debug!(%job_id, "seeding download gone from the client");
                         self.stop_seeding(&job_id, &id, hold, None).await;
                         continue;
                     }
@@ -2163,7 +2163,7 @@ impl Engine {
                 seeded = ?seeded,
                 ?hold,
                 %reason,
-                "seeding rule met; removing the Download"
+                "seeding rule met; removing the download"
             );
             let step = match self.remove_download((&job_id, hold), &id).await {
                 Ok(removed) => removed.map(|(outcome, detail)| {
@@ -2175,7 +2175,7 @@ impl Engine {
                     )
                 }),
                 Err(error) => {
-                    tracing::warn!(%job_id, %error, "removing a Download; retrying");
+                    tracing::warn!(%job_id, %error, "removing a download; retrying");
                     // With no list the client is down, and each call can take its whole timeout.
                     if listed.is_none() {
                         return Ok(());
@@ -2206,7 +2206,7 @@ impl Engine {
             Ok(()) => self.inner.bus.nudge(Nudge::Job {
                 job_id: job_id.clone(),
             }),
-            Err(error) => tracing::error!(%job_id, %error, "forgetting a seeding Download"),
+            Err(error) => tracing::error!(%job_id, %error, "forgetting a seeding download"),
         }
     }
 
@@ -2237,7 +2237,7 @@ impl Engine {
             complete,
             kept = kept.is_some(),
             managed = kept.as_ref().map(|(managed, _)| *managed),
-            "letting go of a Download"
+            "letting go of a download"
         );
         if let Some((managed, release)) = kept {
             return Ok(LetGo {
@@ -2301,7 +2301,7 @@ impl Engine {
         let detail = if managed {
             "kept: Managed"
         } else {
-            "kept: Unmanaged"
+            "kept: unmanaged"
         };
         NewStepResult::new(stage, "download client", StepOutcome::Ok, detail)
     }
@@ -2320,14 +2320,14 @@ impl Engine {
                 let fulfilled = want::fulfill_all(c, &bus)?;
                 let asked = warning::ask_still_wanted(c, &bus, &today, after_days)?;
                 if (fulfilled, asked) != (0, 0) {
-                    tracing::info!(fulfilled, asked, "settled Wants");
+                    tracing::info!(fulfilled, asked, "settled wants");
                 }
                 Ok(())
             })
             .await;
         match settled {
             Ok(_) => {}
-            Err(error) => tracing::error!(%error, "settling Wants"),
+            Err(error) => tracing::error!(%error, "settling wants"),
         }
     }
 
@@ -2342,21 +2342,21 @@ impl Engine {
     #[cfg(feature = "testing")]
     pub async fn pace_at(&self, now: i64) {
         if let Err(error) = self.look_up_at(now).await {
-            tracing::error!(%error, "looking up Titles");
+            tracing::error!(%error, "looking up titles");
         }
         self.search_paced(now).await;
     }
 
     async fn search_paced(&self, now: i64) {
         if let Err(error) = self.warn_no_media_path().await {
-            tracing::error!(%error, "warning of Titles no Media path takes");
+            tracing::error!(%error, "warning of titles no media path takes");
         }
         // With no Indexer a search fails at once, and pacing reads that failed Job as a
         // search: no Part would get its real first search.
         if self.any_tracker()
             && let Err(error) = self.search_due(now).await
         {
-            tracing::error!(%error, "searching due Parts");
+            tracing::error!(%error, "searching due parts");
         }
     }
 
@@ -2583,7 +2583,7 @@ impl Engine {
                 match matched {
                     Ok(title) => {
                         tracing::info!(title_id = %title.id, title = %title.name,
-                            "matched an adopted Title");
+                            "matched an adopted title");
                         return Ok(());
                     }
                     // Wanted meanwhile, or another Title it cannot merge into.
@@ -2608,7 +2608,7 @@ impl Engine {
             Err(unmatched) => unmatched,
         };
         tracing::info!(%title_id, reason = %unmatched.reason, needs_pick = unmatched.needs_pick,
-            "adopted Title left unmatched");
+            "adopted title left unmatched");
         let bus = self.inner.bus.clone();
         self.inner
             .store
@@ -2759,11 +2759,11 @@ impl Engine {
         let metadata = match source.lookup(title.kind, &title.ids).await {
             Ok(metadata) => metadata,
             Err(error) if error.held_back => {
-                tracing::debug!(%title_id, %error, "refreshing a Title waits");
+                tracing::debug!(%title_id, %error, "refreshing a title waits");
                 return Ok(LookedUp::HeldBack(error.retry_after));
             }
             Err(error) => {
-                tracing::warn!(%title_id, %error, "refreshing a Title");
+                tracing::warn!(%title_id, %error, "refreshing a title");
                 return Ok(if error.kind == ErrorKind::NotFound {
                     LookedUp::NotKnown(error.message)
                 } else {
@@ -2787,7 +2787,7 @@ impl Engine {
             }
             Ok(refreshed) => {
                 tracing::info!(%title_id, added = refreshed.added.len(),
-                    redated = refreshed.redated.len(), "refreshed a Title");
+                    redated = refreshed.redated.len(), "refreshed a title");
                 Ok(LookedUp::Refreshed)
             }
             // A Want asked for again and not matched yet, or an answer listing no episodes
@@ -2822,7 +2822,7 @@ impl Engine {
                 due = due.len(),
                 searches = starts.len(),
                 taken,
-                "searching due Parts"
+                "searching due parts"
             );
         }
         let starts = (starts.into_iter().take(taken))
@@ -2830,7 +2830,7 @@ impl Engine {
             .collect();
         let started = self.start_jobs(starts, Vec::new()).await?;
         if started > 0 {
-            tracing::info!(jobs = started, "searching due Parts");
+            tracing::info!(jobs = started, "searching due parts");
         }
         Ok(())
     }
@@ -3071,7 +3071,7 @@ impl Engine {
             tracing::debug!(
                 unplaceable = unplaceable.len(),
                 starting = starts.len(),
-                "no Job for Titles no Media path takes"
+                "no job for titles no media path takes"
             );
         }
         if starts.is_empty() {
@@ -3118,7 +3118,7 @@ impl Engine {
         if !want.matched {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                format!("want {want_id} is not matched to a Title yet"),
+                format!("want {want_id} is not matched to a title yet"),
             ));
         }
         Ok(want.title.id)
@@ -3720,7 +3720,7 @@ impl Engine {
                     let said = words(settings);
                     let Some(want) = want::of_title(&transaction, &id)? else {
                         return Err(StoreError::Conflict(format!(
-                            "{} lost the Want it was just given",
+                            "{} lost the want it was just given",
                             before.name
                         )));
                     };
@@ -3764,7 +3764,7 @@ impl Engine {
                 }
                 return Ok((title, changed, None));
             }
-            tracing::info!(%title_id, "the Job or its Title changed while judging; judging again");
+            tracing::info!(%title_id, "the job or its title changed while judging; judging again");
         }
     }
 
@@ -4130,7 +4130,7 @@ impl Engine {
             .collect();
         // First, so a removal reports its own reason rather than the cancel it also makes.
         let stop = if title.removed {
-            Some(Stopping::Ended("its Title was removed from the Library"))
+            Some(Stopping::Ended("its title was removed from the library"))
         } else if let Some(reason) = stop_reason(job, &title, &held, unwanted) {
             Some(Stopping::Ended(reason))
         } else {
@@ -4290,7 +4290,7 @@ impl Engine {
                     stage,
                     "engine",
                     StepOutcome::Failed,
-                    "the Job lost its Release or Download; start a new search",
+                    "the job lost its release or download; start a new search",
                 ),
             })),
         };
@@ -4361,7 +4361,7 @@ impl Engine {
             })
             .await?;
         let Some(applied) = applied else {
-            tracing::info!(%job_id, "the Job or its Title changed while judging");
+            tracing::info!(%job_id, "the job or its title changed while judging");
             return Ok(Advanced::Moved);
         };
         for event in applied.events {
@@ -4381,7 +4381,7 @@ impl Engine {
         {
             // The Job has already succeeded; a failed Warning must not fail it.
             if let Err(error) = self.warn_beside(&title, file).await {
-                tracing::warn!(title_id = %title.id, %error, "raising a videos_beside Warning");
+                tracing::warn!(title_id = %title.id, %error, "raising a videos_beside warning");
             }
         }
         if applied.took_from.is_empty() {
@@ -4490,7 +4490,7 @@ impl Engine {
                 Stage::Decide,
                 "profile",
                 StepOutcome::Failed,
-                "the Title has no Profile; give it one with title_set_profile",
+                "the title has no profile; give it one with title_set_profile",
             ));
             return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
         };
@@ -4956,7 +4956,7 @@ impl Engine {
         let judged = match (self.judge_under(under, title, parts, &missing, None, releases)).await {
             Ok((judged, ..)) => judged,
             Err(error) => {
-                tracing::warn!(title_id = %title.id, %error, "judging the Downloads still in the client");
+                tracing::warn!(title_id = %title.id, %error, "judging the downloads still in the client");
                 return None;
             }
         };
@@ -4968,7 +4968,7 @@ impl Engine {
             let placed = match placed {
                 Ok(placed) => placed,
                 Err(error) => {
-                    tracing::error!(title_id = %title.id, %error, "reading what a Download was placed as");
+                    tracing::error!(title_id = %title.id, %error, "reading what a download was placed as");
                     return None;
                 }
             };
@@ -4985,7 +4985,7 @@ impl Engine {
         let title_id = title.id.clone();
         let kept = (self.inner.store).call(move |c| job::in_client(c, &title_id));
         kept.await.unwrap_or_else(|error| {
-            tracing::error!(title_id = %title.id, %error, "reading the Downloads still in the client");
+            tracing::error!(title_id = %title.id, %error, "reading the downloads still in the client");
             Vec::new()
         })
     }
@@ -5013,7 +5013,7 @@ impl Engine {
     /// Tracker answered lately; Choose asks it, to list what that season holds.
     #[allow(
         clippy::too_many_arguments,
-        reason = "the Title's Parts, what was offered, the steps, the clock and who asks"
+        reason = "the title's parts, what was offered, the steps, the clock and who asks"
     )]
     pub(crate) async fn gather(
         &self,
@@ -5106,9 +5106,9 @@ impl Engine {
                 StepOutcome::Failed,
                 // Should only happen when a Used for changed after the Job started.
                 if any_configured {
-                    "No Tracker used for it"
+                    "No tracker used for it"
                 } else {
-                    "No Tracker"
+                    "No tracker"
                 },
             ));
         }
@@ -5119,7 +5119,7 @@ impl Engine {
             offered = offered.len(),
             found = found.iter().filter(|found| found.is_ok()).count(),
             unsearched = found.iter().filter(|found| found.is_err()).count(),
-            "gathered Releases"
+            "gathered releases"
         );
         // One whose later query was held back has not answered in full.
         let in_full: BTreeSet<IndexerId> = (answered.iter())
@@ -5177,7 +5177,7 @@ impl Engine {
         match self.inner.store.call(move |c| want::orders(c, &id)).await {
             Ok(orders) => orders,
             Err(error) => {
-                tracing::error!(title_id = %title.id, %error, "reading the Episode orders");
+                tracing::error!(title_id = %title.id, %error, "reading the episode orders");
                 Vec::new()
             }
         }
@@ -5207,7 +5207,7 @@ impl Engine {
         match searched {
             Ok(releases) => {
                 count_search(id);
-                let reason = format!("{} Releases", releases.len());
+                let reason = format!("{} releases", releases.len());
                 let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
                 step.detail = Some(Box::new(StepDetail::Searched {
                     indexer_ids: vec![id.clone()],
@@ -5267,7 +5267,7 @@ impl Engine {
                     })
             }
             Err(error) => {
-                tracing::error!(%indexer_id, %error, "reading the Indexer's link failure");
+                tracing::error!(%indexer_id, %error, "reading the indexer's link failure");
                 false
             }
         }
@@ -5315,7 +5315,7 @@ impl Engine {
                     indexer_id: indexer_id.clone(),
                 });
             }
-            Err(error) => tracing::error!(%indexer_id, %error, "marking the Indexer failing"),
+            Err(error) => tracing::error!(%indexer_id, %error, "marking the indexer failing"),
         }
     }
 
@@ -5361,7 +5361,7 @@ impl Engine {
             }
             Ok(None) => {}
             Err(error) => {
-                tracing::error!(%indexer_id, %error, "recording the Indexer answered");
+                tracing::error!(%indexer_id, %error, "recording the indexer answered");
             }
         }
     }
@@ -5432,7 +5432,7 @@ impl Engine {
                     indexer_id: indexer_id.clone(),
                 });
             }
-            Err(error) => tracing::error!(%indexer_id, %error, "recording the Tracker unanswered"),
+            Err(error) => tracing::error!(%indexer_id, %error, "recording the tracker unanswered"),
         }
     }
 
@@ -5464,7 +5464,7 @@ impl Engine {
             Ok(failing) if failing.is_empty() => return,
             Ok(failing) => failing,
             Err(error) => {
-                tracing::error!(%error, "reading failing Indexers");
+                tracing::error!(%error, "reading failing indexers");
                 return;
             }
         };
@@ -5505,7 +5505,7 @@ impl Engine {
                     self.inner.bus.publish(logged);
                 }
             }
-            Err(error) => tracing::error!(%error, "closing removed Indexers' Warnings"),
+            Err(error) => tracing::error!(%error, "closing removed indexers' warnings"),
         }
     }
 
@@ -5645,7 +5645,7 @@ impl Engine {
         } = match judged {
             Ok(judged) => judged,
             Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "judging a Shadow choice again");
+                tracing::warn!(job_id = %job.id, %error, "judging a shadow choice again");
                 return Ok(Some(unchanged()));
             }
         };
@@ -5849,7 +5849,7 @@ impl Engine {
                 // every transition).
                 Ok(None) => {}
                 Err(error) => {
-                    tracing::error!(%error, "reading which Jobs hold a Download; retrying");
+                    tracing::error!(%error, "reading which jobs hold a download; retrying");
                     return None;
                 }
             }
@@ -5928,7 +5928,7 @@ impl Engine {
                 Stage::Fetch,
                 "tracker",
                 StepOutcome::Failed,
-                "its Tracker is off",
+                "its tracker is off",
             );
             step.release_name = Some(release.name.clone());
             return Some(ended(
@@ -6079,7 +6079,7 @@ impl Engine {
                     }
                     Err(error) => {
                         // Adding again next tick answers the same id.
-                        tracing::error!(%error, "reading which Jobs hold a Download; retrying");
+                        tracing::error!(%error, "reading which jobs hold a download; retrying");
                         return None;
                     }
                 }
@@ -6128,7 +6128,7 @@ impl Engine {
             }
             // A wrong or expired key would refuse every Release from the Indexer in turn.
             Err(error) if error.kind == ErrorKind::Forbidden => {
-                tracing::warn!(%indexer_id, %error, "the Indexer turned down a link; waiting");
+                tracing::warn!(%indexer_id, %error, "the indexer turned down a link; waiting");
                 self.indexer_failed(indexer_id, FailingCause::LinkRefused, error.message)
                     .await;
                 None
@@ -6171,7 +6171,7 @@ impl Engine {
         let (parts, orders) = match read {
             Ok(read) => read,
             Err(error) => {
-                tracing::error!(%error, "reading a Title's Episode orders; retrying");
+                tracing::error!(%error, "reading a title's episode orders; retrying");
                 return None;
             }
         };
@@ -6217,7 +6217,7 @@ impl Engine {
             PackRead::Aired => FileList::Holds,
             PackRead::NoPart => FileList::Refused(refused(
                 RefusalCause::WrongVideo,
-                "its files name no Part".to_owned(),
+                "its files name no part".to_owned(),
             )),
             PackRead::Other(read) => {
                 let words = decide::span_words(read.iter().map(|(part, _)| decide::label(part)));
@@ -6258,7 +6258,7 @@ impl Engine {
     /// the Release refused; so is one the `stuck_downloads` check gave up on.
     #[allow(
         clippy::too_many_arguments,
-        reason = "the Job's parts as `advance` holds them, the tick's poll and clock"
+        reason = "the job's parts as `advance` holds them, the tick's poll and clock"
     )]
     async fn watch(
         &self,
@@ -6281,7 +6281,7 @@ impl Engine {
             Err(Lost::Gone(_))
                 if !self.client_switched(running) && self.still_unlisted(&job.id).await =>
             {
-                tracing::debug!(job_id = %job.id, "the added Download is not listed yet; waiting");
+                tracing::debug!(job_id = %job.id, "the added download is not listed yet; waiting");
                 return None;
             }
             Err(lost) => {
@@ -6451,13 +6451,13 @@ impl Engine {
         let (job_id, seen) = (job.id.clone(), new.clone());
         let written = (self.inner.store).call(move |c| job::judged_offers(c, &job_id, &seen));
         if let Err(error) = written.await {
-            tracing::warn!(job_id = %job.id, %error, "keeping what a Download was judged against");
+            tracing::warn!(job_id = %job.id, %error, "keeping what a download was judged against");
             return None;
         }
         let judged = match judged {
             Ok(judged) => judged,
             Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "judging a Download against new Releases");
+                tracing::warn!(job_id = %job.id, %error, "judging a download against new releases");
                 return None;
             }
         };
@@ -6524,7 +6524,7 @@ impl Engine {
             Ok(true) => {}
             Ok(false) => return None,
             Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "flagging a Title search_again");
+                tracing::warn!(job_id = %job.id, %error, "flagging a title search_again");
                 return None;
             }
         }
@@ -6602,7 +6602,7 @@ impl Engine {
                 }
             }
             Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "keeping Download progress");
+                tracing::warn!(job_id = %job.id, %error, "keeping download progress");
             }
         }
     }
@@ -6657,7 +6657,7 @@ impl Engine {
         let listed = match client.downloads(&ids).await {
             Ok(listed) => by_id(listed),
             Err(error) => {
-                tracing::debug!(%error, "looking for stuck Downloads");
+                tracing::debug!(%error, "looking for stuck downloads");
                 return Ok(None);
             }
         };
@@ -6716,7 +6716,7 @@ impl Engine {
         let parts = match parts.await {
             Ok(parts) => parts,
             Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "reading Parts to replace a Download");
+                tracing::warn!(job_id = %job.id, %error, "reading parts to replace a download");
                 return None;
             }
         };
@@ -6757,7 +6757,7 @@ impl Engine {
             }
             Ok(Err(accepted)) => accepted,
             Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "judging a ruled-out Download's search");
+                tracing::warn!(job_id = %job.id, %error, "judging a ruled-out download's search");
                 return None;
             }
         };
@@ -6772,7 +6772,7 @@ impl Engine {
             Ok(())
         });
         if let Err(error) = written.await {
-            tracing::warn!(job_id = %job.id, %error, "flagging a Title search_again");
+            tracing::warn!(job_id = %job.id, %error, "flagging a title search_again");
         }
         let holding = (wanted.iter())
             .filter(|part| accepted.iter().any(|one| one.held.contains(part)))
@@ -6836,7 +6836,7 @@ impl Engine {
         let flagged =
             (self.inner.store).call(move |c| want::is_flagged(c, &title_id, flag, &parts));
         flagged.await.unwrap_or_else(|error| {
-            tracing::warn!(job_id = %job.id, %error, "reading a Title's flags");
+            tracing::warn!(job_id = %job.id, %error, "reading a title's flags");
             false
         })
     }
@@ -6871,7 +6871,7 @@ impl Engine {
                 .find(|one| one.outcome != StepOutcome::Accepted)
                 .map(|one| format!("{PROFILE_CHANGED}: {}", one.reason)),
             Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "judging a Download under its Profile");
+                tracing::warn!(job_id = %job.id, %error, "judging a download under its profile");
                 return None;
             }
         };
@@ -6880,7 +6880,7 @@ impl Engine {
             let write =
                 (self.inner.store).call(move |c| job::profile_checked(c, &job_id, &release_id));
             if let Err(error) = write.await {
-                tracing::warn!(job_id = %job.id, %error, "keeping what a Profile says of a Download");
+                tracing::warn!(job_id = %job.id, %error, "keeping what a profile says of a download");
             }
         }
         out
@@ -7005,7 +7005,7 @@ impl Engine {
         let profile_id = title
             .profile_id
             .as_ref()
-            .ok_or("the Title has no Profile")?;
+            .ok_or("the title has no profile")?;
         let profile = (self.inner.plugins.profiles)
             .compiled(profile_id)
             .map_err(|error| error.message)?;
@@ -7609,7 +7609,7 @@ impl Engine {
                 })
             });
         Ok(match (held, (self.inner.plugins.download_client)()) {
-            (Ok(true), _) => Some((StepOutcome::Ok, "kept: a Job still holds it".into())),
+            (Ok(true), _) => Some((StepOutcome::Ok, "kept: a job still holds it".into())),
             (Ok(false), Some(client)) => {
                 let leaving = match self.seed_folder_of(id).await? {
                     None => self.keep_files(client.as_ref(), id).await?.into(),
@@ -7671,7 +7671,7 @@ impl Engine {
             }
         };
         let Some(library) = self.inner.library_config.library() else {
-            return Ok(Some("no Library in config".into()));
+            return Ok(Some("no library in config".into()));
         };
         let kept = tokio::task::spawn_blocking(move || {
             guard::keep_files(&library, files.iter().map(|file| file.path.as_path()))
@@ -7770,7 +7770,7 @@ impl Engine {
         match open {
             Ok(open) => open.iter().any(Warning::client_down),
             Err(error) => {
-                tracing::error!(%error, "reading the download client's Warning");
+                tracing::error!(%error, "reading the download client's warning");
                 false
             }
         }
@@ -7816,7 +7816,7 @@ impl Engine {
             .call(move |c| onboarding::begin(c, media_paths))
             .await;
         if let Err(error) = begun {
-            tracing::error!(%error, "beginning Onboarding");
+            tracing::error!(%error, "beginning onboarding");
         }
     }
 
@@ -7843,7 +7843,7 @@ impl Engine {
             Ok(true) => ClientSaid::Settled,
             Ok(false) => ClientSaid::Unavailable(ClientState::Off, NO_CLIENT.to_owned()),
             Err(error) => {
-                tracing::error!(%error, "reading whether Onboarding is unfinished");
+                tracing::error!(%error, "reading whether onboarding is unfinished");
                 return;
             }
         };
@@ -7895,7 +7895,7 @@ impl Engine {
             Ok(read) => match read.get(id) {
                 Some(download) => Ok(Some(download.clone())),
                 None => Err(Lost::Gone(
-                    "the Download is gone from the client".to_owned(),
+                    "the download is gone from the client".to_owned(),
                 )),
             },
             Err(error) => lost_to(Stage::Fetch, error.clone()),
@@ -8049,7 +8049,7 @@ impl Engine {
             Ok(false) => {}
             Ok(true) => return false,
             Err(error) => {
-                tracing::error!(%error, title_id = %title.id, "reading the Title's queued moves");
+                tracing::error!(%error, title_id = %title.id, "reading the title's queued moves");
                 return false;
             }
         }
@@ -8273,7 +8273,7 @@ impl Engine {
                 Stage::Place,
                 "library",
                 StepOutcome::Failed,
-                format!("no Media path {} in config", choice.media_path_id),
+                format!("no media path {} in config", choice.media_path_id),
             ));
             return Placing::Failed(steps);
         };
@@ -8285,7 +8285,7 @@ impl Engine {
                 .store
                 .call(move |c| Guard::new(c, library, &config))
                 .await
-                .map_err(|error| format!("checking Media path {media_path_id}: {error}"))
+                .map_err(|error| format!("checking media path {media_path_id}: {error}"))
         };
         if let Ok(guard) = &guard
             && guard.absent(&media_path_id).is_some()
@@ -8418,7 +8418,7 @@ impl Engine {
             files = files.len(),
             wanted = wanted.len(),
             matched = matches.len(),
-            "matched the Download's files to Parts"
+            "matched the download's files to parts"
         );
         if !unread.is_empty() {
             let step = "processor";
@@ -8821,7 +8821,7 @@ impl Engine {
                     .call(move |c| media_file::existing_folder(c, &part, &id))
                     .await
                     .unwrap_or_else(|error| {
-                        tracing::warn!(%error, "reading where a Title's files are");
+                        tracing::warn!(%error, "reading where a title's files are");
                         None
                     })
             };
@@ -9159,7 +9159,7 @@ impl Engine {
     /// loaded, unless a look now finds it is, and the Job goes on at once.
     async fn not_placed_yet(&self, library: &Library, media_path: &MediaPath) -> Placing {
         if let Err(error) = self.look(library, media_path, Duration::ZERO).await {
-            tracing::error!(media_path = %media_path.id, %error, "looking at a Media path");
+            tracing::error!(media_path = %media_path.id, %error, "looking at a media path");
         }
         Placing::NotLoaded
     }
@@ -9192,7 +9192,7 @@ impl Engine {
         {
             Ok(placed) => placed,
             Err(error) => {
-                tracing::warn!(%error, title_id = %title.id, "reading where a Title's files are");
+                tracing::warn!(%error, title_id = %title.id, "reading where a title's files are");
                 TitleMediaPaths::default()
             }
         };
@@ -9200,7 +9200,7 @@ impl Engine {
             .inner
             .library_config
             .library()
-            .ok_or_else(|| "no Library in config".to_owned())?;
+            .ok_or_else(|| "no library in config".to_owned())?;
         let choice = bowerbird_library::media_path_choice::choose(&library, title, &placed)
             .ok_or_else(|| bowerbird_library::media_path_choice::none_takes(title))?;
         Ok((library, choice))
@@ -9380,7 +9380,7 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let Some(library) = library_config.library() else {
-                    return Ok(Err("no Library in config".to_owned()));
+                    return Ok(Err("no library in config".to_owned()));
                 };
                 let guard = delete
                     .then(|| Guard::new(&transaction, library.clone(), &library_config))
@@ -9399,7 +9399,7 @@ impl Engine {
                     Err(refused) => return Ok(Err(refused)),
                 };
                 let Some(title_id) = done.title_id.clone() else {
-                    return Ok(Err("neither file is in the Library".to_owned()));
+                    return Ok(Err("neither file is in the library".to_owned()));
                 };
                 if plan {
                     return Ok(Ok((title_id, Vec::new())));
@@ -9630,14 +9630,14 @@ impl Engine {
                 };
                 for dir in dirs {
                     if let Err(error) = confined::remove_dir_all(root, &dir) {
-                        tracing::warn!(%error, path = %dir.display(), "removing an Unpack folder");
+                        tracing::warn!(%error, path = %dir.display(), "removing an unpack folder");
                     }
                 }
             }
         })
         .await;
         if let Err(error) = removed {
-            tracing::error!(%error, "removing Unpack folders");
+            tracing::error!(%error, "removing unpack folders");
         }
     }
 
@@ -9750,7 +9750,7 @@ impl Engine {
             let (guard, id) = (guard.clone(), media_path_id.clone());
             Box::new(move |placing: &Path| {
                 if !guard.still_loaded(&id) {
-                    return Err(std::io::Error::other("the Media path is not loaded"));
+                    return Err(std::io::Error::other("the media path is not loaded"));
                 }
                 match retiring {
                     Some(cleared) => guard::replace(&cleared, placing),
@@ -9949,7 +9949,7 @@ pub(crate) fn clear_files(
 ) -> Result<Result<ClearedFiles, OperationError>, StoreError> {
     let mut all = ClearedFiles::default();
     let Some(library) = library_config.library() else {
-        let refused = |file: &MediaFile| format!("{}: no Library in config", file.path);
+        let refused = |file: &MediaFile| format!("{}: no library in config", file.path);
         all.kept = files.iter().map(refused).collect();
         return Ok(Ok(all));
     };
@@ -10128,7 +10128,7 @@ fn lost_to<T>(stage: Stage, error: OperationError) -> Result<Option<T>, Lost> {
             Ok(None)
         }
         ErrorKind::NotFound => Err(Lost::Gone(format!(
-            "the Download is gone from the client: {}",
+            "the download is gone from the client: {}",
             error.message
         ))),
         _ => Err(Lost::Stop(Stop {
@@ -10271,11 +10271,11 @@ fn offered_step(offered: &[Release], found_by: Option<&JobId>) -> NewStepResult 
     let (step, reason) = match found_by {
         Some(job_id) => (
             format!("job {job_id}"),
-            format!("{} Releases found before", offered.len()),
+            format!("{} releases found before", offered.len()),
         ),
         None => (
             format!("feed {}", from.join(", ")),
-            format!("{} Releases from the Feed", offered.len()),
+            format!("{} releases from the feed", offered.len()),
         ),
     };
     let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
@@ -10649,7 +10649,7 @@ async fn any_held(
     })
     .await;
     checked.unwrap_or_else(|error| {
-        tracing::error!(%error, "checking which Releases hold the Part");
+        tracing::error!(%error, "checking which releases hold the part");
         // Held skips the second search: no quota spent on a guess.
         true
     })
@@ -11521,7 +11521,7 @@ pub(crate) fn holds_nothing_asked(title: &Title) -> StoreError {
     let missing = if title.kind.is_show() {
         "no season held whole: choose its seasons"
     } else {
-        "no file a Want could cover: ask for it with title_create"
+        "no file a want could cover: ask for it with title_create"
     };
     StoreError::Conflict(format!("{} holds {missing}", title.name))
 }
@@ -11545,13 +11545,13 @@ fn want_season(
     let title = want::title(transaction, title_id)?;
     if title.removed {
         return Err(StoreError::Conflict(format!(
-            "{} is removed from the Library",
+            "{} is removed from the library",
             title.name
         )));
     }
     if title.profile_id.is_none() {
         return Err(StoreError::Conflict(
-            "no Profile: title_update gives it one".into(),
+            "no profile: title_update gives it one".into(),
         ));
     }
     let mut parts = want::parts(transaction, title_id)?;
@@ -11904,10 +11904,10 @@ fn stop_reason(
     unwanted: Unwanted,
 ) -> Option<&'static str> {
     if unwanted.not_matched {
-        return Some("its Want is not matched");
+        return Some("its want is not matched");
     }
     let unwanted = unwanted.canceled || want::wants_none(title, job.picked, held.iter());
-    unwanted.then_some("no Part it holds is wanted any more")
+    unwanted.then_some("no part it holds is wanted any more")
 }
 
 /// [`stop_reason`] read again in the writing transaction: a person may set Locked
@@ -12349,8 +12349,8 @@ async fn remove_unpack_folder(media_path: PathBuf, dir: PathBuf) {
         tokio::task::spawn_blocking(move || confined::remove_dir_all(&media_path, &dir)).await;
     match removed {
         Ok(Ok(())) => {}
-        Ok(Err(error)) => tracing::warn!(%error, "removing an Unpack folder"),
-        Err(error) => tracing::error!(%error, "removing an Unpack folder"),
+        Ok(Err(error)) => tracing::warn!(%error, "removing an unpack folder"),
+        Err(error) => tracing::error!(%error, "removing an unpack folder"),
     }
 }
 
@@ -12443,7 +12443,7 @@ mod tests {
                 "{placed:?}: its download folder"
             );
             assert_eq!(at("/fast/other"), fast, "{placed:?}: on the same disk");
-            assert_eq!(at("/media/tv"), media, "{placed:?}: its Media path's disk");
+            assert_eq!(at("/media/tv"), media, "{placed:?}: its media path's disk");
             assert_eq!(at("/third/tv"), 0, "{placed:?}: another disk");
         }
     }
@@ -12628,7 +12628,7 @@ mod tests {
         assert_eq!(
             (single.season, single.number, single.absolute),
             (Some(2), Some(2), Some(2)),
-            "one Part alone carries its Absolute number"
+            "one part alone carries its absolute number"
         );
         let film = title(Kind::Film, &["daily", "anime"]);
         let query = search_query(&film, &[], &[]);
@@ -12641,7 +12641,7 @@ mod tests {
     #[test]
     fn a_show_tagged_daily_searches_by_air_date_until_the_tag_goes() {
         let mut show = title(Kind::Show, &["daily"]);
-        assert_eq!(asked(&show), by_air_date(), "one Job a Part, by its day");
+        assert_eq!(asked(&show), by_air_date(), "one job a part, by its day");
         show.tags.retain(|tag| tag.as_str() != "daily");
         assert_eq!(asked(&show), as_a_season());
         let parts = season(&show);
@@ -12661,7 +12661,7 @@ mod tests {
         let parts = season(&show);
         let absolute = |show: &Title| search_query(show, &parts[..1], &parts).absolute;
         assert_eq!(absolute(&show), Some(1));
-        assert_eq!(asked(&show), by_name(), "several missing are one Job");
+        assert_eq!(asked(&show), by_name(), "several missing are one job");
         show.tags.retain(|tag| tag.as_str() != "anime");
         assert_eq!(absolute(&show), None);
         assert_eq!(asked(&show), as_a_season());

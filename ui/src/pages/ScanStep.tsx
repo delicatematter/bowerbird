@@ -26,7 +26,7 @@ function Outside({ paths }: { paths: string[] }) {
   if (paths.length === 0) return null;
   return (
     <details>
-      <summary>Outside every Media path</summary>
+      <summary>Outside every media path</summary>
       <ul>
         {paths.map((path) => (
           <li key={path}>
@@ -234,7 +234,7 @@ export function ScanStep(props: {
   if (paths.length === 0)
     return (
       <>
-        <Empty title="No Media paths" />
+        <Empty title="No media paths" />
         <StepButtons next={next} now={{ given: false }} onNext={() => undefined} skip={skip} />
       </>
     );
@@ -276,7 +276,7 @@ export function ScanStep(props: {
         <div className="paths-step">
           <Ended paths={paths} films={now.films} shows={now.shows} cards={cards} />
           {error && <ErrorBox error={error} />}
-          {notFound > 0 && <p className="trouble">Radarr and Sonarr have files of {wholeCountOf(notFound, "Title")} not found here</p>}
+          {notFound > 0 && <p className="trouble">Radarr and Sonarr have files of {wholeCountOf(notFound, "title")} not found here</p>}
           <Outside paths={run.outside} />
         </div>
         {issues > 0 ? (
@@ -313,7 +313,7 @@ export function ScanStep(props: {
             {importing && (
               <li>
                 <span>Importing</span>
-                <Progress style="reel" value={counts.done} total={counts.films + counts.shows} label={doneOf(counts.done, counts.films + counts.shows, "Title")} />
+                <Progress style="reel" value={counts.done} total={counts.films + counts.shows} label={doneOf(counts.done, counts.films + counts.shows, "title")} />
               </li>
             )}
           </Paths>

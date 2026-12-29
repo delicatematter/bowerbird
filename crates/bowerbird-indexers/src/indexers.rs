@@ -127,7 +127,7 @@ impl Indexers {
                 Ok(built) => {
                     indexers.insert(id.clone(), Arc::new(built));
                 }
-                Err(error) => tracing::warn!(indexer_id = %id, %error, "skipping an Indexer"),
+                Err(error) => tracing::warn!(indexer_id = %id, %error, "skipping an indexer"),
             }
         }
         indexers
@@ -193,7 +193,7 @@ impl Indexers {
         (self.recent(id).into_iter().nth(index)).ok_or_else(|| {
             OperationError::new(
                 ErrorKind::NotFound,
-                format!("no recent answer {index} of Tracker {id}"),
+                format!("no recent answer {index} of tracker {id}"),
             )
             .with_hint("indexer_response lists them, 0 the newest")
         })
@@ -264,7 +264,7 @@ impl Indexers {
     ) -> Result<AdapterIndexer, OperationError> {
         let adapter_id = &indexer.adapter;
         let adapter = self.adapters.get(adapter_id).ok_or_else(|| {
-            OperationError::new(ErrorKind::NotFound, format!("no Adapter {adapter_id}"))
+            OperationError::new(ErrorKind::NotFound, format!("no adapter {adapter_id}"))
         })?;
         let values = self.saved_values(id, indexer)?;
         self.built_with(id, indexer, adapter, values, &self.sessions)
@@ -312,14 +312,14 @@ impl Indexers {
             {
                 errors.push(ValidationError::new(
                     "indexer_id",
-                    format!("Pick an id that does not nest with Tracker {other}."),
+                    format!("Pick an id that does not nest with tracker {other}."),
                 ));
             }
         }
         let Some(mut item) = item.or_else(|| saved.clone()) else {
             return Err(
-                OperationError::new(ErrorKind::NotFound, format!("no Tracker {id}"))
-                    .with_hint("give tracker, an unsaved Tracker item, to test one not in Config"),
+                OperationError::new(ErrorKind::NotFound, format!("no tracker {id}"))
+                    .with_hint("give tracker, an unsaved tracker item, to test one not in config"),
             );
         };
         let adapter = match adapter {
@@ -329,7 +329,7 @@ impl Indexers {
                 adapter
             }
             None => self.adapters.get(&item.adapter).ok_or_else(|| {
-                OperationError::new(ErrorKind::NotFound, format!("no Adapter {}", item.adapter))
+                OperationError::new(ErrorKind::NotFound, format!("no adapter {}", item.adapter))
                     .with_hint("give adapter, an unsaved one, or name one adapter_list shows")
             })?,
         };
@@ -342,7 +342,7 @@ impl Indexers {
             if !item.access.values().any(|named| named == name) {
                 errors.push(ValidationError::new(
                     format!("secrets.{name}"),
-                    "the Tracker names no such Secret",
+                    "the tracker names no such secret",
                 ));
             }
         }
@@ -351,7 +351,7 @@ impl Indexers {
         }
         let withheld = match &saved {
             Some(saved) => self.beyond(saved, &item, &adapter)?,
-            None => Some("only a saved Tracker's Secrets are sent".to_owned()),
+            None => Some("only a saved tracker's secrets are sent".to_owned()),
         };
         let mut values = BTreeMap::new();
         for (access, name) in &item.access {
@@ -362,7 +362,7 @@ impl Indexers {
                     errors.push(ValidationError::new(
                         format!("tracker.{access}"),
                         format!(
-                            "saved Secret {name} not sent: {why}. Give its value in `secrets`, or save first"
+                            "saved secret {name} not sent: {why}. Give its value in `secrets`, or save first"
                         ),
                     ));
                     continue;
@@ -446,14 +446,14 @@ impl Indexers {
         let beyond = hosts(item, Some(adapter))?.beyond(&hosts(saved, saved_adapter.as_ref())?);
         Ok(if !beyond.is_empty() {
             Some(format!(
-                "the saved Tracker does not reach {}",
+                "the saved tracker does not reach {}",
                 beyond.join(", ")
             ))
         } else if item.proxy != saved.proxy
             && Url::parse(&item.url).is_ok_and(|url| url.scheme() == "http")
         {
             // Over https a proxy reads nothing.
-            Some("the saved Tracker uses another proxy".to_owned())
+            Some("the saved tracker uses another proxy".to_owned())
         } else {
             None
         })
@@ -606,9 +606,9 @@ mod tests {
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), off)])));
         assert!(
             indexers.indexers().is_empty(),
-            "an off Tracker is not built"
+            "an off tracker is not built"
         );
-        assert!(indexers.get(&id).is_some(), "it stays in Config");
+        assert!(indexers.get(&id).is_some(), "it stays in config");
     }
 
     /// Where a Tracker's downloads must finish is its own share, else its Adapter's.

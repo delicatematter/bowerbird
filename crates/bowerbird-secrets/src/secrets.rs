@@ -43,13 +43,13 @@ pub enum SecretsError {
     KeyInvalid { path: PathBuf, found: usize },
     #[error("the key {} does not open {}", key.display(), file.display())]
     WrongKey { key: PathBuf, file: PathBuf },
-    #[error("{}: not a Secret's name: {message}", .path.display())]
+    #[error("{}: not a secret's name: {message}", .path.display())]
     BadName { path: PathBuf, message: String },
     #[error("{}: its value is not UTF-8", .0.display())]
     NotText(PathBuf),
     #[error("the system's random source failed")]
     Random,
-    #[error("no Secret named {0}")]
+    #[error("no secret named {0}")]
     NotFound(SecretName),
     #[error("Secrets task: {0}")]
     Task(#[from] tokio::task::JoinError),
@@ -186,10 +186,10 @@ impl Secrets {
     /// may name a Secret, so Secrets open first.
     pub fn log_opened(&self) {
         if self.0.made_key {
-            tracing::info!(key = %self.0.key_path.display(), "made a key for Secrets");
+            tracing::info!(key = %self.0.key_path.display(), "made a key for secrets");
         }
         for path in &self.0.skipped {
-            tracing::warn!(path = %path.display(), "not a Secret");
+            tracing::warn!(path = %path.display(), "not a secret");
         }
         if self.0.age_files > 0 {
             tracing::warn!(
@@ -233,7 +233,7 @@ impl Secrets {
                 None
             }
             Err(error) => {
-                tracing::warn!(%error, "a Secret cannot be read; it reads as unset");
+                tracing::warn!(%error, "a secret cannot be read; it reads as unset");
                 None
             }
         }
@@ -258,7 +258,7 @@ impl Secrets {
         match sealed_files(&self.0.folder) {
             Ok(found) => found.sealed.into_keys().collect(),
             Err(error) => {
-                tracing::warn!(%error, "listing Secrets");
+                tracing::warn!(%error, "listing secrets");
                 Vec::new()
             }
         }
@@ -621,7 +621,7 @@ mod tests {
                 if *key == at.key.join(KEY_FILE) && *file == at.secrets.join("a.sealed")),
             "{error}"
         );
-        assert!(!at.key.join(KEY_FILE).exists(), "made a key over Secrets");
+        assert!(!at.key.join(KEY_FILE).exists(), "made a key over secrets");
     }
 
     #[test]
@@ -731,7 +731,7 @@ mod tests {
 
         let unset = name("unset");
         assert!(secrets.get(&unset, SecretUse::part("tmdb")).is_none());
-        assert_eq!(secrets.last_use(&unset), None, "an unset Secret was used");
+        assert_eq!(secrets.last_use(&unset), None, "an unset secret was used");
     }
 
     #[tokio::test]

@@ -43,7 +43,7 @@ impl Default for NameChecks {
     }
 }
 
-/// One Rule's verdict on one Release, with a reason a person can read later.
+/// One rule's verdict on one release, with a reason a person can read later.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Decision {
     pub verdict: Verdict,
@@ -67,7 +67,7 @@ impl Decision {
 }
 
 text_enum! {
-    /// One `reject` drops the Release.
+    /// One `reject` drops the release.
     pub enum Verdict ("verdict") {
         Accept = "accept",
         Reject = "reject",

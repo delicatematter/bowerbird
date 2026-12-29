@@ -24,7 +24,7 @@ export const TRIGGERS: Trigger[] = ["title.requested", "title.identified", "titl
 
 /** A trigger in words. Its name stands beside them wherever they are shown. */
 export const TRIGGER_WORDS: Record<Trigger, string> = {
-  "title.requested": "New Want added",
+  "title.requested": "New want added",
   "title.identified": "Match picked",
   "title.metadata_refreshed": "Details looked up",
   "title.matched": "Release chosen",
@@ -39,7 +39,7 @@ export const TRIGGER_WORDS: Record<Trigger, string> = {
 export const TRIGGER_CHOICES = Object.fromEntries(TRIGGERS.map((one) => [one, `${TRIGGER_WORDS[one]} · ${one}`]));
 
 /** What a form can do, by the name every page gives it, the likeliest first. */
-export const ACTIONS = { add: "Add Tag", remove: "Remove Tag", cleanup_mark: "Mark for cleanup", webhook: "Send webhook" };
+export const ACTIONS = { add: "Add tag", remove: "Remove tag", cleanup_mark: "Mark for cleanup", webhook: "Send webhook" };
 export type ActionName = keyof typeof ACTIONS;
 
 export const ACTION_NAMES = Object.keys(ACTIONS) as ActionName[];

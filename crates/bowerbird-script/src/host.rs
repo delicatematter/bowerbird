@@ -270,7 +270,7 @@ impl ScriptHost {
 }
 
 fn unavailable(name: &str) -> Result<(), Box<EvalAltResult>> {
-    Err(format!("{name} is not available to a Script").into())
+    Err(format!("{name} is not available to a script").into())
 }
 
 /// Whether arrays and maps nest more than `levels` deep in `value`.

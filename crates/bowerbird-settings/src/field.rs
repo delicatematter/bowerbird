@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 bowerbird_core::text_enum! {
-    /// What a Field holds, and so which input edits it.
+    /// What a field holds, and so which input edits it.
     pub enum Shape ("field shape") {
         Text = "text",
         Integer = "integer",
@@ -54,13 +54,13 @@ fn paragraphs(text: &str) -> String {
         .join("\n\n")
 }
 
-/// One key of a settings section or a Config kind, read from its JSON Schema, so a page
+/// One key of a settings section or a config kind, read from its JSON Schema, so a page
 /// draws an input for it without naming the key.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Field {
     /// The YAML key, dotted from the section (`tmdb.rate_limit.at_once`) or the
-    /// item (`rate_limit.at_once`). Empty for a List's or Map's `item`. A last `*` stands for every
-    /// key no other field names, such as a Tracker's `api_key`: its Adapter names them.
+    /// item (`rate_limit.at_once`). Empty for a list's or map's `item`. A last `*` stands for every
+    /// key no other field names, such as a tracker's `api_key`: its adapter names them.
     pub key: String,
     /// The field's doc comment. Its first paragraph is the form's tooltip, one short line;
     /// any later paragraphs, a blank line apart, are detail for agents.
@@ -118,9 +118,9 @@ impl Field {
             Shape::Frequency => Frequency::EXPECTS.to_owned(),
             Shape::Choice if self.choices.is_empty() => "nothing".to_owned(),
             Shape::Choice => format!("one of {}", self.choices.join(", ")),
-            Shape::Secret => "a Secret's name".to_owned(),
-            Shape::Profile => "a Profile's id".to_owned(),
-            Shape::MediaPath => "a Media path's id".to_owned(),
+            Shape::Secret => "a secret's name".to_owned(),
+            Shape::Profile => "a profile's id".to_owned(),
+            Shape::MediaPath => "a media path's id".to_owned(),
             Shape::List => "a list".to_owned(),
             Shape::Map | Shape::Group => "keys and values".to_owned(),
             Shape::Any => "a value".to_owned(),
@@ -1100,7 +1100,7 @@ mod tests {
         assert_eq!(
             dropped,
             ["feed", "url"],
-            "a group and a switch are no Secret's name"
+            "a group and a switch are no secret's name"
         );
 
         let named = |name: &str| name.starts_with("tracker.a.");
@@ -1116,7 +1116,7 @@ mod tests {
             json!({
                 "adapter": "a", "api_key": "tracker.a.api_key", "username": "tracker.a.username"
             }),
-            "a key left empty takes its own Secret; none is made up"
+            "a key left empty takes its own secret; none is made up"
         );
     }
 }

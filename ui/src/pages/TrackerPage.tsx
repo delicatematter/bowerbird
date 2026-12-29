@@ -51,7 +51,7 @@ const TITLES: Record<Section, string> = {
   site: "Site",
   rate_limit: "Rate limit",
   seeding: "Seeding",
-  cross_seeding: "Cross-seeding to this Tracker",
+  cross_seeding: "Cross-seeding to this tracker",
   searching: "Searching",
 };
 
@@ -129,7 +129,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   // An unsaved Tracker is not listed yet: its typed name names it.
   const typed = at(item, "name");
   const drafted = (typeof typed === "string" && typed.trim()) || undefined;
-  const title = connecting ? PROWLARR : adding ? (drafted ?? "Add Tracker") : (tracker?.name ?? id);
+  const title = connecting ? PROWLARR : adding ? (drafted ?? "Add tracker") : (tracker?.name ?? id);
   const state = trackerState(tracker, feed, switchedOn(file?.item), !!file && !!trackerTroubleWord(file));
   const known = stateAsked(state, feed);
   // The rest its Connect's mark says, or its want of one.
@@ -163,7 +163,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       summary={summary}
       side={adding ? undefined : side}
       back={{ to: "/settings/trackers", label: "Trackers" }}
-      submit={adding ? "Add Tracker" : "Save"}
+      submit={adding ? "Add tracker" : "Save"}
       ready={ready}
       top={!adding}
       bottom={adding}
@@ -570,7 +570,7 @@ function SitePick({ focus, adapters, prowlarr, picked, describedBy, onPick }: { 
   return (
     <select aria-label="tracker.adapter" aria-describedby={describedBy} autoFocus={focus} value={picked ?? ""} onChange={(event) => onPick(event.target.value)}>
       <option value="" disabled>
-        Pick an Adapter
+        Pick an adapter
       </option>
       {adapters.map((adapter) => (
         <option key={adapter.id} value={adapter.id}>

@@ -34,7 +34,7 @@ function editors(file: string, code: string): string[] {
   return found;
 }
 
-test("the Tracker list draws no input, select, textarea or field editor, and one tick", () => {
+test("the tracker list draws no input, select, textarea or field editor, and one tick", () => {
   assert.deepEqual(editors("Trackers.tsx", readFileSync(join(src, "pages", "Trackers.tsx"), "utf8")), ["SavedCheckbox"]);
 });
 

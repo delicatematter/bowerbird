@@ -102,7 +102,7 @@ impl SiteSessions {
             return StandingDetail::None;
         };
         if let Err(error) = self.settle(indexer_id, &mut session, access, adapter).await {
-            tracing::warn!(indexer_id = %indexer_id, %error, "reading a Sign-in hold failed");
+            tracing::warn!(indexer_id = %indexer_id, %error, "reading a sign-in hold failed");
             return StandingDetail::None;
         }
         if !session.cookies.is_empty() {
@@ -276,7 +276,7 @@ impl SiteSessions {
             .call(move |c| days_sign_ins::delete_all_but(c, &ids))
             .await;
         if let Err(error) = deleted {
-            tracing::warn!(%error, "deleting the Site sessions of removed Trackers failed");
+            tracing::warn!(%error, "deleting the site sessions of removed trackers failed");
         }
     }
 
@@ -303,7 +303,7 @@ impl SiteSessions {
             Err(error) => Err(error),
         };
         if let Err(error) = written {
-            tracing::warn!(indexer_id = %indexer_id, %error, "storing a Sign-in hold failed: a restart releases it");
+            tracing::warn!(indexer_id = %indexer_id, %error, "storing a sign-in hold failed: a restart releases it");
         }
     }
 
@@ -340,7 +340,7 @@ impl SiteSessions {
         cleared.ok_or_else(|| {
             OperationError::new(
                 ErrorKind::NotFound,
-                format!("no Sign-in hold on Tracker {indexer_id}"),
+                format!("no sign-in hold on tracker {indexer_id}"),
             )
         })
     }
@@ -372,7 +372,7 @@ pub(crate) enum StandingDetail {
 }
 
 bowerbird_core::text_enum! {
-    /// What Bowerbird holds of a Tracker's Access as it is now, without calling the site.
+    /// What Bowerbird holds of a tracker's access as it is now, without calling the site.
     pub enum Standing ("standing") {
         /// No Site session, hold or key answer held.
         None = "none",

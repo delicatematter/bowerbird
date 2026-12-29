@@ -143,7 +143,7 @@ export function sourceOf(file: string, code: string): Source {
     if (typeof after !== "string") return;
     const ofNumber = /^\s+of\s*$/.test(after) && plain(value(next)) && !(typeof then === "string" && /^\s+[a-z]/i.test(then));
     const inState = /^\s+(missing|not out yet|not found|to upgrade)\b(?! (file|episode))/.test(after) && !worded(value(before));
-    if (ofNumber || inState) counted.push({ what: "parts of a Title", line: lineOf(at) });
+    if (ofNumber || inState) counted.push({ what: "parts of a title", line: lineOf(at) });
   };
   const imports: string[] = [];
   const declares = new Set<string>();

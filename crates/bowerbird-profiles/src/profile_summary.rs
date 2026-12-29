@@ -14,21 +14,21 @@ pub struct ProfileSummary {
     pub levels: Vec<LevelSummary>,
     /// With the default filled in.
     pub tolerance: Percent,
-    /// As its Config item holds it.
+    /// As its config item holds it.
     pub item: Profile,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LevelSummary {
-    /// As written, so it can be copied into a Profile.
+    /// As written, so it can be copied into a profile.
     #[serde(flatten)]
     pub level: Level,
     pub two_hours: TwoHours,
 }
 
-/// A Level's Rates as sizes for a two-hour film; absent for no limit or no target (a Level
+/// A level's rates as sizes for a two-hour film; absent for no limit or no target (a level
 /// that takes the largest in range has no target). Exact to the byte, not `Size::measured`:
-/// a page halves them back into the Rates as saved.
+/// a page halves them back into the rates as saved.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TwoHours {
     pub min: Option<Size>,
@@ -50,7 +50,7 @@ impl TwoHours {
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             clippy::cast_precision_loss,
-            reason = "a Percent is finite and 0 or more, `as` saturates, exact to 2^53 bytes"
+            reason = "a percent is finite and 0 or more, `as` saturates, exact to 2^53 bytes"
         )]
         let off = |target: u64| (target as f64 * tolerance_percent / 100.0).round() as u64;
         Self {

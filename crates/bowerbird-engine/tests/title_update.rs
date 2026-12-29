@@ -249,7 +249,7 @@ async fn a_season_turned_on_with_no_tracker_answers_not_searched() {
 #[tokio::test(start_paused = true)]
 async fn a_tag_over_forty_characters_is_refused() {
     let page = Page::new().await;
-    let typed = format!("{} Tag!", "x".repeat(36));
+    let typed = format!("{} tag!", "x".repeat(36));
     let saved = page.save(json!({"tags_added": [typed]})).await.unwrap();
     assert_eq!(
         saved["change"],
@@ -260,7 +260,7 @@ async fn a_tag_over_forty_characters_is_refused() {
     let input = json!({"tags_added": ["a".repeat(41)]});
     let refused = page.save(input).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::InvalidInput);
-    assert_eq!(refused.message, "a Tag holds at most 40 characters");
+    assert_eq!(refused.message, "a tag holds at most 40 characters");
     assert_eq!(page.stored().await, before);
 }
 
@@ -289,7 +289,7 @@ async fn a_plan_says_what_a_save_does_and_changes_nothing() {
     assert_eq!(plan["move"]["method"], "rename");
     assert_eq!(plan["applied"], false);
     assert_eq!(page.stored().await, before);
-    assert_eq!(page.tracker.searches(), searched, "a plan asks no Tracker");
+    assert_eq!(page.tracker.searches(), searched, "a plan asks no tracker");
     assert!(page.path(ONE).exists());
 }
 
@@ -659,7 +659,7 @@ pub(crate) async fn downloading(page: &Page, stage: &str, season: u32, number: u
     (page.store)
         .call(move |c| {
             let sql = "UPDATE job SET body = json_patch(body, ?1)";
-            assert_eq!(c.execute(sql, [body.to_string()])?, 1, "one running Job");
+            assert_eq!(c.execute(sql, [body.to_string()])?, 1, "one running job");
             let parts = want::parts(c, &title)?;
             let part = (parts.iter())
                 .find(|part| part.season == Some(season) && part.number == Some(number))
@@ -777,7 +777,7 @@ async fn a_season_turned_on_is_searched_alone_and_a_new_profile_searches_every_s
         let seasons: BTreeSet<_> = asked[from..].iter().filter_map(|q| q.season).collect();
         seasons.into_iter().collect::<Vec<_>>()
     };
-    assert_eq!(seasons(0), [1, 2], "a new Profile");
+    assert_eq!(seasons(0), [1, 2], "a new profile");
 
     page.save(json!({"locked": true})).await.unwrap();
     let unlock = json!({"locked": false, "seasons_wanted": [3]});
@@ -841,7 +841,7 @@ async fn a_plan_looks_for_better_only_over_what_stays_wanted() {
     assert_eq!(
         met["looks"],
         said(1, 3, json!([1, 2]), json!("better")),
-        "files that meet the new Profile are searched for too"
+        "files that meet the new profile are searched for too"
     );
     let locked = page
         .plan(json!({"profile_id": "uhd", "locked": true}))
@@ -876,7 +876,7 @@ async fn replacing_one_episode_plans_every_search_it_starts() {
     let changes = json!([{ "kind": "file.replace", "media_file_id": file }]);
     let input = json!({ "changes": changes, "search": true, "plan": true });
     let planned = page.call("task_add", input).await;
-    assert_eq!(planned["items"][0]["searches"], 0, "no Tracker: {planned}");
+    assert_eq!(planned["items"][0]["searches"], 0, "no tracker: {planned}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -905,7 +905,7 @@ async fn a_plan_says_when_nothing_can_be_searched() {
     let plan = page.plan(json!({"profile_id": "uhd"})).await;
     assert_eq!(plan["search"], Value::Null);
     assert_eq!(plan["looks"]["not_searched"], "no_tracker", "{plan}");
-    assert_eq!(plan["looks"]["better"], 3, "a Tracker added later finds it");
+    assert_eq!(plan["looks"]["better"], 3, "a tracker added later finds it");
 }
 
 #[tokio::test(start_paused = true)]

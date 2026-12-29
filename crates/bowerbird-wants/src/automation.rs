@@ -24,7 +24,7 @@ use crate::{cleanup, enumerate, warning};
 /// Who an Event names when an Automation changed Tags.
 pub const BY: &str = "automation";
 
-/// When an Automation last ran, and what its open Warnings say.
+/// When an automation last ran, and what its open warnings say.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LastRun {
     pub at: String,
@@ -372,8 +372,8 @@ pub fn samples_of(
     }
     let files = files(connection, title_id)?;
     let (release, detail) = match release_like(trigger, title.kind, &title.name, title.year) {
-        Some((release, detail)) => (Some(release), format!("From your Library, {detail}")),
-        None => (None, "From your Library".to_owned()),
+        Some((release, detail)) => (Some(release), format!("From your library, {detail}")),
+        None => (None, "From your library".to_owned()),
     };
     Ok(vec![Sample {
         kind: title.kind,

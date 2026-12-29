@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { secretTyped } from "../src/secret-typed.ts";
 
-test("typing into an empty field names a new Secret; emptying it puts the field back", () => {
+test("typing into an empty field names a new secret; emptying it puts the field back", () => {
   const typed = secretTyped({ value: null }, "qbittorrent.main.password", "hunter2");
   assert.equal(typed.name, "qbittorrent.main.password");
   assert.equal(typed.pending, "hunter2");
@@ -22,7 +22,7 @@ test("a key left out comes back left out", () => {
   assert.deepEqual(secretTyped(typed.field, "tmdb-key", "").field, { value: undefined });
 });
 
-test("a field naming a Secret keeps its name when the new value is emptied", () => {
+test("a field naming a secret keeps its name when the new value is emptied", () => {
   const typed = secretTyped({ value: "shared-key" }, "tmdb-key", "abc");
   assert.equal(typed.name, "shared-key");
   assert.equal(typed.field.value, "shared-key");

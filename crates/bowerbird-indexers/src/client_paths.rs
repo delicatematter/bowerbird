@@ -83,7 +83,7 @@ impl ClientPaths<'_> {
         theirs(self.mappings, folder).ok_or_else(|| {
             OperationError::new(ErrorKind::Unavailable, NOT_MAPPED)
                 .with_hint(format!(
-                    "correct {}.path_mappings or the Media path's download_folder",
+                    "correct {}.path_mappings or the media path's download_folder",
                     self.section
                 ))
                 .client_state(ClientState::Error)
@@ -146,7 +146,7 @@ fn content_path(root: &Path, name: &str) -> Option<PathBuf> {
 fn leads_out(client: &str, name: &str) -> OperationError {
     OperationError::new(
         ErrorKind::Internal,
-        format!("{client} file name {name:?} leads outside its Download"),
+        format!("{client} file name {name:?} leads outside its download"),
     )
 }
 

@@ -8,7 +8,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Download and Library files"
+    reason = "tests lay out their own download and library files"
 )]
 
 use crate::common;
@@ -377,7 +377,7 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
         std::slice::from_ref(&held),
         "refused, the held file stays"
     );
-    assert_eq!(library.taken().len(), 2, "the next Release is taken");
+    assert_eq!(library.taken().len(), 2, "the next release is taken");
     library.download(1, mkv(60 * MINUTE)).await;
     let live = library.live().await;
     assert_eq!(live.len(), 1, "{live:?}");
@@ -414,7 +414,7 @@ async fn replace_with_its_searches_off_waits_for_a_feed() {
     feed.publish([better]);
     library.run(start + 2 * common::DAY).await;
     library.tick().await;
-    assert_eq!(library.taken().len(), 1, "from the Feed");
+    assert_eq!(library.taken().len(), 1, "from the feed");
 }
 
 const TIDE: &str = "Tide and Timber (2003)/Tide and Timber (2003).mkv";
@@ -593,7 +593,7 @@ async fn a_keep_that_could_lose_the_film_is_refused_and_changes_nothing() {
             &outside,
             TIDE_DVD,
             TIDE,
-            format!("{TIDE_DVD} leads out of its Media path"),
+            format!("{TIDE_DVD} leads out of its media path"),
         ),
         (&hard_link, TIDE_DVD, TIDE, one_file),
         (

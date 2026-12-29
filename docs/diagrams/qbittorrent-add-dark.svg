@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="Bowerbird fetches the link, works out the torrent&#x27;s id itself, and adds it to qBittorrent. An added torrent is followed by that id. When nothing was added, Bowerbird looks the id up: a torrent in its own category is claimed, one elsewhere refuses the Release, and one that is not there makes the Job wait. An unreadable file refuses the Release. Each poll then reads the state: downloading or done moves on, a state Bowerbird does not know waits, and a file error waits for a person.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="Bowerbird fetches the link, works out the torrent&#x27;s id itself, and adds it to qBittorrent. An added torrent is followed by that id. When nothing was added, Bowerbird looks the id up: a torrent in its own category is claimed, one elsewhere refuses the release, and one that is not there makes the job wait. An unreadable file refuses the release. Each poll then reads the state: downloading or done moves on, a state Bowerbird does not know waits, and a file error waits for a person.">
 <style>
 .b{fill:none;stroke:#e6edf3;stroke-width:1}
 .z{fill:none;stroke:#8b949e;stroke-width:1}
@@ -36,7 +36,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M600,165L200,165L200,277" class="l g" marker-end="url(#g)"/>
 <text x="212" y="158" class="t">there, in Bowerbird&#x27;s category: claimed</text>
 <rect x="20" y="280" width="240" height="50" rx="2" class="b"/>
-<text x="140" y="300.5" class="n" text-anchor="middle">follow the Download</text>
+<text x="140" y="300.5" class="n" text-anchor="middle">follow the download</text>
 <text x="140" y="316.5" class="t" text-anchor="middle">by its id, each poll</text>
 <rect x="450" y="280" width="170" height="50" rx="2" class="b"/>
 <text x="535" y="300.5" class="n" text-anchor="middle">Job waits</text>
@@ -60,15 +60,15 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="159" y="455.5" class="n" text-anchor="middle">usual states</text>
 <text x="159" y="471.5" class="t" text-anchor="middle">downloading, seeding,</text>
 <text x="159" y="485.5" class="t" text-anchor="middle">paused, queued</text>
-<text x="159" y="499.5" class="t" text-anchor="middle">the Job goes on</text>
+<text x="159" y="499.5" class="t" text-anchor="middle">the job goes on</text>
 <rect x="314" y="426" width="250" height="96" rx="2" class="b"/>
 <text x="439" y="462.5" class="n" text-anchor="middle">a state not known</text>
 <text x="439" y="478.5" class="t" text-anchor="middle">read as queued</text>
-<text x="439" y="492.5" class="t" text-anchor="middle">the Job waits</text>
+<text x="439" y="492.5" class="t" text-anchor="middle">the job waits</text>
 <rect x="594" y="426" width="252" height="96" rx="2" class="b"/>
 <text x="720" y="455.5" class="n" text-anchor="middle">error, missingFiles</text>
 <text x="720" y="471.5" class="t" text-anchor="middle">the disk or the path</text>
-<text x="720" y="485.5" class="t" text-anchor="middle">the Job waits, with a Warning</text>
+<text x="720" y="485.5" class="t" text-anchor="middle">the job waits, with a warning</text>
 <text x="720" y="499.5" class="t" text-anchor="middle">a person fixes it</text>
 <path d="M300,350h40" class="l g"/>
 <text x="348" y="354" class="t">taken</text>

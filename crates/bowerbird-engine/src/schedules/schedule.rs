@@ -78,7 +78,7 @@ where
     Arc::new(move |run| Box::pin(f(run)))
 }
 
-/// A Schedule as the operations answer it.
+/// A schedule as the operations answer it.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Schedule {
     pub id: ScheduleId,
@@ -98,7 +98,7 @@ pub struct Schedule {
     pub runs: Vec<ScheduleRun>,
 }
 
-/// A Schedule as a caller names it: by its name, as a person would, or by its id.
+/// A schedule as a caller names it: by its name, as a person would, or by its id.
 #[derive(Debug, Clone, PartialEq, Eq, JsonSchema)]
 #[schemars(untagged)]
 pub enum ScheduleRef {
@@ -134,7 +134,7 @@ impl<'de> Deserialize<'de> for ScheduleRef {
         text.parse().map(Self::Id).map_err(|_| {
             let names: Vec<&str> = ScheduleName::ALL.iter().map(|n| n.as_str()).collect();
             serde::de::Error::custom(format!(
-                "{text:?} is no Schedule: give its name ({}) or its id",
+                "{text:?} is no schedule: give its name ({}) or its id",
                 names.join(", ")
             ))
         })
@@ -152,11 +152,11 @@ pub struct ScheduleRun {
     pub failed: bool,
     /// What it did, or why it failed, in a few words; absent while it runs.
     pub outcome: Option<String>,
-    /// The Caller of `schedule_run`; absent when it ran on time.
+    /// The caller of `schedule_run`; absent when it ran on time.
     pub by: Option<String>,
-    /// What started it, when neither its time nor a Caller did.
+    /// What started it, when neither its time nor a caller did.
     pub cause: Option<RunCause>,
-    /// RFC 3339, UTC: when the first Tracker's spent daily quota that kept it waiting resets;
+    /// RFC 3339, UTC: when the first tracker's spent daily quota that kept it waiting resets;
     /// absent when none did. Waiting is no failure.
     #[serde(default)]
     pub quota_resets_at: Option<String>,
@@ -258,7 +258,7 @@ impl Schedules {
     pub async fn start(&self) {
         let launched_at = *self.inner.launched_at.get_or_init(date::now_seconds);
         if let Err(error) = self.launch(launched_at).await {
-            tracing::error!(%error, "readying the Schedules at launch");
+            tracing::error!(%error, "readying the schedules at launch");
         }
         let schedules = self.clone();
         tokio::spawn(async move {
@@ -267,7 +267,7 @@ impl Schedules {
                 let wait = match schedules.start_due(now).await {
                     Ok(next) => next.map_or(LOOK_AGAIN, |at| (at - now).clamp(1, LOOK_AGAIN)),
                     Err(error) => {
-                        tracing::error!(%error, "starting due Schedules");
+                        tracing::error!(%error, "starting due schedules");
                         LOOK_AGAIN
                     }
                 };
@@ -443,7 +443,7 @@ impl Schedules {
                 .map(|at| now.saturating_sub(at)),
             next,
             next_not_written = next.is_some() && !moved_on,
-            "a Schedule's run started"
+            "a schedule's run started"
         );
         self.inner.bus.nudge(Nudge::Schedule {
             schedule_id: schedule.id.clone(),
@@ -493,9 +493,9 @@ impl Schedules {
             Err(why) => (true, why, false, None, None),
         };
         if failed {
-            tracing::warn!(schedule = %name, %outcome, "a Schedule's run failed");
+            tracing::warn!(schedule = %name, %outcome, "a schedule's run failed");
         } else {
-            tracing::info!(schedule = %name, %outcome, "a Schedule ran");
+            tracing::info!(schedule = %name, %outcome, "a schedule ran");
         }
         let run = ScheduleRun {
             id: run_id.clone(),
@@ -565,7 +565,7 @@ impl Schedules {
     /// of it is.
     fn claim(&self, name: ScheduleName, now: i64) -> Result<Claim, OperationError> {
         let mut running = self.inner.running.lock().map_err(|_| {
-            OperationError::new(ErrorKind::Internal, "the running Schedules are unusable")
+            OperationError::new(ErrorKind::Internal, "the running schedules are unusable")
         })?;
         if let Some(&since) = running.get(&name) {
             return Err(overlap(name, since));
@@ -672,7 +672,7 @@ impl Schedules {
                 let transaction = c.transaction()?;
                 // Read again: a run that ended since may have promised the next one.
                 let mut schedule = read_schedule(&transaction, &id)?
-                    .ok_or_else(|| StoreError::NotFound(format!("Schedule {id}")))?;
+                    .ok_or_else(|| StoreError::NotFound(format!("schedule {id}")))?;
                 schedule.enabled = on.unwrap_or(schedule.enabled);
                 schedule.when = when.unwrap_or(schedule.when);
                 schedule.retime(now);
@@ -788,7 +788,7 @@ impl Schedules {
         let rows = self.records(date::now_seconds()).await?;
         rows.into_iter()
             .find(|(schedule, _)| id.names(schedule))
-            .ok_or_else(|| StoreError::NotFound(format!("Schedule {id}")))
+            .ok_or_else(|| StoreError::NotFound(format!("schedule {id}")))
     }
 
     /// Seeds any Schedule the store has not seen, due at `now`, then reads them

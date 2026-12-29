@@ -47,20 +47,20 @@ pub fn register(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EventListInput {
-    /// Only Events with one of these names, e.g. `["title.requested"]`.
+    /// Only events with one of these names, e.g. `["title.requested"]`.
     #[serde(default)]
     pub names: Vec<String>,
-    /// Only Events about this Title: its Wants, Jobs, Warnings, Tags and changes.
+    /// Only events about this title: its wants, jobs, warnings, tags and changes.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// Only Events logged before this one. To page back, pass the last Event of a page:
-    /// unlike `offset`, new Events do not shift it.
+    /// Only events logged before this one. To page back, pass the last event of a page:
+    /// unlike `offset`, new events do not shift it.
     #[serde(default)]
     pub before: Option<EventId>,
-    /// Only Events logged after this one, oldest first.
+    /// Only events logged after this one, oldest first.
     #[serde(default)]
     pub after: Option<EventId>,
-    /// From the oldest Event kept.
+    /// From the oldest event kept.
     #[serde(default)]
     pub oldest_first: bool,
     #[serde(default)]
@@ -73,11 +73,11 @@ pub struct EventListInput {
 pub struct EventListOutput {
     #[serde(flatten)]
     pub page: Page<LoggedEvent>,
-    /// The name of each User and Token an Event's `by` holds: a User's display name, else
-    /// their email; a Token's name, `removed` once it is revoked or expired. A removed User,
-    /// and their Tokens, keep their names, `removed`.
+    /// The name of each user and token an event's `by` holds: a user's display name, else
+    /// their email; a token's name, `removed` once it is revoked or expired. A removed user,
+    /// and their tokens, keep their names, `removed`.
     pub callers: BTreeMap<String, CallerName>,
-    /// RFC 3339, UTC: when the oldest Event a list can show was logged. Absent when none.
+    /// RFC 3339, UTC: when the oldest event a list can show was logged. Absent when none.
     pub oldest_at: Option<String>,
 }
 
@@ -87,10 +87,10 @@ pub struct EventList {
 
 impl Operation for EventList {
     const NAME: &'static str = "event_list";
-    const DESCRIPTION: &'static str = "List Events, newest first, or oldest first with \
-        `oldest_first` or `after`. To read every Event once, across restarts too: start with \
-        `oldest_first`, then pass the last Event read as `after`; an empty page means nothing \
-        new yet. `callers` names each `by`, a removed User or Token too. An Event id Retention \
+    const DESCRIPTION: &'static str = "List events, newest first, or oldest first with \
+        `oldest_first` or `after`. To read every event once, across restarts too: start with \
+        `oldest_first`, then pass the last event read as `after`; an empty page means nothing \
+        new yet. `callers` names each `by`, a removed user or token too. An event id retention \
         pruned is not_found: start again with `oldest_first`.";
     const READ_ONLY: bool = true;
     type Input = EventListInput;
@@ -127,13 +127,13 @@ impl Operation for EventList {
     }
 }
 
-/// A Sink `serve` runs, and how its sending goes.
+/// A sink `serve` runs, and how its sending goes.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct SinkStatus {
-    /// The Sink's Config kind, e.g. `jellyfin_sink`.
+    /// The sink's config kind, e.g. `jellyfin_sink`.
     pub kind: String,
     pub id: ConfigItemId,
-    /// The last Event it is done with.
+    /// The last event it is done with.
     pub cursor: Option<EventId>,
     /// Why it cannot send; none while it can. It tries again with growing waits.
     pub failing: Option<String>,
@@ -154,7 +154,7 @@ pub struct SinkList {
 
 impl Operation for SinkList {
     const NAME: &'static str = "sink_list";
-    const DESCRIPTION: &'static str = "Each Sink: where it is in the event log, whether it is \
+    const DESCRIPTION: &'static str = "Each sink: where it is in the event log, whether it is \
         failing and why, and its last send.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -169,7 +169,7 @@ impl Operation for SinkList {
     }
 }
 
-/// Each Jellyfin sink's answer, by id; null while its key Secret is unset.
+/// Each Jellyfin sink's answer, by id; null while its key secret is unset.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct JellyfinTestOutput {
     pub sinks: BTreeMap<JellyfinSinkId, Option<Reached>>,
@@ -183,7 +183,7 @@ struct JellyfinTest {
 
 impl Operation for JellyfinTest {
     const NAME: &'static str = "jellyfin_test";
-    const DESCRIPTION: &'static str = "Tests each Jellyfin sink in Config, one call to its `url`: `ready`, `down`, `refused`, `wrong_app`, or null.";
+    const DESCRIPTION: &'static str = "Tests each Jellyfin sink in config, one call to its `url`: `ready`, `down`, `refused`, `wrong_app`, or null.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = NoInput;
@@ -203,7 +203,7 @@ impl Operation for JellyfinTest {
     }
 }
 
-/// Each Plex server's answer, by id; null while its token Secret is unset.
+/// Each Plex server's answer, by id; null while its token secret is unset.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct PlexTestOutput {
     pub servers: BTreeMap<PlexServerId, Option<Reached>>,
@@ -217,7 +217,7 @@ struct PlexTest {
 
 impl Operation for PlexTest {
     const NAME: &'static str = "plex_test";
-    const DESCRIPTION: &'static str = "Tests each Plex server in Config at its `url`: `ready`, `down`, `refused`, `wrong_app`, `wrong_path` (a path mapping points into none of its libraries), or null.";
+    const DESCRIPTION: &'static str = "Tests each Plex server in config at its `url`: `ready`, `down`, `refused`, `wrong_app`, `wrong_path` (a path mapping points into none of its libraries), or null.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = NoInput;

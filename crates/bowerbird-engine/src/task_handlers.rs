@@ -231,7 +231,7 @@ impl TaskHandler for FileMove {
             if planned.output.folder.is_none() {
                 let words = format!("{} has no files on disk", planned.output.title.name);
                 return Err(OperationError::new(ErrorKind::InvalidInput, words)
-                    .with_hint("title_move changes its Media path"));
+                    .with_hint("title_move changes its media path"));
             }
             let (_, tasks) = move_tasks(planned, None, by)?;
             Ok(tasks)
@@ -246,7 +246,7 @@ impl TaskHandler for FileMove {
         Box::pin(async move {
             let moving: FileMoveChange = read(&task.change)?;
             let Some(file) = &task.file else {
-                return Err("a move Task without its file".into());
+                return Err("a move task without its file".into());
             };
             (engine.move_file(
                 &task.id,
@@ -266,7 +266,7 @@ impl TaskHandler for FileMove {
 pub(crate) const SET_PROFILE_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// Why a Profile change quit.
-pub(crate) const SET_PROFILE_QUIT: &str = "the Profile change and its search did not end in 1 hr";
+pub(crate) const SET_PROFILE_QUIT: &str = "the profile change and its search did not end in 1 hr";
 
 /// How often a Profile change reads whether its search has ended.
 const SEARCH_CHECK_EVERY: Duration = Duration::from_secs(1);
@@ -385,7 +385,7 @@ async fn listed_title(engine: &Engine, title_id: &TitleId) -> Result<Title, Oper
 pub(crate) const SET_LOCKED_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// Why a Locked change quit.
-pub(crate) const SET_LOCKED_QUIT: &str = "the Locked change and its search did not end in 1 hr";
+pub(crate) const SET_LOCKED_QUIT: &str = "the locked change and its search did not end in 1 hr";
 
 /// Locks or unlocks a Title, as `title_update` does; unlocking searches for better files.
 pub(crate) struct TitleSetLocked;
@@ -621,7 +621,7 @@ struct FileReplaceChange {
     #[schemars(skip)]
     #[allow(
         dead_code,
-        reason = "stored by the plan for the queue's Title counts; read hands it back"
+        reason = "stored by the plan for the queue's title counts; read hands it back"
     )]
     title_id: Option<TitleId>,
     #[schemars(with = "String")]
@@ -793,7 +793,7 @@ struct FileIgnoreChange {
     #[schemars(skip)]
     #[allow(
         dead_code,
-        reason = "stored by the plan for the queue's Title counts; read hands it back"
+        reason = "stored by the plan for the queue's title counts; read hands it back"
     )]
     title_id: Option<TitleId>,
     #[schemars(with = "String")]
@@ -856,7 +856,7 @@ struct FileKeepChange {
     #[schemars(skip)]
     #[allow(
         dead_code,
-        reason = "stored by the plan for the queue's Title counts; read hands it back"
+        reason = "stored by the plan for the queue's title counts; read hands it back"
     )]
     title_id: Option<TitleId>,
     keep: doctor::FileAt,
@@ -1205,15 +1205,15 @@ struct MediaPathScanChange {
     media_path_id: MediaPathId,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     confirm_gone: bool,
-    /// In Tasks an older build queued.
+    /// In tasks an older build queued.
     #[serde(default, skip_serializing)]
     #[schemars(skip)]
-    #[allow(dead_code, reason = "a stored Task still names it")]
+    #[allow(dead_code, reason = "a stored task still names it")]
     auto_adopt: Option<bool>,
-    /// In Tasks an older build queued.
+    /// In tasks an older build queued.
     #[serde(default, skip_serializing)]
     #[schemars(skip)]
-    #[allow(dead_code, reason = "a stored Task still names it")]
+    #[allow(dead_code, reason = "a stored task still names it")]
     path_changed: bool,
 }
 
@@ -1368,7 +1368,7 @@ impl Engine {
                 .is_some_and(|id| self.media_path_removed(&MediaPathId::new(id)));
             // One that started meanwhile ends by itself.
             if gone && let Err(error) = self.cancel_task(scan.id).await {
-                tracing::debug!(%error, "a removed Media path's scan was not canceled");
+                tracing::debug!(%error, "a removed media path's scan was not canceled");
             }
         }
     }
@@ -1458,14 +1458,14 @@ pub struct LibraryScanOp {
 
 impl Operation for LibraryScanOp {
     const NAME: &'static str = "library_scan";
-    const DESCRIPTION: &'static str = "Adopt the films and episodes in the Library's Media \
-        paths: match each file to a Title (creating one if none matches) and mark its Parts \
-        available. Never changes or renames files on disk. Safe to rerun; a removed Title's \
+    const DESCRIPTION: &'static str = "Adopt the films and episodes in the library's media \
+        paths: match each file to a title (creating one if none matches) and mark its parts \
+        available. Never changes or renames files on disk. Safe to rerun; a removed title's \
         files are never taken in again. A file missing everywhere is marked gone and raises a \
-        file_gone Warning. A Media path not loaded (its folder missing or unreadable, or none of \
+        file_gone warning. A Media path not loaded (its folder missing or unreadable, or none of \
         its files there) is refused, the last unless confirm_gone is set; one that overlaps \
-        another or Bowerbird's own folders always is. A scan_refused Warning stays open until a \
-        scan succeeds. Queues a Task per Media path not waiting; refused when all wait. \
+        another or Bowerbird's own folders always is. A scan_refused warning stays open until a \
+        scan succeeds. Queues a task per media path not waiting; refused when all wait. \
         media_path_list has each result, library_unmatched and warning_list what it found.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = LibraryScanInput;
@@ -1515,7 +1515,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_profile_change_quits_after_an_hour_and_a_removal_after_10_minutes() {
         let quit = quits(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT).await;
-        let reason = "the Profile change and its search did not end in 1 hr";
+        let reason = "the profile change and its search did not end in 1 hr";
         assert_eq!(quit, (Err(reason.into()), Duration::from_secs(3600)));
         let quit = quits(REMOVE_QUIT_AFTER, REMOVE_QUIT).await;
         let reason = "the removal did not end in 10 mins";

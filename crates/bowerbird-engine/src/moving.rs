@@ -29,7 +29,7 @@ use crate::task::{self, TaskChange, TaskFile, TaskRecord, TaskState, handled};
 use crate::task_handlers::FILE_MOVE;
 
 bowerbird_core::text_enum! {
-    /// How a file gets to the other Media path.
+    /// How a file gets to the other media path.
     pub enum MoveMethod ("move method") {
         /// Same filesystem: hard links kept.
         Rename = "rename",
@@ -73,12 +73,12 @@ bowerbird_core::text_enum! {
 /// As the plan gave it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MoveFile {
-    /// The same in both Media paths.
+    /// The same in both media paths.
     pub path: LibraryPath,
     pub bytes: u64,
     pub method: MoveMethod,
-    /// Its Download seeds and it is hard-linked: a copy costs its size until the
-    /// Download leaves.
+    /// Its download seeds and it is hard-linked: a copy costs its size until the
+    /// download leaves.
     pub seeding: bool,
 }
 
@@ -96,12 +96,12 @@ pub struct TitleMoveOutput {
     /// Where its files are, or with none, where its next would go.
     pub from: MediaPathId,
     pub to: MediaPathId,
-    /// The Media paths it may move to, in Config's order; `from` and those only for the other
-    /// Kind are left out.
+    /// The media paths it may move to, in config's order; `from` and those only for the other
+    /// kind are left out.
     pub offered: Vec<MediaPathId>,
-    /// The Media path its Kind and Tags pick for it now; null when none takes it.
+    /// The media path its kind and tags pick for it now; null when none takes it.
     pub by_rules: Option<MediaPathId>,
-    /// The Title's folder, the same name in both. Null when it has no file: nothing moves, and
+    /// The title's folder, the same name in both. Null when it has no file: nothing moves, and
     /// its next file goes to `to`.
     pub folder: Option<LibraryPath>,
     /// Another filesystem: each file is copied, checked, then deleted from `from`.
@@ -116,9 +116,9 @@ pub struct TitleMoveOutput {
     pub deletes_folder: Option<PathBuf>,
     /// Empty when it may move.
     pub refused: Vec<MoveRefusal>,
-    /// False for a plan; true once its Tasks are queued, or with no file, once `to` is picked.
+    /// False for a plan; true once its tasks are queued, or with no file, once `to` is picked.
     pub applied: bool,
-    /// One Task per file; empty for a plan.
+    /// One task per file; empty for a plan.
     pub task_ids: Vec<TaskId>,
 }
 
@@ -208,7 +208,7 @@ impl Engine {
         let (Some(to), Some(shown)) = (to, shown) else {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "to apply, name the Media path and carry the plan's files: media_path_id, files",
+                "to apply, name the media path and carry the plan's files: media_path_id, files",
             ));
         };
         let _queuing = self.queuing([title_id.clone()]).await;
@@ -344,7 +344,7 @@ impl Engine {
             self.media_path_dir(&file.media_path_id),
             self.media_path_dir(to),
         ) else {
-            return Err("a Media path of the move left the config".into());
+            return Err("a media path of the move left the config".into());
         };
         let found = {
             let (from, to, file) = (file.media_path_id.clone(), to.clone(), file.clone());
@@ -405,7 +405,7 @@ impl Engine {
             .inner
             .library_config
             .library()
-            .ok_or_else(|| "no Library in config".to_owned())?;
+            .ok_or_else(|| "no library in config".to_owned())?;
         let library_config = self.inner.library_config.clone();
         self.inner
             .store
@@ -456,10 +456,10 @@ impl Engine {
             .inner
             .library_config
             .library()
-            .ok_or_else(|| "no Library in config".to_owned())?;
+            .ok_or_else(|| "no library in config".to_owned())?;
         let to = library
             .media_path(&moved.to)
-            .ok_or_else(|| "a Media path of the move left the config".to_owned())?;
+            .ok_or_else(|| "a media path of the move left the config".to_owned())?;
         let to_dir = to.path.clone();
         let staging = to_dir.join(move_folder_name(task_id));
         // What a run a restart cut short left; the start's sweep removes it too.
@@ -583,7 +583,7 @@ impl Engine {
             })
             .await?;
         Ok(if placing {
-            Some("placing a Download")
+            Some("placing a download")
         } else {
             queued.then_some("a move of it is queued")
         })
@@ -635,12 +635,12 @@ impl Engine {
     ) -> Result<Planned, OperationError> {
         let library =
             self.inner.library_config.library().ok_or_else(|| {
-                OperationError::new(ErrorKind::Unavailable, "no Library in config")
+                OperationError::new(ErrorKind::Unavailable, "no library in config")
             })?;
         if let Some(to) = to.as_ref().filter(|to| library.media_path(to).is_none()) {
             return Err(OperationError::new(
                 ErrorKind::NotFound,
-                format!("no Media path {to}"),
+                format!("no media path {to}"),
             ));
         }
         let busy = self.move_busy(title_id).await?;
@@ -684,7 +684,7 @@ impl Engine {
         else {
             return Err(OperationError::new(
                 ErrorKind::Unavailable,
-                "a Media path of the move left the config",
+                "a media path of the move left the config",
             ));
         };
         let to = &to;
@@ -775,7 +775,7 @@ impl Engine {
             refused.push(MoveRefusal {
                 cause: MoveRefused::NoRoom,
                 reason: format!(
-                    "the copy needs {}, Media path {to} has {} free",
+                    "the copy needs {}, media path {to} has {} free",
                     words::size(needs_bytes),
                     words::size(free)
                 ),
@@ -961,7 +961,7 @@ fn without_room(placer: &dyn Placer, copies: Vec<Copies>) -> Vec<(usize, MoveRef
             MoveRefusal {
                 cause: MoveRefused::NoRoom,
                 reason: format!(
-                    "with the moves before it the copies need {}, Media path {} has {} free",
+                    "with the moves before it the copies need {}, media path {} has {} free",
                     words::size(needs),
                     copy.to,
                     words::size(*free)
@@ -1000,7 +1000,7 @@ fn find(
         Ok(found) if file.placed == Some(Identity::from(&found)) => return Ok(Found::Placed),
         Ok(_) => {
             return Err(format!(
-                "{}: Media path {to} already holds {path}",
+                "{}: media path {to} already holds {path}",
                 MoveRefused::Taken
             ));
         }
@@ -1078,7 +1078,7 @@ fn read_for_move(
     if title.removed {
         return Ok(Err(OperationError::new(
             ErrorKind::Conflict,
-            format!("{} was removed from the Library", title.name),
+            format!("{} was removed from the library", title.name),
         )));
     }
     let live = media_file::live_of_title(connection, title_id)?;
@@ -1105,7 +1105,7 @@ fn read_for_move(
         Some(to) if to == from && !live.is_empty() => {
             return Ok(Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("{} is in Media path {to} already", title.name),
+                format!("{} is in media path {to} already", title.name),
             )));
         }
         Some(to) => to,
@@ -1118,7 +1118,7 @@ fn read_for_move(
             None => {
                 return Ok(Err(OperationError::new(
                     ErrorKind::InvalidInput,
-                    format!("no other Media path takes {}", title.name),
+                    format!("no other media path takes {}", title.name),
                 )));
             }
         },
@@ -1234,7 +1234,7 @@ fn read_for_move(
             let other = want::title(connection, other)?;
             refused.push(MoveRefusal {
                 cause: MoveRefused::SharedFolder,
-                reason: format!("{folder} in Media path {at} holds a file of {}", other.name),
+                reason: format!("{folder} in media path {at} holds a file of {}", other.name),
             });
         }
     }

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" width="880" height="440" role="img" aria-label="A Release is added to the client. If the client is down or at fault, the Job waits and refuses nothing. A stuck Download is removed and its Release refused. One ruled out by its Profile is removed only once another Release fits, and its Release is not refused. A canceled one is removed and its Release is not refused. A complete one cannot be canceled. It is placed, or its Release is refused and the next one tried. Either way it then seeds until its Tracker&#x27;s rule removes it.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" width="880" height="440" role="img" aria-label="A release is added to the client. If the client is down or at fault, the job waits and refuses nothing. A stuck download is removed and its release refused. One ruled out by its profile is removed only once another release fits, and its release is not refused. A canceled one is removed and its release is not refused. A complete one cannot be canceled. It is placed, or its release is refused and the next one tried. Either way it then seeds until its tracker&#x27;s rule removes it.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -25,7 +25,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="575" y="144.5" class="t" text-anchor="middle">cannot be canceled</text>
 <rect x="740" y="110" width="120" height="46" rx="2" class="b"/>
 <text x="800" y="128.5" class="n" text-anchor="middle">placed</text>
-<text x="800" y="144.5" class="t" text-anchor="middle">in the Library</text>
+<text x="800" y="144.5" class="t" text-anchor="middle">in the library</text>
 <path d="M140,133L230,133" class="l g" marker-end="url(#g)"/>
 <text x="185" y="126" class="t" text-anchor="middle">taken</text>
 <path d="M380,133L500,133" class="l g" marker-end="url(#g)"/>
@@ -63,7 +63,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M575,310L575,393L640,393" class="l" marker-end="url(#a)"/>
 <rect x="640" y="370" width="220" height="46" rx="2" class="b"/>
 <text x="750" y="388.5" class="n" text-anchor="middle">seeds</text>
-<text x="750" y="404.5" class="t" text-anchor="middle">by its Tracker&#x27;s own rule</text>
+<text x="750" y="404.5" class="t" text-anchor="middle">by its tracker&#x27;s own rule</text>
 <path d="M640,405L480,405" class="l" marker-end="url(#a)"/>
 <rect x="340" y="382" width="140" height="46" rx="2" class="b"/>
 <text x="410" y="400.5" class="n" text-anchor="middle">removed</text>

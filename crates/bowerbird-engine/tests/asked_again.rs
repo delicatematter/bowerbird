@@ -56,7 +56,7 @@ async fn asking_again_keeps_the_profile_unless_it_names_another() {
     assert_eq!(again["change"], Value::Null, "{again}");
     assert_eq!(
         again["title"]["profile_id"], "uhd",
-        "title_set_profile's Profile stands"
+        "title_set_profile's profile stands"
     );
     assert_eq!(events(&rig).await, logged, "nothing changed or logged");
 
@@ -87,9 +87,9 @@ async fn asking_again_keeps_a_shows_scope_unless_it_names_another() {
     let logged = events(&rig).await;
 
     let again = rig.call("title_create", severance.clone()).await;
-    assert_eq!(again["scope"], added["scope"], "no Scope named: {again}");
-    assert_eq!(again["change"], Value::Null, "no Scope named");
-    assert_eq!(events(&rig).await, logged, "no Scope named");
+    assert_eq!(again["scope"], added["scope"], "no scope named: {again}");
+    assert_eq!(again["change"], Value::Null, "no scope named");
+    assert_eq!(events(&rig).await, logged, "no scope named");
 
     let scope = json!({"selection": "all", "future": true});
     let mut every = severance;
@@ -114,7 +114,7 @@ async fn asking_again_keeps_a_shows_scope_unless_it_names_another() {
     for plan in [true, false] {
         let same = json!({"title_id": title_id, "new_episodes": true, "plan": plan});
         let same = rig.call("title_update", same).await;
-        assert_eq!(same["change"], Value::Null, "the Scope it has: {same}");
+        assert_eq!(same["change"], Value::Null, "the scope it has: {same}");
     }
     assert_eq!(events(&rig).await, logged, "neither logs");
 }
@@ -225,7 +225,7 @@ async fn asking_for_another_season_reopens_a_done_want_and_a_canceled_one() {
     let on = rig.call("title_create", click).await;
     assert_eq!(on["id"], done["id"], "clicked on");
     assert_eq!(on["state"], "missing", "clicked on");
-    assert_eq!(on["title"]["profile_id"], "hd", "its own Profile");
+    assert_eq!(on["title"]["profile_id"], "hd", "its own profile");
     let open = wants_listed(&rig, Value::Null).await;
     assert_eq!(open, [done["id"].clone()], "clicked on");
 
@@ -451,7 +451,7 @@ async fn a_season_asked_for_is_searched_at_once_and_the_rest_waits() {
         assert_eq!(answer["jobs"], json!([]), "canceled");
     }
     s.run(start + 2 * HOUR).await;
-    assert_eq!(s.indexer.searches(), 2, "nothing for a canceled Want");
+    assert_eq!(s.indexer.searches(), 2, "nothing for a canceled want");
     let got = s.call("title_read", json!({"want_id": s.want_id})).await;
     assert!(got["want"]["searched_at"].is_string(), "canceled: {got}");
 

@@ -128,7 +128,7 @@ pub struct Change {
     /// refused. Without it, `item` replaces the whole.
     #[serde(default)]
     pub was: Option<Value>,
-    /// The Profile's id until now: its Titles move to `id`.
+    /// The profile's id until now: its titles move to `id`.
     #[serde(default)]
     pub renamed_from: Option<ConfigItemId>,
 }
@@ -205,7 +205,7 @@ impl Item {
     }
 }
 
-/// A Config kind and every item in its folder.
+/// A config kind and every item in its folder.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct KindItems {
     pub kind: String,
@@ -658,7 +658,7 @@ impl Config {
             });
             if let Some(from) = &change.renamed_from {
                 let refused = if !self.rename.contains_key(key) || change.item.is_none() {
-                    Some(("renamed_from", "only a saved Profile is renamed"))
+                    Some(("renamed_from", "only a saved profile is renamed"))
                 } else if before.is_some() {
                     Some(("", "taken"))
                 } else if read_file(&self.path(any.as_ref(), from))?.is_none() {
@@ -1462,7 +1462,7 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         // Before any check that would echo it.
         let values = self.drop_secret_values(id, &mut item.clone());
         if !values.is_empty() {
-            let message = format!("not a Secret's name under {}.{id}.", K::KEY);
+            let message = format!("not a secret's name under {}.{id}.", K::KEY);
             // With every other value its field refuses: each refused value is hidden.
             let others = (item_errors(&self.fields, item).into_iter())
                 .filter(|error| !values.contains(&error.field))
@@ -2283,7 +2283,7 @@ mod tests {
         );
         assert!(
             !config.secrets().is_set(&name),
-            "a refused save set its Secret"
+            "a refused save set its secret"
         );
 
         let item = json!({"path": "/f", "key": name});
@@ -2300,7 +2300,7 @@ mod tests {
         assert!(config.secrets().is_set(&name));
         assert!(
             libraries.borrow().contains_key(&LibraryId::new("films")),
-            "loaded with its Secret"
+            "loaded with its secret"
         );
     }
 
@@ -2339,7 +2339,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         write(&dir, "films", "path: /f\nkey: library.films.key\n");
         let (config, libraries) = config(&dir);
-        assert!(libraries.borrow().is_empty(), "loaded without its Secret");
+        assert!(libraries.borrow().is_empty(), "loaded without its secret");
         let listed = config.get("library", "films").unwrap();
         assert_eq!(listed.errors, [ValidationError::new("key", UNSET_SECRET)]);
         assert!(config.item_secrets().unwrap().is_empty());
@@ -2464,7 +2464,7 @@ mod tests {
                 if named.borrow().contains_key(&id) {
                     Vec::new()
                 } else {
-                    vec![ValidationError::new("library", "a Library that loads")]
+                    vec![ValidationError::new("library", "a library that loads")]
                 }
             })
             .unwrap();
@@ -2510,7 +2510,7 @@ mod tests {
                 .iter()
                 .map(|e| e.message.as_str())
                 .collect::<Vec<_>>(),
-            ["there is one Library and its id is `library`; write this item as `library`"]
+            ["there is one library and its id is `library`; write this item as `library`"]
         );
         assert_eq!(
             config
@@ -2538,14 +2538,14 @@ mod tests {
             renamed_from: None,
         }];
         let Err(ConfigError::Invalid(refused)) = save(&config, delete).await else {
-            panic!("a delete of the Library was not refused");
+            panic!("a delete of the library was not refused");
         };
         assert_eq!(
             refused
                 .iter()
                 .map(|e| e.message.as_str())
                 .collect::<Vec<_>>(),
-            ["the Library is never deleted; remove a Media path from `media_paths`"]
+            ["the library is never deleted; remove a media path from `media_paths`"]
         );
         assert!(path.exists());
         assert_eq!(libraries.borrow().len(), 1);

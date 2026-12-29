@@ -86,9 +86,9 @@ pub struct SourceList {
     pub needs_key: bool,
     /// It comes in off: the source does not add from it by itself, or takes only part of a show.
     pub off: bool,
-    /// A List here reads the same already.
+    /// A list here reads the same already.
     pub here: bool,
-    /// The root folder it adds Titles to there. Not brought in.
+    /// The root folder it adds titles to there. Not brought in.
     #[serde(default)]
     pub root_folder: Option<String>,
 }
@@ -438,7 +438,7 @@ fn joined(
             return Err(OperationError::new(
                 ErrorKind::Conflict,
                 format!(
-                    "{} of {} and {} of {} are one list, and a List has one Profile: give both quality profiles the same one, or import the list from one of them",
+                    "{} of {} and {} of {} are one list, and a list has one profile: give both quality profiles the same one, or import the list from one of them",
                     had.name,
                     had.source.display_name(),
                     one.name,

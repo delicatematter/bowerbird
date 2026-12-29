@@ -85,41 +85,41 @@ pub struct TrackerListOutput {
 pub struct AdapterListOutput {
     /// By id.
     pub adapters: Vec<ListedAdapter>,
-    /// Those Bowerbird ships that Config has none of, because a person removed them.
+    /// Those Bowerbird ships that config has none of, because a person removed them.
     /// `adapter_contract` with `shipped` gives one to save again.
     pub not_in_config: Vec<ShippedAdapter>,
 }
 
-/// What a new Tracker using the Adapter starts from.
+/// What a new tracker using the adapter starts from.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedAdapter {
     pub id: AdapterId,
     pub name: Option<String>,
     pub url: Option<String>,
-    /// What a new Tracker using it is held to: the Adapter's, else 10 a minute, 5 at once.
+    /// What a new tracker using it is held to: the adapter's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
     pub hit_and_run_threshold: Option<Percent>,
     pub sign_in: Vec<SignIn>,
-    /// What a Tracker using it fills in: a secret one as `<name>`, any other as
+    /// What a tracker using it fills in: a secret one as `<name>`, any other as
     /// `variables.<name>`.
     pub variables: Vec<Variable>,
-    /// What a Tracker using it is searched for while its `search_for` is empty.
+    /// What a tracker using it is searched for while its `search_for` is empty.
     pub used_for: Vec<Kind>,
     /// What its sites can be searched for. Empty: they have no search, and only their newest
-    /// Releases are read.
+    /// releases are read.
     pub search: Vec<Kind>,
-    /// Who saved the Config item: the Caller of the newest `config.updated` that wrote it.
-    /// Absent for one placed at setup and not saved since, and once Retention pruned that Event.
+    /// Who saved the config item: the caller of the newest `config.updated` that wrote it.
+    /// Absent for one placed at setup and not saved since, and once retention pruned that event.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<CallerName>,
     /// RFC 3339, UTC: when `by` saved it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_at: Option<String>,
-    /// The Trackers naming it, on or off.
+    /// The trackers naming it, on or off.
     pub used_by: Vec<IndexerId>,
     /// `adapter_check` on its fixtures.
     pub check: ListedCheck,
-    /// Bowerbird ships an Adapter of this id, and this one is not the same: a person edited
+    /// Bowerbird ships an adapter of this id, and this one is not the same: a person edited
     /// it, or a later version changed what it ships.
     pub differs_from_shipped: bool,
 }
@@ -127,24 +127,24 @@ pub struct ListedAdapter {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedTracker {
     pub id: IndexerId,
-    /// What a page calls it: its own `name`, else its Adapter's, else its id.
+    /// What a page calls it: its own `name`, else its adapter's, else its id.
     pub name: String,
-    /// Its own, else its Adapter's, else 10 a minute, 5 at once.
+    /// Its own, else its adapter's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
     /// Only with a `rate_limit.daily`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quota: Option<QuotaToday>,
-    /// Made with its Access as it is now: a form sign-in's Site session or hold, else the
+    /// Made with its access as it is now: a form sign-in's site session or hold, else the
     /// site's last answer to its key.
     pub standing: Standing,
-    /// No form sign-in is tried until `sign_in_hold_clear` or its Access changes.
+    /// No form sign-in is tried until `sign_in_hold_clear` or its access changes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sign_in_hold: Option<SignInHold>,
-    /// Its Rate limit refuses every call until then: a pause after a 429 or a 503's
+    /// Its rate limit refuses every call until then: a pause after a 429 or a 503's
     /// Retry-After, or the day's quota spent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused_until: Option<String>,
-    /// The rule Bowerbird follows: its own, else Unmanaged.
+    /// The rule Bowerbird follows: its own, else unmanaged.
     pub seeding: SeedingRule,
 }
 
@@ -156,9 +156,9 @@ pub struct QuotaToday {
     /// Calls charged ahead at the last write before a crash and not known to be made;
     /// they count against today's quota.
     pub reserved: u32,
-    /// The Rate limit's `daily` less `used` and `reserved`.
+    /// The rate limit's `daily` less `used` and `reserved`.
     pub left: u32,
-    /// Those of `left` that only its Feed's polls may still take today; searches wait.
+    /// Those of `left` that only its feed's polls may still take today; searches wait.
     pub kept_for_feed: u32,
     /// The next 00:00 UTC.
     pub resets_at: String,
@@ -170,10 +170,10 @@ pub struct TrackerList {
 
 impl Operation for TrackerList {
     const NAME: &'static str = "tracker_list";
-    const DESCRIPTION: &'static str = "Every Tracker in Config with its Rate limit and daily \
-        quota (calls used, lost to a crash, left and kept for its Feed's polls, reset at 00:00 \
-        UTC), its `standing` and Sign-in hold, and until when its Rate limit refuses calls. \
-        Calls no site. `adapter_list` lists what a new Tracker can use.";
+    const DESCRIPTION: &'static str = "Every tracker in config with its rate limit and daily \
+        quota (calls used, lost to a crash, left and kept for its feed's polls, reset at 00:00 \
+        UTC), its `standing` and sign-in hold, and until when its rate limit refuses calls. \
+        Calls no site. `adapter_list` lists what a new tracker can use.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TrackerListOutput;
@@ -221,8 +221,8 @@ pub struct AdapterList {
 
 impl Operation for AdapterList {
     const NAME: &'static str = "adapter_list";
-    const DESCRIPTION: &'static str = "Every Adapter with its site, Sign-ins, Rate limit, \
-        `variables`, who saved it, the Trackers using it, its `adapter_check` result, and whether \
+    const DESCRIPTION: &'static str = "Every adapter with its site, sign-ins, rate limit, \
+        `variables`, who saved it, the trackers using it, its `adapter_check` result, and whether \
         it differs from the one Bowerbird ships. `not_in_config` lists shipped ones removed.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -280,16 +280,16 @@ pub struct IndexerTestInput {
     /// What a live search looks for.
     #[serde(default)]
     pub query: Option<SearchQuery>,
-    /// Read the first Feed page instead of searching.
+    /// Read the first feed page instead of searching.
     #[serde(default)]
     pub feed: bool,
-    /// Get this page instead, a path below the Tracker's `url` (`""` the front page), for
+    /// Get this page instead, a path below the tracker's `url` (`""` the front page), for
     /// indexer_response to show. Nothing parses it. A `tracker` whose `adapter` does not exist
     /// is asked as a stranger.
     #[serde(default)]
     pub look: Option<String>,
-    /// Hands the Adapter no categories, not those of the query's Kind: finds where a
-    /// site files a Title its Kind's search misses.
+    /// Hands the adapter no categories, not those of the query's kind: finds where a
+    /// site files a title its kind's search misses.
     #[serde(default)]
     pub every_category: bool,
     /// Unsaved: the header and `source`.
@@ -298,7 +298,7 @@ pub struct IndexerTestInput {
     /// Unsaved, for `indexer_id`.
     #[serde(default)]
     pub tracker: Option<Tracker>,
-    /// Values for this call alone, by the Secret's name in `tracker`; never saved.
+    /// Values for this call alone, by the secret's name in `tracker`; never saved.
     #[serde(default)]
     pub secrets: BTreeMap<SecretName, Plaintext>,
 }
@@ -308,10 +308,10 @@ pub struct IndexerTestOutput {
     pub releases: Vec<Release>,
     /// Listings the pages gave that the contract check dropped, by reason.
     pub dropped: Dropped,
-    /// The Listings in site order: the fields each gave, and for a dropped one the reason,
+    /// The listings in site order: the fields each gave, and for a dropped one the reason,
     /// field and value.
     pub listings: Vec<ListingReport>,
-    /// Why `adapter` or `tracker` would not save, or which saved Secret was not sent; when
+    /// Why `adapter` or `tracker` would not save, or which saved secret was not sent; when
     /// any, nothing ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<ValidationError>,
@@ -324,16 +324,16 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Call a Tracker's site live, saving nothing: with \
-        `indexer_id` and `query` (a search) or `feed: true`, answer the Releases found and each \
-        Listing, with why the contract check dropped any; with `look`, only get a page. It \
-        counts against the Tracker's Rate limit, quota and sign-ins; indexer_response then shows \
+    const DESCRIPTION: &'static str = "Call a tracker's site live, saving nothing: with \
+        `indexer_id` and `query` (a search) or `feed: true`, answer the releases found and each \
+        listing, with why the contract check dropped any; with `look`, only get a page. It \
+        counts against the tracker's rate limit, quota and sign-ins; indexer_response then shows \
         the request and response. To try one before saving, give `adapter`, `tracker` or both; \
-        an unsaved Tracker reads one page, reaches only its Adapter's `hosts` and its `url`, and \
-        names only Secrets under `tracker.<indexer_id>.`. A saved Secret goes only where its \
-        saved Tracker does: for a new Tracker or another host, give the values in `secrets`. An \
+        an unsaved tracker reads one page, reaches only its adapter's `hosts` and its `url`, and \
+        names only secrets under `tracker.<indexer_id>.`. A saved secret goes only where its \
+        saved tracker does: for a new tracker or another host, give the values in `secrets`. An \
         unsaved one is first checked as settings_save would: any `errors` come back and nothing \
-        runs. adapter_check tries an Adapter with no network.";
+        runs. adapter_check tries an adapter with no network.";
     const CLASS: ToolClass = ToolClass::Settings;
     const OPEN_WORLD: bool = true;
     type Input = IndexerTestInput;
@@ -362,7 +362,7 @@ impl Operation for IndexerTest {
         {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "a live call takes one of query (a search), feed: true (the first Feed page) and look (a page to read)",
+                "a live call takes one of query (a search), feed: true (the first feed page) and look (a page to read)",
             ));
         }
         if look.is_some()
@@ -390,7 +390,7 @@ impl Operation for IndexerTest {
             }
         } else {
             let saved = self.indexers.get(&indexer_id).ok_or_else(|| {
-                OperationError::new(ErrorKind::NotFound, format!("no Tracker {indexer_id}"))
+                OperationError::new(ErrorKind::NotFound, format!("no tracker {indexer_id}"))
                     .with_hint("config_list with kind tracker shows them")
             })?;
             self.indexers.adapter_indexer(&indexer_id, &saved)?
@@ -445,12 +445,12 @@ pub struct IndexerResponse {
 
 impl Operation for IndexerResponse {
     const NAME: &'static str = "indexer_response";
-    const DESCRIPTION: &'static str = "The last few Site requests a Tracker sent and the \
-        responses it got, newest first, an unsaved Tracker `indexer_test` called included. Its \
+    const DESCRIPTION: &'static str = "The last few site requests a tracker sent and the \
+        responses it got, newest first, an unsaved tracker `indexer_test` called included. Its \
         values show as markers, other secret-named parameters (`passkey=`) as REDACTED; bodies \
         are cut at 256KB. Together they are long: take one with `index`, or a part of each body with \
         `offset` and `length`. In memory since start, never stored. Save a `response` as a fixture to \
-        repair or test an Adapter, after scrubbing any key under another name.";
+        repair or test an adapter, after scrubbing any key under another name.";
     const READ_ONLY: bool = true;
     type Input = IndexerResponseInput;
     type Output = IndexerResponseOutput;
@@ -464,7 +464,7 @@ impl Operation for IndexerResponse {
         if responses.is_empty() && self.indexers.get(&input.indexer_id).is_none() {
             return Err(OperationError::new(
                 ErrorKind::NotFound,
-                format!("no Tracker {}", input.indexer_id),
+                format!("no tracker {}", input.indexer_id),
             )
             .with_hint("config_list with kind tracker shows them"));
         }
@@ -495,8 +495,8 @@ pub struct SignInHoldClear {
 
 impl Operation for SignInHoldClear {
     const NAME: &'static str = "sign_in_hold_clear";
-    const DESCRIPTION: &'static str = "Clear a Tracker's Sign-in hold, after checking the \
-        account in a browser: its next Feed poll or search signs in once. Signs in nothing \
+    const DESCRIPTION: &'static str = "Clear a tracker's sign-in hold, after checking the \
+        account in a browser: its next feed poll or search signs in once. Signs in nothing \
         itself. Answers the hold it cleared.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = SignInHoldClearInput;
@@ -511,7 +511,7 @@ impl Operation for SignInHoldClear {
         if self.indexers.get(&indexer_id).is_none() {
             return Err(OperationError::new(
                 ErrorKind::NotFound,
-                format!("no Tracker {indexer_id}"),
+                format!("no tracker {indexer_id}"),
             )
             .with_hint("config_list with kind tracker shows them"));
         }

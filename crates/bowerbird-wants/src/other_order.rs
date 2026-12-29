@@ -202,7 +202,7 @@ mod tests {
                 None,
             ),
             (
-                "an Absolute number",
+                "an absolute number",
                 (1, 9),
                 "S01E09.Night.Ferry.1080p",
                 None,

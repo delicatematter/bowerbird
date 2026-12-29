@@ -3,18 +3,18 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// How far a Feed is read, and when to ask the person about a Want nothing was found for.
+/// How far a feed is read, and when to ask the person about a want nothing was found for.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["ask_if_still_wanted_after"]))]
 pub struct ScheduleSettings {
-    /// Constant: the most pages of a Tracker's Feed one poll reads while looking for the
-    /// newest Release it saw last time. Not finding it, the poll moves on: a gap.
+    /// Constant: the most pages of a tracker's feed one poll reads while looking for the
+    /// newest release it saw last time. Not finding it, the poll moves on: a gap.
     #[serde(skip)]
     pub feed_max_pages: u32,
     /// How long without a find before asking if you still want it.
     ///
-    /// For a wanted film or episode that is out, a Warning asks. If you keep it, the Warning asks
+    /// For a wanted film or episode that is out, a warning asks. If you keep it, the warning asks
     /// again after as long. Counted in whole days: part of one counts as one.
     pub ask_if_still_wanted_after: Span,
 }

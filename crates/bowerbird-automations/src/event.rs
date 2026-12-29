@@ -51,7 +51,7 @@ impl AutomationEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct ReleaseValues {
     pub name: String,
-    /// 0 when the Tracker does not say.
+    /// 0 when the tracker does not say.
     pub size_gb: f64,
     pub tracker: String,
     /// Episodes it holds that are wanted; 1 for a film.

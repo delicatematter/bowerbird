@@ -19,7 +19,7 @@ use bowerbird_core::store::{Store, StoreError};
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "what other areas give the Want operations; main.rs calls it once"
+    reason = "what other areas give the want operations; main.rs calls it once"
 )]
 pub fn register(
     registry: &mut Registry,
@@ -92,31 +92,31 @@ pub struct TitleCreateInput {
     /// Tells remakes apart.
     #[serde(default)]
     pub year: Option<u16>,
-    /// When known: Indexers search by them. A film already stored with the same id is reused
+    /// When known: indexers search by them. A film already stored with the same id is reused
     /// whatever its name.
     #[serde(default)]
     pub ids: ExternalIds,
-    /// Which Parts to get. Default: all, and Parts announced later too; a Title's Want
+    /// Which parts to get. Default: all, and parts announced later too; a title's want
     /// keeps its own unless canceled. A film takes only "all". One that asks for
     /// nothing is refused.
     #[serde(default, deserialize_with = "asked_scope")]
     pub scope: Option<Scope>,
-    /// Default: the caller's New Want Profile; a Want keeps its own.
+    /// Default: the caller's new want profile; a want keeps its own.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
     /// Usually one of metadata_lookup's `media_paths`. Default: the first with a placement
-    /// rule the Title matches. Files already in a Media path stay there.
+    /// rule the title matches. Files already in a media path stay there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
     /// Tags to add, each refused over 40 characters. A show tagged `daily` is searched by
     /// air date, one tagged `anime` by its absolute number too.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// Tags to take off, those Automations add too: its match does not bring them back.
+    /// Tags to take off, those automations add too: its match does not bring them back.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
-    /// The Release to take, by its name in title_list_releases. Needs `ids`. Taken even when the
-    /// Profile rules it out, and its file is kept as your choice. Absent: Best.
+    /// The release to take, by its name in title_list_releases. Needs `ids`. Taken even when the
+    /// profile rules it out, and its file is kept as your choice. Absent: Best.
     #[serde(default)]
     pub release_name: Option<String>,
 }
@@ -125,18 +125,18 @@ pub struct TitleCreateInput {
 pub struct TitleCreateOutput {
     #[serde(flatten)]
     pub want: Want,
-    /// The Title had this Want already: the call widened it and changed only what it named
+    /// The title had this want already: the call widened it and changed only what it named
     /// that differed.
     pub existed: bool,
-    /// For a Want it had, what changed as its Events say it, e.g. `profile hd → 2160p-compressed
+    /// For a want it had, what changed as its events say it, e.g. `profile hd → 2160p-compressed
     /// · searching`; null when nothing did, and then nothing is logged.
     pub change: Option<String>,
-    /// Why no Job will search for it, as title_read says.
+    /// Why no job will search for it, as title_read says.
     pub not_searched: Option<NotSearched>,
     /// RFC 3339, UTC: when the worker's match is due, while it is not matched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_at: Option<String>,
-    /// With `release_name`: true when that Release is taken, false when there was nothing
+    /// With `release_name`: true when that release is taken, false when there was nothing
     /// to pick and Bowerbird chooses (Best).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picked: Option<bool>,
@@ -156,15 +156,15 @@ pub struct TitleCreate {
 
 impl Operation for TitleCreate {
     const NAME: &'static str = "title_create";
-    const DESCRIPTION: &'static str = "Ask for a Title. One already known (adopted, removed, or \
-        wanted before) is reused; one with a Want answers that Want with `existed` true: `scope` \
-        widens it, reopening a done or canceled one, and `profile_id` changes its Profile as \
-        title_set_profile does. Refused while the Media path its Kind and Tags pick is \
+    const DESCRIPTION: &'static str = "Ask for a title. One already known (adopted, removed, or \
+        wanted before) is reused; one with a want answers that want with `existed` true: `scope` \
+        widens it, reopening a done or canceled one, and `profile_id` changes its profile as \
+        title_set_profile does. Refused while the media path its kind and tags pick is \
         read-only. It answers at once: the worker then looks it up (`match_at`) \
-        for its year, ids and Parts; title_refresh matches one now. With release_name it is \
-        matched at once and takes that Release as title_set_pick does; with nothing to pick it \
-        is added on Best, `picked: false`. A name no Tracker lists while others are, one a pick \
-        may not take, or one for a Part the Title lacks, is refused before anything is written.";
+        for its year, ids and parts; title_refresh matches one now. With release_name it is \
+        matched at once and takes that release as title_set_pick does; with nothing to pick it \
+        is added on Best, `picked: false`. A name no tracker lists while others are, one a pick \
+        may not take, or one for a part the title lacks, is refused before anything is written.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = TitleCreateInput;
     type Output = TitleCreateOutput;
@@ -194,14 +194,14 @@ impl Operation for TitleCreate {
         {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "a Tag is in both tags and tags_removed",
+                "a tag is in both tags and tags_removed",
             ));
         }
         let pick = input.release_name.clone();
         if pick.as_ref().is_some_and(|name| name.trim().is_empty()) {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "release_name is empty: Choose needs the Release to take",
+                "release_name is empty: Choose needs the release to take",
             ));
         }
         if let Some(media_path_id) = &input.media_path_id {
@@ -213,7 +213,7 @@ impl Operation for TitleCreate {
                 return Err(OperationError::new(
                     ErrorKind::InvalidInput,
                     format!(
-                        "media_path_id: no Media path {media_path_id}; known: {}",
+                        "media_path_id: no media path {media_path_id}; known: {}",
                         known.join(", ")
                     ),
                 ));
@@ -305,7 +305,7 @@ impl Operation for TitleCreate {
                 output.want = detail.want;
                 output.not_searched = detail.not_searched;
             }
-            Err(error) => tracing::warn!(%error, "could not read the Want's state"),
+            Err(error) => tracing::warn!(%error, "could not read the want's state"),
         }
         if !output.want.matched {
             match (self.match_at_of)().await {
@@ -493,13 +493,13 @@ impl TitleCreate {
 pub struct ProfileListOutput {
     /// By id.
     pub profiles: Vec<ProfileSummary>,
-    /// The caller's New Want Profile: what title_create uses when given none.
+    /// The caller's new want profile: what title_create uses when given none.
     pub new_want_profile_id: ProfileId,
-    /// Titles (not removed) per Profile; a Profile no Title has is absent.
+    /// Titles (not removed) per profile; a profile no title has is absent.
     pub titles: BTreeMap<ProfileId, u32>,
-    /// What settings_save would refuse removing a Config Profile for; one it takes is absent.
+    /// What settings_save would refuse removing a config profile for; one it takes is absent.
     pub remove_refused: BTreeMap<ProfileId, Vec<String>>,
-    /// What a new install starts with, to add a Profile from. Not in use unless in `profiles`.
+    /// What a new install starts with, to add a profile from. Not in use unless in `profiles`.
     pub shipped: BTreeMap<ProfileId, bowerbird_core::Profile>,
 }
 
@@ -511,9 +511,9 @@ pub struct ProfileList {
 
 impl Operation for ProfileList {
     const NAME: &'static str = "profile_list";
-    const DESCRIPTION: &'static str = "Every Profile a Want can use, with its Levels (best \
+    const DESCRIPTION: &'static str = "Every profile a want can use, with its levels (best \
         first), what each comes to for a two-hour film, and its tolerance. new_want_profile_id \
-        is the caller's New Want Profile (2160p-compressed until new_want_profile_set names \
+        is the caller's new want profile (2160p-compressed until new_want_profile_set names \
         one).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -555,9 +555,9 @@ pub struct NewWantProfileSetInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct NewWantProfileSetOutput {
-    /// The caller's New Want Profile now.
+    /// The caller's new want profile now.
     pub new_want_profile_id: ProfileId,
-    /// E.g. `New Want Profile 2160p-compressed → 1080p-compressed`; null when it already was.
+    /// E.g. `New want profile 2160p-compressed → 1080p-compressed`; null when it already was.
     pub change: Option<String>,
 }
 
@@ -569,7 +569,7 @@ pub struct NewWantProfileSet {
 
 impl Operation for NewWantProfileSet {
     const NAME: &'static str = "new_want_profile_set";
-    const DESCRIPTION: &'static str = "Set the caller's New Want Profile: the one title_create uses \
+    const DESCRIPTION: &'static str = "Set the caller's new want profile: the one title_create uses \
         when given none, which the web UI calls Default. Other users keep theirs.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = NewWantProfileSetInput;
@@ -592,7 +592,7 @@ impl Operation for NewWantProfileSet {
                 }
                 let user = context.caller.user_id();
                 bowerbird_auth::new_want_profile::set(connection, user, &profile_id)?;
-                Ok(Some(format!("New Want Profile {was} → {profile_id}")))
+                Ok(Some(format!("New want profile {was} → {profile_id}")))
             })
             .await?;
         if change.is_some() {
@@ -608,13 +608,13 @@ impl Operation for NewWantProfileSet {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleListWantedInput {
-    /// Only Wants whose Title's name contains this, case and punctuation aside.
+    /// Only wants whose title's name contains this, case and punctuation aside.
     #[serde(default)]
     pub name: Option<String>,
     /// Default: the open ones, neither fulfilled (`off_target` too) nor canceled.
     #[serde(default)]
     pub states: Option<Vec<WantState>>,
-    /// Only Wants with a film or episode out and missing, whatever their state says first.
+    /// Only wants with a film or episode out and missing, whatever their state says first.
     #[serde(default)]
     pub missing: bool,
     /// Orders the whole list before paging; ties go by `state`.
@@ -630,19 +630,19 @@ pub struct TitleListWantedInput {
 pub struct TitleListWantedOutput {
     #[serde(flatten)]
     pub page: Page<ListedWant>,
-    /// Every Want whose name contains `name`, whatever `states` keeps: one row per state
-    /// some Want is in, in `state` order.
+    /// Every want whose name contains `name`, whatever `states` keeps: one row per state
+    /// some want is in, in `state` order.
     pub by_state: Vec<want::StateCount>,
-    /// How many of the Wants `by_state` counts are open, whatever `states` is.
+    /// How many of the wants `by_state` counts are open, whatever `states` is.
     pub open: u32,
 }
 
-/// A Want as `title_list_wanted` lists it.
+/// A want as `title_list_wanted` lists it.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedWant {
     #[serde(flatten)]
     pub want: WantDetail,
-    /// Its Title as `title_list` counts it, so a page draws it as the Library does.
+    /// Its title as `title_list` counts it, so a page draws it as the library does.
     pub summary: want::TitleSummary,
 }
 
@@ -658,9 +658,9 @@ pub struct TitleListWanted {
 
 impl Operation for TitleListWanted {
     const NAME: &'static str = "title_list_wanted";
-    const DESCRIPTION: &'static str = "List Wants, needing a person first. `by_state` counts \
-        every Want `name` fits by state, whatever `states` asks. `needs_pick`: pass the chosen tmdb_id to \
-        title_update as match_ids. Each says why its last search took nothing, the best Release it saw, and \
+    const DESCRIPTION: &'static str = "List wants, needing a person first. `by_state` counts \
+        every want `name` fits by state, whatever `states` asks. `needs_pick`: pass the chosen tmdb_id to \
+        title_update as match_ids. Each says why its last search took nothing, the best release it saw, and \
         when the worker matches or searches it next.";
     const READ_ONLY: bool = true;
     type Input = TitleListWantedInput;
@@ -718,7 +718,7 @@ impl Operation for TitleListWanted {
     }
 }
 
-/// One season's Parts, counted as `title_list` counts a Title.
+/// One season's parts, counted as `title_list` counts a title.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct PartGroup {
     pub season: Option<u32>,
@@ -727,7 +727,7 @@ pub struct PartGroup {
     pub parts: Vec<DatedPart>,
 }
 
-/// A Part with the day it is out by [`ReleaseDates::out_date`], so no page keeps a date
+/// A part with the day it is out by [`ReleaseDates::out_date`], so no page keeps a date
 /// rule of its own.
 ///
 /// [`ReleaseDates::out_date`]: bowerbird_core::plugin::ReleaseDates::out_date
@@ -737,16 +737,16 @@ pub struct DatedPart {
     pub part: Part,
     /// `YYYY-MM-DD`, UTC; null with no date known.
     pub out_date: Option<String>,
-    /// Out today (`part::is_out`): a held Part is, whatever its dates.
+    /// Out today (`part::is_out`): a held part is, whatever its dates.
     pub out: bool,
     /// From the metadata source; absent when it gives none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub running: Option<Span>,
-    /// Searching, its Job choosing among Releases: its Want counts it `choosing`.
+    /// Searching, its job choosing among releases: its want counts it `choosing`.
     pub choosing: bool,
-    /// Its Release taken, its Download not started: its Want counts it `queued`.
+    /// Its release taken, its download not started: its want counts it `queued`.
     pub queued: bool,
-    /// Missing, and its last search found only Unsure Releases for it (`want::unsure`).
+    /// Missing, and its last search found only unsure releases for it (`want::unsure`).
     pub unsure: bool,
 }
 
@@ -810,7 +810,7 @@ pub fn by_season(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WarningListInput {
-    /// Only those about this Want or its Title.
+    /// Only those about this want or its title.
     #[serde(default)]
     pub want_id: Option<WantId>,
     /// true: only dismissed ones; false: only those not dismissed. Default: both.
@@ -838,10 +838,10 @@ pub struct WarningList {
 
 impl Operation for WarningList {
     const NAME: &'static str = "warning_list";
-    const DESCRIPTION: &'static str = "Open Warnings, oldest first: what a person should decide \
+    const DESCRIPTION: &'static str = "Open warnings, oldest first: what a person should decide \
         on, with the answers each takes. A dismissed one is still open. `client_unavailable` \
         says the download client is off, not answering or refused its login (`client`, why in \
-        `reason`); `read_only` names a Media path found read-only.";
+        `reason`); `read_only` names a media path found read-only.";
     const READ_ONLY: bool = true;
     type Input = WarningListInput;
     type Output = WarningListOutput;
@@ -886,7 +886,7 @@ pub struct WarningGetInput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WarningDismissInput {
-    /// From warning_list. Omit for every open Warning.
+    /// From warning_list. Omit for every open warning.
     #[serde(default)]
     pub warning_id: Option<WarningId>,
     /// Restore dismissed ones instead.
@@ -901,7 +901,7 @@ pub struct WarningGet {
 
 impl Operation for WarningGet {
     const NAME: &'static str = "warning_get";
-    const DESCRIPTION: &'static str = "One open Warning. Not found once it is answered or closed.";
+    const DESCRIPTION: &'static str = "One open warning. Not found once it is answered or closed.";
     const READ_ONLY: bool = true;
     type Input = WarningGetInput;
     type Output = WarningDetail;
@@ -967,9 +967,9 @@ pub struct WarningDismiss {
 
 impl Operation for WarningDismiss {
     const NAME: &'static str = "warning_dismiss";
-    const DESCRIPTION: &'static str = "Dismiss a Warning: it leaves the Warnings count, but \
+    const DESCRIPTION: &'static str = "Dismiss a warning: it leaves the warnings count, but \
         stays open and can still be answered. Raising it again (its condition back, or another \
-        of its kind about the same Title or Media path) clears this. One already as asked stays \
+        of its kind about the same title or media path) clears this. One already as asked stays \
         as it was.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = WarningDismissInput;
@@ -1032,7 +1032,7 @@ fn check_asks_something(scope: &Scope) -> Result<(), OperationError> {
     if scope.is_empty() {
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
-            "scope asks for nothing; title_cancel withdraws a Want",
+            "scope asks for nothing; title_cancel withdraws a want",
         ));
     }
     Ok(())
@@ -1207,7 +1207,7 @@ mod tests {
 
         let error = asked.await.unwrap_err();
         assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
-        assert_eq!(error.message, "profile_id: no Profile named kept");
+        assert_eq!(error.message, "profile_id: no profile named kept");
         let titles = store.call(|c| want::titles_by_profile(c)).await.unwrap();
         assert!(titles.is_empty(), "{titles:?}");
     }

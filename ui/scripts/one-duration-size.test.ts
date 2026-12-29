@@ -27,7 +27,7 @@ test("a duration reads its largest unit and the next, as the server's running ti
   );
 });
 
-test("a served Span reads as a duration wherever a page states it", () => {
+test("a served span reads as a duration wherever a page states it", () => {
   assert.equal(spanLabel("2h10m"), "2 hrs 10 mins");
   assert.equal(spanLabel("1w2d"), "9 days");
   assert.equal(spanLabel("not a span"), "not a span");
@@ -51,7 +51,7 @@ const SERVED = new Set(
 );
 
 test("no page writes a size or a duration itself: words.ts's helpers, never a unit after a number or a served value as is", () => {
-  assert.ok(SERVED.has("seed_time") && SERVED.has("size"), "types.ts still names its Spans and Sizes");
+  assert.ok(SERVED.has("seed_time") && SERVED.has("size"), "types.ts still names its spans and sizes");
   const wrong: string[] = [];
   for (const path of sources(src)) {
     if (path.endsWith("words.ts")) continue;

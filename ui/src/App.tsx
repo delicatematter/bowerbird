@@ -210,7 +210,7 @@ function SettingsLink({ open, current }: { open: number; current: boolean }) {
   return (
     <Link to={open > 0 ? WARNINGS_PATH : FIRST_SETTINGS} current={current}>
       <span className="nav-word">Settings</span>
-      <NavCount count={open} words={countOf(open, "open Warning")} />
+      <NavCount count={open} words={countOf(open, "open warning")} />
     </Link>
   );
 }

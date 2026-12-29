@@ -28,7 +28,7 @@ pub struct ScheduleDefault {
 pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 11] = [
     ScheduleDefault {
         name: ScheduleName::NewReleases,
-        description: "Reads each Tracker's newest Releases for what is wanted.",
+        description: "Reads each tracker's newest releases for what is wanted.",
         enabled: true,
         when: Span::minutes(15),
         follows: None,
@@ -46,7 +46,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 11] = [
     },
     ScheduleDefault {
         name: ScheduleName::StuckDownloads,
-        description: "Cancels a stuck download and tries another Release.",
+        description: "Cancels a stuck download and tries another release.",
         enabled: true,
         when: Span::hours(1),
         follows: None,
@@ -73,7 +73,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 11] = [
     },
     ScheduleDefault {
         name: ScheduleName::MetadataRefresh,
-        description: "Looks each Title up again, the newest ones most often.",
+        description: "Looks each title up again, the newest ones most often.",
         enabled: true,
         when: Span::hours(1),
         follows: None,
@@ -82,7 +82,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 11] = [
     },
     ScheduleDefault {
         name: ScheduleName::Pruning,
-        description: "Deletes old Activity and finished Jobs.",
+        description: "Deletes old activity and finished jobs.",
         enabled: true,
         when: Span::days(1),
         follows: None,
@@ -109,7 +109,7 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 11] = [
     },
     ScheduleDefault {
         name: ScheduleName::ProwlarrSync,
-        description: "Adds and removes Trackers as Prowlarr has them.",
+        description: "Adds and removes trackers as Prowlarr has them.",
         enabled: false,
         when: Span::hours(1),
         follows: Some("Prowlarr is connected"),
@@ -118,10 +118,10 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 11] = [
     },
     ScheduleDefault {
         name: ScheduleName::ListSync,
-        description: "Reads each List and asks for what is new on it.",
+        description: "Reads each list and asks for what is new on it.",
         enabled: false,
         when: Span::hours(1),
-        follows: Some("a List is enabled"),
+        follows: Some("a list is enabled"),
         fixed: false,
         waits_at_launch: false,
     },

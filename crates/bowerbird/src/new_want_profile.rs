@@ -171,7 +171,7 @@ async fn new_want_profile_set_moves_only_the_callers_default() {
     assert_eq!(answer["new_want_profile_id"], "2160p-lossless");
     assert_eq!(
         answer["change"],
-        "New Want Profile 2160p-compressed → 2160p-lossless"
+        "New want profile 2160p-compressed → 2160p-lossless"
     );
     let again = call(&app, &ada, "new_want_profile_set", set).await;
     assert_eq!(again["change"], Value::Null);

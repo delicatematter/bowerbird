@@ -21,7 +21,7 @@ test("a refused save throws, with each value it refused", async () => {
 });
 
 test("a save that failed another way refuses no field", async () => {
-  answer(409, { error: { kind: "conflict", message: "the Library is being searched" } });
+  answer(409, { error: { kind: "conflict", message: "the library is being searched" } });
   await assert.rejects(saveSettings({}), (thrown) => refusedFields(thrown).length === 0);
 });
 

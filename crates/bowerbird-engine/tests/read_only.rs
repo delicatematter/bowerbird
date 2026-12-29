@@ -160,9 +160,9 @@ async fn a_want_for_a_read_only_default_is_refused_with_its_name() {
 async fn a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_path() {
     let (none, kids) = (json!([]), json!(["kids"]));
     for (case, read_only, genre, tags, removed, goes_to) in [
-        ("an Automation's", "films", "Family", &none, &none, "kids"),
+        ("an automation's", "films", "Family", &none, &none, "kids"),
         ("a person's", "films", "Drama", &kids, &none, "kids"),
-        ("no Tag", "films", "Drama", &none, &none, "films"),
+        ("no tag", "films", "Drama", &none, &none, "films"),
         ("into it", "kids", "Family", &none, &none, "kids"),
         ("a person's into it", "kids", "Drama", &kids, &none, "kids"),
         ("taken off", "kids", "Family", &none, &kids, "films"),
@@ -247,18 +247,18 @@ async fn a_read_only_media_path_holds_back_its_wants_and_jobs_until_a_probe_can_
     assert!(refused.message.contains("media path films"), "{refused:?}");
     rig.pace(now()).await;
     assert_eq!(tracker.searches(), 0, "read-only: nothing was searched");
-    assert_eq!(rig.jobs_made().await, 0, "read-only: no Job");
+    assert_eq!(rig.jobs_made().await, 0, "read-only: no job");
     let raised = rig.open_warnings(WarningKind::ReadOnly).await;
     let raised: Vec<_> = raised.iter().map(|open| &open.media_path_id).collect();
     assert_eq!(
         raised,
         [&Some(MediaPathId::new("films"))],
-        "read-only: one per Media path, however often unplaceable"
+        "read-only: one per media path, however often unplaceable"
     );
 
     assert!(
         probed(&rig, "films", true).await.is_empty(),
-        "still read-only: the Warning stays as it is"
+        "still read-only: the warning stays as it is"
     );
     let open = rig.open_warnings(WarningKind::ReadOnly).await;
     assert_eq!(open.len(), 1, "still read-only");
@@ -272,12 +272,12 @@ async fn a_read_only_media_path_holds_back_its_wants_and_jobs_until_a_probe_can_
     assert!(open.is_empty(), "writable again");
     assert_eq!(want_words(&rig, &want).await, missing, "writable again");
     rig.engine.pace_at(now()).await;
-    assert_eq!(rig.jobs_made().await, 1, "writable again: a Job starts");
+    assert_eq!(rig.jobs_made().await, 1, "writable again: a job starts");
 
     probed(&rig, "films", true).await;
     rig.engine.tick().await.unwrap();
-    assert_eq!(tracker.searches(), 1, "read-only under a Job: it searches");
-    assert!(rig.taken().is_empty(), "read-only under a Job: no download");
+    assert_eq!(tracker.searches(), 1, "read-only under a job: it searches");
+    assert!(rig.taken().is_empty(), "read-only under a job: no download");
 
     probed(&rig, "films", false).await;
     rig.engine.tick().await.unwrap();
@@ -361,7 +361,7 @@ async fn a_kept_read_only_warning_stays_closed_until_the_media_path_turns_read_o
     let raised = probed(&world, "films", true).await;
     assert!(
         matches!(&raised[..], [Event::WarningRaised { .. }]),
-        "no Warning and no keep: {raised:?}"
+        "no warning and no keep: {raised:?}"
     );
 }
 
@@ -462,7 +462,7 @@ async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one()
         .call(move |c| want::of_title(c, &heat))
         .await
         .unwrap();
-    assert!(heat_want.is_none(), "no Want");
+    assert!(heat_want.is_none(), "no want");
     let open = rig.store.call(|c| warning::list(c)).await.unwrap();
     assert!(open.iter().any(|w| w.id == asked), "still open");
 }
@@ -733,7 +733,7 @@ async fn a_release_with_no_room_waits_until_there_is() {
             let said = steps.filter(|step| step["step"] == "room").count();
             assert_eq!(said, 1, "{case}, {step}: said once");
             let open = rig.open_warnings(WarningKind::MediaPathFull).await;
-            assert_eq!(open.len(), 1, "{case}, {step}: one Warning");
+            assert_eq!(open.len(), 1, "{case}, {step}: one warning");
             let got = rig.call("title_read", json!({"want_id": want.id})).await;
             let reason = got["jobs"][0]["no_room"].as_str().unwrap();
             assert!(reason.starts_with("disk_full · "), "{case}, {step}: {got}");
@@ -746,7 +746,7 @@ async fn a_release_with_no_room_waits_until_there_is() {
         rig.restart();
         placer.free.store(enough, Ordering::SeqCst);
         rig.tick().await;
-        waits(&rig, "before the Media paths are looked at").await;
+        waits(&rig, "before the media paths are looked at").await;
 
         if checked {
             rig.engine.check_copies(true).await.unwrap();
@@ -938,7 +938,7 @@ async fn a_kept_download_is_placed_once_its_file_has_room() {
         rig.restart();
         placer.free.store(9, Ordering::SeqCst);
         rig.engine.follow_room().await.unwrap();
-        assert_eq!(rig.jobs_made().await, made, "{case}: Shadow starts none");
+        assert_eq!(rig.jobs_made().await, made, "{case}: shadow starts none");
         rig.world.mode = Mode::Active;
         rig.restart();
 
@@ -961,8 +961,8 @@ async fn a_kept_download_is_placed_once_its_file_has_room() {
         assert_eq!(new_files(&rig).await, 1, "{case}: placed");
         assert_eq!(rig.jobs_made().await, made + 2, "{case}: once");
         assert_eq!(rig.taken().len(), 1, "{case}: from the one download");
-        assert_eq!(tracker.searches(), asked, "{case}: no Tracker asked");
+        assert_eq!(tracker.searches(), asked, "{case}: no tracker asked");
         let open = rig.open_warnings(WarningKind::MediaPathFull).await;
-        assert!(open.is_empty(), "{case}: no Warning left");
+        assert!(open.is_empty(), "{case}: no warning left");
     }
 }

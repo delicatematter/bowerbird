@@ -6,21 +6,21 @@ How the pages of Bowerbird look and read, the heaviest principle first. Each one
 
 The same thing looks, reads and sits the same on every page.
 
-- **Means:** Setup and Settings use the same Media paths table. Every Save button shows its progress in the same way. A fault fixed on one page is fixed on every page that has it.
+- **Means:** Setup and Settings use the same media paths table. Every Save button shows its progress in the same way. A fault fixed on one page is fixed on every page that has it.
 - **Not:** A new part, word or color for something that already has one. An exception with no written reason.
 
 ## D2. Only what helps you act
 
 Text or a number earns its place when a person can do something with it.
 
-- **Means:** A Tracker's state shows only when it needs attention. A `?` holds the tip, and a key that explains itself has none. A dismissed question leaves the page.
+- **Means:** A tracker's state shows only when it needs attention. A `?` holds the tip, and a key that explains itself has none. A dismissed question leaves the page.
 - **Not:** A label that says all is well. A sentence that repeats what the page already shows. A disclaimer.
 
 ## D3. Everything shown is real
 
 Every value, state and button on a page has working code and true data behind it.
 
-- **Means:** A progress bar moves with the work it stands for. The Tuner ranks real Releases. Compare shows choices Bowerbird really made.
+- **Means:** A progress bar moves with the work it stands for. The tuner ranks real releases. Compare shows choices Bowerbird really made.
 - **Not:** A mock, a placeholder that looks finished, or a made-up value where the real one is not known.
 
 ## D4. Plain words
@@ -48,14 +48,14 @@ A page shows a lot in little space and stays easy to understand.
 
 A page starts with the one choice most people make, and shows more only when it is needed.
 
-- **Means:** With one Media path there is no Tags column and no order to set. An automation opens as a form, and its code is one click away. A feature that is off shows only its switch.
+- **Means:** With one media path there is no Tags column and no order to set. An automation opens as a form, and its code is one click away. A feature that is off shows only its switch.
 - **Not:** Two features side by side on one page. A setup that asks everyone what only a complex library needs.
 
 ## D8. Controls say what they do
 
 A button's words name the one thing it does.
 
-- **Means:** The button reads Add Tracker, not Add and not a plus sign. A button that cannot act yet is off: Next stays off until the step is valid. A row that opens can be clicked anywhere on it, and it lights up under the pointer.
+- **Means:** The button reads Add tracker, not Add and not a plus sign. A button that cannot act yet is off: Next stays off until the step is valid. A row that opens can be clicked anywhere on it, and it lights up under the pointer.
 - **Not:** An icon with no word, except the signs everyone knows: Reset and the bin. A button that does more than its name says. A button that can be pressed and does nothing.
 
 ## D9. Answers in place

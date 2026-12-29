@@ -203,7 +203,7 @@ impl Engine {
         now: i64,
     ) -> Result<Option<String>, Again> {
         let failed = |error: StoreError| {
-            tracing::error!(%error, task = %task.id, "looking up a Title");
+            tracing::error!(%error, task = %task.id, "looking up a title");
             let faults = task.failures.faults.saturating_add(1);
             Again {
                 until: now.saturating_add(pacing::fault_wait(faults)),

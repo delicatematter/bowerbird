@@ -23,7 +23,7 @@ pub fn register(registry: &mut Registry, lists: &Lists) -> Result<(), RegistryEr
     Ok(())
 }
 
-/// Each List's answer, by id.
+/// Each list's answer, by id.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListTestOutput {
     pub lists: BTreeMap<ListId, ListAnswer>,
@@ -42,7 +42,7 @@ struct ListTest(Lists);
 impl Operation for ListTest {
     const NAME: &'static str = "list_test";
     const DESCRIPTION: &'static str =
-        "Reads each List that is on: how many Titles it holds, or why it does not answer.";
+        "Reads each list that is on: how many titles it holds, or why it does not answer.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = NoInput;
@@ -78,7 +78,7 @@ impl Operation for ListTest {
 pub struct ListPreviewInput {
     pub list_id: ListId,
     pub list: List,
-    /// By the Secret's name in `list`; never saved.
+    /// By the secret's name in `list`; never saved.
     #[serde(default)]
     pub secrets: BTreeMap<SecretName, Plaintext>,
 }
@@ -97,7 +97,7 @@ struct ListPreview(Lists);
 impl Operation for ListPreview {
     const NAME: &'static str = "list_preview";
     const DESCRIPTION: &'static str =
-        "Counts what a List, saved or not, would ask for. Saves nothing.";
+        "Counts what a list, saved or not, would ask for. Saves nothing.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = ListPreviewInput;

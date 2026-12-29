@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{token, user};
 
-/// A Caller's name, and whether it is removed.
+/// A caller's name, and whether it is removed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct CallerName {
     pub name: String,

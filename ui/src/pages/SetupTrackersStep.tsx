@@ -126,7 +126,7 @@ export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: 
       return { id: file.id, state: state !== "off" && isConnected({ answer: answers[file.id] }) ? "working" : state, prowlarr: throughProwlarr(file.item) };
     });
     if (!all.some(({ state }) => state !== "off")) {
-      setLacks("No Trackers");
+      setLacks("No trackers");
       return false;
     }
     return (await trackersFailing(all, async (id) => (await ask(id)).ok)).length === 0;
@@ -422,7 +422,7 @@ function Trackers({ onTyped, onGiven, offers, loading, answers, ask, forget, lis
                           <StateWord file={file} listed={tracker} feed={feed} />
                         </span>
                       )}
-                      {throughProwlarr(file.item) ? <BinButton what={`Tracker ${name}`} onDelete={() => undefined} disabled /> : <RemoveItem kind="tracker" id={file.id} name={name} onDeleted={() => forget([file.id])} />}
+                      {throughProwlarr(file.item) ? <BinButton what={`tracker ${name}`} onDelete={() => undefined} disabled /> : <RemoveItem kind="tracker" id={file.id} name={name} onDeleted={() => forget([file.id])} />}
                     </ConnectButton>
                   </td>
                 </TableRow>

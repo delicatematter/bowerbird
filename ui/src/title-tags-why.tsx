@@ -9,7 +9,7 @@ export function WhyTags({ tags }: { tags: TitleTag[] }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <ButtonSecondary onClick={() => setOpen(true)}>Why these Tags…</ButtonSecondary>
+      <ButtonSecondary onClick={() => setOpen(true)}>Why these tags…</ButtonSecondary>
       {open && <WhyDialog tags={tags} onClose={() => setOpen(false)} />}
     </>
   );
@@ -21,9 +21,9 @@ export function WhyDialog({ tags, onClose }: { tags: TitleTag[]; onClose: () => 
   // Those the Title no longer has first.
   const rows = [...tags.filter((tag) => !tag.shown), ...tags.filter((tag) => tag.shown)];
   return (
-    <Modal label="Why these Tags" className="why-tags" onClose={onClose}>
+    <Modal label="Why these tags" className="why-tags" onClose={onClose}>
       <div className="dialog-head">
-        <h2>Why these Tags</h2>
+        <h2>Why these tags</h2>
       </div>
       <div className="dialog-scroll">
         <table className="stack">

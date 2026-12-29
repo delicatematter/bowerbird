@@ -61,11 +61,11 @@ pub struct SystemInfoOutput {
     /// same over a restart; this does not.
     pub started_at: String,
     /// What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
-    /// While Onboarding is unfinished, only those with a Warning or a Config file behind them.
+    /// While onboarding is unfinished, only those with a warning or a config file behind them.
     pub hard_errors: Vec<HardError>,
-    /// The Metadata source films are asked now.
+    /// The metadata source films are asked now.
     pub films_source: MetadataSourceName,
-    /// The Metadata source shows are asked now.
+    /// The metadata source shows are asked now.
     pub shows_source: MetadataSourceName,
     /// This install's random id, sent to a relay with every call and to nothing else.
     pub install_id: String,
@@ -74,7 +74,7 @@ pub struct SystemInfoOutput {
 }
 
 bowerbird_core::text_enum! {
-    /// What a Hard error says is broken.
+    /// What a hard error says is broken.
     pub enum HardErrorKind ("hard error kind") {
         /// The download client is off or unavailable: its `client_unavailable` Warning is open.
         DownloadClient = "download_client",
@@ -101,7 +101,7 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// A Config item the running process leaves out.
+/// A config item the running process leaves out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct InvalidItem {
     pub kind: String,
@@ -115,12 +115,12 @@ pub struct InvalidItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct HardError {
     pub kind: HardErrorKind,
-    /// The open Warnings that say why, dismissed ones too; empty when nothing is set or every
-    /// Tracker on is Invalid.
+    /// The open warnings that say why, dismissed ones too; empty when nothing is set or every
+    /// tracker on is Invalid.
     pub warning_ids: Vec<WarningId>,
-    /// A person dismissed every one of `warning_ids`, so no list of Warnings shows them.
+    /// A person dismissed every one of `warning_ids`, so no list of warnings shows them.
     pub dismissed: bool,
-    /// The Kinds with no default Media path; empty unless `kind` is `media_path_defaults`.
+    /// The kinds with no default media path; empty unless `kind` is `media_path_defaults`.
     pub missing: Vec<Kind>,
     /// The download client's state, as `download_list` reads it; only for `download_client`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -185,9 +185,9 @@ impl Operation for SystemInfo {
     const NAME: &'static str = "system_info";
     const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and \
         `started_at`, which changes at every start: after a save that restarts `serve`, retry \
-        until it differs. `films_source` and `shows_source` are the Metadata sources asked now. \
+        until it differs. `films_source` and `shows_source` are the metadata sources asked now. \
         `hard_errors` says what keeps it from its work until a person fixes it, each with the \
-        open Warnings behind it; the rest is in warning_list. `certificate` is Let's Encrypt's \
+        open warnings behind it; the rest is in warning_list. `certificate` is Let's Encrypt's \
         state.";
     const READ_ONLY: bool = true;
     type Input = NoInput;

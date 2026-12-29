@@ -7,7 +7,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out their own Download and Library files"
+    reason = "tests lay out their own download and library files"
 )]
 
 mod common;
@@ -281,7 +281,7 @@ async fn a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced
     });
     let refused = refused.await.unwrap();
     assert!(
-        refused.ends_with("is not this Title's file; move it, then retry"),
+        refused.ends_with("is not this title's file; move it, then retry"),
         "{refused}"
     );
 }

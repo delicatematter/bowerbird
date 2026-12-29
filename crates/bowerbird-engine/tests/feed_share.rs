@@ -178,7 +178,7 @@ async fn searches_stop_with_exactly_the_feeds_share_left_and_the_next_poll_still
 
     s.run(12).await;
     assert_eq!(asked.searches.load(Ordering::SeqCst), 4);
-    assert_eq!(s.quota().await, (PER_DAY - 4, 0, 4), "the Feed's share");
+    assert_eq!(s.quota().await, (PER_DAY - 4, 0, 4), "the feed's share");
     let mut waiting = 0;
     for want in &wants {
         let want = s.want(want).await;

@@ -144,9 +144,9 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
     let kids = json!(["kids"]);
     let none = json!([]);
     for (at, (case, tags, removed, media_path, folder)) in [
-        ("a Tag added", &kids, &none, "kids", "on-kids"),
+        ("a tag added", &kids, &none, "kids", "on-kids"),
         ("the rules' taken off", &none, &kids, "films", "on-films"),
-        ("a Tag saved at the fetch", &none, &none, "films", "on-kids"),
+        ("a tag saved at the fetch", &none, &none, "films", "on-kids"),
     ]
     .into_iter()
     .enumerate()
@@ -291,6 +291,6 @@ async fn a_download_folder_says_whether_it_is_there_and_what_it_overlaps() {
     assert_eq!(
         checked(&rig.path("films")).await,
         (true, true),
-        "a Media path"
+        "a media path"
     );
 }

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 540" width="880" height="540" role="img" aria-label="What a finished download goes through. Archives are unpacked, and the videos are matched to the wanted film or episodes. Each matched video is then checked in order: it is whole and not one disc, its own name fits, its headers can be read, it is long enough and meets a Level, its audio is in a language taken, it is better than the held file, and its sound and length fit a replacement. A failed check refuses the Release and the next one is tried. A video that passes all is placed. A file that cannot be opened, or a disk without room, fails for a person and refuses nothing.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 540" width="880" height="540" role="img" aria-label="What a finished download goes through. Archives are unpacked, and the videos are matched to the wanted film or episodes. Each matched video is then checked in order: it is whole and not one disc, its own name fits, its headers can be read, it is long enough and meets a level, its audio is in a language taken, it is better than the held file, and its sound and length fit a replacement. A failed check refuses the release and the next one is tried. A video that passes all is placed. A file that cannot be opened, or a disk without room, fails for a person and refuses nothing.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -46,7 +46,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="517" y="196.5" class="t" text-anchor="middle">can be read</text>
 <path d="M412,185L426,185" class="l"/>
 <rect x="34" y="234" width="182" height="50" rx="2" class="b"/>
-<text x="125" y="254.5" class="n" text-anchor="middle">4 length, Level</text>
+<text x="125" y="254.5" class="n" text-anchor="middle">4 length, level</text>
 <text x="125" y="270.5" class="t" text-anchor="middle">over half, good enough</text>
 <rect x="230" y="234" width="182" height="50" rx="2" class="b"/>
 <text x="321" y="254.5" class="n" text-anchor="middle">5 language</text>
@@ -78,7 +78,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M406,449L496,449" class="l" marker-end="url(#a)"/>
 <text x="451" y="441" class="t" text-anchor="middle">later scans</text>
 <rect x="498" y="426" width="362" height="46" rx="2" class="b"/>
-<text x="679" y="444.5" class="n" text-anchor="middle">a Warning</text>
+<text x="679" y="444.5" class="n" text-anchor="middle">a warning</text>
 <text x="679" y="460.5" class="t" text-anchor="middle">short, unreadable or far too long</text>
 <path d="M20,500h40" class="l g"/>
 <text x="68" y="504" class="t">passed</text>

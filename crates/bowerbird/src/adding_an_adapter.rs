@@ -72,7 +72,7 @@ async fn the_example_of_add_tracker_reads_its_pages() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
     let adapter: Value =
-        serde_saphyr::from_str(block_of(ADD_TRACKER, "adapter")).expect("the Adapter is YAML");
+        serde_saphyr::from_str(block_of(ADD_TRACKER, "adapter")).expect("the adapter is YAML");
     let recorded = block_of(ADD_TRACKER, "adapter_check").replace("ADAPTER", &adapter.to_string());
     let recorded = serde_json::from_str(&recorded).expect("the input is JSON");
     let answer = call(&app, "adapter_check", recorded).await;
@@ -85,7 +85,7 @@ async fn the_example_of_add_tracker_reads_its_pages() {
 /// guide's cookie blocks in place of the form.
 fn cookie_adapter() -> Value {
     let mut adapter: Value =
-        serde_saphyr::from_str(block_of(ADD_TRACKER, "adapter")).expect("the Adapter is YAML");
+        serde_saphyr::from_str(block_of(ADD_TRACKER, "adapter")).expect("the adapter is YAML");
     let variable: Value = serde_json::from_str(block_of(ADD_TRACKER, "cookie variable"))
         .expect("the variable is JSON");
     adapter["variables"] = json!([variable]);
@@ -185,7 +185,7 @@ async fn a_cookie_a_person_pastes_reads_a_site_until_it_expires() {
     let id = bowerbird_core::id::IndexerId::new("harbor");
     let built = app
         .indexers
-        .adapter_indexer(&id, &app.indexers.get(&id).expect("the Tracker"))
+        .adapter_indexer(&id, &app.indexers.get(&id).expect("the tracker"))
         .expect("it is built");
     let page = built.feed_page(None).await.expect("a page");
     let file = built.fetch_link(&page.releases[0]).await;
@@ -209,7 +209,7 @@ async fn a_cookie_a_person_pastes_reads_a_site_until_it_expires() {
     poll().await;
     let (standing, warning) = shown().await;
     assert_eq!(standing, "refused");
-    let warning = warning.expect("a Warning");
+    let warning = warning.expect("a warning");
     let words = bowerbird_core::words::UNAUTHORIZED;
     assert_eq!(warning["reason"], words);
     assert_eq!(warning["message"], format!("harbor: {words}"));
@@ -244,7 +244,7 @@ async fn the_page_adds_a_working_tracker() {
     }
 
     // 2. and 3. The Adapter on step 3's Feed page.
-    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the adapter is YAML");
     let recorded = input("adapter_check", &adapter, SITE);
     let answer = call(&app, "adapter_check", recorded.clone()).await;
     let shown = input("adapter_check answer", &adapter, SITE);
@@ -309,7 +309,7 @@ async fn the_page_adds_a_working_tracker() {
     let listed = call(&app, "adapter_list", json!({})).await;
     let added = (listed["adapters"].as_array().expect("adapters").iter())
         .find(|s| s["id"] == "example")
-        .expect("the Adapter is listed");
+        .expect("the adapter is listed");
     assert_eq!(added["used_by"], json!(["example"]), "{added}");
     let fixture = call(
         &app,
@@ -341,7 +341,7 @@ async fn the_page_adds_a_working_tracker() {
 async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
-    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the adapter is YAML");
     let recorded = input("adapter_check", &adapter, SITE);
     let secrets = input("settings_save secrets", &adapter, SITE);
     let saved = call(&app, "settings_save", secrets.clone()).await;
@@ -387,7 +387,7 @@ async fn a_new_trackers_feed_is_read_at_once() {
     let dir = tempfile::tempdir().expect("temp dir");
     let now = bowerbird_core::date::now_seconds();
     let app = crate::app_in(dir.path());
-    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the adapter is YAML");
     let recorded = input("adapter_check", &adapter, SITE);
     let secrets = input("settings_save secrets", &adapter, SITE);
     let body = recorded["responses"][0]["response"]["body"].as_str();
@@ -442,7 +442,7 @@ async fn a_tracker_removed_and_added_again_starts_the_search_of_what_is_missing(
     });
     found_missing.await.expect("stored");
 
-    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the adapter is YAML");
     let recorded = input("adapter_check", &adapter, SITE);
     let secrets = input("settings_save secrets", &adapter, SITE);
     let body = recorded["responses"][0]["response"]["body"].as_str();
@@ -489,7 +489,7 @@ async fn a_tracker_removed_and_added_again_starts_the_search_of_what_is_missing(
 async fn the_pages_login_throws_challenge_on_a_captcha() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
-    let mut adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let mut adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the adapter is YAML");
     adapter["sign_in"] = json!(["form"]);
     adapter["session_cookie"] = json!("sid");
     let source = format!(
@@ -526,7 +526,7 @@ async fn the_pages_login_throws_challenge_on_a_captcha() {
 async fn an_adapters_source_comes_without_the_guide_and_the_contract() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
-    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the adapter is YAML");
     let secrets = input("settings_save secrets", &adapter, SITE);
     let saved = call(&app, "settings_save", secrets).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
@@ -560,15 +560,15 @@ async fn an_adapters_source_comes_without_the_guide_and_the_contract() {
         let source = structured["adapter"]["item"].clone();
         // An agent copies it, edits it and saves it back.
         serde_json::from_value::<bowerbird_indexers::Adapter>(source.clone())
-            .unwrap_or_else(|error| panic!("{id}: its item is an Adapter: {error}"));
+            .unwrap_or_else(|error| panic!("{id}: its item is an adapter: {error}"));
         let answered: Vec<&String> = (structured.as_object().expect("an object"))
             .keys()
             .collect();
-        assert_eq!(answered, ["adapter"], "{id}: only the Adapter");
+        assert_eq!(answered, ["adapter"], "{id}: only the adapter");
         let line = source_line(source["source"].as_str().expect("source"));
         // Each part after the one before it.
-        let title = format!("# The Adapter {id}\n");
-        assert!(text.starts_with(&title), "{id}: nothing before the Adapter");
+        let title = format!("# The adapter {id}\n");
+        assert!(text.starts_with(&title), "{id}: nothing before the adapter");
         let mut rest = &text[title.len()..];
         let parts = [
             used_by.to_owned(),
@@ -648,7 +648,7 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     for function in ["feed_request", "search_request", "parse"] {
         assert!(functions.contains(function), "{function}: {functions}");
     }
-    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the adapter is YAML");
     let recorded = input("adapter_check", &adapter, SITE);
     let tested = mcp("adapter_check", recorded.clone()).await;
     let shown = input("adapter_check answer", &adapter, SITE);
@@ -672,7 +672,7 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     let listed = mcp("adapter_list", json!({})).await;
     let added = (listed["adapters"].as_array().expect("adapters").iter())
         .find(|s| s["id"] == "example")
-        .expect("the Adapter is listed");
+        .expect("the adapter is listed");
     assert_eq!(added["by"], json!({"name": AGENT, "removed": false}));
     let trackers = mcp("tracker_list", json!({})).await;
     let listed = trackers["trackers"].as_array().expect("trackers");
@@ -706,12 +706,12 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     let job_id = searched["jobs"][0]["id"].clone();
     assert!(job_id.is_string(), "{searched}");
     engine.start();
-    until("the site is searched for the Want", async || {
+    until("the site is searched for the want", async || {
         let asked = asked.lock().expect("not poisoned");
         asked.contains(&searched_for).then_some(())
     })
     .await;
-    let step = until("the Job has read the site", async || {
+    let step = until("the job has read the site", async || {
         let job = mcp("job_get", json!({ "job_id": job_id })).await;
         let steps = job["steps"].as_array()?.clone();
         steps

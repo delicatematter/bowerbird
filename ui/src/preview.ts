@@ -6,7 +6,7 @@ export type PreviewRow = { key: "searches" | "replacements" | "unknown" | "ruled
 
 type Plan = Pick<SettingsSaveOutput, "searches" | "replacements" | "unknown" | "ruled_out">;
 
-const about = (n: number) => `${PREVIEW_WORDS.about} ${countOf(n, "Title")}`;
+const about = (n: number) => `${PREVIEW_WORDS.about} ${countOf(n, "title")}`;
 
 /** Whether the save has anything to search for or replace. */
 export const startsSomething = ({ searches = 0, ruled_out = 0 }: Plan) => searches > 0 || ruled_out > 0;
@@ -21,7 +21,7 @@ export function previewRows(plan: Plan): PreviewRow[] {
     rows.push({ key: "replacements", head: PREVIEW_WORDS.replacements, figure: about(replaced) });
     rows.push({ key: "searches", head: PREVIEW_WORDS.searches, figure: about(searches) });
   }
-  if (unknown > 0) rows.push({ key: "unknown", head: PREVIEW_WORDS.unknown, figure: countOf(unknown, "Title") });
+  if (unknown > 0) rows.push({ key: "unknown", head: PREVIEW_WORDS.unknown, figure: countOf(unknown, "title") });
   return rows;
 }
 

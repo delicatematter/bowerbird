@@ -469,7 +469,7 @@ impl Shelf {
                     .find(|part| part.season == Some(season))
                     .unwrap();
                 let sql = "UPDATE job SET title_id = ?2, body = json_patch(body, ?1)";
-                assert_eq!(c.execute(sql, (body.to_string(), &title))?, 1, "one Job");
+                assert_eq!(c.execute(sql, (body.to_string(), &title))?, 1, "one job");
                 c.execute("UPDATE job_part SET part_id = ?1", [&part.id])?;
                 Ok(())
             })
@@ -1076,7 +1076,7 @@ async fn a_title_left_empty_and_unwanted_is_removed() {
         assert_eq!(event["by"], "bowerbird", "{event}");
         assert_eq!(
             event["files_deleted"], false,
-            "its files are in the Event before"
+            "its files are in the event before"
         );
     }
     // Remembered as a person's Remove is: no List asks for it again.

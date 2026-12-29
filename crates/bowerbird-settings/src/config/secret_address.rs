@@ -9,7 +9,7 @@ use bowerbird_secrets::SecretName;
 use serde_json::Value;
 use url::Url;
 
-pub(crate) const MOVED: &str = "the address changed: give this Secret again";
+pub(crate) const MOVED: &str = "the address changed: give this secret again";
 
 /// Each Secret field with the Secret it names.
 pub(crate) type Named = BTreeSet<(String, SecretName)>;

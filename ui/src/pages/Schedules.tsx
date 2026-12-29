@@ -224,9 +224,9 @@ function LastScan({ last }: { last: ScheduleRun | undefined }) {
     return at && (!ran || Date.parse(at) > Date.parse(ran)) ? [{ id: media_path.media_path_id, at }] : [];
   });
   const newest = newer.map((scan) => scan.at).sort().at(-1);
-  if (!newest) return <LastRun last={last} outcome={last?.outcome?.startsWith("scanned ") ? `${countOf(last.outcome.split(",").length, "Media path")} scanned` : undefined} />;
+  if (!newest) return <LastRun last={last} outcome={last?.outcome?.startsWith("scanned ") ? `${countOf(last.outcome.split(",").length, "media path")} scanned` : undefined} />;
   return (
-    <Joined parts={[<When at={newest} />, `${countOf(newer.length, "Media path")} scanned`]} />
+    <Joined parts={[<When at={newest} />, `${countOf(newer.length, "media path")} scanned`]} />
   );
 }
 

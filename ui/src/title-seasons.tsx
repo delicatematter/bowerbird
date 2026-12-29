@@ -100,6 +100,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
   const [open, setOpen] = useState(false);
   const { season } = group;
   const name = season === null ? "Episodes" : seasonLabel(season);
+  const inside = name.toLowerCase();
   const edit = season === null ? undefined : edits.seasons?.[season];
   const wanted = season !== null && seasonWanted(got, edits, season);
   const partly = edit?.wanted === undefined && !edit?.release ? partlyWanted(group) : undefined;
@@ -161,13 +162,13 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
         <td>
           {season !== null && (
             <div className="season-actions">
-              <SearchButton label={`Search ${name}`} off={seasonSearchOff(at, group, edit !== undefined, now)} waits={search.pending} onClick={search.run}>
+              <SearchButton label={`Search ${inside}`} off={seasonSearchOff(at, group, edit !== undefined, now)} waits={search.pending} onClick={search.run}>
                 Search
               </SearchButton>
-              <ButtonSecondary label={edit?.release ? `Undo ${name}` : `${RELEASE_CHOICE_LABEL.pick} for ${name}`} off={edit?.release ? undefined : seasonPickOff(at, group, now)} onClick={edit?.release ? undo : () => onPick(season)}>
+              <ButtonSecondary label={edit?.release ? `Undo ${inside}` : `${RELEASE_CHOICE_LABEL.pick} for ${inside}`} off={edit?.release ? undefined : seasonPickOff(at, group, now)} onClick={edit?.release ? undo : () => onPick(season)}>
                 <OrUndo changed={!!edit?.release}>{RELEASE_CHOICE_LABEL.pick}…</OrUndo>
               </ButtonSecondary>
-              <ButtonSecondary label={`${edit?.delete ? "Undo" : "Delete"} ${name}`} off={deleteOff(group, mode !== undefined && inShadow(mode))} onClick={edit?.delete ? undo : () => onEdits(seasonDeleted(got, edits, group))}>
+              <ButtonSecondary label={`${edit?.delete ? "Undo" : "Delete"} ${inside}`} off={deleteOff(group, mode !== undefined && inShadow(mode))} onClick={edit?.delete ? undo : () => onEdits(seasonDeleted(got, edits, group))}>
                 <OrUndo changed={!!edit?.delete}>Delete…</OrUndo>
               </ButtonSecondary>
             </div>

@@ -65,7 +65,7 @@ function row(id: string, over: Partial<ListedTitle> & { title?: Partial<ListedTi
 
 const shown = (rows: ListedTitle[], address: string, watching = false) => libraryView(rows, filter(address), watching).shown.map((r) => r.title.id);
 
-test("a Library with no sort in the address is sorted Recently added", () => {
+test("a library with no sort in the address is sorted Recently added", () => {
   assert.equal(filter("/").sort, "added");
   const rows = [row("old", { added_at: "2025-01-01T00:00:00Z" }), row("never", { added_at: null }), row("new", { added_at: "2026-06-01T00:00:00Z" })];
   assert.deepEqual(shown(rows, "/"), ["new", "old", "never"]);
@@ -114,7 +114,7 @@ test("each filter keeps the rows title_list's filter of that name keeps, all tog
   assert.deepEqual(shown(rows, "/?kind=film&locked&warned"), ["heat"]);
 });
 
-test("each Media path's tab counts the rows the other filters keep", () => {
+test("each media path's tab counts the rows the other filters keep", () => {
   const rows = [row("a"), row("b", { media_path_id: "shows", title: { kind: "show" } }), row("c", { media_path_id: null })];
   const view = libraryView(rows, filter("/?kind=film&media_path=shows"));
   assert.deepEqual([view.all, view.tabs.get("films"), view.tabs.get("shows"), view.shown.length], [2, 1, undefined, 0]);
@@ -123,7 +123,7 @@ test("each Media path's tab counts the rows the other filters keep", () => {
 test("each active filter is one chip, and taking it off leaves the rest", () => {
   const view = filter("/?name=alpha&media_path=films&tag=horror&tag=comedy&kind=film&year=1990s&warned&sort=year");
   const chips = chipsOf(view);
-  assert.equal(chips.length, 6, "name, kind, two Tags, year and Warning; no tab, no sort");
+  assert.equal(chips.length, 6, "name, kind, two tags, year and warning; no tab, no sort");
   const horror = chips.find((chip) => chip.label === "horror")!;
   assert.equal(
     addressOf({ ...view, ...horror.without }),

@@ -33,7 +33,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 ## Every page
 
 - **22. A page names its settings by key or in words,** never both.
-- **18. Every rule holds for the Organizer and the Tuner,** their tables included.
+- **18. Every rule holds for the organizer and the tuner,** their tables included.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
 - **1. A page has one h1,** its name, with the page's actions at its right. The Delete… of the thing the page edits is the last of them.
   Code: `PageHead` (`page-head.tsx`); `RemovePageItem` (`pages/SettingsBlocks.tsx`). The h1 is checked.
@@ -50,7 +50,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **32. No dead space, and nothing floats, is cut off or sits crooked.** A row, a field or a section leaves no empty room beside it: tighten the layout. A thing lines up with its neighbors and covers none of them. The gap between two groups (D6) stays. A name that wraps on a card moves the lines under it down, since a second line kept free on every card would be dead space.
   Code: every box on a Settings page spans the page, and its settings columns fill the box (`.settings-form`, `style.css`).
 - **34. Pressing a control never moves, resizes or restyles another element.** No empty gap is kept for what a press may show: it takes the place of something, stands in free room beside the control, or comes below it.
-  Code: the Settings Save bar at the top right is out of the flow (`style.css`); a Title page's takes the place of Remove… while there is something to save, and on a phone stands at the bottom of the window (`style.css`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`. What leaving a field changes waits for the end of the press (`afterPress`, `press.ts`).
+  Code: the Settings Save bar at the top right is out of the flow (`style.css`); a title page's takes the place of Remove… while there is something to save, and on a phone stands at the bottom of the window (`style.css`); `ColumnTable` columns; a row's or media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`. What leaving a field changes waits for the end of the press (`afterPress`, `press.ts`).
 - **58. A page keeps to these counts,** so that it stays easy to understand (D6):
   - A settings group has at most 10 setting rows. More is two groups.
   - A table row has at most 5 fields to edit, its order arrows and bin not counted.
@@ -71,17 +71,19 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **29. A column head that needs a word of explanation gets a `?` beside it,** never an underline.
   Code: `Th` (`columns.tsx`), its hint by id in `hints.ts`.
 - **11. A state is one capitalized word in plain text.** The state of a tracker, a connection, the download client, a check or a schedule shows only when a person must act on it or wait for it. One that says all is fine or nothing is set yet (Working, Passes, Active, Never) is left out, and so is one that repeats a switch beside it. A State, Check or Result column is drawn only while some row has a word in it.
-  Code: `.pill`, `StatePill` (`common.tsx`), the one component for the state of a film, show, episode, Job or Download; every word and its color in `states.ts`.
+  Code: `.pill`, `StatePill` (`common.tsx`), the one component for the state of a film, show, episode, job or download; every word and its color in `states.ts`.
 - **76. A field that is checked shows the result as one mark, never as a word.** The mark stands right after the field's button, or after the field when it has none: the spinner while the check runs, a green check when it passed, an amber mark with the reason in its tip when it passed and there is something to know, a red cross when it failed, with the reason in words on the line under the field, as a refusal stands (rule 60, D9). The cross means only that the thing cannot be used: a folder whose files are copied is amber. Nothing stands there while the field is empty. The cross and its reason are all that is said, also where a missing folder holds Save. Where the field itself refuses the value, as an overlap that names the other folder, it says so once.
-  - A row of the Media paths table has no mark: what is wrong stands there in words (rule 60), in the cell it is about.
+  - A row of the media paths table has no mark: what is wrong stands there in words (rule 60), in the cell it is about.
   Code: `CheckedMark` (`button.tsx`), `FolderMark` (`folder-check.tsx`), and `ConnectButton` (`connect-button.tsx`) for a thing at an address. Checked: in a file that checks a field, a state word such as Found, No folder or Checking fails. Not checked: a word a function returns.
-- **71. A Level's number reads "Priority 2" on every page, never "Level 2".** Where no number is shown, the word is Level. A held file that has none reads "Below". The API, the MCP and the setting keys keep `level`.
+- **81. Every label and sentence is in plain sentence case:** "Add tag", "3 titles", "Pick a profile", "Send webhook". This holds for pages, docs and all text Bowerbird sends. A capital stands only at the start of a label or sentence, and in a real name: Bowerbird, Plex, a tracker's own name, or a name a person gave, such as a profile called "HD". A label named inside a sentence keeps its first capital: turn on Locked, open the Library page. Constants, keys, event names and task names stay as they are.
+  Checked by `copy-check`: one of the nouns in [vocabulary.md](architecture/vocabulary.md#case-on-pages) with a capital after a word or a comma. Not checked: text the server writes.
+- **71. A level's number reads "Priority 2" on every page, never "Level 2".** Where no number is shown, the word is Level. A held file that has none reads "Below". The API, the MCP and the setting keys keep `level`.
   Code: `priorityWords`, `factCell` (`words.ts`).
 - **40. A kind (film, show) is told by a glyph or a shape,** never by color.
   Code: `KindTag`, `KindMark` (`common.tsx`).
 - **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. There is one spinner, a film reel in `--beam` that turns. A progress has one of three styles, and nothing else draws one. None moves for a person who asked for less motion.
-  - **`thin`, a slim bar, is the default.** Every progress is thin unless the next two lines name its place: the strip under the top menu, Downloads, Activity, a Title page, Library search and the Import list's Matching. Its fill is `--beam`, gray while a download is queued, and full while nobody knows how far the work is.
-  - **`film`, frames of a film strip that fill in,** is on a card, one frame for each episode, with the bar in its place past 24. It is also what a check or a plan shows while it runs: Switch to Active as it opens, beside Checking…, and a dialog that is working out what a change will do (rule 67), beside Calculating…. That is the Tuner's Preview, and Organize's Apply and Search. A check or a plan stays for 1 second at the least, so it never flashes.
+  - **`thin`, a slim bar, is the default.** Every progress is thin unless the next two lines name its place: the strip under the top menu, Downloads, Activity, a title page, library search and the Import list's Matching. Its fill is `--beam`, gray while a download is queued, and full while nobody knows how far the work is.
+  - **`film`, frames of a film strip that fill in,** is on a card, one frame for each episode, with the bar in its place past 24. It is also what a check or a plan shows while it runs: Switch to active as it opens, beside Checking…, and a dialog that is working out what a change will do (rule 67), beside Calculating…. That is the tuner's Preview, and Organize's Apply and Search. A check or a plan stays for 1 second at the least, so it never flashes.
   - **`reel`, a full film reel that winds onto an empty one, with its count,** is only on setup's Scan step, beside Radarr and Sonarr on setup's Import step, and over the Import list while an import runs.
 
   Each dialog keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
@@ -95,7 +97,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 - **4. Settings holds settings.** It never links to Onboarding or another one-time setup.
   Checked.
-- **56. A Settings page is its title, then sections.** Every block stands under a section heading, also when the page has one block. The one exception is a heading that would repeat the page's title: that block has none, such as the Trackers on Trackers. An action on a list, such as `Add Tracker`, is on its heading's line, or on the page title's when the list has no heading. A name inside a section is smaller than the heading. Warnings has no section heading: its tabs name the list.
+- **56. A Settings page is its title, then sections.** Every block stands under a section heading, also when the page has one block. The one exception is a heading that would repeat the page's title: that block has none, such as the trackers on Trackers. An action on a list, such as `Add tracker`, is on its heading's line, or on the page title's when the list has no heading. A name inside a section is smaller than the heading. Warnings has no section heading: its tabs name the list.
   Code: `ListHead`, and `SettingsGroup` which draws it (`page-head.tsx`): one size, one gap above and below, with or without an add control.
 - **2. Every setting sits in a group:** its h2 above, its rows in one panel, as Connections draws it. Related settings share a group, such as `qbittorrent.username` and `qbittorrent.password`.
   Code: `SettingsGroup` (`page-head.tsx`); `ListHead` for a list.
@@ -105,8 +107,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `settings-homes.json`. Checked: a top-level key homed on two pages fails, unless design-check's `SPLITS` gives its reason.
 - **61. A settings group is laid out by itself.** Its values start beside its own longest key, never at an x shared with the page. Two rows share a line where the group's widest control leaves room, and one below that.
   Code: `SettingsGroup` (`page-head.tsx`) measures the key; `.settings-form` (`style.css`) sets the columns.
-- **21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt, a Tracker's seeding rule) is a section of its own,** with its on/off switch first, keyed `<feature>.enabled`. It has no Remove button. Its other fields are not shown while it is off.
-  Code: `FeatureSwitch` in `SignInMethods`, `LetsEncrypt` (`pages/SettingsBlocks.tsx`) and a Tracker's `Seeding` (`pages/TrackerPage.tsx`). Checked but for the Tracker's, together with `form_order.rs`, which lists the switches that are no feature: one behavior, with no settings of its own.
+- **21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt, a tracker's seeding rule) is a section of its own,** with its on/off switch first, keyed `<feature>.enabled`. It has no Remove button. Its other fields are not shown while it is off.
+  Code: `FeatureSwitch` in `SignInMethods`, `LetsEncrypt` (`pages/SettingsBlocks.tsx`) and a tracker's `Seeding` (`pages/TrackerPage.tsx`). Checked but for the tracker's, together with `form_order.rs`, which lists the switches that are no feature: one behavior, with no settings of its own.
 - **14. A control that depends on a feature is drawn disabled** and follows the feature.
   Why it is off stands under it in words. Code: `Checkbox` with `disabled`, `LockedWhy` (`fields.tsx`).
 - **5. A setting row is its full key, its control and at most one `?`.** The key is shown as it is, though it is code (D4). It has a base and a name that says what the setting does (`scoring.wait_for_better`). Settings that do the same kind of thing use the same word for it. A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App.
@@ -133,17 +135,17 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   | Kind | Width | Which inputs |
   |---|---|---|
   | Number | 7 digits, or `Not set` | A number, with its unit after it |
-  | Text | 15rem | A name, an email, a user name, a password, a key, a Tag, and every menu |
-  | Long | 24rem | An address, a path, the format of a file's or folder's name, or an Automation's Description |
+  | Text | 15rem | A name, an email, a user name, a password, a key, a tag, and every menu |
+  | Long | 24rem | An address, a path, the format of a file's or folder's name, or an automation's Description |
   | Search | 22rem | A search box, and a list's filter by name |
   | Filter | 10.75rem | A box or a menu in the row `Filters` opens, which holds six |
 
-  An input is narrower only where its place is. In setup's Radarr and Sonarr cards, narrower than an address, the API key is as wide as the address so that they line up (first rule 9). A Tuner Level's row holds three numbers and two menus, so its boxes are narrower. An Adapter's `categories` stand up to four in a line, a key and a menu each, so theirs are too.
+  An input is narrower only where its place is. In setup's Radarr and Sonarr cards, narrower than an address, the API key is as wide as the address so that they line up (first rule 9). A tuner level's row holds three numbers and two menus, so its boxes are narrower. An adapter's `categories` stand up to four in a line, a key and a menu each, so theirs are too.
   Code: `--number-box`, `--text-box`, `--long-box`, `--search-box`, `--filter-box`, all set in one block of `style.css`; `isLong` (`units.ts`) goes by the setting's key, example or default, and gives the class `text-long`. Checked: a width of a field's own fails.
-- **19. A password, key or token is the one Secret field.** It is empty when nothing is stored, and a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog.
+- **19. A password, key or token is the one secret field.** It is empty when nothing is stored, and a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog.
   Code: `SecretBox` (`secret-box.tsx`), `SecretInput` (`fields.tsx`). Checked.
 - **20. A user name, a password and an API key are plain fields in their rows** (`qbittorrent.username`, `qbittorrent.password`, `qbittorrent.api_key`). Where a key can stand in for the other two, all three show. Secrets are listed only under Advanced. No other list has a Secrets column.
-  Code: the Secrets list is `pages/Secrets.tsx`.
+  Code: the secrets list is `pages/Secrets.tsx`.
 - **60. A refused value says why under its own field,** as soon as the page can know, on every page. A refused row of a table has the red edge of a refused field (`invalid`) and its reason in the cell it is about. Nothing on the form can be saved until it is fixed. Only a refusal that belongs to no field stands in the form's error box.
   Code: `useRefusal` and `FormHold` (`form-hold.tsx`). A drawn `FieldError` turns off the form's `SaveButton` or `SubmitButton` by itself; `aside` is for words that refuse no value. The error under the field is checked.
 - **79. A control's label names what it holds** (`Fact`), never an action it does not do.
@@ -152,10 +154,10 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 ## Editing and saving
 
 - **7. An edited row carries the edited mark in `--pending`.** A change that is pending and not applied is marked so on every page: the edited mark of a row or a cell, and a count of pending changes. An error stays told apart by its word and its box. A page saves the way every other Settings page saves. In a list in view mode, a row's tick or switch and its order arrows save at once ([B5](behavior-principles.md#b5-only-what-you-asked)). Where the same table is in an edit view, nothing applies until Save.
-  Code: `FieldEditor` (`.field.changed`); the color is `--pending` (`style.css`), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (`fields.tsx`) and `SaveCancel` (`save-cancel.tsx`).
+  Code: `FieldEditor` (`.field.changed`); the color is `--pending` (`style.css`), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the organizer's marks; `DraftProvider` (`fields.tsx`) and `SaveCancel` (`save-cancel.tsx`).
 - **57. A Save or Apply says how its request goes.** Every such button does it the same way.
   - The button reads `Saving…` or `Applying…` and cannot be pressed until the request answers.
-  - Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` with `Not saved` stays until the next try, or until a press of a button in the same row that can leave a mark of its own, such as Check, Connect or Restore Default. The reason stands under the refused field.
+  - Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` with `Not saved` stays until the next try, or until a press of a button in the same row that can leave a mark of its own, such as Check, Connect or Restore default. The reason stands under the refused field.
   - The mark takes the free end of the row: left of a right-aligned bar, right of the buttons elsewhere. No button moves.
   - An edit reads as pending until the page shows it saved, and never after.
 
@@ -163,23 +165,23 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **62. Enter never saves a form; only its button does.** In a field, Enter does that field's own job: the next row, the option left, a new line.
   Code: `enterStays` (`modal.tsx`). Checked.
 - **80. The UI has no page-wide keyboard shortcuts.** A key works only in the control that has focus, and Escape closes an open dialog, menu or tip.
-- **38. In a view that collects changes (Organizer, Tuner), a click only marks.** `Apply` carries the marks out; on the Tuner it is `Preview`, then `Save`. Leaving the view drops them.
+- **38. In a view that collects changes (organizer, tuner), a click only marks.** `Apply` carries the marks out; on the tuner it is `Preview`, then `Save`. Leaving the view drops them.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
-- **67. A big change says what it will do before it starts,** such as one that searches for many Titles. Its Preview lists what will happen and nothing that will not.
-  Code: `previewed` (`preview-dialog.tsx`) for the Tuner, `ApplyList` and `SearchList` (`pages/Organizer.tsx`), `SwitchToActive` (`pages/SwitchToActive.tsx`).
+- **67. A big change says what it will do before it starts,** such as one that searches for many titles. Its Preview lists what will happen and nothing that will not.
+  Code: `previewed` (`preview-dialog.tsx`) for the tuner, `ApplyList` and `SearchList` (`pages/Organizer.tsx`), `SwitchToActive` (`pages/SwitchToActive.tsx`).
 - **15. No dialog opens for a reversible action,** other than a delete (rule 59) or a big change (rule 67), or for a single field. The field is edited in its row.
   Code: `FieldEditor`.
 
 ## Buttons and actions
 
-- **36. A button is a word that says what it does:** `Add Tag`, not `+`; `Delete` when files are deleted, `Remove` when they stay. It is drawn disabled while it cannot act. The one exception: a list of one row has no order arrows.
+- **36. A button is a word that says what it does:** `Add tag`, not `+`; `Delete` when files are deleted, `Remove` when they stay. It is drawn disabled while it cannot act. The one exception: a list of one row has no order arrows.
   Code: the buttons of rule 10. Checked: a sign in place of a word fails.
 - **46. A Reset button is a glyph with no text.** Like the bin (rule 10), it needs no word, since everyone knows its sign (D8). It keeps `aria-label="Reset"` and `title="Reset"`.
   Code: `ResetIconButton` (`icons.tsx`); it sits right after its control (`.field-value`, `style.css`). Checked.
 - **13. Of the buttons with words, only one that deletes or destroys is filled `--red`.** `--recommended` never means delete, even in a theme where the two look alike.
   Code: `ConfirmDialog` (`confirm.tsx`) alone draws `button.danger`. Checked.
-- **59. Every delete and remove asks first,** in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. A season's Delete on a Title's page does not: the page's Save asks, names what goes, and its button reads Save and delete. Dismiss, Cancel and closing ask nothing.
-  Code: `BinButton` (`bin.tsx`) asks by itself; any other button is given a `confirm` ([components.md](components.md#a-button-that-needs-confirmation)). A Title's Remove… and the Organizer show their plan in the same dialog.
+- **59. Every delete and remove asks first,** in one small dialog that names the thing: "Delete profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. A season's Delete on a title's page does not: the page's Save asks, names what goes, and its button reads Save and delete. Dismiss, Cancel and closing ask nothing.
+  Code: `BinButton` (`bin.tsx`) asks by itself; any other button is given a `confirm` ([components.md](components.md#a-button-that-needs-confirmation)). A title's Remove… and the organizer show their plan in the same dialog.
 - **25. An action on a row sits in the row or in its expansion,** never in a new column. While it runs, the row shows a spinner. A finished Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason beside it in words (D9). A refused key or password reads Unauthorized. On a phone a Connect's reason is a line under the buttons that comes with the failure, as a field's refusal does (rule 60). When the answer takes the button off the page, it stands where the button stood. A state such a mark can say is said by the mark alone, with no word for it on the row or in the heading. On the pages that know the state unasked, the mark stands from the start.
   Code: `ButtonSecondary` with `ask` (`button.tsx`): a spinner over its word, then the mark.
 - **75. No message pops up to say that an action worked.** The page itself shows the result, such as the new row, the changed value or the check beside Save. A failure, or a fact the page shows nowhere else, stands in place, where the action was taken.
@@ -193,18 +195,18 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
 ## Lists and tables
 
-- **10. A list of things (connections, Media paths, rules) is the shared table.** Lists share their columns, and columns never change over time. The add control names what it adds in the UI's own word for it, such as `Add Media path`, `Add Tracker` or `Add condition`, and so does a dialog's button that saves the new thing. A bare `Add` stands only where the name does not fit, listed under Exceptions. The delete control is the `--dim` bin that turns `--error` on hover or press.
+- **10. A list of things (connections, media paths, rules) is the shared table.** Lists share their columns, and columns never change over time. The add control names what it adds in the UI's own word for it, such as `Add media path`, `Add tracker` or `Add condition`, and so does a dialog's button that saves the new thing. A bare `Add` stands only where the name does not fit, listed under Exceptions. The delete control is the `--dim` bin that turns `--error` on hover or press.
   Code: `ColumnTable` (`columns.tsx`); one connection table: `CONNECTION_COLUMNS` (`columns.tsx`), `AddressCell` (`address-cell.tsx`) under Name, Address, State; `ButtonPrimary` (`button.tsx`); `BinButton` (`bin.tsx`). The bin is checked.
 - **51. Every table is one table,** and behaves the same: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, two grays that barely differ, and the same rows (rule 63). What stands in a column lines up from row to row. No page has its own table look.
-  Code: the Tables block in `style.css` styles bare `table`, so every table gets it; a bad value is `.tone-bad`. The Organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
+  Code: the Tables block in `style.css` styles bare `table`, so every table gets it; a bad value is `.tone-bad`. The organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
 - **73. A column head names what it measures.** Where a table shows what is held and what would replace it, the heads are Your file and New file, and what is held comes first. Where a row sums several files, they are Your files and New files. No head reads only Size when a row has two sizes.
   Code: `YOUR_FILE`, `NEW_FILE`, `YOUR_FILES`, `NEW_FILES` (`words.ts`).
-- **78. When one column's value changes, that one column shows the change.** What goes is crossed out, what comes is marked, both in `--pending`, and the rest is plain. In a Preview's list, what comes stands first, then what stays, then what goes. There is never a column for now and another for after. Where a whole row is replaced by another, as in Choose, where a held file stands against a chosen Release, each keeps its row.
+- **78. When one column's value changes, that one column shows the change.** What goes is crossed out, what comes is marked, both in `--pending`, and the rest is plain. In a preview's list, what comes stands first, then what stays, then what goes. There is never a column for now and another for after. Where a whole row is replaced by another, as in Choose, where a held file stands against a chosen release, each keeps its row.
   Code: `Changed` (`changed.tsx`), `TagEditor` (`title-head.tsx`).
-- **74. A page counts one thing in one unit, and films and shows are counted in Titles.** A sentence, tile, button and table about the same films and shows all give the same number of Titles, never of files or episodes in one of them. A show in a list reads as a film does, with no count of its episodes or files: its card gives its state and its size. The bar or frames on the card show how much of it is held. Episodes are counted only on the show's own page and in what is about that one show, such as its dialogs. Files are counted only where the files themselves are the subject: what a scan reads, what waits to be imported, one Title's files.
-  Code: `choicesOf`, `leadWords` (`switch-active.ts`), `broughtIn` (`setup-arr.ts`). Checked: in a component or its words, a number counted in files or episodes, or with no unit, such as 7 of 120 or 4 not out yet, fails unless Exceptions lists it (`count`). Not checked: a sentence the server writes, a number with its unit in a column head, a count whose words are passed through a variable. A reviewer reads those, and whether a listed count still stands beside Titles for the same thing.
+- **74. A page counts one thing in one unit, and films and shows are counted in titles.** A sentence, tile, button and table about the same films and shows all give the same number of titles, never of files or episodes in one of them. A show in a list reads as a film does, with no count of its episodes or files: its card gives its state and its size. The bar or frames on the card show how much of it is held. Episodes are counted only on the show's own page and in what is about that one show, such as its dialogs. Files are counted only where the files themselves are the subject: what a scan reads, what waits to be imported, one title's files.
+  Code: `choicesOf`, `leadWords` (`switch-active.ts`), `broughtIn` (`setup-arr.ts`). Checked: in a component or its words, a number counted in files or episodes, or with no unit, such as 7 of 120 or 4 not out yet, fails unless Exceptions lists it (`count`). Not checked: a sentence the server writes, a number with its unit in a column head, a count whose words are passed through a variable. A reviewer reads those, and whether a listed count still stands beside titles for the same thing.
 - **63. Every table row has exactly one style from [Row styles](#row-styles),** `plain` included.
-  Code: `TableRow` for a table, `GridRow` for the Organizer and the Compare list (`table-row.tsx`): `rowStyle` is required and typed by `row-styles.ts`. Checked: a `<tr>` drawn anywhere else fails, and so does a look given to `tr` that is no row style.
+  Code: `TableRow` for a table, `GridRow` for the organizer and the Compare list (`table-row.tsx`): `rowStyle` is required and typed by `row-styles.ts`. Checked: a `<tr>` drawn anywhere else fails, and so does a look given to `tr` that is no row style.
 - **37. A click anywhere on a row opens or selects it,** and does nothing more. An action is a labeled button inside. No mark stays after a row is unselected.
   Code: `opens` on `TableRow` and `GridRow` (`table-row.tsx`): the row presses its own first link or chevron, or runs the function it is given. A link, button, field or tick inside keeps its own click.
 - **47. A list to choose from marks the chosen one and the recommended one by the row's color.** It has no column for that. What is held is the first line, under the column heads and gray like them (`held`): a line to compare with, never one to choose. A second click on the chosen row unchooses it.
@@ -260,7 +262,7 @@ Colors come from the theme the setting `appearance.theme` names: each theme in u
 | Accent: links and actions | `--accent` | |
 | Attention: look here, a difference | `--attention` | |
 | Success | `--success` | |
-| Finding row: found by Library Doctor, or up for cleanup | `--finding` | |
+| Finding row: found by library doctor, or up for cleanup | `--finding` | |
 | Light: progress, focus ring | `--beam` | |
 | Shadows | `--shadow-float` `--shadow-dialog` `--shadow-pressed` `--scrim` | tooltip and popover; dialog; a pressed button's inside; dialog backdrop |
 | Mixed from the tokens above | `--primary-press` `--row-arrived` `--selected-hover` `--selected-line` `--tag-line-filled` `--finding-hover` `--bad-line` | a pressed primary button; a row just brought; a Settings entry under the pointer; a ring on a current row; a tag's edge on a filled row; a finding row under the pointer; a bad tag's edge |
@@ -269,7 +271,7 @@ Colors come from the theme the setting `appearance.theme` names: each theme in u
 | Type | `--type-xs` `--type-s` `--type-m` `--type-base` `--type-l` `--type-xl` `--type-2xl` `--type-3xl` | 12 13 14 15 17 22 32 40 px |
 | Spacing | `--space-1` … `--space-10` | 2 4 6 8 10 12 16 20 24 32 px |
 | Radius | `--radius-s` `--radius` `--radius-round` | 4px 8px 999px |
-| Row height | `--row-height` `--row-height-dense` | 44 40 px (dense: the Organizer) |
+| Row height | `--row-height` `--row-height-dense` | 44 40 px (dense: the organizer) |
 | Control height | `--control` `--control-s` `--control-xs` | 40 32 24 px |
 | Page column | `--max` `--gutter` | 1600px; the space beside it |
 | Field width (rule 44) | `--number-box` `--text-box` `--long-box` `--search-box` `--filter-box` | 7 digits; 15 24 22 10.75rem |
@@ -282,7 +284,7 @@ The Styles block of ui/src/style.css. A type style sets face, size and tracking;
 
 | Type style | Face, size | Used for |
 |---|---|---|
-| `.type-display` | display 40 | a Title's name |
+| `.type-display` | display 40 | a title's name |
 | `.type-h1` | display 32 | page name |
 | `.type-title` | display 22 | dialog and sign-in head |
 | `.type-h2` | display 17 | section head |
@@ -291,7 +293,7 @@ The Styles block of ui/src/style.css. A type style sets face, size and tracking;
 | `.type-control` | text 14 | buttons, fields, rows of facts |
 | `.type-small` | text 13 | notes, tags, card lines |
 | `.type-tiny` | text 12 | counts, chart labels |
-| `.type-code` | mono 13 | keys, ids, file names, Release names |
+| `.type-code` | mono 13 | keys, ids, file names, release names |
 | `.type-entry` | mono 14 | text and numbers typed into a field |
 
 | Tone | Token |
@@ -324,15 +326,15 @@ From ui/src/row-styles.ts, which `TableRow`'s type comes from. Rule 63.
 |---|---|
 | `head` | The column heads |
 | `plain` | A row with nothing to say about itself |
-| `held` | The file held, over the Releases to choose from |
+| `held` | The file held, over the releases to choose from |
 | `current` | Picked or active now |
 | `recommended` | Recommended by Bowerbird |
 | `changed` | Edited, not saved |
 | `invalid` | Refused, or missing something it needs |
 | `off` | Ruled out or not in play |
-| `finding` | Found by Library Doctor, or up for cleanup |
+| `finding` | Found by library doctor, or up for cleanup |
 | `decided` | The fact that decided a comparison |
-| `arrived` | Just brought by the Live stream; the tint fades |
+| `arrived` | Just brought by the live stream; the tint fades |
 | `episode` | An episode under its season |
 | `episode-off` | An episode not wanted |
 | `more` | What a row opens to, under it |
@@ -392,68 +394,68 @@ A custom property set outside the theme block.
 | Property | What it holds |
 |---|---|
 | `--row-paint` | A table row's ground, from its row style |
-| `--org-over` `--org-tint` | An Organizer row's ground, over and under its hover |
+| `--org-over` `--org-tint` | An organizer row's ground, over and under its hover |
 | `--kind` | The kind mark's color, that of the text beside it |
 | `--value-col` | How wide a settings group's values are (rule 61) |
-| `--longest-key` | The characters of an Adapter's longest saved category, which set how many stand in a line (rule 44) |
-| `--fold-gap` | From a folded Event's caret to its text |
-| `--number-box` | Narrower in a Tuner Level, whose row holds three (rule 44) |
+| `--longest-key` | The characters of an adapter's longest saved category, which set how many stand in a line (rule 44) |
+| `--fold-gap` | From a folded event's caret to its text |
+| `--number-box` | Narrower in a tuner level, whose row holds three (rule 44) |
 | `--col` `--col-narrow` | A list column's width, and on a narrow window |
-| `--cell` `--priority` `--resolution` `--remux` `--size` `--hdr` `--short` `--long` `--bin` | A Tuner Level's column widths |
+| `--cell` `--priority` `--resolution` `--remux` `--size` `--hdr` `--short` `--long` `--bin` | A tuner level's column widths |
 
 ## Exceptions
 
 These break a rule by design, and nothing else may cite them:
 
-- **Scan** (D2 and D12, rules 10, 25, 32 and 72) shows how far each Media path's scan is, two to a line, since each has only its reels and one fact. The reels stand for a running row's spinner. When every scan has ended, the paths fold into one line of what the Library holds. Its Import bar has Import for Next and Continue for Skip. With no Issues, Continue stands alone, since nothing is left to apply.
-- **Media paths in setup** (rule 72) says on a Media path's row what still holds Next, in as few words as it takes, such as At least one Tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
+- **Scan** (D2 and D12, rules 10, 25, 32 and 72) shows how far each media path's scan is, two to a line, since each has only its reels and one fact. The reels stand for a running row's spinner. When every scan has ended, the paths fold into one line of what the library holds. Its Import bar has Import for Next and Continue for Skip. With no Issues, Continue stands alone, since nothing is left to apply.
+- **Media paths in setup** (rule 72) says on a media path's row what still holds Next, in as few words as it takes, such as At least one tag: an imported one has its fields in a dialog, so no asterisk on the page can say it.
 - **Complete** (D2) credits TMDB and TheTVDB ([why](architecture/ui.md#each-metadata-sources-credit-stands-beside-its-own-logo)). Its buttons finish setup, so it has no Next and no Skip (rule 72).
-- **A Title's page** (D2) credits them too, in one line under its left column.
+- **A title's page** (D2) credits them too, in one line under its left column.
 - **What is up for cleanup** (D1, D2, D3, D8, B5 and rule 58):
   - Each season's row says what the Cleanup row says of the whole show, since every one of those rows is amber with its Wanted off, and a row says why by itself. The Cleanup row says No upgrades beside Nothing more wanted, which alone does not say that the cleanup stopped them. A season's row has no room for it: its Wanted tick is off, and the tooltip says why.
   - Keep says it is for good in the `?` of its row or column, and in its own tooltip, which is all a season's row has room for.
-- **An Automation's page** (D1, rules 8, 56 and 58) opens with its form, which has no heading: the form is the Automation the title names. A trigger is shown in words with its name, such as `title.placed`, and every row of Test Events names its event, since a script and an agent know it by that name. The first line of a webhook's Headers has a second `?`, on the signature a receiver has to read. Under code the public key stands beside the URL, where the line has room, and in the form under the Headers.
-- **The list of Add Tag in an Automation** (rules 8, 27 and 30) opens with the line "Type your tag or choose", since its box looks like a select and also takes a Tag nobody has used. It shows all its choices, as far as the window goes: the facts come after the Tags, and a list cut at eight rows would hide that there are any.
-- **Switch to Active** (D2, rules 34 and 36) says under each choice what happens to the files afterwards: without that, Lock and Skip read as if downloads stop. All three buttons switch, so each names only what it does with the Titles listed. A Title given a Profile it meets leaves the list at once, so list and counts agree. A refused Profile adds its line to its own row, since hundreds of rows cannot each hold that room.
-- **The table of each Tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. A row reads a check and `2 Releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the Tracker was asked is in the words sent, an id among them.
+- **An automation's page** (D1, rules 8, 56 and 58) opens with its form, which has no heading: the form is the automation the title names. A trigger is shown in words with its name, such as `title.placed`, and every row of Test events names its event, since a script and an agent know it by that name. The first line of a webhook's Headers has a second `?`, on the signature a receiver has to read. Under code the public key stands beside the URL, where the line has room, and in the form under the Headers.
+- **The list of Add tag in an automation** (rules 8, 27 and 30) opens with the line "Type your tag or choose", since its box looks like a select and also takes a tag nobody has used. It shows all its choices, as far as the window goes: the facts come after the tags, and a list cut at eight rows would hide that there are any.
+- **Switch to active** (D2, rules 34 and 36) says under each choice what happens to the files afterwards: without that, Lock and Skip read as if downloads stop. All three buttons switch, so each names only what it does with the titles listed. A title given a profile it meets leaves the list at once, so list and counts agree. A refused profile adds its line to its own row, since hundreds of rows cannot each hold that room.
+- **The table of each tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. A row reads a check and `2 releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the tracker was asked is in the words sent, an id among them.
 - **The comparison table** (D1) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
-- **The Media paths table** (D1, rules 8, 10, 15, 30, 32, 36 and 60) leaves out what decides nothing: with one Media path the Tags column and Remove, and with no two that share a kind the Order and its arrows. Tags take the room Name, Path and Download folder leave: as many as fit on one line, then a count whose tip has the rest. A first Tag too long is cut. Its `?` takes two sentences, for the order. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a Media path in need of a Tag opens its dialog, and Cancel there undoes the move. On a phone the download folder is labeled Downloads, so its path stays on the same line.
-- **The waiting Tasks** (rule 73) stand in one table for each day, whose first head is the day, such as Tomorrow, in place of Name. Only the first table names the other columns, since all of them line up.
-- **The Preview of a List** (rule 67) also counts what the List will not ask for, by reason, over the count of what it will. Its counts then add up to the list a person knows, so a short count does not read as a fault.
-- **The Media path dialog** (rule 22) names the setting `tags` as Tags, the word the table has over the same Tags.
+- **The media paths table** (D1, rules 8, 10, 15, 30, 32, 36 and 60) leaves out what decides nothing: with one media path the Tags column and Remove, and with no two that share a kind the Order and its arrows. Tags take the room Name, Path and download folder leave: as many as fit on one line, then a count whose tip has the rest. A first tag too long is cut. Its `?` takes two sentences, for the order. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a media path in need of a tag opens its dialog, and Cancel there undoes the move. On a phone the download folder is labeled Downloads, so its path stays on the same line.
+- **The waiting tasks** (rule 73) stand in one table for each day, whose first head is the day, such as Tomorrow, in place of Name. Only the first table names the other columns, since all of them line up.
+- **The Preview of a list** (rule 67) also counts what the list will not ask for, by reason, over the count of what it will. Its counts then add up to the list a person knows, so a short count does not read as a fault.
+- **The media path dialog** (rule 22) names the setting `tags` as Tags, the word the table has over the same tags.
 - **The name dialog of every other show or film** (rule 15) holds a single field, so that every row of Names of newly added files is edited one way, beside the values a name can hold and its example.
-- **Choose** (D8, rules 34 and 48) lights no held row under the pointer, since that row cannot be chosen. It puts Chosen before the name of the row clicked, beside Recommended or Same Release, so a name that filled its line takes a second one. A row is faded when it cannot be chosen, unless it is the recommended one, and one a Rule refuses that can be chosen keeps its reason unfaded. A Release that is only no better than the file held shows no reason; when none is recommended, the line over the list says why.
+- **Choose** (D8, rules 34 and 48) lights no held row under the pointer, since that row cannot be chosen. It puts Chosen before the name of the row clicked, beside Recommended or Same release, so a name that filled its line takes a second one. A row is faded when it cannot be chosen, unless it is the recommended one, and one a rule refuses that can be chosen keeps its reason unfaded. A release that is only no better than the file held shows no reason; when none is recommended, the line over the list says why.
 - **The folder picker** (D1, rules 32 and 34) cuts a long name in a column, so that three columns fit and every row has one height; the path line, the button and the tooltip have the whole name. An empty folder and a refusal are plain text in their column, since a box would read as a fourth. The path line keeps its room while no folder is selected, so the first click moves no column. A path too long for its line wraps, and what is under it moves.
-- **The cover on the way to the Library** (D2, rules 41, 53 and 75) turns the window to the page's black, with a few words and the one emoji of the UI, for at least 2 seconds and until the Library is drawn. It replaces the spinner, so nothing half drawn shows while Bowerbird restarts.
+- **The cover on the way to the library** (D2, rules 41, 53 and 75) turns the window to the page's black, with a few words and the one emoji of the UI, for at least 2 seconds and until the library is drawn. It replaces the spinner, so nothing half drawn shows while Bowerbird restarts.
 
 What `design-check` lets through, each with its reason:
 
 | Check | Where | Why |
 |---|---|---|
 | `add` | `src/rule-fields.tsx` | The number box of a condition on a number, such as year or days since last play: seven digits wide (rule 44), too narrow for `Add Rating`; the row's first box names the fact |
-| `add` | `src/pages/Tuner.tsx` | The head over a Profile's Levels: its column is as wide as the bin under it, and the range beside it needs the room |
+| `add` | `src/pages/Tuner.tsx` | The head over a profile's levels: its column is as wide as the bin under it, and the range beside it needs the room |
 | `fold` | `src/action-list.tsx` | What an action will do: a row per group, each opening to its lines |
 | `fold` | `src/comparison.tsx (3)` | A comparison, open until closed |
-| `fold` | `src/job-story.tsx (2)` | A long list of Release names inside an opened Job |
+| `fold` | `src/job-story.tsx (2)` | A long list of release names inside an opened job |
 | `fold` | `src/pages/ScanStep.tsx` | The paths an import left out |
-| `fold` | `src/pages/TitleHistory.tsx` | A Title's old Jobs, as the agreed Title page has them |
+| `fold` | `src/pages/TitleHistory.tsx` | A title's old jobs, as the agreed title page has them |
 | `save` | `src/pages/Organizer.tsx` `src/preview-dialog.tsx` | The button opens or answers a dialog; the request is sent by a SaveButton |
 | `button` | `src/pages/SignIn.tsx` | Never held: a password manager's fill may reach the page only at the press |
-| `heading` | `src/pages/SignIn.tsx` `src/title-head.tsx` | The sign-in card and a Title's page have no PageHead |
+| `heading` | `src/pages/SignIn.tsx` `src/title-head.tsx` | The sign-in card and a title's page have no PageHead |
 | `enter` | `src/pages/SignIn.tsx (3)` | Signing in saves nothing |
 | `enter` | `src/unmatched.tsx` | A search |
-| `input` | `src/pages/Account.tsx (2)` `src/pages/SignIn.tsx (3)` | A password being chosen or typed to sign in, not a stored Secret |
-| `count` | `src/setup-arr.ts (3)` `src/scan.tsx (2)` | What a scan reads or misses: files on disk, whose Titles are not known until it ends |
+| `input` | `src/pages/Account.tsx (2)` `src/pages/SignIn.tsx (3)` | A password being chosen or typed to sign in, not a stored secret |
+| `count` | `src/setup-arr.ts (3)` `src/scan.tsx (2)` | What a scan reads or misses: files on disk, whose titles are not known until it ends |
 | `count` | `src/pages/UnseenFolders.tsx (2)` | The files of a folder that is not found, against those there |
-| `count` | `src/pages/Warnings.tsx` | The files and folders one Warning says are not imported |
-| `count` | `src/pages/Activity.tsx (2)` | The episodes one show's Want gained and lost |
-| `count` | `src/words.ts (16)` `src/title-draft.ts (4)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx (3)` `src/title-seasons.tsx` `src/title-side.tsx` | One Title's files or episodes, on its page and its dialogs |
+| `count` | `src/pages/Warnings.tsx` | The files and folders one warning says are not imported |
+| `count` | `src/pages/Activity.tsx (2)` | The episodes one show's want gained and lost |
+| `count` | `src/words.ts (16)` `src/title-draft.ts (4)` `src/pages/TitleHistory.tsx` `src/search.tsx` `src/scope.tsx` `src/title-dialogs.tsx (3)` `src/title-seasons.tsx` `src/title-side.tsx` | One title's files or episodes, on its page and its dialogs |
 | `count` | `src/import-screen.tsx (2)` | How far an import is, and the seasons a show on disk opens to |
-| `count` | `src/scan-progress.ts` `src/library-search.tsx` | How far a run is, in files read or in Titles |
-| `count` | `src/fields.tsx` `src/pages/ImportStep.tsx (3)` | Which row of which list, for a screen reader; it counts no Title |
+| `count` | `src/scan-progress.ts` `src/library-search.tsx` | How far a run is, in files read or in titles |
+| `count` | `src/fields.tsx` `src/pages/ImportStep.tsx (3)` | Which row of which list, for a screen reader; it counts no title |
 | `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
-| `switch` | `src/pages/AutomationPage.tsx` | An Automation's Enabled: Name and Description come first |
-| `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused Media path |
+| `switch` | `src/pages/AutomationPage.tsx` | An automation's Enabled: Name and Description come first |
+| `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused media path |
 | `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |
 | `word` | `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` `src/rule-fields.tsx` | The × inside a tag; its label says the word |
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |
@@ -463,17 +465,17 @@ What `design-check` lets through, each with its reason:
 | `table` | `.rows (4)` | A list field's rows of inputs, no table to a reader |
 | `table` | `.schedules (3)` | On a narrow window the last run goes under its row, so the row takes two lines |
 | `table` | `.stack (2)` | On a narrow window a row is a block of labeled lines |
-| `table` | `.tuner-levels (5)` | Too narrow for eleven columns, a Level takes two lines |
-| `table` | `.tuner-table (2)` | The Tuner's table keeps its own frame inside its box |
+| `table` | `.tuner-levels (5)` | Too narrow for eleven columns, a level takes two lines |
+| `table` | `.tuner-table (2)` | The tuner's table keeps its own frame inside its box |
 | `scroll` | `.table-scroll` | A table wider than its box scrolls in the box, never the page |
 | `scroll` | `code.path` | A path longer than its box |
 | `scroll` | `.folder-columns` | A column for each folder on the way to the lit one |
 | `scroll` | `.source-editor` | Code, whose lines do not wrap |
-| `scroll` | `.organizer-scroll` `.organizer-foot` | The Organizer has a column per Profile and Media path |
+| `scroll` | `.organizer-scroll` `.organizer-foot` | The organizer has a column per profile and media path |
 | `popup` | `a.skip-link` | The keyboard's link past the menu |
 | `popup` | `.tooltip` | The text of a `?`, opened by a person |
 | `popup` | `.dialog-backdrop` | A dialog, opened by a person |
-| `popup` | `.blackout` | The cover on the way to the Library, in place of a half drawn page |
+| `popup` | `.blackout` | The cover on the way to the library, in place of a half drawn page |
 | `width` | `.search input` | It fills the header's search, which has the search width |
 | `width` | `.unit-input select.unit-menu` | A unit reads as a word, as wide as it is |
-| `width` | `.tuner-levels select:not(.unit-menu)` | A Tuner Level's row (rule 44) |
+| `width` | `.tuner-levels select:not(.unit-menu)` | A tuner level's row (rule 44) |

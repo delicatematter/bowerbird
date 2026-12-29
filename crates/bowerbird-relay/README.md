@@ -253,9 +253,9 @@ This part is for the project's own relay at `relay.bowerbird.sh`. The decisions 
 | `ghcr.io/delicatematter/bowerbird-relay:<build>`, and `:main` | mounted | your own server |
 | the same name with `:<build>-cloudflare`, and in Cloudflare's registry | `cloudflare.toml` built in; keys handed over at start | the hosted relay |
 
-`<build>` is the Relay build, a hash of everything the relay is made of. `release.sh id` computes it, and `/about` serves it as `build`. It covers the crates the relay links, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deploy/relay/`, `relay.yml` and the two scripts that write the license texts, but no tests or docs of those crates.
+`<build>` is the relay build, a hash of everything the relay is made of. `release.sh id` computes it, and `/about` serves it as `build`. It covers the crates the relay links, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deploy/relay/`, `relay.yml` and the two scripts that write the license texts, but no tests or docs of those crates.
 
-On every push to main, `relay.yml` builds and deploys a new Relay build, and fails if `/about` does not name it within 10 minutes.
+On every push to main, `relay.yml` builds and deploys a new relay build, and fails if `/about` does not name it within 10 minutes.
 
 By hand, from `deploy/relay/` after `pnpm install`, with Docker, crane and jq: `./release.sh laptop`. It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and pushes nothing to GHCR. `wrangler.jsonc` names no account, digest or database id; `release.sh` fills them into a copy, so `wrangler` refuses the file as it is.
 

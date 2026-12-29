@@ -24,7 +24,7 @@ test("the last step opens once every other one is done or skipped", () => {
   assert.equal(nextStep({ ...all, import: false }, passed("import")), "complete", "one skipped");
   assert.equal(nextStep({ ...all, trackers: false }, passed()), "trackers", "one untouched");
   assert.equal(nextStep({ ...all, scan: undefined }, passed()), "scan", "one not read yet");
-  assert.equal(nextStep({}, passed(...ASKED)), "complete", "every one skipped, the Media paths too");
+  assert.equal(nextStep({}, passed(...ASKED)), "complete", "every one skipped, the media paths too");
 });
 
 test("Import opened past is asked no more once a later step was gone on from", () => {
@@ -100,7 +100,7 @@ test("a Radarr or Sonarr given leaves Import done, and Scan unmarked until its i
     ["finished before a restart", { ...idle, compared: compared(true) }, true, "done", "done"],
     ["running, nothing kept", { ...idle, running: true, compared: null }, false, "done", undefined],
     ["read, waits for a folder", { ...idle, unseen }, false, "done", undefined],
-    ["read, waits for a Media path", { ...idle, waits_for_path: true }, false, "done", undefined],
+    ["read, waits for a media path", { ...idle, waits_for_path: true }, false, "done", undefined],
   ];
   for (const [name, run, given, first, scan] of cases) assert.deepEqual([stepMark(importDone(run, given), true), stepMark(scanDone(run, given, true, true, false), true)], [first, scan], name);
   assert.equal(stepMark(scanDone(idle, true, true, true, true), true), "skipped", "gone on with the import still to come");
@@ -134,13 +134,13 @@ test("Shadow follows Import: on with a Radarr or Sonarr, off without", () => {
   const of = { given: false, kept: false, shadow: true, pinned: false, ended: false };
   assert.equal(modeAfterImport(of), "active", "skipped");
   assert.equal(modeAfterImport({ ...of, kept: true }), undefined, "skipped with one kept");
-  assert.equal(modeAfterImport({ ...of, given: true }), undefined, "a new install is in Shadow already");
+  assert.equal(modeAfterImport({ ...of, given: true }), undefined, "a new install is in shadow already");
   assert.equal(modeAfterImport({ ...of, given: true, shadow: false }), "shadow", "given after a Skip");
   assert.equal(modeAfterImport({ ...of, given: true, shadow: false, kept: true }), undefined, "turned off on Complete, then back");
   for (const given of [true, false]) for (const shadow of [true, false]) for (const stays of [{ pinned: true }, { ended: true }]) assert.equal(modeAfterImport({ ...of, given, shadow, ...stays }), undefined);
 });
 
-test("setup shows what is missing before a Tracker starts a search for it", () => {
+test("setup shows what is missing before a tracker starts a search for it", () => {
   assert.deepEqual(STEPS.map(({ step }) => step), ["import", "client", "paths", "scan", "trackers", "complete"]);
 });
 
@@ -165,7 +165,7 @@ test("a wait ends with the work, or once the step is left", async () => {
   assert.equal(await readUntil(async () => ++reads, () => false, () => reads < 2, async () => undefined), undefined);
 });
 
-test("Skip goes to the following step, and past Scan with no Media path to scan", () => {
+test("Skip goes to the following step, and past Scan with no media path to scan", () => {
   for (const step of ASKED) assert.deepEqual(skipped(step, 1), [step]);
   assert.deepEqual(skipped("paths", 0), ["paths", "scan"]);
   assert.deepEqual(skipped("paths", undefined), ["paths"], "not read");

@@ -73,7 +73,7 @@ pub struct SecretList(pub(crate) Uses);
 
 impl Operation for SecretList {
     const NAME: &'static str = "secret_list";
-    const DESCRIPTION: &'static str = "Every Secret set, or named by a setting or Config item, \
+    const DESCRIPTION: &'static str = "Every secret set, or named by a setting or config item, \
         never its value: whether it is set, what uses it, and its last use since start. \
         settings_save's `secrets` sets one.";
     const READ_ONLY: bool = true;
@@ -109,7 +109,7 @@ pub struct SecretRemove(pub(crate) Uses);
 
 impl Operation for SecretRemove {
     const NAME: &'static str = "secret_remove";
-    const DESCRIPTION: &'static str = "Delete a Secret. Refused while anything uses it; \
+    const DESCRIPTION: &'static str = "Delete a secret. Refused while anything uses it; \
         secret_list says what.";
     const CLASS: ToolClass = ToolClass::Settings;
     const DESTRUCTIVE: bool = true;
@@ -132,7 +132,7 @@ impl Operation for SecretRemove {
                 format!("Secret {} is used by {}", input.name, users.join(", ")),
             );
             if named_in_field {
-                error = error.with_hint("name another Secret there, or remove the field, first");
+                error = error.with_hint("name another secret there, or remove the field, first");
             }
             return Err(error);
         }

@@ -30,7 +30,7 @@ pub struct ReleaseExplainInput {
     /// When no `title_id`.
     #[serde(default)]
     pub name: Option<String>,
-    /// When no `title_id`: a Release name must match it.
+    /// When no `title_id`: a release name must match it.
     #[serde(default)]
     pub year: Option<u16>,
     /// When no `title_id`; `film` when absent.
@@ -49,7 +49,7 @@ pub struct ReleaseExplainInput {
     /// The size of `on_disk_name`.
     #[serde(default)]
     pub on_disk: Option<Size>,
-    /// When no `title_id`, e.g. `[korean]`: a Release in one is `original`, not a dub. Absent: a
+    /// When no `title_id`, e.g. `[korean]`: a release in one is `original`, not a dub. Absent: a
     /// stated language is judged against none.
     #[serde(default)]
     pub own_languages: Vec<Language>,
@@ -67,19 +67,19 @@ pub struct ReleaseInput {
     /// so give it for a season pack.
     #[serde(default)]
     pub part_count: Option<u32>,
-    /// The language its Tracker's Category states, beside those the name states.
+    /// The language its tracker's category states, beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
-    /// Its Adapter's `added_dub`.
+    /// Its adapter's `added_dub`.
     #[serde(default)]
     pub added_dub: Option<Language>,
-    /// Its Tracker category, as a `judged` step names it.
+    /// Its tracker category, as a `judged` step names it.
     #[serde(default)]
     pub category: Option<String>,
-    /// RFC 3339. Settles which Episode order the name follows.
+    /// RFC 3339. Settles which episode order the name follows.
     #[serde(default)]
     pub published_at: Option<String>,
-    /// The ids its Tracker gave; they settle the Title match as in a search.
+    /// The ids its tracker gave; they settle the title match as in a search.
     #[serde(default)]
     pub ids: ExternalIds,
 }
@@ -87,7 +87,7 @@ pub struct ReleaseInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ReleaseExplainOutput {
     pub profile_id: ProfileId,
-    /// Best first: the takeable as Decide ranks them, with no Tracker's number, then the rest.
+    /// Best first: the takeable as `decide` ranks them, with no tracker's number, then the rest.
     pub releases: Vec<ExplainedRelease>,
 }
 
@@ -98,30 +98,30 @@ pub struct ExplainedRelease {
     pub name: String,
     /// Why it won, or why it lost.
     pub why: String,
-    /// The Level it meets, 1 being best; absent when the Profile refuses it.
+    /// The level it meets, 1 being best; absent when the profile refuses it.
     pub level: Option<usize>,
-    /// What ranks it inside its Level; absent when it meets no Level.
+    /// What ranks it inside its level; absent when it meets no level.
     pub score: Option<Score>,
     pub on_target: bool,
-    /// A Rate, `17.5GB/h`, to the places its Level's ends have; absent when the size is
+    /// A rate, `17.5GB/h`, to the places its level's ends have; absent when the size is
     /// unknown.
     pub per_hour: Option<String>,
-    /// Size per Part included.
+    /// Size per part included.
     pub quality: Quality,
     #[serde(flatten)]
     pub decision: ChainDecision,
-    /// The Release against the held file it would replace, the first it does not better;
-    /// absent without one. A Release that is not better ranks with the refused, as Decide
+    /// The release against the held file it would replace, the first it does not better;
+    /// absent without one. A release that is not better ranks with the refused, as `decide`
     /// would refuse it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upgrade: Option<Comparison>,
     /// Every audio language it holds, and where each comes from; empty when none is stated.
     pub languages: Vec<ReleaseLanguage>,
-    /// The Tracker category given for it; absent when none was.
+    /// The tracker category given for it; absent when none was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
     pub parsed: ParsedRelease,
-    /// Why it meets no Level.
+    /// Why it meets no level.
     #[serde(skip)]
     lacked: Option<String>,
     #[serde(skip)]
@@ -222,9 +222,9 @@ impl ReleaseExplain {
 
 impl Operation for ReleaseExplain {
     const NAME: &'static str = "release_explain";
-    const DESCRIPTION: &'static str = "Rank release names for a film or show against a Profile: \
-        the Level each meets and whether it is on target, every Rule's verdict and reason, why \
-        each release lost, and whether each betters the held file: the Title's with title_id, \
+    const DESCRIPTION: &'static str = "Rank release names for a film or show against a profile: \
+        the level each meets and whether it is on target, every rule's verdict and reason, why \
+        each release lost, and whether each betters the held file: the title's with title_id, \
         else on_disk_name.";
     const READ_ONLY: bool = true;
     type Input = ReleaseExplainInput;
@@ -241,7 +241,7 @@ impl Operation for ReleaseExplain {
             Some(_) if named(&input) => {
                 return Err(invalid(
                     "give `title_id` without `name`, `year`, `kind`, `running`, \
-                     `own_languages`, `on_disk_name`, `on_disk` or a Release's `part_count`",
+                     `own_languages`, `on_disk_name`, `on_disk` or a release's `part_count`",
                 ));
             }
             Some(id) => {
@@ -564,7 +564,7 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
                     DecidedBy::Size if takes_largest(ranked.level) => ", the largest".into(),
                     DecidedBy::Size => ", the same score and larger".into(),
                     DecidedBy::Seeders => ", more seeders".into(),
-                    DecidedBy::Tie => ", equal on every count: the lower Release id".into(),
+                    DecidedBy::Tie => ", equal on every count: the lower release id".into(),
                     // Level and revision are in `why`; the others no ranking gives any more.
                     _ => String::new(),
                 },
@@ -587,7 +587,7 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
         let title_first =
             release.decision.rejects_whole() || release.decision.rejects_at_any_size();
         release.why = if let (Some(lacked), false) = (&release.lacked, title_first) {
-            format!("meets no Level: {}, {lacked}", release.quality)
+            format!("meets no level: {}, {lacked}", release.quality)
         } else if release.decision.verdict == Verdict::Reject {
             let reasons: Vec<String> = release
                 .decision
@@ -714,7 +714,7 @@ mod tests {
         );
         assert_eq!(
             ranked[3].why,
-            "meets no Level: WEB-DL 720p, H.264, 4GB, no Level for 720p"
+            "meets no level: WEB-DL 720p, H.264, 4GB, no level for 720p"
         );
     }
 
@@ -798,7 +798,7 @@ mod tests {
             release(hd, 18 * GB, 5000),
             release(off_target, 30 * GB, 5),
         ]);
-        assert_eq!(ranked[0].name, off_target, "a higher Level still wins");
+        assert_eq!(ranked[0].name, off_target, "a higher level still wins");
     }
 
     #[test]
@@ -935,7 +935,7 @@ mod tests {
             ("Alien.1979.1080p.BluRay.x264-BBB", 8 * GB, 50),
         ];
         let first = run_over("1080p-web", &names_given, None);
-        assert!(first[0].why.ends_with("the lower Release id"), "{first:#?}");
+        assert!(first[0].why.ends_with("the lower release id"), "{first:#?}");
         let mut reversed = run_over("1080p-web", &names_given, None);
         reversed.reverse();
         rank(&mut reversed, &|_| false);

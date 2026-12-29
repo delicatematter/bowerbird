@@ -114,7 +114,7 @@ struct AutomationCheckOutput {
 impl Operation for AutomationCheck {
     const NAME: &'static str = "automation_check";
     const DESCRIPTION: &'static str =
-        "Tests an Automation on test events: what it would do at each.";
+        "Tests an automation on test events: what it would do at each.";
     const READ_ONLY: bool = true;
     type Input = AutomationCheckInput;
     type Output = AutomationCheckOutput;

@@ -9,7 +9,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests lay out and delete their own Library files"
+    reason = "tests lay out and delete their own library files"
 )]
 
 use crate::common;
@@ -631,7 +631,7 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
     let title_id = h.adopted_film().await;
     assert_eq!(h.state(&title_id).await, None);
     let higher = || vec![release(HIGHER, 20)];
-    h.fetches_nothing(start, higher(), "no Profile").await;
+    h.fetches_nothing(start, higher(), "no profile").await;
 
     // title_set_profile refuses a Profile with no Want; set one under it so `available` alone
     // keeps the film from a search.
@@ -640,7 +640,7 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
         ..want::TitleChange::default()
     };
     h.change_title(&title_id, change).await;
-    h.fetches_nothing(start + DAY, higher(), "a Profile").await;
+    h.fetches_nothing(start + DAY, higher(), "a profile").await;
 
     h.delete(FILM);
     h.scan_one_gone().await;

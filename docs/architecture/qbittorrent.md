@@ -1,10 +1,10 @@
 # qBittorrent
 
-This doc records how Bowerbird works with qBittorrent, one of its four download clients, and what qBittorrent really answers. Read it before you change how a torrent is added, polled or removed, or when a client problem becomes a Warning. qBittorrent's answers differ by version and often say less than they seem to. A wrong guess here loses a Download, refuses good Releases, or deletes files another program owns.
+This doc records how Bowerbird works with qBittorrent, one of its four download clients, and what qBittorrent really answers. Read it before you change how a torrent is added, polled or removed, or when a client problem becomes a warning. qBittorrent's answers differ by version and often say less than they seem to. A wrong guess here loses a download, refuses good releases, or deletes files another program owns.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/qbittorrent-add-dark.svg">
-  <img src="../diagrams/qbittorrent-add-light.svg" alt="Bowerbird fetches the link, works out the torrent's id itself, and adds it to qBittorrent. An added torrent is followed by that id. When nothing was added, Bowerbird looks the id up: a torrent in its own category is claimed, one elsewhere refuses the Release, and one that is not there makes the Job wait. An unreadable file refuses the Release. Each poll then reads the state: downloading or done moves on, a state Bowerbird does not know waits, and a file error waits for a person.">
+  <img src="../diagrams/qbittorrent-add-light.svg" alt="Bowerbird fetches the link, works out the torrent's id itself, and adds it to qBittorrent. An added torrent is followed by that id. When nothing was added, Bowerbird looks the id up: a torrent in its own category is claimed, one elsewhere refuses the release, and one that is not there makes the job wait. An unreadable file refuses the release. Each poll then reads the state: downloading or done moves on, a state Bowerbird does not know waits, and a file error waits for a person.">
 </picture>
 
 Bowerbird knows a torrent's id before it adds it, so it never has to search for what it added.
@@ -12,9 +12,9 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 ## Adding a torrent
 
 ### Bowerbird fetches the torrent file and works out its id
-**Chose:** the Indexer fetches the link ([trackers.md](trackers.md#the-indexer-fetches-its-own-link)). For a torrent file, Bowerbird works out the id qBittorrent will give it and uploads the file. For a magnet, or a URL that redirected to one, the id comes from `xt` and qBittorrent gets the magnet. The id is the info hash. For a v2 or hybrid torrent it is the SHA-256 info hash cut to 20 bytes, because qBittorrent lists it by nothing else.
+**Chose:** the indexer fetches the link ([trackers.md](trackers.md#the-indexer-fetches-its-own-link)). For a torrent file, Bowerbird works out the id qBittorrent will give it and uploads the file. For a magnet, or a URL that redirected to one, the id comes from `xt` and qBittorrent gets the magnet. The id is the info hash. For a v2 or hybrid torrent it is the SHA-256 info hash cut to 20 bytes, because qBittorrent lists it by nothing else.
 **Over:** handing qBittorrent the URL and then finding the new torrent by name or time.
-**Because:** `torrents/add` answers `Ok.` without the hash. Finding the torrent after that is a guess, which two similar Releases can break. This way qBittorrent also never needs to reach the Tracker or see its key.
+**Because:** `torrents/add` answers `Ok.` without the hash. Finding the torrent after that is a guess, which two similar releases can break. This way qBittorrent also never needs to reach the tracker or see its key.
 **Revisit if:** the oldest supported qBittorrent returns the hash from `torrents/add`. 5.2 does, as `added_torrent_ids`; 5.0 does not.
 
 ### When nothing was added, only our category counts as ours
@@ -23,17 +23,17 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 | Where it is | What happens |
 |---|---|
 | In Bowerbird's category | Bowerbird claims it. |
-| In another category | `conflict`: the Release is refused. |
-| Not there | `unavailable`, marked `error`: the Release waits and is not refused. |
+| In another category | `conflict`: the release is refused. |
+| Not there | `unavailable`, marked `error`: the release waits and is not refused. |
 
-**Over:** claiming any torrent with that hash; refusing the Release whenever nothing was added.
-**Because:** a later remove with files would delete data that a person or another tool owns. A file qBittorrent cannot read gets a 415, which refuses the Release. Any other failed add is qBittorrent's own trouble, such as still starting, and refusing then would use up every Release.
+**Over:** claiming any torrent with that hash; refusing the release whenever nothing was added.
+**Because:** a later remove with files would delete data that a person or another tool owns. A file qBittorrent cannot read gets a 415, which refuses the release. Any other failed add is qBittorrent's own trouble, such as still starting, and refusing then would use up every release.
 **Revisit if:** qBittorrent answers a duplicate differently from a refusal.
 
 ### Bowerbird waits for an added torrent to be listed
-**Chose:** after an add, the client waits up to 2.5 s for the torrent to be listed. Past that, a Download never seen listed counts as vanished only after a minute. One listed before in the same run is vanished at once.
+**Chose:** after an add, the client waits up to 2.5 s for the torrent to be listed. Past that, a download never seen listed counts as vanished only after a minute. One listed before in the same run is vanished at once.
 **Over:** trusting the first read after an add.
-**Because:** qBittorrent answers before libtorrent has the torrent, so an early read made a good Download look vanished.
+**Because:** qBittorrent answers before libtorrent has the torrent, so an early read made a good download look vanished.
 
 ## Reading answers
 
@@ -54,15 +54,15 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 | `torrents/info`, `ratio` | -1 at or above 9999 | same | 9999 |
 
 **Over:** branching on `app/version`.
-**Because:** it is one call fewer, and a patched build answers in one of the two shapes whatever it calls itself. qBittorrent bans an address for an hour after five wrong passwords, so a refused password is remembered, by a Client test too, as a hash. A new password is tried at once, also while the session the old one opened still answers.
+**Because:** it is one call fewer, and a patched build answers in one of the two shapes whatever it calls itself. qBittorrent bans an address for an hour after five wrong passwords, so a refused password is remembered, by a client test too, as a hash. A new password is tried at once, also while the session the old one opened still answers.
 **Revisit if:** a qBittorrent release changes the shape of an answer again.
 
-### Many Downloads are read in one `torrents/info`
+### Many downloads are read in one `torrents/info`
 **Chose:** `DownloadClient::downloads` asks `torrents/info?hashes=a|b|c`, 100 hashes a request. With no hashes it sends no request, since qBittorrent reads an empty `hashes` as every torrent. Only `files` reads `torrents/files`, with one `torrents/info` for where the files are.
 **Over:** `filter=downloading`; every hash in one request; reading the files with every status.
 **Because:** these were seen on qBittorrent 5.3.1:
 
-- `filter=downloading` holds `downloading`, `stalledDL` and `stoppedDL` but not `error`, so a failed Download would read as gone.
+- `filter=downloading` holds `downloading`, `stalledDL` and `stoppedDL` but not `error`, so a failed download would read as gone.
 - qBittorrent read 2,001 hashes (82 KB of URL) in one request. But a reverse proxy in front of it may refuse a request line past 8 KB, nginx's default.
 - It updates these figures about every 1.5 s, so a read is never older than that.
 
@@ -72,17 +72,17 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 
 ### A state Bowerbird does not know is `queued`, with a message
 **Chose:** an unknown qBittorrent state maps to `queued`, with the raw state in the message.
-**Over:** refusing the Release.
-**Because:** a new state in a newer qBittorrent should make the engine wait, not give up on a Download that works.
-**Revisit if:** the engine starts to time out Downloads that stay in `queued`.
+**Over:** refusing the release.
+**Because:** a new state in a newer qBittorrent should make the engine wait, not give up on a download that works.
+**Revisit if:** the engine starts to time out downloads that stay in `queued`.
 
 ### `error` and `missingFiles` are the client's fault
 **Because:** these are libtorrent's file errors: a full disk, a save path it cannot write, files deleted under it. qBittorrent does not resume such a torrent, so a person fixes the cause and starts it there.
 **Revisit if:** qBittorrent reports `error` for a fault of the torrent itself.
 
-### A Stuck reason comes from `torrents/trackers`
-**Chose:** the first failing Tracker's message, or "no seeders" when every Tracker that answers reports none. A failed ask keeps the last answer. A message that quotes a URL is replaced by its status.
-**Because:** no other call holds a Tracker's error.
+### A stuck reason comes from `torrents/trackers`
+**Chose:** the first failing tracker's message, or "no seeders" when every tracker that answers reports none. A failed ask keeps the last answer. A message that quotes a URL is replaced by its status.
+**Because:** no other call holds a tracker's error.
 
 ## Signing in
 

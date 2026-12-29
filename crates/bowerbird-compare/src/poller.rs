@@ -227,7 +227,7 @@ impl Poller {
                 .into_iter()
                 .for_each(|logged| self.bus.publish(logged)),
             Err(error) => {
-                tracing::error!(%error, source = source.as_str(), "keeping the history Warning");
+                tracing::error!(%error, source = source.as_str(), "keeping the history warning");
             }
         }
     }

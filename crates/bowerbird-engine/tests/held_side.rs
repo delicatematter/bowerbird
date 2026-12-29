@@ -44,7 +44,7 @@ struct Served {
 impl Served {
     fn each(&self) -> [(&'static str, &Value); 3] {
         [
-            ("the Job's step", &self.step),
+            ("the job's step", &self.step),
             ("the pick list", &self.listed),
             ("release_explain", &self.explained),
         ]

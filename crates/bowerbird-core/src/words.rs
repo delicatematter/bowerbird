@@ -183,7 +183,7 @@ pub fn fact_cell(fact: Fact, side: &Facts) -> String {
                 None => level,
             };
             if side.incomplete {
-                format!("{level}, Incomplete")
+                format!("{level}, incomplete")
             } else {
                 level
             }
