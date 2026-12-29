@@ -1,6 +1,6 @@
 # Library
 
-A scan decides what the Library holds. A wrong decision here has a price: a file adopted as the wrong film is never fetched, a file called gone is fetched again, and a second file recorded beside a held one can be deleted by the next upgrade. Read this before you change a scan, how a file on disk is matched to a Title, what happens to a missing file, or what a Media path may do. How a placed file is named is in [naming.md](naming.md).
+A scan decides what the Library holds. A wrong decision here has a price: a file adopted as the wrong film keeps the right one from being fetched and is deleted by the next upgrade, and a file wrongly called gone asks a person if they want it again. Read this before you change a scan, how a file on disk is matched to a Title, what happens to a missing file, or what a Media path may do. How a placed file is named is in [naming.md](naming.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/library-dark.svg">
@@ -51,7 +51,7 @@ While one runs, `media_path_list` also gives `progress`: the files found so far,
 **Revisit if:** a scan with thousands of files missing and new at once, like a library renamed whole, holds the store too long.
 
 ### A scan is one Event per Media path, with counts
-**Chose:** one `media_path.scanned` per Media path when the scan changed something (adopted, gone, given a Profile, or a different unmatched list), or when it is the Media path's first. It is appended in the scan's commit. There is no progress reporting. Files a stopped scan's chunks adopted count as known in the next scan.
+**Chose:** one `media_path.scanned` per Media path when the scan changed something (adopted, gone, given a Profile, or a different unmatched list), or when it is the Media path's first. It is appended in the scan's commit. Files a stopped scan's chunks adopted count as known in the next scan.
 **Over:** an Event per adopted file; progress Events during the walk; an Event for every scan.
 **Because:** a first scan adopts hundreds of films, which would flood Sinks. An Event for every timed scan buried Activity under identical lines.
 **Revisit if:** a Sink needs the adopted paths.
@@ -77,7 +77,7 @@ While one runs, `media_path_list` also gives `progress`: the files found so far,
 **Revisit if:** another form turns up in real libraries.
 
 ### Titles match by name and exact year, offline
-**Chose:** a scan reuses a film Title that has an id the file carries. Without one, it reuses the Title with the same year and the same name, ignoring case and punctuation. Otherwise it creates a Title.
+**Chose:** a scan reuses a film Title that has an id the file carries. Without one, it reuses the Title with the same year and the same name, ignoring case and punctuation. Otherwise the file is listed `not_imported`.
 **Over:** asking a Metadata source during the scan.
 **Because:** a large library at TMDB's rate limit would make one scan take minutes. The worker matches adopted Titles afterwards, a few at a time ([matching.md](matching.md)).
 **Revisit if:** years off by one (cinema against digital release) leave duplicate Titles, or a Want added without a year is downloaded again over the adopted file. A Want without a year is never reused.
@@ -103,7 +103,7 @@ While one runs, `media_path_list` also gives `progress`: the files found so far,
 **Chose:** a folder is a show's when it holds a season folder (`Season 01`, `Specials`) or a video named `S01E02`, `1x02` or by air date.
 - The folder names the show. The season folder fills in a season the file name lacks.
 - A folder without a year takes the year that every episode giving one agrees on, which tells two shows of one name apart.
-- The show's numbering is guessed from the names and added to a Title the scan creates: Tag `daily` for air dates, `anime` for bare numbers.
+- The show's numbering is guessed from the names and added to the Title an import creates: Tag `daily` for air dates, `anime` for bare numbers.
 
 **Over:** a Kind per Media path; asking TMDB.
 **Because:** a Media path may hold films and shows alike, and Sonarr's and Radarr's layouts differ in exactly this. A wrong numbering Tag costs little: a person removes it, and a match keeps it.
@@ -153,10 +153,10 @@ Otherwise the largest is the film and the rest are `extra_video`. Each scan spli
 
 ## Reading a file's headers
 
-### An adopted file's resolution: the name's, else the picture's
-**Chose:** every new file is opened, and its length and picture size are stored on its media file (`Header`). A file whose name gives no resolution takes its picture's, by `Picture::resolution`, the rule Verify uses. Its Source stays unknown.
-**Over:** the picture overriding the name, as Verify does at Place; a second parser that reads fewer bytes; storing where the resolution came from; opening only files whose name gives no resolution.
-**Because:** many hand-named films (`Title (Year).mkv`) read "Quality unknown" though their headers say, and a person checks a file's own length and picture against the film's. At Place the picture is checked against a Release's claim; an adopted file's name was written by whoever filed it. `HeaderReader` already seeks past the video data, and a second parser would be a second answer. A Source in a container is an encoder's guess at most.
+### A file's resolution is its picture's, else its name's
+**Chose:** every new file is opened, and its length and picture size are stored on its media file (`Header`). Its resolution is its picture's (`Picture::resolution`, the rule Verify uses). Only a file that cannot be read goes by its name.
+**Over:** the name first; opening only files whose name gives no resolution; a second parser that reads fewer bytes.
+**Because:** many hand-named files say no resolution, and a name can be wrong. `HeaderReader` already seeks past the video data, and a second parser would be a second answer. A Source in a container is an encoder's guess at most, so the Source stays the name's.
 **Revisit if:** a first scan of a large Media path on a network share takes minutes in the header reads.
 
 ### Headers are read once per file, reader and change
@@ -185,12 +185,16 @@ It reads every such file, with no pace and no cap, and records each read as it i
 ### A file the scan could not read says why, in `unchecked`
 **Chose:** the cause is stored in the media file's `unchecked`, and a read that works clears it.
 
-| Cause | Stored as | When stored | Effect |
-|---|---|---|---|
-| does not parse | `unreadable` | second failure in a row | holds nothing: a wanted Part is searched again |
-| does not open | `cannot_open` | second failure in a row | only a Warning; it still holds its Part |
-| 0 bytes | `empty` | at once | holds nothing |
-| shorter than its container says | `cut_short` ([process.md](process.md#a-file-shorter-than-its-container-says-is-cut-short)) | at once | holds nothing |
+| Cause | Stored as | When | Warning | Effect |
+|---|---|---|---|---|
+| does not parse | `unreadable` | second failure in a row | `file_incomplete` | holds nothing |
+| does not open | `cannot_open` | second failure in a row | `file_incomplete` | still holds its Part |
+| 0 bytes | `empty` | at once | `file_incomplete` | holds nothing |
+| shorter than its container says | `cut_short` ([process.md](process.md#a-file-shorter-than-its-container-says-is-cut-short)) | at once | `file_incomplete` | holds nothing |
+| a film under half its listed time | not stored | at once | `file_incomplete` | holds nothing |
+| a film half again its listed time | not stored | at once | `file_longer` | still holds its Part |
+
+A Part whose file holds nothing goes `missing` when a Want covers it.
 
 A `container` file, one in a format Bowerbird does not read, is opened once Bowerbird has learned its extension.
 **Over:** checking a file's first bytes to tell random bytes from a container the parser trips on; leaving such a file unmarked, which read as healthy.
@@ -204,14 +208,14 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 - Held means a live row, in any Media path, that this scan did not find missing. So a copy kept in another root, like a 4K library beside an HD one, is listed too.
 - A multi-episode file is recorded only for its episodes that hold nothing. An episode whose own file went takes its multi-episode file, unless Radarr or Sonarr said the file is not that episode's.
 - `library_adopt` judges a file a person names by hand the same way, so a name that gives no year or episode is no way around it.
-- A by-hand second row an older build recorded goes back on the list at the next scan. An upgrade before that takes it off the Part and leaves the file.
+- A by-hand second row an older build recorded goes back on the list at the next scan. No upgrade deletes it ([file-safety.md](file-safety.md#placing-and-replacing)).
 - A gone file that comes back stays gone for a Part that took another file, and is listed.
 - A hard link of a held file, by device and inode, is that file and is not listed. A scan stats only the files not held yet and the held ones of their sizes.
 - A show folder named as a Release tells which show it copies only when every episode of the file is held. Otherwise its episodes wait under the folder's name: a Release's name is no proof of the show.
 - A file at a path where an upgrade retired the Part's file is still recorded: it is the old file put back.
 
 **Over:** recording it as a second copy; telling a copy from another film by its name or running time.
-**Because:** an upgrade retires every live file of its Part, so a second row is a delete order for a file Bowerbird did not place. A sequel or another cut put in the film's folder looks like a better copy (BEHAVIORS.md 8.9). A name or running time guesses, and a wrong guess deletes a film. Listed, a real copy costs a person one pick.
+**Because:** a sequel or another cut put in the film's folder looks like a better copy (BEHAVIORS.md 8.9). Recorded, it becomes the Part's own file once the first one goes, and the next upgrade deletes it. A name or running time only guesses which it is. Listed, a real copy costs a person one pick.
 **Revisit if:** people drop better copies beside held files often enough that picking each is a chore.
 
 ### A moved file's record follows it
@@ -247,7 +251,7 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 ### A path only replaced rows hold is not known
 **Chose:** an upgrade's replaced row keeps its path but does not make the path known. A file found there is new: adopted under a new id, or followed by a moved record. A replaced row of another Part stays; one of the same Part is deleted, because the table holds one row per path and Part. A path that was known when the scan started and was replaced during it is left out.
 **Over:** bringing back the replaced row under its old id; a table with two rows per path and Part, which needs a migration.
-**Because:** Sonarr, Radarr or a person can put a file back where an upgrade deleted one. If it were never adopted, its Part would hold a file Bowerbird did not know. A new id keeps Job ids such as `shadowed_over` from taking the new file for the old one. Little is lost with the deleted row: the upgrading Job's `replaced_files` and `title.placed` keep the file as it was. A Job from an older build has no `replaced_files`, so its list drops that file.
+**Because:** Sonarr, Radarr or a person can put a file back where an upgrade deleted one. If it were never adopted, its Part would hold a file Bowerbird did not know. A new id keeps Job ids such as `shadowed_over` from taking the new file for the old one. Little is lost with the deleted row: the upgrading Job's `replaced_files` and `title.placed` keep the file as it was.
 **Revisit if:** something besides `job::replaced_after` reads replaced rows as history.
 
 ### A replaced row that is gone was of a Part its Job placed
@@ -295,7 +299,7 @@ The file coming back, or another taking its place, closes the Warning.
 ## Refused scans
 
 ### The unmounted-disk guard refuses one Media path, not the scan
-**Chose:** a scan refuses a Media path that is not loaded ([file-safety.md](file-safety.md#one-rule-read-from-the-disk-says-a-media-path-is-loaded-for-the-scan-the-guard-and-starting-a-download)): its folder is missing or does not read, or none of its recorded files is on disk. With `confirm_gone` set, the last one marks them gone instead.
+**Chose:** a scan refuses a Media path that is not loaded ([file-safety.md](file-safety.md#one-rule-read-from-the-disk-says-a-media-path-is-loaded-for-the-scan-the-guard-and-starting-a-download)). With `confirm_gone` set, a scan that finds none of the recorded files marks them gone instead.
 
 A renamed file found under its new name shows the disk is there. So does a new file recorded for the same Part, and the same piece, in the same Media path, whether this scan or an Import recorded it. The check runs after adopting, and a refusal rolls the adoption back. Records that followed moved files stay moved. The other Media paths are scanned. The operation fails only when every Media path refuses.
 **Over:** failing the whole scan at the first refusal; refusing when more than a share of the files is missing.
@@ -407,7 +411,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Chose:** a new `TitleRecord` field the source serves, such as `genre`, is empty on stored Titles until their next match or refresh. A released film, or a show whose Want is done with `future` off, is refreshed only when a person asks.
 **Over:** filling it at open; a lookup per stored Title.
 **Because:** stored records only grow, and a read must take the old shape as it is. A lookup per Title would spend a metadata call on each.
-**Except:** `facts`, which Tag rules read. `refreshed_titles` makes each Title without them due once, at the pace of the other refreshes.
+**Except:** `facts`, which Tag rules read. `want::due_at_any_age` makes each Title without them due once, at the pace of the other refreshes.
 **Revisit if:** a field must be there for every Title at once.
 
 ### A Tag a person adds holds at most 40 characters, checked only where it is added
