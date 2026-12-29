@@ -9,7 +9,7 @@ What every page shares is in [ui.md](ui.md). How the server stores and applies s
   <img src="../diagrams/ui-settings-light.svg" alt="An edited value waits in the page's one Draft. The page checks what it can know by itself, and a wrong value holds Save. Save sends every edit in one call, and the server checks each value and writes all of them or none. A refusal goes back under its own field. After a save the page reads the values back, then lets go of the edits.">
 </picture>
 
-Nothing on a Settings page is written until Save, except what saves on its own click (an Enabled tick, a move of a Media path, a confirmed Remove). The Draft holds only what differs from the stored values. So a value set back to what it was drops out, and a save does not undo what someone else saved meanwhile.
+Nothing on a Settings page is written until Save, with two exceptions. A confirmed Remove saves at once. In a list in view mode, a row's tick or switch and its order arrows save at once ([B5](../behavior-principles.md#b5-only-what-you-asked)): the arrows of Media paths, a Tracker's Enabled tick, and the arrows and tick of Tag rule sets. Where the same table is in an edit view, nothing applies until Save. The Draft holds only what differs from the stored values. So a value set back to what it was drops out, and a save does not undo what someone else saved meanwhile.
 
 ## The Draft and Save
 
@@ -144,7 +144,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Chose:** `MediaPaths` draws a row for each Media path, in Config's order.
 
 - The Kinds it takes are glyphs before its name. Its Tags are one list. Any marks the last of a Kind.
-- ↑ and ↓ move a row past the next one that shares a Kind with it (`stepPast`), since only between those two does order decide anything. A move saves at once. One that leaves a Media path in need of a Tag opens its editor on the moved Library instead.
+- ↑ and ↓ move a row past the next one that shares a Kind with it (`stepPast`), since only between those two does order decide anything. In Settings the list is in view mode, so a move saves at once. One that leaves a Media path in need of a Tag opens its editor on the moved Library instead.
 
 **Over:** a column of cards for each Kind, each ending in its default; a column of Tags for each Kind.
 **Because:** a Media path in two columns showed twice, and its download folder had no room. One row holds all of it, and the order reads top to bottom, as placing works ([placement.md](placement.md)). Arrows work by keyboard and on a phone.
@@ -169,7 +169,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ## Trackers and Adapters
 
 ### A Tracker opens on its own page
-**Chose:** Settings > Trackers is rows, and the Enabled tick in a row saves at once. A row opens `/settings/trackers/<id>`, and Add opens the same page at `/settings/trackers/new`, whose first field picks the Adapter. The page is one Draft in sections. `ui/src/tracker-sections.json` names each section's keys in order, and `every_tracker_field_has_one_section_on_its_page` fails on a key it leaves out. A Tracker's points are edited in the Tuner alone.
+**Chose:** Settings > Trackers is a list in view mode, so the Enabled tick in a row saves at once. A row opens `/settings/trackers/<id>`, and Add opens the same page at `/settings/trackers/new`, whose first field picks the Adapter. The page is one Draft in sections. `ui/src/tracker-sections.json` names each section's keys in order, and `every_tracker_field_has_one_section_on_its_page` fails on a key it leaves out. A Tracker's points are edited in the Tuner alone.
 **Over:** a page drawn from the Field list in order; a dialog.
 **Because:** a Tracker has many settings. Named sections keep the sign-in, the Rate limit and seeding apart as more arrive.
 
