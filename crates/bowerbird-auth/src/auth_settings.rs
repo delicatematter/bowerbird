@@ -76,9 +76,10 @@ impl SettingsSection for AuthSettings {
                 Some("auth.oidc.client_secret"),
             )
         });
-        let lifetime = self.token_lifetime.is_zero().then(|| {
-            ValidationError::new("auth.token_lifetime", "a length of time over 0s, like 6h")
-        });
+        let lifetime = self
+            .token_lifetime
+            .is_zero()
+            .then(|| ValidationError::new("auth.token_lifetime", "a length of time over 0"));
         let password = &self.password;
         // 0 would let no password sign in: `enabled` is the switch for that.
         let attempts = [

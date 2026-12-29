@@ -10,6 +10,7 @@ import {
   keepMarked,
   lockMarked,
   marked,
+  rowsWithin,
   planOf,
   queued,
   removeMarked,
@@ -192,4 +193,15 @@ test("a size within the tolerance of its target is on it", () => {
   const at = (per_hour: number | null, target: number | null = 100) => targetSide({ per_hour, target } as ListedTitle, 20);
   assert.deepEqual([79, 80, 100, 120, 121].map((size) => at(size)), ["under", "on", "on", "on", "over"]);
   assert.deepEqual([at(null), at(100, null)], [undefined, undefined]);
+});
+
+test("the rows in view are found where rows differ in height", () => {
+  // Rows of 40, 64, 40 and 40.
+  const tops = [0, 40, 104, 144, 184];
+  assert.deepEqual(rowsWithin(tops, 0, 40, 0), [0, 1]);
+  assert.deepEqual(rowsWithin(tops, 100, 110, 0), [1, 3]);
+  assert.deepEqual(rowsWithin(tops, 104, 500, 0), [2, 4]);
+  assert.deepEqual(rowsWithin(tops, 104, 144, 1), [1, 4]);
+  assert.deepEqual(rowsWithin(tops, 900, 1000, 0), [4, 4]);
+  assert.deepEqual(rowsWithin([0], 0, 900, 12), [0, 0]);
 });

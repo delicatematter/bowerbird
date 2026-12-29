@@ -1,10 +1,10 @@
 // The one way to connect and test a thing at an address (docs/components.md, Buttons).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, AskingButton, ButtonSecondary, type Asked } from "./button";
-import { Spinner, withCode } from "./common";
+import { Spinner, whyWords } from "./common";
 import { useHeld, useStepAsk } from "./form-hold";
 import type { Off } from "./want-actions";
-import { capitalized, CHECKING_LABEL, CONNECTED_LABEL, shownError } from "./words";
+import { CHECKING_LABEL, CONNECTED_LABEL } from "./words";
 
 /**
  * Connect: `connect` tests the thing with the values in view, saved or not, and saves nothing. A spinner covers the word
@@ -90,9 +90,6 @@ export function ConnectButton(props: {
     </div>
   );
 }
-
-/** A cross's reason as text, wherever the same state shows. */
-export const whyWords = (why: ReactNode): ReactNode => (typeof why === "string" ? withCode(capitalized(shownError(why))) : why);
 
 /** The check, or the cross and its reason as text. */
 function Answer({ mark, held }: { mark?: Asked; /** Only its room. */ held?: boolean }) {

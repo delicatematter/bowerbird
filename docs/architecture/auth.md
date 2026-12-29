@@ -7,14 +7,14 @@ Who gets into Bowerbird, how, and what each may do once in. Read it before you c
   <img src="../diagrams/auth-light.svg" alt="A password or OIDC gives a Session, MCP login gives an agent's Token, and a person adds a metrics Token. Every request's signature and row are checked. A failed check answers 401. A Session alone manages users and sign-in, a Session or Token calls REST and the Live stream, only a Token calls MCP, and all three read /metrics.">
 </picture>
 
-A person signs in with a password or through OIDC and gets a **Session**. An agent goes through MCP login, which a signed-in person allows, and gets a **Token**. Both are JWTs with a row in one table, and every request checks both the signature and the row. Everyone signed in may call every operation, except that only a person's Session changes who gets in.
+A person signs in with a password or through OIDC and gets a **Session**. An agent goes through MCP login, which a signed-in person allows, and gets a **Token**. Both are JWTs with a row in one table, and every request checks both the signature and the row. Everyone signed in may call every operation, except that only a person's Session changes who gets in, starts a search of many Titles or applies a Library search.
 
 Bowerbird is made for a home network where the people trust each other. It is not hardened for the open internet.
 
 ## Who may do what
 
 ### Every signed-in caller may call every operation
-**Chose:** no roles and no scopes. A User or a Token may call anything, except what the next two entries keep for a Session.
+**Chose:** no roles and no scopes. A User or a Token may call anything, except what the next two entries keep for a Session, and two more: a change of many Titles that starts searches, and applying a Library search.
 **Over:** permissions per operation.
 **Because:** BEHAVIORS.md 9.3. An install serves one household and its agents.
 **Revisit if:** a less trusted person or agent needs access.
@@ -58,14 +58,14 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Because:** a JSON body forces a CORS preflight, so a web page that someone on the network visits cannot claim a fresh install.
 
 ### Setup sets up no sign-in method
-**Chose:** the setup page offers an email and password. `Auth::oidc_button` decides the OIDC button for this page and the sign-in page: absent until setup is finished, as `onboarding_get` says, then disabled while both lists are empty. While `auth.password.enabled` is off it always shows, enabled: it is the only way in, and its refusal says what to fill in. OIDC itself is set later, on Settings > Sign-in and Tokens.
+**Chose:** the setup page offers an email and password. OIDC is set later, on Settings > Sign-in and Tokens. `Auth::oidc_button` decides when the setup and sign-in pages show its button (BEHAVIORS 9.2).
 **Over:** a provider's settings on the setup page.
 **Because:** setup asks for as little as it can.
 
 ### Onboarding comes after setup and needs a sign-in
-**Chose:** until setup is ended, a signed-in person is sent from every page to `/start`, and the header has no menu. Its steps are Import (Radarr and Sonarr), Download client, Media paths, Scan, Trackers, and Complete. Each step uses the same fields as its Settings page and calls the same operations, so an agent can do all of it too. The last page opens once each step is done or was passed with Next or Skip, and its button calls `onboarding_skip`, which ends setup for good. With a `step`, the same operation only records that step as passed (`onboarding_step_passed`), so a restart or another browser keeps what was skipped. The API and MCP stay open. No step connects an agent: that needs a public address or Tailscale, which a first run rarely has.
+**Chose:** until setup is ended, a signed-in person is sent from every page to `/start` (BEHAVIORS 8.12). Each step calls the same operations as its Settings page, so an agent can do all of it too. The API and MCP stay open. No step connects an agent: that needs a public address or Tailscale, which a first run rarely has.
 **Over:** asking for media paths on the setup page, before any sign-in; and leading only the home page to setup, with the rest of the menu open.
-**Because:** a half set up Bowerbird shows empty pages and errors that setup is about to answer. Adding a Media path writes Config, which only a signed-in caller may do. `ANONYMOUS_PATHS` did not grow.
+**Because:** a half set up Bowerbird shows empty pages and errors that setup is about to answer. Adding a Media path writes Config, which only a signed-in caller may do.
 
 ### A new install starts in Shadow, and setup's Import step settles it
 **Chose:** the first start in an empty state folder saves `server.mode: shadow` (`setup_mode::run`). Skip on Import saves Active; giving a first Radarr or Sonarr saves Shadow again (`modeAfterImport`).
@@ -90,7 +90,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 ## Passwords
 
 ### No lockouts, recovery, reset or email
-**Chose:** a new password has at least 10 characters. There is no maximum and no rule about which characters. A shorter one stored earlier still signs in. A person changes only their own password, with `user_set`. No operation, host command or mail resets one. After a lost password, OIDC still signs the person in, or another user removes them and adds them again. Without either, the store is wiped.
+**Chose:** a new password has at least 10 characters. There is no maximum and no rule about which characters. A shorter one stored earlier still signs in. A person changes only their own password, with `user_set`. No operation, host command or mail resets one. BEHAVIORS 9.15 says what is left after a lost password.
 **Over:** lockouts, more password rules, reset mails.
 **Because:** a minimum length stops one-word passwords like "root". Argon2id and the two limits below make guessing slow.
 **Revisit if:** sign-in has to face the internet.
@@ -124,11 +124,9 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Revisit if:** someone keeps the limit used up on an install without OIDC.
 
 ### Password sign-in can be turned off
-**Chose:** `auth.password.enabled`, on by default and read live. While it is off, no password signs in or can be set. Stored passwords, Sessions and Tokens stay.
-- It can be off only while OIDC is on: a save is refused otherwise. A start where OIDC does not run lets a password sign in, whatever the switch says.
-- A save turns it off only from a Session that OIDC made. The JWT's `by_oidc` claim says so; a Session without the claim counts as made by a password.
-- A save turns OIDC off only from a Session that a password made.
-- While both are on, a `password_sign_in` Warning suggests turning the password off.
+**Chose:** `auth.password.enabled`, on by default and read live. BEHAVIORS 9.39 says who may turn it and OIDC off.
+- The JWT's `by_oidc` claim says that OIDC made the Session. One without the claim counts as made by a password.
+- A start where OIDC does not run lets a password sign in, whatever the switch says.
 
 **Over:** a column that says how a Session was made; a host command that turns the password back on.
 **Because:** a leaked password is otherwise a way in for good. Only a Session made by OIDC proves that OIDC signs this person in. When the provider is gone, whoever runs the host turns the password on in the settings file or the environment and restarts.
@@ -146,7 +144,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Revisit if:** a private provider's users share no domain and are too many to list.
 
 ### OIDC and Let's Encrypt need `server.public_url`
-**Chose:** OIDC cannot be on without `server.public_url`. `joint_check` refuses such a save. A start with it goes on with OIDC off and a `setting_needed` Warning ([settings.md](settings.md#a-setting-that-is-only-missing-never-stops-the-start)). Let's Encrypt needs it the same way ([lets-encrypt.md](lets-encrypt.md)). Saving `auth.oidc` or `server.public_url` restarts Bowerbird. The page shows OIDC's redirect address: `server.public_url` plus `/sign-in`.
+**Chose:** OIDC cannot be on without `server.public_url`. `joint_check` refuses such a save. A start with it goes on with OIDC off and a `setting_needed` Warning ([settings.md](settings.md#a-setting-that-is-only-missing-never-stops-the-start)). Let's Encrypt needs it the same way ([lets-encrypt.md](lets-encrypt.md)). Saving `auth.oidc` or `server.public_url` restarts Bowerbird.
 **Over:** a check at start only; letting only the file set the two keys.
 **Because:** the provider has to be told the redirect address. A check at start only would let a person save a setting that the next start leaves off.
 

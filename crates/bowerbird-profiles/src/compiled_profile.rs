@@ -302,6 +302,11 @@ impl CompiledProfile {
     /// [`Self::fit`] for a file on disk, by the same rule. One that meets no Level is tried again
     /// without the maxes, so a file too large for its Level is off target there. The rest are
     /// below every Level.
+    ///
+    /// The second try is the one exception to "one file, one answer" (B4 in
+    /// `docs/behavior-principles.md`). Without it, a held file over its max would be below every
+    /// Level, and any Release that meets one would replace it for no good reason. A Release gets
+    /// no second try: the max is what a person set to keep oversized files out.
     pub fn fit_held(&self, on_disk: &Quality, measured: Measured) -> Result<Fit, Unmet> {
         let met = self.fit(on_disk, measured);
         if matches!(met, Ok(_) | Err(Unmet::PreRelease(_))) {

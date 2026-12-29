@@ -291,7 +291,7 @@ A Release a Job gave up on reads Refused on every page, never "given up" or "fai
 | `error` | Error |
 | `completed` | Moving… while its Job places it (`isMoving`), Seeding while it seeds for its Job, else Downloaded |
 
-A Stuck Download's word reads with its span: "Stalled for 3 d". An old figure reads with its age: "reported 26 s ago".
+A Stuck Download's word reads with its span: "Stalled for 3 days". An old figure reads with its age: "reported 26 secs ago".
 
 **Disk faults** (`DiskFault`, `Engine::disk_fault_line`): why a file could not be put in place. The system's own text is in the step's `not_placed` detail.
 

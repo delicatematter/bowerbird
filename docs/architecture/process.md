@@ -144,12 +144,7 @@ Otherwise the Job places the rest, and its `processor` step lists what it left a
 
 ## Files already in the Library
 
-| What a scan finds | Warning | The Part |
-|---|---|---|
-| the container says more bytes should be there, 0 bytes, or a film under half its listed time | `file_incomplete` | goes `missing` when a Want covers it |
-| a container that will not parse, twice in a row | `file_incomplete` | the same |
-| a file that will not open, twice in a row | `file_incomplete` | stays held |
-| a film half again its listed time | `file_longer` | stays held |
+What a scan does with each fault is in [library.md](library.md#a-file-the-scan-could-not-read-says-why-in-unchecked).
 
 ### Too short only with no doubt in it, and a Warning when it is
 **Chose:** `Incomplete` is one rule for Verify and the scan. The container says more bytes should be there, or a film runs under half the minutes the Metadata source lists for every Part it holds. With no listed time, and for any episode, only the container decides.
@@ -247,7 +242,7 @@ Up to 40 places of 2 MiB are sampled, and the steady runs between jumps added up
 | MP4 | the first sample that `stsz` and `stco`/`co64` place |
 | MPEG-TS | every unit of the head's 4 MiB of stream |
 
-- The alternative transfer wins only when it says HLG or PQ.
+- What a frame may add or overrule is in BEHAVIORS.md 8.36.
 - The configuration record's sequence header wins over the frame's. A record with none (a 23-byte `hvcC`, a 7-byte `avcC`) leaves the frame's.
 - A frame that shows nothing, or does not parse, changes nothing.
 

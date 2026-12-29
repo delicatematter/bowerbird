@@ -11,10 +11,10 @@ A run lists each source's films and shows, then takes them one at a time through
 
 ## When it runs
 
-### Radarr and Sonarr are read once, at setup; only Shadow follows them
-**Chose:** an Import (`import_check`, `import_run`, and setup) reads them once. Address and API key come in the call's input and live in memory for that call or run. No table, Event or answer holds them, and the keys are secret inputs (`writeOnly`). Setup's Import step stores the connection, so it shows after a reload what was connected: settings `compare`, the key a Secret (`bowerbird-compare`). In Shadow the Compare poller runs the Import again over the stored connections: once each first answers, then every hour, and over what was added at each poll between.
+### Radarr and Sonarr are read at setup or when asked; only Shadow follows them
+**Chose:** an Import (setup, or `import_check` and `import_run` whenever you ask) reads them once. Address and API key come in the call's input and live in memory for that call or run. No table, Event or answer holds them, and the keys are secret inputs (`writeOnly`). Setup's Import step stores the connection, so it shows after a reload what was connected: settings `compare`, the key a Secret (`bowerbird-compare`). In Shadow the Compare poller runs the Import again over the stored connections: once each first answers, then every hour, and over what was added at each poll between.
 **Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply; storing the Import's own key for every setup.
-**Because:** Bowerbird replaces them, so the link matters once, as a setup step that can be skipped. An Import outside setup stores no key: it would be a secret kept for nothing. Shadow runs beside them for a while and reads them every few minutes, so there the key is needed.
+**Because:** Bowerbird replaces them, so the link matters only while an Import runs, and setup can skip the step. An Import outside setup stores no key: it would be a secret kept for nothing. Shadow runs beside them for a while and reads them every few minutes, so there the key is needed.
 **Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long outside Shadow.
 
 ### Each Shadow poll imports what was added since

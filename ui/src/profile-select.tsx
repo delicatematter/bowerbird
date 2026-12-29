@@ -1,7 +1,7 @@
 // The one Profile control.
 import { TUNER_PATH } from "./tuner";
 import type { ReactNode } from "react";
-import { ErrorWords, Loading, useChoices } from "./common";
+import { Loading, useChoices, whyWords } from "./common";
 import { Link } from "./router";
 import { ProfileLevels } from "./profile-levels";
 import { DEFAULT_PROFILE_LABEL, NOT_SET } from "./words";
@@ -58,7 +58,7 @@ export function ProfileSelect(props: {
         </select>
         {failed ? (
           <span className="trouble">
-            <ErrorWords error={choices.error} />
+            {whyWords(choices.error.message)}
           </span>
         ) : (
           beside

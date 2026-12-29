@@ -3,7 +3,7 @@
 // through `release_rank`; nothing is written before Apply.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, call } from "../api";
-import { ErrorBox, ErrorWords, ItemTrouble, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, useSettled, withCode } from "../common";
+import { ErrorBox, ItemTrouble, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, useSettled, whyWords } from "../common";
 import { same } from "../draft";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
 import { refusalsIn, standing } from "../refusals";
@@ -20,7 +20,7 @@ import { Modal } from "../modal";
 import { previewed } from "../preview-dialog";
 import { refusedFields, saveSettings } from "../settings-save";
 import { LibrarySearchLine, searchActive, useLibrarySearch } from "../library-search";
-import { SaveCancel, useSaving, type Outcome } from "../save-cancel";
+import { SaveCancel, useSaving } from "../save-cancel";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { TOP, topRows } from "../release-pick";
 import { ReleaseTable } from "../release-table";
@@ -136,11 +136,7 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
     starts.current = going?.search ?? false;
     return going !== undefined;
   };
-  const apply = async (): Promise<Outcome> => {
-    const refused = (reason: ReactNode): Outcome => {
-      setTimeout(stopAt); // Once React has drawn it.
-      return { refused: reason };
-    };
+  const apply = async (): Promise<boolean> => {
     setFailed(undefined);
     try {
       await saveSettings({ ...changed(), search: starts.current });
@@ -160,12 +156,14 @@ function Board({ live, files, fields, band, removeRefused, shipped }: BoardProps
       const errors = refusedFields(error);
       if (errors.length > 0) {
         setRefusals(errors.map((one) => drafted(one, draft)));
-        return refused(withCode(errors.map(refusalLine).join("; ")));
+        setTimeout(stopAt); // Once React has drawn it.
+        return false;
       }
       announceChange();
       const failure = toOperationError(error);
       setFailed(failure);
-      return refused(failure.message);
+      setTimeout(stopAt);
+      return false;
     }
   };
   const reset = () => {
@@ -580,8 +578,7 @@ function ProfilePanel(props: {
           </span>
         )}
         <span className="tuner-profile-actions">
-          {typeof removal === "object" && <Help text={refusalWords(removal.why)} about={`Delete Profile ${called}`} />}
-          {(removal === "remove" || typeof removal === "object") && <BinButton what={`Profile ${called}`} disabled={removal !== "remove"} onDelete={props.onRemove} />}
+          {removal !== "nothing" && <BinButton what={`Profile ${called}`} refused={removal === "remove" ? undefined : refusalWords(removal.why)} onDelete={props.onRemove} />}
         </span>
       </div>
       {headRefused.map((message) => (
@@ -958,7 +955,7 @@ function TitleRow(props: {
       </div>
       {open && failed && !answered && (
         <div className="trouble tuner-failed">
-          <ErrorWords error={failed} />
+          {whyWords(failed.message)}
         </div>
       )}
       {open && rank !== undefined && (rank.releases.length === 0 ? !searching && !failed && <p className="muted tuner-empty">Nothing</p> : <Releases releases={rank.releases} was={savedRank?.releases ?? []} levels={profile?.levels ?? []} />)}

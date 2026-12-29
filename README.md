@@ -277,7 +277,7 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 - Bowerbird runs as an ordinary user, not root, and with no special Linux rights.
 - Few dependencies. CI refuses one with a known advisory or an unapproved license.
 - Automated patching: updates are opened, tested and merged by a bot, and go out with the next daily release.
-- No anonymous access: every page and every API call needs a sign-in, from the first start. An agent gets its own Token, which a signed-in person must allow.
+- No anonymous access: every page and every API call needs a sign-in. The one exception is a new install, where the first person to open it creates the first user. An agent gets its own Token, which a signed-in person must allow.
 - Sign in with a password or through OIDC.
 - Secrets are encrypted before they are stored and are never shown again.
 - HTTPS is built in, through Let's Encrypt. It is off until you set it up, and it needs a public DNS name that reaches Bowerbird on port 443.
@@ -290,6 +290,9 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 
 - [FAQ](https://bowerbird.sh/faq)
 - [How it behaves](BEHAVIORS.md)
+- [Design principles](docs/design-principles.md)
+- [Behavior principles](docs/behavior-principles.md)
+- [Engineering principles](docs/engineering-principles.md)
 - [Metrics and alerts](docs/metrics.md)
 - [Receive a webhook](docs/webhooks.md)
 - [The demo library](docs/demo-library.md)

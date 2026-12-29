@@ -111,7 +111,7 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** a person who learned one switch knows them all.
 
 ### A renamed key has no alias
-**Chose:** an old key works nowhere. A start rewrites `settings.yaml` once for each key a save could have written ([how](../conventions/rust.md#settings)). An environment variable is not rewritten: an old name there refuses the start. The code reads or rewrites these old spellings only:
+**Chose:** an old key works nowhere, and one that the table below does not list stops the start ([what a rename does](../conventions/rust.md#settings)). An environment variable is not rewritten: an old name there refuses the start. The code reads or rewrites these old spellings only:
 
 | Old | Becomes | When |
 |---|---|---|
@@ -121,8 +121,9 @@ The error lists every one, with its file or variable and the known key it resemb
 | A Rate limit's `per_minute`, `per_day`, and `burst` beside them | `calls`, `daily`, `at_once` | rewritten at start |
 | `engine.points`, `engine.min_increase`, and names alone in `engine.languages` | `scoring`, and points per language | rewritten at start |
 | `server.metrics` as one switch | `server.metrics.enabled`, which `BOWERBIRD_SERVER__METRICS` still sets | rewritten at start |
-| `schedules.search_every`, `compare.lock_never_upgraded`, `downloads.replace_not_started_after` | nothing: no such setting now | dropped at start |
+| `schedules.search_every`, `compare.lock_never_upgraded`, `downloads.replace_not_started_after`, `qbittorrent.save_path` | nothing: no such setting now | dropped at start |
 | `downloads.replace_stalled_after` | `downloads.stuck_after` | rewritten at start |
+| `matching.skip_names_in_other_languages` | `matching.refuse_names_in_other_languages` | rewritten at start |
 | A Profile's `min_gb_per_hour`, `max_gb_per_hour`, `target_gb_per_hour`, `tolerance_percent` | `min`, `max`, `target`, `tolerance` | rewritten at start |
 | A stored Schedule named `feed_poll`, or with `when: {every, unit}` | `new_releases`, a Span | when read |
 | `on` in a Tracker and a stored Schedule | `enabled` | when read |
@@ -133,7 +134,7 @@ The error lists every one, with its file or variable and the known key it resemb
 
 A Profile's old number becomes the Rate nearest to it in bytes, which reads back as the same number, so the Profile judges every file as before.
 **Over:** aliases; new environment names, which an install's image and manifest would have to change with the build.
-**Because:** an alias is a second name everyone must know forever. A rewrite at start keeps the values a person set and lets an upgrade start by itself.
+**Because:** an alias is a second name everyone must know forever. A rewrite at start kept the values a person set. Before v1 a new rename has none: the pull request names both keys.
 
 ### Fields come from the JSON Schema, on the server
 **Chose:** a `Field` is read from the schemars schema, with defaults from the section's `Default`. `settings_get` and `config_schema` serve them. What cannot be told as a Field (one of several objects) is `any`, edited as JSON.

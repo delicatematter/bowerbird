@@ -439,7 +439,7 @@ mod tests {
         );
     }
 
-    /// The example of docs/wrong-file.md: a wrong translated title could pass Quill and Lantern
+    /// The example of BEHAVIORS.md 4.2: a wrong translated title could pass Quill and Lantern
     /// off as Paper Harbor. Its own ids refuse it, and with none its name does.
     #[test]
     fn quill_and_lantern_is_refused_for_paper_harbor() {

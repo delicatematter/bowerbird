@@ -135,7 +135,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   // The rest its Connect's mark says, or its want of one.
   const summary = file && !known && statedOf(file, tracker, feed) && (
     <>
-      <StateWord file={file} listed={tracker} feed={feed} />
+      <StateWord file={file} listed={tracker} feed={feed} brief />
       {tracker?.refused_until && (
         <>
           {" "}

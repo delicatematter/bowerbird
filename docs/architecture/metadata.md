@@ -18,7 +18,7 @@ Films and shows each have a setting that names their source. Every source answer
 | `metadata.films` | `relay`, `tmdb` | `relay` |
 | `metadata.shows` | `relay`, `tvdb`, `tmdb` | `relay` |
 
-The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`, and a subscriber key also needs `tvdb.pin`. `onboarding_get`'s `metadata` says when a needed key is missing.
+The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`, and a subscriber key also needs `tvdb.pin`.
 
 | Field | TMDB | TheTVDB (shows) |
 | --- | --- | --- |
@@ -46,12 +46,6 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Over:** `tmdb` by default, which refuses every lookup until a person gets a key; the services the Sonarr and Radarr projects run.
 **Because:** a fresh install must work with no key and with Sonarr and Radarr gone.
 **Revisit if:** TMDB or TheTVDB revokes the project key, so the relay stops answering for films or shows.
-
-### Skyhook and Radarr's metadata service are gone
-**Chose:** a saved `skyhook` or `radarr_metadata` reads as `relay` and is never written back. A stored Warning about either still reads, and `Routing::close_unrouted` closes it.
-**Over:** keeping them as sources without a key; rewriting saved settings; reading `skyhook` as `tvdb`, which needs a key.
-**Because:** both are run by the Sonarr and Radarr projects, and no feature may depend on those. A Title filled from either holds only facts the store reads from any source.
-**Revisit if:** a person needs shows with no key and no relay.
 
 ### Every source sits behind one dispatcher
 **Chose:** `Sources` picks a source by Kind at each call. A field the source lacks stays absent.
@@ -156,7 +150,7 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 ### A relayed answer starts Bowerbird's own clock
 **Chose:** a Title's age counts from the moment Bowerbird fetched it, from the relay as from a source. The relay does not say how old its row is. A row the relay has kept for 170 days still gives Bowerbird its full period.
 **Over:** counting from the day the relay asked the source.
-**Because:** the relay and Bowerbird are two caches with a timer each. The relay ends a row early when a source says the Title changed ([relay.md](relay.md#change-feeds-end-a-stored-answer-early)).
+**Because:** the relay and Bowerbird are two caches with a timer each. Counted from the row's age, a Title would come due early and get the same row again. The relay ends a row early when a source says the Title changed ([relay.md](relay.md#change-feeds-end-a-stored-answer-early)).
 **Revisit if:** a source's terms count both together.
 
 ### A relay's own refusal is told by its body
@@ -205,15 +199,7 @@ Query parameters go to the relay sorted by name, because its edge caches by the 
 
 ## Dates: when a Part is out
 
-A Part is searched only once it is out. These rules decide the first day (`part::out_day`).
-
-| Part | Out from |
-| --- | --- |
-| Film with dates | its earliest cinema, digital or physical date |
-| Film with no date | 1 January after its year |
-| Film with no date and no year | never; it stays `unreleased` |
-| Episode with an air date | the next day, in UTC |
-| Episode with no date | when a later episode of its season is out; never for a special |
+A Part is searched only once it is out. The first day (`part::out_day`) of each film and episode is in BEHAVIORS.md 6.1.
 
 ### A film's dates are the earliest in any country
 **Chose:** cinema is TMDB's earliest theatrical date (types 3 and 2), else its primary release date. Digital is the earliest type 4, physical the earliest type 5. Premieres (1) and TV (6) do not count.
@@ -317,15 +303,7 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Revisit if:** a caller needs to know which Parts each show gained.
 
 ### Every filled Title is looked up again by its release date
-**Chose:** one Schedule, `metadata_refresh`, hourly. A run, on time or by Run now, queues each filled Title whose stored facts are too old:
-
-| The Title | Its facts are good for |
-|---|---|
-| a show that still airs: its status is not ended | 1 day |
-| a film not released yet, or undated | 1 day |
-| a film released under a month ago | 7 days |
-| a film released at least a month ago, or a show that has ended | 30 days |
-| a film released, or a show ended, at least 5 years ago | 180 days |
+**Chose:** one Schedule, `metadata_refresh`, hourly. A run, on time or by Run now, queues each filled Title whose stored facts are too old by the table in BEHAVIORS.md 6.3.
 
 - An ended show counts from its last air date, a film from its earliest date (`pacing::refresh_age`).
 - The age counts from `metadata_at`, which every match and every successful lookup set, whoever answered: the source, the relay or the File cache.
@@ -334,7 +312,6 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 - A lookup the source never answered for (`OperationError::held_back`) is not a failed one, through the relay or with an own key: a call not sent, such as during a pause or with the quota spent, a wait the source asked for, or an edge's page. The Task's `not_before` is when the error's Retry-After ends, or an hour on when there is none. The source's own error counts as failed, though a 5xx pauses the source: without a growing wait, one Title it cannot answer would pause it for all again and again. So does the relay's own error when the own key was held back.
 - `cache_clear` makes every Title due once (`Engine::make_titles_due`): it sets `refresh_due`, which the next answer clears, and cancels the Tasks put off. `metadata_at` stays, since the age of a Title's text is read from it.
 - A removed film is looked up at 180 days, with no Event and no new id, so it never merges with a Title of the Library.
-- No Warning says that facts are old.
 - [A feed Release for an unlisted episode](searching.md#a-feed-release-for-an-unlisted-episode-looks-its-show-up-again) still looks its show up at once.
 
 **Over:** a Run now that looks up every Title or skips a wait; every Title at one age, five months, with a Warning past six; a second rule for wanted shows and films not out yet; asking as rarely as the relay does; a day's wait for every lookup that got no metadata, which held a Title back long after the relay was asked again.

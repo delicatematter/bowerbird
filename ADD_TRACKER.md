@@ -95,7 +95,7 @@ A site with none of these signs most likely runs its own software. If it has an 
 }
 ```
 
-`url` is the Torznab address up to its last part, and `path` is that last part. For a person's Prowlarr, connect it instead, and all its sites become Trackers: [docs/adapters.md](docs/adapters.md#1-read-the-contract). For Jackett it is `<address>/api/v2.0/indexers/<name>/results/torznab/`. If the site wants the key in a header, name the header in `key_header`.
+`url` is the Torznab address up to its last part, and `path` is that last part. For a person's Prowlarr, set `prowlarr.url` and `prowlarr.api_key` instead, with Prowlarr's redirect option off. All its sites then become Trackers. For Jackett it is `<address>/api/v2.0/indexers/<name>/results/torznab/`. If the site wants the key in a header, name the header in `key_header`.
 
 #### UNIT3D
 
@@ -103,7 +103,7 @@ A site with none of these signs most likely runs its own software. If it has an 
 
 #### NexusPHP
 
-`"adapter": "nexusphp"`, with `api_key` and `passkey` in the same way. The API key is a token from the control panel that has the `torrent:list` ability. It needs NexusPHP 1.9 or later with its API open. Many sites run an older one. For those, use [RSS Feed with Search](#rss-feed-with-search).
+`"adapter": "nexusphp"`, with `api_key` and `passkey` in the same way. The API key is a token from the control panel that has the `torrent:list` ability. The site must take the passkey in its links. It needs NexusPHP 1.9 or later with its API open. Many sites run an older one. For those, use [RSS Feed with Search](#rss-feed-with-search).
 
 UNIT3D and NexusPHP number their categories per site. If a test finds films but no shows, or the wrong things, look at the numbers in the site's own category links and set `film_categories` and `show_categories` under `variables`.
 
@@ -166,7 +166,7 @@ Bowerbird sends the request, then     ->  parse(response)          ->  a list of
 If the site has a sign-in form        ->  login(sign_in)           ->  one request at a time
 ```
 
-`adapter_contract` with `{}` gives the exact schema of all of this. The answer is long, and its `guide` is a shorter version of this file, so read only what you need. If the two differ, the contract is right.
+Call `adapter_contract` with `{}` and read its `guide` and contract first. They own every field, input, limit and failure. This file adds what they do not say. If the two differ, the contract is right.
 
 A shipped Adapter is a good example to read: `adapter_contract` with `{"adapter": "unit3d"}` for a JSON API, `torznab` for XML.
 
@@ -183,14 +183,7 @@ You need to see the real HTML or JSON before you write `parse`. If you cannot op
 }
 ```
 
-`look` gets one page of the site: its path after the Tracker's `url`, or `""` for the front page. The Tracker needs no Adapter yet. When its `adapter` names one that does not exist, the site answers as it does to a stranger. With an Adapter that signs in, the look is signed in too. A look reads nothing from the page, so `indexer_test` answers no Releases. It waits for the Rate limit and counts against the daily quota, reaches only the site itself, and follows no redirect.
-
-`indexer_response` shows the page: status, headers and body. It holds the last 4 answers, `responses[0]` the newest, and all of them together can be very long. `index` gives one alone, 0 the newest. `offset` and `length` give a part of each body, counted in characters. `"length": 0` gives the status and headers without a body.
-
-<!-- example: look part -->
-```json
-{"indexer_id": "harbor", "index": 0, "length": 20000}
-```
+`indexer_response` then shows the page. [How both work](docs/adapters.md#look-at-a-page-before-there-is-an-adapter) has the details, such as reading a long page in parts.
 
 A redirect has an empty body, and its `location` header says where it goes.
 
@@ -210,73 +203,28 @@ Save the body of each page in your notes. You will test on it many times. **A ke
 
 An Adapter is one JSON object: a header of plain data, and `source`, the script as one string.
 
-| Header field | What it is |
-|---|---|
-| `name` | The site's name on Bowerbird's pages. Give one, or no person can pick this Adapter |
-| `url` | The site's address, with `/` at the end |
-| `rate_limit` | How fast Bowerbird may call, like `{"calls": "10/m", "at_once": 3, "daily": "500/d"}`. `at_once` calls can go together on top of the pace, so `calls` plus `at_once` must stay within the site's limit: `7/m` and 3 for a site that allows 10 a minute. Without one it is 10 a minute, 5 at once. `daily` is optional |
-| `variables` | Any field a person must fill in: a key, a password, a cookie, or what differs by site |
-| `sign_in` | `["form"]` for a user name and password. Leave it out for a key |
-| `session_cookie` | With a form: the cookie that proves the sign-in worked |
-| `link_access` | Keys the site itself puts in its links as `name=value`. List the names |
-| `plain_params` | Parameters in links that are no secret, like `id` |
-| `search` | What the site can be searched for: `["film", "show"]`, or one of them |
-| `categories` | The site's categories, each `film` or `show`: `{"12": "film", "15": "show"}`. List only films and shows |
-| `hosts` | Other hosts the site uses, like `api.harbor.example`. Names only. The host of `url` is always allowed |
-| `added_dub` | A language the site dubs into while it keeps the original audio, like `hungarian`. Most sites need none |
-| `hit_and_run_threshold` | A share like `"10%"`. See [Hit and Run](#hit-and-run-seeding-and-freeleech) |
+The contract's `header` describes every field. What it does not say:
 
-A field with any other name is refused.
-
-An Adapter may declare any field it needs. Each entry of `variables` is one field on the Tracker's page, with `label` as its name and `help` behind its question mark. The script reads a secret one with `access("api_key")`, and any other with `feed.variables.key_header`. Two examples:
-
-```json
-{"name": "api_key", "label": "API Key", "secret": true, "help": "On the site, under your profile."}
-{"name": "key_header", "label": "Key Header Name", "help": "The header the site reads its key from.", "example": "X-Api-Key"}
-```
-
-`name` is lowercase letters, digits and `_`. A value the site can tell by itself, such as which ids it searches by, is `found`: no page asks for it ([docs/adapters.md](docs/adapters.md#2-write-the-adapter)). A plain variable (no `secret`) needs a `default`, `choices`, `optional: true`, or an `example`. All values are text. A Tracker's own field names, such as `url`, `name` and `enabled`, cannot be used.
+- `url` ends with `/`.
+- `at_once` calls can go together on top of the pace. So `calls` plus `at_once` must stay within the site's limit: `{"calls": "7/m", "at_once": 3}` for a site that allows 10 a minute.
+- `categories` holds only films and shows, by the site's own number or word: `{"12": "film", "15": "show"}`.
+- Each entry of `variables` is one field on the Tracker's page. The script reads a secret one with `access("api_key")`, and any other with `feed.variables.key_header`. A Tracker's own field names, such as `url`, `name` and `enabled`, cannot be used.
 
 ### The functions
 
-Each takes exactly one argument. Name it as you like.
+Each takes exactly one argument. Name it as you like. The contract's `functions` lists what is in it.
 
-**`feed_request(feed)`** is always needed. It returns the request for the newest torrents, newest first, without search words.
+**`feed_request(feed)`** is always needed. It returns the request for the newest torrents, newest first, without search words. Build every request from `feed.url`, never from a fixed address.
 
-| `feed.` | |
-|---|---|
-| `url` | The Tracker's address. Build every request from it, never from a fixed address |
-| `next` | `()` for the first page. Later, whatever `parse` gave as `next` |
-| `categories` | The keys of the header's `categories`, as a list |
-| `variables` | The Tracker's values by name. A secret one is a marker, an optional one that is not set is `()` |
+**`search_request(query)`** is needed when `search` lists a kind.
 
-**`search_request(query)`** is needed when `search` lists a kind. It gets the same four, and:
+- `query.name` is ready to search: accents, apostrophes and other marks are gone, and `&` is `and`.
+- No `number` means the whole season.
+- `air_date` and `absolute` replace `season` and `number`.
+- An empty `categories` means: search everything.
+- Search a film by an id if the site can, else by name and year. Search a show by name and `episode_tag(query)`, which gives words like `S02E05`.
 
-| `query.` | |
-|---|---|
-| `kind` | `"film"` or `"show"` |
-| `name`, `year` | The name is ready to search: accents, apostrophes and other marks are gone, and `&` is `and`. `year` can be `()` |
-| `ids.imdb_id`, `ids.tmdb_id`, `ids.tvdb_id` | Text like `"tt0000001"`, and two whole numbers. Each can be `()` |
-| `season`, `number` | A show's season and episode. No `number` means the whole season |
-| `air_date`, `absolute` | A daily show's date `"2026-12-23"`, or an anime's running number. Then these replace `season` and `number` |
-| `categories` | Only the categories of this kind. An empty list means: search everything |
-| `site_categories` | All of them |
-
-`episode_tag(query)` turns the last few into the words a torrent's name has: `S02E05`, `S02`, `2026 12 23`, `03`, or `()` for a film. Search a film by an id if the site can, else by name and year. Search a show by name and `episode_tag`.
-
-**`parse(response)`** is always needed. It reads the answer to either request.
-
-| `response.` | |
-|---|---|
-| `status` | A number. Redirects are not followed: you get the 302 |
-| `url` | The address asked, as you wrote it: a key in it is still its marker |
-| `headers` | By lowercase name: `response.headers.location`, `response.headers["content-type"]`. A `set-cookie` reads `<set-cookie>` |
-| `body` | Text, at most 4 MB. Empty for a redirect |
-| `state` | What your request put in `state` |
-| `received_at` | When the answer came, like `"2026-12-23T12:05:00Z"` |
-| `variables` | As above |
-
-It returns `#{ listings: [...], next: ... }`, or [throws](#when-the-site-says-no).
+**`parse(response)`** is always needed. It reads the answer to either request, and returns `#{ listings: [...], next: ... }` or [throws](#when-the-site-says-no).
 
 **`login(sign_in)`** is needed for a form. See [below](#a-site-with-a-sign-in-form).
 
@@ -296,12 +244,11 @@ It returns `#{ listings: [...], next: ... }`, or [throws](#when-the-site-says-no
 - `url(base, path, map)` joins with one `/` and encodes the values. A `()` value is left out. A path that starts with `/` is added to `base` too: if the site lives in a folder, like `https://harbor.example/club/`, cut that folder from the links and form addresses you read on its pages, or write `url(base, "sign-in/check")` yourself.
 - A map holds each name once. For a parameter that repeats, like `cat[]=1&cat[]=2`, write it into the path yourself. `url` then adds the rest with `&`. Some sites take a list in one value, like `cat=1,2`.
 - Set `terms` to the words or id you search for. A person sees them when a search finds nothing. For a film, Bowerbird asks a second time by name if the search by id finds nothing, but only when the two `terms` differ.
-- A request may go only to the host of the Tracker's `url` and to `hosts`, over https. Plain http or another port works only if the Tracker's `url` has it. A key goes to the Tracker's host only at the scheme and port of its `url`.
-- Bowerbird sets the headers `host`, `content-length`, `transfer-encoding` and `connection`. A request that sets one is refused.
+- A request may go only to the Tracker's host and to `hosts`, and Bowerbird sets some headers itself: [the rules](docs/adapters.md#what-bowerbird-holds-every-adapter-to).
 
 ### Keys and Secrets
 
-Write `access("api_key")` where the key belongs: in the URL, a header, `form` or `json`. It gives a marker, `⟦access:api_key⟧`. Bowerbird puts the real value in as the request leaves. In the answer, it turns every copy of the value back into the marker before `parse` and `login` read it. So you never see a key, and cannot leak one.
+Write `access("api_key")` where the key belongs: in the URL, a header, `form` or `json`. It gives a marker, `⟦access:api_key⟧`. Bowerbird swaps it for the real value as the request leaves, and back in the answer. So you never see a key, and cannot leak one.
 
 A link to a torrent file often holds a key. There are four cases:
 
@@ -312,9 +259,9 @@ A link to a torrent file often holds a key. There are four cases:
 | `/get?id=4411`, and the cookie is enough | Nothing more. The cookie goes with the link too |
 | `/get?id=4411`, and the site wants the key in a header, like `X-Api-Key` | Nothing more. Each header of `feed_request` that holds an `access(...)` goes with the link too, as long as the link holds none. Other headers do not |
 
-In every link, each parameter after `?` must be a marker or be named in `plain_params`. Any other is taken for a key you missed, and the torrent is dropped as `bad_link`. Put `id` and the like in `plain_params`. Never put a key's name there. Copy a parameter you do not understand, like `v=2`, from the page's own link.
+In a link, each parameter after `?` that is not a marker must be named in `plain_params`, or the torrent is dropped as `bad_link`. Put `id` and the like there, never a key's name. Copy a parameter you do not understand, like `v=2`, from the page's own link.
 
-One Secret is left as it is in what your script reads: the user name, in the variable called `username`. It is often a common word, like `max`, that torrent names hold too. So always call that variable `username`. `indexer_response` still shows the user name as its marker, in names too, and so does a page you keep.
+Always call the user name's variable `username`. [Its value alone stays readable](docs/adapters.md#2-write-the-adapter) to your script, because torrent names can hold the same word.
 
 ### A site with a sign-in form
 
@@ -332,7 +279,7 @@ In `parse`, a page for strangers must throw `signed_out(...)`. Bowerbird then si
 
 **A refused sign-in is held.** Bowerbird then sends no other for this id, and each try answers the same error again. `sign_in_hold_clear` ends the hold, but only for a saved Tracker. A changed user name or password ends it too. So before the first live sign-in, check `login` on the saved form page with `adapter_check` ([step 3](#check-on-saved-pages-first)), and look closely at the names of the fields. If your script was wrong and the password was right, fix the script, save the Tracker switched off ([step 4](#step-4-save-it)), then clear the hold.
 
-Bowerbird also signs in at most 3 times a day, besides the first after a start. One sign-in serves all your tests, as long as the same id, address and password are used.
+Bowerbird also signs in only [a few times a day](docs/adapters.md#what-bowerbird-holds-every-adapter-to). One sign-in serves all your tests, as long as the same id, address and password are used.
 
 ### A site where only a person can sign in
 
@@ -369,7 +316,7 @@ A cookie expires. In `parse`, the page for strangers must throw `signed_out`:
 throw signed_out("the cookie has expired");
 ```
 
-They then see a Warning with the Tracker's name and `Unauthorized`. The name opens the Tracker's page in Settings > Trackers. They paste the new value into Cookie and press Connect, which saves and tries it at once. If it works, the Warning closes.
+They then see a Warning with the Tracker's name and `Unauthorized`. The name opens the Tracker's page in Settings > Trackers. They paste the new value into Cookie, press Connect to test it, then press Save. Connect saves nothing. Once Bowerbird has read the site with the new cookie, the Warning closes.
 
 Tell the person this when you add the Tracker, and that signing out in the browser often ends the cookie too.
 
@@ -411,47 +358,22 @@ There is no file, no network, no clock, no `eval`, no `import` and no `sleep`. E
 
 ### What Bowerbird adds to Rhai
 
-| Function | Gives |
-|---|---|
-| `response.json()` | The body as maps and arrays |
-| `response.html()` | The body as a tree, repaired as a browser does |
-| `node.select("tr.row")` | All matching elements below `node` |
-| `node.first("a.name")` | The first, or `()` |
-| `node.text()`, `node.text("td.size")` | Its text with the spaces tidied (a hard space becomes a plain one), or that of the first match, or `()` |
-| `node.attr("href")`, `node.attr("a.name", "href")` | An attribute, or that of the first match, or `()` |
-| `size("1.46 GiB")` | Bytes. Reads `700 MB`, `1,4 Go`, `1,234.5 GB` and `123456` too. `()` for anything else. A lone comma or dot is the decimal mark: `1,204 MB` is 1.204 MB. If the site means 1204 MB, remove the comma first. `MB` counts in thousands and `MiB` in 1024s. If the site writes `MB` but its torrent page shows a bigger number of bytes, replace the unit first |
-| `number(" 12 ")` | A whole number, or `()`. Reads `1,204` and `1 204` too, but not `1.204`, which may be a decimal |
-| `date(text, format)`, `date(text, format, zone)` | See [Dates](#dates) |
-| `response.ago("2 hours ago")` | The date that long before the answer came. See [Dates](#dates) |
-| `from_unix(1797129580)` | A date from Unix seconds. Text needs `number()` first |
-| `regex_match(text, regex)` | `true` or `false` |
-| `regex_captures(text, regex)` | `[whole match, group 1, ...]`, or `()` for no match |
-| `url(...)`, `url_encode(text)` | Addresses |
-| `access(name)`, `episode_tag(query)` | See above |
+The contract's `host_functions` lists them all. What to watch for:
 
-A selector is a tag, `.class`, `#id`, `[attr]`, `[attr=v]`, `[attr^=v]`, `[attr$=v]` or `[attr*=v]`, joined by a space or `>`, with `,` between choices. There is no `:nth-child` and no `+`. For the third column, use `row.select("td")[2]`.
-
-XML has no function of its own. The shipped `torznab` Adapter shows how to read it with `html()`.
+- **`size()` takes a lone comma or dot for the decimal mark.** `1,204 MB` is 1.204 MB. If the site means 1204 MB, remove the comma first.
+- **`size()` counts `MB` in thousands and `MiB` in 1024s.** If the site writes `MB` but its torrent page shows a bigger number of bytes, replace `MB` with `MiB` first.
+- **A selector has no `:nth-child` and no `+`.** For the third column, use `row.select("td")[2]`.
+- **XML has no function of its own.** The shipped `torznab` Adapter shows how to read it with `html()`.
 
 ### What `parse` returns
 
-One map per torrent. Leave out, or set to `()`, what the site does not say. Never guess a value.
+One map per torrent. The contract lists its fields under the output of `parse`. Leave out, or set to `()`, what the site does not say. Never guess a value.
 
-| Field | |
-|---|---|
-| `name` | The full name. Needed. Lists often cut it short: look for the whole one in a `title` attribute |
-| `link` | The full address of the torrent file, or a magnet. Needed |
-| `published_at` | When it was uploaded. Needed on the newest list. One in the future becomes now |
-| `site_id` | The site's number for it. Always give it if there is one |
-| `bytes` | The size, a whole number above 0. Use `size()` |
-| `seeders`, `leechers` | Whole numbers. `0` means none, `()` means unknown. If the site counts both together, subtract |
-| `ids` | `#{ imdb_id: "tt0000001", tmdb_id: 1, tvdb_id: 1 }`, any of them. They help Bowerbird match the right film or show |
-| `info_url` | The torrent's page on the site. Left out unless it is on the Tracker's host or one in `hosts` |
-| `info_hash` | 40 hex digits. If the torrent file turns out to have another, it is refused |
-| `category` | The site's own category, as text |
-| `language` | The audio language, only if the *category* states it, like `"hungarian"`. `"not_english"` for a category that says only that |
-
-Any other field fails the whole page. That includes `freeleech`.
+- `name` and `link` are always needed, and `published_at` on the newest list.
+- Lists often cut the name short. Look for the whole one in a `title` attribute.
+- Always give `site_id` if the site has a number for the torrent.
+- If the site counts seeders and leechers together, subtract.
+- Any other field fails the whole page. That includes `freeleech`.
 
 A size with other text around it needs a regex first.
 
@@ -495,14 +417,7 @@ All text between must match exactly. `GMT` and `UTC` are plain text: write them 
 
 ### When the site says no
 
-`parse` and `login` throw one of four failures. The right one decides what Bowerbird does next, so choose with care. A message is cut to 300 characters: give the site's own short words, never a whole page.
-
-| Throw | When | Bowerbird then |
-|---|---|---|
-| `signed_out("...")` | A refused key, an expired cookie, or the sign-in page came in place of the list | Signs in again once, if there is a form. Else warns the person |
-| `site_said("...")` | The site's own error: maintenance, too many calls | Tries again at the next check |
-| `changed("...")` | The page is not in the form you expect | Warns the person that the Adapter needs work |
-| `challenge("...")` | A CAPTCHA, a code, a browser check | Stops and warns the person |
+`parse` and `login` throw `signed_out`, `site_said`, `changed` or `challenge`. The right one decides what Bowerbird does next, so choose with care: the contract's `failures` says when to throw each. Give the site's own short words as the message, never a whole page.
 
 The usual start of `parse`:
 
@@ -893,28 +808,17 @@ A plan's answer has `"plan": true`. Without it, and with no `errors`, the save w
 
 ### Keep a few pages
 
-Keep three or four pages with the Adapter: the newest list, an empty search, the page for strangers. When the site changes one day, the next agent can test a fix on them. Bowerbird also checks them at every save of the Adapter.
+Keep three or four pages with the Adapter, through [`adapter_fixture_keep`](docs/adapters.md#keep-fixtures): the newest list, an empty search, the page for strangers. When the site changes one day, the next agent can test a fix on them. Bowerbird also checks them at every save of the Adapter.
 
-```json
-{
-  "adapter": "harbor",
-  "name": "feed",
-  "expect": {"at_least": 2},
-  "from": {"recent": {"indexer_id": "harbor", "index": 0}}
-}
-```
+Take out the person's user name and anything else private first. Only the rows matter, so you can cut the rest of the page away.
 
-`index` is the place in `indexer_response`, 0 the newest. `expect` is `{"at_least": <listings>}` or `{"failure": "signed_out"}`. Leave it out for an empty search. In place of `recent`, `"response": {"function": ..., "response": ...}` takes a page you wrote yourself.
-
-A page can hold a key that Bowerbird does not know. So `adapter_fixture_keep` refuses a page with a cookie, or with 16 or more letters and digits in a row, and says where. Replace each with `SCRUBBED` and send the page as `response`. Take out the person's user name and anything else private too. A marker, `⟦access:...⟧`, can stay. Only the rows matter, so you can cut the rest of the page away.
-
-Then `adapter_check` with `{"id": "harbor"}` runs all of them. It should pass. `fixtures_run` says how many pages it ran on, and `total` counts the problems.
+Then `adapter_check` with `{"id": "harbor"}` runs all of them. It should pass.
 
 ### Switch it on
 
 Send the Tracker's item again, whole, with `"enabled": true`. An item is always replaced whole: `config_list` with `{"kind": "tracker"}` gives you the saved one to change. Secrets stay as they are, so leave `secrets` out.
 
-From now on Bowerbird reads the newest list about every 15 minutes. The first good read also starts one search, on this site, for each film and show that is missing in the library. They go one a minute, under the rate limit. Tell the person this before you switch it on. `"check_new_releases": false` on the Tracker turns both off.
+From now on Bowerbird reads the newest list about every 15 minutes. The first good read also starts one search, on this site, for each film and each season that is missing in the library. They go one a minute, under the rate limit. Tell the person this before you switch it on. `"check_new_releases": false` on the Tracker turns both off.
 
 After a minute, look at the result:
 
@@ -934,7 +838,7 @@ After a minute, look at the result:
 1. `indexer_response` shows what the site answers now. After a restart, first call `indexer_test` once.
 2. `adapter_contract` with `{"adapter": "<id>"}` gives the Adapter as `item`.
 3. Fix it. `adapter_check` with both `id` and `adapter` runs your version on the pages that were kept. Add the new page in `responses`.
-4. `settings_save` with the whole item. The save is refused while a kept page fails and a Tracker that is on uses the Adapter. If the site has really changed, keep the new page under the old one's name first. If you add a host, the save must give the Tracker's keys again in `secrets`.
+4. `settings_save` with the whole item. The save is refused while a kept page fails and a Tracker that is on uses the Adapter. If the site has really changed, keep the new page under the old one's name first. If you add a host, [give the Tracker's keys again](docs/adapters.md#what-a-save-checks) in `secrets`.
 
 To remove a Tracker, save it with `"item": null`. Its Secrets go with it.
 
@@ -942,7 +846,7 @@ To remove a Tracker, save it with `"item": null`. Its Secrets go with it.
 
 - The rules of the site forbid automatic access.
 - The site shows a browser check, or ties its cookie to one: the cookie works in the browser and not in Bowerbird.
-- The site asks for a CAPTCHA or a code at every sign-in, and [a cookie from the person's browser](#a-site-where-only-a-person-can-sign-in) does not work, or the rules forbid it. If it is asked only once, or the person can turn it off for their account, they do that in their browser. Then `sign_in_hold_clear` lets Bowerbird try again.
+- The site asks for a CAPTCHA or a code at every sign-in, and [a cookie from the person's browser](#a-site-where-only-a-person-can-sign-in) does not work, or the rules forbid it. If it is asked only once, or can be turned off for the account, the person does that in their browser. Then call `sign_in_hold_clear`.
 - The page is empty without JavaScript. First look in the page for the address its script calls: that is often a JSON API, which is easier to read than HTML.
 - The key or cookie is worked out by a script on the page, anew for each request.
 - The site has no list of its newest torrents. Every Adapter needs one.

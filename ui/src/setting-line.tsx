@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { FieldError } from "./fields";
 
-export function SettingLine({ label, changed, error, actions, children }: { label?: ReactNode; /** Edited, not saved. */ changed?: boolean; /** Why the last save refused it. */ error?: string; actions?: ReactNode; children?: ReactNode }) {
+export function SettingLine({ label, changed, error, actions, children }: { label?: ReactNode; /** Edited, not saved. */ changed?: boolean; /** Why a save refuses it. */ error?: string; actions?: ReactNode; children?: ReactNode }) {
   return (
     <div className={`setting-line${changed ? " changed" : ""}`}>
       {label && <span className="setting-line-name type-control">{label}</span>}

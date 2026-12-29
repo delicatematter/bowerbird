@@ -17,9 +17,6 @@ export type Submit = keyof typeof DONE_LABEL | Adds;
 
 export const isAdd = (submit: Submit): submit is Adds => submit.startsWith("Add ");
 
-/** What a save answers: whether it worked, or that it was refused, with why where no field on the page says it. */
-export type Outcome = boolean | { refused: ReactNode };
-
 /**
  * Asked before a save: false stops there with nothing sent, "refused" with the cross of a refused save. The button reads
  * Checking… until `shown`: what it asks is on the page.
@@ -30,7 +27,7 @@ export type Saving = {
   /** Unset at rest; a refusal's cross stays until the next save. */
   now?: "checking" | "running" | Asked;
   /** `before` is asked first. */
-  run: (work: () => Promise<Outcome>, before?: Before) => Promise<void>;
+  run: (work: () => Promise<boolean>, before?: Before) => Promise<void>;
 };
 
 /** One save's state, for every button that sends it. */
@@ -51,12 +48,9 @@ export function useSaving(): Saving {
     }
     clearTimeout(timer.current);
     setNow("running");
-    const outcome = await work().catch(() => false as const);
-    if (outcome !== true) {
-      setNow({ ok: false, reason: outcome ? outcome.refused : undefined });
-      return;
-    }
-    setNow({ ok: true });
+    const saved = await work().catch(() => false);
+    setNow({ ok: saved });
+    if (!saved) return;
     timer.current = setTimeout(() => setNow(undefined), CHECK_MS);
   };
   return { now, run };
@@ -75,7 +69,7 @@ export function SaveButton(props: {
   /** It cannot save the change made: its tooltip says why. */
   off?: Off;
   before?: Before;
-  onSave?: () => Promise<Outcome>;
+  onSave?: () => Promise<boolean>;
 }) {
   const { submit = "Save", saving, onSave } = props;
   const { now } = saving;
@@ -118,7 +112,7 @@ export function SaveCancel(props: {
   idle?: boolean;
   off?: Off;
   before?: Before;
-  onSave?: () => Promise<Outcome>;
+  onSave?: () => Promise<boolean>;
   onCancel: () => void;
   className?: string;
   children?: ReactNode;

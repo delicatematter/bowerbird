@@ -1520,6 +1520,10 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
     given: (key) => (key === DOWNLOAD_FOLDER ? downloads !== "" : undefined),
     ...lookup,
     errorOf: (key) => lookup.errorOf(key) ?? (key === "path" ? overlaps : key === DOWNLOAD_FOLDER ? downloadOverlaps : undefined),
+    example: ({ key }) => {
+      const asked = key === "path" ? folderAsked(folder, checks[folder], savedHere) : key === DOWNLOAD_FOLDER ? downloadsAsked(downloads, downloadCheck.fresh[downloads], copied) : undefined;
+      return typeof asked === "object" && !asked.ok && asked.reason ? <FieldError aside>{asked.reason}</FieldError> : undefined;
+    },
     input: (input) =>
       input.field.key === "path" ? (
         <>

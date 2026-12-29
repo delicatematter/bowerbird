@@ -1,6 +1,6 @@
 # Deluge answers
 
-Every file under `recorded-2.2.0/` was recorded from the real Deluge 2.2.0 (libtorrent 2.0.13), then put through the Fixture scrubber: `cargo run -p bowerbird-http --features testing --example scrub -- crates/bowerbird-indexers/tests/fixtures/deluge/recorded-2.2.0 <answer.json>...`.
+Every file under `recorded-2.2.0/` was recorded from the real Deluge 2.2.0 (libtorrent 2.0.13), then put through the Fixture scrubber ([how](../README.md#record-an-answer)).
 
 Deluge containers of 2.2.0, 2.1.1 and 2.0.5 stood on a private Docker network with DHT, PeX and LSD off in each. A small announce server on the same machine named each to the others. The torrents were random bytes, and the fetching side had a speed limit.
 
@@ -30,14 +30,4 @@ Seen on 2.2.0 and 2.1.1, for a torrent added over files another one seeds:
 - Restarted during the check, Deluge (seen on 2.2.0) checks again and then seeds or downloads, no longer paused. A peer gave it the missing piece, and it wrote that into the file. With `max_download_speed` at 1/1024 (KiB a second) it wrote nothing in 45 seconds. 0 is no limit.
 - With each `file_priorities` at 0 it fetches nothing either, but once they are 4 again each file has a new date.
 
-`tests/deluge_live.rs` runs the client against such a Deluge with its Label plugin on. It is ignored by default:
-
-```
-BOWERBIRD_LIVE_DELUGE_URL=http://127.0.0.1:34941 \
-BOWERBIRD_LIVE_DELUGE_PASSWORD=… \
-BOWERBIRD_LIVE_DELUGE_FOLDER=/downloads \
-BOWERBIRD_LIVE_DELUGE_FOLDER_HERE=/path/mounted/at/downloads \
-cargo test -p bowerbird-indexers --test deluge_live -- --ignored
-```
-
-It adds with the labels `bowerbird-live` and `bowerbird-live-other` and tries one wrong password. Never point it at a Deluge in use.
+[How to run the live test](../README.md#run-a-live-test). Turn the Label plugin on first. There is no `USERNAME`.

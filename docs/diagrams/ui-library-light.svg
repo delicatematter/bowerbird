@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 760" width="880" height="760" role="img" aria-label="A Title on the Library or Wants opens the Title&#x27;s page. So does a search result that Bowerbird holds or wants; any other result opens the add dialog, which adds a Want. On the page every edit waits in a draft. Preview asks the server for the plan. A refused plan goes back to the draft with its reasons. A good plan lists what will be done, and Save does all of it or none.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 760" width="880" height="760" role="img" aria-label="A Title on the Library or Wants opens the Title&#x27;s page. So does a search result that Bowerbird holds or wants; any other result opens the add dialog, which adds a Want. On the page every edit waits in a draft. Each edit asks the server whether it can be saved, and a refused one says why under its line and holds Save. A save that deletes files asks first. Save does all of it or none.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -44,16 +44,16 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="455" y="284.5" class="t" text-anchor="middle">Profile, seasons, Release,</text>
 <text x="455" y="298.5" class="t" text-anchor="middle">Move, Change match, Delete</text>
 <rect x="330" y="350" width="250" height="46" rx="2" class="b"/>
-<text x="455" y="368.5" class="n" text-anchor="middle">Preview</text>
-<text x="455" y="384.5" class="t" text-anchor="middle">asks title_update for its plan</text>
+<text x="455" y="368.5" class="n" text-anchor="middle">each edit</text>
+<text x="455" y="384.5" class="t" text-anchor="middle">asks title_update for a plan</text>
 <path d="M455,310L455,348" class="l" marker-end="url(#a)"/>
 <rect x="330" y="440" width="250" height="60" rx="2" class="b"/>
-<text x="455" y="458.5" class="n" text-anchor="middle">plan stands?</text>
+<text x="455" y="458.5" class="n" text-anchor="middle">can it be saved?</text>
 <text x="455" y="474.5" class="t" text-anchor="middle">the server judges</text>
 <text x="455" y="488.5" class="t" text-anchor="middle">the edits together</text>
 <path d="M455,396L455,438" class="l" marker-end="url(#a)"/>
 <rect x="650" y="440" width="194" height="60" rx="2" class="b"/>
-<text x="747" y="458.5" class="n" text-anchor="middle">not saved</text>
+<text x="747" y="458.5" class="n" text-anchor="middle">Save is off</text>
 <text x="747" y="474.5" class="t" text-anchor="middle">each reason stands</text>
 <text x="747" y="488.5" class="t" text-anchor="middle">under its line</text>
 <path d="M580,470L648,470" class="l r"/>
@@ -62,9 +62,9 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M747,440L747,280L582,280" class="l" marker-end="url(#a)"/>
 <text x="596" y="273" class="t">back to the draft</text>
 <rect x="290" y="580" width="330" height="60" rx="2" class="b"/>
-<text x="455" y="598.5" class="n" text-anchor="middle">list of what will be done</text>
-<text x="455" y="614.5" class="t" text-anchor="middle">searches, downloads, moves,</text>
-<text x="455" y="628.5" class="t" text-anchor="middle">deletes, stops, settings</text>
+<text x="455" y="598.5" class="n" text-anchor="middle">files to delete?</text>
+<text x="455" y="614.5" class="t" text-anchor="middle">asks first, and names them;</text>
+<text x="455" y="628.5" class="t" text-anchor="middle">every other save goes at once</text>
 <path d="M455,500L455,578" class="l g" marker-end="url(#g)"/>
 <text x="463" y="564" class="t">yes</text>
 <rect x="290" y="690" width="330" height="46" rx="2" class="b"/>
