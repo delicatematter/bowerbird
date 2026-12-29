@@ -520,7 +520,10 @@ mod tests {
                 by: "user_a".into(),
                 want,
             },
-            Event::WarningClosed { warning },
+            Event::WarningClosed {
+                warning,
+                saved: None,
+            },
         ]
     }
 
@@ -566,7 +569,7 @@ mod tests {
             .unwrap();
         let dune = title("Dune");
         let mut events = about(&described(&dune)).to_vec();
-        let Event::WarningClosed { warning } = &events[2] else {
+        let Event::WarningClosed { warning, .. } = &events[2] else {
             unreachable!()
         };
         let alien = title("Alien");

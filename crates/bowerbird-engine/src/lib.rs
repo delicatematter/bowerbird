@@ -77,3 +77,4 @@ pub use task::{
     OWN, Task, TaskAdded, TaskChange, TaskListInput, TaskListOutput, TaskState, first_searches,
 };
 pub use tuning::{Estimate, Replacement, Tuning, TuningWork};
+pub use webhook_task::cancel_dropped as cancel_dropped_webhooks;

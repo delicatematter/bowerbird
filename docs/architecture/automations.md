@@ -76,7 +76,7 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 **Revisit if:** a receiver that is gone for good keeps too many waiting.
 
 ### A receiver that fails changes nothing
-**Chose:** the failure is its own Warning, `webhook_failed`, and the Automation's last run reads it from there while it is open. A later webhook that is sent closes it, and so does a save.
+**Chose:** the failure is its own Warning, `webhook_failed`, and the Automation's last run reads it from there while it is open. A later webhook that is sent closes it, and so does a save, which `warning.closed` then names with the webhooks it dropped.
 **Over:** a list of deliveries; sharing `automation_failed`, which a webhook that is sent must not close.
 **Because:** a person looks in one place for why an Automation did not work.
 

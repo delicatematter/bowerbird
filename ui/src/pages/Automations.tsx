@@ -1,7 +1,7 @@
 // Settings > Automations: each in the order they run.
 import { useEffect, useRef, useState } from "react";
 import { call } from "../api";
-import { ACTIONS, AUTOMATION, automationPage, filledAutomation, importedFrom, inRunOrder, movedAutomations, NEW, opensIn, outcomeOf, TRIGGER_WORDS, trimmedForm, type Automation, type AutomationOf } from "../automations";
+import { ACTIONS, AUTOMATION, automationPage, filledAutomation, importedFrom, inRunOrder, movedAutomations, NEW, opensIn, orderSave, outcomeOf, TRIGGER_WORDS, trimmedForm, type Automation, type AutomationOf } from "../automations";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ColumnTable, type Columns } from "../columns";
 import { Empty, ErrorBox, ItemTrouble, Loading, readBack, Spinner, toOperationError, useLoad, When, type Loaded } from "../common";
@@ -12,7 +12,7 @@ import { PageHead } from "../page-head";
 import { Link, navigate, useCarried } from "../router";
 import { RuleIf, RuleThen } from "../rule-words";
 import { SavedCheckbox } from "../saved-checkbox";
-import { saveSettings } from "../settings-save";
+import { lastWins, saveSettings } from "../settings-save";
 import { TableRow } from "../table-row";
 import { useNames, type Names } from "../tracker-names";
 import type { AutomationListOutput, ConfigListOutput, Item, LastRun, OperationError, Trigger } from "../types";
@@ -97,9 +97,9 @@ export function Automations() {
   const loaded = useAutomationItems();
   const ran = useLastRuns();
   const [failed, setFailed] = useState<OperationError>();
-  // A move shows at once; saves go one after another, so a quick second move builds on the first.
+  // A move shows at once, before it is saved.
   const [sent, setSent] = useState<Record<string, unknown>>({});
-  const queue = useRef<{ last: Promise<unknown>; waiting: number }>({ last: Promise.resolve(), waiting: 0 });
+  const saveOrder = useRef(lastWins((now: AutomationOf[], was) => saveSettings(orderSave(now, was)), readBack));
   const [moving, setMoving] = useState<Moved & { id: string }>();
 
   const items = loaded.status === "ready" ? itemsOf(loaded.value) : [];
@@ -108,20 +108,15 @@ export function Automations() {
   const runs = new Map(ran.status === "ready" ? ran.value.automations.map((one) => [one.id, one.last_run]) : []);
 
   const move = (id: string, by: -1 | 1) => {
-    const changed = movedAutomations(automations, id, by);
-    if (changed.length === 0) return undefined;
+    const moved = movedAutomations(automations, id, by);
+    if (!moved) return undefined;
     return () => {
       setFailed(undefined);
-      setSent((now) => ({ ...now, ...Object.fromEntries(changed.map((one) => [one.id, one.automation])) }));
+      setSent(Object.fromEntries(moved.map((one) => [one.id, one.automation])));
       setMoving((last) => ({ id, by, n: (last?.n ?? 0) + 1 }));
-      const config = changed.map((one) => ({ kind: AUTOMATION, id: one.id, item: one.automation, was: automations.find((other) => other.id === one.id)?.automation }));
-      queue.current.waiting++;
-      queue.current.last = queue.current.last
-        .then(() => saveSettings({ config }))
-        .then(readBack, (error: unknown) => setFailed(toOperationError(error)))
-        .finally(() => {
-          if (--queue.current.waiting === 0) setSent({});
-        });
+      saveOrder.current(moved, automations)
+        .catch((error: unknown) => setFailed(toOperationError(error)))
+        .finally(() => setSent({}));
     };
   };
 

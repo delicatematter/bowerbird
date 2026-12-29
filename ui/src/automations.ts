@@ -3,7 +3,7 @@
 import { same } from "./draft.ts";
 import { addedAndRemoved, conditionsWhole, factInfo, filledRule, renumbered, trimmed, type Rule } from "./conditions.ts";
 import { REQUIRED } from "./words.ts";
-import type { Action, ScriptError, Trigger, WebhookRequest } from "./types";
+import type { Action, ScriptError, SettingsSaveInput, Trigger, WebhookRequest } from "./types";
 
 export const AUTOMATION = "automation";
 
@@ -71,14 +71,20 @@ export function filledAutomation(item: object): Automation {
 export const inRunOrder = (all: AutomationOf[]): AutomationOf[] =>
   [...all].sort((a, b) => (a.automation.priority ?? 0) - (b.automation.priority ?? 0) || (a.id < b.id ? -1 : 1));
 
-/** The Automations a move of `id` one place changes, each with its new priority; none where it cannot move. */
-export function movedAutomations(all: AutomationOf[], id: string, by: -1 | 1): AutomationOf[] {
+/** Every Automation after a move of `id` one place; undefined where it cannot move. */
+export function movedAutomations(all: AutomationOf[], id: string, by: -1 | 1): AutomationOf[] | undefined {
   const changed = renumbered(inRunOrder(all).map((one) => ({ id: one.id, priority: one.automation.priority })), id, by);
-  return all.flatMap((one) => {
-    const priority = changed.get(one.id);
-    return priority === undefined ? [] : [{ id: one.id, automation: { ...one.automation, priority } }];
-  });
+  if (changed.size === 0) return undefined;
+  return all.map((one) => ({ id: one.id, automation: { ...one.automation, priority: changed.get(one.id) ?? one.automation.priority } }));
 }
+
+/** The save that makes the order `was` the order `now`. */
+export const orderSave = (now: AutomationOf[], was: AutomationOf[]): SettingsSaveInput => ({
+  config: now.flatMap(({ id, automation }) => {
+    const before = was.find((one) => one.id === id)?.automation;
+    return before?.priority === automation.priority ? [] : [{ kind: AUTOMATION, id, item: automation, was: before }];
+  }),
+});
 
 /** A new one's priority: after every other. */
 export const nextPriority = (all: AutomationOf[]) => 1 + Math.max(0, ...all.map(({ automation }) => automation.priority ?? 0));
@@ -108,9 +114,10 @@ export const trimmedForm = (form: AutomationForm): AutomationForm => ({ ...trimm
 /** Whether the server can make code of `form`. */
 export const makesCode = (form: AutomationForm | undefined): form is AutomationForm => form !== undefined && conditionsWhole(form);
 
+export const doesNothing = (form: Actions): boolean => !ACTION_NAMES.some((action) => doesAction(form, action));
+
 /** What a form needs before it is saved. */
-export const isWholeForm = (form: AutomationForm | undefined): boolean =>
-  makesCode(form) && addedAndRemoved(form).length === 0 && ACTION_NAMES.some((action) => doesAction(form, action));
+export const isWholeForm = (form: AutomationForm | undefined): boolean => makesCode(form) && addedAndRemoved(form).length === 0 && !doesNothing(form);
 
 // ---- The webhook
 

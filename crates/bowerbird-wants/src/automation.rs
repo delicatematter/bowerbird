@@ -11,7 +11,9 @@ use bowerbird_core::condition::{HeldFile, Known};
 use bowerbird_core::id::{AutomationId, TitleId, WebhookId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::{Event, LoggedEvent, Title, WarningKind, date};
+use bowerbird_core::{
+    Event, LoggedEvent, Title, WarningKind, WebhookSave, WebhookSaveChange, date,
+};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -76,23 +78,31 @@ pub fn write(
     automation: &Automation,
 ) -> Result<(), StoreError> {
     record::put(connection, "automation", "id", id.as_str(), automation)?;
-    drop_unaddressed(connection)?;
-    forgive(connection, id)
+    let change = match (automation.enabled, &automation.webhook) {
+        (false, _) => WebhookSaveChange::TurnedOff,
+        (true, None) => WebhookSaveChange::UrlRemoved,
+        (true, Some(_)) => WebhookSaveChange::Saved,
+    };
+    forgive(connection, id, change)
 }
 
-/// Closes both its Warnings.
-fn forgive(connection: &Connection, id: &AutomationId) -> Result<(), StoreError> {
-    for kind in [WarningKind::AutomationFailed, WarningKind::WebhookFailed] {
-        warning::automation_fixed(connection, kind, id)?;
-    }
+/// Drops the webhooks nobody sends any more, and closes both its Warnings.
+fn forgive(
+    connection: &Connection,
+    id: &AutomationId,
+    change: WebhookSaveChange,
+) -> Result<(), StoreError> {
+    let not_sent = drop_unaddressed(connection)?;
+    let saved = Some(WebhookSave { change, not_sent });
+    warning::automation_fixed(connection, WarningKind::AutomationFailed, id, None)?;
+    warning::automation_fixed(connection, WarningKind::WebhookFailed, id, saved)?;
     Ok(())
 }
 
 pub fn delete(connection: &Connection, id: &AutomationId) -> Result<(), StoreError> {
     record::delete(connection, "automation", "id", id.as_str())?;
     record::delete(connection, "automation_run", "id", id.as_str())?;
-    drop_unaddressed(connection)?;
-    forgive(connection, id)
+    forgive(connection, id, WebhookSaveChange::Deleted)
 }
 
 /// What `trigger` runs now.
@@ -147,15 +157,15 @@ pub struct DueWebhook {
     pub content: String,
 }
 
-/// Forgets the webhooks nobody sends any more: their Automation went, is off, or has no URL.
-fn drop_unaddressed(connection: &Connection) -> Result<(), StoreError> {
-    connection.execute(
+/// Forgets the webhooks nobody sends any more: their Automation went, is off, or has no URL. How
+/// many.
+fn drop_unaddressed(connection: &Connection) -> Result<usize, StoreError> {
+    Ok(connection.execute(
         "DELETE FROM webhook WHERE automation_id NOT IN
          (SELECT id FROM automation WHERE json_extract(body, '$.webhook') IS NOT NULL
           AND json_extract(body, '$.enabled'))",
         [],
-    )?;
-    Ok(())
+    )?)
 }
 
 fn keep_webhook(
@@ -258,7 +268,7 @@ pub fn webhook_tried(
     }
     let id = &tried.automation_id;
     let logged = match error {
-        None => warning::automation_fixed(&transaction, WarningKind::WebhookFailed, id)?,
+        None => warning::automation_fixed(&transaction, WarningKind::WebhookFailed, id, None)?,
         Some(error) => {
             let name = name(&transaction, id)?.unwrap_or_default();
             let kind = WarningKind::WebhookFailed;

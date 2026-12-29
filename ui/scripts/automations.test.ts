@@ -17,6 +17,7 @@ import {
   isWholeForm,
   makesCode,
   movedAutomations,
+  orderSave,
   needsUrl,
   nextPriority,
   opensIn,
@@ -184,8 +185,13 @@ test("a file with a value the server left out still reads", () => {
 test("a move swaps two in the order they run and renumbers the rest", () => {
   const all = [{ id: "b", automation: { ...family, priority: 0 } }, { id: "a", automation: { ...family, priority: 0 } }, { id: "c", automation: { ...family, priority: 7 } }];
   const moved = movedAutomations(all, "c", -1);
-  assert.deepEqual(inRunOrder(all.map((one) => moved.find(({ id }) => id === one.id) ?? one)).map((one) => one.id), ["a", "c", "b"]);
-  assert.deepEqual(movedAutomations(all, "a", -1), []);
+  assert.ok(moved);
+  assert.deepEqual(inRunOrder(moved).map((one) => one.id), ["a", "c", "b"]);
+  assert.equal(movedAutomations(all, "a", -1), undefined);
+  const saved = orderSave(moved, all).config ?? [];
+  assert.deepEqual(saved.map(({ id, item }) => [id, (item as Automation).priority]), [["b", 3], ["a", 1], ["c", 2]]);
+  assert.deepEqual(saved[0].was, all[0].automation);
+  assert.deepEqual(orderSave(moved, moved), { config: [] });
   assert.equal(nextPriority(all), 8);
 });
 

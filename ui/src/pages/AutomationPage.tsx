@@ -1,5 +1,5 @@
 // An Automation's own page at `/settings/automations/<id>`, or the add page: its form or its code, and a test of it.
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { call } from "../api";
 import {
   areWholeHeaders,
@@ -11,6 +11,7 @@ import {
   changedParts,
   codeState,
   countChanged,
+  doesNothing,
   errorLine,
   errorMarks,
   factsAt,
@@ -33,6 +34,7 @@ import {
   withHeaders,
   withTriggers,
   type Automation,
+  type AutomationForm as FormOf,
   type HeaderRow,
   type View,
 } from "../automations";
@@ -56,7 +58,7 @@ import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
 import { SourceEditor } from "../source-editor";
 import { TableRow } from "../table-row";
 import type { AutomationCheckInput, AutomationCheckOutput, Item, OperationError, SampleOutcome, SaveFieldError, ScriptError, SettingsSaveInput, Trigger } from "../types";
-import { REQUIRED, runErrors } from "../words";
+import { REQUIRED, runError, runErrors } from "../words";
 import { automationsOf, broughtAutomation, isNothing, itemsOf, LastRunAt, Outcome, useAutomationItems, useLastRuns } from "./Automations";
 import { RemovePageItem } from "./SettingsBlocks";
 import { Row } from "./automation-row";
@@ -221,7 +223,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
     }
   };
 
-  const refusals = [...(draft ? [] : (file?.errors ?? [])), ...errors];
+  const refusals = [...(draft ? [] : (file?.errors ?? [])), ...errors].map((error) => ({ ...error, message: runError(error.message) }));
   const errorsAt = (...fields: string[]) => refusals.filter((error) => fields.some((field) => error.field === field || error.field.startsWith(`${field}.`)));
   const placed = errorsAt("name", "triggers", "description", "code", "form.add", "form.add_facts", "form.remove", "form.webhook", "form.conditions", ...(shows ? ["webhook"] : []));
   const setForm = (change: Partial<Automation["form"]>) => edit({ ...automation, form: { ...form, ...change } });
@@ -267,7 +269,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                 </ButtonSecondary>
               )}
               {!adding && <ButtonSecondary onClick={() => download(`${id}.json`, automationFile(from))}>Export</ButtonSecondary>}
-              {!adding && <RemovePageItem kind={AUTOMATION} id={id} name={from.name} to={AUTOMATIONS_PATH} />}
+              {!adding && <RemovePageItem kind={AUTOMATION} id={id} name={from.name} to={AUTOMATIONS_PATH} text={from.webhook && "Waiting webhooks are not sent"} />}
             </>
           }
         />
@@ -300,11 +302,9 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                   <Conditions match={form.match} conditions={form.conditions ?? []} was={saved?.form?.conditions} facts={factsAt(triggers)} onChange={setForm} refusedAt={(at) => errorsAt(`form.conditions.${at}`)} />
                 </div>
               </Row>
-              <Row word="Then" wide changed={changed.actions || changed.url || changed.headers} errors={errorsAt("form.add", "form.add_facts", "form.remove", "form.webhook", "code")}>
-                <div className="rule-body">
-                  <RuleChanges key={drawn} rule={form} was={saved?.form} webhook={webhookFields(true)} onChange={setActions} />
-                </div>
-              </Row>
+              <ThenRow form={form} last={changes > 0 && automation.name.trim() !== "" && triggers.length > 0 && makesCode(form)} changed={changed.actions || changed.url || changed.headers} errors={errorsAt("form.add", "form.add_facts", "form.remove", "form.webhook", "code")}>
+                <RuleChanges key={drawn} rule={form} was={saved?.form} webhook={webhookFields(true)} onChange={setActions} />
+              </ThenRow>
               {changed.code && (
                 <Row word="Code" wide changed>
                   <s className="tone-pending">Edited</s>
@@ -382,6 +382,20 @@ function NameRow({ name, changed, errors, onChange }: { name: string; changed: b
   return (
     <Row word="Name" required changed={changed} errors={refused ? [{ message: refused }] : errors}>
       <input type="text" aria-label="Name" value={name} aria-invalid={!!refused || undefined} onBlur={leave} onChange={(event) => onChange(event.target.value)} />
+    </Row>
+  );
+}
+
+/** `last`: the rest of the form is filled in, so a missing action is said at once. */
+function ThenRow({ form, last, changed, errors, children }: { form: FormOf; last: boolean; changed: boolean; errors: Pick<SaveFieldError, "message">[]; children: ReactNode }) {
+  const missing = doesNothing(form) ? REQUIRED : undefined;
+  const [said, leave] = useRefusal(missing, form);
+  const refused = last ? missing : said;
+  return (
+    <Row word="Then" wide required changed={changed} errors={refused ? [{ message: refused }] : errors}>
+      <div className="rule-body" onBlur={leave}>
+        {children}
+      </div>
     </Row>
   );
 }

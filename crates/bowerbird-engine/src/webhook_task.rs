@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::future::Future;
 
-use bowerbird_core::id::{AutomationId, WebhookId};
+use bowerbird_core::id::{AutomationId, TaskId, WebhookId};
 use bowerbird_core::store::StoreError;
 use bowerbird_wants::automation::{self, DueWebhook, UnsentWebhook};
 use futures::future::BoxFuture;
@@ -69,6 +69,21 @@ pub(crate) fn canceled(connection: &Connection, change: &TaskChange) -> Result<(
         && let Ok(sending) = read::<WebhookSendChange>(change)
     {
         automation::drop_webhook(connection, &sending.webhook_id)?;
+    }
+    Ok(())
+}
+
+/// Cancels the queued Tasks whose webhook is dropped, as when its Automation is turned off. Run
+/// in the transaction that drops them.
+pub fn cancel_dropped(connection: &Connection) -> Result<(), StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id FROM task WHERE json_extract(body, '$.state') = 'queued'
+             AND json_extract(body, '$.change.kind') = ?1
+             AND json_extract(body, '$.change.webhook_id') NOT IN (SELECT id FROM webhook)",
+    )?;
+    let ids = statement.query_map([WEBHOOK_SEND], |row| row.get(0))?;
+    for id in ids.collect::<Result<Vec<TaskId>, _>>()? {
+        task::cancel_open(connection, &id)?;
     }
     Ok(())
 }
@@ -163,27 +178,25 @@ impl Engine {
                 return Ok(());
             }
         };
-        let mut error = None;
-        let known = webhook.is_some();
-        if let Some(webhook) = webhook {
-            error = send(webhook.clone()).await.err();
-            if let Some(error) = &error {
-                tracing::warn!(automation = %webhook.automation_id, "{error}");
-            }
-            let said = error.clone();
-            let logged = store
-                .call(move |c| automation::webhook_tried(c, &webhook, said.as_deref()))
-                .await?;
-            for event in logged {
-                self.inner.bus.publish(event);
-            }
+        // Dropped since it was taken.
+        let Some(webhook) = webhook else {
+            return (store.call(move |c| task::cancel_open(c, &task.id))).await;
+        };
+        let error = send(webhook.clone()).await.err();
+        if let Some(error) = &error {
+            tracing::warn!(automation = %webhook.automation_id, "{error}");
+        }
+        let (id, said) = (webhook.id.clone(), error.clone());
+        let logged = store
+            .call(move |c| automation::webhook_tried(c, &webhook, said.as_deref()))
+            .await?;
+        for event in logged {
+            self.inner.bus.publish(event);
         }
         let Some(error) = error else {
             return store
                 .call(move |c| {
-                    if known {
-                        task::wake_put_off(c, &task.id)?;
-                    }
+                    task::wake_put_off(c, &task.id)?;
                     task::end(c, &task.id, Ok(None)).map(drop)
                 })
                 .await;
@@ -193,6 +206,13 @@ impl Engine {
             ..task.failures
         };
         let until = now.saturating_add(pacing::fault_wait(failures.faults));
-        (store.call(move |c| task::put_off(c, &task.id, until, Some(error), failures))).await
+        (store.call(move |c| {
+            // Dropped while it was sent.
+            if automation::webhook(c, &id)?.is_none() {
+                return task::cancel_open(c, &task.id);
+            }
+            task::put_off(c, &task.id, until, Some(error), failures)
+        }))
+        .await
     }
 }

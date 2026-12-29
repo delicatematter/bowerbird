@@ -17,6 +17,7 @@ use crate::plugin::ClientDownloadId;
 use crate::refusal_cause::RefusalCause;
 use crate::schedule::{RunCause, ScheduleName};
 use crate::span::Span;
+use crate::text_enum;
 use crate::title::Title;
 use crate::want::{PartChange, Want};
 use crate::warning::{Warning, WarningAnswer};
@@ -45,6 +46,24 @@ pub struct MatchedFile {
     pub media_path_id: MediaPathId,
     /// Relative to the Media path.
     pub path: String,
+}
+
+/// A save that ended an Automation's failed webhook.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WebhookSave {
+    pub change: WebhookSaveChange,
+    /// Its waiting webhooks the save dropped.
+    pub not_sent: usize,
+}
+
+text_enum! {
+    pub enum WebhookSaveChange ("webhook save") {
+        /// Those that wait are sent to the URL it has now.
+        Saved = "saved",
+        TurnedOff = "turned_off",
+        UrlRemoved = "url_removed",
+        Deleted = "deleted",
+    }
 }
 
 /// Something that happened, named `entity.actioned`. Variants carry a snapshot, so a Sink or a reader of the event
@@ -228,7 +247,12 @@ pub enum Event {
     },
     /// Closed without an answer: what it asked about settled itself, as a file that came back.
     #[serde(rename = "warning.closed")]
-    WarningClosed { warning: Warning },
+    WarningClosed {
+        warning: Warning,
+        /// The save that closed a `webhook_failed`; absent when a webhook was sent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        saved: Option<WebhookSave>,
+    },
     /// Left out of the Warnings count; still open and answerable.
     #[serde(rename = "warning.dismissed")]
     WarningDismissed {

@@ -743,7 +743,7 @@ mod tests {
                 for kind in [AutomationFailed, WebhookFailed] {
                     crate::warning::automation_failed(c, kind, &id, "Tell", "why").unwrap();
                 }
-                crate::warning::automation_fixed(c, WebhookFailed, &id).unwrap();
+                crate::warning::automation_fixed(c, WebhookFailed, &id, None).unwrap();
                 let open = |kind| crate::warning::open_of_kinds(c, &[kind]).unwrap().len();
                 assert_eq!([open(AutomationFailed), open(WebhookFailed)], [1, 0]);
                 Ok(())
