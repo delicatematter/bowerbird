@@ -1,6 +1,6 @@
 # Architecture notes
 
-These notes keep the reasons behind Bowerbird's design. Agents write them for the next agent. Read the note for an area before you change it: the code shows what it does, but not which other ways were tried, or which limit of an outside service it works around. Without that, a change brings an old fault back. The notes guide; they do not bind ([AGENTS.md](../../AGENTS.md)).
+These notes keep the reasons behind Bowerbird's design. Agents write them for the next agent. Read the note for an area before you change it: the code shows what it does, but not which other ways were tried, or which limit of an outside service it works around. Without that, a change brings an old fault back. The notes guide; they do not bind ([AGENTS.md](../../AGENTS.md)). The principles behind every area are in [design-principles.md](../design-principles.md) and [behavior-principles.md](../behavior-principles.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/architecture-dark.svg">

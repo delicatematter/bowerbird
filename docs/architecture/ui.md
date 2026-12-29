@@ -2,7 +2,7 @@
 
 This file says why the pages load, update, word and ask things the way they do. Read it before you add a page or change a shared component in `ui/src`. Without it, a page gets its own way to show a time, an empty list or a delete, and the same thing reads two ways.
 
-Two files hold the rest: [ui-settings.md](ui-settings.md) for Settings and the Tuner, [ui-library.md](ui-library.md) for the Library, search, a Title's page, Wants, Downloads and Activity. How a page must look is in [design-language.md](../design-language.md), and which component to import in [components.md](../components.md).
+Two files hold the rest: [ui-settings.md](ui-settings.md) for Settings and the Tuner, [ui-library.md](ui-library.md) for the Library, search, a Title's page, Wants, Downloads and Activity. How a page must look is in [design-language.md](../design-language.md), and which component to import in [components.md](../components.md). The principles behind both are in [design-principles.md](../design-principles.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/ui-dark.svg">

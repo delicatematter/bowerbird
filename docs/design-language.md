@@ -1,6 +1,6 @@
 # Design language
 
-These are the rules every page of the web UI follows. Read them before you change anything under `ui/`; a reviewer judges the change against them. Without them each page grows its own colors, tables and wording, and people have to learn every page again.
+These are the rules every page of the web UI follows. Read them before you change anything under `ui/`; a reviewer judges the change against them. Without them each page grows its own colors, tables and wording, and people have to learn every page again. The reasons behind them are in [design-principles.md](design-principles.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/design-language-dark.svg">
