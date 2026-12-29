@@ -1,8 +1,9 @@
-// Stand-ins for what Bowerbird talks to, on this machine only: a download client, two Trackers, a Radarr and a Sonarr.
+// Stand-ins for what Bowerbird talks to, on this machine only: a download client, two Trackers, a Radarr, a Sonarr and what takes a webhook.
 // They answer in the form of the real ones, about the made-up Titles.
 import { createHash } from "node:crypto";
+import { closeSync, ftruncateSync, mkdirSync, openSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { TITLES } from "../demo/library.mjs";
 import { bytesOf, code, dotted, releaseName } from "../demo/releases.mjs";
 
@@ -136,12 +137,22 @@ export const THEIRS = [
 /** What the Compare pictures' Library has no file for, so both sides choose: a Title, or its one episode. */
 export const LACKING = Object.fromEntries(THEIRS.map(({ title, part }) => [title, part ?? true]));
 
-function arr(name, library, plain) {
+function arr(name, library, plain, onDisk) {
   const film = name === "Radarr";
   const mine = TITLES.map((title, at) => ({ ...title, number: at + 1 })).filter((title) => (title.kind === "film") === film);
   const root = (title) => join(library, plain ? `${title.kind}s` : title.media_path);
   const folder = (title) => join(root(title), `${title.name} (${title.year})`);
   const file = (title) => title.file && { path: join(folder(title), `${releaseName(title, title.file)}.mkv`), size: bytesOf(title.file, title.minutes), qualityCutoffNotMet: false };
+  const episodesOf = (title) => title.seasons.flatMap((count, season) => Array.from({ length: count }, (_, i) => ({ season: season + 1, number: i + 1, id: title.number * 1000 + season * 100 + i + 1 })));
+  const episodeFile = (title, { season, number }) => ({ path: join(folder(title), `Season ${String(season).padStart(2, "0")}`, `${releaseName(title, title.file, code(season, number))}.mkv`), size: bytesOf(title.file, title.minutes) });
+  if (onDisk)
+    for (const title of mine.filter((title) => title.file))
+      for (const { path, size } of film ? [file(title)] : episodesOf(title).map((episode) => episodeFile(title, episode))) {
+        mkdirSync(dirname(path), { recursive: true });
+        const open = openSync(path, "w");
+        ftruncateSync(open, Math.round(size));
+        closeSync(open);
+      }
   return listen((url) => {
     const call = url.pathname.replace(/^\/api\/v3\//, "");
     if (call === "system/status") return { appName: name, version: film ? "5.14.0.9383" : "4.0.11.2680" };
@@ -151,9 +162,9 @@ function arr(name, library, plain) {
     if (call === "movie") return mine.map((title) => ({ ...common(title), tmdbId: 9_900_000 + title.number - 1, movieFile: file(title) }));
     if (call === "series") return mine.map((title) => ({ ...common(title), tvdbId: 9_900_000 + title.number - 1, seriesType: title.media_path === "anime" ? "anime" : "standard", monitorNewItems: "all", status: title.airing ? "continuing" : "ended", seasons: title.seasons.map((_, i) => ({ seasonNumber: i + 1, monitored: true })), statistics: { episodeFileCount: title.file ? title.seasons.reduce((a, b) => a + b) : 0 } }));
     const asked = mine.find((title) => title.number === Number(url.searchParams.get("seriesId")));
-    const episodes = asked?.seasons.flatMap((count, season) => Array.from({ length: count }, (_, i) => ({ season: season + 1, number: i + 1, id: asked.number * 1000 + season * 100 + i + 1 }))) ?? [];
+    const episodes = asked ? episodesOf(asked) : [];
     if (call === "episode") return episodes.map(({ season, number, id }) => ({ id, seasonNumber: season, episodeNumber: number, monitored: true, hasFile: !!asked.file, episodeFileId: asked.file ? id : 0 }));
-    if (call === "episodefile") return asked?.file ? episodes.map(({ season, number, id }) => ({ id, path: join(folder(asked), `Season ${String(season).padStart(2, "0")}`, `${releaseName(asked, asked.file, code(season, number))}.mkv`), size: bytesOf(asked.file, asked.minutes), qualityCutoffNotMet: false })) : [];
+    if (call === "episodefile") return asked?.file ? episodes.map((episode) => ({ id: episode.id, ...episodeFile(asked, episode), qualityCutoffNotMet: false })) : [];
     if (call === "downloadclient") return [];
     if (call === "indexer") return [];
     if (call === "history/since") return THEIRS.filter(({ title }) => (of(title).kind === "film") === film).map((one, i) => {
@@ -166,10 +177,10 @@ function arr(name, library, plain) {
   });
 }
 
-/** `only`: the Titles the Trackers list; all when left out. `plain`: Radarr and Sonarr have one root folder each. */
-export async function startStandIns(library, { only, plain } = {}) {
+/** `only`: the Titles the Trackers list; all when left out. `plain`: Radarr and Sonarr have one root folder each. `onDisk`: their files are there. */
+export async function startStandIns(library, { only, plain, onDisk } = {}) {
   const listed = (name) => LISTED[name].filter(([title]) => !only || title in only);
-  const [qbittorrent, tin, lamp, radarr, sonarr] = await Promise.all([client(library), tracker(listed("tin-harbour")), tracker(listed("lamp-room")), arr("Radarr", library, plain), arr("Sonarr", library, plain)]);
-  const all = { qbittorrent, tin, lamp, radarr, sonarr };
+  const [qbittorrent, tin, lamp, radarr, sonarr, home] = await Promise.all([client(library), tracker(listed("tin-harbour")), tracker(listed("lamp-room")), arr("Radarr", library, plain, onDisk), arr("Sonarr", library, plain, onDisk), listen(() => ({}))]);
+  const all = { qbittorrent, tin, lamp, radarr, sonarr, home };
   return { ...Object.fromEntries(Object.entries(all).map(([name, { url }]) => [name, url])), close: () => Object.values(all).forEach((one) => one.close()) };
 }

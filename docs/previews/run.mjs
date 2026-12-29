@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { startApp } from "../demo/app.mjs";
 import { openChrome } from "../demo/chrome.mjs";
-import { POSTERS } from "../demo/library.mjs";
+import { MEDIA_PATHS, POSTERS } from "../demo/library.mjs";
 import { POSTERS_URL, seed, writeConfig } from "../demo/seed.mjs";
 import { LEFT_OUT, SHOTS, ready } from "./shots.mjs";
 import { LACKING, startStandIns } from "./standins.mjs";
@@ -43,14 +43,15 @@ try {
     return shot;
   }
 
-  /** An app in `mode`: `setup` is a new install, the others hold the demo library. */
+  /** An app in `mode`: `setup` is a new install and `scan` one whose files are on disk, the others hold the demo library. */
   async function start(mode) {
+    const fresh = mode === "setup" || mode === "scan";
     const folder = join(work, mode);
     const media = join(folder, "media");
-    const others = await startStandIns(media, { only: mode === "shadow" ? LACKING : undefined, plain: mode === "setup" });
+    const others = await startStandIns(media, { only: mode === "shadow" ? LACKING : undefined, plain: mode === "setup", onDisk: mode === "scan" });
     running.push(others);
-    for (const name of ["films", "shows", "downloads"]) mkdirSync(join(media, name), { recursive: true });
-    if (mode !== "setup") {
+    for (const name of ["films", "shows", "downloads", ...(mode === "scan" ? MEDIA_PATHS.map(({ id }) => `downloads/${id}`) : [])]) mkdirSync(join(media, name), { recursive: true });
+    if (!fresh) {
       const first = await startApp(resolve(given.app), folder);
       if (mode === "shadow") {
         const values = Object.fromEntries(["radarr", "sonarr"].flatMap((app) => [[`compare.${app}.url`, others[app]], [`compare.${app}.api_key`, `compare.${app}.api_key`]]));
@@ -60,11 +61,11 @@ try {
       const tracker = (name, url, more) => ({ name, url, adapter: "torznab", ...more });
       writeConfig(join(folder, "state"), media, { "tin-harbour": tracker("Tin Harbour", others.tin), "lamp-room": tracker("The Lamp Room", others.lamp) });
     }
-    const titles = mode === "setup" ? [] : seed(join(folder, "state/bowerbird.db"), media, mode === "shadow" ? LACKING : {});
-    const app = await startApp(resolve(given.app), folder, mode === "setup" ? undefined : { server: { mode }, qbittorrent: { url: others.qbittorrent }, ...(mode === "shadow" && { compare: Object.fromEntries(["radarr", "sonarr"].map((app) => [app, { url: others[app], api_key: `compare.${app}.api_key` }])) }) });
+    const titles = fresh ? [] : seed(join(folder, "state/bowerbird.db"), media, mode === "shadow" ? LACKING : {});
+    const app = await startApp(resolve(given.app), folder, fresh ? undefined : { server: { mode }, qbittorrent: { url: others.qbittorrent }, ...(mode === "shadow" && { compare: Object.fromEntries(["radarr", "sonarr"].map((app) => [app, { url: others[app], api_key: `compare.${app}.api_key` }])) }) });
     running.push({ close: app.stop });
     // What a page says of this machine is said of a server instead.
-    const said = [[media, "/media"], [others.qbittorrent, "http://qbittorrent:8080"], [others.radarr, "http://radarr:7878"], [others.sonarr, "http://sonarr:8989"], [others.tin, "https://tin-harbour.example"], [others.lamp, "https://lamp-room.example"]];
+    const said = [[media, "/media"], [others.qbittorrent, "http://qbittorrent:8080"], [others.radarr, "http://radarr:7878"], [others.sonarr, "http://sonarr:8989"], [others.tin, "https://tin-harbour.example"], [others.lamp, "https://lamp-room.example"], [others.home, "https://home.example"]];
     const answer = async ({ request, responseStatusCode }, bodyOf) => {
       if (request.url.startsWith(POSTERS_URL)) return { type: "image/webp", body: readFileSync(join(POSTERS, request.url.slice(POSTERS_URL.length))) };
       if (responseStatusCode === undefined) {
@@ -79,7 +80,7 @@ try {
     return { ...app, others, titles, answer, media };
   }
 
-  for (const mode of ["active", "shadow", "setup"]) {
+  for (const mode of ["active", "shadow", "setup", "scan"]) {
     const mine = shots.filter((shot) => (shot.mode ?? "active") === mode);
     if (!mine.length) continue;
     const app = await start(mode);

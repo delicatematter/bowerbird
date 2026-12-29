@@ -13,17 +13,25 @@ It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpacker
 <details>
 <summary>More pages</summary>
 
-Change the profile, place and lock of many titles at once.
+Tagging, webhooks, cleanup
+
+![The Automations page: when each one runs, what it checks and what it does](docs/previews/pictures/automations.webp)
+
+Edit many titles at once
 
 ![The Organize Library page: a table of titles with their profile and place](docs/previews/pictures/organize.webp)
 
-Set the quality you want and how large a file can be.
+Quality and size
 
 ![The Tuner's profiles: sizes and a bar for each level](docs/previews/pictures/profiles.webp)
 
-See the size of each title against its target.
+Size against target
 
 ![A show's page: the size of its episodes against the target](docs/previews/pictures/title.webp)
+
+Import from Radarr and Sonarr
+
+![Setup's fourth step: two reels for each Media path, turning while its files are scanned](docs/previews/pictures/import.webp)
 
 </details>
 
@@ -239,6 +247,7 @@ A site with Torznab, UNIT3D, NexusPHP, Arcadia or an RSS feed of your own needs 
 
 - The Tuner, in Settings, decides which release Bowerbird picks. You set the quality and sizes you accept, and what earns extra points. The goal is the best file at a size you are happy with.
 - The Library Organizer changes many films and shows at once. Press Organize on the Library page to change their profile, move them, lock them against upgrades or remove them. The goal is a tidy library.
+- Automations, in Settings, act by themselves at a step you pick, like when a download starts or files are placed. They add or remove tags, send webhooks and mark titles for cleanup. The goal is less to do by hand.
 
 ## Agents
 
