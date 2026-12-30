@@ -2736,6 +2736,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("security.max_unpacked_size", json!("100%")),
         ("security.max_partial_download", json!("1GB")),
         ("security.max_partial_piece_size", json!("34MB")),
+        ("webhook.max_retry_duration", json!("2h")),
         ("matching.refuse_replacement_of_other_length", json!(false)),
         ("matching.refuse_one_disc_of_a_set", json!(false)),
         ("matching.refuse_film_under_half_length", json!(false)),

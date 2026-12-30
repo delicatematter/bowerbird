@@ -124,11 +124,16 @@ An automation for finished shows nobody wants more of: at `title.enumerated`, `w
 What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 
 ### A webhook is written with its step and sent by a task
-**Chose:** the table `webhook` takes what it says in the step's transaction. Once a second `Engine::send_webhooks_at` queues a `webhook.send` task for each row that has none and takes those that are due, up to 8 at work together. It looks again as each one ends, so one that gets no answer holds only its own place. The row goes once it is sent. One that failed waits as a look-up that failed does: 5 minutes more each time, up to an hour ([tasks.md](tasks.md#a-background-task-is-a-run-apart-that-no-page-shows)).
+**Chose:** the table `webhook` takes what it says in the step's transaction. Once a second `Engine::send_webhooks_at` queues a `webhook.send` task for each row that has none and takes those that are due, up to 8 at work together. It looks again as each one ends, so one that gets no answer holds only its own place. The row goes once it is sent or given up. One that failed waits as a look-up that failed does: 5 minutes more each time, up to an hour ([tasks.md](tasks.md#a-background-task-is-a-run-apart-that-no-page-shows)).
 **Over:** sending inside the step; a queue of its own; one try.
-**Because:** a step that is rolled back then told nobody, and a slow receiver holds up nothing. Tasks already wait, try again and outlive a restart. The step is stored in `bowerbird-wants`, which knows no tasks, so the row stands between them.
-**Given up:** the order they arrive in. A crash between the answer and the delete sends one twice, with the same `id`.
-**Revisit if:** a receiver that is gone for good keeps too many waiting.
+**Because:** a step that is rolled back then told nobody, and a slow receiver holds up no step. Tasks already wait, try again and outlive a restart. The step is stored in `bowerbird-wants`, which knows no tasks, so the row stands between them.
+**Given up:** the order they arrive in. A crash between the answer and the delete sends one twice, with the same `id`. Eight sends to a receiver that never answers hold up those to other receivers for 10 seconds.
+
+### A webhook is given up after a set time
+**Chose:** `webhook.max_retry_duration`, 1 hour by default, counted from the first try, which the task keeps (`Failures::since`). `give_up` ends a task whose next try would come later, after each failed try and at each round. So a page shows no try that never comes, and a changed value holds for those that wait.
+**Over:** trying for good; a limit for each automation; a number of tries.
+**Because:** each one waiting is a row and a task, and those to a receiver that is gone for good would grow without end.
+**Cost:** a receiver that is down for longer misses them.
 
 ### A receiver that fails changes nothing
 **Chose:** the failure is its own warning, `webhook_failed`, and the automation's last run reads it from there while it is open. A later webhook that is sent closes it, and so does a save, which `warning.closed` then names with the webhooks it dropped.

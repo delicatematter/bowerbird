@@ -261,6 +261,7 @@ export const HINTS: Record<string, string> = {
   "automation.url": "Stored and exported as plain text; a key belongs in Headers.",
   "automation.headers": "Such as a password the receiver asks for.",
   "webhook.signature": "Signs the body of each webhook; check it with Public key.",
+  "webhook.max_retry_duration": "A webhook is not tried again past this long after its first try: only that one is dropped as Failed, its automation stays on, and 0 means one try.",
   "webhook.key": "The receiver checks with it that Bowerbird sent the webhook.",
   "cleanup.free_space_below": "First added goes first, also when a download does not fit.",
   "cleanup.delete_at_most": "Counted over all disks.",

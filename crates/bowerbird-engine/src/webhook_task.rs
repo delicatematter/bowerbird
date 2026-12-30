@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 use std::future::Future;
 
-use bowerbird_core::TokenScope;
 use bowerbird_core::id::{AutomationId, TaskId, WebhookId};
 use bowerbird_core::store::StoreError;
+use bowerbird_core::{Span, TokenScope};
 use bowerbird_wants::automation::{self, DueWebhook, UnsentWebhook};
 use futures::future::BoxFuture;
 use rusqlite::Connection;
@@ -20,7 +20,7 @@ use crate::task_handlers::{TaskHandler, read, tagged};
 
 pub(crate) const WEBHOOK_SEND: &str = "webhook.send";
 
-/// How many are sent together, so one slow receiver does not hold up the rest.
+/// How many are sent together. As many that get no answer hold up the rest until they time out.
 const TOGETHER: usize = 8;
 
 pub(crate) struct WebhookSend;
@@ -125,6 +125,26 @@ fn queue(connection: &mut Connection, kinds: &Kinds) -> Result<(), StoreError> {
     Ok(transaction.commit()?)
 }
 
+/// Ends the waiting Tasks that would be tried again only once `retried_for` has passed as failed,
+/// and forgets their webhooks. Whether there were any.
+fn give_up(
+    connection: &mut Connection,
+    kinds: &Kinds,
+    now: i64,
+    retried_for: Span,
+) -> Result<bool, StoreError> {
+    let transaction = connection.transaction()?;
+    let tasks = task::past_retrying(&transaction, kinds, WEBHOOK_SEND, now, retried_for)?;
+    for task in &tasks {
+        if let Ok(sending) = read::<WebhookSendChange>(&task.change) {
+            automation::drop_webhook(&transaction, &sending.webhook_id)?;
+        }
+        task::give_up(&transaction, &task.id)?;
+    }
+    transaction.commit()?;
+    Ok(!tasks.is_empty())
+}
+
 impl Engine {
     async fn queue_webhooks(&self) -> Result<(), StoreError> {
         let kinds = self.kinds();
@@ -134,11 +154,13 @@ impl Engine {
         Ok(())
     }
 
-    /// Queues a Task for each webhook asked for since, and takes those due that may be sent beside
-    /// `sending`, which the worker still sends. Each runs with `send` once it is awaited.
+    /// Queues a Task for each webhook asked for since, gives up those not tried again within `retried_for`,
+    /// and takes those due that may be sent beside `sending`, which the worker still sends. Each
+    /// runs with `send` once it is awaited.
     pub async fn send_webhooks_at<S, F>(
         &self,
         now: i64,
+        retried_for: Span,
         sending: Vec<TaskId>,
         send: S,
     ) -> Result<Vec<(TaskId, impl Future<Output = Result<(), StoreError>>)>, StoreError>
@@ -148,18 +170,21 @@ impl Engine {
     {
         self.queue_webhooks().await?;
         let kinds = self.kinds();
-        let due = (self.inner.store)
+        let (gave_up, due) = (self.inner.store)
             .call(move |c| {
-                task::take_apart(c, &kinds, false, &[WEBHOOK_SEND], &sending, TOGETHER, now)
+                let gave_up = give_up(c, &kinds, now, retried_for)?;
+                let takes = &[WEBHOOK_SEND];
+                let due = task::take_apart(c, &kinds, false, takes, &sending, TOGETHER, now)?;
+                Ok((gave_up, due))
             })
             .await?;
-        if !due.is_empty() {
+        if gave_up || !due.is_empty() {
             self.tasks_changed();
         }
         let sent = due.into_iter().map(|task| {
             let (id, send) = (task.id.clone(), send.clone());
             let ended = async move {
-                let ended = self.send_webhook(task, now, send).await;
+                let ended = self.send_webhook(task, now, retried_for, send).await;
                 self.tasks_changed();
                 ended
             };
@@ -168,12 +193,13 @@ impl Engine {
         Ok(sent.collect())
     }
 
-    /// Not taken, it is queued again, and waits as a look-up that failed does. Taken, those of its
+    /// Not taken, it is queued again, and waits as a look-up that failed does, or is given up. Taken, those of its
     /// Automation that wait are due at once: the receiver is back.
     async fn send_webhook<F>(
         &self,
         task: TaskRecord,
         now: i64,
+        retried_for: Span,
         send: impl Fn(DueWebhook) -> F,
     ) -> Result<(), StoreError>
     where
@@ -214,15 +240,19 @@ impl Engine {
         };
         let failures = Failures {
             faults: task.failures.faults.saturating_add(1),
+            since: task.failures.since.or(Some(now)),
             ..task.failures
         };
         let until = now.saturating_add(pacing::fault_wait(failures.faults));
+        let kinds = self.kinds();
         (store.call(move |c| {
             // Dropped while it was sent.
             if automation::webhook(c, &id)?.is_none() {
                 return task::cancel_open(c, &task.id);
             }
-            task::put_off(c, &task.id, until, Some(error), failures)
+            task::put_off(c, &task.id, until, Some(error), failures)?;
+            // Here and not at the next look, so no page shows a try that never comes.
+            give_up(c, &kinds, now, retried_for).map(drop)
         }))
         .await
     }

@@ -7,17 +7,20 @@ use bowerbird_core::config::ConfigKind as _;
 use bowerbird_core::id::TaskId;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, ToolClass,
-    date,
+    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, Span,
+    ToolClass, date,
 };
 use bowerbird_engine::Engine;
 use bowerbird_http::WebhookClient;
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
+use bowerbird_settings::{Live, SettingsSection};
 use bowerbird_wants::automation::DueWebhook;
 use futures::StreamExt as _;
 use futures::stream::FuturesUnordered;
 use reqwest::Url;
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use tokio::time::MissedTickBehavior;
 
 /// What the Secrets page names the key's use by.
@@ -50,6 +53,28 @@ fn key(secrets: &Secrets) -> anyhow::Result<WebhookKey> {
     Ok(WebhookKey::read(&kept)?)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct WebhookSettings {
+    /// How long a webhook that is not taken is sent again.
+    ///
+    /// Counted from its first try. It is given up once its next try would be later, and its task
+    /// ends as failed.
+    pub max_retry_duration: Span,
+}
+
+impl Default for WebhookSettings {
+    fn default() -> Self {
+        Self {
+            max_retry_duration: Span::hours(1),
+        }
+    }
+}
+
+impl SettingsSection for WebhookSettings {
+    const KEY: &'static str = "webhook";
+}
+
 /// How often it looks for webhooks to send.
 const LOOKS_EVERY: Duration = Duration::from_secs(1);
 
@@ -57,13 +82,18 @@ const LOOKS_EVERY: Duration = Duration::from_secs(1);
 #[derive(Clone)]
 pub struct Webhooks {
     secrets: Secrets,
+    settings: Live<WebhookSettings>,
     client: WebhookClient,
 }
 
 impl Webhooks {
-    pub(crate) fn new(secrets: Secrets) -> anyhow::Result<Self> {
+    pub(crate) fn new(secrets: Secrets, settings: Live<WebhookSettings>) -> anyhow::Result<Self> {
         let client = WebhookClient::new()?;
-        Ok(Self { secrets, client })
+        Ok(Self {
+            secrets,
+            settings,
+            client,
+        })
     }
 
     pub(crate) async fn run(self, engine: Engine) {
@@ -105,7 +135,10 @@ impl Webhooks {
         let send = move |webhook: DueWebhook| async move {
             (self.post(&webhook).await).map_err(|error| format!("webhook: {error}"))
         };
-        engine.send_webhooks_at(now, sending, send).await
+        let retried_for = self.settings.get().max_retry_duration;
+        engine
+            .send_webhooks_at(now, retried_for, sending, send)
+            .await
     }
 
     async fn post(&self, webhook: &DueWebhook) -> anyhow::Result<()> {
@@ -377,6 +410,68 @@ mod tests {
         assert!(got.iter().all(|(_, body)| *body == got[0].1), "one id");
     }
 
+    /// It is given up at the last try before the limit and no sooner, counted from its first try,
+    /// and until then each wait ends in a try. The setting is saved while the webhook waits.
+    #[tokio::test]
+    async fn a_webhook_is_given_up_at_the_limit() {
+        const MINUTE: i64 = 60;
+        for (limit, tried_at) in [
+            (None, &[0, 5, 15, 30, 50][..]),
+            (Some("51m"), &[0, 5, 15, 30, 50]),
+            (Some("50m"), &[0, 5, 15, 30]),
+            (Some("2h"), &[0, 5, 15, 30, 50, 75, 105]),
+            (Some("0s"), &[0]),
+        ] {
+            let (_dir, app) = installed().await;
+            let (url, got) = receiver(&[500]).await;
+            call(&app, "settings_save", save_to(&url)).await;
+            let film = json!({"kind": "film", "name": "Salt"});
+            call(&app, "title_create", film).await;
+            let state = async || {
+                let tasks = call(&app, "task_list", json!({})).await;
+                (tasks["items"].as_array().unwrap().iter())
+                    .find(|task| task["change"]["kind"] == "webhook.send")
+                    .map(|task| task["state"].clone())
+                    .unwrap()
+            };
+            // As after a stop of 3 hours.
+            let first = date::now_seconds() + 180 * MINUTE;
+            assert_eq!(due(&app, first).await, 1, "{limit:?}");
+            assert_eq!(state().await, "queued", "{limit:?}");
+            if let Some(limit) = limit {
+                let set = json!({"values": {"webhook.max_retry_duration": limit}});
+                let saved = call(&app, "settings_save", set).await;
+                assert_eq!(saved["errors"], json!([]), "{saved}");
+            }
+            let last = *tried_at.last().unwrap();
+            for minute in 0..=180 {
+                let sent = due(&app, first + minute * MINUTE).await;
+                let tried = minute > 0 && tried_at.contains(&minute);
+                assert_eq!(sent, usize::from(tried), "{limit:?} at {minute}");
+                if minute <= last {
+                    let expected = if minute < last { "queued" } else { "failed" };
+                    assert_eq!(state().await, expected, "{limit:?} at {minute}");
+                }
+            }
+            assert_eq!(state().await, "failed", "{limit:?}");
+            assert_eq!(got.lock().unwrap().len(), tried_at.len(), "{limit:?}");
+            assert_eq!(failing(&app).await.0, ["webhook_failed"], "{limit:?}");
+        }
+    }
+
+    /// Bowerbird was stopped while its next try came due, and the limit passed.
+    #[tokio::test]
+    async fn a_webhook_overdue_past_the_limit_is_not_tried() {
+        let (_dir, app) = installed().await;
+        let (url, got) = receiver(&[500]).await;
+        call(&app, "settings_save", save_to(&url)).await;
+        ask(&app, "Salt").await;
+        assert_eq!(due(&app, date::now_seconds() + 61 * 60).await, 0);
+        let tasks = call(&app, "task_list", json!({"without_background": true})).await;
+        assert_eq!(tasks["items"][0]["state"], "failed", "{tasks}");
+        assert_eq!(got.lock().unwrap().len(), 1);
+    }
+
     /// The receiver is back: the older webhooks of that Automation go out with no more wait, and
     /// those of another go on waiting.
     #[tokio::test]
@@ -447,7 +542,7 @@ mod tests {
         let task = &shown["items"][0];
         let said = json!([task["change"]["kind"], task["name"], task["state"]]);
         assert_eq!(said, json!(["webhook.send", "Tell", "queued"]));
-        let later = date::now_seconds() + 60 * 60;
+        let later = date::now_seconds() + 30 * 60;
         call(&app, "task_cancel", json!({"task_id": task["id"]})).await;
         assert_eq!(due(&app, later).await, 1, "the other one");
         call(&app, "task_cancel", json!({"all": true})).await;
@@ -531,7 +626,7 @@ mod tests {
                 .map(|task| task["state"].as_str().unwrap())
                 .collect();
             assert_eq!(states, [state, state], "{change}");
-            assert_eq!(due(&app, now + 60 * 60).await, 2 - dropped, "{change}");
+            assert_eq!(due(&app, now + 5 * 60).await, 2 - dropped, "{change}");
             assert_eq!(got.lock().unwrap().len(), 4 - dropped, "{change}");
         }
     }
