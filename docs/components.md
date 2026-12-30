@@ -65,6 +65,7 @@ Text takes a type style and a tone from [Styles](design-language.md#styles). Its
 |---|---|---|
 | Checkbox | Every on/off value: a tick in a table row, a switch everywhere else | `Checkbox` from `checkbox.tsx`, its `type` `inside-table-row` or `switch` |
 | Tick saved on click | A row's on/off that saves at once, outside a draft | `SavedCheckbox` from `saved-checkbox.tsx` |
+| Scope ticks | What a token may do, a row each with its line; `locked` says why it can get no more. `ScopeNeeded` under the button when none is ticked | `ScopeTicks` from `scope-ticks.tsx` |
 | Season ticks | Which seasons of a show are wanted, a row each | `SeasonTable` from `title-seasons.tsx` |
 | Size slider | A file's size against its profile's Target and Allowed; read only | `SizeSlider` from `size-slider.tsx` |
 | Segmented tabs | One of a few views or filters; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` |
@@ -170,6 +171,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Dialog | A form over the page; asks before dropping edits | `Dialog`, `DraftDialog` from `form.tsx` |
 | Agent instructions | The text that tells an agent how to add or change an adapter, selected, with Copy and Close | `AgentInstructions` from `agent-instructions.tsx` |
 | Confirm dialog | The confirm for a question no button can ask by itself: one read from the server first (Cancel of a download), or one a save, a link or a closing dialog asks | `ConfirmDialog` from `confirm.tsx` |
+| Unauthorized | A call Bowerbird refused for a missing scope, on any page. It opens by itself; a page adds nothing | `Unauthorized` from `unauthorized.tsx`, once in `main.tsx` |
 | Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` |
 | Preview | What a save would change, estimated, asked before it is saved. Only the tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` |
 | Client switch | Asked before a save that chooses another download client, or gives it another address, while downloads are in progress in the one before | `useClientSwitch` from `client-switch.tsx` |

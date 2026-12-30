@@ -113,7 +113,11 @@ mod tests {
         let user = UserId::generate();
         let token = TokenId::generate();
         let person = Caller::User(user.clone());
-        let agent = Caller::Token { user, token };
+        let agent = Caller::Token {
+            user,
+            token,
+            scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
+        };
         let cleared = json!({"key": "a.key"});
         let set = json!({"url": "https://one.example/", "key": "a.key"});
         assert_eq!(fields(&cleared, &set, &person), [""; 0]);

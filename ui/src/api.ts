@@ -19,6 +19,9 @@ export class ApiError extends Error {
 /** Fired when a call comes back 401: the Session ended, so show sign-in again. */
 export const SIGNED_OUT = "bowerbird:signed-out";
 
+/** Fired with the error when Bowerbird refuses a call for a scope the caller lacks (`unauthorized.tsx`). */
+export const SCOPE_REFUSED = "bowerbird:scope-refused";
+
 /** The Session's JWT in local storage; other tabs see it change through the storage event. */
 export const SESSION_KEY = "bowerbird.session";
 
@@ -54,7 +57,11 @@ const unanswered = ({ status, headers }: Pick<Response, "status" | "headers">): 
 /** Throws a failed answer's error. A body that is no error gets the status as its message: HTTP/2 has no `statusText`. */
 export async function refused(response: Response): Promise<never> {
   const body = await response.json().catch(() => undefined);
-  if (body?.error?.message) throw new ApiError(body.error);
+  if (body?.error?.message) {
+    // Only these: another service's `forbidden`, as a tracker's refused key, shows where it was asked.
+    if (body.error.lacks?.length) window.dispatchEvent(new CustomEvent<OperationError>(SCOPE_REFUSED, { detail: body.error }));
+    throw new ApiError(body.error);
+  }
   const { status, statusText } = response;
   const code = `HTTP ${status}${statusText ? ` ${statusText}` : ""}`;
   throw new ApiError(

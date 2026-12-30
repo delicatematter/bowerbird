@@ -799,6 +799,31 @@ fn cleanup_mark_is_refused_at_other_triggers() {
     }
 }
 
+/// However the code marks, a save sees that it does, and takes it.
+#[test]
+fn a_mark_counts_in_every_form_of_the_code() {
+    for mark in [
+        "cleanup_mark()",
+        r#"Fn("cleanup_mark").call()"#,
+        r#"#{action: "cleanup_mark"}"#,
+    ] {
+        let source = format!("fn run(event) {{ [{mark}] }}");
+        let one = code(Trigger::TitleEnumerated, &source);
+        assert!(one.deletes_files(), "{mark}");
+        assert!(one.validate().is_empty(), "{mark}: {:?}", one.validate());
+    }
+}
+
+/// Else a Token without `delete` could save it unseen.
+#[test]
+fn a_mark_whose_name_is_put_together_is_refused() {
+    let source = r#"fn run(event) { [#{action: "cleanup" + "_mark"}] }"#;
+    let one = code(Trigger::TitleEnumerated, source);
+    assert!(!one.deletes_files());
+    let errors = one.validate();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+}
+
 /// Whether a form of `condition` marks at `event`.
 fn marks(condition: &Value, event: AutomationEvent) -> bool {
     let trigger = event.trigger;

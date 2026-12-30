@@ -90,7 +90,7 @@ pub struct SearchFailed {
     pub indexer_ids: Vec<IndexerId>,
     /// What each search asked, and how many releases it brought or why it failed.
     pub terms: Vec<SearchTerms>,
-    pub error: OperationError,
+    pub error: Box<OperationError>,
 }
 
 /// A Title's Tuner search, in memory.
@@ -357,7 +357,8 @@ impl Engine {
                     Err(SearchFailed {
                         indexer_ids: Vec::new(),
                         terms: Vec::new(),
-                        error: OperationError::new(ErrorKind::Internal, panicked.to_string()),
+                        error: OperationError::new(ErrorKind::Internal, panicked.to_string())
+                            .into(),
                     })
                 });
             {
@@ -379,7 +380,7 @@ impl Engine {
             (self.tuner_answers(title_id.clone()).await).map_err(|error| SearchFailed {
                 indexer_ids: Vec::new(),
                 terms: Vec::new(),
-                error,
+                error: error.into(),
             })?;
         if unsearched.is_empty() {
             return Ok(());
@@ -392,7 +393,7 @@ impl Engine {
         Err(SearchFailed {
             indexer_ids: unsearched,
             terms,
-            error,
+            error: error.into(),
         })
     }
 

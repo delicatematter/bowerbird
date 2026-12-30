@@ -4,14 +4,14 @@ What Bowerbird's `/metrics` serves, how to scrape it, and alerts to start from. 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/metrics-dark.svg">
-  <img src="diagrams/metrics-light.svg" alt="A scrape without a valid sign-in gets 401, and with server.metrics.enabled off 404. Otherwise the gauges are read from the store when the last read is over ten seconds old, and the answer joins them with the counters kept in memory.">
+  <img src="diagrams/metrics-light.svg" alt="A scrape without a valid sign-in gets 401, one whose token lacks the scope metrics 403, and with server.metrics.enabled off 404. Otherwise the gauges are read from the store when the last read is over ten seconds old, and the answer joins them with the counters kept in memory.">
 </picture>
 
 `/metrics` serves Prometheus text while `server.metrics.enabled` is on (the default). Gauges read from the store are at most ten seconds old. No label names a title, release or torrent. The `indexer` label holds a tracker's id. Why it works this way is in [observability.md](architecture/observability.md#metrics).
 
 ## Set up a scraper
 
-A scraper signs in with a metrics token. On Settings > Sign-in and tokens, press Add metrics token. The token only reads `/metrics`, is shown once, and lasts until you revoke it there or until the lifetime you gave it is over. Save it in a file that Prometheus can read:
+A scraper signs in with a token that has the scope `metrics`. On Settings > Sign-in and tokens, press Add token and tick `metrics` alone. The token then only reads `/metrics`. It is shown once, and lasts until you revoke it there or until the lifetime you gave it is over. Save it in a file that Prometheus can read:
 
 ```yaml
 scrape_configs:
@@ -23,7 +23,7 @@ scrape_configs:
       - targets: [bowerbird.example.com]
 ```
 
-A session or an agent's token works too, until it ends.
+A session works too, and so does any other token with `metrics`, until it ends. A token without `metrics` gets 403.
 
 ## The metrics
 

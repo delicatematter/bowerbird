@@ -88,6 +88,7 @@ async fn each_write_names_its_caller_by_session_and_by_token() {
     let token = Caller::Token {
         user,
         token: TokenId::generate(),
+        scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
     };
     for (caller, show) in [(&session, "Severance"), (&token, "Andor")] {
         let (events, callers) = writes(&app, caller, show).await;

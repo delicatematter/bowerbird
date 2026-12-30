@@ -104,7 +104,9 @@ const INSTRUCTIONS: &str = "Every tool answers JSON text. GET /api/v1/operations
      3. Whatever is wanted is downloaded, now or later. A better file replaces the held one.\n\
      4. Deleted and replaced files cannot be brought back. Ask the person before you delete \
      files, remove a title, answer a warning or switch to `active`.\n\
-     5. Read https://github.com/DelicateMatter/bowerbird/blob/main/docs/agents.md before your \
+     5. A call can be refused for a scope your token lacks. Tell the person which one: they \
+     add it in Bowerbird. system_info answers your `scopes`.\n\
+     6. Read https://github.com/DelicateMatter/bowerbird/blob/main/docs/agents.md before your \
      first change: it lists every tool's effect and undo.";
 
 /// Added while `feedback_add` would send: here alone does an agent learn of it unasked.

@@ -202,6 +202,11 @@ pub(crate) fn compile(automation: &Automation) -> Result<Script, ScriptError> {
     Ok(script)
 }
 
+/// Whether the code can mark: only code that has the word does ([`run`]).
+pub(crate) fn can_mark(source: &str) -> bool {
+    source.contains("cleanup_mark")
+}
+
 fn marks_elsewhere() -> ScriptError {
     ScriptError::new(
         ScriptErrorKind::Output,
@@ -238,6 +243,10 @@ pub fn run(
             }
             // A call by its name in a text compiles anywhere.
             "cleanup_mark" if !event.trigger.is_enumerated() => return Err(marks_elsewhere()),
+            // A name put together, as `"cleanup" + "_mark"`, would hide the mark from a save.
+            "cleanup_mark" if !can_mark(&automation.source()) => {
+                return Err(wrong("cleanup_mark is written as one word".to_owned()));
+            }
             "cleanup_mark" => actions.push(Action::CleanupMark),
             "webhook_send" => {
                 if automation.webhook.is_none() {

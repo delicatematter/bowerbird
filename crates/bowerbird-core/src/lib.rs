@@ -43,6 +43,7 @@ pub mod store;
 pub mod tag;
 pub mod title;
 mod title_flag;
+pub mod token_scope;
 mod torrent_hashes;
 pub mod url_field;
 pub mod want;
@@ -96,6 +97,7 @@ pub use span::{Span, duration_words};
 pub use tag::{Tag, TagOrigin};
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use title_flag::TitleFlag;
+pub use token_scope::TokenScope;
 pub use torrent_hashes::{
     PieceFile, TorrentHashes, TorrentPieces, torrent_files, unambiguous_torrent_files,
 };

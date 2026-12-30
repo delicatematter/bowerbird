@@ -4,25 +4,32 @@ Who gets into Bowerbird, how, and what each may do once in. Read it before you c
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/auth-dark.svg">
-  <img src="../diagrams/auth-light.svg" alt="A password or OIDC gives a session, MCP login gives an agent's token, and a person adds a metrics token. Every request's signature and row are checked. A failed check answers 401. A session alone manages users and sign-in, a session or token calls REST and the live stream, only a token calls MCP, and all three read /metrics.">
+  <img src="../diagrams/auth-light.svg" alt="A password or OIDC gives a session, MCP login gives an agent's token, and a person adds a token by hand. Every request's signature and row are checked. A failed check answers 401. A session alone manages users, tokens and sign-in. A session may do everything else too; a token needs the scope of each call to REST, the live stream, MCP and /metrics.">
 </picture>
 
-A person signs in with a password or through OIDC and gets a **session**. An agent goes through MCP login, which a signed-in person allows, and gets a **token**. Both are JWTs with a row in one table, and every request checks both the signature and the row. Everyone signed in may call every operation, except that only a person's session changes who gets in, starts a search of many titles or applies a library search.
+A person signs in with a password or through OIDC and gets a **session**. An agent goes through MCP login, which a signed-in person allows, and gets a **token**. Both are JWTs with a row in one table, and every request checks both the signature and the row. A person may call every operation. A token may call those its scopes allow. Only a person's session changes who gets in, starts a search of many titles or applies a library search.
 
 Bowerbird is made for a home network where the people trust each other. It is not hardened for the open internet.
 
 ## Who may do what
 
-### Every signed-in caller may call every operation
-**Chose:** no roles and no scopes. A user or a token may call anything, except what the next two entries keep for a session, and two more: a change of many titles that starts searches, and applying a library search.
-**Over:** permissions per operation.
-**Because:** BEHAVIORS.md 9.3. An install serves one household and its agents.
-**Revisit if:** a less trusted person or agent needs access.
+### A token has scopes, a person has all of them
+**Chose:** five scopes: `read`, `request`, `manage`, `delete` and `metrics`. None brings another.
+- `OPERATIONS` (`token_scope.rs` in `bowerbird-core`) is the one place that gives each operation its scope. A test fails for one without. `docs/agents.md` shows the same column, and a test compares the two.
+- The registry's handler checks before the operation runs, so REST, MCP and every page share one check. A session goes through it too, and always carries all five. The routes with no operation behind them check for themselves: the operation list and the live stream need `read`, `/metrics` needs `metrics`.
+- `Operation::also_needs` names a second scope for some inputs, such as `delete` for `title_update` with `seasons_deleted`. A plan is checked as the change is.
+- A refusal is `forbidden`. It names every missing scope, also in `lacks`, and one of an operation is logged as `token.refused`. The pages open one dialog, Unauthorized, on an answer with `lacks`. Another service's `forbidden`, as for a wrong key, has none and shows where it was asked.
+- `tools/list` answers every tool to every token, so an agent can name the scope it needs.
+
+**Over:** scopes for people; permissions per operation; levels, where `manage` brings `request`; hiding the tools a token may not call.
+**Because:** BEHAVIORS.md 9.3. An agent can be fooled by text from a site, such as a release name, and then does only what its token allows. People in one household trust each other, so the pages hide and disable nothing by scope.
+**Given up:** `request` is enough to swap a held file for a worse release of the same title.
+**Revisit if:** a person should only ask for titles.
 
 ### Managing users needs a session
-**Chose:** `user_add`, `user_remove`, `token_add`, `token_remove` and a password change need a person's session and refuse a token. Only a session can allow a new token.
+**Chose:** `user_add`, `user_remove`, `token_add`, `token_set`, `token_remove` and a password change need a person's session and refuse a token. Only a session can allow a new token.
 **Over:** letting a token call them like any other operation.
-**Because:** a token could add a user, sign in as that user and remove everyone else. The only way back would then be to wipe the store. A stolen token must also not outlast its removal.
+**Because:** a token could give itself every scope, or add a user, sign in as that user and remove everyone else. The only way back would then be to wipe the store. A stolen token must also not outlast its removal.
 
 ### Only a person changes who signs in, or where
 **Chose:** `password_sign_in::joint_check` refuses a token's save of:
@@ -102,7 +109,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Revisit if:** browsers left signed in become a real risk.
 
 ### A new password ends every other way in
-**Chose:** a password change ends all of the user's sessions and revokes all of their agents' tokens, each logged as `token.removed`. The agents log in again. Metrics tokens stay, because they sign nobody in.
+**Chose:** a password change ends all of the user's sessions and revokes all of their tokens, each logged as `token.removed`. The agents log in again. A token with `metrics` alone stays, because it changes nothing.
 **Over:** keeping tokens until someone revokes them by hand.
 **Because:** a person who changes a password after a leak expects the leaked one to open nothing. A token made with it is one more way in.
 
@@ -180,12 +187,14 @@ Bowerbird is made for a home network where the people trust each other. It is no
 | What happens | The user's session rows | Their token rows |
 |---|---|---|
 | Sign-out | this one is deleted | stay |
-| New password | deleted | agents' are marked revoked |
+| New password | deleted | marked revoked, but for `metrics` alone |
 | `token_remove` | stay | this one is marked revoked |
 | User removed | deleted | deleted |
 | Retention | deleted once expired | deleted once expired before the event log's cutoff |
 
-**Over:** a list of signed-out sessions with a cutoff per user, beside a separate table of tokens.
+A token's scopes are its rows in `token_scope`, read with that lookup, so `token_set` counts at the next call. A token without a row there is from before scopes, and is refused.
+
+**Over:** scopes as a claim in the JWT, which a change could not reach; a column on `credential`, which an older store lacks and open refuses; a list of signed-out sessions with a cutoff per user, beside a separate table of tokens.
 **Because:** one mechanism ends both kinds, and the row that a list needs is also the row that ends it. A revoked token keeps its row so Activity and `event_list`'s `callers` can still name it.
 
 ### Sessions are JWTs in local storage
@@ -197,8 +206,8 @@ Bowerbird is made for a home network where the people trust each other. It is no
 
 ### HS256 is written by hand on `hmac` and `sha2`
 **Chose:** one 256-bit key and HMAC-SHA256, about 40 lines. The only header accepted is `{"alg":"HS256","typ":"JWT"}`, compared byte for byte before the payload is read. The signature is compared in constant time.
-- The claims are `sub`, `jti`, `aud` and `exp`. A metrics token that never ends has no `exp`, and a session made by OIDC also has `by_oidc`. Any other claim is refused.
-- `aud` is `ui` for a session, `mcp` for an agent's token and `metrics` for a metrics token. The row must match the user and the kind, so one never reads as the other.
+- The claims are `sub`, `jti`, `aud` and `exp`. A token that never ends has no `exp`, and a session made by OIDC also has `by_oidc`. Any other claim is refused.
+- `aud` is `ui` for a session and `token` for a token. The row must match the user and the kind, so one never reads as the other.
 
 **Over:** a JWT crate.
 **Because:** only Bowerbird makes and checks these, so a shared key is enough. A crate brings a choice of algorithms, which is the classic JWT hole.
@@ -209,10 +218,11 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Over:** a file beside the database, a key in settings, or a new key at every start.
 **Because:** a restart must keep everyone signed in, and as a secret the key is encrypted at rest ([secrets.md](secrets.md)). Deleting its file signs everyone out.
 
-### A metrics token only reads `/metrics`
-**Chose:** `token_add` makes a named token for a scraper, shown once. It never ends until it is revoked, unless `token_add` gives it a `lifetime`. Its JWT has `aud` `metrics`, and `Auth::verify` answers no caller for it, so REST, the live stream and MCP refuse it. Only `authenticate_metrics` takes it. It needs no `server.public_url`. One that never ends has a row ending on 9999-12-31, because the column takes no empty value. A row in `metrics_token` marks it as a metrics token. One made before that table has none, and is known by the 9999-12-31.
-**Over:** an agent's token, which ends and may call everything; a role on every token; a third `credential` kind, which the stored table's CHECK refuses; a column on `credential`, which an older store lacks and open refuses.
-**Because:** a scraper should not have to log in again, and a leaked metrics token shows only counts and names from config.
+### A person makes a token by hand
+**Chose:** `token_add` makes a named token with any scopes, shown once. It works as an agent's does, and needs no `server.public_url`. Left without a `lifetime` it lasts `auth.token_lifetime`; one with `metrics` alone never ends. `token_set` gives one that never ends no other scope. Such a token has a row ending on 9999-12-31, because the column takes no empty value.
+**Over:** only `metrics` for a token made by hand.
+**Because:** a script, and an agent with no browser, cannot go through MCP login. A scraper should not have to log in again, and a leaked `metrics` token shows only counts and names from config. Any more scopes on it would leak for good.
+**Given up:** such a token sits in a file, and whoever reads the file has its scopes.
 
 ## MCP login
 
@@ -223,13 +233,12 @@ Bowerbird is made for a home network where the people trust each other. It is no
 - the authorization code grant with S256 PKCE
 - `iss` on the redirect back, and `resource` checked when it is sent
 
-The person signs in on the UI's `/authorize` page, then allows or denies the agent.
-**Over:** a token made on a page and pasted; refresh tokens; scopes.
-**Because:** agents then log in as people do. A token lasts `auth.token_lifetime` (`90d`). When it ends the agent gets the 401 and goes through the login again, so there is nothing to refresh. There is no scope to ask for, because every caller may call everything.
-**Revisit if:** an agent should get less than everything.
+The person signs in on the UI's `/authorize` page, ticks the scopes, then allows or denies the agent. Both metadata documents and the 401 name `read` and `request`. The page starts with those two whatever the agent asks for, and `/auth/token` answers the scopes it got.
+**Over:** a token made on a page and pasted, as the only way; refresh tokens; ticking what the agent asks for.
+**Because:** agents then log in as people do. A token lasts `auth.token_lifetime` (`90d`). When it ends the agent gets the 401 and goes through the login again, so there is nothing to refresh. An agent that asks for everything would otherwise get it from a person who presses Allow without reading.
 
 ### MCP login needs `server.public_url`
-**Chose:** without it there is no metadata, MCP answers a plain 401, and no agent's token can be made or used.
+**Chose:** without it there is no metadata, MCP answers a plain 401, and no agent can log in. A token already made still works.
 **Over:** taking the address from the request's `Host`.
 **Because:** the issuer and resource must be absolute and must not change, and the client picks `Host`.
 
@@ -246,7 +255,7 @@ The person signs in on the UI's `/authorize` page, then allows or denies the age
 **Revisit if:** an agent people need can only register, or serves its document on a private network.
 
 ### Codes live in memory for a minute
-**Chose:** a code is 256 random bits, kept for 60 seconds. It is bound to the client, the exact `redirect_uri`, the PKCE challenge and the session that allowed it. The first try uses it up, right or wrong. If that session has ended, the code gives no token. A bad request is shown on the page, not sent back as a redirect with an error.
+**Chose:** a code is 256 random bits, kept for 60 seconds. It is bound to the client, the exact `redirect_uri`, the PKCE challenge, the scopes and the session that allowed it. The first try uses it up, right or wrong. If that session has ended, the code gives no token. A bad request is shown on the page, not sent back as a redirect with an error.
 **Over:** codes in the store; OAuth's error redirect.
 **Because:** a restart in the middle of a login only makes the agent start again. The browser is never sent to an address that failed the check.
 **Revisit if:** two processes serve one `server.public_url`.

@@ -2,7 +2,7 @@
 //! dispatches through [`Registry::call`].
 
 use std::any::TypeId;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,6 +18,7 @@ use tracing::Instrument as _;
 
 use crate::id::{TokenId, UserId};
 use crate::plugin::{ClientState, FailingCause};
+use crate::token_scope::{TokenScope, scope_words};
 
 pub type JsonObject = Map<String, Value>;
 
@@ -29,7 +30,11 @@ pub enum Caller {
     /// Signed in through a Session made by OIDC.
     OidcUser(UserId),
     /// Signed in through one of the User's Tokens: an agent, named by the Token.
-    Token { user: UserId, token: TokenId },
+    Token {
+        user: UserId,
+        token: TokenId,
+        scopes: BTreeSet<TokenScope>,
+    },
 }
 
 /// How an Event names who caused it: a user or Token id.
@@ -57,6 +62,18 @@ impl Caller {
             Self::User(_) | Self::OidcUser(_) => true,
             Self::Token { .. } => false,
         }
+    }
+
+    /// What the caller may do. A person's sign-in carries every scope, always.
+    pub fn scopes(&self) -> BTreeSet<TokenScope> {
+        match self {
+            Self::User(_) | Self::OidcUser(_) => TokenScope::ALL.iter().copied().collect(),
+            Self::Token { scopes, .. } => scopes.clone(),
+        }
+    }
+
+    pub fn has(&self, scope: TokenScope) -> bool {
+        self.scopes().contains(&scope)
     }
 }
 
@@ -154,6 +171,10 @@ pub struct OperationError {
     /// Set by the placer when the message is the system's own text.
     #[serde(skip)]
     pub disk_fault: Option<DiskFault>,
+    /// The scopes the caller's token lacks, when that refused the call. It tells the
+    /// refusal from a `forbidden` another service gave.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lacks: Vec<TokenScope>,
 }
 
 impl OperationError {
@@ -167,7 +188,19 @@ impl OperationError {
             held_back: false,
             client_state: None,
             disk_fault: None,
+            lacks: Vec::new(),
         }
+    }
+
+    /// A Token's call without the scopes it needs. `lacks` is every one missing.
+    pub fn lacks(lacks: Vec<TokenScope>) -> Self {
+        let mut error = Self::new(
+            ErrorKind::Forbidden,
+            format!("this token lacks the {}", scope_words(&lacks)),
+        )
+        .with_hint("a person can add it on Settings > Sign-in and tokens");
+        error.lacks = lacks;
+        error
     }
 
     pub fn held_back(mut self) -> Self {
@@ -249,7 +282,7 @@ pub trait Operation: Send + Sync + 'static {
         ToolClass::LiveRead | ToolClass::Download | ToolClass::Files
     );
     /// Must be a struct: MCP requires an object at the schema root, so `()` is rejected.
-    type Input: DeserializeOwned + JsonSchema + Send + 'static;
+    type Input: DeserializeOwned + JsonSchema + Send + Sync + 'static;
     type Output: Serialize + JsonSchema + Send + 'static;
 
     fn call(
@@ -257,6 +290,15 @@ pub trait Operation: Send + Sync + 'static {
         context: CallContext,
         input: Self::Input,
     ) -> impl Future<Output = Result<Self::Output, OperationError>> + Send;
+
+    /// The scopes a Token needs for this input besides the operation's own in
+    /// [`crate::token_scope::OPERATIONS`]: for an input that does what another operation is for.
+    fn also_needs(
+        &self,
+        _input: &Self::Input,
+    ) -> impl Future<Output = Result<Vec<TokenScope>, OperationError>> + Send {
+        std::future::ready(Ok(Vec::new()))
+    }
 
     /// An answer that refused the call though it is not an [`OperationError`], such as a
     /// save listing every refused value: MCP marks it `isError`.
@@ -330,6 +372,8 @@ pub struct OperationSpec {
     pub class: ToolClass,
     pub destructive: bool,
     pub open_world: bool,
+    /// The scope a call needs; without one it needs every scope.
+    pub scope: Option<TokenScope>,
     pub input_schema: Arc<JsonObject>,
     pub output_schema: Arc<JsonObject>,
     handler: Handler,
@@ -351,9 +395,28 @@ pub enum RegistryError {
     Schema(&'static str, String),
 }
 
-#[derive(Debug, Default, Clone)]
+/// A call refused for the Token's scopes.
+#[derive(Debug, Clone)]
+pub struct ScopeRefused {
+    pub caller: Caller,
+    pub operation: &'static str,
+    pub lacks: Vec<TokenScope>,
+}
+
+type OnScopeRefused = Arc<dyn Fn(ScopeRefused) -> BoxFuture<'static, ()> + Send + Sync>;
+
+#[derive(Default, Clone)]
 pub struct Registry {
     operations: BTreeMap<&'static str, OperationSpec>,
+    on_scope_refused: Option<OnScopeRefused>,
+}
+
+impl fmt::Debug for Registry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Registry")
+            .field("operations", &self.operations)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Registry {
@@ -365,13 +428,14 @@ impl Registry {
             .map_err(|e| RegistryError::Schema(O::NAME, e))?;
         let output_schema = made_once::<O::Output>(false, || Ok(output_schema::<O::Output>()))
             .map_err(|e| RegistryError::Schema(O::NAME, e))?;
+        let scope = TokenScope::of(O::NAME);
         let operation = Arc::new(operation);
         let handler: Handler = Arc::new(move |context, args| {
             let operation = Arc::clone(&operation);
             Box::pin(async move {
-                let input: O::Input =
-                    serde_path_to_error::deserialize(args).map_err(input_error)?;
-                let output = operation.call(context, input).await?;
+                let input = serde_path_to_error::deserialize(args).map_err(input_error);
+                check_scopes(&*operation, scope, &context.caller, input.as_ref().ok()).await?;
+                let output = operation.call(context, input?).await?;
                 let refused = O::refused(&output);
                 let output = serde_json::to_value(output)
                     .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
@@ -387,12 +451,21 @@ impl Registry {
                 class: O::CLASS,
                 destructive: O::DESTRUCTIVE,
                 open_world: O::OPEN_WORLD,
+                scope,
                 input_schema,
                 output_schema,
                 handler,
             },
         );
         Ok(self)
+    }
+
+    /// Runs `then` at each call refused for a Token's scopes, before the refusal is answered.
+    pub fn on_scope_refused(
+        &mut self,
+        then: impl Fn(ScopeRefused) -> BoxFuture<'static, ()> + Send + Sync + 'static,
+    ) {
+        self.on_scope_refused = Some(Arc::new(then));
     }
 
     pub fn get(&self, name: &str) -> Option<&OperationSpec> {
@@ -435,7 +508,18 @@ impl Registry {
         let span =
             tracing::info_span!("operation", operation = spec.name, caller = ?context.caller);
         let started = Instant::now();
+        let caller = context.caller.clone();
         let result = (spec.handler)(context, args).instrument(span.clone()).await;
+        if let (Err(error), Some(then)) = (&result, &self.on_scope_refused)
+            && !error.lacks.is_empty()
+        {
+            let refused = ScopeRefused {
+                caller,
+                operation: spec.name,
+                lacks: error.lacks.clone(),
+            };
+            then(refused).instrument(span.clone()).await;
+        }
         record(spec.name, &result, started.elapsed());
         if let Err(error) = &result {
             let _entered = span.enter();
@@ -451,6 +535,38 @@ impl Registry {
         }
         result
     }
+}
+
+/// Refuses a caller whose scopes do not cover the call, naming every one missing. An `input`
+/// that does not deserialize (`None`) needs the operation's own scope alone. An operation of
+/// [`ToolClass::Person`] refuses every Token itself: no scope would help.
+async fn check_scopes<O: Operation>(
+    operation: &O,
+    scope: Option<TokenScope>,
+    caller: &Caller,
+    input: Option<&O::Input>,
+) -> Result<(), OperationError> {
+    let has = caller.scopes();
+    let has_all = TokenScope::ALL.iter().all(|scope| has.contains(scope));
+    if has_all || O::CLASS == ToolClass::Person {
+        return Ok(());
+    }
+    let also = match input {
+        Some(input) => operation.also_needs(input).await,
+        None => Ok(Vec::new()),
+    };
+    let mut needs: BTreeSet<TokenScope> = match scope {
+        Some(scope) => [scope].into(),
+        None => TokenScope::ALL.iter().copied().collect(),
+    };
+    needs.extend(also.as_ref().into_iter().flatten());
+    let lacks: Vec<_> = (needs.into_iter())
+        .filter(|scope| !has.contains(scope))
+        .collect();
+    if !lacks.is_empty() {
+        return Err(OperationError::lacks(lacks));
+    }
+    also.map(drop)
 }
 
 // Measured here, once, so every surface is counted alike. Labels are the registered name

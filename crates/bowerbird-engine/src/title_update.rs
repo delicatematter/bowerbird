@@ -11,7 +11,7 @@ use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::want::Seeks;
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, LoggedEvent, NotSearched, Nudge, Operation,
-    OperationError, Part, PartState, Scope, SeasonChange, Tag, TagOrigin, Title, date,
+    OperationError, Part, PartState, Scope, SeasonChange, Tag, TagOrigin, Title, TokenScope, date,
 };
 use bowerbird_library::guard::Cleared;
 use bowerbird_library::media_file;
@@ -294,6 +294,16 @@ impl Operation for TitleUpdate {
         part refuses the whole save.";
     type Input = TitleUpdateInput;
     type Output = TitleUpdateOutput;
+
+    /// As `title_delete` and `title_move` do.
+    async fn also_needs(
+        &self,
+        input: &TitleUpdateInput,
+    ) -> Result<Vec<TokenScope>, OperationError> {
+        let deletes = (!input.seasons_deleted.is_empty()).then_some(TokenScope::Delete);
+        let moves = input.media_path_id.as_ref().map(|_| TokenScope::Manage);
+        Ok(deletes.into_iter().chain(moves).collect())
+    }
 
     async fn call(
         &self,

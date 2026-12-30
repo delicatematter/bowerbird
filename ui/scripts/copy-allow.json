@@ -1,5 +1,10 @@
 [
   {
+    "file": "src/pages/Activity.tsx",
+    "text": "was refused x : no scope",
+    "reason": "An event's line: who was refused what, and the scope a person can add."
+  },
+  {
     "file": "src/pages/AutomationPage.tsx",
     "text": "Waiting webhooks are not sent",
     "reason": "A destructive action's consequence, kept as a sentence: what a delete keeps from being sent."

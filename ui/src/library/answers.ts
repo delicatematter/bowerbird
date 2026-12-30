@@ -255,6 +255,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; draft?: Au
   }),
   settings_get: (): SettingsGetOutput => ({ fields: SETTINGS, origins: {}, restarting: false, values }),
   system_info: (): SystemInfoOutput => ({
+    scopes: ["read", "request", "manage", "delete", "metrics"],
     certificate: { state: "active", expires_at: "2027-03-01T00:00:00Z" },
     commit: "0123456789abcdef",
     films_source: "relay",
@@ -266,7 +267,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; draft?: Au
     version: "0.3.0",
   }),
   title_list: (): TitleListOutput => ({ all: 0, items: [], media_paths: [], next_offset: null, total: 0 }),
-  token_list: (): TokenListOutput => ({ mcp_url: "https://bowerbird.example.com/mcp", tokens: [{ id: "token_1", name: "Agent", user: USER.email, added_at: AGO, expires_at: LATER, metrics_only: false }] }),
+  token_list: (): TokenListOutput => ({ mcp_url: "https://bowerbird.example.com/mcp", tokens: [{ id: "token_1", name: "Agent", user: USER.email, added_at: AGO, expires_at: LATER, scopes: ["read", "request"] }] }),
   tracker_list: (): TrackerListOutput => ({
     trackers: [{ id: "example", name: "Example", rate_limit: RATE, seeding: { enabled: false }, standing: "working" }],
   }),

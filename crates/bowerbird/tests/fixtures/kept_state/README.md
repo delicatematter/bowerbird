@@ -24,7 +24,7 @@ The folders and the store were made in two parts, both 9e687df6's own code. 4d7c
 - Salt Meridian's job has a second try of six hand-written steps. Their `compared` and `decided` hold retired reasons, such as `hdr_loss` and `distance`, which must still read.
 - Tables `automation`, `automation_run`, `webhook`, `cleanup` and `cleanup_deleted` each hold a hand-written row: a made-up automation, when it last ran, a webhook not sent yet, a film marked and kept, and a film cleanup deleted.
 - No build reads `tag_rule_set` any more. The start drops it.
-- Two metrics tokens are hand-written `credential` rows: one from before table `metrics_token`, with no row there, and one that ends, whose row there is in the shape `token::add_metrics` writes.
+- "Example script" is a hand-written token with two rows in `token_scope`, as `token::add` writes them. The other tokens are from before scopes: they have no row there, no longer work and are not listed. No build reads `metrics_token` any more. The start drops it.
 - The first tracker's id was renamed by hand. Its script is hand-written for a made-up site, in the file and in the event that saved it.
 
 ## Shadow state

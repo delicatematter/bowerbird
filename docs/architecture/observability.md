@@ -86,7 +86,7 @@ It is one line per decision, round or call, with counts. It is never one per rel
 **Revisit if:** we need native histograms or the protobuf format.
 
 ### `/metrics` needs a sign-in
-**Chose:** a session, an agent's token or a metrics token, with no setting to open it. What a metrics token may do and when it ends is in [auth.md](auth.md#a-metrics-token-only-reads-metrics).
+**Chose:** a session, or a token with the scope `metrics`, with no setting to open it. How a scraper gets one is in [auth.md](auth.md#a-person-makes-a-token-by-hand).
 **Over:** an open route.
 **Because:** nobody is anonymous ([invariant 3](../../INVARIANTS.md)), and the numbers name trackers, media paths and what is asked for.
 

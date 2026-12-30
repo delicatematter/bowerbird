@@ -2,7 +2,7 @@
 import { ApiError, authorization, forgetSession, keepSession, refused, sessionValue } from "./api";
 import { oidcReturn } from "./oidc-return";
 import { redirect } from "./router";
-import type { Agent, Consented, OidcStarted, SessionState, SignedIn } from "./types";
+import type { Agent, Consented, OidcStarted, SessionState, SignedIn, TokenScope } from "./types";
 
 const OIDC = "/auth/oidc";
 const OIDC_CALLBACK = "/auth/oidc/callback";
@@ -91,9 +91,9 @@ export async function agent(request: string): Promise<Agent> {
   return answer;
 }
 
-/** Allow or Deny; then the browser goes back to the agent. */
-export async function consent(request: string, allow: boolean): Promise<void> {
-  const answer = await post<Consented>("/auth/consent", { request, allow });
+/** Allow with these scopes, or Deny with none; then the browser goes back to the agent. */
+export async function consent(request: string, allow: boolean, scopes: TokenScope[]): Promise<void> {
+  const answer = await post<Consented>("/auth/consent", { request, allow, scopes });
   if (!answer) throw new ApiError({ kind: "internal", message: "no redirect" });
   location.assign(answer.redirect);
 }

@@ -197,6 +197,11 @@ impl ConfigKind for Automation {
     const FOLDER: &'static str = "automations";
     type Id = AutomationId;
 
+    /// It can mark for cleanup.
+    fn deletes_files(&self) -> bool {
+        run::can_mark(&self.source())
+    }
+
     /// The code must compile and answer every test event.
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();

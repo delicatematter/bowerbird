@@ -4546,10 +4546,6 @@ button.fold:hover {
   color: var(--ink);
 }
 
-.fold code {
-  font-size: inherit;
-}
-
 .panel-head > .muted {
   display: flex;
   margin-left: auto;
@@ -5026,6 +5022,21 @@ table.account-list {
   margin-bottom: var(--space-6);
 }
 
+.sign-in-card .scope-ticks {
+  margin-top: var(--space-7);
+}
+
+.scope-ticks + .field-example {
+  display: block;
+  margin-top: var(--space-4);
+}
+
+/* The ticks keep to their width, and the scopes start beside them. */
+.scope-ticks td:first-child {
+  width: 1px;
+  padding-right: 0;
+}
+
 /* An email is one long word: it breaks rather than widen the table past its page. */
 table.account-list td[data-label="User"] {
   overflow-wrap: anywhere;
@@ -5329,7 +5340,8 @@ main:only-child > .not-found {
 
 .consent-actions {
   display: flex;
-  gap: var(--space-6);
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
   margin-top: var(--space-7);
 }
 
@@ -6489,6 +6501,16 @@ td.row-actions {
 
 .dialog .form-actions {
   margin-top: var(--space-2);
+}
+
+/* Under the buttons and a save's mark, so what holds or refused a save moves none of them (rule 34). */
+.form-actions > :is(.field-example, .token-refusal) {
+  order: 2;
+  flex-basis: 100%;
+}
+
+.token-refusal > .error-box {
+  margin: 0;
 }
 
 /* Head actions that do not fit beside the name take their own line, whole. */

@@ -1,6 +1,8 @@
 //! The HTTP side: the layers that resolve a Caller, and the routes people and agents sign in
 //! with.
 
+use std::collections::BTreeSet;
+
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::handler::Handler;
@@ -10,8 +12,8 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, get, post};
 use axum::{Json, Router};
-use bowerbird_core::{ErrorKind, OperationError};
-use bowerbird_http::rest::ApiError;
+use bowerbird_core::{Caller, ErrorKind, OperationError, TokenScope};
+use bowerbird_http::rest::{self, ApiError};
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -76,7 +78,7 @@ pub fn router(auth: Auth) -> Router {
         )
         .route(
             mcp_login::CONSENT_PATH,
-            json_post(consent, r#"{"request", "allow"}"#),
+            json_post(consent, r#"{"request", "allow", "scopes"?}"#),
         )
         .route(mcp_login::TOKEN_PATH, post(token))
         // Anyone may post here, and each sign-in waits its turn to hash holding its body.
@@ -160,43 +162,47 @@ const ANONYMOUS_BODY_BYTES: usize = 16 * 1024;
 /// Puts the [`Caller`] in the request extensions: a bearer Session or Token signs in.
 /// Without one, or with one that fails, the request is refused.
 pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next) -> Response {
-    let caller = match bearer(request.headers()) {
-        Some(value) => match auth.verify(&value).await {
-            Ok(Some(caller)) => caller,
-            Ok(None) => {
-                return refuse(
-                    "the credential is unknown, revoked or expired",
-                    &sign_in_hint(),
-                    "Bearer".into(),
-                );
-            }
-            Err(error) => return failure(error.into()),
-        },
-        None => match auth.setup_needed().await {
-            Ok(true) => return refuse("set up first", &setup_hint(), "Bearer".into()),
-            Ok(false) => return refuse("sign in first", &sign_in_hint(), "Bearer".into()),
-            Err(error) => return failure(error.into()),
-        },
+    let caller = match signed_in_caller(&auth, request.headers()).await {
+        Ok(caller) => caller,
+        Err(refused) => return refused,
     };
     request.extensions_mut().insert(caller);
     next.run(request).await
 }
 
-/// [`authenticate`] for `/metrics`, which also takes a metrics Token. That one signs nobody in,
-/// so it puts no [`Caller`] in the request.
+/// [`authenticate`] for `/metrics`: a Token needs the scope `metrics`.
 pub async fn authenticate_metrics(
     State(auth): State<Auth>,
     request: Request,
     next: Next,
 ) -> Response {
-    if let Some(value) = bearer(request.headers()) {
-        match auth.metrics_token(&value).await {
-            Ok(true) => return next.run(request).await,
-            Ok(false) => {}
-            Err(error) => return failure(error.into()),
-        }
+    let allowed = match signed_in_caller(&auth, request.headers()).await {
+        Ok(caller) => rest::needs(&caller, TokenScope::Metrics),
+        Err(refused) => return refused,
+    };
+    match allowed {
+        Ok(()) => next.run(request).await,
+        Err(refused) => refused.into_response(),
     }
-    authenticate(State(auth), request, next).await
+}
+
+async fn signed_in_caller(auth: &Auth, headers: &HeaderMap) -> Result<Caller, Response> {
+    let refused = |message, hint: String| Err(refuse(message, &hint, "Bearer".into()));
+    let Some(value) = bearer(headers) else {
+        return match auth.setup_needed().await {
+            Ok(true) => refused("set up first", setup_hint()),
+            Ok(false) => refused("sign in first", sign_in_hint()),
+            Err(error) => Err(failure(error.into())),
+        };
+    };
+    match auth.verify(&value).await {
+        Ok(Some(caller)) => Ok(caller),
+        Ok(None) => refused(
+            "the credential is unknown, revoked or expired",
+            sign_in_hint(),
+        ),
+        Err(error) => Err(failure(error.into())),
+    }
 }
 
 /// [`authenticate`] for the MCP endpoint, which takes a Token only: a Session was not issued
@@ -223,8 +229,9 @@ pub async fn authenticate_agent(
                     ""
                 };
                 format!(
-                    r#"Bearer {error}resource_metadata="{}""#,
-                    login.resource_metadata_url()
+                    r#"Bearer {error}resource_metadata="{}", scope="{}""#,
+                    login.resource_metadata_url(),
+                    scope_list(&mcp_login::ASKED_SCOPES),
                 )
             }
             None => "Bearer".into(),
@@ -245,6 +252,12 @@ pub async fn authenticate_agent(
     };
     request.extensions_mut().insert(caller);
     next.run(request).await
+}
+
+/// As OAuth writes scopes.
+fn scope_list<'a>(scopes: impl IntoIterator<Item = &'a TokenScope>) -> String {
+    let scopes: Vec<_> = scopes.into_iter().map(|scope| scope.as_str()).collect();
+    scopes.join(" ")
 }
 
 fn bearer(headers: &HeaderMap) -> Option<TokenValue> {
@@ -518,6 +531,9 @@ struct AuthorizeInput {
 struct ConsentInput {
     request: String,
     allow: bool,
+    /// What the Token may do: at least one when allowed.
+    #[serde(default)]
+    scopes: BTreeSet<TokenScope>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -571,9 +587,13 @@ async fn consent(
     bytes: Bytes,
 ) -> Result<Json<Consented>, ApiError> {
     let input: ConsentInput = body(&bytes)?;
+    if input.allow {
+        operations::some_scope(&input.scopes)?;
+    }
+    let allowed = input.allow.then_some(input.scopes);
     let (login, session) = consenting(&auth, &headers).await?;
     let redirect = login
-        .consent(&input.request, session, input.allow, auth.now())
+        .consent(&input.request, session, allowed, auth.now())
         .await
         .map_err(login_refused)?;
     Ok(Json(Consented { redirect }))
@@ -585,6 +605,8 @@ struct Issued {
     access_token: String,
     token_type: &'static str,
     expires_in: i64,
+    /// What the person picked, which may not be what was asked for.
+    scope: String,
 }
 
 async fn token(State(auth): State<Auth>, bytes: Bytes) -> Response {
@@ -605,13 +627,18 @@ async fn token(State(auth): State<Auth>, bytes: Bytes) -> Response {
         Err(error) => return refused(error),
     };
     let name = grant.name.clone();
-    match auth.start_token(grant.session, grant.name).await {
+    let scope = scope_list(&grant.scopes);
+    match auth
+        .start_token(grant.session, grant.name, grant.scopes)
+        .await
+    {
         Ok(Some((value, expires_in))) => {
             tracing::info!(name, "MCP login issued a token");
             let issued = Issued {
                 access_token: value.into_exposed(),
                 token_type: "Bearer",
                 expires_in,
+                scope,
             };
             (no_store(), Json(issued)).into_response()
         }
@@ -634,11 +661,11 @@ mod tests {
     use axum::body::Body;
     use axum::extract::Extension;
     use axum::middleware;
+    use bowerbird_core::EventBus;
     use bowerbird_core::Registry;
     use bowerbird_core::date::{self, now_seconds};
     use bowerbird_core::id::{SessionId, UserId};
     use bowerbird_core::store::{Store, event_log};
-    use bowerbird_core::{Caller, EventBus};
     use serde_json::{Value, json};
     use sha2::{Digest as _, Sha256};
     use tower::ServiceExt as _;
@@ -1549,16 +1576,14 @@ mod tests {
 
         /// The person allows (or denies) the agent; the query string the browser is sent
         /// back with.
-        async fn consent(&self, redirect: &str, allow: bool) -> Vec<(String, String)> {
-            let input = json!({"request": self.request(redirect), "allow": allow});
-            let reply = send(
-                &self.app,
-                "POST",
-                mcp_login::CONSENT_PATH,
-                Some(&self.session),
-                Some(input),
-            )
-            .await;
+        async fn consent(
+            &self,
+            redirect: &str,
+            allow: Option<&[TokenScope]>,
+        ) -> Vec<(String, String)> {
+            let input = json!({"request": self.request(redirect), "allow": allow.is_some(),
+                "scopes": allow.unwrap_or_default()});
+            let reply = self.post_consent(input).await;
             assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
             let back = url::Url::parse(reply.json()["redirect"].as_str().unwrap()).unwrap();
             assert_eq!(&back[..url::Position::AfterPath], redirect);
@@ -1567,8 +1592,14 @@ mod tests {
                 .collect()
         }
 
+        async fn post_consent(&self, input: Value) -> Reply {
+            let (session, path) = (Some(self.session.as_str()), mcp_login::CONSENT_PATH);
+            send(&self.app, "POST", path, session, Some(input)).await
+        }
+
+        /// With every scope.
         async fn code(&self) -> String {
-            let answer = self.consent(REDIRECT, true).await;
+            let answer = self.consent(REDIRECT, Some(TokenScope::ALL)).await;
             let get = |name: &str| {
                 answer
                     .iter()
@@ -1634,6 +1665,11 @@ mod tests {
             (response.status(), challenge)
         }
 
+        async fn tokens(&self) -> Value {
+            let listed = self.operation("token_list", &self.session, json!({}));
+            listed.await.json()["tokens"].clone()
+        }
+
         async fn operation(&self, name: &str, bearer: &str, input: Value) -> Reply {
             let path = format!("{}/{name}", bowerbird_http::rest::OPERATIONS_PATH);
             send(&self.app, "POST", &path, Some(bearer), Some(input)).await
@@ -1648,7 +1684,10 @@ mod tests {
             format!(r#"resource_metadata="{PUBLIC_URL}/.well-known/oauth-protected-resource/mcp""#);
         let (status, challenge) = login.mcp(None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        assert_eq!(challenge, format!("Bearer {pointer}"));
+        assert_eq!(
+            challenge,
+            format!(r#"Bearer {pointer}, scope="read request""#)
+        );
         let (status, challenge) = login.mcp(Some(&login.session)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "a session is not for MCP");
         assert!(
@@ -1877,7 +1916,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let login = login(&dir).await;
         let made = login
-            .operation("token_add", &login.session, json!({"name": "Prometheus"}))
+            .operation(
+                "token_add",
+                &login.session,
+                json!({"name": "Prometheus", "scopes": ["metrics"]}),
+            )
             .await;
         assert_eq!(made.status, StatusCode::OK, "{}", made.body);
         let value = made.json()["value"].as_str().unwrap().to_owned();
@@ -1925,7 +1968,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let login = login(&dir).await;
         let add = |lifetime: &str| {
-            let input = json!({"name": "Prometheus", "lifetime": lifetime});
+            let input = json!({"name": "Prometheus", "scopes": ["metrics"], "lifetime": lifetime});
             login.operation("token_add", &login.session, input)
         };
         for refused in ["0s", "soon"] {
@@ -1950,7 +1993,7 @@ mod tests {
             reply.json()["tokens"].clone()
         };
         let before = listed().await;
-        assert_eq!(before[0]["metrics_only"], json!(true), "{before}");
+        assert_eq!(before[0]["scopes"], json!(["metrics"]), "{before}");
         let ends = date::timestamp(start + 7 * 86_400);
         assert_eq!(before[0]["expires_at"], json!(ends), "{before}");
 
@@ -2103,7 +2146,7 @@ mod tests {
         login.clock.fetch_add(61, Ordering::Relaxed);
         refused(login.exchange(&code, VERIFIER, REDIRECT).await, "expired");
 
-        let denied = login.consent(REDIRECT, false).await;
+        let denied = login.consent(REDIRECT, None).await;
         assert!(
             denied.contains(&("error".into(), "access_denied".into())),
             "{denied:?}"
@@ -2245,19 +2288,26 @@ mod tests {
         );
     }
 
-    /// An agent could add a user, sign in as it and remove the owner.
+    /// An agent could add a user, sign in as it and remove the owner, or give itself a scope.
     #[tokio::test]
-    async fn a_token_does_not_manage_users() {
+    async fn a_token_manages_no_user_and_no_token() {
         let dir = tempfile::tempdir().unwrap();
         let login = login(&dir).await;
         let token = login.token().await;
         let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
         let ada = json!({"email": ADA});
         let new_password = json!({"password": "new white horse"});
+        let own = login.tokens().await[0]["id"].clone();
         for (name, input) in [
             ("user_add", bob.clone()),
             ("user_remove", ada.clone()),
             ("user_set", new_password),
+            (
+                "token_add",
+                json!({"name": "Another", "scopes": ["delete"]}),
+            ),
+            ("token_set", json!({"token_id": own, "scopes": ["delete"]})),
+            ("token_remove", json!({"token_id": own})),
         ] {
             let reply = login.operation(name, &token, input).await;
             assert_eq!(
@@ -2297,6 +2347,137 @@ mod tests {
             "a session removes: {}",
             removed.body
         );
+    }
+
+    /// The agent asks for everything and gets what the person picked, which the answer names.
+    #[tokio::test]
+    async fn an_agent_gets_only_the_scopes_a_person_picked() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let request = format!(
+            "{}&scope=read+request+manage+delete+metrics",
+            login.request(REDIRECT)
+        );
+        let consent = |scopes: Value| {
+            login.post_consent(json!({"request": request, "allow": true, "scopes": scopes}))
+        };
+        for wrong in [json!([]), json!(["everything"])] {
+            let reply = consent(wrong).await;
+            let status = reply.status;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{}", reply.body);
+        }
+        let reply = consent(json!(["read"])).await;
+        let back = url::Url::parse(reply.json()["redirect"].as_str().unwrap()).unwrap();
+        let (_, code) = back.query_pairs().find(|(name, _)| name == "code").unwrap();
+        let issued = login.exchange(&code, VERIFIER, REDIRECT).await.json();
+        assert_eq!(issued["scope"], json!("read"));
+        let token = issued["access_token"].as_str().unwrap();
+        let read = login.operation("user_list", token, json!({})).await;
+        assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+        let named = json!({"display_name": "Ada"});
+        let refused = login.operation("user_set", token, named).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+        assert_eq!(refused.json()["error"]["lacks"], json!(["manage"]));
+        assert_eq!(login.tokens().await[0]["scopes"], json!(["read"]));
+    }
+
+    /// No new sign-in: the same Token is refused, then allowed, at its next call.
+    #[tokio::test]
+    async fn a_changed_scope_counts_at_the_next_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let token = login.token().await;
+        let id = login.tokens().await[0]["id"].clone();
+        let set = async |scopes: Value| {
+            let input = json!({"token_id": id, "scopes": scopes});
+            login.operation("token_set", &login.session, input).await
+        };
+        let rename = async || {
+            let named = json!({"display_name": "Ada"});
+            login.operation("user_set", &token, named).await.status
+        };
+        assert_eq!(rename().await, StatusCode::OK);
+
+        let off = set(json!(["read", "request"])).await.json();
+        assert!(off["change"].is_string(), "{off}");
+        assert_eq!(off["scopes"], json!(["read", "request"]));
+        assert_eq!(rename().await, StatusCode::FORBIDDEN);
+        let again = set(json!(["request", "read"])).await.json();
+        assert_eq!(again["change"], Value::Null, "nothing changed");
+        let none = set(json!([])).await.status;
+        assert_eq!(none, StatusCode::UNPROCESSABLE_ENTITY);
+
+        assert_eq!(set(json!(["manage"])).await.status, StatusCode::OK);
+        assert_eq!(rename().await, StatusCode::OK);
+        let changes = store(&dir)
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT json_group_array(json(payload)) FROM event WHERE name = 'token.changed'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )?)
+            })
+            .await
+            .unwrap();
+        let changes: Value = serde_json::from_str(&changes).unwrap();
+        assert_eq!(changes.as_array().unwrap().len(), 2, "{changes}");
+        assert_eq!(changes[1]["added"], json!(["manage"]));
+        assert_eq!(changes[1]["removed"], json!(["read", "request"]));
+    }
+
+    /// One a person made ends as an agent's does, unless it only reads `/metrics`.
+    #[tokio::test]
+    async fn a_made_token_ends_after_the_token_lifetime() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let input = json!({"name": "Script", "scopes": ["read", "metrics"]});
+        let made = login.operation("token_add", &login.session, input).await;
+        let ends = date::timestamp(login.clock.load(Ordering::Relaxed) + 90 * 86_400);
+        assert_eq!(made.json()["token"]["expires_at"], json!(ends));
+    }
+
+    /// With a lifetime it takes them: the end is what counts.
+    #[tokio::test]
+    async fn a_token_that_never_ends_gains_no_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        for (lifetime, status) in [
+            (Value::Null, StatusCode::CONFLICT),
+            (json!("7d"), StatusCode::OK),
+        ] {
+            let input = json!({"name": "One", "scopes": ["metrics"], "lifetime": lifetime});
+            let made = login.operation("token_add", &login.session, input).await;
+            let id = made.json()["token"]["id"].clone();
+            for scopes in [json!(["read", "metrics"]), json!(["read"])] {
+                let input = json!({"token_id": id, "scopes": scopes});
+                let set = login.operation("token_set", &login.session, input).await;
+                assert_eq!(set.status, status, "{lifetime} {scopes}: {}", set.body);
+            }
+        }
+    }
+
+    /// One from before scopes has no `token_scope` row, and its JWT another `aud`: either
+    /// alone keeps it out.
+    #[tokio::test]
+    async fn a_token_from_before_scopes_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let token = login.token().await;
+        store(&dir)
+            .call(|c| Ok(c.execute("DELETE FROM token_scope", [])?))
+            .await
+            .unwrap();
+        for path in [bowerbird_http::rest::OPERATIONS_PATH, "/metrics"] {
+            let reply = send(&login.app, "GET", path, Some(&token), None).await;
+            assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{path}");
+        }
+        assert_eq!(login.mcp(Some(&token)).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(login.tokens().await, json!([]), "nor listed");
+        for aud in ["mcp", "metrics"] {
+            let old = json!({"aud": aud, "sub": UserId::generate(),
+                "jti": bowerbird_core::id::TokenId::generate(), "exp": 1});
+            assert!(serde_json::from_value::<Claims>(old).is_err(), "{aud}");
+        }
     }
 
     #[tokio::test]

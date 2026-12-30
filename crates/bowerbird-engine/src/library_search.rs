@@ -12,7 +12,7 @@ use bowerbird_core::title::name_and_year;
 use bowerbird_core::want::SearchWait;
 use bowerbird_core::{
     CallContext, Caller, ComparisonReason, ErrorKind, Operation, OperationError, PartState,
-    Release, SearchTerms, ToolClass, Word, date,
+    Release, SearchTerms, TokenScope, ToolClass, Word, date,
 };
 use bowerbird_profiles::CompiledProfile;
 use bowerbird_wants::want;
@@ -810,6 +810,10 @@ struct LibrarySearchChange {
 impl TaskHandler for TitlePreviewTask {
     fn kind(&self) -> &'static str {
         TITLE_PREVIEW
+    }
+
+    fn scope(&self) -> TokenScope {
+        TokenScope::Request
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {

@@ -19,6 +19,7 @@ use crate::schedule::{RunCause, ScheduleName};
 use crate::span::Span;
 use crate::text_enum;
 use crate::title::Title;
+use crate::token_scope::TokenScope;
 use crate::want::{PartChange, Want};
 use crate::warning::{Warning, WarningAnswer};
 
@@ -411,6 +412,31 @@ pub enum Event {
         /// The email of the user it signed in as.
         user: String,
     },
+    /// `token_set` changed what a token may do.
+    #[serde(rename = "token.changed")]
+    TokenChanged {
+        /// The person, as `Caller` displays.
+        by: String,
+        token_id: TokenId,
+        /// The token's name: the agent's, or as typed.
+        token: String,
+        /// The email of the user it signs in as.
+        user: String,
+        /// The scopes turned on.
+        added: Vec<TokenScope>,
+        /// The scopes turned off.
+        removed: Vec<TokenScope>,
+    },
+    /// A token called an operation without a scope it needs, and was refused.
+    #[serde(rename = "token.refused")]
+    TokenRefused {
+        /// The token, as `Caller` displays.
+        by: String,
+        /// The operation it called.
+        operation: String,
+        /// Every scope it lacks.
+        scopes: Vec<TokenScope>,
+    },
     /// `user_remove` removed a user with their sessions and tokens. Activity names the
     /// user's earlier events from it.
     #[serde(rename = "user.removed")]
@@ -714,6 +740,8 @@ impl Event {
             Self::SecretRemoved { .. } => "secret.removed",
             Self::TokenAdded { .. } => "token.added",
             Self::TokenRemoved { .. } => "token.removed",
+            Self::TokenChanged { .. } => "token.changed",
+            Self::TokenRefused { .. } => "token.refused",
             Self::UserRemoved { .. } => "user.removed",
             Self::UserAdded { .. } => "user.added",
             Self::UserChanged { .. } => "user.changed",
@@ -759,6 +787,8 @@ impl Event {
             | Self::SecretRemoved { by, .. }
             | Self::TokenAdded { by, .. }
             | Self::TokenRemoved { by, .. }
+            | Self::TokenChanged { by, .. }
+            | Self::TokenRefused { by, .. }
             | Self::UserRemoved { by, .. }
             | Self::UserAdded { by, .. }
             | Self::UserChanged { by, .. }

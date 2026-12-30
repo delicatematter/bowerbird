@@ -29,6 +29,7 @@ import { TrackerAnswers } from "../tracker-answers-table";
 import { TrackerLine } from "../tracker-line";
 import { SampleMenu } from "../sample-menu";
 import { SaveCancel, type Saving } from "../save-cancel";
+import { NEW_TOKEN_SCOPES, ScopeTicks } from "../scope-ticks";
 import { Segment, Segmented } from "../segmented";
 import { SetupSteps } from "../setup-steps";
 import { StepButtons } from "../step-buttons";
@@ -147,6 +148,7 @@ const PREVIEWED: Plan = {
 export function Components() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [tab, setTab] = useState("all");
+  const [scopes, setScopes] = useState(NEW_TOKEN_SCOPES);
   const [on, setOn] = useState(true);
   const [checked, setChecked] = useState(false);
   const [name, setName] = useState("");
@@ -262,6 +264,9 @@ export function Components() {
             <Checkbox type="switch" on={on} label="On" onChange={setOn} />
             <Checkbox type="switch" on={false} label="Off" onChange={() => undefined} disabled />
           </div>
+        </Part>
+        <Part name="ScopeTicks" from="scope-ticks.tsx">
+          <ScopeTicks scopes={scopes} onChange={setScopes} />
         </Part>
         <Part name="UnitInput" from="fields.tsx">
           <div className="part-line">

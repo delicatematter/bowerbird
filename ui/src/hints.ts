@@ -185,7 +185,7 @@ export const HINTS: Record<string, string> = {
   "auth.oidc_needs_name": "Set server.public_url in Advanced first.",
   "server.lets_encrypt_needs_name": "Set server.public_url first.",
   "users": "The people who may sign in.",
-  "tokens": "An agent gets one by MCP login. Add one here for metrics.",
+  "tokens": "Agents get one by MCP login. Add one here for scripts.",
   "connections.prowlarr": "Its sites are the trackers marked Prowlarr.",
   "connections.compare": "Shadow checks its picks against these Sonarr and Radarr.",
   "connections.jellyfin_sink": "Tells Jellyfin which folders changed and, with Sync watch data on, reads when each film and show was last played.",

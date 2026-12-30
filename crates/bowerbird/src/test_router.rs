@@ -7,7 +7,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use axum::routing::get;
-use bowerbird_core::Registry;
+use bowerbird_core::{Registry, TokenScope};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
@@ -85,9 +85,14 @@ pub(crate) async fn session_of(router: &Router, email: &str) -> String {
 /// The `client_name` of the agent [`token_of`] plays: its Token's name.
 pub(crate) const AGENT: &str = "agent";
 
-/// A Token through MCP login: the test plays the agent, serving its metadata document
-/// on loopback, and the person, allowing it with `session`.
+/// A Token with every scope, through MCP login.
 pub(crate) async fn token_of(router: &Router, session: &str) -> String {
+    token_with(router, session, TokenScope::ALL).await
+}
+
+/// A Token through MCP login: the test plays the agent, serving its metadata document
+/// on loopback, and the person, allowing it `scopes` with `session`.
+pub(crate) async fn token_with(router: &Router, session: &str, scopes: &[TokenScope]) -> String {
     use base64::Engine as _;
     use sha2::Digest as _;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -117,7 +122,7 @@ pub(crate) async fn token_of(router: &Router, session: &str) -> String {
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::AUTHORIZATION, format!("Bearer {session}"))
         .body(Body::from(
-            json!({"request": query, "allow": true}).to_string(),
+            json!({"request": query, "allow": true, "scopes": scopes}).to_string(),
         ))
         .unwrap();
     let (status, body) = send(router, consent).await;

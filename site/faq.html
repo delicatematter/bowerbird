@@ -67,7 +67,15 @@
       </p>
       <h3>Can I let someone only request titles?</h3>
       <p>
-        No. There are no roles. Every person you add can do everything you can, except change another person's password.
+        No. Every person you add can do everything you can, except change another person's password. Scopes are for
+        tokens, which agents and scripts use.
+      </p>
+      <h3>What can my AI agent do?</h3>
+      <p>
+        What you tick when it signs in. A token has up to five scopes: <code>read</code>, <code>request</code>,
+        <code>manage</code>, <code>delete</code> and <code>metrics</code>. The first two are ticked at the start, so
+        an agent can look around and ask for titles, but cannot change settings or remove a title's files. You can change
+        a token's scopes at any time in Settings &gt; Sign-in and tokens.
       </p>
       <h3>Does it have an API?</h3>
       <p>

@@ -52,7 +52,7 @@ An automation for finished shows nobody wants more of: at `title.enumerated`, `w
 ## What a script may do
 
 ### A script answers what to do, and Bowerbird does it
-**Chose:** `run(event)` returns a list of actions, made by `tag_add`, `tag_remove`, `cleanup_mark` or `webhook_send`. A trigger refuses an action it cannot take.
+**Chose:** `run(event)` returns a list of actions, made by `tag_add`, `tag_remove`, `cleanup_mark` or `webhook_send`. A trigger refuses an action it cannot take. A script that marks has the word `cleanup_mark` in it, or the mark is refused: a save looks for the word to know that it needs the scope `delete`.
 **Over:** host functions that act at once.
 **Because:** a test then runs the same script on made-up events and has nothing to undo.
 **Revisit if:** an action needs the answer of an earlier one.

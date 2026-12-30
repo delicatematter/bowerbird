@@ -20,6 +20,7 @@ import type {
   Part,
   Title,
   TitleReadOutput,
+  TokenScope,
   Want,
 } from "../types";
 import { CancelDownload } from "../cancel-download";
@@ -224,9 +225,9 @@ export function Activity() {
   const pick = (
     <select aria-label="Event" value={filter} onChange={(e) => redirect(addressOf(tab, titleId, e.target.value as Filter))}>
       <option value="">Every event</option>
-      {GROUPS.map(([group, label]) => (
+      {GROUPS.map(([group, { label, every }]) => (
         <optgroup key={group} label={label}>
-          <option value={group}>All {label}</option>
+          <option value={group}>{every}</option>
           {inGroup(group).map(([name, event]) => (
             <option key={name} value={name}>
               {event.label}
@@ -319,18 +320,18 @@ type OlderJobs = { key: string; jobs: JobSummary[]; offset: number; end: boolean
 type EventName = LoggedEvent["name"];
 
 /** The Event filter's groups, by what a person looks for, in the filter's order. */
-const GROUP_LABEL = {
-  wants: "Wants",
-  downloads: "Downloads",
-  library: "Library",
-  warnings: "Warnings",
-  trackers: "Trackers",
-  settings: "Settings",
+const GROUP_WORDS = {
+  wants: { label: "Wants", every: "Every want event" },
+  downloads: { label: "Downloads", every: "Every download event" },
+  library: { label: "Library", every: "Every library event" },
+  warnings: { label: "Warnings", every: "Every warning event" },
+  trackers: { label: "Trackers", every: "Every tracker event" },
+  settings: { label: "Settings", every: "Every settings event" },
 } as const;
 
-type EventGroup = keyof typeof GROUP_LABEL;
+type EventGroup = keyof typeof GROUP_WORDS;
 
-const GROUPS = Object.entries(GROUP_LABEL) as [EventGroup, string][];
+const GROUPS = Object.entries(GROUP_WORDS) as [EventGroup, (typeof GROUP_WORDS)[EventGroup]][];
 
 type Described = { label: string; group: EventGroup };
 
@@ -388,6 +389,8 @@ const EVENTS: Record<EventName, Described> = {
   "secret.saved": { label: "Secret set", group: "settings" },
   "secret.removed": { label: "Secret removed", group: "settings" },
   "token.added": { label: "Token allowed", group: "settings" },
+  "token.changed": { label: "Token changed", group: "settings" },
+  "token.refused": { label: "Token refused", group: "settings" },
   "token.removed": { label: "Token revoked", group: "settings" },
   "user.added": { label: "User added", group: "settings" },
   "user.changed": { label: "User changed", group: "settings" },
@@ -406,13 +409,13 @@ type Filter = EventName | EventGroup | "";
 /** The address's `event`: an Event name, a group, or "" for every Event. */
 function filterOf(query: URLSearchParams): Filter {
   const value = query.get("event") ?? "";
-  return Object.hasOwn(EVENTS, value) || Object.hasOwn(GROUP_LABEL, value) ? (value as Filter) : "";
+  return Object.hasOwn(EVENTS, value) || Object.hasOwn(GROUP_WORDS, value) ? (value as Filter) : "";
 }
 
 /** The names `event_list` reads; none for every Event. */
 function namesOf(filter: Filter): EventName[] {
   if (filter === "") return [];
-  return Object.hasOwn(GROUP_LABEL, filter) ? inGroup(filter as EventGroup).map(([name]) => name) : [filter as EventName];
+  return Object.hasOwn(GROUP_WORDS, filter) ? inGroup(filter as EventGroup).map(([name]) => name) : [filter as EventName];
 }
 
 /** Activity on a tab, filtered to a Title and an Event name or group, either left out. */
@@ -432,6 +435,8 @@ function titleIdOf(event: LoggedEvent): string | undefined {
   if ("warning" in event) return event.warning.title?.id;
   return undefined;
 }
+
+type RefusedCall = Extract<LoggedEvent, { name: "token.refused" }>;
 
 type Who = (by: string | null | undefined) => ReactNode;
 
@@ -467,6 +472,7 @@ const FOLDS: Partial<Record<EventName, string>> = {
   "season.cleanup_marked": "marked",
   "title.cleanup_approved": "approved",
   "season.cleanup_approved": "approved",
+  "token.refused": "was refused",
 };
 
 function titleChange(event: LoggedEvent): { id: string; change: string }[] {
@@ -496,6 +502,8 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
             <span>
               {/\.cleanup_/.test(newest.name) ? (
                 <CleanupRun newest={newest} titles={titles.size} who={who} />
+              ) : newest.name === "token.refused" ? (
+                <RefusedRun newest={newest} run={run} who={who} />
               ) : titles.size === 1 ? (
                 <>
                   {describe(newest, who)} · {countOf(run.length, "time")}
@@ -1003,6 +1011,20 @@ function describe(event: LoggedEvent, caller: Who) {
           {who(event.by)} allowed token <b>{event.token}</b>
         </>
       );
+    case "token.changed":
+      return (
+        <>
+          {who(event.by)} changed token <b>{event.token}</b>: <ScopesTurned scopes={event.added} to="on" />
+          {event.added.length > 0 && event.removed.length > 0 && ", "}
+          <ScopesTurned scopes={event.removed} to="off" />
+        </>
+      );
+    case "token.refused":
+      return (
+        <>
+          {who(event.by)} was refused <code>{event.operation}</code>: no scope <code>{event.scopes.join(", ")}</code>
+        </>
+      );
     case "token.removed":
       return (
         <>
@@ -1052,6 +1074,31 @@ function describe(event: LoggedEvent, caller: Who) {
       return <code>{(unknown as { name: string }).name}</code>;
     }
   }
+}
+
+/** "`manage, delete` on". */
+function ScopesTurned({ scopes, to }: { scopes: TokenScope[]; to: "on" | "off" }) {
+  if (scopes.length === 0) return null;
+  return (
+    <>
+      <code>{scopes.join(", ")}</code> {to}
+    </>
+  );
+}
+
+/** "Claude Code was refused `title_delete`: no scope `delete` · 3 times", or "was refused 3 times" where the calls differ. */
+function RefusedRun({ newest, run, who }: { newest: RefusedCall; run: LoggedEvent[]; who: Who }) {
+  const times = countOf(run.length, "time");
+  const same = run.every((event) => event.name === newest.name && event.operation === newest.operation && event.scopes.join() === newest.scopes.join());
+  return same ? (
+    <>
+      {describe(newest, who)} · {times}
+    </>
+  ) : (
+    <>
+      {who(newest.by)} was refused {times}
+    </>
+  );
 }
 
 /** "Old seasons marked seasons of 4 Titles for cleanup". */

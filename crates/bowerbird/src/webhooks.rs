@@ -627,7 +627,14 @@ mod tests {
         let (_dir, app) = crate::test_app();
         let user = UserId::generate();
         let token = TokenId::generate();
-        for caller in [Caller::User(user.clone()), Caller::Token { user, token }] {
+        for caller in [
+            Caller::User(user.clone()),
+            Caller::Token {
+                user,
+                token,
+                scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
+            },
+        ] {
             let save = async |input: Value| {
                 let saved = call_as(&app, &caller, "settings_save", input).await;
                 saved["errors"].as_array().unwrap().is_empty()

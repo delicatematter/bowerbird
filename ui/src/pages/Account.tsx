@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { call } from "../api";
+import { call, type OperationError } from "../api";
 import { ListHead, PageHead } from "../page-head";
 import { anyLoading, Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
 import { BinButton } from "../bin";
@@ -10,10 +10,13 @@ import { Dialog } from "../form";
 import { Modal } from "../modal";
 import { useRefusal } from "../form-hold";
 import { followSession, type LiveMessage } from "../live";
-import type { Token, TokenAddOutput, TokenListOutput, User, UserListOutput } from "../types";
+import type { Token, TokenAddOutput, TokenListOutput, TokenScope, TokenSetOutput, User, UserListOutput } from "../types";
 import { spanUnit } from "../units";
-import { displayNameProblem, emailProblem, lifetimeProblem, NOT_SET, passwordMismatch, passwordProblem, REQUIRED } from "../words";
-import { Help } from "../help";
+import { displayNameProblem, emailProblem, lifetimeProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
+import { Help, tipText } from "../help";
+import { NEW_TOKEN_SCOPES, ScopeNeeded, ScopeTicks } from "../scope-ticks";
+import { useSettings } from "../settings";
+import { at } from "../tree";
 import { SecretBox } from "../secret-box";
 import { SignOut } from "../sign-out";
 import { TableRow } from "../table-row";
@@ -21,8 +24,10 @@ import { SettingValues, SignInMethods, useSettings } from "./SettingsBlocks";
 
 const TOKEN_LIFETIME = "auth.token_lifetime";
 
-/** When a metrics Token ends unless it was given a lifetime. */
+/** When a Token with `metrics` alone ends unless it was given a lifetime. */
 const NEVER = "Never";
+
+const ADD_TOKEN = "Add token";
 
 const AGENTS_GUIDE = "https://github.com/DelicateMatter/bowerbird#agents";
 
@@ -311,7 +316,7 @@ function AddUserDialog({ passwordNeeded, passwords, onClose }: { passwordNeeded:
 }
 
 const tokenChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["token.added", "token.removed"].includes(change.event.name);
+  change.kind === "event" && ["token.added", "token.changed", "token.removed"].includes(change.event.name);
 
 /** Every valid Token and the MCP address. */
 const useTokens = () => useLoad("token_list", () => call<TokenListOutput>("token_list", {}), tokenChanged);
@@ -321,13 +326,14 @@ function Tokens() {
   const action = useAction();
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<TokenAddOutput>();
+  const [editing, setEditing] = useState<Token>();
 
   return (
     <>
       <SettingValues
         page="account"
         only={[TOKEN_LIFETIME]}
-        add={<ButtonPrimary onClick={() => setAdding(true)}>Add metrics token</ButtonPrimary>}
+        add={<ButtonPrimary onClick={() => setAdding(true)}>{ADD_TOKEN}</ButtonPrimary>}
         title={
           <>
             Tokens <Help tip="tokens" about="Tokens" />
@@ -358,7 +364,7 @@ function Tokens() {
             <thead>
               <TableRow rowStyle="head">
                 <th>Name</th>
-                <th>For</th>
+                <th>Scopes</th>
                 <th>User</th>
                 <th>Added</th>
                 <th>Ends</th>
@@ -367,9 +373,11 @@ function Tokens() {
             </thead>
             <tbody>
               {loaded.value.tokens.map((token) => (
-                <TableRow rowStyle="plain" key={token.id}>
+                <TableRow rowStyle="plain" key={token.id} opens={() => setEditing(token)}>
                   <td>{token.name}</td>
-                  <td data-label="For">{token.metrics_only ? "Metrics" : "Agent"}</td>
+                  <td data-label="Scopes">
+                    <code>{token.scopes.join(", ")}</code>
+                  </td>
                   <td data-label="User">{token.user}</td>
                   <td className="muted" data-label="Added">
                     <When at={token.added_at} />
@@ -378,6 +386,9 @@ function Tokens() {
                     {token.expires_at ? <When at={token.expires_at} /> : NEVER}
                   </td>
                   <td className="row-actions">
+                    <button type="button" aria-label={`Edit token ${token.name}`} onClick={() => setEditing(token)}>
+                      Edit
+                    </button>
                     <BinButton word="Revoke" what={`token ${token.name}`} onDelete={() => call<Token>("token_remove", { token_id: token.id })} />
                   </td>
                 </TableRow>
@@ -386,6 +397,7 @@ function Tokens() {
           </table>
         ))}
       {adding && <AddTokenDialog onAdded={setMade} onClose={() => setAdding(false)} />}
+      {editing && <EditTokenDialog token={editing} onClose={() => setEditing(undefined)} />}
       {made && <NewTokenDialog made={made} onClose={() => setMade(undefined)} />}
     </>
   );
@@ -393,30 +405,83 @@ function Tokens() {
 
 function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) => void; onClose: () => void }) {
   const [name, setName] = useState("");
+  const [scopes, setScopes] = useState(NEW_TOKEN_SCOPES);
   const [lifetime, setLifetime] = useState<string>();
   const { pending, error, run } = useAction();
-  const add = () => call<TokenAddOutput>("token_add", { name, lifetime }).then(onAdded);
+  const settings = useSettings();
+  const lasts = settings.status === "ready" ? at(settings.value.values, TOKEN_LIFETIME) : undefined;
+  const ends = sameScopes(scopes, ["metrics"]) ? NEVER : typeof lasts === "string" ? lasts : undefined;
+  const add = () => call<TokenAddOutput>("token_add", { name, scopes, lifetime }).then(onAdded);
   return (
     <Dialog
-      label="Add metrics token"
-      submit="Add metrics token"
-      dirty={name !== "" || lifetime !== undefined}
+      label={ADD_TOKEN}
+      submit={ADD_TOKEN}
+      dirty={name !== "" || lifetime !== undefined || !sameScopes(scopes, NEW_TOKEN_SCOPES)}
       busy={pending}
-      actions={error && <ErrorBox error={error} />}
+      ready={scopes.length > 0}
+      actions={<TokenRefusal scopes={scopes} error={error} />}
       onSubmit={() => run(add, onClose)}
       onClose={onClose}
     >
       <Row id="token-name" label="Name" typed={name} required refusal={displayNameProblem(name)}>
         <input id="token-name" autoFocus required autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
       </Row>
+      <ScopeTicks scopes={scopes} onChange={setScopes} />
       <Row id="token-lifetime" label="Ends after" typed={lifetime ?? ""} refusal={lifetimeProblem(lifetime)}>
-        <UnitInput id="token-lifetime" label="Ends after" unit={spanUnit("d")} stored={lifetime} placeholder={NEVER} onChange={setLifetime} />
+        {/* A new key: the unit is read from the placeholder once. */}
+        <UnitInput key={ends} id="token-lifetime" label="Ends after" unit={spanUnit("d")} stored={lifetime} placeholder={ends} placeholderAlone={ends === NEVER} onChange={setLifetime} />
       </Row>
     </Dialog>
   );
 }
 
-/** The one time a metrics Token's value is shown. Selected, as Copy needs https. */
+/** Under the button: what refused the last press, then what holds it, so a tick never moves the box. */
+const TokenRefusal = ({ scopes, error }: { scopes: TokenScope[]; error?: OperationError }) => (
+  <>
+    {error && (
+      <div className="token-refusal">
+        <ErrorBox error={error} />
+      </div>
+    )}
+    <ScopeNeeded scopes={scopes} />
+  </>
+);
+
+const sameScopes = (one: TokenScope[], other: TokenScope[]) => one.join() === other.join();
+
+/** What it may do from its next call on. */
+function EditTokenDialog({ token, onClose }: { token: Token; onClose: () => void }) {
+  const [scopes, setScopes] = useState(token.scopes);
+  const { pending, error, run } = useAction();
+  const changed = !sameScopes(scopes, token.scopes);
+  return (
+    <Dialog
+      label={`Edit token ${token.name}`}
+      submit="Save"
+      dirty={changed}
+      busy={pending}
+      ready={changed && scopes.length > 0}
+      actions={<TokenRefusal scopes={scopes} error={error} />}
+      onSubmit={() => run(() => call<TokenSetOutput>("token_set", { token_id: token.id, scopes }), onClose)}
+      onClose={onClose}
+    >
+      <ScopeTicks
+        scopes={scopes}
+        saved={token.scopes}
+        locked={
+          !token.expires_at && (
+            <>
+              A token that never ends takes only <code>metrics</code>
+            </>
+          )
+        }
+        onChange={setScopes}
+      />
+    </Dialog>
+  );
+}
+
+/** The one time an added Token's value is shown. Selected, as Copy needs https. */
 function NewTokenDialog({ made, onClose }: { made: TokenAddOutput; onClose: () => void }) {
   const [copied, copy] = useCopy();
   return (
@@ -436,7 +501,7 @@ function NewTokenDialog({ made, onClose }: { made: TokenAddOutput; onClose: () =
   );
 }
 
-/** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; Not set without the DNS name. */
+/** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; without the DNS name, where to set it. */
 function McpAddress({ address }: { address: string | null }) {
-  return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">{NOT_SET}</span>;
+  return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">{tipText("auth.oidc_needs_name")}</span>;
 }

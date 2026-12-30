@@ -571,6 +571,16 @@ impl Config {
         Ok((changes, errors))
     }
 
+    /// Whether `changes`, once put onto the items as they are now, save one that
+    /// [`ConfigKind::deletes_files`]. Blocks on file I/O.
+    pub(crate) fn deletes_files(&self, changes: Vec<Change>) -> Result<bool, ConfigError> {
+        let (changes, _) = self.onto_current(changes)?;
+        Ok(changes.iter().any(|change| {
+            (self.lookup(&change.kind).ok().zip(change.item.as_ref()))
+                .is_some_and(|(kind, item)| kind.deletes_files(item))
+        }))
+    }
+
     /// Validates `changes` against the files and answers what a save would write, and
     /// every error; writes nothing. A key no field names is an error here, where a load
     /// leaves it out; so is a field newly naming a Secret that is neither set nor among
@@ -1295,6 +1305,8 @@ trait AnyKind: Send + Sync {
     fn has_secrets(&self) -> bool;
     /// [`ConfigKind::SECRETS_FIRST`].
     fn secrets_first(&self) -> bool;
+    /// [`ConfigKind::deletes_files`]. False of an item that does not parse: no save takes it.
+    fn deletes_files(&self, item: &Value) -> bool;
     /// Why no item of the kind may be deleted; `None` allows it.
     fn refuse_delete(&self) -> Option<String>;
     /// Removes the keys of `item` no field names, which parsing leaves out, and answers them.
@@ -1406,6 +1418,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn secrets_first(&self) -> bool {
         K::SECRETS_FIRST
+    }
+
+    fn deletes_files(&self, item: &Value) -> bool {
+        serde_json::from_value::<K>(item.clone()).is_ok_and(|parsed| parsed.deletes_files())
     }
 
     fn rename_old_keys(&self, item: &mut Value) {

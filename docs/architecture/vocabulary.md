@@ -611,7 +611,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| User | `User`, `UserId`, `Email` | `user`, `user_id`, `email`, `user_add`, `user_list`, `user_set`, `user_remove`, `user.added`, `user.changed`, `user.removed`, `user_name` (what Activity called them: display name, else email; for `user.changed`, before the change) | Someone who signs in, known by their email. There are no roles. `user_name` is what Activity called them at the time. |
+| User | `User`, `UserId`, `Email` | `user`, `user_id`, `email`, `user_add`, `user_list`, `user_set`, `user_remove`, `user.added`, `user.changed`, `user.removed`, `user_name` (what Activity called them: display name, else email; for `user.changed`, before the change) | Someone who signs in, known by their email. Every user may do everything. `user_name` is what Activity called them at the time. |
 | Display name | | `display_name` | What the UI calls a user. |
 | Sign-in method | `PasswordSettings`, `OidcSettings`, `AuthSettings::oidc_on`, `Auth::oidc_running`, `SignInMethods` | `auth.password.enabled`, `auth.oidc.enabled` | How people sign in: with email and password, OIDC, or both. `oidc_on` is the saved switch, `oidc_running` what started. [auth.md](auth.md). |
 | Password sign-in | `PasswordSettings::enabled`, `Auth::password_sign_in`, `Auth::passwords_on`, `Claims::Ui` `by_oidc`, `Caller::OidcUser`, `WarningKind::PasswordSignIn` | `auth.password.enabled`, `password_sign_in`, `by_oidc` | Whether a password signs in or may be set. It can be off only while OIDC is on. [auth.md](auth.md). |
@@ -624,7 +624,8 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Credential | `Claims` | `credential`, `aud`, `kind` | A session or a token: a JWT under the signing key plus its `credential` row. |
 | Session | `SessionId` | `session` | One sign-in to the UI, for 30 days. |
 | Signing key | `SigningKey` | `auth.session_signing_key` | The HMAC key every session and token is signed with, a secret. |
-| Token | `Token`, `TokenId` | `token`, `token_id`, `token_list`, `token_add`, `token_remove`, `token.added`, `token.removed` | An agent's sign-in, made by MCP login, as the user who allowed it. A metrics token (`metrics_only`), made by `token_add`, only reads `/metrics` and never ends unless given a `lifetime`. |
+| Token | `Token`, `TokenId` | `token`, `token_id`, `token_list`, `token_add`, `token_set`, `token_remove`, `token.added`, `token.changed`, `token.removed` | The sign-in of an agent, a script or a scraper, as the user who allowed it. MCP login makes one, or a person by hand with `token_add`. |
+| Scope (of a token) | `TokenScope`, `OPERATIONS`, `Operation::also_needs`, `OperationError::lacks` | `scopes`, `token_scope`, `token.refused` | One thing a token may do: `read`, `request`, `manage`, `delete` or `metrics`. Not a want's scope. [auth.md](auth.md#a-token-has-scopes-a-person-has-all-of-them). |
 | Token value | `TokenValue` | | A presented bearer JWT before it is verified. Never logged. |
 | MCP login | `McpLogin`, `Agent`, `authenticate_agent` | `server.public_url`, `auth.token_lifetime`, `/authorize`, `/auth/consent`, `/auth/token`, `mcp_url` | How an agent gets a token: MCP's own authorization flow, with Bowerbird as the authorization server. |
 

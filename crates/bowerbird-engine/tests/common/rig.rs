@@ -163,6 +163,7 @@ pub fn agent() -> CallContext {
         caller: Caller::Token {
             user: UserId::generate(),
             token: TokenId::generate(),
+            scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
         },
     }
 }

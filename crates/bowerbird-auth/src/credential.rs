@@ -6,10 +6,10 @@ use bowerbird_core::store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-/// The claims of every Session and Token. `aud` says which: `ui` for a Session (stored as
-/// `kind` `session`), `mcp` for an agent's Token and `metrics` for one that only reads
-/// `/metrics` (both `kind` `token`). The ids check their
+/// The claims of every Session and Token. `aud` says which, `ui` or `token`, stored as
+/// `kind` `session` or `token`. The ids check their
 /// prefix, so a Session's `jti` never reads as a Token's. Unknown fields are refused.
+/// A Token's scopes are rows, not claims: a change counts at its next call.
 /// A Session from before `by_oidc` reads as made with a password.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "aud", rename_all = "snake_case", deny_unknown_fields)]
@@ -23,12 +23,7 @@ pub enum Claims {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         by_oidc: bool,
     },
-    Mcp {
-        sub: UserId,
-        jti: TokenId,
-        exp: i64,
-    },
-    Metrics {
+    Token {
         sub: UserId,
         jti: TokenId,
         /// None never ends: its row's is [`NEVER`].
@@ -43,21 +38,21 @@ pub const NEVER: i64 = 253_402_300_799;
 impl Claims {
     pub fn sub(&self) -> &UserId {
         match self {
-            Self::Ui { sub, .. } | Self::Mcp { sub, .. } | Self::Metrics { sub, .. } => sub,
+            Self::Ui { sub, .. } | Self::Token { sub, .. } => sub,
         }
     }
 
     fn jti(&self) -> &str {
         match self {
             Self::Ui { jti, .. } => jti.as_str(),
-            Self::Mcp { jti, .. } | Self::Metrics { jti, .. } => jti.as_str(),
+            Self::Token { jti, .. } => jti.as_str(),
         }
     }
 
     pub fn exp(&self) -> i64 {
         match self {
-            Self::Ui { exp, .. } | Self::Mcp { exp, .. } => *exp,
-            Self::Metrics { exp, .. } => exp.unwrap_or(NEVER),
+            Self::Ui { exp, .. } => *exp,
+            Self::Token { exp, .. } => exp.unwrap_or(NEVER),
         }
     }
 
@@ -65,7 +60,7 @@ impl Claims {
     fn kind(&self) -> &'static str {
         match self {
             Self::Ui { .. } => "session",
-            Self::Mcp { .. } | Self::Metrics { .. } => "token",
+            Self::Token { .. } => "token",
         }
     }
 }
@@ -141,7 +136,7 @@ mod tests {
             serde_json::from_value::<Claims>(json.clone()).unwrap(),
             claims
         );
-        json["aud"] = "mcp".into();
+        json["aud"] = "token".into();
         assert!(
             serde_json::from_value::<Claims>(json.clone()).is_err(),
             "a session id as a token"

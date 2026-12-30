@@ -2,9 +2,10 @@
 //! 2026-07-28 "Authorization" describes. Clients are identified by Client ID Metadata
 //! Documents only; codes live in memory (docs/architecture/auth.md).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 
+use bowerbird_core::TokenScope;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -31,6 +32,9 @@ pub const TOKEN_PATH: &str = "/auth/token";
 const CODE_SECONDS: i64 = 60;
 /// The draft's suggested ceiling; real documents are a few hundred bytes.
 const MAX_DOCUMENT_BYTES: usize = 5 * 1024;
+/// What an agent is told to ask for: the smallest useful set. Whatever it asks, the person
+/// picks.
+pub const ASKED_SCOPES: [TokenScope; 2] = [TokenScope::Read, TokenScope::Request];
 
 #[derive(Debug)]
 pub struct McpLogin {
@@ -52,6 +56,7 @@ struct Code {
     challenge: String,
     /// The Session that allowed it: the code ends with it.
     session: Claims,
+    scopes: BTreeSet<TokenScope>,
     expires: i64,
 }
 
@@ -123,10 +128,11 @@ impl TokenError {
     }
 }
 
-/// A redeemed code: who allowed the Token to mint, and its name.
+/// A redeemed code: who allowed the Token to mint, its name, and what it may do.
 pub struct Grant {
     pub session: Claims,
     pub name: String,
+    pub scopes: BTreeSet<TokenScope>,
 }
 
 impl McpLogin {
@@ -162,11 +168,11 @@ impl McpLogin {
             "resource": self.resource,
             "authorization_servers": [self.issuer],
             "bearer_methods_supported": ["header"],
+            "scopes_supported": ASKED_SCOPES,
         })
     }
 
-    /// RFC 8414. No scopes: every signed-in caller may call every operation but user management,
-    /// which needs a Session.
+    /// RFC 8414.
     pub fn authorization_server(&self) -> serde_json::Value {
         serde_json::json!({
             "issuer": self.issuer,
@@ -175,6 +181,7 @@ impl McpLogin {
             "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code"],
             "code_challenge_methods_supported": ["S256"],
+            "scopes_supported": ASKED_SCOPES,
             "token_endpoint_auth_methods_supported": ["none"],
             "client_id_metadata_document_supported": true,
             "authorization_response_iss_parameter_supported": true,
@@ -186,12 +193,13 @@ impl McpLogin {
         Ok(self.check(query).await?.agent)
     }
 
-    /// Where to send the browser: back to the client with a code, or with `access_denied`.
+    /// Where to send the browser: back to the client with a code for a Token with the scopes
+    /// `allowed`, or with `access_denied`.
     pub async fn consent(
         &self,
         query: &str,
         session: Claims,
-        allow: bool,
+        allowed: Option<BTreeSet<TokenScope>>,
         now: i64,
     ) -> Result<String, AuthError> {
         let Checked { request, agent } = self.check(query).await?;
@@ -199,7 +207,7 @@ impl McpLogin {
             .map_err(|error| refused(format!("redirect_uri: {error}")))?;
         {
             let mut answer = redirect.query_pairs_mut();
-            if allow {
+            if let Some(scopes) = allowed {
                 let code = random(32)?;
                 let mut codes = self
                     .codes
@@ -214,6 +222,7 @@ impl McpLogin {
                         redirect_uri: request.redirect_uri.clone(),
                         challenge: request.code_challenge,
                         session,
+                        scopes,
                         expires: now + CODE_SECONDS,
                     },
                 );
@@ -282,6 +291,7 @@ impl McpLogin {
         Ok(Grant {
             session: code.session,
             name: code.client_name,
+            scopes: code.scopes,
         })
     }
 

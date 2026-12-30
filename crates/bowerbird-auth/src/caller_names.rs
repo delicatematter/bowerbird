@@ -113,6 +113,16 @@ mod tests {
         .id
     }
 
+    fn agents(id: &TokenId, user: &UserId, name: &str) -> token::NewToken {
+        token::NewToken {
+            id: id.clone(),
+            user: user.clone(),
+            name: name.to_owned(),
+            scopes: [bowerbird_core::TokenScope::Read].into(),
+            expires_at: Some(86_400),
+        }
+    }
+
     #[tokio::test]
     async fn a_user_by_display_name_or_email_and_a_token_by_its_name() {
         let dir = tempfile::tempdir().unwrap();
@@ -123,9 +133,9 @@ mod tests {
                 let bob = person(connection, "bob@example.com", None);
                 let blank = person(connection, "cy@example.com", Some("  "));
                 let agent_id = TokenId::generate();
-                token::add(connection, &agent_id, &ada, "claude", 0, 86_400).unwrap();
+                token::add(connection, &agents(&agent_id, &ada, "claude"), 0).unwrap();
                 let revoked_id = TokenId::generate();
-                token::add(connection, &revoked_id, &ada, "old claude", 0, 86_400).unwrap();
+                token::add(connection, &agents(&revoked_id, &ada, "old claude"), 0).unwrap();
                 token::revoke(connection, &revoked_id, &Caller::User(ada.clone()), 0).unwrap();
                 let bys = [
                     ada.as_str(),
@@ -179,7 +189,7 @@ mod tests {
                 let ada = person(connection, "ada@example.com", Some("Ada"));
                 let bob = person(connection, "bob@example.com", None);
                 let agent = TokenId::generate();
-                token::add(connection, &agent, &bob, "claude", 0, 86_400).unwrap();
+                token::add(connection, &agents(&agent, &bob, "claude"), 0).unwrap();
                 let email = "bob@example.com".parse().unwrap();
                 user::remove(connection, &email, &Caller::User(ada.clone())).unwrap();
                 let listed = names(connection, 1, [bob.as_str(), agent.as_str()]).unwrap();
