@@ -39,7 +39,7 @@ No scope brings another. `read` and `request` are ticked at first. Every tool ne
 | `settings_save` of a `cleanup` setting, or of an automation that marks for cleanup | `delete` |
 | `release_rank` with `search: true` | `request` |
 
-A plan needs the same scopes as the change. A refused call answers `forbidden` and names every scope that is missing. The person sees it in Activity.
+A plan needs the same scopes as the change. A refused call answers `forbidden` and names every scope that is missing, in words and in `lacks`. The person sees it in Activity.
 
 ## What starts a download
 
@@ -232,7 +232,7 @@ A download that was added in active finishes in shadow and is placed. A switch t
 - Every tool answers JSON text. `GET /api/v1/operations/<tool name>` with the same token describes the fields.
 - An id is a prefix and 17 letters or digits, like `want_…`. Take ids from an answer. Never make one up.
 - A list takes `offset` and `limit`, 1 to 500, 100 by default. It answers `items`, `total` and `next_offset`. On the last page `next_offset` is null.
-- A failure has `isError: true` and `{kind, message, hint}`. The kinds are `invalid_input`, `not_found`, `unauthenticated`, `forbidden`, `conflict`, `unavailable` and `internal`.
+- A failure has `isError: true` and `{kind, message, hint}`, and `lacks` when a scope is missing. The kinds are `invalid_input`, `not_found`, `unauthenticated`, `forbidden`, `conflict`, `unavailable` and `internal`.
 - An unknown input field is refused by name.
 - An input field you leave out is false, empty or null, unless its schema or description says otherwise.
 - `change` in an answer says what the call did. It is null when nothing changed, and for most plans.

@@ -962,6 +962,8 @@ export function UnitInput(props: {
   byDefault?: string;
   /** What an empty field with no default value shows. */
   placeholder?: string | null;
+  /** The placeholder is a word with no unit, as Never: the unit comes with the first digit. */
+  placeholderAlone?: boolean;
   invalid?: boolean;
   disabled?: boolean;
   describedBy?: string;
@@ -1007,7 +1009,7 @@ export function UnitInput(props: {
         }}
         onBlur={() => text.trim() === "" && props.byDefault !== undefined && reopen()}
       />
-      {menu.length > 0 ? (
+      {props.placeholderAlone && text === "" ? null : menu.length > 0 ? (
         <select
           className="unit unit-menu"
           aria-label={`${props.label} unit`}

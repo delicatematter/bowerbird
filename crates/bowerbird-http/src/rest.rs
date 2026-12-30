@@ -136,7 +136,7 @@ pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
         .then_some(token.trim())
 }
 
-/// An [`OperationError`] as an HTTP response: `{"error": {"kind", "message", "hint"?}}`.
+/// An [`OperationError`] as an HTTP response: `{"error": {"kind", "message", "hint"?, "lacks"?}}`.
 #[derive(Debug)]
 pub struct ApiError(pub OperationError);
 

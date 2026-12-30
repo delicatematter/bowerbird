@@ -2377,6 +2377,7 @@ mod tests {
         let named = json!({"display_name": "Ada"});
         let refused = login.operation("user_set", token, named).await;
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+        assert_eq!(refused.json()["error"]["lacks"], json!(["manage"]));
         assert_eq!(login.tokens().await[0]["scopes"], json!(["read"]));
     }
 
@@ -2433,6 +2434,26 @@ mod tests {
         let made = login.operation("token_add", &login.session, input).await;
         let ends = date::timestamp(login.clock.load(Ordering::Relaxed) + 90 * 86_400);
         assert_eq!(made.json()["token"]["expires_at"], json!(ends));
+    }
+
+    /// With a lifetime it takes them: the end is what counts.
+    #[tokio::test]
+    async fn a_token_that_never_ends_gains_no_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        for (lifetime, status) in [
+            (Value::Null, StatusCode::CONFLICT),
+            (json!("7d"), StatusCode::OK),
+        ] {
+            let input = json!({"name": "One", "scopes": ["metrics"], "lifetime": lifetime});
+            let made = login.operation("token_add", &login.session, input).await;
+            let id = made.json()["token"]["id"].clone();
+            for scopes in [json!(["read", "metrics"]), json!(["read"])] {
+                let input = json!({"token_id": id, "scopes": scopes});
+                let set = login.operation("token_set", &login.session, input).await;
+                assert_eq!(set.status, status, "{lifetime} {scopes}: {}", set.body);
+            }
+        }
     }
 
     /// One from before scopes has no `token_scope` row, and its JWT another `aud`: either

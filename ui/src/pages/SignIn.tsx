@@ -7,7 +7,7 @@ import type { SessionState, User } from "../types";
 import { FieldError } from "../fields";
 import { Help } from "../help";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
-import { NEW_TOKEN_SCOPES, ScopeTicks } from "../scope-ticks";
+import { NEW_TOKEN_SCOPES, ScopeNeeded, ScopeTicks } from "../scope-ticks";
 import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 
 /** A small centered card: the pages shown before the app. */
@@ -190,7 +190,7 @@ export function Consent({ user }: { user: User }) {
         <dt>As</dt>
         <dd>{user.email}</dd>
       </dl>
-      <ScopeTicks scopes={scopes} explained disabled={busy} onChange={setScopes} />
+      <ScopeTicks scopes={scopes} disabled={busy} onChange={setScopes} />
       {error && <ErrorBox error={error} />}
       <div className="consent-actions">
         <ButtonPrimary disabled={busy || scopes.length === 0} onClick={() => answer(true)}>
@@ -199,6 +199,7 @@ export function Consent({ user }: { user: User }) {
         <button type="button" disabled={busy} onClick={() => answer(false)}>
           Deny
         </button>
+        <ScopeNeeded scopes={scopes} />
       </div>
     </Card>
   );

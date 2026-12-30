@@ -5025,6 +5025,11 @@ table.account-list {
   margin-top: var(--space-7);
 }
 
+.scope-ticks + .field-example {
+  display: block;
+  margin-top: var(--space-4);
+}
+
 /* The ticks keep to their width, and the scopes start beside them. */
 .scope-ticks td:first-child {
   width: 1px;
@@ -5334,7 +5339,8 @@ main:only-child > .not-found {
 
 .consent-actions {
   display: flex;
-  gap: var(--space-6);
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
   margin-top: var(--space-7);
 }
 

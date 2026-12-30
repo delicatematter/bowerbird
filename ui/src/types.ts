@@ -3417,6 +3417,11 @@ export type OnboardingStep = "import" | "client" | "paths" | "scan" | "trackers"
 export type OperationError = {
   hint?: string | null;
   kind: ErrorKind;
+  /**
+   * The scopes the caller's token lacks, when that refused the call. It tells the
+   * refusal from a `forbidden` another service gave.
+   */
+  lacks?: TokenScope[];
   message: string;
 };
 

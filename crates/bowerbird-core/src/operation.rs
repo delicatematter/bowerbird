@@ -171,9 +171,9 @@ pub struct OperationError {
     /// Set by the placer when the message is the system's own text.
     #[serde(skip)]
     pub disk_fault: Option<DiskFault>,
-    /// The scopes the caller's Token lacks, when that refused the call. Never shown: the
-    /// message says it.
-    #[serde(skip)]
+    /// The scopes the caller's token lacks, when that refused the call. It tells the
+    /// refusal from a `forbidden` another service gave.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lacks: Vec<TokenScope>,
 }
 

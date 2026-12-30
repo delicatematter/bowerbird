@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { call } from "../api";
+import { call, type OperationError } from "../api";
 import { ListHead, PageHead } from "../page-head";
 import { Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
 import { BinButton } from "../bin";
@@ -14,7 +14,7 @@ import type { Token, TokenAddOutput, TokenListOutput, TokenScope, TokenSetOutput
 import { spanUnit } from "../units";
 import { displayNameProblem, emailProblem, lifetimeProblem, NOT_SET, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 import { Help } from "../help";
-import { NEW_TOKEN_SCOPES, ScopeTicks } from "../scope-ticks";
+import { NEW_TOKEN_SCOPES, ScopeNeeded, ScopeTicks } from "../scope-ticks";
 import { useSettings } from "../settings";
 import { at } from "../tree";
 import { SecretBox } from "../secret-box";
@@ -409,7 +409,7 @@ function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) 
   const { pending, error, run } = useAction();
   const settings = useSettings();
   const lasts = settings.status === "ready" ? at(settings.value.values, TOKEN_LIFETIME) : undefined;
-  const ends = scopes.every((scope) => scope === "metrics") ? NEVER : typeof lasts === "string" ? lasts : undefined;
+  const ends = sameScopes(scopes, ["metrics"]) ? NEVER : typeof lasts === "string" ? lasts : undefined;
   const add = () => call<TokenAddOutput>("token_add", { name, scopes, lifetime }).then(onAdded);
   return (
     <Dialog
@@ -418,7 +418,7 @@ function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) 
       dirty={name !== "" || lifetime !== undefined || !sameScopes(scopes, NEW_TOKEN_SCOPES)}
       busy={pending}
       ready={scopes.length > 0}
-      actions={error && <ErrorBox error={error} />}
+      actions={<TokenRefusal scopes={scopes} error={error} />}
       onSubmit={() => run(add, onClose)}
       onClose={onClose}
     >
@@ -428,11 +428,19 @@ function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) 
       <ScopeTicks scopes={scopes} onChange={setScopes} />
       <Row id="token-lifetime" label="Ends after" typed={lifetime ?? ""} refusal={lifetimeProblem(lifetime)}>
         {/* A new key: the unit is read from the placeholder once. */}
-        <UnitInput key={ends} id="token-lifetime" label="Ends after" unit={spanUnit("d")} stored={lifetime} placeholder={ends} onChange={setLifetime} />
+        <UnitInput key={ends} id="token-lifetime" label="Ends after" unit={spanUnit("d")} stored={lifetime} placeholder={ends} placeholderAlone={ends === NEVER} onChange={setLifetime} />
       </Row>
     </Dialog>
   );
 }
+
+/** Under the button: what holds it, or what refused the last press. */
+const TokenRefusal = ({ scopes, error }: { scopes: TokenScope[]; error?: OperationError }) => (
+  <>
+    <ScopeNeeded scopes={scopes} />
+    {error && <ErrorBox error={error} />}
+  </>
+);
 
 const sameScopes = (one: TokenScope[], other: TokenScope[]) => one.join() === other.join();
 
@@ -448,11 +456,22 @@ function EditTokenDialog({ token, onClose }: { token: Token; onClose: () => void
       dirty={changed}
       busy={pending}
       ready={changed && scopes.length > 0}
-      actions={error && <ErrorBox error={error} />}
+      actions={<TokenRefusal scopes={scopes} error={error} />}
       onSubmit={() => run(() => call<TokenSetOutput>("token_set", { token_id: token.id, scopes }), onClose)}
       onClose={onClose}
     >
-      <ScopeTicks scopes={scopes} saved={token.scopes} onChange={setScopes} />
+      <ScopeTicks
+        scopes={scopes}
+        saved={token.scopes}
+        locked={
+          !token.expires_at && (
+            <>
+              A token that never ends takes only <code>metrics</code>
+            </>
+          )
+        }
+        onChange={setScopes}
+      />
     </Dialog>
   );
 }

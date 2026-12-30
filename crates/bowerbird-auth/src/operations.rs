@@ -516,7 +516,8 @@ pub struct TokenSet {
 
 impl Operation for TokenSet {
     const NAME: &'static str = "token_set";
-    const DESCRIPTION: &'static str = "Change a token's scopes, from its next call on. \
+    const DESCRIPTION: &'static str = "Change a token's scopes, from its next call on. One \
+        that never ends takes only `metrics`. \
         A person's session only: an agent's token is refused.";
     const CLASS: ToolClass = ToolClass::Person;
     type Input = TokenSetInput;

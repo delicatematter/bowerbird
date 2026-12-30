@@ -18,7 +18,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 - `OPERATIONS` (`token_scope.rs` in `bowerbird-core`) is the one place that gives each operation its scope. A test fails for one without. `docs/agents.md` shows the same column, and a test compares the two.
 - The registry's handler checks before the operation runs, so REST, MCP and every page share one check. A session goes through it too, and always carries all five. The routes with no operation behind them check for themselves: the operation list and the live stream need `read`, `/metrics` needs `metrics`.
 - `Operation::also_needs` names a second scope for some inputs, such as `delete` for `title_update` with `seasons_deleted`. A plan is checked as the change is.
-- A refusal is `forbidden`. It names every missing scope, and is logged as `token.refused`.
+- A refusal is `forbidden`. It names every missing scope, also in `lacks`, and one of an operation is logged as `token.refused`. The pages open one dialog, Unauthorized, on an answer with `lacks`. Another service's `forbidden`, as for a wrong key, has none and shows where it was asked.
 - `tools/list` answers every tool to every token, so an agent can name the scope it needs.
 
 **Over:** scopes for people; permissions per operation; levels, where `manage` brings `request`; hiding the tools a token may not call.
@@ -219,9 +219,9 @@ A token's scopes are its rows in `token_scope`, read with that lookup, so `token
 **Because:** a restart must keep everyone signed in, and as a secret the key is encrypted at rest ([secrets.md](secrets.md)). Deleting its file signs everyone out.
 
 ### A person makes a token by hand
-**Chose:** `token_add` makes a named token with any scopes, shown once. It works as an agent's does, and needs no `server.public_url`. Left without a `lifetime` it lasts `auth.token_lifetime`; one with `metrics` alone never ends. One that never ends has a row ending on 9999-12-31, because the column takes no empty value.
+**Chose:** `token_add` makes a named token with any scopes, shown once. It works as an agent's does, and needs no `server.public_url`. Left without a `lifetime` it lasts `auth.token_lifetime`; one with `metrics` alone never ends. `token_set` gives one that never ends no other scope. Such a token has a row ending on 9999-12-31, because the column takes no empty value.
 **Over:** only `metrics` for a token made by hand.
-**Because:** a script, and an agent with no browser, cannot go through MCP login. A scraper should not have to log in again, and a leaked `metrics` token shows only counts and names from config.
+**Because:** a script, and an agent with no browser, cannot go through MCP login. A scraper should not have to log in again, and a leaked `metrics` token shows only counts and names from config. Any more scopes on it would leak for good.
 **Given up:** such a token sits in a file, and whoever reads the file has its scopes.
 
 ## MCP login

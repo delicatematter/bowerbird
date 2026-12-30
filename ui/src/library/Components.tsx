@@ -266,7 +266,7 @@ export function Components() {
           </div>
         </Part>
         <Part name="ScopeTicks" from="scope-ticks.tsx">
-          <ScopeTicks scopes={scopes} explained onChange={setScopes} />
+          <ScopeTicks scopes={scopes} onChange={setScopes} />
         </Part>
         <Part name="UnitInput" from="fields.tsx">
           <div className="part-line">

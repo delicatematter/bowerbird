@@ -149,7 +149,8 @@ pub fn scopes(connection: &Connection, id: &TokenId) -> Result<BTreeSet<TokenSco
     Ok(listed)
 }
 
-/// Gives the Token exactly `scopes` and logs `token.changed`; `None` when it had them.
+/// Gives the Token exactly `scopes` and logs `token.changed`; `None` when it had them. One
+/// that never ends keeps to `metrics`: with more, a leaked value would work for good.
 pub fn set_scopes(
     connection: &mut Connection,
     id: &TokenId,
@@ -162,6 +163,11 @@ pub fn set_scopes(
     let removed: Vec<_> = before.scopes.difference(scopes).copied().collect();
     if added.is_empty() && removed.is_empty() {
         return Ok((before, None));
+    }
+    if before.expires_at.is_none() && !metrics_alone(scopes) {
+        return Err(StoreError::Conflict(
+            "a token that never ends takes only the scope metrics".to_owned(),
+        ));
     }
     for scope in &added {
         add_scope(&transaction, id, *scope)?;

@@ -140,6 +140,16 @@ async fn an_input_that_does_more_needs_a_second_scope() {
         ),
         (
             "settings_save",
+            marking(json!({"code": "fn run(event) { [Fn(\"cleanup_mark\").call()] }"})),
+            Some(Delete),
+        ),
+        (
+            "settings_save",
+            marking(json!({"code": "fn run(event) { [#{action: \"cleanup_mark\"}] }"})),
+            Some(Delete),
+        ),
+        (
+            "settings_save",
             marking(json!({"code": "fn run(event) { [tag_add(\"old\")] }"})),
             None,
         ),
@@ -188,6 +198,22 @@ async fn turning_on_an_automation_that_marks_needs_delete() {
     });
     let refused = save(token([Manage]), turned_on).await.expect_err("refused");
     assert_eq!(refused.lacks, [Delete], "{refused}");
+}
+
+/// Whichever way its code marks.
+#[tokio::test]
+async fn a_person_saves_an_automation_that_marks() {
+    let (_dir, app) = crate::test_app();
+    let codes = [
+        r#"fn run(event) { [Fn("cleanup_mark").call()] }"#,
+        r#"fn run(event) { [#{action: "cleanup_mark"}] }"#,
+    ];
+    for (id, code) in ["one", "two"].into_iter().zip(codes) {
+        let item = json!({"name": id, "triggers": ["title.enumerated"], "code": code});
+        let config = json!({"config": [{"kind": "automation", "id": id, "item": item}]});
+        let saved = (app.registry.call(person(), "settings_save", config).await).expect("saved");
+        assert_eq!(saved["errors"], json!([]), "{code}");
+    }
 }
 
 #[tokio::test]
