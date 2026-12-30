@@ -1236,12 +1236,13 @@ fn with_ask_again(connection: &Connection, wants: &mut [WantDetail]) -> Result<(
     Ok(())
 }
 
-/// Fills `refusals`: a Release is refused by name, as Decide matches it, so one per name.
+/// Fills `refusals` with those that stand: a Release is refused by name, so one per name.
 pub fn with_refusals(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
     let mut statement = connection.prepare(
         "SELECT count(DISTINCT lower(json_extract(refusal.body, '$.release_name')))
          FROM refusal JOIN part ON part.id = refusal.part_id
-         WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') = ?2",
+         WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') = ?2
+           AND json_extract(refusal.body, '$.link.ended') IS NOT TRUE",
     )?;
     for want in wants {
         want.refusals = statement

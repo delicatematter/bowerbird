@@ -236,6 +236,9 @@ pub(crate) struct JobRecord {
     /// so a restart asks no Tracker for the link again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub put_off: Option<ClientDownloadId>,
+    /// The failed tries of its Release's link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_tries: Option<LinkTries>,
     /// The Job waits at Fetch for room on its Media path, for this reason, until
     /// `Engine::follow_room` finds the room.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -542,6 +545,7 @@ impl JobRecord {
             shadowed_over: self.shadowed_over.unwrap_or_default(),
             cancel: self.cancel,
             put_off: self.put_off,
+            link_tries: self.link_tries,
             listed: self.listed,
             profile_check: self.profile_check,
         }
@@ -812,11 +816,28 @@ pub(crate) struct JobRow {
     pub shadowed_over: Vec<MediaFileId>,
     pub cancel: Option<DownloadCancel>,
     pub put_off: Option<ClientDownloadId>,
+    pub link_tries: Option<LinkTries>,
     pub listed: Option<ClientDownloadId>,
     pub profile_check: Option<ProfileCheck>,
 }
 
+/// How often a Release's link failed while its Tracker had no failure itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LinkTries {
+    /// Another Release starts from none.
+    pub release_id: ReleaseId,
+    pub failed: u32,
+    /// Unix seconds: not asked for again before.
+    #[serde(with = "date::stored")]
+    pub next_at: i64,
+}
+
 impl JobRow {
+    /// The failed tries of `release`'s link.
+    pub(crate) fn link_tries_of(&self, release: &Release) -> Option<&LinkTries> {
+        (self.link_tries.as_ref()).filter(|tries| tries.release_id == release.id)
+    }
+
     /// Whether its Download is in the client `kind` at `address`. A record from before the
     /// address was kept is at the one asked for.
     pub(crate) fn is_in(&self, kind: DownloadClientKind, address: &str) -> bool {
@@ -941,6 +962,8 @@ pub(crate) struct Transition {
     pub shadowed: bool,
     /// The Job waits at Fetch on this Download; `None` ends a wait.
     pub put_off: Option<ClientDownloadId>,
+    /// Its Release's link failed again; `None` keeps what is counted.
+    pub link_tries: Option<LinkTries>,
     /// The Job waits at Fetch for room, for this reason; `None` ends a wait.
     pub no_room: Option<String>,
     /// Fetch read `client_download_id`'s file list from its torrent file.
@@ -1134,6 +1157,7 @@ pub(crate) fn start_in(
                 shadowed_over: None,
                 cancel: None,
                 put_off: None,
+                link_tries: None,
                 no_room: None,
                 listed: None,
                 torrent_name: None,
@@ -1238,6 +1262,7 @@ pub(crate) fn start_picked(
         shadowed_over: Some(live_files(transaction, parts)?),
         cancel: None,
         put_off: None,
+        link_tries: None,
         no_room: None,
         listed: None,
         torrent_name: None,
@@ -1544,6 +1569,9 @@ fn apply_transition(
     // Written on every transition, not kept when `None`: that is how a wait ends.
     record.put_off = transition.put_off.clone();
     record.no_room.clone_from(&transition.no_room);
+    if transition.link_tries.is_some() {
+        record.link_tries.clone_from(&transition.link_tries);
+    }
     if seeding {
         record.seeding_since = Some(date::timestamp(now));
         record.placed = true;
@@ -2866,6 +2894,7 @@ pub struct JobRefusal {
 pub(crate) fn refusals(connection: &Connection, id: &JobId) -> Result<Vec<JobRefusal>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT EXISTS (SELECT 1 FROM refusal WHERE job_id = ?1
+             AND json_extract(body, '$.link.ended') IS NOT TRUE
              AND lower(json_extract(body, '$.release_name')) = lower(?2))",
     )?;
     let mut refusals = Vec::new();
@@ -3662,6 +3691,7 @@ mod tests {
             warning: None,
             shadowed: false,
             put_off: None,
+            link_tries: None,
             no_room: None,
             listed: false,
             torrent_name: None,

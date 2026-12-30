@@ -15,7 +15,9 @@ use axum::{Extension, Router};
 use bowerbird_auth::{Auth, TokenValue};
 use bowerbird_core::id::EventId;
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::{Caller, ErrorKind, EventBus, LoggedEvent, OperationError, TokenScope};
+use bowerbird_core::{
+    Caller, ErrorKind, EventBus, LoggedEvent, OperationError, TokenScope, shown_text,
+};
 use bowerbird_http::rest::ApiError;
 use serde::Deserialize;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, watch};
@@ -300,7 +302,12 @@ async fn reload(sender: &mpsc::Sender<SseEvent>, newest: Option<&EventId>) -> Re
 }
 
 fn message<T: serde::Serialize>(value: &T, name: &str) -> Option<SseEvent> {
-    match SseEvent::default().event(name).json_data(value) {
+    let message = serde_json::to_value(value).map_err(axum::Error::new);
+    let message = message.and_then(|mut value| {
+        shown_text::clean(&mut value);
+        SseEvent::default().event(name).json_data(value)
+    });
+    match message {
         Ok(message) => Some(message),
         Err(error) => {
             tracing::error!(%error, name, "serializing a live message");
@@ -488,6 +495,24 @@ mod tests {
             assert_eq!(message.id.as_deref(), Some(expected.id.as_str()));
             assert_eq!(message.data["name"], "history.pruned");
         }
+    }
+
+    #[tokio::test]
+    async fn an_event_holds_no_hidden_character() {
+        let fixture = fixture().await;
+        let mut stream = fixture.open(None).await;
+        assert_eq!(stream.next().await.unwrap().name, "reload");
+        let failed = Event::SinkFailed {
+            kind: "jellyfin_sink".to_owned(),
+            sink_id: bowerbird_core::id::ConfigItemId::try_new("shelf").unwrap(),
+            reason: "no\u{200b} an\u{202e}swer".to_owned(),
+        };
+        let logged = (fixture.store)
+            .call(move |connection| event_log::append(connection, &failed))
+            .await
+            .unwrap();
+        fixture.bus.publish(logged);
+        assert_eq!(stream.event().await.data["reason"], "no answer");
     }
 
     #[tokio::test]

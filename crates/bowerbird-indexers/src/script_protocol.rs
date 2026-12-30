@@ -1480,7 +1480,8 @@ impl IndexerProtocol for AdapterIndexer {
             {
                 return Err(self.redacted(off_own_address("the release link", &url)));
             }
-            self.http
+            let fetched = self
+                .http
                 .fetch_link(
                     &self.rate_limit_key,
                     &access,
@@ -1488,7 +1489,14 @@ impl IndexerProtocol for AdapterIndexer {
                     &headers,
                     &on_hosts,
                 )
-                .await
+                .await?;
+            if let FetchedLink::Magnet(magnet) = &fetched
+                && crate::client_download_id::names_two(magnet.expose())
+            {
+                let reason = "the magnet link names more than one torrent";
+                return Err(OperationError::new(ErrorKind::InvalidInput, reason));
+            }
+            Ok(fetched)
         }
         .boxed()
     }

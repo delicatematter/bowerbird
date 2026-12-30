@@ -85,6 +85,7 @@ pub struct TitleListTags {
 
 impl Operation for TitleListTags {
     const NAME: &'static str = "title_list_tags";
+    const AS_WRITTEN: bool = true;
     const DESCRIPTION: &'static str = "A title's tags with where each came from: an automation, \
         or a person who added or removed it.";
     const READ_ONLY: bool = true;

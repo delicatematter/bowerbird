@@ -23,6 +23,7 @@ mod episode_miss_season;
 mod explained_as_decided;
 mod extras_pack;
 mod failed_upgrade;
+mod failing_links;
 mod feed_off;
 mod feed_share;
 mod feeds;

@@ -18,6 +18,8 @@ use tracing::Instrument as _;
 
 use crate::id::{TokenId, UserId};
 use crate::plugin::{ClientState, FailingCause};
+use crate::shown_text;
+use crate::title::clean_text;
 use crate::token_scope::{TokenScope, scope_words};
 
 pub type JsonObject = Map<String, Value>;
@@ -300,6 +302,10 @@ pub trait Operation: Send + Sync + 'static {
         std::future::ready(Ok(Vec::new()))
     }
 
+    /// Answers what the owner wrote, to be edited and sent back: exactly as written, where any
+    /// other answer goes through [`shown_text::clean`].
+    const AS_WRITTEN: bool = false;
+
     /// An answer that refused the call though it is not an [`OperationError`], such as a
     /// save listing every refused value: MCP marks it `isError`.
     fn refused(_output: &Self::Output) -> bool {
@@ -437,8 +443,11 @@ impl Registry {
                 check_scopes(&*operation, scope, &context.caller, input.as_ref().ok()).await?;
                 let output = operation.call(context, input?).await?;
                 let refused = O::refused(&output);
-                let output = serde_json::to_value(output)
+                let mut output = serde_json::to_value(output)
                     .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+                if !O::AS_WRITTEN {
+                    shown_text::clean(&mut output);
+                }
                 Ok(Reply { output, refused })
             })
         });
@@ -509,7 +518,11 @@ impl Registry {
             tracing::info_span!("operation", operation = spec.name, caller = ?context.caller);
         let started = Instant::now();
         let caller = context.caller.clone();
-        let result = (spec.handler)(context, args).instrument(span.clone()).await;
+        let mut result = (spec.handler)(context, args).instrument(span.clone()).await;
+        if let Err(error) = &mut result {
+            error.message = clean_text(&error.message);
+            error.hint = error.hint.as_deref().map(clean_text);
+        }
         if let (Err(error), Some(then)) = (&result, &self.on_scope_refused)
             && !error.lacks.is_empty()
         {
@@ -793,6 +806,16 @@ mod tests {
             ),
             ErrorKind::InvalidInput
         );
+    }
+
+    #[tokio::test]
+    async fn neither_an_answer_nor_an_error_holds_a_hidden_character() {
+        let call = async |args: Value| registry().call(signed_in(), "echo", args).await;
+        let answer = call(json!({ "word": "a\u{202e}b" })).await.unwrap();
+        assert_eq!(answer, json!({ "word": "ab" }));
+        let refused = call(json!({ "word": "a", "x\u{200b}y": 1 })).await;
+        let message = refused.unwrap_err().message;
+        assert!(message.contains("`xy`"), "{message}");
     }
 
     /// An agent reads the field and what it takes, never a Rust type.

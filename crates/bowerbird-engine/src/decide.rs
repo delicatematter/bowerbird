@@ -805,7 +805,7 @@ pub(crate) fn judge_offered(
     });
     let refusal = held.iter().find_map(|part_id| {
         let refused = wanted.refused.get(part_id)?;
-        refused.iter().find(|refused| refused.is(&release.name))
+        refused.iter().find(|refused| refused.is(&release))
     });
     if let Some(refusal) = refusal {
         // A pack's file list read Unsure at Fetch: held as Decide holds an Unsure name.
@@ -3005,6 +3005,7 @@ mod tests {
                 reason: "stalled: no data for 20 minutes".into(),
                 blocked: false,
                 unsure: false,
+                link_of: None,
             });
             HashMap::from([(part_id(1), refused.collect())])
         };

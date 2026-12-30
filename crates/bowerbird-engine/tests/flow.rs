@@ -515,10 +515,11 @@ async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
         (ErrorKind::InvalidInput, true, false),
         (ErrorKind::Unavailable, false, false),
     ] {
-        let mut h = Harness::film();
+        let feed = FakeFeed::finding(vec![release("Dune.2021.CAM-X"), release(FILM)]);
+        let mut h = Harness::over(of_feed(&feed));
         let mut events = h.bus.subscribe();
-        h.client
-            .fail_adds(Some(OperationError::new(kind, "fake.test answered 403")));
+        let error = OperationError::new(kind, "fake.test answered 403");
+        *feed.link_error.lock().unwrap() = Some(error);
         let want_id = h.matched_want().await;
         h.engine.search(want_id.clone()).await.unwrap();
         h.engine.tick().await.unwrap();
@@ -545,7 +546,8 @@ async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
         if !failing {
             continue;
         }
-        assert_eq!(h.taken().len(), 1, "the job waits, not asks every tick");
+        let asked = feed.fetched.lock().unwrap().len();
+        assert_eq!(asked, 1, "the job waits, not asks every tick");
         let state = h.part_state(&want_id).await;
         assert_eq!(state, PartState::Searching, "{kind}");
         assert_eq!(h.failing().await, [fake()], "before the removal");

@@ -28,6 +28,7 @@ pub(crate) struct DownloadFolderList {
 
 impl Operation for DownloadFolderList {
     const NAME: &'static str = "download_folder_list";
+    const AS_WRITTEN: bool = true;
     const DESCRIPTION: &'static str = "The folders downloads are saved in now, as Bowerbird sees \
         them, to give a media path as its download_folder. Asks the download client.";
     const READ_ONLY: bool = true;

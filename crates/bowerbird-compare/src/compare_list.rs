@@ -1995,14 +1995,15 @@ fn parts(connection: &Connection, title_ids: &str) -> Result<Parts, StoreError> 
     Ok(parts)
 }
 
-/// Each (Part, Release name lowercased) a Refusal names.
+/// Each (Part, Release name lowercased) a standing Refusal names.
 fn refused(
     connection: &Connection,
     part_ids: &str,
 ) -> Result<HashSet<(PartId, String)>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT part_id, lower(json_extract(body, '$.release_name')) FROM refusal
-         WHERE part_id IN (SELECT value FROM json_each(?1))",
+         WHERE part_id IN (SELECT value FROM json_each(?1))
+           AND json_extract(body, '$.link.ended') IS NOT TRUE",
     )?;
     let rows = statement
         .query_map([part_ids], |row| Ok((row.get(0)?, row.get(1)?)))?
