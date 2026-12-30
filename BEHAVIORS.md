@@ -597,7 +597,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A click on a release shows each part of its score and the total.
   - When the search found nothing, the list says Nothing.
   - Tests: `a_tried_number_or_profile_ranks_as_it_does_once_saved`, `a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours`, `asks_answer_before_their_one_search_ends_and_it_outlives_them`, `a_failed_search_is_not_kept`, `only_a_jobs_search_stands_when_a_tracker_failed`, `a_search_stands_without_a_tracker_that_has_no_search`, `a_pick_moved_to_the_same_name_on_another_tracker_differs`, `every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own`; "a list shows ten by score, the held and the recommended among them where their scores put them" (`ui/scripts/release-pick.test.ts`)
-- **2.20** The tuner saves through its Preview dialog, which first shows what the save would lead to. The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. Apply and Search in Organize (8.40) wait the same way. Then the tuner's Preview shows:
+- **2.20** The tuner saves through its Preview dialog, which first shows what the save would lead to. The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. Preview and Search in Organize (8.40) wait the same way. Then the tuner's Preview shows:
   - how many running downloads the save rules out (2.13)
   - about how many films and shows the save's searches replace a file of. Each file is listed beside the release that would likely replace it, with both sizes, both scores and the date of that search.
   - about how many films and shows are searched
@@ -2442,7 +2442,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A click on a row picks it, and a click on a picked row unpicks it. The other rows stay as they are. Shift and a click picks a range.
   - A drag from an unpicked row picks every row it passes. A drag from a picked row unpicks them. A press on a column's control starts no drag.
   - While the list has focus, arrow keys move, and Space picks or unpicks.
-  - All picks every row shown, and None unpicks every row. They stand over Kind and Title, with the count of rows picked and shown, such as `3/40`, Run doctor and Search. Hovering the count lists the keys. Apply stands over Remove. In a narrow window they share a line over the names.
+  - All picks every row shown, and None unpicks every row. They stand over Kind and Title, with the count of rows picked and shown, such as `3/40`, Run doctor and Search. Hovering the count lists the keys. Preview stands over Remove. In a narrow window they share a line over the names.
   - A click on a column then marks every picked row. A click on Locked makes them all the opposite of what the clicked row shows.
 
   Search looks for missing and better files (3.3) for the picked rows, and says how many are picked. With none picked it is off. It first lists what it will search, and what it leaves out with the reason: Locked (2.10) with nothing missing, queued already, or nothing to search. Confirming queues one search for each (8.43). An agent cannot start it.
@@ -2451,13 +2451,13 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The line under the table says what Apply will do, in counts, such as 3 profiles · 1 lock · 2 moves. It also shows each profile whose count changes and each media path whose used space changes, before and after. A removal changes the used space only while it deletes files.
 
-  Apply opens one list of every change, in groups, with one confirmation that also covers the removals. The hardest to undo comes first: Removals, Keep, Replace, Moves, Profiles, Locked, Ignore.
+  Preview opens one list of every change, in groups, with one Apply that also covers the removals. The hardest to undo comes first: Removals, Keep, Replace, Moves, Profiles, Locked, Ignore.
   - Profiles and Locked each say how many searches they start, as the server plans them.
   - When the changes start a search, the switch Start searches and replacements stands under the list, with the count of all searches. It is on when the list opens. With it off, every change is made and nothing is searched.
   - Moves gives the size, and names why a move is refused.
   - Removals says files stay on disk. When the removal deletes files, the group reads Deletions and gives the size. A removal that is refused or holds no bytes gives neither.
 
-  The button says Apply and delete when a removal deletes files, and Apply and remove when files stay.
+  The list's button says Apply. With removals it says Apply and delete when one deletes files, and Apply and remove when files stay.
 
   Confirming queues each change as a task (8.39). A list of changes an agent queues starts no search. Cancel keeps every mark. A refused change is not queued. Its row reads Refused, the reason stands under it, and it keeps its mark.
 
