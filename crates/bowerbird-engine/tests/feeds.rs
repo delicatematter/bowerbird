@@ -372,9 +372,9 @@ async fn a_failed_search_counts_for_its_tracker_only() {
 }
 
 /// With no Indexer the worker starts no Job and marks no Part searched, so the
-/// first Indexer saved searches every waiting Want at the start spacing.
+/// first Indexer saved searches every missing Part, those nobody asked for at the start spacing.
 #[tokio::test]
-async fn wants_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
+async fn missing_parts_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
     let h = harness();
     let saved = Arc::new(Mutex::new(false));
     let (is_saved, indexer) = (Arc::clone(&saved), Arc::clone(&h.indexer));

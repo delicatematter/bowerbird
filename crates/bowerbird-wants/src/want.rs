@@ -1109,8 +1109,13 @@ pub fn match_title_in(
     }
     record.matched_at = Some(date::timestamp(now));
     let asked = std::mem::take(&mut record.import_asked);
+    let missing = missing_of(transaction, &want.title.id)?;
     if std::mem::take(&mut record.imported) && by.is_none() && !asked {
-        found_missing(transaction, &missing_of(transaction, &want.title.id)?)?;
+        found_missing(transaction, &missing)?;
+    } else {
+        for id in &missing {
+            set_asked(transaction, id, true)?;
+        }
     }
     let asker = record.picked_by.take();
     write_want(transaction, &record)?;
@@ -8141,10 +8146,10 @@ pub(crate) struct PartRecord {
     /// counts toward done only with a file ([`counts_toward_done`]) and is not searched.
     #[serde(default)]
     pub dropped: bool,
-    /// An ask moved it into its Want's Scope, `missing`, or its Title's match changed, and
-    /// no search Job has started for it since: searched at once, whatever its earlier Jobs
-    /// ([`asked`]). A Part the worker cannot place yet keeps the mark, spending no search
-    /// meanwhile.
+    /// An ask moved it into its Want's Scope, `missing`, the match of a Want asked for found it
+    /// missing, or its Title's match changed, and no search Job has started for it since:
+    /// searched at once, whatever its earlier Jobs ([`asked`]). A Part the worker cannot place
+    /// yet keeps the mark, spending no search meanwhile.
     #[serde(default)]
     pub asked: bool,
     /// When an import or a scan last found it missing: it counts as searched then, so it gets no

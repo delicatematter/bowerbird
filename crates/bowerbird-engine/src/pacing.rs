@@ -201,8 +201,8 @@ impl Pacer {
         }
     }
 
-    /// Whether anything may start at `now`; cheap, so the worker asks before reading.
-    pub fn ready(&self, now: i64) -> bool {
+    /// Whether anything may start at `now`.
+    fn ready(&self, now: i64) -> bool {
         now >= self.next
     }
 
