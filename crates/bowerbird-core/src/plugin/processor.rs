@@ -2,6 +2,7 @@ use std::path::Path;
 
 use futures::future::BoxFuture;
 
+use crate::Percent;
 use crate::operation::OperationError;
 use crate::plugin::download_client::DownloadFile;
 
@@ -15,12 +16,22 @@ pub trait Processor: Send + Sync {
     fn takes(&self, file: &DownloadFile) -> bool;
 
     /// Reads `taken` and writes what it makes below `into`, the Job's Unpack folder,
-    /// which it creates when it writes there.
+    /// which it creates when it writes there. What is past `limits` is left unread.
     fn process<'a>(
         &'a self,
         taken: &'a [DownloadFile],
         into: &'a Path,
+        limits: UnpackLimits,
     ) -> BoxFuture<'a, Result<Processed, OperationError>>;
+}
+
+/// What the archives of one Download may hold, by the `security` settings.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UnpackLimits {
+    /// The most entries they list together.
+    pub entries: u64,
+    /// The most they unpack to, as a share of their own size.
+    pub unpacked: Percent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

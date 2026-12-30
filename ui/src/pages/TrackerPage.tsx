@@ -542,10 +542,7 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
   );
 }
 
-/**
- * `cross_seeding.enabled`, then `match` while it is on, with `max_download` beside it while that is Partial: picking
- * Partial moves nothing.
- */
+/** `cross_seeding.enabled`, then `match` while it is on. */
 function CrossSeeding({ field, access }: { field: Field; access: Access }) {
   const row = (key: string) => {
     const shown = field.fields.find((f) => f.key === `cross_seeding.${key}`);
@@ -555,12 +552,7 @@ function CrossSeeding({ field, access }: { field: Field; access: Access }) {
   return (
     <Panel section="cross_seeding">
       {row("enabled")}
-      {on && (
-        <div className="field-pair">
-          {row("match")}
-          {access.read("cross_seeding.match").value === "partial" && row("max_download")}
-        </div>
-      )}
+      {on && row("match")}
     </Panel>
   );
 }

@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::id::{AdapterId, IndexerId};
-use bowerbird_core::{
-    ConfigKind, Kind, Percent, Size, Title, ValidationError, text_enum, url_field,
-};
+use bowerbird_core::{ConfigKind, Kind, Percent, Title, ValidationError, text_enum, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
@@ -122,7 +120,7 @@ text_enum! {
 /// A tracker's `cross_seeding`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["enabled", "match", "max_download"]))]
+#[schemars(extend("x-order" = ["enabled", "match"]))]
 pub struct CrossSeeding {
     /// Cross-seeds downloads from your other trackers to this one.
     ///
@@ -132,13 +130,10 @@ pub struct CrossSeeding {
     /// `strict` takes only the very same files.
     ///
     /// `partial` also takes a release with the same video and downloads its other files, into a
-    /// folder of its own that holds hard links to the videos.
+    /// folder of its own that holds hard links to the videos. `security.max_partial_download`
+    /// limits what it downloads.
     #[serde(rename = "match", default = "strict")]
     pub takes: CrossSeedMatch,
-    /// The most to download for one release, with `partial`.
-    #[serde(default = "default_max_download")]
-    #[schemars(extend("minimum" = 1))]
-    pub max_download: Size,
 }
 
 impl Default for CrossSeeding {
@@ -146,7 +141,6 @@ impl Default for CrossSeeding {
         Self {
             enabled: false,
             takes: strict(),
-            max_download: default_max_download(),
         }
     }
 }
@@ -159,10 +153,6 @@ impl CrossSeeding {
 
 fn strict() -> CrossSeedMatch {
     CrossSeedMatch::Strict
-}
-
-fn default_max_download() -> Size {
-    Size::from_bytes(100_000_000)
 }
 
 /// The keys no Adapter may name a variable.
@@ -248,12 +238,16 @@ impl ConfigKind for Tracker {
     const SECRETS_FIRST: bool = true;
 
     /// `on` became `enabled`, `must_finish_at` `hit_and_run_threshold`, and `seeding.managed`
-    /// `seeding.enabled`.
+    /// `seeding.enabled`. `cross_seeding.max_download` is dropped: it is one setting for all
+    /// Trackers now, and a key no field names would stop the start.
     fn rename_old_keys(item: &mut Value) {
         rename_key(item, "on", "enabled");
         rename_key(item, "must_finish_at", "hit_and_run_threshold");
         if let Some(seeding) = item.get_mut("seeding") {
             rename_key(seeding, "managed", "enabled");
+        }
+        if let Some(Value::Object(cross_seeding)) = item.get_mut("cross_seeding") {
+            cross_seeding.remove("max_download");
         }
     }
 
@@ -369,20 +363,18 @@ mod tests {
         }
     }
 
-    /// A Tracker saved before `match` and `max_download` is Strict.
+    /// A Tracker saved before `match` is Strict.
     #[test]
     fn cross_seeding_is_strict_until_it_says_partial() {
-        for (saved, takes, max_download) in [
-            (json!({"enabled": true}), CrossSeedMatch::Strict, "100MB"),
+        for (saved, takes) in [
+            (json!({"enabled": true}), CrossSeedMatch::Strict),
             (
-                json!({"enabled": true, "match": "partial", "max_download": "2GB"}),
+                json!({"enabled": true, "match": "partial"}),
                 CrossSeedMatch::Partial,
-                "2GB",
             ),
         ] {
             let read = tracker(json!({"cross_seeding": saved})).cross_seeding;
             assert_eq!(read.takes, takes);
-            assert_eq!(read.max_download, max_download.parse().unwrap());
         }
     }
 

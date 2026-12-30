@@ -55,10 +55,8 @@ pub type CrossSeeding = dyn Fn(&IndexerId) -> Option<CrossSeedTo> + Send + Sync;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrossSeedTo {
     Strict,
-    /// At most this many bytes are downloaded for one Release.
-    Partial {
-        max_download: u64,
-    },
+    /// Within the `security` settings' limits.
+    Partial,
 }
 
 /// The download client the settings name now, `None` when there is none. Asked at each use,

@@ -249,6 +249,7 @@ impl World {
             Live::fixed(settings),
             scoring,
             Live::fixed(MatchingSettings::default()),
+            Live::fixed(Default::default()),
             Live::fixed(self.storage.clone()),
             Live::fixed(DownloadSettings::default()),
             Live::fixed(self.schedule_settings.clone()),
@@ -282,6 +283,7 @@ impl World {
         let engine = Engine::new(
             engine_settings,
             scoring,
+            settings.section().unwrap(),
             settings.section().unwrap(),
             settings.section().unwrap(),
             settings.section().unwrap(),

@@ -21,7 +21,7 @@ use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
     DownloadClientKind, DownloadFile, DownloadFiles, FetchedLink, PartMetadata, Placed,
     PlacementMethod, Placer, Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles, Retire,
-    SourcePath, StorageProbe, TitleMetadata, TorrentFile,
+    SourcePath, StorageProbe, TitleMetadata, TorrentFile, UnpackLimits,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope};
 use bowerbird_engine::{Engine, Job, JobState, Plugins, Stage};
@@ -184,9 +184,10 @@ impl Processor for Unpacking {
         &'a self,
         taken: &'a [DownloadFile],
         into: &'a Path,
+        limits: UnpackLimits,
     ) -> BoxFuture<'a, Result<Processed, OperationError>> {
         async move {
-            let processed = Unpack.process(taken, into).await;
+            let processed = Unpack.process(taken, into, limits).await;
             if self.0.here(Point::Unpacked) {
                 self.0.die().await;
             }

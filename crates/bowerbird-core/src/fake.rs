@@ -18,7 +18,7 @@ use crate::plugin::{
     DestinationPath, DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile,
     DownloadFiles, DownloadState, FeedPage, FetchedLink, IndexerProtocol, MetadataSource,
     PageToken, Placed, PlacedAs, PlacementMethod, Placer, Processed, Processor, ReadFailure,
-    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, TorrentFile,
+    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, TorrentFile, UnpackLimits,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -1004,6 +1004,7 @@ impl Processor for FakeProcessor {
         &'a self,
         taken: &'a [DownloadFile],
         into: &'a std::path::Path,
+        _: UnpackLimits,
     ) -> BoxFuture<'a, Result<Processed, OperationError>> {
         *lock(&self.runs) += 1;
         let result = match (&self.error, &self.refusal) {

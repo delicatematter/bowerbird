@@ -36,5 +36,5 @@ pub use placer::{
     DestinationPath, Fallback, Placed, PlacedAs, PlacementMethod, Placer, Retire, SourcePath,
     StorageProbe, is_placing_name,
 };
-pub use processor::{Processed, Processor, Unread};
+pub use processor::{Processed, Processor, UnpackLimits, Unread};
 pub use rule::{Candidate, Decision, NameChecks, Verdict};

@@ -17,6 +17,7 @@ use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFigures, DownloadFile, DownloadState, Placed,
     PlacedAs, PlacementMethod, Placer, Processed, Processor, Retire, SourcePath, StorageProbe,
+    UnpackLimits,
 };
 use bowerbird_core::{
     ErrorKind, Event, ExternalIds, Kind, Mode, OperationError, PartState, Release, Want,
@@ -573,6 +574,7 @@ impl Processor for Archives {
         &'a self,
         taken: &'a [DownloadFile],
         into: &'a Path,
+        _: UnpackLimits,
     ) -> BoxFuture<'a, Result<Processed, OperationError>> {
         let needs = taken[0].bytes;
         let quota = self.0.quota.load(Ordering::SeqCst);

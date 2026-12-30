@@ -16,7 +16,7 @@ The first check that fails decides. In a season pack, a video no better than the
 
 | Limit | Value |
 |---|---|
-| headers | 200,000 in all archives of a download together, and 64 MiB of them in a volume |
+| headers | four for each file of `security.max_archive_entries`, in all archives of a download together, and 16 more for each volume; 64 MiB of them in a volume |
 | dictionary | 256 MiB |
 | working memory | 512 MiB |
 | RAR 3's small programs | never run |
@@ -50,13 +50,14 @@ The first check that fails decides. In a season pack, a video no better than the
 
 ### An archive's own claims are checked
 **Chose:** Bowerbird checks these itself, for RAR and zip alike. An archive is left unread when:
-- its headers claim more than twice its size (`MAX_GROWTH`), counted over both nesting levels; 16 MiB is always allowed. In a RAR every member counts, since the one pass over the set decodes them all;
-- it would bring the entries of all archives in the download past 200,000 (`MAX_ENTRIES`), counted over both nesting levels. A zip64 states its count in its end record, which is read before the crate opens it;
+- its headers claim more than `security.max_unpacked_size` of its size, 200% by default, counted over both nesting levels; 16 MiB is always allowed. In a RAR every member counts, since the one pass over the set decodes them all;
+- it would bring the files listed by all archives in the download past `security.max_archive_entries`, 10,000 by default, counted over both nesting levels. A file in a RAR counts once, however many volumes it spans. A zip64 states its count in its end record, which is read before the crate opens it;
 - a member is longer or shorter than its header says;
 - a member's name cannot be a file below the unpack folder.
 
+**Chose:** the first two are settings, since a good release past one is then a setting to change and not a new build. The rest has no setting: no good archive needs it.
 **Over:** the archive crates' own limits, which differ in what they check; a failure for a person.
-**Because:** archives come from the internet, and a claim must not fill the disk or stop a want. Video barely compresses, so twice is far from any real release. Each entry takes memory for as long as its archive is open, and a real release lists a few hundred. These are the archive's fault, so the next release is tried.
+**Because:** archives come from the internet, and a claim must not fill the disk or stop a want. Video barely compresses, so 200% is far from any real release. Each file listed takes memory for as long as its archive is open. A season pack of 24 episodes in 100 volumes each lists 24, so 10,000 is far from any real release. These are the archive's fault, so the next release is tried.
 **Revisit if:** a good release is refused for its size or its number of files.
 
 ### An archive refuses only when it may hold a wanted video

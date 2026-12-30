@@ -1,4 +1,6 @@
-use super::tests::{Download, RAR, VIDEO, lay_out, rar4_block, rar4_of, zip_declaring, zip_of};
+use super::tests::{
+    Download, LIMITS, RAR, VIDEO, lay_out, rar4_block, rar4_of, zip_declaring, zip_of,
+};
 use super::*;
 
 /// Unpacks one archive into a folder of its own and hands both to `check`. Every file made is
@@ -8,7 +10,7 @@ fn unpacked(name: &str, bytes: Vec<u8>, check: impl FnOnce(&Path, &Unpacked)) {
     let into = dir.path().join("media/unpack");
     std::fs::create_dir_all(&into).unwrap();
     let files = lay_out(&dir.path().join("seed"), &vec![(name.to_owned(), bytes)]);
-    let out = unpack(&into, &files, free_bytes).unwrap();
+    let out = unpack(&into, &files, LIMITS, free_bytes).unwrap();
     let root = std::fs::canonicalize(&into).unwrap();
     for made in &out.made {
         let plain = std::fs::symlink_metadata(&made.path).unwrap().is_file();
@@ -55,26 +57,32 @@ fn a_member_nobody_wants_counts_toward_the_limit() {
     });
 }
 
-/// A claim up to twice the archive's size is taken at its word, and then found short.
+/// A claim up to the limit is taken at its word, and then found short.
 #[test]
-fn an_archive_unpacks_to_twice_its_size_at_most() {
+fn an_archive_unpacks_to_its_share_at_most() {
     const MIB: u64 = 1 << 20;
-    for (archive, claims, refused) in [
-        (1, 16 * MIB, false),
-        (1, 16 * MIB + 1, true),
-        (20 * MIB, 40 * MIB, false),
-        (20 * MIB, 40 * MIB + 1, true),
+    for (share, archive, claims, refused) in [
+        (200, 1, 16 * MIB, false),
+        (200, 1, 16 * MIB + 1, true),
+        (200, 20 * MIB, 40 * MIB, false),
+        (200, 20 * MIB, 40 * MIB + 1, true),
+        (100, 20 * MIB, 20 * MIB, false),
+        (100, 20 * MIB, 20 * MIB + 1, true),
     ] {
+        let limits = UnpackLimits {
+            unpacked: Percent::whole(share),
+            ..LIMITS
+        };
         let dir = tempfile::tempdir().unwrap();
         let zip = zip_declaring(&[("Film.2021.mkv", claims)]);
         let mut files = lay_out(dir.path(), &vec![("film.zip".to_owned(), zip)]);
         files[0].bytes = archive;
-        let out = unpack(&dir.path().join("into"), &files, free_bytes).unwrap();
+        let out = unpack(&dir.path().join("into"), &files, limits, free_bytes).unwrap();
         let reason = &out.unread[0].reason;
         assert_eq!(
             reason.contains("says it holds"),
             refused,
-            "{claims} bytes from {archive}: {reason}"
+            "{claims} bytes from {archive} at {share}%: {reason}"
         );
     }
 }
@@ -110,23 +118,33 @@ fn zip64_of(names: &[&str], stated: u64) -> Vec<u8> {
     out
 }
 
-/// Two volumes of one RAR set, each with one empty member.
-fn rar4_volumes() -> Download {
+/// The volumes of one RAR set. `split`: one empty file goes through all of them; else each has its
+/// own.
+fn rar4_volumes(set: &str, count: usize, split: bool) -> Download {
     let volume = |index: usize| {
+        let last = index + 1 == count;
+        let cut = u16::from(split && index > 0) | u16::from(split && !last) << 1;
         let mut archive = b"Rar!\x1a\x07\x00".to_vec();
         let first = if index == 0 { 0x0100 } else { 0 };
         archive.extend(rar4_block(0x73, 0x0011 | first, &[0; 6]));
         let mut file = vec![0; 8];
         file.push(3);
         file.extend([0; 8]);
-        file.extend([29, 0x30, 1, 0]);
+        // Unlike in every other set, since all unpack into one folder.
+        let own = if split {
+            String::new()
+        } else {
+            index.to_string()
+        };
+        let name = format!("{}{own}.mkv", set.replace('/', "-"));
+        file.extend([29, 0x30, u8::try_from(name.len()).unwrap(), 0]);
         file.extend(0o100_644u32.to_le_bytes());
-        file.push(b'a');
-        archive.extend(rar4_block(0x74, 0x8000, &file));
-        archive.extend(rar4_block(0x7b, 0x4000 | u16::from(index == 0), &[]));
-        (format!("film.part{}.rar", index + 1), archive)
+        file.extend(name.as_bytes());
+        archive.extend(rar4_block(0x74, 0x8000 | cut, &file));
+        archive.extend(rar4_block(0x7b, 0x4000 | u16::from(!last), &[]));
+        (format!("{set}.part{:03}.rar", index + 1), archive)
     };
-    vec![volume(0), volume(1)]
+    (0..count).map(volume).collect()
 }
 
 #[test]
@@ -136,7 +154,18 @@ fn all_archives_share_one_limit_of_entries() {
         let zip = zip64_of(&["a.mkv", "b.mkv"], stated);
         vec![("film.zip".to_owned(), zip)]
     };
-    let cases: [(&str, Download, u64, usize); 8] = [
+    let padded = |headers| {
+        let film = rar4_of(&[("film.mkv", VIDEO, false)]);
+        let other = rar4_block(0x76, 0, &[]).repeat(headers);
+        vec![("film.rar".to_owned(), with_first_member(&film, &other))]
+    };
+    // Each episode in a folder of its own, as a season pack has them.
+    let season = |volumes| {
+        (1..=24)
+            .flat_map(|episode| rar4_volumes(&format!("e{episode}/film"), volumes, true))
+            .collect()
+    };
+    let cases: [(&str, Download, u64, usize); 13] = [
         ("a zip at the limit", vec![film("a.zip")], 2, 0),
         ("a zip past it", vec![film("a.zip")], 1, 1),
         (
@@ -149,27 +178,39 @@ fn all_archives_share_one_limit_of_entries() {
         ("a zip64 at the limit", zip64(2), 2, 0),
         (
             "a zip64 that states more",
-            zip64(MAX_ENTRIES + 1),
-            MAX_ENTRIES,
+            zip64(LIMITS.entries + 1),
+            LIMITS.entries,
             1,
         ),
-        ("a RAR set within it", rar4_volumes(), 20, 0),
+        (
+            "a RAR set at the limit",
+            rar4_volumes("film", 2, false),
+            2,
+            0,
+        ),
         (
             "a RAR set past it by its second volume",
-            rar4_volumes(),
-            4,
+            rar4_volumes("film", 2, false),
+            1,
             1,
         ),
+        ("a RAR of few other headers", padded(10), 1, 0),
+        ("a RAR of too many", padded(30), 1, 1),
+        ("a season pack by default", season(100), LIMITS.entries, 0),
+        ("a file in many volumes is one", season(3), 24, 0),
+        ("a file too many in them", season(3), 23, 1),
     ];
     for (label, download, entries, unread) in cases {
         let dir = tempfile::tempdir().unwrap();
         let files = lay_out(dir.path(), &download);
         let mut left = Left {
             bytes: SMALL,
-            entries,
+            share: LIMITS.unpacked,
+            entries: Entries::new(entries),
         };
         let out = unpack_level(&dir.path().join("into"), &files, &mut left, free_bytes).unwrap();
-        let too_many = out.unread.iter().filter(|u| u.reason.ends_with(TOO_MANY));
+        let words = left.entries.too_many();
+        let too_many = out.unread.iter().filter(|u| u.reason.ends_with(&words));
         assert_eq!(too_many.count(), unread, "{label}: {:?}", out.unread);
         assert_eq!(out.unread.len(), unread, "{label}: {:?}", out.unread);
     }

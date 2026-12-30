@@ -226,6 +226,7 @@ fn app(
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
     let scoring_settings = settings.section::<bowerbird_engine::ScoringSettings>()?;
     let matching = settings.section::<bowerbird_engine::MatchingSettings>()?;
+    let security = settings.section::<bowerbird_engine::SecuritySettings>()?;
     let cleanup_settings = settings.section::<bowerbird_engine::CleanupSettings>()?;
     let storage_settings = settings.section::<bowerbird_engine::StorageSettings>()?;
     let own_folders = own_folders.with("the config folder", config_dir.clone());
@@ -392,11 +393,9 @@ fn app(
     let switches_of = Arc::clone(&built);
     let cross_seeding: Arc<CrossSeeding> = Arc::new(move |id| {
         let set = switches_of.get(id)?.cross_seeding;
-        set.enabled.then(|| match set.takes {
+        set.enabled.then_some(match set.takes {
             CrossSeedMatch::Strict => CrossSeedTo::Strict,
-            CrossSeedMatch::Partial => CrossSeedTo::Partial {
-                max_download: set.max_download.bytes(),
-            },
+            CrossSeedMatch::Partial => CrossSeedTo::Partial,
         })
     });
     let shares_of = Arc::clone(&built);
@@ -447,6 +446,7 @@ fn app(
         engine_settings,
         scoring_settings.clone(),
         matching.clone(),
+        security,
         storage_settings,
         download_settings,
         schedule_settings,

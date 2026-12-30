@@ -7,7 +7,7 @@ import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { deleteOf } from "../confirm";
 import { useHold, useRefusal } from "../form-hold";
-import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useChoices, useMediaPaths, refusalWords, When, withCode } from "../common";
+import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, Spinner, announceChange, toOperationError, useLibraryConfig, useLoad, useChoices, useMediaPaths, refusalWords, When, withCode } from "../common";
 import { SWITCH_PATH } from "../compare";
 import { NotFound } from "../not-found";
 import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
@@ -18,7 +18,7 @@ import { Link, redirect, useLocation } from "../router";
 import { RULE_KINDS, TAG_MAX_CHARS, addedId, kindSwitched, kindsWord, lacking, lastFor, libraryChanges, libraryWithout, movedPast, needsTag, put, sharedKinds, shares, stepPast, tagEntries, tagsFitting, tagTooLong, tagsOf, tagsText, takes, withEveryKind, withTags, type RuleKind } from "../placement-rules";
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
-import { DraftProvider, FieldEditor, Input, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
+import { DraftProvider, FieldEditor, Input, LockedWhy, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, lastKey, same, withEdit } from "../draft";
 import { storedOn, turned } from "../lets-encrypt";
 import { nameExample, nameValues } from "../naming";
@@ -141,7 +141,7 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
 }
 
 /** Keys and sections a page draws with a block of its own, so the sections leave them out. */
-const APART = ["server", "matching", "naming.rules", "naming.film_file", "naming.episode_file"];
+const APART = ["server", "matching", "security", "naming.rules", "naming.film_file", "naming.episode_file"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. The section the page is named for has no heading (rule 56). */
 /** `after`: rows that are no setting, drawn after `only`'s in its group. `under`: what acts on a section, below its fields. */
@@ -379,6 +379,44 @@ export function Matching() {
       {section.fields.map((field) => (
         <FieldEditor key={field.key} field={field} access={access} />
       ))}
+    </SettingsGroup>
+  );
+}
+
+const crossSeedsPartly = (item: unknown) => at(item, "cross_seeding.enabled") === true && at(item, "cross_seeding.match") === "partial";
+
+/** Security's limits on a cross-seed. */
+const OF_CROSS_SEEDS = ["security.max_partial_download", "security.max_partial_piece_size"];
+
+/**
+ * Advanced's Security: each `security` limit as a setting row. A setting stands by the switch it belongs to, but these
+ * are limits for safety and stand together here, so the cross-seeds' are disabled while no tracker cross-seeds with
+ * Partial. They keep their values. The archives' need no tracker, so they never wait for the list.
+ */
+export function Security() {
+  const loaded = useSettings();
+  const trackers = useLoad("config_list:tracker", () => call<ConfigListOutput>("config_list", { kind: "tracker" }), configApplied);
+  const draft = useDraft();
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const section = fieldAt(loaded.value.fields, "security");
+  if (!section) return null;
+  const access = settingsAccess(loaded.value, draft, "advanced");
+  const partial = trackers.status === "ready" && trackers.value.kinds.some(({ items }) => items.some(({ item }) => crossSeedsPartly(item)));
+  return (
+    <SettingsGroup title="Security" data-section="security">
+      {section.fields.map((field) => (
+        <FieldEditor key={field.key} field={field} access={!partial && OF_CROSS_SEEDS.includes(field.key) ? { ...access, disabled: true } : access} />
+      ))}
+      {/* One line under both: they are off for one reason. */}
+      {!partial && (
+        <LockedWhy>
+          {trackers.status === "loading" && <Spinner label="Reading the trackers" />}
+          {/* `aside`: the archives' limits can still be saved. */}
+          {trackers.status === "failed" && <FieldError aside>{trackers.error.message}</FieldError>}
+          {trackers.status === "ready" && tipText("security.no_partial")}
+        </LockedWhy>
+      )}
     </SettingsGroup>
   );
 }

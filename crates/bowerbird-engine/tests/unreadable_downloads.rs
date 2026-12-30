@@ -17,6 +17,7 @@ use bowerbird_core::{PartState, Release};
 use bowerbird_engine::StepResult;
 use bowerbird_files::placer::FilePlacer;
 use common::{Rig, World, hd, release_from};
+use serde_json::json;
 
 const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 
@@ -220,5 +221,52 @@ async fn a_damaged_file_bowerbird_can_read_still_refuses_its_release() {
             "{file}: {steps:#?}"
         );
         assert_eq!(h.taken().len(), 2, "{file}: the next release is taken");
+    }
+}
+
+/// Each limit is read when a download is unpacked, so a saved one counts from the next.
+#[tokio::test]
+async fn an_archive_is_held_to_the_limits_in_the_settings() {
+    let two = zip_of(&[("sparks-dune.avi", FILM), ("sparks-dune.nfo", b"about")]);
+    // Zeros after the film: 17 MiB, from a few KB.
+    let mut padded = FILM.to_vec();
+    padded.resize(17 << 20, 0);
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut writer = zip::ZipWriter::new(&mut out);
+    let deflated = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    writer.start_file("sparks-dune.avi", deflated).unwrap();
+    writer.write_all(&padded).unwrap();
+    writer.finish().unwrap();
+    let small = out.into_inner();
+    let share = format!("{}%", 100 * padded.len().div_ceil(small.len()));
+
+    for (key, value, archive, placed) in [
+        ("max_archive_entries", json!(1), &two, false),
+        ("max_archive_entries", json!(2), &two, true),
+        ("max_unpacked_size", json!("200%"), &small, false),
+        ("max_unpacked_size", json!(share), &small, true),
+    ] {
+        let mut h = hunt(vec![release_from("fake", NAME)]);
+        let (engine, saving) = h.saving_engine(h.plugins.clone());
+        h.0.engine = engine;
+        let (want, part) = h
+            .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+            .await;
+        let jobs = h.engine.search(want.id.clone()).await.unwrap();
+        h.engine.tick().await.unwrap();
+        saving.save(&format!("security.{key}"), value.clone());
+        let file = h.download(&format!("{NAME}/sparks-dune.zip"), archive);
+        h.client
+            .complete(&ClientDownloadId::new("fake-1"), vec![file]);
+        h.engine.tick().await.unwrap();
+        let (_, steps) = h.job(&h.engine, &jobs[0]).await;
+        let state = part_state(&h, &part).await;
+        let case = format!("{key} {value}: {:#?}", said(&steps));
+        assert_eq!(state == PartState::Available, placed, "{case}");
+        let refused = said(&steps)
+            .iter()
+            .any(|s| s.starts_with("processor Rejected: "));
+        assert_eq!(refused, !placed, "{case}");
     }
 }
