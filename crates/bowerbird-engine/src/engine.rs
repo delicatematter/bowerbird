@@ -8589,7 +8589,7 @@ impl Engine {
             })
         };
         let guard = match guard {
-            Ok(guard) => guard,
+            Ok(guard) => Arc::new(guard),
             Err(why) => {
                 steps.push(NewStepResult::new(
                     Stage::Place,
@@ -9122,9 +9122,12 @@ impl Engine {
         {
             let existing = {
                 let (part, id) = (parts[0].clone(), media_path_id.clone());
+                let guard = guard.clone();
                 self.inner
                     .store
-                    .call(move |c| media_file::existing_folder(c, &part, &id))
+                    .call(move |c| {
+                        media_file::existing_folder(c, &part, &id, |file| guard.there(file))
+                    })
                     .await
                     .unwrap_or_else(|error| {
                         tracing::warn!(%error, "reading where a title's files are");
