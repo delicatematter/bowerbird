@@ -12,8 +12,8 @@ import { useRefusal } from "../form-hold";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenAddOutput, TokenListOutput, TokenScope, TokenSetOutput, User, UserListOutput } from "../types";
 import { spanUnit } from "../units";
-import { displayNameProblem, emailProblem, lifetimeProblem, NOT_SET, passwordMismatch, passwordProblem, REQUIRED } from "../words";
-import { Help } from "../help";
+import { displayNameProblem, emailProblem, lifetimeProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
+import { Help, tipText } from "../help";
 import { NEW_TOKEN_SCOPES, ScopeNeeded, ScopeTicks } from "../scope-ticks";
 import { useSettings } from "../settings";
 import { at } from "../tree";
@@ -500,7 +500,7 @@ function NewTokenDialog({ made, onClose }: { made: TokenAddOutput; onClose: () =
   );
 }
 
-/** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; Not set without the DNS name. */
+/** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; without the DNS name, where to set it. */
 function McpAddress({ address }: { address: string | null }) {
-  return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">{NOT_SET}</span>;
+  return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">{tipText("auth.oidc_needs_name")}</span>;
 }
