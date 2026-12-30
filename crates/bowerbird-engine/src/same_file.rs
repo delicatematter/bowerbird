@@ -3,13 +3,11 @@
 use std::collections::HashMap;
 
 use bowerbird_core::id::{IndexerId, PartId, ReleaseId, TitleId};
-use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, FailingCause, FetchedLink, IndexerProtocol,
-};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, FetchedLink, IndexerProtocol};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    ErrorKind, HdrFrom, InfoHash, Languages, ParsedRelease, Part, PartState, Quality, Release,
-    Title, torrent_files,
+    HdrFrom, InfoHash, Languages, ParsedRelease, Part, PartState, Quality, Release, Title,
+    torrent_files,
 };
 use bowerbird_library::is_main_video;
 use bowerbird_library::media_file::{self, MediaFile, RecognizedBy};
@@ -336,13 +334,15 @@ pub(crate) fn replaces(held: &[Part]) -> bool {
 impl Engine {
     /// Reads the file list of each of `releases` that may be an adopted file of `job_parts`, once
     /// ever: the torrent file is fetched and never added to a client. One that cannot be
-    /// fetched now is asked again at the next search.
+    /// fetched now is asked again at the next search. The Trackers are asked side by side, and
+    /// with a `line` each link waits its turn there.
     pub(crate) async fn read_file_lists(
         &self,
         title: &Title,
         parts: &[Part],
         job_parts: &[PartId],
         releases: Vec<Release>,
+        line: Option<&TitleId>,
     ) {
         let adopted = {
             let ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
@@ -368,12 +368,20 @@ impl Engine {
         };
         let mut indexers = (self.inner.plugins.indexers)();
         indexers.retain(|_, indexer| indexer.used_for(title));
+        let mut by_tracker: HashMap<&IndexerId, Vec<&Release>> = HashMap::new();
         for one in judged.iter().filter(|one| one.maybe_held()) {
-            if let Some(indexer) = indexers.get(&one.release.indexer_id) {
-                self.fetch_file_list(title, &one.release, indexer.as_ref())
-                    .await;
-            }
+            let of_one = by_tracker.entry(&one.release.indexer_id).or_default();
+            of_one.push(&one.release);
         }
+        let reading = (by_tracker.into_iter())
+            .filter_map(|(id, releases)| Some((indexers.get(id)?, releases)))
+            .map(|(indexer, releases)| async move {
+                for release in releases {
+                    self.fetch_file_list(title, release, indexer.as_ref(), line)
+                        .await;
+                }
+            });
+        futures::future::join_all(reading).await;
     }
 
     /// Fetches `release`'s torrent file and keeps its list; nothing is added to a client.
@@ -383,22 +391,20 @@ impl Engine {
         title: &Title,
         release: &Release,
         indexer: &dyn IndexerProtocol,
+        line: Option<&TitleId>,
     ) -> bool {
-        if self.turning_down_links(&release.indexer_id).await {
+        let Some(fetched) = self.ask_link(line, indexer, release).await else {
             return false;
-        }
-        let files = match indexer.fetch_link(release).await {
-            Ok(FetchedLink::Torrent(file)) => torrent_files(&file.0).unwrap_or_default(),
-            Ok(FetchedLink::Magnet(_)) => Vec::new(),
-            Err(error) if error.kind == ErrorKind::Forbidden => {
-                self.indexer_failed(
-                    &release.indexer_id,
-                    FailingCause::LinkRefused,
-                    error.message,
-                )
-                .await;
-                return false;
+        };
+        let files = match fetched {
+            Ok(FetchedLink::Torrent(file)) => {
+                bowerbird_core::blocking(move || torrent_files(&file.0).unwrap_or_default()).await
             }
+            Ok(FetchedLink::Magnet(_)) => Ok(Vec::new()),
+            Err(error) => Err(error),
+        };
+        let files = match files {
+            Ok(files) => files,
             Err(error) => {
                 tracing::warn!(indexer_id = %release.indexer_id, %error, "reading a torrent's file list");
                 return false;
@@ -417,7 +423,8 @@ impl Engine {
         let indexer = (self.inner.plugins.indexers)().remove(&release.indexer_id);
         match (known, indexer) {
             (Ok(false), Some(indexer)) => {
-                (self.fetch_file_list(title, release, indexer.as_ref())).await
+                self.fetch_file_list(title, release, indexer.as_ref(), Some(&title.id))
+                    .await
             }
             _ => false,
         }

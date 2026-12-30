@@ -381,7 +381,8 @@ impl Qbittorrent {
                     OperationError::new(ErrorKind::InvalidInput, "the magnet has no info hash")
                 })?,
             FetchedLink::Torrent(torrent) => {
-                client_download_id::from_torrent(&torrent.0).ok_or_else(not_a_torrent)?
+                let id = client_download_id::reading(torrent, client_download_id::from_torrent);
+                id.await?.ok_or_else(not_a_torrent)?
             }
         };
         let response = self
@@ -438,7 +439,8 @@ impl Qbittorrent {
         folder: &Path,
     ) -> Result<ClientDownloadId, OperationError> {
         let folder = self.paths().theirs(folder)?;
-        let id = client_download_id::from_torrent(&torrent.0).ok_or_else(not_a_torrent)?;
+        let id = client_download_id::reading(torrent, client_download_id::from_torrent);
+        let id = id.await?.ok_or_else(not_a_torrent)?;
         let version = self
             .send(|c| c.request(Method::GET, "app/webapiVersion"))
             .await?;

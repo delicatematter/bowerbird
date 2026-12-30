@@ -382,11 +382,14 @@ impl Deluge {
                 )
             }
             FetchedLink::Torrent(torrent) => {
-                let id = client_download_id::from_torrent(&torrent.0)
-                    .ok_or_else(|| refused("the link is not a torrent file"))?;
+                let read = client_download_id::reading(torrent, |torrent| {
+                    client_download_id::from_torrent(torrent).map(|id| (id, base64(torrent)))
+                });
+                let (id, data) =
+                    (read.await?).ok_or_else(|| refused("the link is not a torrent file"))?;
                 (
                     "core.add_torrent_file",
-                    json!([format!("{id}.torrent"), base64(&torrent.0), options]),
+                    json!([format!("{id}.torrent"), data, options]),
                     "Deluge cannot read the torrent file",
                     "",
                 )

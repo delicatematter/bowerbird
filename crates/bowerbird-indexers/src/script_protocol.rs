@@ -390,17 +390,23 @@ impl AdapterIndexer {
             Err(error) => return Err(error_page(status, thrown_message(&error))),
             Ok(_) => return Err(error_page(status, None)),
         };
-        let access = self.access_now();
-        let contract = Contract {
-            indexer_id: &self.indexer_id,
-            access: &access,
-            hosts: &self.hosts,
-            plain_params: &self.adapter.plain_params,
-            added_dub: self.adapter.added_dub,
-            feed: purpose == For::Feed,
-            counted: true,
-        };
-        let checked = contract.check(page.listings);
+        let (indexer_id, access) = (self.indexer_id.clone(), self.access_now());
+        let (hosts, plain_params) = (self.hosts.clone(), self.adapter.plain_params.clone());
+        let added_dub = self.adapter.added_dub;
+        // CPU work: a page can hold thousands.
+        let checked = bowerbird_core::blocking(move || {
+            let contract = Contract {
+                indexer_id: &indexer_id,
+                access: &access,
+                hosts: &hosts,
+                plain_params: &plain_params,
+                added_dub,
+                feed: purpose == For::Feed,
+                counted: true,
+            };
+            contract.check(page.listings)
+        })
+        .await?;
         if checked.mostly_dropped() {
             let reasons: Vec<String> = checked
                 .dropped
@@ -550,37 +556,44 @@ impl AdapterIndexer {
                     error: error.into(),
                 })?
         };
-        let body = String::from_utf8_lossy(&body);
-        let texts = [url.as_str(), &body]
-            .into_iter()
-            .chain(headers.iter().map(|(_, value)| value.as_str()));
-        let learned = self.sessions.links().learn(
-            &self.indexer_id,
-            &self.indexer.adapter,
-            &self.access,
-            &self.adapter.link_access,
-            texts,
-        );
-        let marking = (jars.iter()).fold(learned.without(variable::USERNAME), |marking, jar| {
-            jar.access(marking)
-        });
-        Ok(SiteResponse {
-            status,
-            url: marking.mark(&asked_url(request)),
-            headers: headers
+        let (links, access) = (self.sessions.links().clone(), self.access.clone());
+        let (indexer_id, adapter) = (self.indexer_id.clone(), self.indexer.adapter.clone());
+        let names = self.adapter.link_access.clone();
+        let (asked, state) = (asked_url(request), request.state.clone());
+        // CPU work: a page can be many MB.
+        let marked = bowerbird_core::blocking(move || {
+            let body = String::from_utf8_lossy(&body);
+            let texts = [url.as_str(), &body]
                 .into_iter()
-                .map(|(name, value)| {
-                    let value = if name == SET_COOKIE.as_str() {
-                        BLANKED_COOKIE.to_owned()
-                    } else {
-                        marking.mark(&value)
-                    };
-                    (name, value)
-                })
-                .collect(),
-            body: marking.mark(&no_markers(&body)),
-            state: request.state.clone(),
-            received_at: Some(received_at),
+                .chain(headers.iter().map(|(_, value)| value.as_str()));
+            let learned = links.learn(&indexer_id, &adapter, &access, &names, texts);
+            let marking = (jars.iter())
+                .fold(learned.without(variable::USERNAME), |marking, jar| {
+                    jar.access(marking)
+                });
+            SiteResponse {
+                status,
+                url: marking.mark(&asked),
+                headers: headers
+                    .into_iter()
+                    .map(|(name, value)| {
+                        let value = if name == SET_COOKIE.as_str() {
+                            BLANKED_COOKIE.to_owned()
+                        } else {
+                            marking.mark(&value)
+                        };
+                        (name, value)
+                    })
+                    .collect(),
+                body: marking.mark(&no_markers(&body)),
+                state,
+                received_at: Some(received_at),
+            }
+        });
+        marked.await.map_err(|error| SendFailed {
+            left: true,
+            unanswered: false,
+            error,
         })
     }
 

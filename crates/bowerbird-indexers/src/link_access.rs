@@ -39,6 +39,17 @@ impl LinkAccess {
         names: &[String],
         texts: impl IntoIterator<Item = &'a str> + Clone,
     ) -> Access {
+        // Before the lock, which async threads take too: a page can be many MB.
+        let found = names.iter().map(|name| {
+            let found: Vec<String> = texts
+                .clone()
+                .into_iter()
+                .flat_map(|text| values_in(text, name))
+                .take(MAX_VALUES)
+                .collect();
+            (name, found)
+        });
+        let found: Vec<_> = found.collect();
         let mut map = self.lock();
         let learned = map.entry(indexer_id.clone()).or_insert_with(|| Learned {
             config: config.clone(),
@@ -50,13 +61,7 @@ impl LinkAccess {
             learned.adapter = adapter.clone();
             learned.values.clear();
         }
-        for name in names {
-            let found: Vec<String> = texts
-                .clone()
-                .into_iter()
-                .flat_map(|text| values_in(text, name))
-                .take(MAX_VALUES)
-                .collect();
+        for (name, found) in found {
             if found.is_empty() {
                 continue;
             }

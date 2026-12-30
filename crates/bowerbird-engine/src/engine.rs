@@ -30,7 +30,7 @@ use bowerbird_core::{
     FileFacts, Incomplete, Kind, LanguagePoints, Languages, Library, LibraryPath, LoggedEvent,
     MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
     Percent, Profile, Quality, RefusalCause, Release, SearchFailure, SearchTerms, SeedingRule,
-    Size, Spoken, Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
+    Size, Spoken, Title, TitleFlag, Want, Warning, WarningKind, date,
 };
 use bowerbird_library::copy_checks::CopyCheck;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
@@ -54,6 +54,7 @@ use tokio::sync::{Mutex, Notify, watch};
 use tokio::time::Instant as TokioInstant;
 
 use crate::automated;
+use crate::beside::Beside;
 use crate::cleanup_settings::CleanupSettings;
 use crate::client_switch::has_nothing;
 use crate::cross_seed::CrossSeed;
@@ -69,6 +70,7 @@ use crate::job::{
 };
 use crate::judged_library::JudgedLibrary;
 use crate::last_search;
+use crate::links::Linked;
 use crate::live_progress::{self, Fetching};
 use crate::matching_settings::MatchingSettings;
 use crate::pacing::{self, Asks, Pacer, SearchClock};
@@ -228,6 +230,18 @@ pub(crate) struct Inner {
     /// Each running Job's search, off the round (searching.md).
     searches: std::sync::Mutex<HashMap<JobId, SearchWork>>,
     pub(crate) tracker_lines: crate::tracker_line::TrackerLines,
+    /// The same for links: one asked of a Tracker holds back none of its searches.
+    pub(crate) link_lines: crate::tracker_line::TrackerLines,
+    /// Each Job's link at Fetch. An answer of `None` was not asked for.
+    pub(crate) links: Beside<JobId, ReleaseId, Option<Linked>>,
+    /// Each cross-seed's link.
+    pub(crate) cross_seed_links: crate::cross_seed::Links,
+    /// The file list of each Shadow choice about to be recorded.
+    lists: Beside<JobId, ReleaseId, ()>,
+    /// Each Job's choice judged against what a Feed offered since, which can read file lists.
+    choices: Beside<JobId, ChoiceFrom, Result<ChoiceJudged, String>>,
+    /// Each placed Job's left alternatives being judged.
+    pub(crate) left_alternatives: Beside<JobId, (), ()>,
     /// The Titles whose Tasks are planned and queued now, once per call: [`Engine::queuing`].
     pub(crate) queuing: std::sync::Mutex<Vec<TitleId>>,
     /// Wakes the Task worker.
@@ -654,10 +668,18 @@ pub(crate) fn unskipped<'a>(parts: impl Iterator<Item = &'a Part>) -> Vec<PartId
 
 /// What a waiting Shadow choice is judged from besides the Releases: its Title's Profile and
 /// the files its Parts hold. A change to either judges it again. In memory: see compare.md.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct JudgedFrom {
     profile: Option<(ProfileId, Profile)>,
     files: Vec<MediaFile>,
+}
+
+/// What [`Engine::judge_choice`] judges, the choice first: with another of these it starts over.
+#[derive(PartialEq)]
+struct ChoiceFrom {
+    releases: Vec<ReleaseId>,
+    parts: Vec<Part>,
+    from: JudgedFrom,
 }
 
 /// What a Decide over a waiting Shadow choice and the Job's alternatives found.
@@ -840,6 +862,12 @@ impl Engine {
                 comparing: Mutex::default(),
                 searches: std::sync::Mutex::default(),
                 tracker_lines: crate::tracker_line::TrackerLines::default(),
+                link_lines: crate::tracker_line::TrackerLines::default(),
+                links: Beside::default(),
+                cross_seed_links: Beside::default(),
+                lists: Beside::default(),
+                choices: Beside::default(),
+                left_alternatives: Beside::default(),
                 queuing: std::sync::Mutex::default(),
                 settings,
                 scoring,
@@ -1913,8 +1941,8 @@ impl Engine {
             Ok(_) => {}
             Err(error) => tracing::error!(%error, "marking out parts missing"),
         }
-        // Before reading the running Jobs, so a Feed's Job this starts judges in this round.
-        if let Err(error) = self.judge_left_alternatives(now).await {
+        // Before reading the running Jobs, so a tick judges a Feed's Job this starts.
+        if let Err(error) = self.judge_left_alternatives(now, in_line).await {
             tracing::error!(%error, "judging placed jobs' alternatives");
         }
         let running = self.inner.store.call(|c| job::running(c)).await?;
@@ -1928,6 +1956,12 @@ impl Engine {
             }
             runs(id)
         });
+        let fetches = |id: &JobId| {
+            (running.iter()).any(|row| row.job.id == *id && row.job.stage == Stage::Fetch)
+        };
+        self.inner.links.retain(fetches);
+        self.inner.lists.retain(fetches);
+        self.inner.choices.retain(fetches);
         self.inner.stuck.lock().await.retain(|id, _| {
             (running.iter()).any(|row| row.job.client_download_id.as_ref() == Some(id))
         });
@@ -4181,6 +4215,7 @@ impl Engine {
         };
         if stop.is_some() {
             self.stop_search(&job.id);
+            self.inner.links.stop(&job.id);
         }
         let mut profile_judged = None;
         // A search run off the round judged from this row, not the one read now.
@@ -4270,9 +4305,11 @@ impl Engine {
                 // Shadow needs none.
                 if self.inner.mode.is_shadow() {
                     if job.shadowed_at.is_none() {
-                        Some(self.shadow(job, &title, &held, &parts, release).await?)
+                        self.shadow(job, &title, &held, &parts, release, in_line)
+                            .await?
                     } else {
-                        let waits = self.shadow_waits(running, &title, &held, &parts, release);
+                        let waits =
+                            self.shadow_waits(running, &title, &held, &parts, release, in_line);
                         let Some(transition) = waits.await? else {
                             return Ok(Advanced::Waiting);
                         };
@@ -4281,12 +4318,12 @@ impl Engine {
                 } else if job.shadowed_at.is_some() {
                     Some(shadow_choice_dropped())
                 } else {
-                    self.fetch(running, &title, &held, &parts, release, now)
+                    self.fetch(running, &title, &held, &parts, release, now, in_line)
                         .await
                 }
             }
             (_, Stage::Fetch, Some(release), Some(id)) => {
-                self.watch(running, &title, &held, release, id, polled, now)
+                self.watch(running, &title, &held, release, id, polled, now, in_line)
                     .await
             }
             (_, Stage::Process | Stage::Place, Some(release), Some(id)) => {
@@ -5185,7 +5222,7 @@ impl Engine {
         }
         let releases = found.iter().filter_map(|found| found.as_ref().ok());
         let ids: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
-        self.read_file_lists(title, parts, &ids, releases.cloned().collect())
+        self.read_file_lists(title, parts, &ids, releases.cloned().collect(), asking.line)
             .await;
         Gathered {
             found,
@@ -5556,16 +5593,26 @@ impl Engine {
         held: &[Part],
         parts: &[Part],
         release: &Release,
-    ) -> Result<Transition, StoreError> {
+        in_line: bool,
+    ) -> Result<Option<Transition>, StoreError> {
         // As a Fetch in Active reads it.
         if !job.picked && same_file::replaces(held) {
-            self.read_file_list_once(title, release).await;
+            let (engine, title, listed) = (self.clone(), title.clone(), release.clone());
+            let reading = async move {
+                engine.read_file_list_once(&title, &listed).await;
+                engine.inner.wake.notify_one();
+            };
+            let read =
+                (self.inner.lists).step(job.id.clone(), release.id.clone(), in_line, reading);
+            if read.await.is_none() {
+                return Ok(None);
+            }
         }
         let by_list = self
             .judged_by_list(job, title, (parts, held), release)
             .await;
         let narrower = match by_list {
-            Some(ByList::NotTaken(transition)) => return Ok(*transition),
+            Some(ByList::NotTaken(transition)) => return Ok(Some(*transition)),
             Some(ByList::Takes(takes, step)) => Some((takes, step)),
             None => None,
         };
@@ -5576,7 +5623,7 @@ impl Engine {
             .call(move |c| job::judged(c, &job_id, &name))
             .await?;
         let Some((takes, step)) = narrower else {
-            return Ok(shadowed(
+            return Ok(Some(shadowed(
                 job,
                 title,
                 held,
@@ -5584,10 +5631,10 @@ impl Engine {
                 judged.as_ref(),
                 None,
                 Vec::new(),
-            ));
+            )));
         };
         let detail = step.detail.as_deref().cloned();
-        Ok(Transition {
+        Ok(Some(Transition {
             parts: Some(takes.iter().map(|part| part.id.clone()).collect()),
             ..shadowed(
                 job,
@@ -5598,7 +5645,7 @@ impl Engine {
                 None,
                 vec![step],
             )
-        })
+        }))
     }
 
     /// A waiting Shadow choice: it ends `canceled` once every Part it holds has a file that
@@ -5615,6 +5662,7 @@ impl Engine {
         held: &[Part],
         parts: &[Part],
         release: &Release,
+        in_line: bool,
     ) -> Result<Option<Transition>, StoreError> {
         let job = &running.job;
         let wanted: Vec<&Part> = (held.iter())
@@ -5651,8 +5699,7 @@ impl Engine {
             return Ok(None);
         }
         let from = JudgedFrom {
-            profile: (title.profile_id.clone())
-                .and_then(|id| Some((id.clone(), self.inner.plugins.profiles.get(&id).ok()?))),
+            profile: self.saved_profile(title),
             files: files.into_iter().flatten().collect(),
         };
         let stale = (self.inner.judged_from.lock().await.get(&job.id)) != Some(&from);
@@ -5662,9 +5709,11 @@ impl Engine {
         let seen: Vec<ReleaseId> = (running.alternatives.iter())
             .map(|known| known.id.clone())
             .collect();
-        let judged = self
-            .judge_choice(running, title, parts, release, &running.alternatives)
-            .await;
+        let others = (release, running.alternatives.as_slice());
+        let judged = self.judge_choice(running, title, parts, others, from.clone(), in_line);
+        let Some(judged) = judged.await else {
+            return Ok(None);
+        };
         // Kept on an error too, so the same warning does not repeat every round. Kept before
         // the transition is stored: a failed write waits for a change or the next start.
         (self.inner.judged_from.lock().await).insert(job.id.clone(), from);
@@ -5754,9 +5803,47 @@ impl Engine {
         Ok(Some(transition))
     }
 
+    fn saved_profile(&self, title: &Title) -> Option<(ProfileId, Profile)> {
+        let id = title.profile_id.clone()?;
+        let profile = self.inner.plugins.profiles.get(&id).ok()?;
+        Some((id, profile))
+    }
+
+    /// [`Engine::judge_choice_now`] beside the round, as it can wait for a file list. `None`
+    /// while it judges.
+    async fn judge_choice(
+        &self,
+        running: &JobRow,
+        title: &Title,
+        parts: &[Part],
+        (choice, others): (&Release, &[Release]),
+        from: JudgedFrom,
+        in_line: bool,
+    ) -> Option<Result<ChoiceJudged, String>> {
+        let basis = ChoiceFrom {
+            releases: std::iter::once(choice)
+                .chain(others)
+                .map(|release| release.id.clone())
+                .collect(),
+            parts: parts.to_vec(),
+            from,
+        };
+        let (engine, row, title) = (self.clone(), running.clone(), title.clone());
+        let (parts, choice, others) = (parts.to_vec(), choice.clone(), others.to_vec());
+        let judging = async move {
+            let judged = engine
+                .judge_choice_now(&row, &title, &parts, &choice, &others)
+                .await;
+            engine.inner.wake.notify_one();
+            judged
+        };
+        let id = running.job.id.clone();
+        (self.inner.choices).step(id, basis, in_line, judging).await
+    }
+
     /// [`Engine::judge_choice_once`], over again while the better one's file list is read for the
     /// first time: it may be the file held.
-    async fn judge_choice(
+    async fn judge_choice_now(
         &self,
         running: &JobRow,
         title: &Title,
@@ -5796,7 +5883,8 @@ impl Engine {
                 .filter(|other| other.id != choice.id)
                 .cloned(),
         );
-        self.read_file_lists(title, parts, &running.job.part_ids, vec![choice.clone()])
+        let (ids, line) = (&running.job.part_ids, Some(&title.id));
+        self.read_file_lists(title, parts, ids, vec![choice.clone()], line)
             .await;
         let (judged, profile, order) = self
             .judge_kept(title, parts, &running.job.part_ids, None, releases)
@@ -5841,7 +5929,12 @@ impl Engine {
     }
 
     /// A crash between `add` and the write below adds the Release again on restart; a
-    /// torrent client sees the same info hash and keeps one.
+    /// torrent client sees the same info hash and keeps one. The link is asked for beside the
+    /// round, and everything before it is asked again in the round that adds what it gave.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the job's parts as `advance` holds them, and the tick's clock"
+    )]
     async fn fetch(
         &self,
         running: &JobRow,
@@ -5850,6 +5943,7 @@ impl Engine {
         parts: &[Part],
         release: &Release,
         now: i64,
+        in_line: bool,
     ) -> Option<Transition> {
         let job = &running.job;
         let Some(client) = (self.inner.plugins.download_client)() else {
@@ -5949,7 +6043,8 @@ impl Engine {
         let indexer_id = &release.indexer_id;
         let tries = running.link_tries_of(release);
         if tries.is_some_and(|tries| tries.next_at > now)
-            || self.turning_down_links(indexer_id).await
+            || (!self.inner.links.has(&job.id, &release.id)
+                && self.turning_down_links(indexer_id).await)
         {
             return None;
         }
@@ -5971,9 +6066,15 @@ impl Engine {
                 vec![step],
             ));
         };
-        let fetched = indexer.fetch_link(release).await;
-        if let (Some(listed), Ok(FetchedLink::Torrent(file))) = (&release.info_hash, &fetched)
-            && TorrentHashes::of(&file.0).is_some_and(|hashes| !hashes.matches(listed))
+        let Linked {
+            fetched,
+            hashes,
+            files: read_now,
+        } = self
+            .link_beside((&job.id, &title.id), &indexer, release, in_line)
+            .await?;
+        if let (Some(listed), Some(hashes)) = (&release.info_hash, &hashes)
+            && !hashes.matches(listed)
         {
             self.indexer_worked(indexer_id, Worked::Link, now).await;
             let reason = "the file is not the torrent that was listed";
@@ -5995,10 +6096,6 @@ impl Engine {
             );
             return self.refuse(job, title, held, release, refusing).await;
         }
-        let read_now = match &fetched {
-            Ok(FetchedLink::Torrent(file)) => torrent_files(&file.0),
-            _ => None,
-        };
         let read_at_fetch = read_now.is_some();
         let own_bytes = read_now.as_deref().map(same_file::total);
         let mut narrower = None;
@@ -6060,10 +6157,7 @@ impl Engine {
             ),
             None => (held, Vec::new(), None),
         };
-        let unread = match &fetched {
-            Ok(FetchedLink::Torrent(file)) => TorrentHashes::of(&file.0).is_none(),
-            _ => false,
-        };
+        let unread = matches!(fetched, Ok(FetchedLink::Torrent(_))) && hashes.is_none();
         let added = match fetched {
             Ok(fetched) => {
                 let folder = match self.download_folder(title).await {
@@ -6073,9 +6167,7 @@ impl Engine {
                         return None;
                     }
                 };
-                let cleared = self
-                    .clear_given_up(client.as_ref(), release, &fetched)
-                    .await;
+                let cleared = self.clear_given_up(&client, release, &fetched).await;
                 let added = match cleared {
                     Ok(()) => client.add(release, fetched, &folder).await,
                     Err(error) => Err(error),
@@ -6091,6 +6183,7 @@ impl Engine {
         };
         match added {
             Ok(id) => {
+                self.inner.links.stop(&job.id);
                 self.indexer_worked(indexer_id, Worked::Link, now).await;
                 match self.held_for_another(&id, &title.id).await {
                     Ok(None) => {}
@@ -6204,8 +6297,6 @@ impl Engine {
             // A wrong or expired key would refuse every Release from the Indexer in turn.
             ErrorKind::Forbidden => {
                 tracing::warn!(%indexer_id, %error, "the indexer turned down a link; waiting");
-                self.indexer_failed(indexer_id, FailingCause::LinkRefused, error.message)
-                    .await;
                 return None;
             }
             ErrorKind::Unavailable => {}
@@ -6399,6 +6490,7 @@ impl Engine {
         id: &ClientDownloadId,
         polled: &Polled,
         now: i64,
+        in_line: bool,
     ) -> Option<Transition> {
         let job = &running.job;
         // The client chosen now can hold the same torrent, of another program.
@@ -6528,7 +6620,7 @@ impl Engine {
                 }
                 let Some(out) = self.ruled_out(running, title, held, release).await else {
                     return self
-                        .bettered(running, title, held, release, must_finish)
+                        .bettered(running, title, held, release, must_finish, in_line)
                         .await;
                 };
                 if let Some(at) = must_finish {
@@ -6676,6 +6768,7 @@ impl Engine {
         held: &[Part],
         release: &Release,
         must_finish: Option<Percent>,
+        in_line: bool,
     ) -> Option<Transition> {
         let new = &running.newly_offered;
         if new.is_empty() {
@@ -6690,8 +6783,12 @@ impl Engine {
         let parts = self.inner.store.call(move |c| want::parts(c, &title_id));
         let judged = match parts.await {
             Ok(parts) => {
-                self.judge_choice(running, title, &parts, release, &others)
-                    .await
+                let from = JudgedFrom {
+                    profile: self.saved_profile(title),
+                    files: Vec::new(),
+                };
+                self.judge_choice(running, title, &parts, (release, &others), from, in_line)
+                    .await?
             }
             Err(error) => Err(error.to_string()),
         };

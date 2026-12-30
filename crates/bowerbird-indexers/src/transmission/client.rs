@@ -335,9 +335,12 @@ impl Transmission {
                 "Transmission cannot read the magnet"
             }
             FetchedLink::Torrent(torrent) => {
-                client_download_id::from_torrent(&torrent.0)
-                    .ok_or_else(|| refused("the link is not a torrent file"))?;
-                arguments["metainfo"] = json!(base64(&torrent.0));
+                let read = client_download_id::reading(torrent, |torrent| {
+                    client_download_id::from_torrent(torrent).map(|_| base64(torrent))
+                });
+                let data =
+                    (read.await?).ok_or_else(|| refused("the link is not a torrent file"))?;
+                arguments["metainfo"] = json!(data);
                 "Transmission cannot read the torrent file"
             }
         };

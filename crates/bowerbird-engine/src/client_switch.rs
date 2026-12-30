@@ -245,11 +245,15 @@ impl Engine {
     /// again, the client checks them. The files stay, as another client can have them too.
     pub(crate) async fn clear_given_up(
         &self,
-        client: &dyn DownloadClient,
+        client: &Arc<dyn DownloadClient>,
         release: &Release,
         fetched: &FetchedLink,
     ) -> Result<(), OperationError> {
-        let ids = client.ids_of(release, fetched);
+        let ids = {
+            let (client, release, fetched) = (Arc::clone(client), release.clone(), fetched.clone());
+            // Hashes a torrent file: CPU work.
+            blocking(move || client.ids_of(&release, &fetched)).await?
+        };
         let there = client.downloads(&ids).await?;
         if there.is_empty() {
             return Ok(());

@@ -919,8 +919,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   For example, one show has ten season searches at a tracker that allows one search a minute. Another film's search there waits one minute, not ten. Its searches at other trackers are answered at once.
 
-  A release is chosen only once every tracker asked has answered or failed, or is held back by its limits (3.38). While a search waits, other searches, downloads and feed finds go on. Each tracker's rate limit and daily quota still hold. Choose does not wait in line.
-  - Tests: `tinker_comets_seasons_at_a_paced_tracker_hold_no_other_titles_choice`, `the_paced_tracker_gets_one_search_a_minute_across_all_jobs`, `a_feed_poll_is_chosen_while_a_search_waits_at_a_paced_tracker`; `the_turn_goes_round_the_titles_and_a_dropped_search_passes_it_on`
+  A release is chosen only once every tracker asked has answered or failed, or is held back by its limits (3.38). While a search waits, other searches, downloads and feed finds go on. The same holds for the links and torrent files Bowerbird asks for: one at a time at each tracker, all trackers at once. The feeds are read side by side too, and what they brought is judged once all have answered. Each tracker's rate limit and daily quota still hold. Choose does not wait in line.
+  - Tests: `tinker_comets_seasons_at_a_paced_tracker_hold_no_other_titles_choice`, `the_paced_tracker_gets_one_search_a_minute_across_all_jobs`, `a_feed_poll_is_chosen_while_a_search_waits_at_a_paced_tracker`; `the_turn_goes_round_the_titles_and_a_dropped_search_passes_it_on`; `a_link_that_never_comes_holds_back_only_its_own_tracker`, `links_keep_the_rate_limit_of_their_tracker`, `a_link_that_failed_is_asked_for_again_after_the_poll_interval`, `a_file_list_that_never_comes_holds_back_no_other_shadow_choice`, `a_file_list_that_never_comes_holds_back_no_other_title_of_a_feed`, `feeds_are_polled_side_by_side`, `a_cross_seed_s_link_that_never_comes_holds_back_no_other_trackers`
 - **3.38** A tracker's limits can hold a search back. The limits are:
   - its daily quota is spent (3.39)
   - its next free call is over 5 minutes away

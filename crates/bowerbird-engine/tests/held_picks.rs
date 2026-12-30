@@ -665,7 +665,7 @@ async fn a_cancel_asked_while_the_client_takes_the_release_removes_its_download(
         let asked = async move {
             common::call(&registry, operation, input).await;
         };
-        *slow.at_fetch.lock().unwrap() = Some(asked.boxed());
+        (slow.at_fetch.lock().unwrap()).push_back(asked.boxed());
         lib.tick().await;
         lib.tick().await;
         let gone = [ClientDownloadId::new("fake-1")];

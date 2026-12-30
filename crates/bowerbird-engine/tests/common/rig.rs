@@ -1,5 +1,6 @@
 //! What most files set up: a World, one Engine over it, and the calls a test makes on both.
 
+use std::collections::VecDeque;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -239,8 +240,10 @@ pub struct Answering {
     pub feed: Arc<FakeFeed>,
     answer: Box<dyn Fn(&SearchQuery) -> Answer + Send + Sync>,
     asked: Mutex<Vec<SearchQuery>>,
-    /// Awaited once, as the next Release's file is fetched.
-    pub at_fetch: Mutex<Option<BoxFuture<'static, ()>>>,
+    /// One is awaited as each next Release's file is fetched.
+    pub at_fetch: Mutex<VecDeque<BoxFuture<'static, ()>>>,
+    /// One is awaited as each next Feed page is read.
+    pub at_page: Mutex<VecDeque<BoxFuture<'static, ()>>>,
 }
 
 impl Answering {
@@ -259,6 +262,7 @@ impl Answering {
             answer: Box::new(answer),
             asked: Mutex::default(),
             at_fetch: Mutex::default(),
+            at_page: Mutex::default(),
         })
     }
 
@@ -300,14 +304,20 @@ impl IndexerProtocol for Answering {
         &'a self,
         next: Option<&'a PageToken>,
     ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        self.feed.feed_page(next)
+        let first = self.at_page.lock().unwrap().pop_front();
+        Box::pin(async move {
+            if let Some(first) = first {
+                first.await;
+            }
+            self.feed.feed_page(next).await
+        })
     }
 
     fn fetch_link<'a>(
         &'a self,
         release: &'a Release,
     ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
-        let first = self.at_fetch.lock().unwrap().take();
+        let first = self.at_fetch.lock().unwrap().pop_front();
         Box::pin(async move {
             if let Some(first) = first {
                 first.await;

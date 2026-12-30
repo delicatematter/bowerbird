@@ -153,6 +153,8 @@ pub(crate) struct Read {
     pub ahead: HashSet<ReleaseId>,
     /// The Cursor, or a Release older than it, turned up.
     pub reached: bool,
+    /// The ids of `releases`.
+    known: HashSet<ReleaseId>,
 }
 
 impl Read {
@@ -185,7 +187,7 @@ impl Read {
                     return false;
                 }
             }
-            if !self.releases.iter().any(|known| known.id == release.id) {
+            if self.known.insert(release.id.clone()) {
                 self.releases.push(release);
             }
         }
