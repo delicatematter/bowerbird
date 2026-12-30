@@ -438,7 +438,11 @@ function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) 
 const TokenRefusal = ({ scopes, error }: { scopes: TokenScope[]; error?: OperationError }) => (
   <>
     <ScopeNeeded scopes={scopes} />
-    {error && <ErrorBox error={error} />}
+    {error && (
+      <div className="token-refusal">
+        <ErrorBox error={error} />
+      </div>
+    )}
   </>
 );
 

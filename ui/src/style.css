@@ -6502,6 +6502,16 @@ td.row-actions {
   margin-top: var(--space-2);
 }
 
+/* Under the buttons, so what refused a save moves neither of them (rule 34). */
+.form-actions > .token-refusal {
+  order: 2;
+  flex-basis: 100%;
+}
+
+.token-refusal > .error-box {
+  margin: 0;
+}
+
 /* Head actions that do not fit beside the name take their own line, whole. */
 .form-page > .page-head {
   flex-wrap: wrap;
