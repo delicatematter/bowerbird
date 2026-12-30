@@ -83,7 +83,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `KindTag`, `KindMark` (`common.tsx`).
 - **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. A page whose blocks wait for different reads shows its head and Loading, then all its blocks at once, so none pushes another down (D10). There is one spinner, a film reel in `--beam` that turns. A progress has one of three styles, and nothing else draws one. None moves for a person who asked for less motion.
   - **`thin`, a slim bar, is the default.** Every progress is thin unless the next two lines name its place: the strip under the top menu, Downloads, Activity, a title page, library search and the Import list's Matching. Its fill is `--beam`, gray while a download is queued, and full while nobody knows how far the work is.
-  - **`film`, frames of a film strip that fill in,** is on a card, one frame for each episode, with the bar in its place past 24. It is also what a check or a plan shows while it runs: Switch to active as it opens, beside Checking…, and a dialog that is working out what a change will do (rule 67), beside Calculating…. That is the tuner's Preview, and Organize's Apply and Search. A check or a plan stays for 1 second at the least, so it never flashes.
+  - **`film`, frames of a film strip that fill in,** is on a card, one frame for each episode, with the bar in its place past 24. It is also what a check or a plan shows while it runs: Switch to active as it opens, beside Checking…, and a dialog that is working out what a change will do (rule 67), beside Calculating…. That is the tuner's Preview, and Organize's Preview and Search. A check or a plan stays for 1 second at the least, so it never flashes.
   - **`reel`, a full film reel that winds onto an empty one, with its count,** is only on setup's Scan step, beside Radarr and Sonarr on setup's Import step, and over the Import list while an import runs.
 
   Each dialog keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
@@ -165,9 +165,13 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **62. Enter never saves a form; only its button does.** In a field, Enter does that field's own job: the next row, the option left, a new line.
   Code: `enterStays` (`modal.tsx`). Checked.
 - **80. The UI has no page-wide keyboard shortcuts.** A key works only in the control that has focus, and Escape closes an open dialog, menu or tip.
-- **38. In a view that collects changes (organizer, tuner), a click only marks.** `Apply` carries the marks out; on the tuner it is `Preview`, then `Save`. Leaving the view drops them.
+- **38. In a view that collects changes (organizer, tuner), a click only marks.** `Preview` shows what the marks do (rule 67), then `Apply` carries them out in the organizer, and `Save` on the tuner. Leaving the view drops them.
   Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
 - **67. A big change says what it will do before it starts,** such as one that searches for many titles. Its Preview lists what will happen and nothing that will not.
+  - The button that opens a Preview reads `Preview`, and so does the dialog's heading. Only the button inside, which makes the change, reads `Save`, `Apply` or `Add list`.
+  - The organizer's Search keeps its word, with the count of titles picked, such as `Search 3`: it saves nothing, and it stands beside the Preview of the marks.
+  - A question before a delete (rule 59) is no Preview.
+
   Code: `previewed` (`preview-dialog.tsx`) for the tuner, `ApplyList` and `SearchList` (`pages/Organizer.tsx`), `SwitchToActive` (`pages/SwitchToActive.tsx`).
 - **15. No dialog opens for a reversible action,** other than a delete (rule 59) or a big change (rule 67), or for a single field. The field is edited in its row.
   Code: `FieldEditor`.
@@ -447,7 +451,7 @@ What `design-check` lets through, each with its reason:
 | `fold` | `src/job-story.tsx (2)` | A long list of release names inside an opened job |
 | `fold` | `src/pages/ScanStep.tsx` | The paths an import left out |
 | `fold` | `src/pages/TitleHistory.tsx` | A title's old jobs, as the agreed title page has them |
-| `save` | `src/pages/Organizer.tsx` `src/preview-dialog.tsx` | The button opens or answers a dialog; the request is sent by a SaveButton |
+| `save` | `src/preview-dialog.tsx` | The button answers a dialog; the request is sent by a SaveButton |
 | `button` | `src/pages/SignIn.tsx` | Never held: a password manager's fill may reach the page only at the press |
 | `heading` | `src/pages/SignIn.tsx` `src/title-head.tsx` | The sign-in card and a title's page have no PageHead |
 | `enter` | `src/pages/SignIn.tsx (3)` | Signing in saves nothing |

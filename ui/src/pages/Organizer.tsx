@@ -474,7 +474,7 @@ function Board(props: {
               Reset
             </ButtonSecondary>
             <ButtonPrimary disabled={!words} onClick={() => setPlanning(true)}>
-              Apply
+              Preview
             </ButtonPrimary>
           </div>
         </div>
@@ -880,7 +880,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   if (removals > 0)
     return (
       <ConfirmDialog
-        title="Apply"
+        title={PREVIEW_WORDS.title}
         className="organizer-dialog"
         busy={calculating}
         action={failed ? undefined : `Apply and ${deletesSome ? "delete" : "remove"} ${countOf(removals, "title")}`}
@@ -892,9 +892,9 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
       </ConfirmDialog>
     );
   return (
-    <Modal label="Apply" className="organizer-dialog" busy={busy || calculating} onClose={onClose}>
+    <Modal label={PREVIEW_WORDS.title} className="organizer-dialog" busy={busy || calculating} onClose={onClose}>
       <div className="dialog-head">
-        <h2>Apply</h2>
+        <h2>{PREVIEW_WORDS.title}</h2>
       </div>
       {list}
       <div className="actions">
