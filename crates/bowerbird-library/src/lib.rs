@@ -70,7 +70,7 @@ pub use recognize::FileRead;
 pub use scan_refusal::{
     CHECK_MOUNTED, ScanRefusal, ScanRefusalCause, absent_by_refusal, refuse_absent,
 };
-pub use torrent_contents::may_hold_media;
+pub use torrent_contents::{is_program, may_hold_media};
 pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,
     judge_again, warn_not_imported,

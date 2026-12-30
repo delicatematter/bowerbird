@@ -32,6 +32,8 @@ pub struct UnpackLimits {
     pub entries: u64,
     /// The most they unpack to, as a share of their own size.
     pub unpacked: Percent,
+    /// Whether a program in one refuses the Release.
+    pub refuse_programs: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +48,9 @@ pub enum Processed {
         /// refuses the Release for one only when it may hold a wanted video.
         unread: Vec<Unread>,
     },
+    /// An archive lists a program, and `UnpackLimits::refuse_programs` is on. The program is not
+    /// written. The reason names both, for a person.
+    HoldsProgram { reason: String },
     /// The Release cannot give the Parts what it claimed. The reason is for a person.
     Refused { reason: String },
 }

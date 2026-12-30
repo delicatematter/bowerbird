@@ -12,7 +12,7 @@ How a release is chosen is in [engine.md](engine.md) and [choosing.md](choosing.
 Three questions settle most cases:
 
 1. **Whose fault is it?** Only a fault of the release refuses it. A fault of the client, the disk or a path does not.
-2. **Is the download complete?** An incomplete one can be removed at once. A complete one follows its tracker's seeding rule, whether or not it was placed.
+2. **Is the download complete?** An incomplete one can be removed at once. A complete one follows its tracker's seeding rule, whether or not it was placed. The one exception [holds a program](#a-program-refuses-a-torrent-and-ends-its-seeding).
 3. **Does anything else hold it?** The client keeps one download per info hash, so several jobs may share it. The last one to let go removes it.
 
 ## What every client does alike
@@ -34,10 +34,16 @@ Three questions settle most cases:
 **Because:** another release would meet the same disk, and a download may go on from other peers after a tracker failed. Asked in the poll, it is one call per stuck download, however many pages are open. A tracker's URL carries the passkey, so only its message is passed on.
 
 ### A file list that is no release's refuses it
-**Chose:** a torrent that lists a program, or neither a video nor an archive, is refused as `not_media` (`may_hold_media`). A torrent file is read before the add. For a magnet, the job asks the client for the files each round until it knows them. One still running is removed at once, unless its tracker makes it finish. A complete one follows its tracker's rule like any other.
+**Chose:** a torrent that lists a program, or neither a video nor an archive, is refused as `not_media` (`Engine::not_media`). A torrent file is read before the add. For a magnet, the job asks the client for the files each round until it knows them. One still running is removed at once, unless its tracker makes it finish.
 **Over:** letting it download, since only videos are placed; the client's own list of excluded names.
-**Because:** a program was downloaded and then shared with others from the user's client. The types are a fixed list of what runs when opened. `.jar` is not on it, since Blu-ray menus hold some, nor `.com`, since a site's text file can end so.
+**Because:** a program was downloaded and then shared with others from the user's client. The types are a fixed list of what runs when opened (`is_program`). `.jar` is not on it, since Blu-ray menus hold some, nor `.com`, since a site's text file can end so.
 **Revisit if:** a good release is refused for a file on the list.
+
+### A program refuses a torrent and ends its seeding
+**Chose:** while `security.refuse_programs.enabled` is on, a program refuses the release wherever it is found, a person's pick too. An archive shows its files only once it is here: Unpack reads its list before it writes anything and answers `HoldsProgram`. A complete download refused for a program is removed at once with its files (`refusing_program`). This is an exception to its tracker's seeding rule. It goes through `remove_download` like any other, so its files stay where another torrent uses them or they lie in a media path. Off, only this refusal goes: a program is still no media, so nothing places it, and a torrent of nothing else is refused for having no video.
+**Over:** seeding it out by the rule; no switch.
+**Because:** in December 2026 a hijacked torrent site served zips that held only a program. Seeding one on spreads it from the person's own client, which is worse than an early stop on one tracker. The switch is there for a person who knows better.
+**Revisit if:** a tracker punishes these early stops, or programs come in 7z archives, which Bowerbird does not open.
 
 ### A media path names its own download folder
 **Chose:** a required `download_folder` on the media path, as Bowerbird sees it. The path mappings turn it into the save path. A folder no mapping covers, or none, holds the download back and refuses no release. The media path is chosen before the add as at placement, by [`media_path_choice::choose`](../../crates/bowerbird-library/src/media_path_choice.rs).

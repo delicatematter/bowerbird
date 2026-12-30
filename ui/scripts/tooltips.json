@@ -188,6 +188,8 @@
   "settings: security.max_partial_download": "The most to download for one partial cross-seed.",
   "settings: security.max_partial_piece_size": "The largest pieces a partial cross-seed may have.",
   "settings: security.max_unpacked_size": "The most an archive may unpack to, of its own size.",
+  "settings: security.refuse_programs": "Refusing a torrent that holds a program.",
+  "settings: security.refuse_programs.enabled": "Refuse a torrent that holds a program, such as an exe.",
   "settings: server.lets_encrypt": "An HTTPS certificate from Let's Encrypt.",
   "settings: server.lets_encrypt.enabled": "Get an HTTPS certificate from Let's Encrypt.",
   "settings: server.lets_encrypt_email": "The email of the Let's Encrypt account.",

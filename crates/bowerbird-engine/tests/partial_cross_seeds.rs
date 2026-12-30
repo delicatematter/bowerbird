@@ -41,6 +41,7 @@ const NFO_BYTES: usize = 1500;
 const TO_FETCH: u64 = 2000;
 const MAX_DOWNLOAD: &str = "security.max_partial_download";
 const MAX_PIECE: &str = "security.max_partial_piece_size";
+const PROGRAMS: &str = "security.refuse_programs.enabled";
 
 fn size(bytes: u64) -> String {
     Size::from_bytes(bytes).to_string()
@@ -479,6 +480,40 @@ async fn nothing_is_made_for_a_release_that_is_refused() {
         assert_eq!(partials.client().over_files(), [], "{case}");
         assert_eq!(partials.away.fetched.lock().unwrap().len(), 1, "{case}");
         partials.nothing_left(case).await;
+    }
+}
+
+/// The Download was taken with a program while the switch was off. A cross-seed with it is looked
+/// at again, by the switch as it is then.
+#[tokio::test]
+async fn a_program_is_cross_seeded_only_with_the_switch_off() {
+    const EXE: &str = "setup.exe";
+    for to in [CrossSeedTo::Strict, CrossSeedTo::Partial] {
+        for refuses in [true, false] {
+            let case = format!("{to:?}, {refuses}");
+            let mut partials = Partials::new(1).await;
+            *partials.to.lock().unwrap() = Some(to);
+            let path = partials.held[0].0.with_file_name(EXE);
+            fs::write(&path, b"MZ").unwrap();
+            let inode = fs::metadata(&path).unwrap().ino();
+            partials.held.push((path, inode, b"MZ".to_vec()));
+            let nfo = match to {
+                CrossSeedTo::Strict => [b'h'; 300],
+                CrossSeedTo::Partial => [b'x'; 300],
+            };
+            let files: [(&str, &[u8]); 3] = [(VIDEO, &film()), (NFO, &nfo), (EXE, b"MZ")];
+            partials.away_has(torrent_of_files(NAME, &files, PIECE));
+            partials.saving.save(PROGRAMS, json!(false));
+            partials.client().fail_adds(Some(no_answer()));
+            partials.placed().await;
+            partials.client().fail_adds(None);
+            partials.saving.save(PROGRAMS, json!(refuses));
+            partials.at(HOUR).await;
+            let added = partials.client().over_files().len();
+            assert_eq!(added, usize::from(!refuses), "{case}");
+            assert_eq!(partials.client().removed(), [], "{case}");
+            partials.held_as_before(&case);
+        }
     }
 }
 

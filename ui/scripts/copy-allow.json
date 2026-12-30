@@ -261,6 +261,11 @@
   },
   {
     "file": "src/hints.ts",
+    "text": "Refuses a torrent that holds a program, and deletes a finished download that holds one at once, without seeding it.",
+    "reason": "The key does not say that files are deleted or that the tracker's seeding rule is skipped."
+  },
+  {
+    "file": "src/hints.ts",
     "text": "Refuses a partial cross-seed with larger pieces, which leave more of a held video unchecked: 17 MB takes pieces of 16.8 MB, and the next size is 33.6 MB.",
     "reason": "Why the size matters, and why the default is an odd number: a person needs both to pick another."
   },

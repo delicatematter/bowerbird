@@ -30,7 +30,7 @@ use crate::security_settings::SecuritySettings;
 const SEED_FOLDERS: &str = ".bowerbird-seed";
 
 pub(crate) const FILES_DIFFER: &str = "its files differ";
-const NOT_MEDIA: &str = "a program, or no video";
+pub(crate) const NOT_MEDIA: &str = "a program, or no video";
 const CANNOT_LINK: &str = "its files differ and the held ones cannot be hard linked here";
 
 /// The folder of one Partial cross-seed.
@@ -718,7 +718,7 @@ mod tests {
         let held: Files = &[("a.mkv", 100), ("a.nfo", 5)];
         let two: Files = &[("a.mkv", 100), ("b.mkv", 100)];
         let parts: Files = &[("a.rar", 50), ("a.r00", 50), ("a.r01", 7)];
-        let cases: [(&str, Files, Files, Found); 22] = [
+        let cases: [(&str, Files, Files, Found); 21] = [
             (
                 "another nfo",
                 held,
@@ -773,12 +773,6 @@ mod tests {
                 held,
                 &[("a.mkv", 100), ("a.srt", 41)],
                 Err("more than 40B to download"),
-            ),
-            (
-                "a program beside it",
-                held,
-                &[("a.mkv", 100), ("a.exe", 1)],
-                Err(NOT_MEDIA),
             ),
             (
                 "an edge piece more",

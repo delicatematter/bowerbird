@@ -52,6 +52,7 @@ impl Processor for Unpack {
             match unpacked {
                 Ok(Unpacked { made, unread }) => Ok(Processed::Done { made, unread }),
                 Err(Stopped::NoRoom { needs }) => Ok(Processed::NoRoom { needs }),
+                Err(Stopped::HoldsProgram { reason }) => Ok(Processed::HoldsProgram { reason }),
                 Err(Stopped::Failed(error)) => Err(error),
             }
         }
@@ -66,9 +67,17 @@ fn wanted(name: &str) -> bool {
         || matches!(archive(path), Some(Archive::Rar | Archive::Zip))
 }
 
-/// Why nothing was unpacked: a person's to fix, never the Release's.
+fn is_program(name: &str) -> bool {
+    bowerbird_library::is_program(Path::new(name))
+}
+
+/// Why nothing was unpacked. All but `HoldsProgram` are a person's to fix, never the Release's.
 #[derive(Debug)]
 enum Stopped {
+    /// Names the archive and the program.
+    HoldsProgram {
+        reason: String,
+    },
     /// The disk needs this much free, the spare and what the run wrote before included.
     NoRoom {
         needs: u64,
@@ -98,6 +107,7 @@ struct Left {
     /// The most each archive may take of `bytes`.
     share: Percent,
     entries: Entries,
+    refuse_programs: bool,
 }
 
 /// The files that may still be listed, of the most a Download may list: each one takes memory,
@@ -163,6 +173,7 @@ fn unpack(
         bytes: most_unpacked(packed, limits.unpacked),
         share: limits.unpacked,
         entries: Entries::new(limits.entries),
+        refuse_programs: limits.refuse_programs,
     };
     let outer = unpack_level(dir, archives, &mut left, free)?;
     let written = total(outer.made.iter().map(|file| file.bytes));
@@ -181,7 +192,7 @@ fn unpack(
         Stopped::NoRoom { needs } => Stopped::NoRoom {
             needs: needs.saturating_add(written),
         },
-        failed @ Stopped::Failed(_) => failed,
+        stopped => stopped,
     })?;
     remove(dir, nested.iter().map(|file| &file.path));
     // One level only: an archive in a nested archive is left out.
@@ -201,8 +212,8 @@ fn unpack(
 /// Opens every set first, so nothing is written unless the Media path has room for all
 /// of them. A set that cannot be opened or extracted is left unread and nothing of it is
 /// kept: whether the Release needs it is the engine's call, after matching. An `Err` is a
-/// person's to fix, never the Release's: an archive Bowerbird cannot read, or the Unpack
-/// folder's I/O or space.
+/// program one of them lists, or a person's to fix: an archive Bowerbird cannot read, or the
+/// Unpack folder's I/O or space.
 fn unpack_level(
     dir: &Path,
     archives: &[DownloadFile],
@@ -245,8 +256,21 @@ fn unpack_level(
             Some(Archive::SevenZip) => Err(format!("{name}: 7z archive, not unpacked")),
             None => continue,
         };
+        // Before what leaves an archive unread: that alone may refuse nothing.
+        if let Ok(Set {
+            program: Some(program),
+            ..
+        }) = &opened
+            && left.refuse_programs
+        {
+            return Err(Stopped::HoldsProgram {
+                reason: format!("{name}: holds a program, {}", clipped(program)),
+            });
+        }
         let opened = opened.and_then(|set| {
-            if set.members.iter().any(|m| m.encrypted) {
+            if let Some(why) = &set.bad_name {
+                Err(format!("{name}: {why}"))
+            } else if set.members.iter().any(|m| m.encrypted) {
                 Err(format!("{name}: {ENCRYPTED}"))
             } else {
                 Ok(set)
@@ -423,6 +447,10 @@ fn remove<'a>(dir: &Path, paths: impl IntoIterator<Item = &'a PathBuf>) {
 struct Set {
     reader: Reader,
     members: Vec<Member>,
+    /// The first program it lists, as the archive names it.
+    program: Option<String>,
+    /// Why a member's name cannot be written: nothing of the set is then extracted.
+    bad_name: Option<String>,
     /// What reading them decodes, by the headers. A RAR's other members count too: a set is
     /// read in one pass, so they are decoded on the way.
     decodes: u64,
@@ -685,6 +713,8 @@ fn open_rar(path: &Path, entries: &mut Entries) -> Result<Option<Set>, Extract> 
     entries.take(&first)?;
     let volumes = with_later_volumes(path, first, entries)?;
     let mut members = Vec::new();
+    let mut program = None;
+    let mut bad_name = None;
     let mut decodes = 0u64;
     let mut kept = Vec::new();
     for member in rars::volume_members(&volumes).map_err(|error| Extract::rar(&error))? {
@@ -697,11 +727,20 @@ fn open_rar(path: &Path, entries: &mut Entries) -> Result<Option<Set>, Extract> 
                 .decode(&meta.name)
                 .unwrap_or_else(|_| String::from_utf8_lossy(&meta.name).into_owned()),
         };
+        if program.is_none() && !meta.is_directory && is_program(&name) {
+            program = Some(name.clone());
+        }
         if meta.is_directory || meta.is_redirection || !wanted(&name) {
             continue;
         }
         // `\` separates folders in names written on Windows.
-        let path = below_unpack_folder(Path::new(&name.replace('\\', "/")), &name)?;
+        let path = match below_unpack_folder(Path::new(&name.replace('\\', "/")), &name) {
+            Ok(path) => path,
+            Err(why) => {
+                bad_name.get_or_insert(why);
+                continue;
+            }
+        };
         members.push(Member {
             index: kept.len(),
             name,
@@ -719,6 +758,8 @@ fn open_rar(path: &Path, entries: &mut Entries) -> Result<Option<Set>, Extract> 
             at: None,
         }),
         members,
+        program,
+        bad_name,
         decodes,
     }))
 }
@@ -788,15 +829,12 @@ fn missing(index: usize) -> Extract {
 
 /// `path` if it is plain names only, each one a filesystem takes. `name` is the member's, for
 /// the reason.
-fn below_unpack_folder(path: &Path, name: &str) -> Result<PathBuf, Extract> {
+fn below_unpack_folder(path: &Path, name: &str) -> Result<PathBuf, String> {
     let mut below = PathBuf::new();
     for part in path.components() {
         match part {
             Component::Normal(part) if part.len() > MAX_NAME => {
-                return Err(Extract::Unread(format!(
-                    "{}: its name is too long",
-                    clipped(name)
-                )));
+                return Err(format!("{}: its name is too long", clipped(name)));
             }
             Component::Normal(part) => below.push(part),
             Component::CurDir => {}
@@ -809,11 +847,11 @@ fn below_unpack_folder(path: &Path, name: &str) -> Result<PathBuf, Extract> {
     Ok(below)
 }
 
-fn outside(name: &str) -> Extract {
-    Extract::Unread(format!(
+fn outside(name: &str) -> String {
+    format!(
         "{} would be written outside the unpack folder",
         clipped(name)
-    ))
+    )
 }
 
 /// A name in an archive can be 64 KB long.
@@ -841,17 +879,29 @@ fn open_zip(path: &Path, entries: &mut Entries) -> Result<Set, Extract> {
     entries.left = (entries.left.checked_sub(archive.len() as u64))
         .ok_or_else(|| Extract::Unread(entries.too_many()))?;
     let mut members = Vec::new();
+    let mut program = None;
+    let mut bad_name = None;
     for index in 0..archive.len() {
         let member = archive.by_index_raw(index).map_err(Extract::zip)?;
         let name = member
             .name()
             .map_err(|error| Extract::Unread(error.to_string()))?
             .into_owned();
+        if program.is_none() && !member.is_dir() && is_program(&name) {
+            program = Some(name.clone());
+        }
         if member.is_dir() || !wanted(&name) {
             continue;
         }
-        let path = member.enclosed_name().ok_or_else(|| outside(&name))?;
-        let path = below_unpack_folder(&path, &name)?;
+        let path = (member.enclosed_name().ok_or_else(|| outside(&name)))
+            .and_then(|path| below_unpack_folder(&path, &name));
+        let path = match path {
+            Ok(path) => path,
+            Err(why) => {
+                bad_name.get_or_insert(why);
+                continue;
+            }
+        };
         members.push(Member {
             index,
             name,
@@ -864,6 +914,8 @@ fn open_zip(path: &Path, entries: &mut Entries) -> Result<Set, Extract> {
         reader: Reader::Zip(Box::new(archive)),
         decodes: total(members.iter().map(|member| member.bytes)),
         members,
+        program,
+        bad_name,
     })
 }
 
@@ -958,6 +1010,7 @@ mod tests {
     pub(super) const LIMITS: UnpackLimits = UnpackLimits {
         entries: 10_000,
         unpacked: Percent::whole(200),
+        refuse_programs: true,
     };
 
     /// The video member of every RAR fixture.
@@ -1527,6 +1580,7 @@ mod tests {
             bytes: VIDEO.len() as u64,
             share: LIMITS.unpacked,
             entries: Entries::new(LIMITS.entries),
+            refuse_programs: true,
         };
         let first = unpack_level(&dir.path().join("a"), &files, &mut left, free_bytes).unwrap();
         assert_eq!((first.made.len(), left.bytes), (1, 0), "takes what is left");

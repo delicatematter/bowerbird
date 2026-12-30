@@ -213,8 +213,8 @@ async fn a_refused_complete_download_seeds_out_its_tracker_s_seed_time() {
     let files = vec![not_on_disk(disc, 1)];
     seeds_out_after(World::new(), setup, files, "unchecked").await;
 
-    // A magnet's program, whole before its files were looked at.
-    let files = vec![not_on_disk("/downloads/Heron/heron.exe", 1)];
+    // A magnet with no video, whole before its files were looked at.
+    let files = vec![not_on_disk("/downloads/Heron/heron.nfo", 1)];
     seeds_out_after(World::new(), Setup::new(1, hours_72()), files, "not_media").await;
 
     // A sample by the running time Verify reads.
