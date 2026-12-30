@@ -61,7 +61,7 @@ jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
 # Reads RAR archives; process.md. Exact: it changes fast. No features: `write`, `recovery`, `encryption` and
 # `parallel` are code we do not need on files from the internet.
-rars = { version = "=0.13.5", default-features = false }
+rars = { version = "=0.13.6", default-features = false }
 regex = "1"
 # Members add http2, json and gzip; the relay leaves them out to keep its binary small.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
