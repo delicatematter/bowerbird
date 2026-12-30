@@ -29,6 +29,9 @@ use crate::job::{self, JobRecord};
 const SEED_FOLDERS: &str = ".bowerbird-seed";
 
 pub(crate) const FILES_DIFFER: &str = "its files differ";
+/// An edge piece is not proved, so with larger ones too much of a held video stays unproved.
+const MAX_PIECE_BYTES: u64 = 16 << 20;
+const LARGE_PIECES: &str = "its pieces are too large";
 const TOO_MUCH: &str = "too much to download";
 const CANNOT_LINK: &str = "its files differ and the held ones cannot be hard linked here";
 
@@ -264,6 +267,9 @@ pub(crate) fn pair(
     // With nothing to prove, it can be anything.
     if to_fetch == files.iter().map(|file| file.bytes).sum::<u64>() {
         return Err(FILES_DIFFER);
+    }
+    if pieces.piece_bytes() > MAX_PIECE_BYTES {
+        return Err(LARGE_PIECES);
     }
     if to_fetch > max_download {
         return Err(TOO_MUCH);
@@ -836,6 +842,49 @@ mod tests {
                 (held.collect::<Vec<_>>(), to_fetch)
             });
             assert_eq!(found, wanted, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_partial_cross_seed_has_pieces_of_16_mib_at_most() {
+        const MIB: u64 = 1 << 20;
+        let save_path = PathBuf::from("/downloads");
+        let video = |path| DownloadFile {
+            path,
+            bytes: 64 * MIB,
+        };
+        let own = DownloadFiles {
+            files: vec![video(save_path.join("a.mkv"))],
+            save_path,
+        };
+        for (case, piece_bytes, max_download, wanted) in [
+            ("as large as may be", 16 * MIB, 1, Ok(1)),
+            ("a byte more", 16 * MIB + 1, 64 * MIB, Err(LARGE_PIECES)),
+            (
+                "too much to download as well",
+                32 * MIB,
+                0,
+                Err(LARGE_PIECES),
+            ),
+        ] {
+            let nfo = DownloadFile {
+                path: "a.nfo".into(),
+                bytes: 1,
+            };
+            let count = (64 * MIB + nfo.bytes).div_ceil(piece_bytes);
+            let hashes = "h".repeat(usize::try_from(count).unwrap() * 20);
+            let torrent = format!(
+                "d4:infod12:piece lengthi{piece_bytes}e6:pieces{}:{hashes}ee",
+                hashes.len()
+            );
+            let pieces = TorrentPieces::of(torrent.as_bytes()).unwrap();
+            let found = pair(
+                vec![video("a.mkv".into()), nfo],
+                &own,
+                &pieces,
+                max_download,
+            );
+            assert_eq!(found.map(|(_, partial)| partial.to_fetch), wanted, "{case}");
         }
     }
 }
