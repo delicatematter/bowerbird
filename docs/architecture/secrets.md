@@ -57,6 +57,16 @@ How Bowerbird keeps keys and passwords, so that [invariant 6](../../INVARIANTS.m
 **Over:** `mlock`.
 **Because:** encrypting swap is the host's job, and containers get very little `mlock`.
 
+### A secret's type does not print it
+**Chose:** a secret in memory is a `Plaintext`, a `Password` or a `TokenValue`. None has `Display` or `Serialize`, and `Debug` writes no value, so a log line or error that takes one does not compile or shows nothing. Two source rules keep it so:
+- `SECRETS_EXPOSED` lists every call that takes the value out, and where it goes.
+- A field or parameter named as a secret (`password`, `api_key`, `token`) is refused as a `String`.
+
+Text that Bowerbird did not write, such as a site's answer, can still hold a key. The log writer redacts each value in every line by the names keys go by (`redact_names`). A parse error of a file or answer that may hold a secret names the place and never quotes it.
+**Over:** masking each stored value as a line is written, which keeps every value in memory and misses an encoded one; redacting only where each line is logged, which a new line forgets.
+**Because:** a new log line is safe without its author thinking of it, and a mistake fails the build or a test.
+**Given up:** a site's key under a name nobody lists is caught only where the tracker's own values are marked ([trackers.md](trackers.md)).
+
 ### A secret's last use is kept in memory
 **Chose:** `Secrets::get` takes what reads the value (`SecretUse`) and keeps the time and that use for each name. `secret_list` answers it as `last_use`. `peek` reads without marking a use, for a save's comparison and a tracker's state.
 **Over:** a row written at each read.

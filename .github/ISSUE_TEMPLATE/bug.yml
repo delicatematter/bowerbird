@@ -2,9 +2,6 @@ name: Bug
 description: Something does not work as it should
 labels: [bug]
 body:
-  - type: markdown
-    attributes:
-      value: Take passwords, API keys and addresses out of logs first.
   - type: input
     id: version
     attributes:

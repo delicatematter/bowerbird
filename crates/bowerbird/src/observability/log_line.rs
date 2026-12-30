@@ -7,12 +7,12 @@ use serde_json::{Map, Value};
 use tracing::field::{Field, Visit};
 use tracing::{Event, Subscriber};
 use tracing_subscriber::Layer;
-use tracing_subscriber::fmt::format::{JsonFields, Writer};
+use tracing_subscriber::fmt::format::{Format, JsonFields, Writer};
 use tracing_subscriber::fmt::time::{FormatTime as _, SystemTime};
-use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormattedFields, MakeWriter};
+use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields, FormattedFields, MakeWriter};
 use tracing_subscriber::registry::LookupSpan;
 
-use bowerbird_http::redact_names;
+use bowerbird_http::{redact_header, redact_names};
 
 /// The panic hook's target. The filter always passes it and the line says `FATAL`.
 pub(crate) const PANIC_TARGET: &str = "bowerbird::panic";
@@ -68,6 +68,11 @@ where
             PANIC_TARGET => "FATAL",
             _ => metadata.level().as_str(),
         };
+        for (name, value) in &mut line {
+            if let Value::String(text) = value {
+                *text = redact_header(name, text);
+            }
+        }
         line.insert("timestamp".to_owned(), timestamp.into());
         line.insert("level".to_owned(), level.into());
         // A panic's hook names where the panic was.
@@ -85,6 +90,37 @@ where
         line.insert("commit".to_owned(), self.commit.as_str().into());
         let text = serde_json::to_string(&line).map_err(|_| fmt::Error)?;
         writeln!(writer, "{text}")
+    }
+}
+
+/// The library's text lines for a terminal, each redacted as [`Line`]'s fields are.
+pub(crate) fn text_layer<S, W>(writer: W) -> impl Layer<S> + use<S, W>
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+    W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
+{
+    tracing_subscriber::fmt::layer()
+        .event_format(RedactedText(Format::default()))
+        .with_writer(writer)
+}
+
+struct RedactedText(Format);
+
+impl<S, N> FormatEvent<S, N> for RedactedText
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+    N: for<'w> FormatFields<'w> + 'static,
+{
+    fn format_event(
+        &self,
+        ctx: &FmtContext<'_, S, N>,
+        mut writer: Writer<'_>,
+        event: &Event<'_>,
+    ) -> fmt::Result {
+        let mut line = String::new();
+        let format = self.0.clone().with_ansi(writer.has_ansi_escapes());
+        format.format_event(ctx, Writer::new(&mut line), event)?;
+        writer.write_str(&redact_names(&line))
     }
 }
 
@@ -139,7 +175,7 @@ pub fn log_panics() {
             target: PANIC_TARGET,
             {
                 "exception.type" = "panic",
-                "exception.message" = %redact_names(message),
+                "exception.message" = message,
                 "exception.stacktrace" = %Backtrace::force_capture(),
                 "code.file.path" = location.map(|l| l.file()),
                 "code.line.number" = location.map(|l| l.line()),
@@ -173,13 +209,18 @@ mod tests {
         }
     }
 
-    fn line(log: impl FnOnce()) -> Value {
+    fn written<L>(layer: impl FnOnce(Lines) -> L, log: impl FnOnce()) -> String
+    where
+        L: Layer<tracing_subscriber::Registry> + Send + Sync,
+    {
         let lines = Lines::default();
-        let writer = lines.clone();
-        let subscriber =
-            tracing_subscriber::registry().with(json_layer(move || writer.clone(), "abc123"));
+        let subscriber = tracing_subscriber::registry().with(layer(lines.clone()));
         tracing::subscriber::with_default(subscriber, log);
-        let text = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+        String::from_utf8(lines.0.lock().unwrap().clone()).unwrap()
+    }
+
+    fn line(log: impl FnOnce()) -> Value {
+        let text = written(|lines| json_layer(move || lines.clone(), "abc123"), log);
         serde_json::from_str(text.trim()).unwrap()
     }
 
@@ -221,5 +262,29 @@ mod tests {
         assert_eq!(line["exception.message"], "internal: the disk is gone");
         assert_eq!(line["exception.type"], "internal");
         assert_eq!(line.get("error"), None, "{line}");
+    }
+
+    /// A site's or a library's own text, which no type of ours holds.
+    #[test]
+    fn a_secret_in_any_field_or_span_is_redacted_in_both_formats() {
+        let log = || {
+            let _span =
+                tracing::info_span!("fetch", url = "https://t/rss?passkey=made-up-1").entered();
+            tracing::warn!(
+                error = "got https://t/dl?apikey=made-up-2&id=7",
+                "sent {}",
+                r#"{"token":"made-up-3"}"#
+            );
+        };
+        for text in [
+            written(|lines| json_layer(move || lines.clone(), "abc123"), log),
+            written(|lines| text_layer(move || lines.clone()), log),
+        ] {
+            assert!(!text.contains("made-up"), "{text}");
+            assert_eq!(text.matches(bowerbird_http::REDACTED).count(), 3, "{text}");
+            assert!(text.contains("id=7"), "{text}");
+        }
+        let named = line(|| tracing::info!(password = "made-up", "in"));
+        assert_eq!(named["password"], bowerbird_http::REDACTED);
     }
 }

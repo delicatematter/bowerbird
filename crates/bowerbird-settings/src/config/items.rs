@@ -1919,9 +1919,7 @@ fn read_file(path: &Path) -> Result<Option<File>, ConfigError> {
 }
 
 fn parse(text: &str) -> File {
-    // A snippet would quote the file.
-    let options = serde_saphyr::options! { with_snippet: false };
-    let content = serde_saphyr::from_str_with_options::<Value>(text, options)
+    let content = crate::settings::read_yaml(text)
         .map_err(|error| ValidationError::new("", format!("not valid YAML: {error}")));
     File { content }
 }

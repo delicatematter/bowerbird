@@ -10,8 +10,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::Auth;
+use crate::password::Password;
 use crate::token::{self, Token};
 use crate::user::{self, DISPLAY_NAME_MAX, Email, NewUser, PASSWORD_MIN, User};
+use crate::value::TokenValue;
 
 pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryError> {
     registry
@@ -105,8 +107,8 @@ fn short_name(field: &str, text: &str) -> Result<String, OperationError> {
 }
 
 /// Refused shorter than `PASSWORD_MIN` characters.
-pub(crate) fn new_password(password: &str) -> Result<(), OperationError> {
-    if password.chars().count() < PASSWORD_MIN {
+pub(crate) fn new_password(password: &Password) -> Result<(), OperationError> {
+    if password.characters() < PASSWORD_MIN {
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
             format!("password is shorter than {PASSWORD_MIN} characters"),
@@ -115,7 +117,7 @@ pub(crate) fn new_password(password: &str) -> Result<(), OperationError> {
     Ok(())
 }
 
-async fn hash(auth: &Auth, password: String) -> Result<String, OperationError> {
+async fn hash(auth: &Auth, password: Password) -> Result<String, OperationError> {
     auth.passwords_on()?;
     new_password(&password)?;
     Ok(auth.hash_password(password).await?)
@@ -131,8 +133,8 @@ pub struct UserAddInput {
     pub display_name: Option<String>,
     /// Without one the user signs in through OIDC only.
     #[serde(default)]
-    #[schemars(length(min = PASSWORD_MIN), extend("writeOnly" = true))]
-    pub password: Option<String>,
+    #[schemars(length(min = PASSWORD_MIN))]
+    pub password: Option<Password>,
 }
 
 pub struct UserAdd {
@@ -239,12 +241,11 @@ pub struct UserSetInput {
     pub display_name: Option<String>,
     /// The caller's own. Ends their sessions and revokes their tokens.
     #[serde(default)]
-    #[schemars(length(min = PASSWORD_MIN), extend("writeOnly" = true))]
-    pub password: Option<String>,
+    #[schemars(length(min = PASSWORD_MIN))]
+    pub password: Option<Password>,
     /// The caller's password now. A new `password` needs it, unless they have none yet.
     #[serde(default)]
-    #[schemars(extend("writeOnly" = true))]
-    pub current_password: Option<String>,
+    pub current_password: Option<Password>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -298,7 +299,7 @@ impl Operation for UserSet {
             }
             Some(password) => {
                 new_password(&password)?;
-                let current = input.current_password.unwrap_or_default();
+                let current = input.current_password.unwrap_or_else(|| "".into());
                 let matches = (self.auth)
                     .current_password_matches(user_id.clone(), current)
                     .await?;
@@ -457,7 +458,9 @@ pub struct TokenAddOutput {
     pub token: Token,
     /// The token to send as `Authorization: Bearer`. Answered this once; Bowerbird keeps no
     /// copy.
-    pub value: String,
+    #[serde(serialize_with = "TokenValue::serialize_exposed")]
+    #[schemars(with = "String")]
+    pub value: TokenValue,
 }
 
 pub struct TokenAdd {
@@ -492,10 +495,7 @@ impl Operation for TokenAdd {
             .auth
             .start_made_token(user, name, input.scopes, input.lifetime)
             .await?;
-        Ok(TokenAddOutput {
-            token,
-            value: value.into_exposed(),
-        })
+        Ok(TokenAddOutput { token, value })
     }
 }
 

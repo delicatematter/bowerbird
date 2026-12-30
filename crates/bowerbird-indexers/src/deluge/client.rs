@@ -54,7 +54,7 @@ pub struct Deluge {
 #[derive(Clone)]
 struct Session {
     /// `name=value` as Deluge set it.
-    cookie: String,
+    cookie: Plaintext,
     /// The password `cookie` was given for: a new one signs in again, so a wrong one never
     /// hides behind the old session.
     signed_in_with: Plaintext,
@@ -136,14 +136,14 @@ impl Deluge {
     /// One request, and with `Set-Cookie` the cookie it gave.
     async fn post(
         &self,
-        cookie: Option<&str>,
+        cookie: Option<&Plaintext>,
         method: &str,
         params: &Value,
-    ) -> Result<(Answer, Option<String>), OperationError> {
+    ) -> Result<(Answer, Option<Plaintext>), OperationError> {
         let body = json!({"id": 1, "method": method, "params": params});
         let mut request = self.http.request(Method::POST, &self.json).json(&body);
         if let Some(cookie) = cookie {
-            request = request.header(COOKIE, cookie);
+            request = request.header(COOKIE, cookie.expose());
         }
         let response = self.http.send(request).await?;
         let status = response.status();
@@ -153,13 +153,13 @@ impl Deluge {
         let cookie = (response.headers().get(SET_COOKIE))
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.split(';').next())
-            .map(str::to_owned);
+            .map(|value| Plaintext::new(value.to_owned()));
         Ok((parse(&read_body(response, MAX_LIST_BYTES).await?)?, cookie))
     }
 
     /// The cookie to send, signing in when there is none or it is `stale`. Deluge refuses no
     /// address after wrong passwords, so one is sent each time.
-    async fn cookie(&self, stale: Option<&str>) -> Result<String, OperationError> {
+    async fn cookie(&self, stale: Option<&Plaintext>) -> Result<Plaintext, OperationError> {
         let mut session = self.session.lock().await;
         let secret = self.settings.password.as_ref();
         let now = secret.map_or_else(
@@ -167,7 +167,7 @@ impl Deluge {
             |name| self.secrets.peek(name),
         );
         if let Some(session) = session.as_ref()
-            && Some(session.cookie.as_str()) != stale
+            && Some(&session.cookie) != stale
             && Some(&session.signed_in_with) == now.as_ref()
         {
             return Ok(session.cookie.clone());

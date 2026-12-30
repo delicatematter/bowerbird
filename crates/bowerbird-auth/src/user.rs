@@ -95,7 +95,7 @@ pub(crate) fn display_name_cut(name: &str) -> String {
 }
 
 /// A user as the store keeps it, in `user.body`. Never served: [`User`] is.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct UserRecord {
     pub id: UserId,
     pub email: Email,

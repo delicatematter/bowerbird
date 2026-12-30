@@ -37,7 +37,6 @@ const MAX_DOCUMENT_BYTES: usize = 5 * 1024;
 /// picks.
 pub const ASKED_SCOPES: [TokenScope; 2] = [TokenScope::Read, TokenScope::Request];
 
-#[derive(Debug)]
 pub struct McpLogin {
     /// `public_url` without a trailing slash.
     issuer: String,
@@ -49,7 +48,6 @@ pub struct McpLogin {
     codes: Mutex<HashMap<String, Code>>,
 }
 
-#[derive(Debug)]
 struct Code {
     client_id: String,
     client_name: String,

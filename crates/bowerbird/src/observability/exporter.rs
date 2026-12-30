@@ -18,7 +18,7 @@ use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 use tracing_subscriber::{Registry, reload};
 
 use crate::observability::log_level::LogLevel;
-use crate::observability::log_line::{PANIC_TARGET, json_layer, log_panics};
+use crate::observability::log_line::{PANIC_TARGET, json_layer, log_panics, text_layer};
 use crate::server_settings::ServerSettings;
 
 #[derive(Debug, thiserror::Error)]
@@ -84,7 +84,7 @@ impl Observability {
     ) -> Result<Self, ObservabilityError> {
         let (filter, handle) = reload::Layer::new(filter(settings.get().log_level));
         let json = !io::stderr().is_terminal();
-        let text_layer = (!json).then(|| tracing_subscriber::fmt::layer().with_writer(io::stderr));
+        let text_layer = (!json).then(|| text_layer(io::stderr));
         let json_layer = json.then(|| json_layer(io::stderr, commit));
         tracing_subscriber::registry()
             .with(filter)

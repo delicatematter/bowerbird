@@ -2,6 +2,7 @@ use std::fmt;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::Serializer;
 
 /// A bearer value: a Session's or a Token's JWT. Never logged.
 #[derive(Clone, PartialEq, Eq)]
@@ -16,8 +17,9 @@ impl TokenValue {
         &self.0
     }
 
-    pub fn into_exposed(self) -> String {
-        self.0
+    /// For `serialize_with` on the one answer that hands it to its owner.
+    pub fn serialize_exposed<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
     }
 }
 

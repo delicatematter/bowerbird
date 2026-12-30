@@ -835,6 +835,334 @@ fn the_mode_is_asked_only_where_listed() {
     );
 }
 
+/// Each call that takes a secret out of the type that hides it: the file, how many, and where the
+/// value goes. None goes into a log line, an error, an Event or a `Debug`.
+const SECRETS_EXPOSED: &[(&str, usize, &str)] = &[
+    (
+        "crates/bowerbird-auth/src/oidc.rs",
+        6,
+        "the OIDC provider's token call, the browser's own copy, the signature check",
+    ),
+    (
+        "crates/bowerbird-auth/src/operations.rs",
+        1,
+        "token_add's one answer",
+    ),
+    (
+        "crates/bowerbird-auth/src/password.rs",
+        3,
+        "its length and Argon2",
+    ),
+    (
+        "crates/bowerbird-auth/src/routes.rs",
+        2,
+        "the answers of a sign-in and of MCP login",
+    ),
+    (
+        "crates/bowerbird-auth/src/session.rs",
+        2,
+        "the signing key, and the check of a Session or Token",
+    ),
+    (
+        "crates/bowerbird-automations/src/webhook_key.rs",
+        1,
+        "the key that signs webhooks",
+    ),
+    (
+        "crates/bowerbird-compare/src/compare_settings.rs",
+        1,
+        "Radarr's and Sonarr's own key type",
+    ),
+    (
+        "crates/bowerbird-compare/src/import/arr.rs",
+        2,
+        "Radarr's and Sonarr's header",
+    ),
+    (
+        "crates/bowerbird-compare/src/import/source_list.rs",
+        5,
+        "whether two list addresses are the same",
+    ),
+    (
+        "crates/bowerbird-http/src/http_client.rs",
+        1,
+        "the address of a download link",
+    ),
+    (
+        "crates/bowerbird-indexers/src/client_download_id.rs",
+        2,
+        "a magnet link's hash",
+    ),
+    (
+        "crates/bowerbird-indexers/src/deluge/client.rs",
+        4,
+        "requests to Deluge, a magnet link's hash",
+    ),
+    (
+        "crates/bowerbird-indexers/src/prowlarr.rs",
+        1,
+        "Prowlarr's header",
+    ),
+    (
+        "crates/bowerbird-indexers/src/qbittorrent/client.rs",
+        7,
+        "requests to qBittorrent, a magnet link's hash",
+    ),
+    (
+        "crates/bowerbird-indexers/src/rtorrent/client.rs",
+        4,
+        "requests to rTorrent, a magnet link's hash",
+    ),
+    (
+        "crates/bowerbird-indexers/src/script_protocol.rs",
+        3,
+        "an Adapter's Access, a link's host and hashes",
+    ),
+    (
+        "crates/bowerbird-indexers/src/transmission/client.rs",
+        3,
+        "requests to Transmission, a magnet link's hash",
+    ),
+    (
+        "crates/bowerbird-lists/src/read.rs",
+        2,
+        "Plex's and Trakt's headers",
+    ),
+    (
+        "crates/bowerbird-metadata/src/tmdb/client.rs",
+        1,
+        "TMDB's key",
+    ),
+    (
+        "crates/bowerbird-metadata/src/tvdb/client.rs",
+        4,
+        "TVDB's sign-in and its bearer",
+    ),
+    (
+        "crates/bowerbird-relay/src/relay.rs",
+        1,
+        "the search for a key in an answer",
+    ),
+    (
+        "crates/bowerbird-relay/src/upstream.rs",
+        4,
+        "TMDB's and TVDB's keys and sign-in",
+    ),
+    ("crates/bowerbird-secrets/src/secrets.rs", 2, "sealing"),
+    (
+        "crates/bowerbird/src/client_test.rs",
+        3,
+        "a hash of the refused sign-in",
+    ),
+    (
+        "crates/bowerbird/src/events/jellyfin_sink.rs",
+        1,
+        "Jellyfin's header",
+    ),
+    ("crates/bowerbird/src/events/plex.rs", 1, "Plex's header"),
+    (
+        "crates/bowerbird/src/lets_encrypt.rs",
+        2,
+        "the kept certificate and account",
+    ),
+    ("crates/bowerbird/src/webhooks.rs", 1, "a webhook's header"),
+];
+
+/// Names that hold a secret's value in Rust code, alone or after `_`.
+const SECRET_FIELDS: &[&str] = &[
+    "password",
+    "passphrase",
+    "passkey",
+    "api_key",
+    "apikey",
+    "private_key",
+    "secret",
+    "token",
+    "bearer",
+    "jwt",
+    "cookie",
+    "verifier",
+];
+
+/// Lines [`plain_secrets`] finds that hold no secret, or cannot use the type, and why.
+const NOT_SECRET: &[(&str, &str, &str)] = &[
+    (
+        "crates/bowerbird-core/src/event.rs",
+        "secret: String",
+        "a Secret's name",
+    ),
+    (
+        "crates/bowerbird-core/src/event.rs",
+        "token: String",
+        "what a Token is called",
+    ),
+    (
+        "crates/bowerbird-indexers/src/adapter.rs",
+        "session_cookie: Option<String>",
+        "a cookie's name",
+    ),
+    (
+        "crates/bowerbird-compare/src/import/source_list.rs",
+        "token: &str",
+        "a part of a list's address, never kept",
+    ),
+    (
+        "crates/bowerbird-profiles/src/parser/language.rs",
+        "token: &str",
+        "a word of a release name",
+    ),
+    (
+        "crates/bowerbird-auth/src/oidc.rs",
+        "password: String",
+        "form-encoded, straight into the request",
+    ),
+    (
+        "crates/bowerbird-upstream/src/tvdb.rs",
+        "token: String",
+        "without Debug; the client moves it into Plaintext",
+    ),
+];
+
+/// The calls that take a value out of `Plaintext`, `TokenValue` or a filled link.
+fn exposures(code: &str) -> usize {
+    [".expose()", "::expose)", "::serialize_exposed"]
+        .iter()
+        .map(|call| code.matches(call).count())
+        .sum()
+}
+
+/// The fields, parameters and variables named as a secret with a type that prints its value.
+fn plain_secrets(code: &str) -> Vec<&str> {
+    let secret = |name: &str| {
+        (SECRET_FIELDS.iter()).any(|field| {
+            (name.strip_suffix(field))
+                .is_some_and(|before| before.is_empty() || before.ends_with('_'))
+        })
+    };
+    let plain = |typed: &str| {
+        let typed = typed.trim_start().trim_start_matches("Option<");
+        let typed = typed
+            .strip_prefix('&')
+            .map_or(typed, |typed| match typed.strip_prefix('\'') {
+                Some(lifetime) => lifetime.split_once(' ').map_or("", |(_, typed)| typed),
+                None => typed,
+            });
+        ["String", "str", "[u8]", "Vec<u8>"].iter().any(|plain| {
+            (typed.strip_prefix(plain))
+                .is_some_and(|after| !after.starts_with(char::is_alphanumeric))
+        })
+    };
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    (code.lines())
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .filter(|line| {
+            line.match_indices(": ").any(|(at, _)| {
+                let name = &line[line[..at]
+                    .rfind(|c| !is_name(c))
+                    .map_or(0, |before| before + 1)..at];
+                secret(name) && plain(&line[at + 2..])
+            })
+        })
+        .collect()
+}
+
+/// The product code of each source file: without its test module, and without the files and the
+/// `testing` modules only tests build.
+fn product_sources() -> Vec<(String, String)> {
+    let all = sources(&["src"]);
+    let mut only_tests = BTreeSet::new();
+    let mut product = Vec::new();
+    for (relative, text) in &all {
+        let (mut in_test, mut at, mut end) = (false, 0, text.len());
+        let mut in_attribute = false;
+        for line in text.split_inclusive('\n') {
+            let code = line.trim();
+            if code.starts_with("#[cfg(test)]") || code.starts_with("#[cfg(any(test,") {
+                (in_test, end) = (true, at);
+            } else if in_test && (in_attribute || code.starts_with("#[")) {
+                in_attribute = !code.ends_with(']');
+            } else if in_test {
+                let module = code.split_once("mod ").map_or("", |(_, name)| name);
+                if module.ends_with('{') {
+                    break;
+                }
+                if let Some(name) = module.strip_suffix(';') {
+                    let own = relative.trim_end_matches(".rs");
+                    let folder = (["/lib", "/main", "/mod"].iter())
+                        .find_map(|root| own.strip_suffix(root))
+                        .unwrap_or(own);
+                    only_tests.insert(format!("{folder}/{name}.rs"));
+                }
+                (in_test, end) = (false, text.len());
+            }
+            at += line.len();
+        }
+        product.push((relative.clone(), text[..end].to_owned()));
+    }
+    product.retain(|(relative, _)| !only_tests.contains(relative));
+    product
+}
+
+/// A new call fails here until it is listed, a change a reviewer sees.
+#[test]
+fn secrets_are_exposed_only_where_listed() {
+    let found: BTreeSet<(String, usize)> = (product_sources().into_iter())
+        .map(|(relative, code)| (relative, exposures(&code)))
+        .filter(|(_, count)| *count > 0)
+        .collect();
+    let listed: BTreeSet<(String, usize)> = (SECRETS_EXPOSED.iter())
+        .map(|(file, count, _)| ((*file).to_owned(), *count))
+        .collect();
+    let unlisted: Vec<_> = found.difference(&listed).collect();
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "SECRETS_EXPOSED differs: found {unlisted:#?}, listed {gone:#?}"
+    );
+}
+
+#[test]
+fn no_secret_is_held_as_plain_text() {
+    let mut plain = Vec::new();
+    let mut used = BTreeSet::new();
+    for (relative, code) in product_sources() {
+        for line in plain_secrets(&code) {
+            match NOT_SECRET
+                .iter()
+                .position(|(file, part, _)| *file == relative && line.contains(part))
+            {
+                Some(at) => {
+                    used.insert(at);
+                }
+                None => plain.push(format!("{relative}: {}", line.trim())),
+            }
+        }
+    }
+    assert!(
+        plain.is_empty(),
+        "hold it as Plaintext, Password or TokenValue: {plain:#?}"
+    );
+    assert_eq!(
+        used.len(),
+        NOT_SECRET.len(),
+        "NOT_SECRET lists a line that is gone"
+    );
+}
+
+#[test]
+fn plain_secrets_and_exposures_are_found() {
+    let code = "    pub password: String,\n    site_token: Option<&'a str>,\nfn f(name: &str, jwt: &str) {\n    \
+        key: Vec<u8>, private_key: Vec<u8>,\n";
+    assert_eq!(plain_secrets(code).len(), 4);
+    let fine = "    password: Plaintext,\n    token: TokenValue,\n    // password: String\n    \
+        password_min: String,\n    monkeytoken: String,\n    secret: SecretName,\n";
+    assert_eq!(plain_secrets(fine), Vec::<&str>::new());
+    assert_eq!(
+        exposures("key.expose(); keys.map(Plaintext::expose); exposed()"),
+        2
+    );
+}
+
 const ALLOW: &str = "clippy::disallowed_methods";
 
 /// Where product code may call them, and why.
