@@ -20,7 +20,7 @@ import { at } from "../tree";
 import { SecretBox } from "../secret-box";
 import { SignOut } from "../sign-out";
 import { TableRow } from "../table-row";
-import { SettingValues, SignInMethods, useSettings } from "./SettingsBlocks";
+import { SettingValues, SignInMethods } from "./SettingsBlocks";
 
 const TOKEN_LIFETIME = "auth.token_lifetime";
 
