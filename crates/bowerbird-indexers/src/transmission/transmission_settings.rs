@@ -49,7 +49,6 @@ impl Default for TransmissionSettings {
     }
 }
 
-// No `resolve_paths`: these are Transmission's paths, not under Bowerbird's state folder.
 impl SettingsSection for TransmissionSettings {
     const KEY: &'static str = "transmission";
 

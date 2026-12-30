@@ -136,7 +136,7 @@ export function Activity() {
     return onChange((change) => {
       if (change.kind !== "event" || (titleId && titleIdOf(change.event) !== titleId)) return;
       if (filter && !namesOf(filter).includes(change.event.name)) return;
-      setArrived((before) => [change.event, ...before].slice(0, RECENT));
+      setArrived((before) => [change.event, ...before]);
     });
   }, [titleId, filter]);
   const [older, setOlder] = useState<Older>();

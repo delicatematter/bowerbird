@@ -4698,17 +4698,13 @@ export type StepDetail = {
   /** The search terms the search sent. */
   terms?: string | null;
 } | {
-  added_dub?: Language | null;
-  bytes?: number | null;
   /**
    * The tracker category it was listed under, as the tracker names it; absent when it
    * gave none, and on a step stored before categories were kept.
    */
   category?: string | null;
-  category_language?: Language | null;
   /** Against each held file it would replace, parts that share a verdict as one. */
   compared?: Comparison[];
-  ids?: ExternalIds | null;
   indexer_id: IndexerId;
   /** The level it meets, 1 being best; absent when it meets none. */
   level: number | null;
@@ -4723,12 +4719,6 @@ export type StepDetail = {
    * unknown.
    */
   per_hour: string | null;
-  published_at?: string | null;
-  /**
-   * Its tracker's own torrent id is part of it, so its name alone does not give it;
-   * absent on a step stored by an older build.
-   */
-  release_id?: ReleaseId | null;
   /** 2 and up for a PROPER or REPACK. */
   revision: number;
   /** Absent when accepted. */

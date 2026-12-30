@@ -11,9 +11,8 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadClientKind, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
-    Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, LoggedEvent, Missed,
-    OperationError, PartState, Quality, Release, ReplacedFile, Score, SearchFailure, Title,
-    TitleFlag, Word, date, text_enum,
+    Comparison, ErrorKind, Event, Kind, Languages, LoggedEvent, Missed, OperationError, PartState,
+    Quality, Release, ReplacedFile, Score, SearchFailure, Title, TitleFlag, Word, date, text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison, Library};
 use bowerbird_library::LibraryConfig;
@@ -632,25 +631,10 @@ pub enum StepDetail {
         /// Against each held file it would replace, parts that share a verdict as one.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         compared: Vec<Comparison>,
-        // The rest of what its Tracker said.
-        /// Its tracker's own torrent id is part of it, so its name alone does not give it;
-        /// absent on a step stored by an older build.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        release_id: Option<ReleaseId>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        bytes: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        published_at: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        category_language: Option<Language>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        added_dub: Option<Language>,
         /// The tracker category it was listed under, as the tracker names it; absent when it
         /// gave none, and on a step stored before categories were kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         category: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        ids: Option<ExternalIds>,
         /// Why it was ruled out, in words: `too few seeders and in other languages`; absent when
         /// accepted.
         // Rewritten on every read, so older steps get it.

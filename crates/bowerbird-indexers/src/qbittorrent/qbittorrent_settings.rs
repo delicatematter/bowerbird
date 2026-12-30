@@ -92,7 +92,6 @@ impl QbittorrentSettings {
     }
 }
 
-// No `resolve_paths`: these are qBittorrent's paths, not under Bowerbird's state folder.
 impl SettingsSection for QbittorrentSettings {
     const KEY: &'static str = "qbittorrent";
 
