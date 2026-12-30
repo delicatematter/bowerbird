@@ -188,7 +188,7 @@ impl From<Option<String>> for Leaving {
 
 impl Leaving {
     /// [`Engine::clear_seed_folders`] deletes its folder once it is gone from the client.
-    fn keeping(kept: Option<String>) -> Self {
+    pub(crate) fn keeping(kept: Option<String>) -> Self {
         Self {
             files: RemoveFiles::Keep,
             kept,
