@@ -142,8 +142,8 @@
           <tr id="r3">
             <td><span class="code">R3</span></td>
             <th scope="row">Fake release</th>
-            <td class="what">A release named 2160p can hold a lower-resolution video.</td>
-            <td>Bowerbird measures the downloaded video. If it falls to a lower quality level than the name claims, the release is refused, unless you picked it yourself.</td>
+            <td class="what">A release named 2160p can hold a lower-resolution video, or be larger than its tracker listed.</td>
+            <td>Bowerbird measures the downloaded video. If it falls to a lower quality level than the name claims, the release is refused. A torrent more than 25% larger than listed is refused too, before it is downloaded in full. <a href="#settings"><code>security.listed_size_tolerance</code></a> sets the percentage. A release you picked yourself is not refused for either.</td>
           </tr>
         </tbody>
         <tbody>
@@ -333,7 +333,7 @@
             <td><span class="code">R22</span></td>
             <th scope="row">Cross-site attack</th>
             <td class="what">A website open in another tab could try to act as you (CSRF, clickjacking).</td>
-            <td>The session is never in a cookie, so another site cannot use it. A Content Security Policy allows only Bowerbird's own scripts and blocks framing.</td>
+            <td>The session is never in a cookie, so another site cannot use it. Behind a proxy that signs people in, a change that another site sends is refused. A Content Security Policy allows only Bowerbird's own scripts and blocks framing.</td>
           </tr>
         </tbody>
         <tbody>
@@ -434,8 +434,14 @@
           <tr>
             <th scope="row"><code>security.refuse_programs.enabled</code></th>
             <td>On</td>
-            <td>Whether a torrent with an executable is refused. The file types are exe, scr, pif, lnk, bat, cmd, msi, ps1, vbs, vbe, jse, wsf and hta.</td>
+            <td>Whether a torrent with an executable is refused. It covers file types that run, install or mount something when opened, such as exe, msi, js, lnk, dmg, pkg, sh and deb.</td>
             <td>The release is refused, also one you picked yourself. A finished download is removed with its files.</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>security.listed_size_tolerance</code></th>
+            <td>25%</td>
+            <td>How much larger than its listed size a torrent may be. At 25%, a torrent listed as 4 GB may hold 5 GB. A release with no listed size is not checked.</td>
+            <td>The release is refused, unless you picked it yourself.</td>
           </tr>
           <tr>
             <th scope="row"><code>security.max_archive_entries</code></th>
