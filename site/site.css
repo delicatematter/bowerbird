@@ -96,7 +96,7 @@ a.brand {
   text-decoration: none;
 }
 
-.faq,
+.page,
 .repo,
 .install {
   border: 1px solid var(--line-strong);
@@ -113,7 +113,7 @@ a.brand {
   display: flex;
 }
 
-.faq,
+.page,
 .install {
   display: inline-flex;
   align-items: center;
@@ -121,15 +121,26 @@ a.brand {
   padding-inline: 16px;
 }
 
-.faq {
-  margin-inline: auto 8px;
+.page {
+  margin-right: 8px;
+}
+
+.brand + .page {
+  margin-left: auto;
+}
+
+/* The open page, as the chosen tab below. */
+.page[aria-current="page"] {
+  border-color: var(--selected);
+  background: var(--selected);
+  color: var(--selected-ink);
 }
 
 .install {
   margin-top: 24px;
 }
 
-.faq:hover,
+.page:hover,
 .repo:hover,
 .install:hover,
 .close:hover {
@@ -159,8 +170,19 @@ a.brand {
     padding-inline: 10px;
   }
 
-  .faq {
+  .page {
     padding-inline: 12px;
+  }
+
+  /* The mark alone stands for the repository, so that the header fits a phone. */
+  .name span {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .stars {
+    display: none;
   }
 }
 
