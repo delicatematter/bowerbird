@@ -1,8 +1,10 @@
-//! Settings a later build removed or renamed: a start drops or renames each in `settings.yaml`
-//! before settings load, which refuses a key it does not know. Nothing reads what a dropped one
-//! held.
+//! Every setting a later build renamed or removed: docs/conventions/rust.md, Settings.
+//!
+//! Each start gives `settings.yaml` today's names before settings load, which refuses a key it does
+//! not know, and reads environment variables by them.
 
-use serde_json::{Value, json};
+use bowerbird_secrets::Secrets;
+use bowerbird_settings::{OlderNames, Settings, SettingsError};
 
 use crate::folders::Folders;
 
@@ -14,38 +16,36 @@ const GONE: [(&str, &str); 4] = [
     ("qbittorrent", "save_path"),
 ];
 
-/// Section, old key and new key.
-const RENAMED: [(&str, &str, &str); 2] = [
-    ("downloads", "replace_stalled_after", "stuck_after"),
+/// The old dotted key, then the new one, in any section and at any depth.
+const RENAMED: [(&str, &str); 6] = [
+    ("serve.listen", "server.listen"),
+    ("serve.mode", "server.mode"),
+    ("auth.public_url", "server.public_url"),
+    ("server.metrics", "server.metrics.enabled"),
+    ("downloads.replace_stalled_after", "downloads.stuck_after"),
     (
-        "matching",
-        "skip_names_in_other_languages",
-        "refuse_names_in_other_languages",
+        "matching.skip_names_in_other_languages",
+        "matching.refuse_names_in_other_languages",
     ),
 ];
 
+const OLDER: OlderNames = OlderNames {
+    renamed: &RENAMED,
+    gone: &GONE,
+};
+
 /// Whether it rewrote the file. Blocks on file I/O.
 pub(crate) fn run(folders: &Folders) -> anyhow::Result<bool> {
-    let mut rewrote = false;
-    for (section, old, new) in RENAMED {
-        rewrote |=
-            bowerbird_settings::rewrite_section_before_load(&folders.state, section, |held| {
-                let mut held = held.as_object()?.clone();
-                let value = held.remove(old)?;
-                held.entry(new).or_insert(value);
-                Some(Value::Object(held))
-            })?;
-    }
-    rewrote |= bowerbird_settings::rewrite_section_before_load(&folders.state, "server", |held| {
-        let mut held = held.clone();
-        let metrics = held.get_mut("metrics")?;
-        *metrics = json!({ "enabled": metrics.as_bool()? });
-        Some(held)
-    })?;
-    for (section, key) in GONE {
-        rewrote |= bowerbird_settings::remove_keys_before_load(&folders.state, section, &[key])?;
-    }
-    Ok(rewrote)
+    Ok(bowerbird_settings::rewrite_before_load(
+        &folders.state,
+        |file| OLDER.rewrite(file),
+    )?)
+}
+
+/// The settings of a start, after [`run`]. Blocks on file I/O.
+pub(crate) fn load(folders: &Folders, secrets: Secrets) -> Result<Settings, SettingsError> {
+    let settings = Settings::load(&folders.state)?;
+    Ok(settings.with_older_names(&OLDER).with_secrets(secrets))
 }
 
 #[cfg(test)]
@@ -53,7 +53,7 @@ mod tests {
     use bowerbird_compare::CompareSettings;
     use bowerbird_engine::{DownloadSettings, MatchingSettings, ScheduleSettings};
     use bowerbird_indexers::qbittorrent::QbittorrentSettings;
-    use bowerbird_settings::{SETTINGS_FILE, Settings};
+    use bowerbird_settings::SETTINGS_FILE;
 
     use super::*;
 

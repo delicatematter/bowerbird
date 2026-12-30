@@ -5,6 +5,7 @@
 pub mod config;
 mod deserialize_error;
 mod field;
+mod older_names;
 mod operations;
 mod saved;
 mod settings;
@@ -16,6 +17,7 @@ pub use field::{
     Field, Shape, UnknownKey, drop_secret_values, drop_unknown, fields_of, item_errors,
     take_own_secrets,
 };
+pub use older_names::OlderNames;
 pub use operations::{SettingsGet, register};
 pub use saved::{
     NO_SUCH_SETTING, Prepared, SaveError, SavedSettings, SettingsView, keys_before_load,
