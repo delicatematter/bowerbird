@@ -111,33 +111,38 @@ function InstallId() {
   );
 }
 
-/** The key webhooks are signed with, and Rotate, which makes a new one. */
-function WebhookSigning() {
+/** How long webhooks are sent again, the key they are signed with, and Rotate, which makes a new one. */
+function Webhooks() {
   const [rotated, setRotated] = useState(false);
   return (
-    <SettingsGroup title="Webhooks">
-      <PlainRow name="Public key" tip="webhook.key">
-        <WebhookKey />
-        <ButtonSecondary
-          label="Rotate the webhook signing key"
-          confirm={{ title: "Rotate the webhook signing key?", text: "Each receiver must take the new public key", action: "Rotate", doing: ROTATING_LABEL }}
-          onClick={async () => {
-            setRotated(false);
-            await call<WebhookKeyRotateOutput>("webhook_key_rotate", {});
-            await readBack();
-            setRotated(true);
-          }}
-        >
-          Rotate
-        </ButtonSecondary>
-        {rotated && (
-          <>
-            <AskedMark asked={{ ok: true }} done={STEP_MARK_WORDS.done} />
-            <span>Download the new public key</span>
-          </>
-        )}
-      </PlainRow>
-    </SettingsGroup>
+    <SettingValues
+      page="advanced"
+      only={["webhook.max_retry_duration"]}
+      title="Webhooks"
+      after={
+        <PlainRow name="Public key" tip="webhook.key.rotate">
+          <WebhookKey />
+          <ButtonSecondary
+            label="Rotate the webhook signing key"
+            confirm={{ title: "Rotate the webhook signing key?", text: "Each receiver must take the new public key", action: "Rotate", doing: ROTATING_LABEL }}
+            onClick={async () => {
+              setRotated(false);
+              await call<WebhookKeyRotateOutput>("webhook_key_rotate", {});
+              await readBack();
+              setRotated(true);
+            }}
+          >
+            Rotate
+          </ButtonSecondary>
+          {rotated && (
+            <>
+              <AskedMark asked={{ ok: true }} done={STEP_MARK_WORDS.done} />
+              <span>Download the new public key</span>
+            </>
+          )}
+        </PlainRow>
+      }
+    />
   );
 }
 
@@ -222,7 +227,7 @@ function AdvancedSettings() {
         <LetsEncrypt />
         <Matching />
         <Security />
-        <WebhookSigning />
+        <Webhooks />
         <ConfigItems page="advanced" />
         <SettingValues page="advanced" />
       </Subpage>

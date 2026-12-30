@@ -4512,6 +4512,11 @@ td .download .bar {
   --value-col: 420px;
 }
 
+/* Three buttons stay on one line, with the line that comes after a press. */
+.settings-form:has(.field-value > button ~ button ~ button) {
+  --value-col: 560px;
+}
+
 /* An address or a path keeps its full width. */
 .settings-form:has(.field-value > input[type="text"].text-long:not(.tuner-number)) {
   --value-col: 560px;

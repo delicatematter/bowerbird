@@ -373,5 +373,15 @@
     "file": "src/words.ts",
     "text": "Not imported: does not start with Title (Year)",
     "reason": "Title (Year) is the pattern of a file name, as it is written there."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "A webhook is not tried again past this long after its first try: only that one is dropped as Failed, its automation stays on, and 0 means one try.",
+    "reason": "What is dropped and what stays on, and that 0 is not \"no limit\": each was misread without it."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Receivers check webhooks with it: Rotate makes a new key, and the old one stops working at once.",
+    "reason": "What Rotate does to the receivers that have the old key: a person must know it before pressing."
   }
 ]
