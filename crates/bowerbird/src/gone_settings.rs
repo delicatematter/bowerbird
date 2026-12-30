@@ -5,6 +5,7 @@
 
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::{OlderNames, Settings, SettingsError};
+use serde_json::{Value, json};
 
 use crate::folders::Folders;
 
@@ -19,7 +20,7 @@ const GONE: [(&str, &str); 6] = [
 ];
 
 /// The old dotted key, then the new one, in any section and at any depth.
-const RENAMED: [(&str, &str); 6] = [
+const RENAMED: [(&str, &str); 8] = [
     ("serve.listen", "server.listen"),
     ("serve.mode", "server.mode"),
     ("auth.public_url", "server.public_url"),
@@ -29,6 +30,8 @@ const RENAMED: [(&str, &str); 6] = [
         "matching.skip_names_in_other_languages",
         "matching.refuse_names_in_other_languages",
     ),
+    ("auth.oidc.allowed_emails", "auth.allowed_emails"),
+    ("auth.oidc.allowed_domains", "auth.allowed_domains"),
 ];
 
 const OLDER: OlderNames = OlderNames {
@@ -38,10 +41,28 @@ const OLDER: OlderNames = OlderNames {
 
 /// Whether it rewrote the file. Blocks on file I/O.
 pub(crate) fn run(folders: &Folders) -> anyhow::Result<bool> {
-    Ok(bowerbird_settings::rewrite_before_load(
+    // First: a rename drops an `oidc` block it leaves empty.
+    let switched = bowerbird_settings::rewrite_section_before_load(
         &folders.state,
-        |file| OLDER.rewrite(file),
-    )?)
+        "auth",
+        provider_from_switch,
+    )?;
+    let renamed =
+        bowerbird_settings::rewrite_before_load(&folders.state, |file| OLDER.rewrite(file))?;
+    Ok(switched || renamed)
+}
+
+/// `auth.oidc.enabled` is now a choice of `auth.provider`. A block stored without it read as on.
+fn provider_from_switch(auth: &Value) -> Option<Value> {
+    let mut auth = auth.as_object()?.clone();
+    let enabled = auth.get_mut("oidc")?.as_object_mut()?.remove("enabled");
+    if enabled.is_none() && auth.contains_key("provider") {
+        return None;
+    }
+    let off = enabled == Some(json!(false));
+    auth.entry("provider")
+        .or_insert_with(|| json!(if off { "none" } else { "oidc" }));
+    Some(Value::Object(auth))
 }
 
 /// The settings of a start, after [`run`]. Blocks on file I/O.
@@ -89,5 +110,50 @@ mod tests {
         let qbittorrent = settings.section::<QbittorrentSettings>().unwrap().get();
         assert_eq!(qbittorrent.category, "tv");
         settings.finish().unwrap();
+    }
+
+    /// OIDC an older build ran signs the same people in, and one it had off stays off. What the
+    /// file already holds under a new name wins.
+    #[test]
+    fn a_start_carries_oidcs_switch_and_lists_to_their_new_names() {
+        for (stored, provider, emails) in [
+            (
+                "oidc:\n    enabled: true\n    allowed_emails: ['ada@example.com']",
+                "oidc",
+                1,
+            ),
+            (
+                "oidc:\n    enabled: false\n    allowed_emails: ['ada@example.com']",
+                "none",
+                1,
+            ),
+            ("oidc:\n    allowed_emails: ['ada@example.com']", "oidc", 1),
+            (
+                "provider: pomerium\n  allowed_emails: []\n  oidc:\n    enabled: true\n    allowed_emails: ['ada@example.com']",
+                "pomerium",
+                0,
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let folders = Folders::under(dir.path());
+            std::fs::create_dir_all(&folders.state).unwrap();
+            let stored = format!(
+                "auth:\n  {stored}\n    allowed_domains: ['example.com']\n    client_id: c\n"
+            );
+            std::fs::write(folders.state.join(SETTINGS_FILE), &stored).unwrap();
+            assert!(run(&folders).unwrap(), "{stored}");
+            assert!(!run(&folders).unwrap(), "a second start rewrites nothing");
+
+            let mut settings = Settings::load(&folders.state).unwrap();
+            let auth = settings
+                .section::<bowerbird_auth::AuthSettings>()
+                .unwrap()
+                .get();
+            assert_eq!(json!(auth.provider), json!(provider), "{stored}");
+            assert_eq!(auth.allowed_emails.len(), emails, "{stored}");
+            assert_eq!(auth.allowed_domains, ["example.com"], "{stored}");
+            assert_eq!(auth.oidc.as_ref().unwrap().client_id, "c");
+            settings.finish().unwrap();
+        }
     }
 }

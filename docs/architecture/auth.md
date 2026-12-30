@@ -4,10 +4,10 @@ Who gets into Bowerbird, how, and what each may do once in. Read it before you c
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/auth-dark.svg">
-  <img src="../diagrams/auth-light.svg" alt="A password or OIDC gives a session, MCP login gives an agent's token, and a person adds a token by hand. Every request's signature and row are checked. A failed check answers 401. A session alone manages users, tokens and sign-in. A session may do everything else too; a token needs the scope of each call to REST, the live stream, MCP and /metrics.">
+  <img src="../diagrams/auth-light.svg" alt="A password or OIDC gives a session, MCP login gives an agent's token, and a person adds a token by hand. A proxy signs each request instead. Every request's signature is checked, and the row of a session or token. A failed check answers 401. A person alone manages users, tokens and sign-in, and may do everything else too; a token needs the scope of each call to REST, the live stream, MCP and /metrics.">
 </picture>
 
-A person signs in with a password or through OIDC and gets a **session**. An agent goes through MCP login, which a signed-in person allows, and gets a **token**. Both are JWTs with a row in one table, and every request checks both the signature and the row. A person may call every operation. A token may call those its scopes allow. Only a person's session changes who gets in, starts a search of many titles or applies a library search.
+A person signs in with a password or through OIDC and gets a **session**. A proxy in front of Bowerbird can sign them in instead: its signature is checked at every request, and there is no session. An agent goes through MCP login, which a signed-in person allows, and gets a **token**. A session and a token are JWTs with a row in one table, and every request checks both the signature and the row. A person may call every operation. A token may call those its scopes allow. Only a person changes who gets in, starts a search of many titles or applies a library search.
 
 Bowerbird is made for a home network where the people trust each other. It is not hardened for the open internet.
 
@@ -26,8 +26,8 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Given up:** `request` is enough to swap a held file for a worse release of the same title.
 **Revisit if:** a person should only ask for titles.
 
-### Managing users needs a session
-**Chose:** `user_add`, `user_remove`, `token_add`, `token_set`, `token_remove` and a password change need a person's session and refuse a token. Only a session can allow a new token.
+### Managing users needs a person
+**Chose:** `user_add`, `user_remove`, `token_add`, `token_set`, `token_remove` and a password change need a person, by a session or through the proxy, and refuse a token. Only a person can allow a new token.
 **Over:** letting a token call them like any other operation.
 **Because:** a token could give itself every scope, or add a user, sign in as that user and remove everyone else. The only way back would then be to wipe the store. A stolen token must also not outlast its removal.
 
@@ -43,8 +43,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 ### Nothing over HTTP without a sign-in
 **Chose:** REST and the live stream refuse a request without a valid session or token. MCP refuses one without a token. This holds before setup ("set up first") and after it ("sign in first"). There is no anonymous caller and no setting for one.
 **Over:** anonymous access on loopback until the first user exists, or behind a single sign-on proxy.
-**Because:** [invariant 3](../../INVARIANTS.md). One exception is enough to open everything.
-**Revisit if:** a proxy's identity should become the caller.
+**Because:** [invariant 3](../../INVARIANTS.md). One exception is enough to open everything. A proxy signs in a named person, by a signature.
 
 ### A request without a caller is refused
 **Chose:** REST and MCP answer `unauthenticated` when no auth layer set a caller.
@@ -65,7 +64,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Because:** a JSON body forces a CORS preflight, so a web page that someone on the network visits cannot claim a fresh install.
 
 ### Setup sets up no sign-in method
-**Chose:** the setup page offers an email and password. OIDC is set later, on Settings > Sign-in and tokens. `Auth::oidc_button` decides when the setup and sign-in pages show its button (BEHAVIORS 9.2).
+**Chose:** the setup page offers an email and password. A sign-in provider is chosen later, on Settings > Sign-in and tokens. While passwords are on, `Auth` takes no identity from a proxy until setup is ended. `Auth::oidc_button` decides when the setup and sign-in pages show its button (BEHAVIORS 9.2).
 **Over:** a provider's settings on the setup page.
 **Because:** setup asks for as little as it can.
 
@@ -86,7 +85,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 ### A user is an email
 **Chose:** the email is trimmed, lowercased and checked loosely: one `@`, no spaces. The UI asks for the display name at the first sign-in when there is none, and `user_set` changes it. Setup fills it from the email's part before the `@`.
 **Over:** usernames, or OIDC's `sub` claim as the identity.
-**Because:** BEHAVIORS.md 9.2. One key for both methods lets the same person sign in either way.
+**Because:** BEHAVIORS.md 9.2. One key for every method lets the same person sign in either way.
 **Revisit if:** a provider gives its users no stable, verified email.
 
 ### The log names a user by id
@@ -111,7 +110,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Chose:** `user_set` takes a new `password` only with the right `current_password`, which counts as a sign-in try. A user with no password yet sets one without it. The page signs in again with the new password, because the change also ends its own session.
 **Over:** a session alone.
 **Because:** only the person who knows a password changes it. The limits on tries hold wherever a password is checked.
-**Given up:** a person who signs in through OIDC and forgot their password cannot set a new one.
+**Given up:** a person who signs in through the provider and forgot their password cannot set a new one.
 
 ### A new password ends every other way in
 **Chose:** a password change ends all of the user's sessions and revokes all of their tokens, each logged as `token.removed`. The agents log in again. A token with `metrics` alone stays, because it changes nothing.
@@ -128,7 +127,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 - Over either, the answer is 429 with the seconds to wait, before the store is read or anything is hashed.
 - Right and wrong passwords both count.
 - Each limit refills at an even pace: one every 6 s, and one every 36 s.
-- OIDC, setup and sessions are not limited.
+- OIDC, a proxy, setup and sessions are not limited.
 
 **Over:** a limit per address or account, stored counts, growing delays, a lockout, counting only wrong tries, or a count that clears once an hour.
 **Because:** counting every try needs no result, so a burst cannot slip past while its hashes run. The even refill lets a person in within 36 s once an attacker stops. A count per hour could keep them out for most of the hour.
@@ -136,28 +135,70 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Revisit if:** someone keeps the limit used up on an install without OIDC.
 
 ### Password sign-in can be turned off
-**Chose:** `auth.password.enabled`, on by default and read live. BEHAVIORS 9.39 says who may turn it and OIDC off.
-- The JWT's `by_oidc` claim says that OIDC made the session. One without the claim counts as made by a password.
-- A start where OIDC does not run lets a password sign in, whatever the switch says.
+**Chose:** `auth.password.enabled`, on by default and read live. BEHAVIORS 9.39 says who may turn it and the provider off.
+- The JWT's `by_oidc` claim says that OIDC made the session. One without the claim counts as made by a password. `Caller::ProxyUser` says that the proxy signed the request.
+- A start where the provider does not run lets a password sign in, whatever the switch says.
+- With passwords off, a save by `Caller::ProxyUser` that changes the proxy's own settings, or leaves their email out of the lists, is refused. There is no session to undo it from, as OIDC has.
 
 **Over:** a column that says how a session was made; a host command that turns the password back on.
-**Because:** a leaked password is otherwise a way in for good. Only a session made by OIDC proves that OIDC signs this person in. When the provider is gone, whoever runs the host turns the password on in the settings file or the environment and restarts.
+**Because:** a leaked password is otherwise a way in for good. Only someone who came through the provider proves that it signs this person in. When the provider is gone, whoever runs the host turns the password on in the settings file or the environment and restarts.
 **Revisit if:** the person who runs the host is not one of the install's users.
 
-## OIDC
+## The sign-in provider
 
-### OIDC adds its users, by verified email and a list
-**Chose:** the ID token must hold `email` with `email_verified: true`. The email must be in `auth.oidc.allowed_emails`, or its domain in `auth.oidc.allowed_domains`. Then OIDC signs in the user with that email, and adds them when there is none, named by the `name` claim.
-- A save that leaves OIDC on with both lists empty is refused. A start with such older settings goes on, lets nobody in through OIDC, and raises an `oidc_allows_no_one` warning.
-- A save that changes `auth.oidc` refuses a public mail domain (`PUBLIC_DOMAINS`) in `allowed_domains`. A stored one lets nobody in: `domains()` leaves it out, so a start goes on as with an empty list.
-- `user_remove` keeps the email in `removed_user`. OIDC refuses it until `user_add` adds the person again. Without that, a removed person would be back at their next sign-in.
+### One provider beside the password
+**Chose:** `auth.provider` names one of OIDC and the four proxies, or none.
+**Over:** a switch for each; a proxy described by hand, with its header, keys address and issuer.
+**Because:** two providers would need a rule for which one proves that passwords can go. A proxy described by hand is one wrong field away from trusting anyone's signature.
+**Revisit if:** people use a proxy that is none of the four.
+
+### The provider adds its users, by email and a list
+**Chose:** the email must be in `auth.allowed_emails`, or its domain in `auth.allowed_domains`. Then the provider signs in the user with that email, and adds them when there is none, named by the `name` claim. OIDC's ID token must also hold `email_verified: true`, and an AWS header must not say it is false; the other proxies vouch for the email themselves.
+- A save that leaves a provider on with both lists empty is refused. A start with such settings goes on, lets nobody in through it, and raises a `provider_allows_no_one` warning.
+- A save that changes who signs in refuses a public mail domain (`PUBLIC_DOMAINS`) in `allowed_domains`. A stored one lets nobody in: `domains()` leaves it out, so a start goes on as with an empty list.
+- `user_remove` keeps the email in `removed_user`. The provider refuses it until `user_add` adds the person again. Without that, a removed person would be back at their next sign-in.
 
 **Over:** linking each `sub` to a user by hand; empty lists that let anyone in; refusing to start.
 **Because:** a public provider such as Google vouches for anyone, so Bowerbird has to hold the gate. A public mail domain in the list would open it to everyone.
 **Revisit if:** a private provider's users share no domain and are too many to list.
 
+### A proxy's signature signs in each request
+**Chose:** `Proxy::vouched` checks the header the proxy signs, at every request without a bearer. There is no session, so the proxy's own sign-in is the only one that ends.
+
+| | Header | Algorithm | Made for this Bowerbird | Sign out |
+|---|---|---|---|---|
+| Google IAP | `x-goog-iap-jwt-assertion` | ES256 | `aud` | `/?gcp-iap-mode=CLEAR_LOGIN_COOKIE` |
+| Cloudflare Access | `cf-access-jwt-assertion` | RS256 | `iss` is the team, `aud` its AUD tag | `/cdn-cgi/access/logout` |
+| Pomerium | `x-pomerium-jwt-assertion` | ES256 | `iss` and `aud` are the host | `/.pomerium/sign_out` |
+| AWS | `x-amzn-oidc-data` | ES256 | `signer` is the load balancer's ARN | its cookies are expired |
+
+- The algorithm is fixed per proxy, never read from the header. `exp` and `nbf` get 30 s for clocks that differ.
+- A bearer always wins, even an ended one, so an agent's token is never replaced by the person whose browser or tunnel carries it. `/mcp` never takes the proxy's identity.
+- A user already here is looked up without the store's writer.
+
+**Over:** a header with a plain email, trusted by the sender's address; a session made from the first signed request.
+**Because:** anyone who reaches Bowerbird past the proxy can write a plain header. A session would outlive the proxy's sign-in, and a person removed there would stay in here for 30 days.
+**Revisit if:** a proxy signs in people but not the live stream.
+
+### A write another site sends through the proxy is refused
+**Chose:** for a request without a bearer, `same_site` lets a write through only when `Sec-Fetch-Site` is `same-origin`. A browser leaves that out over plain HTTP. Then `Origin` must be Bowerbird's own address: the request's `Host`, `server.public_url` or `auth.pomerium.url`. A write with neither is refused.
+**Over:** a token in each form; trusting the proxy's cookie to be `SameSite`.
+**Because:** the proxy's cookie rides on every request a browser makes, another site's form too. A session does not need it: only our own page can send its bearer.
+**Given up:** a script that gets past the proxy cannot write as a person. It uses a token.
+
+### A proxy's keys are kept an hour
+**Chose:** in memory. A request waits for a read only for a key id that is not known: at most once a minute, whatever the ids, and once in 5 s after a failure. Keys an hour old are read again beside the request, which goes on with the old one. While the address does not answer, the last keys stay in use. The address may be on the local network but never link-local (`AddressFilter::WEBHOOK`).
+**Over:** a read at each request; keys pasted into a setting.
+**Because:** anyone can send a made-up key id. A proxy on the same network is normal for Pomerium, and a link-local address is a cloud's metadata.
+
+### Sign out also leaves the proxy
+**Chose:** `/auth/sign-out` answers where the browser goes next, when the request came through the proxy. AWS has no such address, so the answer expires `AWSELBAuthSessionCookie-0` to `-3`.
+**Over:** ending only Bowerbird's session.
+**Because:** the next page would sign the person in again.
+**Given up:** a load balancer with another cookie name stays signed in.
+
 ### OIDC and HTTPS need `server.public_url`
-**Chose:** OIDC cannot be on without `server.public_url`. `joint_check` refuses such a save. A start with it goes on with OIDC off and a `setting_needed` warning ([settings.md](settings.md#a-setting-that-is-only-missing-never-stops-the-start)). HTTPS needs it the same way ([https.md](https.md)). Saving `auth.oidc` or `server.public_url` restarts Bowerbird.
+**Chose:** OIDC cannot be on without `server.public_url`. `joint_check` refuses such a save. A start with it goes on with OIDC off and a `setting_needed` warning ([settings.md](settings.md#a-setting-that-is-only-missing-never-stops-the-start)). HTTPS needs it the same way ([https.md](https.md)). Saving `auth.provider`, a provider's settings or `server.public_url` restarts Bowerbird.
 **Over:** a check at start only; letting only the file set the two keys.
 **Because:** the provider has to be told the redirect address. A check at start only would let a person save a setting that the next start leaves off.
 
@@ -204,9 +245,9 @@ A token's scopes are its rows in `token_scope`, read with that lookup, so `token
 **Because:** one mechanism ends both kinds, and the row that a list needs is also the row that ends it. A revoked token keeps its row so Activity and `event_list`'s `callers` can still name it.
 
 ### Sessions are JWTs in local storage
-**Chose:** sign-in answers a JWT. The UI keeps it in local storage and sends it as `Authorization: Bearer`, as agents send their tokens. It lasts 30 days. No cookie is set anywhere.
+**Chose:** sign-in answers a JWT. The UI keeps it in local storage and sends it as `Authorization: Bearer`, as agents send their tokens. It lasts 30 days. Bowerbird signs nobody in by a cookie.
 **Over:** a random value in an HttpOnly cookie, stored hashed.
-**Because:** people and agents then sign requests the same way, and no browser sends a credential on its own.
+**Because:** people and agents then sign requests the same way, and no browser sends one of Bowerbird's credentials on its own.
 **Given up:** script running in the page can read the session.
 **Revisit if:** the UI ever renders content it did not write, such as HTML from a metadata source.
 
@@ -261,7 +302,7 @@ The person signs in on the UI's `/authorize` page, ticks the scopes, then allows
 **Revisit if:** an agent people need can only register, or serves its document on a private network.
 
 ### Codes live in memory for a minute
-**Chose:** a code is 256 random bits, kept for 60 seconds. It is bound to the client, the exact `redirect_uri`, the PKCE challenge, the scopes and the session that allowed it. The first try uses it up, right or wrong. If that session has ended, the code gives no token. A bad request is shown on the page, not sent back as a redirect with an error.
+**Chose:** a code is 256 random bits, kept for 60 seconds. It is bound to the client, the exact `redirect_uri`, the PKCE challenge, the scopes and the session that allowed it, or the user the proxy signed in. The first try uses it up, right or wrong. If that session has ended or that user is gone, the code gives no token. A bad request is shown on the page, not sent back as a redirect with an error.
 **Over:** codes in the store; OAuth's error redirect.
 **Because:** a restart in the middle of a login only makes the agent start again. The browser is never sent to an address that failed the check.
 **Revisit if:** two processes serve one `server.public_url`.
@@ -269,8 +310,8 @@ The person signs in on the UI's `/authorize` page, ticks the scopes, then allows
 ### MCP takes any `Host`
 **Chose:** rmcp's `Host` check is off.
 **Over:** a list of allowed hosts.
-**Because:** the check guards against DNS rebinding, which rides on a browser's cookie. There is no cookie here, and a rebound page has no token to send.
-**Revisit if:** a browser ever sends a credential on its own.
+**Because:** the check guards against DNS rebinding, which rides on a browser's cookie. MCP takes only a token, never the proxy's cookie, and a rebound page has no token to send.
+**Revisit if:** MCP takes a credential that a browser sends on its own.
 
 ## Routes and connections
 

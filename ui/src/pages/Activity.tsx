@@ -1046,7 +1046,7 @@ function describe(event: LoggedEvent, caller: Who) {
       if (event.by === event.user_id) {
         return (
           <>
-            OIDC added user <b>{event.user_name}</b>
+            The sign-in provider added user <b>{event.user_name}</b>
           </>
         );
       }

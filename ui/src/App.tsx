@@ -89,7 +89,9 @@ export function App() {
       </main>
     );
   }
-  if (!state.user) return <SignIn state={state} onDone={signedIn} />;
+  // By its address also for someone the provider signed in: only a password's Session may change the provider.
+  const toPassword = path === SIGN_IN_PAGE && state.password_sign_in && state.signed_in_by !== "password";
+  if (!state.user || toPassword) return <SignIn state={state} onDone={signedIn} />;
   if (!state.user.display_name) return <ChooseName user={state.user} onDone={recheck} />;
   if (path === AUTHORIZE_PAGE) return <Consent user={state.user} />;
   return (

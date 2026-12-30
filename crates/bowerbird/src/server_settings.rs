@@ -16,7 +16,7 @@ pub struct ServerSettings {
     /// The address people open Bowerbird at.
     ///
     /// Like `https://bowerbird.example.com`. Without it, agents cannot use MCP login and
-    /// `auth.oidc` cannot be turned on. Its `/sign-in` is the address to allow at the OIDC
+    /// `auth.provider` cannot be OIDC. Its `/sign-in` is the address to allow at the OIDC
     /// provider. Only a signed-in person changes it, never a token.
     #[schemars(example = "https://bowerbird.example")]
     pub public_url: Option<String>,

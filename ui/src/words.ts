@@ -1662,15 +1662,15 @@ export const WILL_BE_COPIED = "Files will be copied and take their space twice."
 export const FILES_COPIED = "Files take space twice";
 
 export const PASSWORD_ENABLED = "auth.password.enabled";
-export const ALLOWED_EMAILS = "auth.oidc.allowed_emails";
+export const ALLOWED_EMAILS = "auth.allowed_emails";
 /** The server's refusal, shown before a save where both lists were stored empty. */
-export const ALLOWS_NO_ONE = "fill in this or allowed_domains, or nobody can sign in with OIDC";
-export const ALLOWED_DOMAINS = "auth.oidc.allowed_domains";
+export const ALLOWS_NO_ONE = "fill in this or allowed_domains, or nobody can sign in";
+export const OIDC_NEEDS_NAME = "Set server.public_url in Advanced first";
+export const ALLOWED_DOMAINS = "auth.allowed_domains";
 export const PASSWORD_LIMITS = ["auth.password.tries", "auth.password.hourly_tries"];
 export const OIDC = "auth.oidc";
-export const OIDC_ENABLED = "auth.oidc.enabled";
-/** The OIDC provider while its client secret is unset, so its name is not served. */
-export const OIDC_WORD = "OIDC";
+export const SIGN_IN_PROVIDER = "auth.provider";
+export const signedOutAt = (proxy: string) => `Signed out at ${proxy}`;
 
 const CHOICE_NAMES: Record<string, string> = {
   auth: "Sign-in",
@@ -1974,7 +1974,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   relay_too_old: "Too old",
   save_path_overlap: "Overlap",
   password_sign_in: "On",
-  oidc_allows_no_one: "No one allowed",
+  provider_allows_no_one: "No one allowed",
   setting_needed: "Needed",
   certificate_failed: CERTIFICATE_FAILED,
   certificate_ending: "Ends soon",
@@ -1993,8 +1993,8 @@ export const WARNING_FOUND_LABEL: Partial<Record<WarningKind, string>> = {
   read_only: "Takes no new files",
   client_unavailable: "No downloads start",
   unknown_key: "Left out at start",
-  password_sign_in: "On along with OIDC",
-  oidc_allows_no_one: "No allowed emails or domains",
+  password_sign_in: "On along with a provider",
+  provider_allows_no_one: "No allowed emails or domains",
 };
 
 /** A Library Doctor finding's word, the one the same file's Warning has. */
@@ -2041,7 +2041,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   save_path_overlap: "no longer overlaps",
   // Its pill, "On", names no Warning beside "closed".
   password_sign_in: "Warning closed",
-  oidc_allows_no_one: "closed",
+  provider_allows_no_one: "closed",
   setting_needed: "closed",
   certificate_failed: "no longer refused",
   certificate_ending: "closed",
@@ -2056,9 +2056,14 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
 
 /** A `setting_needed`'s subject: each key `SettingsSection::needs` names, in words. */
 const NEEDED_WORDS: Record<string, string> = {
-  "auth.oidc.enabled": "OIDC sign-in",
+  "auth.provider": "Sign-in provider",
   "auth.oidc.issuer": "OIDC issuer",
   "auth.oidc.client_id": "OIDC client ID",
+  "auth.google_iap.audience": "Google IAP audience",
+  "auth.cloudflare_access.team": "Cloudflare Access team",
+  "auth.cloudflare_access.audience": "Cloudflare Access audience",
+  "auth.pomerium.url": "Pomerium address",
+  "auth.aws.load_balancer": "AWS load balancer",
   "server.public_url": "DNS name",
   "server.custom_certificate.certificate_path": "Certificate file",
   "server.custom_certificate.key_path": "Certificate key file",

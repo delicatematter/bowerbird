@@ -1106,18 +1106,18 @@ pub fn password_sign_in(
     connection: &Connection,
     open: bool,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    let message = "auth.password.enabled: on while OIDC is on";
+    let message = "auth.password.enabled: on while auth.provider signs people in";
     about_sign_in(connection, WarningKind::PasswordSignIn, open, message)
 }
 
-/// Keeps one `oidc_allows_no_one` open exactly while `open`, as [`password_sign_in`] does.
-pub fn oidc_allows_no_one(
+/// Keeps one `provider_allows_no_one` open exactly while `open`, as [`password_sign_in`] does.
+pub fn provider_allows_no_one(
     connection: &Connection,
     open: bool,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    let message = "auth.oidc: allowed_emails and allowed_domains are empty, so nobody can sign in \
-                   with OIDC";
-    about_sign_in(connection, WarningKind::OidcAllowsNoOne, open, message)
+    let message = "auth.allowed_emails and auth.allowed_domains are empty, so auth.provider signs \
+                   nobody in";
+    about_sign_in(connection, WarningKind::ProviderAllowsNoOne, open, message)
 }
 
 fn about_sign_in(

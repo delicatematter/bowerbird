@@ -26,7 +26,7 @@ The Risk column says who can publish it, and how many other crates or packages i
 |---|---|---|---|
 | `anyhow` | Errors with context when a binary starts | A hand-written error type for every startup step | One maintainer (dtolnay), who also writes `serde`. Used everywhere. Pulls in 0 |
 | `argon2` | Hashes passwords | Never write our own password hashing | RustCrypto team. 17 |
-| `aws-lc-rs` | TLS, OIDC signature checks, sealing secrets, signing webhooks | Never write our own cryptography | AWS. C and assembly inside, built from source. 16 |
+| `aws-lc-rs` | TLS, OIDC and proxy signature checks, sealing secrets, signing webhooks | Never write our own cryptography | AWS. C and assembly inside, built from source. 16 |
 | `axum` | The HTTP server | REST, MCP and the UI all sit on it | Tokio team. 63, most shared with `reqwest` |
 | `base64` | Session keys, PKCE, tokens, webhook signatures | Small, but its edge cases sit in sign-in code | Two maintainers. 0 |
 | `flate2` | Gzip answers in the relay, and in tests | Compression is easy to get subtly wrong | Rust project. 6 |

@@ -1,8 +1,8 @@
 // The server's sign-in routes, outside the operations: they work before anyone signs in.
-import { ApiError, authorization, forgetSession, keepSession, refused, sessionEnded, sessionValue } from "./api";
+import { ApiError, ask, authorization, forgetSession, keepSession, refused, sessionEnded, sessionValue, signedInBy } from "./api";
 import { oidcReturn } from "./oidc-return";
 import { redirect } from "./router";
-import type { Agent, Consented, OidcStarted, SessionState, SignedIn, TokenScope } from "./types";
+import type { Agent, Consented, OidcStarted, SessionState, SignedIn, SignedOut, TokenScope } from "./types";
 
 const OIDC = "/auth/oidc";
 const OIDC_CALLBACK = "/auth/oidc/callback";
@@ -22,23 +22,25 @@ export async function session(): Promise<Checked> {
     oidcFailed = e instanceof ApiError ? e.error.message : String(e);
   });
   const sent = sessionValue();
-  const response = await fetch("/auth/session", { headers: authorization() });
+  const response = await ask("/auth/session", { headers: authorization() });
   if (!response.ok) throw new ApiError({ kind: "unavailable", message: response.statusText });
   const state = (await response.json()) as SessionState;
+  signedInBy(state.proxy);
   // Another tab may have signed in while this was in flight.
   if (!state.user && sessionValue() === sent) forgetSession();
+  // The proxy signs in only a request without a Session.
+  if (!state.user && state.proxy && sent) return { ...(await session()), oidcFailed };
   return { ...state, oidcFailed };
 }
 
-async function post<T>(path: string, body?: object): Promise<T | undefined> {
-  const response = await fetch(path, {
+async function post<T>(path: string, body?: object): Promise<T> {
+  const response = await ask(path, {
     method: "POST",
     headers: { "content-type": "application/json", ...authorization() },
     body: body && JSON.stringify(body),
   });
   if (!response.ok) await refused(response);
-  // Sign-out answers with no body.
-  return (await response.json().catch(() => undefined)) as T | undefined;
+  return (await response.json()) as T;
 }
 
 /** For what only a signed-in person sends: a 401 shows sign-in, which comes back to this address. */
@@ -50,7 +52,6 @@ const postSignedIn = <T,>(path: string, body: object) =>
 
 async function signedIn(path: string, body: object): Promise<void> {
   const answer = await post<SignedIn>(path, body);
-  if (!answer) throw new ApiError({ kind: "internal", message: "no session" });
   keepSession(answer.session);
 }
 
@@ -59,14 +60,18 @@ export const setup = (email: string, password: string) => signedIn("/auth/setup"
 
 export const signIn = (email: string, password: string) => signedIn("/auth/sign-in", { email, password });
 
+/** Through a proxy the browser leaves for its sign-out, and this never ends. */
 export async function signOut(): Promise<void> {
-  await post("/auth/sign-out");
+  const { next } = await post<SignedOut>("/auth/sign-out");
   forgetSession();
+  if (!next) return;
+  location.assign(next);
+  await new Promise(() => undefined);
 }
 
 /** Off to the provider, which sends the browser back to the sign-in page with `code` and `state`. */
 export async function startOidc(): Promise<void> {
-  const started = await fetch(OIDC);
+  const started = await ask(OIDC);
   if (!started.ok) throw new ApiError({ kind: "unavailable", message: started.statusText });
   const { url, pending } = (await started.json()) as OidcStarted;
   sessionStorage.setItem(OIDC_PENDING, pending);
@@ -93,14 +98,11 @@ async function finishOidc(): Promise<void> {
 
 /** The agent an MCP login request (`/authorize`'s query string) is for. */
 export async function agent(request: string): Promise<Agent> {
-  const answer = await postSignedIn<Agent>("/auth/authorize", { request });
-  if (!answer) throw new ApiError({ kind: "internal", message: "no agent" });
-  return answer;
+  return postSignedIn<Agent>("/auth/authorize", { request });
 }
 
 /** Allow with these scopes, or Deny with none; then the browser goes back to the agent. */
 export async function consent(request: string, allow: boolean, scopes: TokenScope[]): Promise<void> {
   const answer = await postSignedIn<Consented>("/auth/consent", { request, allow, scopes });
-  if (!answer) throw new ApiError({ kind: "internal", message: "no redirect" });
   location.assign(answer.redirect);
 }

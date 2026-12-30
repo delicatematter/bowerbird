@@ -290,7 +290,7 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 - Automated patching: updates are opened, tested and merged by a bot, and go out with the next daily release.
 - No anonymous access: every page and every API call needs a sign-in. The one exception is a new install, where the first person to open it creates the first user. An agent gets its own token, which a signed-in person must allow.
 - A token has scopes: `read`, `request`, `manage`, `delete` and `metrics`. You tick them when an agent signs in, and can change them at any time. An agent that lacks one is refused. Scopes are for tokens; every person you add can do everything.
-- Sign in with a password or through OIDC.
+- Sign in with a password, through OIDC, or through the proxy in front of Bowerbird: [Google IAP](docs/sign-in/google-iap.md), [Cloudflare Access](docs/sign-in/cloudflare-access.md), [Pomerium](docs/sign-in/pomerium.md) or an [AWS load balancer](docs/sign-in/aws.md).
 - Bowerbird checks that a file it places is a video. It does not check the picture, subtitles and fonts inside, which your player opens. Keep Plex, Jellyfin and your other players updated.
 - Secrets are encrypted before they are stored and are never shown again.
 - HTTPS is built in. It is off until you give Bowerbird your certificate files, and it follows them when another tool renews them.

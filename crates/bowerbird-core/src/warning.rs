@@ -195,14 +195,14 @@ text_enum! {
         /// one per Media path, checked at start, after a save and after a scan. It takes no
         /// answer: a check that no longer finds it closes it.
         SavePathOverlap = "save_path_overlap",
-        /// OIDC runs and a password still signs in (`auth.password.enabled`): one at a time.
-        /// It takes no answer and stays dismissed once dismissed: password sign-in off, or OIDC
-        /// gone, closes it.
+        /// `auth.provider` runs and a password still signs in (`auth.password.enabled`): one at a time.
+        /// It takes no answer and stays dismissed once dismissed: password sign-in off, or no
+        /// provider, closes it.
         PasswordSignIn = "password_sign_in",
-        /// OIDC runs with `allowed_emails` and `allowed_domains` both empty, so nobody signs in
-        /// through it: one at a time. It takes no answer: one of them filled in, or OIDC off,
-        /// closes it.
-        OidcAllowsNoOne = "oidc_allows_no_one",
+        /// `auth.provider` runs with `allowed_emails` and `allowed_domains` both empty, so nobody
+        /// signs in through it: one at a time. It takes no answer: one of them filled in, or no
+        /// provider, closes it.
+        ProviderAllowsNoOne = "provider_allows_no_one" (was "oidc_allows_no_one"),
         /// A setting a feature needs is not set, so the feature is off (`reason`: the setting's
         /// key): one per setting, checked at start and after a save. It takes no answer: the
         /// setting filled in, or the feature turned off, closes it.
@@ -291,7 +291,7 @@ impl WarningKind {
             | Self::RelayTooOld
             | Self::SavePathOverlap
             | Self::PasswordSignIn
-            | Self::OidcAllowsNoOne
+            | Self::ProviderAllowsNoOne
             | Self::SettingNeeded
             | Self::CertificateFailed
             | Self::CertificateEnding

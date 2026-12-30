@@ -4491,6 +4491,8 @@ export type SignInHold = {
   why: HoldWhy;
 };
 
+export type SignInMethod = "password" | "oidc" | "proxy";
+
 /** A sink `serve` runs, and how its sending goes. */
 export type SinkStatus = {
   /** The last event it is done with. */
@@ -6020,7 +6022,7 @@ export type WarningDetail = {
 /** A `warning_` id. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
 
 /** A title's plays, as pages read them. */
 export type WatchData = {
@@ -8700,7 +8702,7 @@ export type UserAddInput = {
   /** Asked for at their first sign-in when left out. */
   display_name?: string | null;
   email: Email;
-  /** Without one the user signs in through OIDC only. */
+  /** Without one the user signs in through the sign-in provider only. */
   password?: string | null;
 };
 
@@ -8763,8 +8765,6 @@ export type WebhookKeyRotateInput = Record<string, never>;
 
 /** What the UI needs before it can show anything. */
 export type SessionState = {
-  /** The bearer session was made by OIDC: only such a one turns password sign-in off. */
-  by_oidc: boolean;
   /** The OIDC provider's name, when OIDC sign-in is on. */
   oidc: string | null;
   /**
@@ -8774,15 +8774,31 @@ export type SessionState = {
   oidc_button: OidcButton;
   /** A password signs in, and may be set (`auth.password.enabled`). */
   password_sign_in: boolean;
-  /** No user exists: only setup, or a first OIDC sign-in, works. */
+  /** The proxy `auth.provider` names, which signs people in without this page. */
+  proxy: string | null;
+  /** Where that proxy serves Bowerbird, when the settings say so. */
+  proxy_address: string | null;
+  /** Why the proxy's sign-in does not sign in here. */
+  proxy_refused: string | null;
+  /** No user exists: only setup, or the provider's first sign-in, works. */
   setup: boolean;
-  /** Who the bearer session signs in as. */
+  /**
+   * How they signed in. Only someone the provider signed in turns password sign-in off, and
+   * only a session made with a password leaves the provider.
+   */
+  signed_in_by: SignInMethod | null;
+  /** Who the bearer session, or without a bearer the proxy, signs in as. */
   user: User | null;
 };
 
 /** The UI keeps `session` in local storage and sends it as `Authorization: Bearer`. */
 export type SignedIn = {
   session: string;
+};
+
+/** Where the browser goes next: the proxy's own sign-out, for someone who came through it. */
+export type SignedOut = {
+  next: string | null;
 };
 
 /** Where to send the browser, and what its page keeps until the provider sends it back. */

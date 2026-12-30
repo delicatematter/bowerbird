@@ -343,7 +343,7 @@ A new tracker with its feed on starts one search of everything missing. A stored
 | A media path taken out of the library item | Its files stay on disk and in the library, but are no longer scanned |
 | The Prowlarr connection deleted | Its trackers and their keys are deleted |
 | A config item set to null | The item is deleted, and so are secrets only it named |
-| `server.mode`, `server.public_url`, `auth.oidc` | A restart about 3 seconds later. Call `system_info` until `started_at` changes. |
+| `server.mode`, `server.public_url`, `auth.provider` and each provider's settings | A restart about 3 seconds later. Call `system_info` until `started_at` changes. |
 
 An agent cannot save `auth.*`, `server.public_url` or `server.custom_certificate`. It cannot start the searches a tuning save offers with `search: true`.
 

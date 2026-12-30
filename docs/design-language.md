@@ -107,7 +107,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `settings-homes.json`. Checked: a top-level key homed on two pages fails, unless design-check's `SPLITS` gives its reason.
 - **61. A settings group is laid out by itself.** Its values start beside its own longest key, never at an x shared with the page. Two rows share a line where the group's widest control leaves room, and one below that.
   Code: `SettingsGroup` (`page-head.tsx`) measures the key; `.settings-form` (`style.css`) sets the columns.
-- **21. A feature that can be off (Password sign-in, OIDC, HTTPS, a tracker's seeding rule) is a section of its own,** with its on/off switch first, keyed `<feature>.enabled`. It has no Remove button. Its other fields are not shown while it is off.
+- **21. A feature that can be off (Password sign-in, HTTPS, a tracker's seeding rule) is a section of its own,** with its on/off switch first, keyed `<feature>.enabled`. It has no Remove button. Its other fields are not shown while it is off.
   Code: `FeatureSwitch` in `SignInMethods`, `Https` (`pages/SettingsBlocks.tsx`) and a tracker's `Seeding` (`pages/TrackerPage.tsx`). Checked but for the tracker's, together with `form_order.rs`, which lists the switches that are no feature: one behavior, with no settings of its own.
 - **14. A control that depends on a feature is drawn disabled** and follows the feature.
   Why it is off stands under it in words. Code: `Checkbox` with `disabled`, `LockedWhy` (`fields.tsx`).
@@ -432,6 +432,7 @@ These break a rule by design, and nothing else may cite them:
 - **Security in Advanced** (D10) shows the archive limits before the tracker list arrives, with a spinner under the two partial limits. When a tracker cross-seeds with Partial, that line goes and what is below moves up once: a line kept there would be empty, and waiting for the list would hold back limits that need no tracker.
 - **HTTPS in Advanced** (D6, rules 34 and 61) keeps the switch beside the longest key the group can show, also while that key is hidden. The switch then stays under the pointer when a press brings the two paths (D10).
 - **Set up with Tailscale** (rules 8 and 30) opens a dialog of five steps from the HTTPS heading. A setup that needs commands on the server cannot be one sentence behind a `?`. The commands are filled in with this install's ids and name.
+- **Sign-in provider** (D6, rules 34 and 61) keeps the menu beside the longest key any provider has, also while that key is hidden. The menu then stays under the pointer when a choice brings other rows (D10).
 - **The folder picker** (D1, rules 32 and 34) cuts a long name in a column, so that three columns fit and every row has one height; the path line, the button and the tooltip have the whole name. An empty folder and a refusal are plain text in their column, since a box would read as a fourth. The path line keeps its room while no folder is selected, so the first click moves no column. A path too long for its line wraps, and what is under it moves.
 - **The cover on the way to the library** (D2, rules 41, 53 and 75) turns the window to the page's black, with a few words and the one emoji of the UI, for at least 2 seconds and until the library is drawn. It replaces the spinner, so nothing half drawn shows while Bowerbird restarts.
 

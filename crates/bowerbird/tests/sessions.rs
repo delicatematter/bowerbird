@@ -111,7 +111,7 @@ impl Bowerbird {
 
     async fn sign_out(&self, session: &str) {
         let (status, body) = self.post("/auth/sign-out", Some(session), json!({})).await;
-        assert_eq!(status, StatusCode::NO_CONTENT, "sign-out: {body}");
+        assert_eq!(status, StatusCode::OK, "sign-out: {body}");
     }
 
     /// How an operation answers a Session.
@@ -504,6 +504,7 @@ async fn the_environment_sets_no_secret_and_one_sealed_before_keeps_working() {
     secrets.set_blocking(&name, &value).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_bowerbird"));
     command.envs([
+        ("BOWERBIRD_AUTH__PROVIDER", "oidc"),
         ("BOWERBIRD_AUTH__OIDC__ISSUER", "http://127.0.0.1:9"),
         ("BOWERBIRD_AUTH__OIDC__CLIENT_ID", "bowerbird"),
         ("BOWERBIRD_TMDB__API_KEY", TYPED),

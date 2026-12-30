@@ -12,7 +12,7 @@ use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
-use bowerbird_auth::{Auth, TokenValue};
+use bowerbird_auth::Auth;
 use bowerbird_core::id::EventId;
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
@@ -85,17 +85,14 @@ async fn open(
     caller: Option<Extension<Caller>>,
     headers: HeaderMap,
 ) -> Response {
-    if let Some(Extension(caller)) = caller
-        && let Err(refused) = bowerbird_http::rest::needs(&caller, TokenScope::Read)
-    {
-        return refused.into_response();
-    }
-    // The auth layer already verified this bearer; the raw value is kept to re-verify it.
-    // Reached only when the router is mounted without that layer.
-    let Some(credential) = bowerbird_http::rest::bearer_token(&headers).map(TokenValue::new) else {
+    // None only when the router is mounted without the auth layer.
+    let Some(Extension(caller)) = caller else {
         let error = OperationError::new(ErrorKind::Unauthenticated, "sign in first");
         return ApiError(error).into_response();
     };
+    if let Err(refused) = bowerbird_http::rest::needs(&caller, TokenScope::Read) {
+        return refused.into_response();
+    }
     let Ok(permit) = Arc::clone(&live.slots).try_acquire_owned() else {
         let error = OperationError::new(ErrorKind::Unavailable, "too many live streams open")
             .with_hint("close other Bowerbird tabs; pages fall back to reading every so often");
@@ -108,7 +105,7 @@ async fn open(
             .map(str::to_owned)
     });
     let (sender, receiver) = mpsc::channel(QUEUE);
-    tokio::spawn(run(live, auth, credential, after, sender, permit));
+    tokio::spawn(run(live, auth, headers, after, sender, permit));
     // Ends when the task drops its sender.
     let stream = futures::stream::unfold(receiver, |mut receiver| async move {
         let message = receiver.recv().await?;
@@ -125,7 +122,7 @@ struct Gone;
 async fn run(
     live: Live,
     auth: Auth,
-    credential: TokenValue,
+    headers: HeaderMap,
     after: Option<String>,
     sender: mpsc::Sender<SseEvent>,
     _permit: OwnedSemaphorePermit,
@@ -175,7 +172,7 @@ async fn run(
                 }
                 _ = tick.tick() => {
                     // The browser's reconnect then gets 401 and goes to Sign-in.
-                    if !still_valid(&auth, &credential).await {
+                    if !still_valid(&auth, &headers).await {
                         return;
                     }
                     break;
@@ -188,9 +185,10 @@ async fn run(
 }
 
 /// Through the same check as every request: signed out, Sessions ended by a new password,
-/// the user removed, a Token revoked, or either expired all end the stream.
-async fn still_valid(auth: &Auth, credential: &TokenValue) -> bool {
-    match auth.verify(credential).await {
+/// the user removed, a Token revoked, or any of them or the proxy's
+/// sign-in expired all end the stream.
+async fn still_valid(auth: &Auth, headers: &HeaderMap) -> bool {
+    match auth.caller(headers).await {
         Ok(caller) => caller.is_some_and(|caller| caller.has(TokenScope::Read)),
         Err(error) => {
             tracing::warn!(%error, "re-checking a live stream's credential");
@@ -326,6 +324,7 @@ mod tests {
     use tower::ServiceExt as _;
 
     use super::*;
+    use bowerbird_auth::TokenValue;
 
     struct Fixture {
         _dir: tempfile::TempDir,
@@ -362,7 +361,12 @@ mod tests {
             .unwrap();
         let bus = EventBus::default();
         let live = Live::new(store.clone(), bus.clone());
-        let router = live.router(auth);
+        let router = live
+            .router(auth.clone())
+            .layer(axum::middleware::from_fn_with_state(
+                auth,
+                bowerbird_auth::authenticate,
+            ));
         Fixture {
             _dir: dir,
             store,

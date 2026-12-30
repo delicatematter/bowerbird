@@ -331,7 +331,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
       <Link to={`/settings/account?key=${PASSWORD_ENABLED}`}>{PASSWORD_SIGN_IN}</Link>
     );
   }
-  if (warning.kind === "oidc_allows_no_one") return <Link to={`/settings/account?key=${ALLOWED_EMAILS}`}>{OIDC_SIGN_IN}</Link>;
+  if (warning.kind === "provider_allows_no_one") return <Link to={`/settings/account?key=${ALLOWED_EMAILS}`}>{PROVIDER_SIGN_IN}</Link>;
   if (isCertificates(warning.kind)) return <Link to={settingPage("server.custom_certificate.enabled")}>{CUSTOM_CERTIFICATE}</Link>;
   if (warning.kind === "setting_needed") return <Link to={settingPage(warning.reason ?? "")}>{neededWords(warning)}</Link>;
   if (warning.kind === "files_copied") return <Link to="/settings/storage">{warning.paths.join(", ")}</Link>;
@@ -346,8 +346,8 @@ const settingPage = (key: string) => `/settings/${homeOf(key) ?? "advanced"}?key
 const isCertificates = (kind: WarningKind) => kind === "certificate_failed" || kind === "certificate_ending";
 const CUSTOM_CERTIFICATE = "Custom certificate";
 
-/** An `oidc_allows_no_one`'s subject. */
-const OIDC_SIGN_IN = "OIDC sign-in";
+/** An `provider_allows_no_one`'s subject. */
+const PROVIDER_SIGN_IN = "Sign-in provider";
 
 /** A `password_sign_in`'s subject: the switch it is about, in words. */
 const PASSWORD_SIGN_IN = "Password sign-in";
@@ -499,7 +499,7 @@ function nextStep(warning: Warning): { label: string; to: string } | undefined {
   if (warning.kind === "client_unavailable" && warning.client === "off") return { label: CLIENT_SET_UP, to: "/settings/downloads" };
   if (warning.kind === "not_imported") return { label: "Import", to: IMPORT_TAB };
   if (warning.kind === "password_sign_in") return { label: "Turn off", to: `/settings/account?key=${PASSWORD_ENABLED}` };
-  if (warning.kind === "oidc_allows_no_one") return { label: "Set allowed emails or domains", to: `/settings/account?key=${ALLOWED_EMAILS}` };
+  if (warning.kind === "provider_allows_no_one") return { label: "Set allowed emails or domains", to: `/settings/account?key=${ALLOWED_EMAILS}` };
   if (warning.kind === "setting_needed") return { label: "Set", to: settingPage(warning.reason ?? "") };
   return undefined;
 }
@@ -704,7 +704,7 @@ function aboutWords(warning: Warning, names: Names, clientName: string): string 
   if (warning.kind === "files_copied") return warning.paths.join(", ");
   if (warning.kind === "not_imported") return notImportedWords(warning);
   if (warning.kind === "password_sign_in") return PASSWORD_SIGN_IN;
-  if (warning.kind === "oidc_allows_no_one") return OIDC_SIGN_IN;
+  if (warning.kind === "provider_allows_no_one") return PROVIDER_SIGN_IN;
   if (warning.indexer_id) return names.tracker(warning.indexer_id);
   return warning.media_path_id ?? "";
 }

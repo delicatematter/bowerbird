@@ -609,7 +609,7 @@ pub(crate) mod tests {
 
         let mut stream = open_live(&router, signed_out).await;
         let (status, body) = send(&router, post("/auth/sign-out", signed_out, json!({}))).await;
-        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(status, StatusCode::OK, "{body}");
         assert!(ends_within(&mut stream, tick).await, "signed out");
 
         let (status, body) = send(&router, operation("token_list", Some(&kept))).await;

@@ -43,7 +43,7 @@ The error lists every one, with its file or variable and the known key it resemb
 ### A setting that is only missing never stops the start
 **Chose:** `SettingsSection::needs` lists what each feature that is on lacks. A start goes on with the feature off, and a `setting_needed` warning names each key. A save that adds a need is refused; one there before refuses no save about something else. `validate` holds only what a value may be, and still stops a start.
 **Over:** refusing the start, as `validate` does.
-**Because:** a save is checked with the environment. Once the environment that set `auth.oidc.issuer` is gone, the file alone lacks it, and no page is up to fix it on. The cost: whatever reads a section must keep a feature with a need off. `Auth::password_sign_in` lets a password in while OIDC does not run, and `Prowlarr::refresh` removes no tracker over half a connection.
+**Because:** a save is checked with the environment. Once the environment that set `auth.oidc.issuer` is gone, the file alone lacks it, and no page is up to fix it on. The cost: whatever reads a section must keep a feature with a need off. `Auth::password_sign_in` lets a password in while the sign-in provider does not run, and `Prowlarr::refresh` removes no tracker over half a connection.
 
 ### The environment sets no secret field
 **Chose:** a variable for a secret field, alone or inside a group set whole, is left out at start. It gives one WARN line and an `unknown_key` warning, both naming only the key (`environment: <key>`). A secret field is never pinned, even inside a pinned group, so the page can always fill it.
@@ -101,7 +101,7 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** a person looks for a setting by where it is shown and what it does.
 
 ### An on/off setting that names a feature is `enabled`
-**Chose:** `tracker.enabled`, `server.metrics.enabled`, `auth.oidc.enabled`, and `enabled` on a schedule. A key that itself says what is done stays as it is: `tracker.check_new_releases`, `storage.allow_unchecked_files`.
+**Chose:** `tracker.enabled`, `server.metrics.enabled`, `auth.password.enabled`, and `enabled` on a schedule. A key that itself says what is done stays as it is: `tracker.check_new_releases`, `storage.allow_unchecked_files`.
 **Over:** `on`; the feature's bare name as the switch.
 **Because:** a person who learned one switch knows them all.
 
@@ -217,7 +217,12 @@ These keys need a restart or are pinned:
 |---|---|---|
 | `server.mode` | restart | Shadow is read once at start |
 | `server.listen` | next start; pinned | could leave no way in |
+| `auth.aws` | restart | Built once at start |
+| `auth.cloudflare_access` | restart | Built once at start |
+| `auth.google_iap` | restart | Built once at start |
 | `auth.oidc` | restart | Built once at start |
+| `auth.pomerium` | restart | Built once at start |
+| `auth.provider` | restart | Built once at start |
 | `server.public_url` | restart | Built once at start |
 
 ### A restart waits 3 seconds and the server counts it

@@ -100,6 +100,13 @@ test("the address and the certificate's files are judged together: an edit of on
   assert.ok(!mayAnswer("server.public_url", "server.log_level"));
 });
 
+test("who may sign in is judged together: a domain answers the refusal of the emails", () => {
+  assert.ok(mayAnswer("auth.allowed_domains", "auth.allowed_emails"));
+  assert.ok(mayAnswer("auth.password.enabled", "auth.pomerium.url"));
+  assert.ok(!mayAnswer("server.log_level", "auth.allowed_emails"));
+  assert.ok(!mayAnswer("auth.allowed_emails", "server.public_url"));
+});
+
 test("a level's size and a profile's tolerance that are no number are refused", () => {
   const profiles = { mine: { tolerance: "abc", levels: [{ resolution: "1080p", max: "abc" }] } } as unknown as Draft["profiles"];
   assert.deepEqual(levelRefusals({ ...draft, profiles }), { "profile/mine/tolerance": A_NUMBER, "profile/mine/levels.0.max": A_NUMBER });

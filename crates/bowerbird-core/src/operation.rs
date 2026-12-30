@@ -31,6 +31,8 @@ pub enum Caller {
     User(UserId),
     /// Signed in through a Session made by OIDC.
     OidcUser(UserId),
+    /// Signed in at the proxy `auth.provider` names.
+    ProxyUser(UserId),
     /// Signed in through one of the User's Tokens: an agent, named by the Token.
     Token {
         user: UserId,
@@ -44,7 +46,7 @@ pub enum Caller {
 impl fmt::Display for Caller {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::User(id) | Self::OidcUser(id) => write!(f, "{id}"),
+            Self::User(id) | Self::OidcUser(id) | Self::ProxyUser(id) => write!(f, "{id}"),
             Self::Token { token, .. } => write!(f, "{token}"),
         }
     }
@@ -54,14 +56,17 @@ impl Caller {
     /// The User signed in, by a Session or a Token.
     pub fn user_id(&self) -> &UserId {
         match self {
-            Self::User(user) | Self::OidcUser(user) | Self::Token { user, .. } => user,
+            Self::User(user)
+            | Self::OidcUser(user)
+            | Self::ProxyUser(user)
+            | Self::Token { user, .. } => user,
         }
     }
 
     /// Signed in themselves. A Token's call is an agent's.
     pub fn is_person(&self) -> bool {
         match self {
-            Self::User(_) | Self::OidcUser(_) => true,
+            Self::User(_) | Self::OidcUser(_) | Self::ProxyUser(_) => true,
             Self::Token { .. } => false,
         }
     }
@@ -69,7 +74,9 @@ impl Caller {
     /// What the caller may do. A person's sign-in carries every scope, always.
     pub fn scopes(&self) -> BTreeSet<TokenScope> {
         match self {
-            Self::User(_) | Self::OidcUser(_) => TokenScope::ALL.iter().copied().collect(),
+            Self::User(_) | Self::OidcUser(_) | Self::ProxyUser(_) => {
+                TokenScope::ALL.iter().copied().collect()
+            }
             Self::Token { scopes, .. } => scopes.clone(),
         }
     }

@@ -448,7 +448,7 @@ pub enum Event {
         /// What Activity called them: their display name, else their email.
         user_name: String,
     },
-    /// `user_add` added a user, or OIDC did at their first sign-in: then `by` is that user.
+    /// `user_add` added a user, or the sign-in provider did at their first sign-in: then `by` is that user.
     #[serde(rename = "user.added")]
     UserAdded {
         /// The caller, as `Caller` displays.

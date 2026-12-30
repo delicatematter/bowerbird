@@ -666,7 +666,7 @@ fn app(
             save_path_overlap::joint_check(library_config.clone()),
             adapter_save::joint_check(Arc::clone(&saving)),
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
-            password_sign_in::joint_check(),
+            password_sign_in::joint_check(auth.clone()),
             custom_certificate::joint_check(),
             naming_save::joint_check(),
             schedule_work::prowlarr_saved(prowlarr, schedules.clone()),

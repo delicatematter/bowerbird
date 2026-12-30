@@ -120,6 +120,8 @@ export function useLocation(): { path: string; query: URLSearchParams; popped: b
     };
     window.addEventListener("popstate", back);
     window.addEventListener(CHANGE, update);
+    // An effect that ran before this one may have redirected already.
+    update();
     return () => {
       window.removeEventListener("popstate", back);
       window.removeEventListener(CHANGE, update);

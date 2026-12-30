@@ -115,21 +115,22 @@ mod tests {
     #[tokio::test]
     async fn a_start_goes_on_without_a_setting_a_feature_needs_and_names_it() {
         const ISSUER: &str = "issuer: 'https://id.example.com'";
-        let oidc = |inner: &str| format!("{NAMED}auth: {{oidc: {{{inner}}}}}\n");
-        let cases: [(&str, String, &[&str]); 12] = [
+        let oidc = |inner: &str| format!("{NAMED}auth: {{provider: oidc, oidc: {{{inner}}}}}\n");
+        let proxy = |name: &str| format!("auth: {{provider: {name}}}\n");
+        let cases: [(&str, String, &[&str]); 16] = [
             (
                 "OIDC off, as the page wrote it",
-                oidc("enabled: false, allowed_emails: [], allowed_domains: [], provider_name: Google"),
+                format!("{NAMED}auth: {{oidc: {{provider_name: Google}}}}\n"),
                 &[],
             ),
             (
                 "OIDC off, no DNS name",
-                "auth: {oidc: {enabled: false}}\n".to_owned(),
+                "auth: {oidc: {provider_name: Google}}\n".to_owned(),
                 &[],
             ),
             (
                 "OIDC on, empty",
-                oidc("enabled: true"),
+                format!("{NAMED}auth: {{provider: oidc}}\n"),
                 &["auth.oidc.client_id", "auth.oidc.issuer"],
             ),
             (
@@ -144,13 +145,25 @@ mod tests {
             ),
             (
                 "OIDC on, no DNS name",
-                format!("auth: {{oidc: {{{ISSUER}, client_id: c}}}}\n"),
+                format!("auth: {{provider: oidc, oidc: {{{ISSUER}, client_id: c}}}}\n"),
                 &["server.public_url"],
             ),
             (
+                "Google IAP, empty",
+                proxy("google_iap"),
+                &["auth.google_iap.audience"],
+            ),
+            (
+                "Cloudflare Access, empty",
+                proxy("cloudflare_access"),
+                &["auth.cloudflare_access.audience", "auth.cloudflare_access.team"],
+            ),
+            ("Pomerium, empty", proxy("pomerium"), &["auth.pomerium.url"]),
+            ("AWS, empty", proxy("aws"), &["auth.aws.load_balancer"]),
+            (
                 "both sign-ins off",
                 "auth: {password: {enabled: false}}\n".to_owned(),
-                &["auth.oidc.enabled"],
+                &["auth.provider"],
             ),
             (
                 "Custom certificate on, no DNS name",
@@ -188,7 +201,7 @@ mod tests {
                 Ok(app) => app,
                 Err(error) => panic!("{case}: {error:#}"),
             };
-            assert!(!app.auth.oidc_running(), "{case}");
+            assert!(!app.auth.provider_running(), "{case}");
             assert!(app.auth.password_sign_in(), "{case}");
             assert_eq!(needed(&app).await, keys, "{case}");
             let other = json!({"values": {"server.log_level": "debug"}});
@@ -201,19 +214,19 @@ mod tests {
     #[tokio::test]
     async fn a_save_completes_or_clears_an_oidc_block_that_lacks_a_setting() {
         let whole = json!({"values": {
-            "auth.oidc.enabled": true,
+            "auth.provider": "oidc",
             "auth.oidc.issuer": "https://id.example.com",
             "auth.oidc.client_id": "c",
-            "auth.oidc.allowed_domains": ["example.com"],
+            "auth.allowed_domains": ["example.com"],
         }});
-        for enabled in [false, true] {
+        for provider in ["none", "oidc"] {
             let file = format!(
-                "{NAMED}auth: {{oidc: {{enabled: {enabled}, allowed_domains: [example.com]}}}}\n"
+                "{NAMED}auth: {{provider: {provider}, allowed_domains: [example.com], oidc: {{provider_name: Google}}}}\n"
             );
             let dir = tempfile::tempdir().expect("temp dir");
             let app = started_on(dir.path(), &file).expect("starts");
-            if !enabled {
-                let on = json!({"values": {"auth.oidc.enabled": true}});
+            if provider == "none" {
+                let on = json!({"values": {"auth.provider": "oidc"}});
                 assert_eq!(
                     save(&app, on).await,
                     ["auth.oidc.issuer", "auth.oidc.client_id"]
@@ -223,12 +236,15 @@ mod tests {
             assert_eq!(needed(&app).await, [""; 0], "the save closes them");
             drop(app);
             let app = crate::app_in(dir.path());
-            assert!(app.auth.oidc_running(), "from enabled: {enabled}");
+            assert!(app.auth.provider_running(), "from provider: {provider}");
             drop(app);
 
             let dir = tempfile::tempdir().expect("temp dir");
             let app = started_on(dir.path(), &file).expect("starts");
-            assert_eq!(save(&app, json!({"reset": ["auth.oidc"]})).await, [""; 0]);
+            assert_eq!(
+                save(&app, json!({"reset": ["auth.provider"]})).await,
+                [""; 0]
+            );
             assert_eq!(needed(&app).await, [""; 0]);
         }
     }

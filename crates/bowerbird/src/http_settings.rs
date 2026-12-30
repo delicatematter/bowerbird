@@ -16,7 +16,7 @@ pub struct HttpSettings {
     ///
     /// The whole answer has to be in by then. It holds for trackers, torrent files, Prowlarr, Radarr, Sonarr, the
     /// download client, metadata sources, media servers and lists. Webhooks and
-    /// opening a connection have 10 seconds, and OIDC and an agent's sign-in 15.
+    /// opening a connection have 10 seconds, and a sign-in provider and an agent's sign-in 15.
     #[schemars(extend("minimum" = SHORTEST, "maximum" = LONGEST))]
     pub request_timeout: Span,
 }
