@@ -10,11 +10,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use bowerbird_core::PartState;
 use bowerbird_core::fake::{FakeFeed, torrent_of_files};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
+use bowerbird_core::{PartState, Release};
 use bowerbird_files::placer::FilePlacer;
-use common::{DAY, Rig, Saving, World, hd, release_from};
+use common::{DAY, Rig, Saving, World, hd};
 use serde_json::json;
 
 const SWITCH: &str = "security.refuse_programs.enabled";
@@ -22,6 +22,14 @@ const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 const EXE: &[u8] = b"MZ";
 const NAME: &str = "Dune.2021.1080p.BluRay.x264-SPARKS";
 const OTHER: &str = "Dune.2021.1080p.BluRay.x264-OTHER";
+
+/// Its files are of any size.
+fn release(name: &str) -> Release {
+    Release {
+        bytes: None,
+        ..common::release_from("fake", name)
+    }
+}
 
 fn id(n: u32) -> ClientDownloadId {
     ClientDownloadId::new(format!("fake-{n}"))
@@ -37,10 +45,7 @@ struct Hunt {
 fn hunt(refuses: bool) -> Hunt {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     world.storage.allow_unchecked_files = false;
-    let feed = FakeFeed::finding(vec![
-        release_from("fake", NAME),
-        release_from("fake", OTHER),
-    ]);
+    let feed = FakeFeed::finding(vec![release(NAME), release(OTHER)]);
     let mut rig = Rig::with(world, hd(), |plugins| {
         plugins.indexers = common::indexers(vec![("fake", feed.clone())]);
         plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
@@ -228,10 +233,7 @@ async fn a_program_refuses_a_torrent_only_while_the_switch_is_on() {
 async fn only_the_refused_download_is_removed() {
     let h = hunt(false);
     let heron = "Heron.2021.1080p.BluRay.x264-SPARKS";
-    h.feed.find(vec![
-        release_from("fake", heron),
-        release_from("fake", NAME),
-    ]);
+    h.feed.find(vec![release(heron), release(NAME)]);
     let both = zip_of(&[("sparks-heron.avi", FILM), ("setup.exe", EXE)]);
     h.ask("Heron", heron, false).await;
     h.complete(

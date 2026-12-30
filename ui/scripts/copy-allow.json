@@ -383,5 +383,10 @@
     "file": "src/hints.ts",
     "text": "A webhook is not tried again past this long after its first try: only that one is dropped as Failed, its automation stays on, and 0 means one try.",
     "reason": "What is dropped and what stays on, and that 0 is not \"no limit\": each was misread without it."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "A torrent larger than its listed size by more than this is refused.",
+    "reason": "The label names no torrent and no effect: a percent could be read as smaller or larger, and as a warning."
   }
 ]

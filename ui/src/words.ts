@@ -825,6 +825,7 @@ const REFUSAL_WORDS: Partial<Record<RefusalCause, string>> = {
   no_video: "No video",
   not_media: "No video",
   holds_program: "Holds a program",
+  larger_than_listed: "Larger than listed",
   canceled: "Canceled",
 };
 

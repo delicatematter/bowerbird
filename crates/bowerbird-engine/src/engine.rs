@@ -1418,8 +1418,8 @@ impl Engine {
         })
     }
 
-    /// What the Downloads underway still take.
-    pub(crate) async fn claims(&self) -> Claims {
+    /// What the Downloads underway still take, that of the Job `except` left out.
+    pub(crate) async fn claims(&self, except: Option<&JobId>) -> Claims {
         let mut claims = Claims::default();
         let underway = self.inner.store.call(|c| job::underway(c)).await;
         let underway = underway.unwrap_or_else(|error| {
@@ -1427,6 +1427,9 @@ impl Engine {
             Vec::new()
         });
         for one in underway {
+            if except == Some(&one.job_id) {
+                continue;
+            }
             if let Some(route) = self.route(&one.title).await {
                 claims.add(route, one.bytes, one.left);
             }
@@ -1434,17 +1437,17 @@ impl Engine {
         claims
     }
 
-    /// Whether `release` has room beside `claims`: counted as a copy where it is not known how
-    /// files are placed. One of no known size fits.
+    /// Whether a Release of `bytes`, `done` of them downloaded, has room beside `claims`: counted
+    /// as a copy where it is not known how files are placed. One of no known size fits.
     pub(crate) async fn room_for(
         &self,
         title: &Title,
-        release: &Release,
+        (bytes, done): (Option<u64>, u64),
         claims: Arc<Claims>,
     ) -> Room {
         /// A hung mount never holds up the worker's round.
         const WAIT: Duration = Duration::from_secs(2);
-        let Some(bytes) = release.bytes else {
+        let Some(bytes) = bytes else {
             return Room::Fits;
         };
         let Some(route) = self.route(title).await else {
@@ -1460,7 +1463,8 @@ impl Engine {
                 let free = placer.free_bytes(dir)?;
                 Some(free.saturating_sub(claims.at(dir, shares)))
             };
-            Some((shares(&folder, &path), (left(&folder)?, left(&path)?)))
+            let downloads = left(&folder)?.saturating_add(done);
+            Some((shares(&folder, &path), (downloads, left(&path)?)))
         });
         match tokio::time::timeout(WAIT, read).await {
             Ok(Ok(Some((shares, all)))) => match room_short(bytes, placed, shares, all) {
@@ -1497,14 +1501,14 @@ impl Engine {
         let mut go_on = Vec::new();
         let mut claims = Arc::default();
         if !waiting.is_empty() {
-            claims = Arc::new(self.claims().await);
+            claims = Arc::new(self.claims(None).await);
         }
         for waits in waiting {
-            let room = self.room_for(&waits.title, &waits.release, claims.clone());
+            let room = self.room_for(&waits.title, (waits.bytes, 0), claims.clone());
             match room.await {
                 Room::Fits => {
                     // The next one has what this one leaves.
-                    if let Some(bytes) = waits.release.bytes
+                    if let Some(bytes) = waits.bytes
                         && let Some(route) = self.route(&waits.title).await
                     {
                         let mut more = Claims(claims.0.clone());
@@ -5921,23 +5925,14 @@ impl Engine {
             *self.inner.folder_refused.lock().await = Some(why);
             return None;
         }
-        let claims = Arc::new(self.claims().await);
-        if let Room::Short(short) = self.room_for(title, release, claims).await {
-            self.media_path_full(&short.media_path_id, short.needs, true)
-                .await;
-            let reason = short.reason();
-            let mut step =
-                NewStepResult::new(Stage::Fetch, "room", StepOutcome::Ok, reason.clone());
-            step.release_name = Some(release.name.clone());
-            return Some(Transition {
-                no_room: Some(reason),
-                ..ended(
-                    Stage::Fetch,
-                    JobState::Running,
-                    PartState::Searching,
-                    vec![step],
-                )
-            });
+        let (title_id, of) = (title.id.clone(), release.clone());
+        let bytes = (self.inner.store)
+            .call(move |c| same_file::own_bytes(c, &title_id, &of))
+            .await
+            .inspect_err(|error| tracing::error!(%error, "reading a torrent's size; retrying"))
+            .ok()?;
+        if let Some(waits) = self.waits_for_room(job, title, release, (bytes, 0)).await {
+            return Some(waits);
         }
         let indexer_id = &release.indexer_id;
         if self.turning_down_links(indexer_id).await {
@@ -6000,6 +5995,7 @@ impl Engine {
             _ => None,
         };
         let read_at_fetch = read_now.is_some();
+        let own_bytes = read_now.as_deref().map(same_file::total);
         let mut narrower = None;
         if let Some(files) = &read_now {
             self.keep_file_list(title, release, files.clone()).await;
@@ -6026,7 +6022,7 @@ impl Engine {
             _ => read_now,
         };
         if let Some(files) = &listed
-            && let Some(refusing) = self.not_media(held, files)
+            && let Some(refusing) = self.not_as_listed(job, held, release, files)
         {
             self.indexer_worked(indexer_id, Worked::Link, now).await;
             return self.refuse(job, title, held, release, refusing).await;
@@ -6045,6 +6041,12 @@ impl Engine {
             },
             None => None,
         };
+        if own_bytes.is_some()
+            && let Some(waits) = (self.waits_for_room(job, title, release, (own_bytes, 0))).await
+        {
+            self.indexer_worked(indexer_id, Worked::Link, now).await;
+            return Some(waits);
+        }
         let (held, mut steps, parts) = match &holds_others {
             Some((parts, step)) => (
                 parts.as_slice(),
@@ -6359,15 +6361,7 @@ impl Engine {
                         let listed = if running.listed.as_ref() == Some(id) {
                             FileList::Holds
                         } else {
-                            // As a torrent file lists them.
-                            let kept = (files.iter())
-                                .map(|file| DownloadFile {
-                                    path: (file.path.strip_prefix(&save_path))
-                                        .unwrap_or(&file.path)
-                                        .to_owned(),
-                                    bytes: file.bytes,
-                                })
-                                .collect();
+                            let kept = as_listed(&save_path, &files);
                             self.keep_file_list(title, release, kept).await;
                             self.file_list(job, title, held, release, &files, now)
                                 .await?
@@ -6415,9 +6409,10 @@ impl Engine {
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => {
                 let must_finish = self.must_finish(release, &status.figures);
                 if must_finish.is_none()
-                    && let Some(refusing) = self.running_not_media(running, held, id).await
+                    && let Some(let_go) =
+                        (self.running_list(running, title, held, release, &status)).await
                 {
-                    return self.refuse(job, title, held, release, refusing).await;
+                    return Some(let_go);
                 }
                 if must_finish.is_none()
                     && let Some(stuck) = stuck.filter(|stuck| stuck.up)
@@ -6460,34 +6455,110 @@ impl Engine {
         (!media).then(|| refusing(Stage::Fetch, held, refused, Vec::new()))
     }
 
-    /// [`Engine::not_media`] of a running Download whose torrent file was not read before it was
-    /// added. Asks the client each round until it knows the files.
-    async fn running_not_media(
+    /// [`Engine::not_media`], or the Refusal of one not yet downloaded that is far larger than
+    /// listed. A person who picked it chose it over its size, so then only the room for it counts.
+    fn not_as_listed(
+        &self,
+        job: &Job,
+        held: &[Part],
+        release: &Release,
+        files: &[DownloadFile],
+    ) -> Option<Refusing> {
+        if let Some(refusing) = self.not_media(held, files) {
+            return Some(refusing);
+        }
+        let (listed, bytes) = (release.bytes, same_file::total(files));
+        let reason = (self.inner.security.get()).larger_than_listed(listed, bytes);
+        let refused = (
+            RefusalCause::LargerThanListed,
+            reason.filter(|_| !job.picked)?,
+        );
+        Some(refusing(Stage::Fetch, held, refused, Vec::new()))
+    }
+
+    /// The Job waiting at Fetch, when its Media path has no room for `release` of this size: all
+    /// its bytes, and those downloaded.
+    async fn waits_for_room(
+        &self,
+        job: &Job,
+        title: &Title,
+        release: &Release,
+        size: (Option<u64>, u64),
+    ) -> Option<Transition> {
+        let claims = Arc::new(self.claims(Some(&job.id)).await);
+        let Room::Short(short) = self.room_for(title, size, claims).await else {
+            return None;
+        };
+        self.media_path_full(&short.media_path_id, short.needs, true)
+            .await;
+        let reason = short.reason();
+        let mut step = NewStepResult::new(Stage::Fetch, "room", StepOutcome::Ok, reason.clone());
+        step.release_name = Some(release.name.clone());
+        Some(Transition {
+            no_room: Some(reason),
+            ..ended(
+                Stage::Fetch,
+                JobState::Running,
+                PartState::Searching,
+                vec![step],
+            )
+        })
+    }
+
+    /// What the files of a running Download make of it, when its torrent file was not read before
+    /// it was added: refused by [`Engine::not_as_listed`], or let go of until there is room. Asks
+    /// the client each round until it knows the files.
+    async fn running_list(
         &self,
         running: &JobRow,
+        title: &Title,
         held: &[Part],
-        id: &ClientDownloadId,
-    ) -> Option<Refusing> {
-        let job_id = &running.job.id;
+        release: &Release,
+        status: &ClientDownload,
+    ) -> Option<Transition> {
+        let (job, id) = (&running.job, &status.client_download_id);
+        let job_id = &job.id;
         if running.listed.as_ref() == Some(id)
             || self.inner.lists_read.lock().await.get(job_id) == Some(id)
         {
             return None;
         }
         // A client that does not answer is asked again next round.
-        let files = self.files(Stage::Fetch, id).await.ok()??.files;
+        let DownloadFiles { save_path, files } = self.files(Stage::Fetch, id).await.ok()??;
         if files.is_empty() {
             return None;
         }
-        let refusing = self.not_media(held, &files);
-        if refusing.is_none() {
+        if let Some(refusing) = self.not_as_listed(job, held, release, &files) {
+            let refusing = Refusing {
+                remove_now: true,
+                ..refusing
+            };
+            return self.refuse(job, title, held, release, refusing).await;
+        }
+        // Once for each torrent: with its list kept, Fetch looks for room for all of it. Asked
+        // again after a restart, space the client set aside for it would read as taken.
+        let mut waits = None;
+        if self.kept_file_list(title, release).await?.is_none() {
+            let bytes = same_file::total(&files);
+            if release.bytes.is_none_or(|listed| bytes > listed) {
+                let size = (Some(bytes), status.figures.bytes_done.unwrap_or(0));
+                waits = self.waits_for_room(job, title, release, size).await;
+            }
+            if let Some(waits) = &mut waits {
+                // With the client away, looked at again next round.
+                let let_go = self.let_go_refused(job, release, false, Stage::Fetch).await;
+                waits.steps.splice(0..0, let_go.ok()?.step);
+                waits.let_go = true;
+                self.inner.stuck.lock().await.remove(id);
+            }
+            let kept = as_listed(&save_path, &files);
+            self.keep_file_list(title, release, kept).await;
+        }
+        if waits.is_none() {
             let mut read = self.inner.lists_read.lock().await;
             read.insert(job_id.clone(), id.clone());
         }
-        refusing.map(|refusing| Refusing {
-            remove_now: true,
-            ..refusing
-        })
+        waits
     }
 
     /// The share its Tracker makes the Download of `release` finish from, once past it.
@@ -12448,11 +12519,23 @@ fn ended_on(stop: Stop) -> Transition {
     )
 }
 
+/// A Download's files as its torrent file lists them.
+fn as_listed(save_path: &Path, files: &[DownloadFile]) -> Vec<DownloadFile> {
+    (files.iter())
+        .map(|file| DownloadFile {
+            path: (file.path.strip_prefix(save_path))
+                .unwrap_or(&file.path)
+                .to_owned(),
+            bytes: file.bytes,
+        })
+        .collect()
+}
+
 /// Why a finished Download is not what its Release said: far smaller. Indexers round and
 /// some count extras, so only a quarter or less counts.
 fn short_of(release: &Release, files: &[DownloadFile]) -> Option<String> {
     let said = release.bytes?;
-    let got = (files.iter()).fold(0u64, |sum, file| sum.saturating_add(file.bytes));
+    let got = same_file::total(files);
     (got.saturating_mul(4) < said)
         .then(|| format!("{} of {}", Size::measured(got), Size::measured(said)))
 }

@@ -296,9 +296,9 @@ impl Engine {
             .await?;
         let mut full: Vec<(PathBuf, CleanupReason)> = Vec::new();
         if !waiting.is_empty() {
-            let claims = Arc::new(self.claims().await);
+            let claims = Arc::new(self.claims(None).await);
             for waits in waiting {
-                let room = self.room_for(&waits.title, &waits.release, claims.clone());
+                let room = self.room_for(&waits.title, (waits.bytes, 0), claims.clone());
                 if let Room::Short(no_room) = room.await {
                     let folders = no_room.folders.into_iter();
                     full.extend(folders.map(|at| (at, CleanupReason::NoRoomForDownload)));

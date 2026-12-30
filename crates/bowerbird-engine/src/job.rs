@@ -34,7 +34,7 @@ use crate::decide::{self, Holder};
 use crate::pacing::{Asks, PastJob};
 use crate::partial::SeedFolder;
 use crate::refusal::{self, NewRefusal};
-use crate::same_file::PlacedFrom;
+use crate::same_file::{self, PlacedFrom};
 use crate::task::Owed;
 
 pub const TABLES: Tables = Tables {
@@ -2322,6 +2322,7 @@ fn unplaced_parts(
 /// A Download the client has for a running Job, whose files are not placed yet.
 #[derive(Debug, Clone)]
 pub(crate) struct Underway {
+    pub job_id: JobId,
     pub title: Title,
     pub bytes: u64,
     /// Of `bytes`, those still to be downloaded.
@@ -2340,12 +2341,17 @@ pub(crate) fn underway(connection: &Connection) -> Result<Vec<Underway>, StoreEr
             .filter(|progress| progress.client_download_id == id)
             .map(|progress| progress.figures);
         let size = said.as_ref().and_then(|figures| figures.bytes);
-        let Some(bytes) = size.or(row.release.and_then(|release| release.bytes)) else {
+        let size = match (size, &row.release) {
+            (None, Some(release)) => same_file::own_bytes(connection, &job.title_id, release)?,
+            (size, _) => size,
+        };
+        let Some(bytes) = size else {
             continue;
         };
         let done = said.and_then(|figures| figures.bytes_done).unwrap_or(0);
         found.push(Underway {
             title: want::title(connection, &job.title_id)?,
+            job_id: job.id,
             bytes,
             left: match job.stage {
                 Stage::Fetch => bytes.saturating_sub(done),
@@ -2361,7 +2367,8 @@ pub(crate) fn underway(connection: &Connection) -> Result<Vec<Underway>, StoreEr
 pub(crate) struct WaitsForRoom {
     pub job_id: JobId,
     pub title: Title,
-    pub release: Release,
+    /// What its Release takes; `None` when that is not known.
+    pub bytes: Option<u64>,
 }
 
 pub(crate) fn waiting_for_room(connection: &Connection) -> Result<Vec<WaitsForRoom>, StoreError> {
@@ -2370,8 +2377,8 @@ pub(crate) fn waiting_for_room(connection: &Connection) -> Result<Vec<WaitsForRo
         if let Some(release) = row.release.filter(|_| row.job.no_room.is_some()) {
             waiting.push(WaitsForRoom {
                 title: want::title(connection, &row.job.title_id)?,
+                bytes: same_file::own_bytes(connection, &row.job.title_id, &release)?,
                 job_id: row.job.id,
-                release,
             });
         }
     }

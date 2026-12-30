@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bowerbird_core::LibraryPath;
-use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource, torrent_of_files};
 use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFigures, DownloadFile, DownloadState, Placed,
@@ -764,6 +764,136 @@ async fn a_release_with_no_room_waits_until_there_is() {
         rig.engine.follow_room().await.unwrap();
         rig.tick().await;
         assert_eq!(rig.taken().len(), 1, "{case}: it starts");
+    }
+}
+
+/// 5.49: once a torrent's own size is known, it needs room for that and not for the size listed.
+/// Known from its torrent file, it is not added; a magnet leaves the client. Its link is asked for
+/// once before the wait and once after it.
+#[tokio::test]
+async fn a_torrent_needs_room_for_its_own_size_once_that_is_known() {
+    let name = "Dune.2021.1080p.WEB-DL-GROUP";
+    // The torrent keeps its id when it is added again.
+    let id = ClientDownloadId::new("fake-1");
+    for magnet in [false, true] {
+        for (case, listed, holds) in [
+            ("larger than listed", Some(10), 12),
+            ("no size listed", None, 12),
+        ] {
+            let case = format!("{case}, magnet {magnet}");
+            let release = Release {
+                bytes: listed,
+                ..release_from("tracker", name)
+            };
+            let tracker = FakeFeed::finding(vec![release]);
+            if !magnet {
+                let torrent = torrent_of_files(name, &[("a.mkv", &vec![0; holds])], 16_384);
+                let mut torrents = tracker.torrents.lock().unwrap();
+                torrents.insert(name.to_owned(), torrent);
+            }
+            // Room for the size listed.
+            let placer = Arc::new(Filling {
+                free: AtomicU64::new(11),
+                quota: AtomicBool::new(false),
+            });
+            let mut rig = Rig::with(World::new(), hd(), |plugins| {
+                plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+                plugins.placer = placer.clone();
+            });
+            std::fs::create_dir_all(rig.path("films")).unwrap();
+            std::fs::create_dir_all(rig.path("downloads")).unwrap();
+            rig.engine.check_copies(true).await.unwrap();
+            let knows_files = |rig: &Rig| {
+                let figures = DownloadFigures::default();
+                (rig.client).set_status(&id, DownloadState::Downloading, 0.0, figures);
+                let file = DownloadFile {
+                    path: PathBuf::from("/downloads/a.mkv"),
+                    bytes: holds as u64,
+                };
+                rig.client.set_files(&id, vec![file]);
+            };
+            let (want, _) = rig
+                .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+                .await;
+            rig.engine.search(want.id.clone()).await.unwrap();
+            rig.tick().await;
+            if magnet {
+                assert_eq!(rig.taken(), [name], "{case}: its size is not known yet");
+                knows_files(&rig);
+                rig.tick().await;
+                assert_eq!(rig.client.removed(), std::slice::from_ref(&id), "{case}");
+            }
+            for step in ["waits", "still waits", "waits after a restart"] {
+                let got = rig.call("title_read", json!({"want_id": want.id})).await;
+                assert!(got["jobs"][0]["no_room"].is_string(), "{case}, {step}");
+                let open = rig.open_warnings(WarningKind::MediaPathFull).await;
+                assert_eq!(open.len(), 1, "{case}, {step}: one warning");
+                assert_eq!(tracker.fetched.lock().unwrap().len(), 1, "{case}, {step}");
+                if step == "still waits" {
+                    rig.restart();
+                    rig.engine.check_copies(true).await.unwrap();
+                }
+                rig.engine.follow_room().await.unwrap();
+                rig.tick().await;
+            }
+
+            placer.free.store(12, Ordering::SeqCst);
+            rig.engine.follow_room().await.unwrap();
+            rig.tick().await;
+            assert_eq!(rig.taken().len(), 1 + usize::from(magnet), "{case}: starts");
+            assert_eq!(tracker.fetched.lock().unwrap().len(), 2, "{case}: starts");
+
+            // The client set all its space aside: a look from now on would find none.
+            knows_files(&rig);
+            placer.free.store(0, Ordering::SeqCst);
+            rig.restart();
+            rig.tick().await;
+            let removed = Vec::from_iter(magnet.then(|| id.clone()));
+            assert_eq!(rig.client.removed(), removed, "{case}: it runs on");
+        }
+    }
+}
+
+/// 5.49: what a magnet has downloaded counts as room for it.
+#[tokio::test]
+async fn a_running_magnet_needs_room_for_what_is_left_of_it() {
+    let name = "Dune.2021.1080p.WEB-DL-GROUP";
+    let first = ClientDownloadId::new("fake-1");
+    for (free, stays) in [(6, false), (7, true)] {
+        let release = Release {
+            bytes: Some(10),
+            ..release_from("tracker", name)
+        };
+        let placer = Arc::new(Filling {
+            free: AtomicU64::new(10),
+            quota: AtomicBool::new(false),
+        });
+        let rig = Rig::with(World::new(), hd(), |plugins| {
+            let tracker = FakeFeed::finding(vec![release]);
+            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.placer = placer.clone();
+        });
+        std::fs::create_dir_all(rig.path("films")).unwrap();
+        std::fs::create_dir_all(rig.path("downloads")).unwrap();
+        rig.engine.check_copies(true).await.unwrap();
+        let state = PartState::Missing;
+        let (want, _) = rig.matched_film("Dune", 2021, "hd", state, None).await;
+        rig.engine.search(want.id).await.unwrap();
+        rig.tick().await;
+
+        let figures = DownloadFigures {
+            bytes: Some(12),
+            bytes_done: Some(5),
+            ..DownloadFigures::default()
+        };
+        (rig.client).set_status(&first, DownloadState::Downloading, 0.4, figures);
+        let path = PathBuf::from("/downloads/a.mkv");
+        let file = DownloadFile { path, bytes: 12 };
+        rig.client.set_files(&first, vec![file]);
+        placer.free.store(free, Ordering::SeqCst);
+        rig.tick().await;
+        let removed = Vec::from_iter((!stays).then(|| first.clone()));
+        assert_eq!(rig.client.removed(), removed, "{free} free");
     }
 }
 

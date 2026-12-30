@@ -13,7 +13,7 @@ use bowerbird_core::{
 };
 use bowerbird_library::is_main_video;
 use bowerbird_library::media_file::{self, MediaFile, RecognizedBy};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::decide::{Held, Judged, Wanted};
 use crate::engine::{Engine, ended, judged_step, unskipped};
@@ -289,6 +289,34 @@ pub(crate) fn file_lists(
         lists.insert(release_id, serde_json::from_str(&body)?);
     }
     Ok(lists)
+}
+
+/// The bytes `release` takes: by the list kept of its torrent, else as its Tracker listed them.
+pub(crate) fn own_bytes(
+    connection: &Connection,
+    title_id: &TitleId,
+    release: &Release,
+) -> Result<Option<u64>, StoreError> {
+    let kept: Option<String> = connection
+        .query_row(
+            "SELECT body FROM release_file_list WHERE title_id = ?1 AND release_id = ?2",
+            (title_id, &release.id),
+            |row| row.get(0),
+        )
+        .optional()?;
+    let files: Vec<DownloadFile> = match kept {
+        Some(body) => serde_json::from_str(&body)?,
+        None => Vec::new(),
+    };
+    Ok(match files.is_empty() {
+        true => release.bytes,
+        false => Some(total(&files)),
+    })
+}
+
+/// Sizes come from the torrent, so their sum may pass `u64::MAX`.
+pub(crate) fn total(files: &[DownloadFile]) -> u64 {
+    (files.iter()).fold(0, |sum, file| sum.saturating_add(file.bytes))
 }
 
 /// What a chosen Release's file list changes ([`Engine::judged_by_list`]).

@@ -15,6 +15,9 @@ text_enum! {
         Vanished = "vanished",
         /// It came out far smaller than the Release said.
         Short = "short",
+        /// Its torrent is larger than its Tracker listed, by more than
+        /// `security.listed_size_tolerance`.
+        LargerThanListed = "larger_than_listed",
         /// A Processor refused it: encrypted, damaged.
         Processor = "processor",
         /// Verify refused a file: unreadable, far shorter than its running time, meeting no

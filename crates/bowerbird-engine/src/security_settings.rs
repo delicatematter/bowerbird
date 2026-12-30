@@ -1,5 +1,5 @@
 use bowerbird_core::plugin::{DownloadFile, UnpackLimits};
-use bowerbird_core::{Percent, RefusalCause, Size};
+use bowerbird_core::{Percent, RefusalCause, Size, words};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -8,10 +8,16 @@ use serde::{Deserialize, Serialize};
 /// unpack to, the one level of archives in archives, and which file names are taken.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["refuse_programs", "max_archive_entries", "max_unpacked_size", "max_partial_download", "max_partial_piece_size"]))]
+#[schemars(extend("x-order" = ["refuse_programs", "listed_size_tolerance", "max_archive_entries", "max_unpacked_size", "max_partial_download", "max_partial_piece_size"]))]
 pub struct SecuritySettings {
     /// Refusing a torrent that holds a program.
     pub refuse_programs: RefuseProgramsSettings,
+    /// How much larger than its listed size a torrent may be.
+    ///
+    /// At 25%, one listed as 4 GB may hold 5 GB. A larger one is refused before it is added, or
+    /// for a magnet once the download client knows its files, and the next release is tried. One
+    /// whose tracker lists no size, or that you picked, is not held to it.
+    pub listed_size_tolerance: Percent,
     /// The most files one download's archives may list.
     ///
     /// All its RAR and zip archives count together, and a file counts once, however many volumes it
@@ -64,6 +70,9 @@ impl Default for SecuritySettings {
         const MB: u64 = 1_000_000;
         Self {
             refuse_programs: RefuseProgramsSettings::default(),
+            // A listing in GB that counts by 1024 is 7% low, one decimal hides 5% more, and some
+            // leave out samples and subtitles.
+            listed_size_tolerance: Percent::whole(25),
             max_archive_entries: 10_000,
             max_unpacked_size: Percent::whole(200),
             max_partial_download: Size::from_bytes(100 * MB),
@@ -84,6 +93,17 @@ impl SecuritySettings {
     /// The program among `files` that refuses their Release.
     pub(crate) fn refused_program(&self, files: &[DownloadFile]) -> Option<String> {
         (self.refuse_programs.enabled).then(|| program(files))?
+    }
+
+    /// Why a Release listed as `listed` is refused when its torrent holds `bytes`, as it is stored.
+    pub(crate) fn larger_than_listed(&self, listed: Option<u64>, bytes: u64) -> Option<String> {
+        let listed = listed.filter(|listed| *listed > 0)?;
+        let most = listed as f64 * (1.0 + self.listed_size_tolerance.value() / 100.0);
+        (bytes as f64 > most).then(|| {
+            let (listed, bytes) = (words::size(listed), words::size(bytes));
+            let cause = RefusalCause::LargerThanListed.as_str();
+            format!("{cause} · {listed} → {bytes}")
+        })
     }
 }
 

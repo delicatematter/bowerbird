@@ -48,6 +48,7 @@ pub(crate) fn complete_when_refused(cause: RefusalCause) -> bool {
         | RefusalCause::Stalled
         | RefusalCause::Vanished
         | RefusalCause::WrongTorrent
+        | RefusalCause::LargerThanListed
         | RefusalCause::OtherTitle
         | RefusalCause::Canceled
         | RefusalCause::RuledOut
