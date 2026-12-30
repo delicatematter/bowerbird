@@ -56,7 +56,7 @@
       </div>
 
       <h2 id="torrent">Media management threat model</h2>
-      <p>Threats at each step, from tracker to library</p>
+      <p>Threats at each step and how we handle them</p>
       <div class="film wide">
         <ol>
           <li>
@@ -179,13 +179,13 @@
             <td><span class="code">R8</span></td>
             <th scope="row">Archive bomb</th>
             <td class="what">A small archive can unpack into something huge.</td>
-            <td>An archive may unpack to at most 200% of its own size, or to 16 MiB if that is more. You can change the percentage.</td>
+            <td>An archive may unpack to at most 200% of its own size, or to 16 MiB if that is more. <a href="#settings"><code>security.max_unpacked_size</code></a> sets the percentage.</td>
           </tr>
           <tr id="r9">
             <td><span class="code">R9</span></td>
             <th scope="row">File flood</th>
             <td class="what">An archive can list so many files that the list alone uses up the memory.</td>
-            <td>The archives in one download may list at most 10,000 files in total. You can change the limit.</td>
+            <td>The archives in one download may list at most 10,000 files in total. <a href="#settings"><code>security.max_archive_entries</code></a> sets the limit.</td>
           </tr>
           <tr id="r10">
             <td><span class="code">R10</span></td>
@@ -363,7 +363,7 @@
             <td><span class="code">R26</span></td>
             <th scope="row">Webhook resource exhaustion</th>
             <td class="what">A slow or dead webhook receiver could tie up Bowerbird.</td>
-            <td>Webhooks are sent in the background, with a 10-second timeout. A failed one is retried for 1 hour by default, then given up. <code>webhook.max_retry_duration</code> sets how long.</td>
+            <td>Webhooks are sent in the background, with a 10-second timeout. A failed one is retried for 1 hour by default, then given up. <code>webhook.max_retry_duration</code>, in Settings &gt; Advanced under Webhooks, sets how long.</td>
           </tr>
           <tr id="r27">
             <td><span class="code">R27</span></td>

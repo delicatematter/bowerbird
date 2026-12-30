@@ -129,6 +129,13 @@ a.brand {
   margin-left: auto;
 }
 
+/* The open page, as the chosen tab below. */
+.page[aria-current="page"] {
+  border-color: var(--selected);
+  background: var(--selected);
+  color: var(--selected-ink);
+}
+
 .install {
   margin-top: 24px;
 }

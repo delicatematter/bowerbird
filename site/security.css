@@ -526,6 +526,12 @@ tr[id]:target {
   .defenses .step {
     padding-top: 24px;
   }
+
+  /* The column's head is hidden here. */
+  .settings td:nth-child(2)::before {
+    content: "Default: ";
+    color: var(--faint);
+  }
 }
 
 @media (width < 700px) {
