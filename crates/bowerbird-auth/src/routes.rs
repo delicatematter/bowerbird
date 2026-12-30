@@ -20,11 +20,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{Auth, AuthError, OidcButton};
-use crate::credential::Claims;
-use crate::mcp_login::{self, Agent, McpLogin, TokenError};
+use crate::mcp_login::{self, Agent, Grantor, McpLogin, TokenError};
 use crate::oidc::{self, Pending};
 use crate::operations;
 use crate::password::Password;
+use crate::proxy::Proxy;
 use crate::user::{Email, User};
 use crate::value::TokenValue;
 
@@ -161,10 +161,11 @@ pub fn page_takes_get(path: &str) -> Response {
 /// Every form here is an email, a password or an OAuth request of a few hundred bytes.
 const ANONYMOUS_BODY_BYTES: usize = 16 * 1024;
 
-/// Puts the [`Caller`] in the request extensions: a bearer Session or Token signs in.
-/// Without one, or with one that fails, the request is refused.
+/// Puts the [`Caller`] in the request extensions: a bearer Session or Token signs in, and
+/// without one the proxy `auth.provider` names. With neither, or with one that fails, the request
+/// is refused.
 pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next) -> Response {
-    let caller = match signed_in_caller(&auth, request.headers()).await {
+    let caller = match signed_in_caller(&auth, request.method(), request.headers()).await {
         Ok(caller) => caller,
         Err(refused) => return refused,
     };
@@ -178,7 +179,7 @@ pub async fn authenticate_metrics(
     request: Request,
     next: Next,
 ) -> Response {
-    let allowed = match signed_in_caller(&auth, request.headers()).await {
+    let allowed = match signed_in_caller(&auth, request.method(), request.headers()).await {
         Ok(caller) => rest::needs(&caller, TokenScope::Metrics),
         Err(refused) => return refused,
     };
@@ -188,23 +189,56 @@ pub async fn authenticate_metrics(
     }
 }
 
-async fn signed_in_caller(auth: &Auth, headers: &HeaderMap) -> Result<Caller, Response> {
+async fn signed_in_caller(
+    auth: &Auth,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Result<Caller, Response> {
     let refused = |message, hint: String| Err(refuse(message, &hint, "Bearer".into()));
-    let Some(value) = bearer(headers) else {
-        return match auth.setup_needed().await {
-            Ok(true) => refused("set up first", setup_hint()),
-            Ok(false) => refused("sign in first", sign_in_hint()),
-            Err(error) => Err(failure(error.into())),
-        };
-    };
-    match auth.verify(&value).await {
-        Ok(Some(caller)) => Ok(caller),
-        Ok(None) => refused(
+    match auth.caller(headers).await {
+        Ok(Some(caller)) => same_site(auth, method, headers)
+            .map(|()| caller)
+            .map_err(|error| ApiError(error).into_response()),
+        Ok(None) if bearer(headers).is_some() => refused(
             "the credential is unknown, revoked or expired",
             sign_in_hint(),
         ),
-        Err(error) => Err(failure(error.into())),
+        Ok(None) => match auth.setup_needed().await {
+            Ok(true) => refused("set up first", setup_hint()),
+            Ok(false) => refused("sign in first", sign_in_hint()),
+            Err(error) => Err(failure(error.into())),
+        },
+        Err(error) => Err(fail(error).into_response()),
     }
+}
+
+/// The proxy signs in every request a browser sends it, one another site made too, so a write
+/// must come from Bowerbird's own page. A bearer is only ever sent by that page.
+fn same_site(auth: &Auth, method: &Method, headers: &HeaderMap) -> Result<(), OperationError> {
+    if bearer(headers).is_some() || method.is_safe() || from_own_page(auth, headers) {
+        return Ok(());
+    }
+    tracing::warn!("a write through the proxy that Bowerbird's own page did not send is refused");
+    Err(OperationError::new(
+        ErrorKind::Forbidden,
+        "this write did not come from Bowerbird's own page",
+    )
+    .with_hint("set server.public_url to the address people open Bowerbird at"))
+}
+
+/// By `Sec-Fetch-Site`, or without one by `Origin`: a browser sends the first only over HTTPS or
+/// to its own machine. A request with neither is not.
+fn from_own_page(auth: &Auth, headers: &HeaderMap) -> bool {
+    let text = |name: &str| headers.get(name).map(|value| value.to_str().unwrap_or(""));
+    if let Some(site) = text("sec-fetch-site") {
+        return site == "same-origin";
+    }
+    let Some(origin) = text("origin") else {
+        return false;
+    };
+    let host = origin.split_once("://").map(|(_, host)| host);
+    // A proxy may put another name in `Host`.
+    (host.is_some() && host == text("host")) || auth.served_at(origin)
 }
 
 /// [`authenticate`] for the MCP endpoint, which takes a Token only: a Session was not issued
@@ -300,7 +334,7 @@ fn failure(error: OperationError) -> Response {
 /// What the UI needs before it can show anything.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SessionState {
-    /// No user exists: only setup, or a first OIDC sign-in, works.
+    /// No user exists: only setup, or the provider's first sign-in, works.
     setup: bool,
     /// The OIDC provider's name, when OIDC sign-in is on.
     oidc: Option<String>,
@@ -309,38 +343,69 @@ pub struct SessionState {
     oidc_button: OidcButton,
     /// A password signs in, and may be set (`auth.password.enabled`).
     password_sign_in: bool,
-    /// Who the bearer session signs in as.
+    /// Who the bearer session, or without a bearer the proxy, signs in as.
     user: Option<User>,
-    /// The bearer session was made by OIDC: only such a one turns password sign-in off.
-    by_oidc: bool,
+    /// How they signed in. Only someone the provider signed in turns password sign-in off, and
+    /// only a session made with a password leaves the provider.
+    signed_in_by: Option<SignInMethod>,
+    /// The proxy `auth.provider` names, which signs people in without this page.
+    proxy: Option<&'static str>,
+    /// Where that proxy serves Bowerbird, when the settings say so.
+    proxy_address: Option<String>,
+    /// Why the proxy's sign-in does not sign in here.
+    proxy_refused: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInMethod {
+    Password,
+    Oidc,
+    Proxy,
 }
 
 async fn session(State(auth): State<Auth>, headers: HeaderMap) -> Response {
-    let setup = match auth.setup_needed().await {
-        Ok(setup) => setup,
-        Err(error) => return failure(error.into()),
+    match session_state(&auth, &headers).await {
+        Ok(state) => ([(header::CACHE_CONTROL, "no-store")], Json(state)).into_response(),
+        Err(error) => failure(error.into()),
+    }
+}
+
+async fn session_state(auth: &Auth, headers: &HeaderMap) -> Result<SessionState, AuthError> {
+    let (caller, proxy_refused) = match auth.caller(headers).await {
+        Ok(caller) => (caller, None),
+        Err(
+            error @ (AuthError::Refused(_)
+            | AuthError::NotAllowed(_)
+            | AuthError::Proxy { .. }
+            | AuthError::ProxyKeys(_)),
+        ) => {
+            let ApiError(refused) = fail(error);
+            (None, Some(refused.message))
+        }
+        Err(error) => return Err(error),
     };
-    let signed_in = match bearer(&headers) {
-        Some(value) => match auth.session_user(&value).await {
-            Ok(signed_in) => signed_in,
-            Err(error) => return failure(error.into()),
-        },
-        None => None,
+    let signed_in = caller.and_then(|caller| match caller {
+        Caller::User(id) => Some((id, SignInMethod::Password)),
+        Caller::OidcUser(id) => Some((id, SignInMethod::Oidc)),
+        Caller::ProxyUser(id) => Some((id, SignInMethod::Proxy)),
+        Caller::Token { .. } => None,
+    });
+    let (user, signed_in_by) = match signed_in {
+        Some((id, method)) => (Some(auth.user(id).await?), Some(method)),
+        None => (None, None),
     };
-    let (user, by_oidc) = signed_in.map_or((None, false), |(user, by_oidc)| (Some(user), by_oidc));
-    let oidc_button = match auth.oidc_button().await {
-        Ok(button) => button,
-        Err(error) => return failure(error.into()),
-    };
-    let state = SessionState {
-        setup,
+    Ok(SessionState {
+        setup: auth.setup_needed().await?,
         oidc: auth.oidc().map(|oidc| oidc.provider_name().to_owned()),
-        oidc_button,
+        oidc_button: auth.oidc_button().await?,
         password_sign_in: auth.password_sign_in(),
         user,
-        by_oidc,
-    };
-    ([(header::CACHE_CONTROL, "no-store")], Json(state)).into_response()
+        signed_in_by,
+        proxy: auth.proxy().map(|proxy| proxy.name),
+        proxy_address: auth.proxy_address(),
+        proxy_refused,
+    })
 }
 
 /// Parsed here rather than by axum's `Json`, so a bad body gets the error envelope. The
@@ -416,12 +481,20 @@ async fn sign_in(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, Api
 }
 
 fn fail(error: AuthError) -> ApiError {
-    if let AuthError::Refused(message) = &error {
-        tracing::warn!(message, "sign-in refused");
-    } else {
-        tracing::error!(%error, "sign-in failed");
+    match &error {
+        AuthError::Refused(_) | AuthError::Proxy { .. } => {
+            tracing::warn!(%error, "sign-in refused");
+        }
+        AuthError::NotAllowed(_) => tracing::warn!("sign-in refused: neither list has the email"),
+        _ => tracing::error!(%error, "sign-in failed"),
     }
     ApiError(error.into())
+}
+
+/// Where the browser goes next: the proxy's own sign-out, for someone who came through it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SignedOut {
+    next: Option<&'static str>,
 }
 
 async fn sign_out(State(auth): State<Auth>, headers: HeaderMap) -> Response {
@@ -430,7 +503,20 @@ async fn sign_out(State(auth): State<Auth>, headers: HeaderMap) -> Response {
     {
         return failure(error.into());
     }
-    StatusCode::NO_CONTENT.into_response()
+    let proxy = auth.proxy().filter(|proxy| proxy.sent(&headers));
+    if proxy.is_some()
+        && let Err(error) = same_site(&auth, &Method::POST, &headers)
+    {
+        return ApiError(error).into_response();
+    }
+    let body = SignedOut {
+        next: proxy.map(Proxy::sign_out),
+    };
+    let mut response = Json(body).into_response();
+    if let Some(proxy) = proxy {
+        proxy.end_cookies(response.headers_mut());
+    }
+    response
 }
 
 /// Where to send the browser, and what its page keeps until the provider sends it back.
@@ -478,7 +564,10 @@ async fn oidc_finish(State(auth): State<Auth>, bytes: Bytes) -> Result<Response,
         .finish(&pending, &input.code, auth.now())
         .await
         .map_err(oidc_failed)?;
-    let user_id = auth.oidc_user(vouched).await.map_err(oidc_failed)?;
+    let user_id = auth
+        .provider_user(vouched, Caller::OidcUser)
+        .await
+        .map_err(oidc_failed)?;
     tracing::info!(user = %user_id, "signed in through OIDC");
     Ok(signed_in(
         auth.start_session(user_id, true).await.map_err(fail)?,
@@ -540,23 +629,28 @@ pub struct Consented {
     redirect: String,
 }
 
-/// MCP login and the Session of the person consenting. A Token cannot consent: an agent
-/// must not grant itself another.
+/// MCP login and the person consenting. A Token cannot consent: an agent must not grant itself
+/// another.
 async fn consenting<'a>(
     auth: &'a Auth,
     headers: &HeaderMap,
-) -> Result<(&'a McpLogin, Claims), ApiError> {
+) -> Result<(&'a McpLogin, Grantor), ApiError> {
     let login = auth.mcp_login().ok_or_else(|| {
         OperationError::new(ErrorKind::NotFound, "MCP login is off")
             .with_hint("set server.public_url")
     })?;
-    let claims = match bearer(headers) {
-        Some(value) => auth.session(&value).await.map_err(fail)?,
-        None => None,
+    let by = match bearer(headers) {
+        Some(value) => (auth.session(&value).await.map_err(fail)?).map(Grantor::Session),
+        None => match auth.proxy_user(headers).await.map_err(fail)? {
+            Some(user) => {
+                same_site(auth, &Method::POST, headers)?;
+                Some(Grantor::ProxyUser(user))
+            }
+            None => None,
+        },
     };
-    let claims =
-        claims.ok_or_else(|| OperationError::new(ErrorKind::Unauthenticated, "sign in first"))?;
-    Ok((login, claims))
+    let by = by.ok_or_else(|| OperationError::new(ErrorKind::Unauthenticated, "sign in first"))?;
+    Ok((login, by))
 }
 
 fn login_refused(error: AuthError) -> ApiError {
@@ -589,9 +683,9 @@ async fn consent(
         operations::some_scope(&input.scopes)?;
     }
     let allowed = input.allow.then_some(input.scopes);
-    let (login, session) = consenting(&auth, &headers).await?;
+    let (login, by) = consenting(&auth, &headers).await?;
     let redirect = login
-        .consent(&input.request, session, allowed, auth.now())
+        .consent(&input.request, by, allowed, auth.now())
         .await
         .map_err(login_refused)?;
     Ok(Json(Consented { redirect }))
@@ -627,10 +721,7 @@ async fn token(State(auth): State<Auth>, bytes: Bytes) -> Response {
     };
     let name = grant.name.clone();
     let scope = scope_list(&grant.scopes);
-    match auth
-        .start_token(grant.session, grant.name, grant.scopes)
-        .await
-    {
+    match auth.start_token(grant.by, grant.name, grant.scopes).await {
         Ok(Some((value, expires_in))) => {
             tracing::info!(name, "MCP login issued a token");
             let issued = Issued {
@@ -643,7 +734,7 @@ async fn token(State(auth): State<Auth>, bytes: Bytes) -> Response {
         }
         Ok(None) => refused(TokenError::new(
             "invalid_grant",
-            "the session that allowed this code has ended",
+            "the sign-in that allowed this code has ended",
         )),
         Err(error) => failure(error.into()),
     }
@@ -672,7 +763,9 @@ mod tests {
     use super::*;
     use bowerbird_secrets::{SecretName, Secrets};
 
-    use crate::auth_settings::{AuthSettings, OidcSettings, PasswordSettings};
+    use crate::auth_settings::{AuthSettings, OidcSettings, PasswordSettings, SignInProvider};
+    use crate::credential::Claims;
+    use crate::proxy::testing::{Served, TestKey, keys_address, modulus_and_exponent};
     use crate::session::{SigningKey, session_key};
     use crate::value::{base64url, from_base64url};
     use bowerbird_settings::SavedSettings;
@@ -915,7 +1008,7 @@ mod tests {
         let (_, app, first) = ada(&dir).await;
         let second = sign_in(&app).await;
         let out = send(&app, "POST", SIGN_OUT_PATH, Some(&second), None).await;
-        assert_eq!(out.status, StatusCode::NO_CONTENT);
+        assert_eq!(out.json(), json!({"next": null}));
         assert_eq!(status(&app, &second).await, StatusCode::UNAUTHORIZED);
         assert_eq!(
             status(&app, &first).await,
@@ -1103,28 +1196,6 @@ mod tests {
         }
     }
 
-    /// The two INTEGERs of a DER `RSAPublicKey` (RFC 8017 A.1.1), leading zero dropped.
-    fn modulus_and_exponent(der: &[u8]) -> (&[u8], &[u8]) {
-        fn element(der: &[u8]) -> (&[u8], &[u8]) {
-            let (length, header) = match der[1] {
-                short @ 0..0x80 => (usize::from(short), 2),
-                long => {
-                    let bytes = usize::from(long - 0x80);
-                    let length = der[2..2 + bytes]
-                        .iter()
-                        .fold(0, |length, byte| length << 8 | usize::from(*byte));
-                    (length, 2 + bytes)
-                }
-            };
-            (&der[header..header + length], &der[header + length..])
-        }
-        let (sequence, _) = element(der);
-        let (n, rest) = element(sequence);
-        let (e, _) = element(rest);
-        let n = n.strip_prefix(&[0]).unwrap_or(n);
-        (n, e)
-    }
-
     async fn issuer(email: &str) -> Arc<Mutex<Issuer>> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -1211,14 +1282,13 @@ mod tests {
     fn oidc_settings(issuer: &str) -> AuthSettings {
         AuthSettings {
             oidc: Some(OidcSettings {
-                enabled: true,
                 issuer: issuer.to_owned(),
                 client_id: "bowerbird".into(),
                 client_secret: SecretName::try_new("auth.oidc.client_secret").unwrap(),
                 provider_name: "Example".into(),
-                allowed_emails: Vec::new(),
-                allowed_domains: vec!["example.com".into()],
             }),
+            provider: SignInProvider::Oidc,
+            allowed_domains: vec!["example.com".into()],
             ..AuthSettings::default()
         }
     }
@@ -1386,15 +1456,15 @@ mod tests {
             .json();
         assert_eq!(state["password_sign_in"], json!(false));
         assert_eq!(
-            state["by_oidc"],
-            json!(false),
+            state["signed_in_by"],
+            json!("password"),
             "a session made with a password stays"
         );
         let by_oidc = oidc_sign_in(&app, &issuer).await.session();
         let state = send(&app, "GET", SESSION_PATH, Some(&by_oidc), None)
             .await
             .json();
-        assert_eq!(state["by_oidc"], json!(true));
+        assert_eq!(state["signed_in_by"], json!("oidc"));
         let caller = auth.verify(&TokenValue::new(by_oidc)).await.unwrap();
         assert!(matches!(caller, Some(Caller::OidcUser(_))), "{caller:?}");
 
@@ -1436,9 +1506,8 @@ mod tests {
         ] {
             let mut settings = oidc_settings("http://127.0.0.1:9");
             settings.password.enabled = password;
-            let oidc = settings.oidc.as_mut().unwrap();
-            oidc.allowed_emails = emails.iter().map(ToString::to_string).collect();
-            oidc.allowed_domains = domains.iter().map(ToString::to_string).collect();
+            settings.allowed_emails = emails.iter().map(ToString::to_string).collect();
+            settings.allowed_domains = domains.iter().map(ToString::to_string).collect();
             let before = if password { "absent" } else { "enabled" };
             for (unfinished, expected) in [(true, before), (false, button)] {
                 let dir = tempfile::tempdir().unwrap();
@@ -1460,6 +1529,352 @@ mod tests {
                 assert_eq!(shown, json!(expected), "{case}, unfinished: {unfinished}");
             }
         }
+    }
+
+    async fn sign_up(app: &Router) -> String {
+        let input = json!({"email": ADA, "password": "correct horse"});
+        send(app, "POST", SETUP_PATH, None, Some(input))
+            .await
+            .session()
+    }
+
+    const POMERIUM: &str = "x-pomerium-jwt-assertion";
+
+    /// Pomerium on loopback, with its keys at a stand-in.
+    struct Pomerium {
+        key: TestKey,
+        settings: AuthSettings,
+        served: Arc<Mutex<Served>>,
+    }
+
+    impl Pomerium {
+        async fn new() -> Self {
+            let (url, served) = keys_address().await;
+            let key = TestKey::p256();
+            (served.lock().unwrap().files).insert(
+                "/.well-known/pomerium/jwks.json".into(),
+                key.jwks("key-1").to_string(),
+            );
+            let mut settings = AuthSettings {
+                provider: SignInProvider::Pomerium,
+                allowed_domains: vec!["example.com".into()],
+                ..AuthSettings::default()
+            };
+            settings.pomerium.url = url;
+            Self {
+                key,
+                settings,
+                served,
+            }
+        }
+
+        fn signed(&self, email: &str) -> String {
+            let claims = json!({"iss": "127.0.0.1", "aud": "127.0.0.1", "email": email,
+                "name": "Ada Lovelace", "exp": now_seconds() + 300});
+            (self.key).sign(&json!({"alg": "ES256", "kid": "key-1"}), &claims)
+        }
+    }
+
+    async fn through(
+        app: &Router,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Option<Value>,
+    ) -> Response {
+        let mut request = Request::builder().method(method).uri(path);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        if body.is_some() {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+        }
+        let body = body.map_or(Body::empty(), |body| Body::from(body.to_string()));
+        app.clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn json_of(response: Response) -> Value {
+        let bytes = axum::body::to_bytes(response.into_body(), 1_000_000).await;
+        serde_json::from_slice(&bytes.unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_proxys_sign_in_is_bowerbirds_and_adds_its_user_once() {
+        let pomerium = Pomerium::new().await;
+        let dir = tempfile::tempdir().unwrap();
+        let auth = started(pomerium.settings.clone(), &dir).await;
+        let app = app(&auth);
+        let signed = pomerium.signed("Ada@Example.com");
+        let ada = [(POMERIUM, signed.as_str())];
+        for _ in 0..3 {
+            let called = through(&app, "GET", "/api/x", &ada, None).await;
+            assert_eq!(called.status(), StatusCode::OK);
+        }
+        let state = json_of(through(&app, "GET", SESSION_PATH, &ada, None).await).await;
+        assert_eq!(state["user"]["email"], json!(ADA));
+        assert_eq!(state["user"]["display_name"], json!("Ada Lovelace"));
+        assert_eq!(state["signed_in_by"], json!("proxy"));
+        assert_eq!(state["proxy"], json!("Pomerium"));
+        let users = auth.store().call(|c| crate::user::list(c)).await.unwrap();
+        assert_eq!(users.len(), 1);
+        let logged = (auth.store())
+            .call(|c| {
+                event_log::recent(
+                    c,
+                    &event_log::Recent {
+                        limit: 10,
+                        ..Default::default()
+                    },
+                )
+            })
+            .await;
+        assert_eq!(logged.unwrap().items.len(), 1, "added once");
+
+        let without = through(&app, "GET", "/api/x", &[], None).await;
+        assert_eq!(without.status(), StatusCode::UNAUTHORIZED);
+        let eve = pomerium.signed("eve@example.org");
+        let eve = [(POMERIUM, eve.as_str())];
+        let refused = through(&app, "GET", "/api/x", &eve, None).await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        let state = json_of(through(&app, "GET", SESSION_PATH, &eve, None).await).await;
+        assert_eq!(state["user"], json!(null));
+        let why = "eve@example.org may not sign in here.";
+        assert_eq!(state["proxy_refused"], json!(why));
+        let forged = TestKey::p256().sign(
+            &json!({"alg": "ES256", "kid": "key-1"}),
+            &json!({"iss": "127.0.0.1", "aud": "127.0.0.1", "email": ADA, "exp": i64::MAX}),
+        );
+        let forged = through(&app, "GET", "/api/x", &[(POMERIUM, &forged)], None).await;
+        assert_eq!(forged.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn a_user_removed_here_stays_out_at_the_proxy() {
+        let pomerium = Pomerium::new().await;
+        let dir = tempfile::tempdir().unwrap();
+        let auth = started(pomerium.settings.clone(), &dir).await;
+        let app = app(&auth);
+        for email in [ADA, "bob@example.com"] {
+            let signed = pomerium.signed(email);
+            let called = through(&app, "GET", "/api/x", &[(POMERIUM, &signed)], None).await;
+            assert_eq!(called.status(), StatusCode::OK);
+        }
+        let bob: Email = "bob@example.com".parse().unwrap();
+        (auth.store())
+            .call(move |c| {
+                let by = Caller::User(UserId::generate());
+                crate::user::remove(c, &bob, &by).map(|_| ())
+            })
+            .await
+            .unwrap();
+        let signed = pomerium.signed("bob@example.com");
+        let called = through(&app, "GET", "/api/x", &[(POMERIUM, &signed)], None).await;
+        assert_eq!(called.status(), StatusCode::FORBIDDEN);
+    }
+
+    /// Without a bearer the proxy signs in; with one, even one that ended, the bearer decides.
+    #[tokio::test]
+    async fn a_bearer_is_never_replaced_by_the_proxys_identity() {
+        let pomerium = Pomerium::new().await;
+        let dir = tempfile::tempdir().unwrap();
+        let auth = started(pomerium.settings.clone(), &dir).await;
+        let app = app(&auth).merge(Router::new().route("/mcp", post(whoami)).layer(
+            middleware::from_fn_with_state(auth.clone(), authenticate_agent),
+        ));
+        let session = sign_up(&app).await;
+        let signed = pomerium.signed("bob@example.com");
+        let who = |bearer: Option<String>| {
+            let bearer = bearer.map(|value| format!("Bearer {value}"));
+            let (app, signed) = (&app, &signed);
+            async move {
+                let mut headers = vec![(POMERIUM, signed.as_str())];
+                headers.extend(bearer.as_deref().map(|value| ("authorization", value)));
+                let answer = through(app, "GET", "/api/x", &headers, None).await;
+                let status = answer.status();
+                let bytes = axum::body::to_bytes(answer.into_body(), 1_000_000).await;
+                (status, String::from_utf8(bytes.unwrap().to_vec()).unwrap())
+            }
+        };
+        let (_, by_proxy) = who(None).await;
+        assert!(by_proxy.starts_with("ProxyUser"), "{by_proxy}");
+        let (_, by_session) = who(Some(session)).await;
+        assert!(by_session.starts_with("User"), "{by_session}");
+        assert_eq!(who(Some("ended".into())).await.0, StatusCode::UNAUTHORIZED);
+        let agent = through(&app, "POST", "/mcp", &[(POMERIUM, &signed)], None).await;
+        assert_eq!(
+            agent.status(),
+            StatusCode::UNAUTHORIZED,
+            "MCP takes a token"
+        );
+    }
+
+    /// The proxy vouches for whatever the browser sends, another site's form too.
+    #[tokio::test]
+    async fn a_write_another_site_made_through_the_proxy_is_refused() {
+        let pomerium = Pomerium::new().await;
+        let dir = tempfile::tempdir().unwrap();
+        let auth = started(pomerium.settings.clone(), &dir).await;
+        let app = Router::new()
+            .route("/api/x", get(whoami).post(whoami))
+            .layer(middleware::from_fn_with_state(auth.clone(), authenticate))
+            .merge(router(auth.clone()));
+        let signed = pomerium.signed(ADA);
+        let (site, origin) = ("sec-fetch-site", "origin");
+        let named = pomerium
+            .settings
+            .pomerium
+            .url
+            .trim_end_matches('/')
+            .to_owned();
+        for (headers, write) in [
+            (vec![(site, "same-origin")], StatusCode::OK),
+            (vec![(site, "none")], StatusCode::FORBIDDEN),
+            (vec![(site, "cross-site")], StatusCode::FORBIDDEN),
+            (vec![(site, "same-site")], StatusCode::FORBIDDEN),
+            (vec![(origin, "https://b.example.com")], StatusCode::OK),
+            (
+                vec![(origin, "https://evil.example.org")],
+                StatusCode::FORBIDDEN,
+            ),
+            (vec![(origin, "null")], StatusCode::FORBIDDEN),
+            (vec![(origin, "")], StatusCode::FORBIDDEN),
+            // Named by the settings, whatever `Host` the proxy sends.
+            (vec![(origin, named.as_str())], StatusCode::OK),
+            // Something on the way changed `Host`.
+            (
+                vec![(origin, "https://a.example.com"), (site, "same-origin")],
+                StatusCode::OK,
+            ),
+            (
+                vec![(origin, named.as_str()), (site, "cross-site")],
+                StatusCode::FORBIDDEN,
+            ),
+            (vec![], StatusCode::FORBIDDEN),
+        ] {
+            let mut sent = vec![(POMERIUM, signed.as_str()), ("host", "b.example.com")];
+            sent.extend(&headers);
+            let read = through(&app, "GET", "/api/x", &sent, None).await;
+            assert_eq!(read.status(), StatusCode::OK, "{headers:?}");
+            let written = through(&app, "POST", "/api/x", &sent, None).await;
+            assert_eq!(written.status(), write, "{headers:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn sign_out_goes_to_the_proxys_sign_out() {
+        let pomerium = Pomerium::new().await;
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&started(pomerium.settings.clone(), &dir).await);
+        let signed = pomerium.signed(ADA);
+        let own = ("sec-fetch-site", "same-origin");
+        let elsewhere = through(&app, "POST", SIGN_OUT_PATH, &[(POMERIUM, &signed)], None).await;
+        assert_eq!(elsewhere.status(), StatusCode::FORBIDDEN);
+        let out = through(
+            &app,
+            "POST",
+            SIGN_OUT_PATH,
+            &[(POMERIUM, &signed), own],
+            None,
+        )
+        .await;
+        assert!(out.headers().get(header::SET_COOKIE).is_none());
+        assert_eq!(json_of(out).await, json!({"next": "/.pomerium/sign_out"}));
+        let past = through(&app, "POST", SIGN_OUT_PATH, &[], None).await;
+        assert_eq!(json_of(past).await, json!({"next": null}));
+
+        let mut settings = AuthSettings {
+            provider: SignInProvider::Aws,
+            ..AuthSettings::default()
+        };
+        settings.aws.load_balancer =
+            "arn:aws:elasticloadbalancing:us-east-1:1:loadbalancer/app/example/2".into();
+        let dir = tempfile::tempdir().unwrap();
+        let app = self::app(&started(settings, &dir).await);
+        let headers = [("x-amzn-oidc-data", "x"), own];
+        let out = through(&app, "POST", SIGN_OUT_PATH, &headers, None).await;
+        let ended: Vec<_> = (out.headers().get_all(header::SET_COOKIE).iter())
+            .map(|cookie| {
+                cookie
+                    .to_str()
+                    .unwrap()
+                    .split('=')
+                    .next()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        let shards = [0, 1, 2, 3].map(|at| format!("AWSELBAuthSessionCookie-{at}"));
+        assert_eq!(ended, shards);
+        assert_eq!(json_of(out).await, json!({"next": "/"}));
+    }
+
+    /// While the keys cannot be read the proxy signs nobody in, and a password still does.
+    #[tokio::test]
+    async fn without_the_proxys_keys_a_password_signs_in() {
+        let pomerium = Pomerium::new().await;
+        pomerium.served.lock().unwrap().down = true;
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&started(pomerium.settings.clone(), &dir).await);
+        let session = sign_up(&app).await;
+        assert_eq!(status(&app, &session).await, StatusCode::OK);
+        sign_in(&app).await;
+        let signed = pomerium.signed(ADA);
+        let refused = through(&app, "GET", "/api/x", &[(POMERIUM, &signed)], None).await;
+        assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    /// Beside a password the proxy waits for setup to finish, as the OIDC button does. With
+    /// passwords off it sets up.
+    #[tokio::test]
+    async fn the_proxy_waits_for_setup_while_a_password_signs_in() {
+        for (password, expected) in [(true, StatusCode::UNAUTHORIZED), (false, StatusCode::OK)] {
+            let pomerium = Pomerium::new().await;
+            let mut settings = pomerium.settings.clone();
+            settings.password.enabled = password;
+            let dir = tempfile::tempdir().unwrap();
+            let (_settings, _saved, live) = bowerbird_settings::testing::started(&settings);
+            let auth = Auth::new(
+                live,
+                None,
+                store(&dir),
+                EventBus::default(),
+                secrets(&dir),
+                Arc::new(|_| Ok(true)),
+            )
+            .unwrap();
+            let signed = pomerium.signed(ADA);
+            let headers = [(POMERIUM, signed.as_str())];
+            let called = through(&app(&auth), "GET", "/api/x", &headers, None).await;
+            assert_eq!(called.status(), expected, "password: {password}");
+        }
+    }
+
+    /// The lists are read at each request: someone taken off is out at once.
+    #[tokio::test]
+    async fn a_list_change_counts_at_the_next_request() {
+        let pomerium = Pomerium::new().await;
+        let dir = tempfile::tempdir().unwrap();
+        let (_settings, saved, live) = bowerbird_settings::testing::started(&pomerium.settings);
+        let auth = Auth::new(
+            live,
+            None,
+            store(&dir),
+            EventBus::default(),
+            secrets(&dir),
+            Arc::new(|_| Ok(false)),
+        )
+        .unwrap();
+        let app = app(&auth);
+        let signed = pomerium.signed(ADA);
+        let headers = [(POMERIUM, signed.as_str())];
+        let call = || through(&app, "GET", "/api/x", &headers, None);
+        assert_eq!(call().await.status(), StatusCode::OK);
+        let other = json!({"auth.allowed_domains": ["example.org"]});
+        bowerbird_settings::testing::save(&saved, other);
+        assert_eq!(call().await.status(), StatusCode::FORBIDDEN);
     }
 
     const PUBLIC_URL: &str = "http://localhost:7979";
@@ -1508,10 +1923,13 @@ mod tests {
     }
 
     async fn login(dir: &tempfile::TempDir) -> Login {
+        login_with(dir, AuthSettings::default()).await
+    }
+
+    async fn login_with(dir: &tempfile::TempDir, settings: AuthSettings) -> Login {
         let clock = Arc::new(AtomicI64::new(now_seconds()));
         let ticks = Arc::clone(&clock);
-        let (settings_dir, saved, live) =
-            bowerbird_settings::testing::started(&AuthSettings::default());
+        let (settings_dir, saved, live) = bowerbird_settings::testing::started(&settings);
         let auth = Auth::with_clock(
             live,
             Some(PUBLIC_URL),
@@ -1812,6 +2230,50 @@ mod tests {
     }
 
     /// Bowerbird checks no secret or key of an agent, so an agent that must send one is refused.
+    /// Someone the proxy signed in allows an agent, on our own page only; removed before the
+    /// exchange, they gave nothing.
+    #[tokio::test]
+    async fn someone_the_proxy_signed_in_allows_an_agent() {
+        let pomerium = Pomerium::new().await;
+        let dir = tempfile::tempdir().unwrap();
+        let login = login_with(&dir, pomerium.settings.clone()).await;
+        let signed = pomerium.signed("bob@example.com");
+        let input = json!({"request": login.request(REDIRECT), "allow": true, "scopes": ["read"]});
+        let consent = |site: &'static str| {
+            let headers = [(POMERIUM, signed.as_str()), ("sec-fetch-site", site)];
+            let (app, input) = (login.app.clone(), input.clone());
+            async move {
+                let path = mcp_login::CONSENT_PATH;
+                through(&app, "POST", path, &headers, Some(input)).await
+            }
+        };
+        let elsewhere = consent("cross-site").await;
+        assert_eq!(elsewhere.status(), StatusCode::FORBIDDEN);
+        let code = |answer: Value| {
+            let back = url::Url::parse(answer["redirect"].as_str().unwrap()).unwrap();
+            let code = back.query_pairs().find(|(name, _)| name == "code");
+            code.unwrap().1.into_owned()
+        };
+        let allowed = code(json_of(consent("same-origin").await).await);
+        let issued = login.exchange(&allowed, VERIFIER, REDIRECT).await.json();
+        let token = issued["access_token"].as_str().unwrap();
+        assert_eq!(login.mcp(Some(token)).await.0, StatusCode::OK);
+        let bearer = format!("Bearer {token}");
+        let ada = pomerium.signed(ADA);
+        let both = [(POMERIUM, ada.as_str()), ("authorization", bearer.as_str())];
+        let agent = through(&login.app, "POST", "/mcp", &both, None).await;
+        assert_eq!(agent.status(), StatusCode::OK, "through the proxy too");
+
+        let late = code(json_of(consent("same-origin").await).await);
+        let removed = json!({"email": "bob@example.com"});
+        let removed = login
+            .operation("user_remove", &login.session, removed)
+            .await;
+        assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
+        let refused = login.exchange(&late, VERIFIER, REDIRECT).await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    }
+
     #[tokio::test]
     async fn an_agent_signs_in_only_if_its_document_allows_no_secret_or_key() {
         let dir = tempfile::tempdir().unwrap();

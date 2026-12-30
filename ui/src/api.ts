@@ -1,4 +1,5 @@
 import { noteServed } from "./newer-ui.ts";
+import { signedOutAt } from "./words.ts";
 import { READ_OPERATIONS, type OperationError } from "./types.ts";
 
 export type { OperationError };
@@ -21,6 +22,33 @@ export const SIGNED_OUT = "bowerbird:signed-out";
 
 /** Fired with the error when Bowerbird refuses a call for a scope the caller lacks (`unauthorized.tsx`). */
 export const SCOPE_REFUSED = "bowerbird:scope-refused";
+
+/** Fired with the proxy's name when it answered in Bowerbird's place: its own sign-in ended (`proxy-signed-out.tsx`). */
+export const PROXY_SIGNED_OUT = "bowerbird:proxy-signed-out";
+
+/** The proxy that signs people in, once `/auth/session` has named it. */
+let proxy: string | null = null;
+
+export function signedInBy(name: string | null) {
+  proxy = name;
+}
+
+/**
+ * Whether the proxy sent its own sign-in instead of Bowerbird's answer: a redirect, or a 401 that is not Bowerbird's JSON.
+ */
+export const fromProxySignIn = ({ type, status, headers }: Pick<Response, "type" | "status" | "headers">): boolean =>
+  type === "opaqueredirect" || (status === 401 && !headers.get("content-type")?.includes("json"));
+
+/** `fetch` for Bowerbird's own addresses. Its Session is kept when only the proxy's sign-in ended. */
+export async function ask(path: string, init: RequestInit = {}): Promise<Response> {
+  if (!proxy) return fetch(path, init);
+  // Followed, the redirect leads to another site, which the browser reports as a network failure.
+  const headers = { ...init.headers, "x-requested-with": "XMLHttpRequest" };
+  const response = await fetch(path, { ...init, headers, redirect: "manual" });
+  if (!fromProxySignIn(response)) return response;
+  window.dispatchEvent(new CustomEvent<string>(PROXY_SIGNED_OUT, { detail: proxy }));
+  throw new ApiError({ kind: "unauthenticated", message: signedOutAt(proxy) });
+}
 
 /** The Session's JWT in local storage; other tabs see it change through the storage event. */
 export const SESSION_KEY = "bowerbird.session";
@@ -96,14 +124,14 @@ export async function call<T>(name: string, args: object = {}, signal?: AbortSig
   for (let tries = 1; ; tries++) {
     let response: Response;
     try {
-      response = await fetch(`${OPERATIONS}/${encodeURIComponent(name)}`, {
+      response = await ask(`${OPERATIONS}/${encodeURIComponent(name)}`, {
         method: "POST",
         headers: { "content-type": "application/json", ...authorization() },
         body: JSON.stringify(args),
         signal,
       });
     } catch (error) {
-      const wait = signal?.aborted ? undefined : retryWait(name, tries);
+      const wait = signal?.aborted || error instanceof ApiError ? undefined : retryWait(name, tries);
       if (wait === undefined) throw error;
       await pause(wait);
       continue;

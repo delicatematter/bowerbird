@@ -14,7 +14,7 @@ export type HubMessage =
   | { kind: "down"; since: number | null }
   | { kind: "sessionRefused"; session: string };
 
-/** Tab to hub; `start` carries the Session, which a SharedWorker cannot read itself. A tab
+/** Tab to hub; `start` carries the Session (empty: the proxy signs in), which a SharedWorker cannot read itself. A tab
  * already joined sends `start` again when another tab signs in. */
 export type TabMessage = { start: string } | "stop";
 
@@ -99,10 +99,11 @@ export class Hub {
   private async read(opened: AbortController, session: string) {
     try {
       const response = await fetch(this.cursor ? `${LIVE}?after=${encodeURIComponent(this.cursor)}` : LIVE, {
-        headers: { authorization: `Bearer ${session}` },
+        headers: session ? { authorization: `Bearer ${session}` } : {},
         signal: opened.signal,
       });
-      if (response.status === 401) {
+      // Without a Session the proxy signs in, and the next try may pass. So may one the proxy itself refused.
+      if (response.status === 401 && session && response.headers.get("content-type")?.includes("json")) {
         this.refused = session;
         this.send({ kind: "sessionRefused", session });
       }

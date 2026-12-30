@@ -297,7 +297,7 @@ export function Components() {
           <SizeFor range={RANGE} minutes={90} />
         </Part>
         <Part name="Help" from="help.tsx">
-          <Help tip="auth.oidc" about="auth.oidc" />
+          <Help tip="auth.provider" about="auth.provider" />
         </Part>
       </Section>
 

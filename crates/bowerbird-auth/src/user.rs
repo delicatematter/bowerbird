@@ -89,7 +89,7 @@ pub const DISPLAY_NAME_MAX: usize = 64;
 /// The shortest new password, in characters. A stored shorter one still signs in.
 pub const PASSWORD_MIN: usize = 10;
 
-/// A name nobody typed, from an email or the OIDC provider: cut, never refused.
+/// A name nobody typed, from an email or the sign-in provider: cut, never refused.
 pub(crate) fn display_name_cut(name: &str) -> String {
     name.trim().chars().take(DISPLAY_NAME_MAX).collect()
 }
@@ -101,7 +101,7 @@ pub(crate) struct UserRecord {
     pub email: Email,
     /// Unset until they choose one at their first sign-in.
     pub display_name: Option<String>,
-    /// `None`: the user signs in through OIDC only.
+    /// `None`: the user signs in through the sign-in provider only.
     pub password_hash: Option<String>,
     /// The Profile their last new_want_profile_set named.
     pub new_want_profile_id: Option<ProfileId>,
@@ -276,7 +276,7 @@ pub fn by_id(connection: &Connection, id: &UserId) -> Result<User, StoreError> {
 
 pub struct StoredPassword {
     pub user_id: UserId,
-    /// `None`: the user signs in through OIDC only.
+    /// `None`: the user signs in through the sign-in provider only.
     pub hash: Option<String>,
 }
 
@@ -377,7 +377,7 @@ pub fn rename_new_want_profile(
 
 /// Its Sessions and Tokens go with it. Logs `user.removed`, naming `by`: once the row is
 /// gone, that Event is where their name is kept. The last user stays: with none left, setup
-/// lets anyone on the network take the instance. The email is kept, so OIDC does not add
+/// lets anyone on the network take the instance. The email is kept, so the sign-in provider does not add
 /// them again.
 pub fn remove(
     connection: &mut Connection,

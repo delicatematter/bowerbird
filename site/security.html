@@ -321,13 +321,13 @@
             <td><span class="code">R20</span></td>
             <th scope="row">Unauthorized access</th>
             <td class="what">Anyone who can reach Bowerbird's address could try to use it.</td>
-            <td>Once the first account exists, every page and API call needs a sign-in. People sign in <a href="#sign-in">with a password or through OIDC</a>.</td>
+            <td>Once the first account exists, every page and API call needs a sign-in. People sign in <a href="#sign-in">with a password, through OIDC or at a proxy in front</a>.</td>
           </tr>
           <tr id="r21">
             <td><span class="code">R21</span></td>
             <th scope="row">Password guessing</th>
             <td class="what">An attacker can try many passwords in a row (brute force).</td>
-            <td>Password attempts are rate-limited, and passwords are stored as Argon2id hashes. With OIDC you can <a href="#sign-in">turn passwords off</a>.</td>
+            <td>Password attempts are rate-limited, and passwords are stored as Argon2id hashes. With OIDC or a proxy you can <a href="#sign-in">turn passwords off</a>.</td>
           </tr>
           <tr id="r22">
             <td><span class="code">R22</span></td>
@@ -404,13 +404,18 @@
         <tbody>
           <tr>
             <th scope="row">Password</th>
-            <td>A person types their email and a password of at least 10 characters. Someone signed in through OIDC can turn passwords off.</td>
+            <td>A person types their email and a password of at least 10 characters. Someone signed in through OIDC or a proxy can turn passwords off.</td>
             <td>The first account, and the people you add.</td>
           </tr>
           <tr>
             <th scope="row">OIDC</th>
             <td>An identity provider you choose, such as Google, signs people in. Its own rules apply, such as two-factor sign-in.</td>
             <td>Verified emails that are on your list, or at a domain on your list. A public mail domain, such as gmail.com, is refused.</td>
+          </tr>
+          <tr>
+            <th scope="row">Proxy</th>
+            <td>Google IAP, Cloudflare Access, Pomerium or an AWS load balancer in front of Bowerbird signs people in. Bowerbird checks its signature on every request.</td>
+            <td>The same two lists as OIDC. Only one of OIDC and a proxy is on.</td>
           </tr>
         </tbody>
       </table>

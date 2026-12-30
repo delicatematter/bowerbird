@@ -28,6 +28,7 @@ fn served() -> Vec<Value> {
     vec![
         served_schema::<bowerbird_auth::SessionState>(),
         served_schema::<bowerbird_auth::SignedIn>(),
+        served_schema::<bowerbird_auth::SignedOut>(),
         served_schema::<bowerbird_auth::OidcStarted>(),
         served_schema::<bowerbird_auth::Agent>(),
         served_schema::<bowerbird_auth::Consented>(),

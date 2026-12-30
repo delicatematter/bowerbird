@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use axum::http::HeaderMap;
 use bowerbird_core::id::{SessionId, TokenId, UserId};
 use bowerbird_core::operation::ScopeRefused;
 use bowerbird_core::store::{Store, StoreError, event_log};
@@ -18,9 +19,10 @@ use url::Url;
 
 use crate::auth_settings::AuthSettings;
 use crate::credential::{self, Claims, NEVER};
-use crate::mcp_login::McpLogin;
+use crate::mcp_login::{Grantor, McpLogin};
 use crate::oidc::{Oidc, Vouched};
 use crate::password::Password;
+use crate::proxy::Proxy;
 use crate::session::{KeyError, SigningKey};
 use crate::sign_in_limit::SignInLimit;
 use crate::token::{self, NewToken};
@@ -39,10 +41,15 @@ pub enum AuthError {
     Hash(String),
     #[error("OIDC: {0}")]
     Oidc(String),
+    /// What the proxy signed does not check. `why` is for the log.
+    #[error("the sign-in at {name}: {why}")]
+    Proxy { name: &'static str, why: String },
+    #[error("the signing keys of {0}")]
+    ProxyKeys(String),
     /// Shown to the person signing in as it is.
     #[error("{0}")]
     Refused(String),
-    /// Neither OIDC list lets this email in. Shown to the person signing in, never logged.
+    /// Neither list lets this email in. Shown to the person signing in, never logged.
     #[error("{0} may not sign in here.")]
     NotAllowed(Email),
     /// Over `auth.password`'s limits: the seconds until an attempt fits.
@@ -56,11 +63,18 @@ pub enum AuthError {
     Mint(#[from] serde_json::Error),
 }
 
+const PROXY_FAILED: &str = "Proxy sign-in failed";
+
 impl From<AuthError> for OperationError {
     fn from(error: AuthError) -> Self {
         match error {
             AuthError::Store(error) => error.into(),
             AuthError::Oidc(_) => Self::new(ErrorKind::Unavailable, error.to_string()),
+            AuthError::ProxyKeys(_) => {
+                Self::new(ErrorKind::Unavailable, PROXY_FAILED).with_hint("the server log says why")
+            }
+            AuthError::Proxy { .. } => Self::new(ErrorKind::Unauthenticated, PROXY_FAILED)
+                .with_hint("the server log says why"),
             AuthError::TooMany(_) => Self::new(ErrorKind::Unavailable, error.to_string()),
             AuthError::Refused(_) | AuthError::NotAllowed(_) => {
                 Self::new(ErrorKind::Forbidden, error.to_string())
@@ -100,11 +114,13 @@ impl std::fmt::Debug for Auth {
 struct Inner {
     store: Store,
     bus: EventBus,
-    /// `token_lifetime` and `password` are read live: `oidc` and `server.public_url` are built
-    /// into `oidc` and `mcp_login` at start.
+    /// The provider and `server.public_url` are built into `oidc`, `proxy` and `mcp_login` at
+    /// start; the rest is read live.
     settings: Live<AuthSettings>,
     key: SigningKey,
     oidc: Option<Oidc>,
+    proxy: Option<Proxy>,
+    public_url: Option<Url>,
     /// Set exactly when `public_url` is: the metadata names absolute addresses.
     mcp_login: Option<McpLogin>,
     clock: Clock,
@@ -163,10 +179,12 @@ impl Auth {
             .map_err(|error| AuthError::Settings(format!("public_url: {error}")))?;
         // Lacking a setting it needs, OIDC stays off and the start goes on: a `setting_needed`
         // Warning names the setting.
-        let oidc = (start.oidc.as_ref().filter(|oidc| oidc.runs()))
+        let oidc = (start.oidc.as_ref())
+            .filter(|_| start.oidc_on() && start.runs())
             .zip(public_url.as_ref())
             .map(|(oidc, public_url)| Oidc::new(oidc.clone(), public_url, secrets.clone()))
             .transpose()?;
+        let proxy = Proxy::new(&start)?;
         let mcp_login = public_url.as_ref().map(McpLogin::new).transpose()?;
         let key = SigningKey::load_or_create(&secrets)?;
         Ok(Self {
@@ -176,6 +194,8 @@ impl Auth {
                 settings,
                 key,
                 oidc,
+                proxy,
+                public_url,
                 mcp_login,
                 clock,
                 hashing: Semaphore::new(CONCURRENT_HASHES),
@@ -202,37 +222,94 @@ impl Auth {
         self.inner.mcp_login.as_ref()
     }
 
-    /// Whether a password signs in, and may be set. Turned off, it still does while OIDC does not
-    /// run: else nobody could sign in.
+    /// Whether a password signs in, and may be set. Turned off, it still does while no provider
+    /// runs: else nobody could sign in.
     pub fn password_sign_in(&self) -> bool {
-        self.inner.settings.get().password.enabled || !self.oidc_running()
+        self.inner.settings.get().password.enabled || !self.provider_running()
     }
 
-    /// Whether OIDC sign-in runs: set at start.
-    pub fn oidc_running(&self) -> bool {
-        self.inner.oidc.is_some()
+    /// Whether `auth.provider` signs in: set at start.
+    pub fn provider_running(&self) -> bool {
+        self.inner.oidc.is_some() || self.inner.proxy.is_some()
     }
 
-    /// OIDC runs and its lists let nobody in.
-    pub fn oidc_allows_no_one(&self) -> bool {
-        self.inner.oidc.as_ref().is_some_and(Oidc::allows_no_one)
+    /// The provider runs and the lists let nobody in.
+    pub fn provider_allows_no_one(&self) -> bool {
+        self.provider_running() && !self.inner.settings.get().allows_someone()
+    }
+
+    /// Someone without a password can sign in.
+    pub(crate) fn provider_signs_in(&self) -> bool {
+        self.oidc().is_some() || self.proxy().is_some()
+    }
+
+    pub(crate) fn proxy(&self) -> Option<&Proxy> {
+        self.inner.proxy.as_ref()
+    }
+
+    /// Who the proxy signed in, as a user here; `None` without its header. Beside a password it
+    /// waits for setup to finish, as the OIDC button does.
+    pub(crate) async fn proxy_user(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<Option<UserId>, AuthError> {
+        let Some(proxy) = self.proxy() else {
+            return Ok(None);
+        };
+        let Some(vouched) = proxy.vouched(headers, self.now()).await? else {
+            return Ok(None);
+        };
+        if self.password_sign_in() && self.setup_unfinished().await? {
+            return Ok(None);
+        }
+        self.provider_user(vouched, Caller::ProxyUser)
+            .await
+            .map(Some)
+    }
+
+    /// An `Origin` that is Bowerbird's own address, as the settings name it.
+    pub(crate) fn served_at(&self, origin: &str) -> bool {
+        let public = self.inner.public_url.as_ref().map(Url::origin);
+        let proxy = self.proxy().and_then(|proxy| proxy.at.clone());
+        (public.into_iter().chain(proxy)).any(|own| own.ascii_serialization() == origin)
+    }
+
+    /// Where the proxy serves Bowerbird, as far as the settings say.
+    pub(crate) fn proxy_address(&self) -> Option<String> {
+        let at = self.proxy()?.at.clone();
+        at.or_else(|| self.inner.public_url.as_ref().map(Url::origin))
+            .map(|origin| origin.ascii_serialization())
+    }
+
+    /// Whether the lists of `settings` let this user in.
+    pub async fn lets_in(
+        &self,
+        settings: &AuthSettings,
+        user: &UserId,
+    ) -> Result<bool, StoreError> {
+        let user = self.user(user.clone()).await?;
+        Ok(settings.lets_in(&user.email).is_ok())
+    }
+
+    async fn setup_unfinished(&self) -> Result<bool, StoreError> {
+        let unfinished = Arc::clone(&self.inner.setup_unfinished);
+        self.store().look_up(move |c| unfinished(c)).await
     }
 
     /// The OIDC button on the setup and sign-in pages. With password sign-in off it is the only
     /// way in, so it stays: a refusal names the empty lists. Else it waits for setup to finish,
     /// and is disabled while it lets nobody in.
     pub async fn oidc_button(&self) -> Result<OidcButton, StoreError> {
-        let Some(oidc) = self.oidc() else {
+        if self.oidc().is_none() {
             return Ok(OidcButton::Absent);
-        };
+        }
         if !self.password_sign_in() {
             return Ok(OidcButton::Enabled);
         }
-        let unfinished = Arc::clone(&self.inner.setup_unfinished);
-        if self.store().look_up(move |c| unfinished(c)).await? {
+        if self.setup_unfinished().await? {
             return Ok(OidcButton::Absent);
         }
-        Ok(if oidc.allows_no_one() {
+        Ok(if self.provider_allows_no_one() {
             OidcButton::Disabled
         } else {
             OidcButton::Enabled
@@ -292,6 +369,21 @@ impl Auth {
         Ok(caller.await?)
     }
 
+    /// Who a request's headers sign in: its bearer, or without one the proxy. A bearer is never
+    /// replaced by the proxy's identity, so an agent stays the agent.
+    pub async fn caller(&self, headers: &HeaderMap) -> Result<Option<Caller>, AuthError> {
+        match bowerbird_http::rest::bearer_token(headers) {
+            Some(value) => self.verify(&TokenValue::new(value)).await,
+            None => Ok(self.proxy_user(headers).await?.map(Caller::ProxyUser)),
+        }
+    }
+
+    pub(crate) async fn user(&self, id: UserId) -> Result<User, StoreError> {
+        (self.store())
+            .look_up(move |connection| user::by_id(connection, &id))
+            .await
+    }
+
     /// A Session's claims, unless it is forged or ended. A Token is not one.
     pub(crate) async fn session(&self, value: &TokenValue) -> Result<Option<Claims>, AuthError> {
         let claims = self.key().read(value, self.now());
@@ -312,22 +404,6 @@ impl Auth {
             .verify(value)
             .await?
             .filter(|caller| matches!(caller, Caller::Token { .. })))
-    }
-
-    /// The user a Session signs in as, and whether OIDC made it.
-    pub(crate) async fn session_user(
-        &self,
-        value: &TokenValue,
-    ) -> Result<Option<(User, bool)>, AuthError> {
-        let Some(claims) = self.session(value).await? else {
-            return Ok(None);
-        };
-        let by_oidc = matches!(claims, Claims::Ui { by_oidc: true, .. });
-        let user = self
-            .store()
-            .look_up(move |connection| user::by_id(connection, claims.sub()))
-            .await?;
-        Ok(Some((user, by_oidc)))
     }
 
     /// A new Session if the email and password match. Refused while password sign-in is off,
@@ -384,7 +460,7 @@ impl Auth {
 
     /// Creates the first user and signs them in; `None` once any user exists. Without a
     /// display name they are called by their email's local part. Refused while password
-    /// sign-in is off: the first OIDC sign-in sets up instead.
+    /// sign-in is off: the provider's first sign-in sets up instead.
     pub async fn setup(
         &self,
         email: Email,
@@ -421,9 +497,20 @@ impl Auth {
         Ok(Some(self.start_session(user.id, false).await?))
     }
 
-    /// The OIDC user with this email, added on their first sign-in with the provider's name
-    /// for them. A removed one is refused until `user_add` adds them.
-    pub(crate) async fn oidc_user(&self, vouched: Vouched) -> Result<UserId, AuthError> {
+    /// The user with this email, if either list lets them in: added on their first sign-in
+    /// with the provider's name for them. A removed one is refused until `user_add` adds them.
+    pub(crate) async fn provider_user(
+        &self,
+        vouched: Vouched,
+        caller: fn(UserId) -> Caller,
+    ) -> Result<UserId, AuthError> {
+        self.inner.settings.get().lets_in(&vouched.email)?;
+        // The proxy vouches for each request, so the one writer is asked only to add.
+        let email = vouched.email.clone();
+        let known = (self.store()).look_up(move |connection| user::find(connection, &email));
+        if let Some(user) = known.await? {
+            return Ok(user.id);
+        }
         let found = self
             .store()
             .call(move |connection| {
@@ -444,11 +531,11 @@ impl Auth {
                     password_hash: None,
                 };
                 let user = user::add(&transaction, new)?;
-                tracing::info!(user = %user.id, "adding a user at their first OIDC sign-in");
+                tracing::info!(user = %user.id, "adding a user at their first sign-in");
                 let logged = event_log::append(
                     &transaction,
                     &Event::UserAdded {
-                        by: Caller::OidcUser(user.id.clone()).to_string(),
+                        by: caller(user.id.clone()).to_string(),
                         user_id: user.id.clone(),
                         user: user.email.to_string(),
                         user_name: user.name(),
@@ -532,11 +619,11 @@ impl Auth {
         }
     }
 
-    /// A new Token's JWT for the person whose `session` allowed it, named for the agent, and
-    /// its lifetime in seconds. None once that Session ended, as at a password change.
+    /// A new Token's JWT for the person who allowed it, named for the agent, and its lifetime in
+    /// seconds. None once their Session ended, as at a password change, or they were removed.
     pub(crate) async fn start_token(
         &self,
-        session: Claims,
+        by: Grantor,
         name: String,
         scopes: BTreeSet<TokenScope>,
     ) -> Result<Option<(TokenValue, i64)>, AuthError> {
@@ -547,7 +634,7 @@ impl Auth {
         let lifetime = self.inner.settings.get().token_lifetime.as_i64();
         let new = NewToken {
             id: TokenId::generate(),
-            user: session.sub().clone(),
+            user: by.user_id().clone(),
             name,
             scopes,
             expires_at: Some(now + lifetime),
@@ -556,7 +643,11 @@ impl Auth {
         let logged = self
             .store()
             .call(move |connection| {
-                if !credential::valid(connection, &session)? {
+                let still = match &by {
+                    Grantor::Session(claims) => credential::valid(connection, claims)?,
+                    Grantor::ProxyUser(id) => user::read(connection, id)?.is_some(),
+                };
+                if !still {
                     return Ok(None);
                 }
                 Ok(Some(token::add(connection, &new, now)?.1))
@@ -688,7 +779,7 @@ mod tests {
         let signed = tokio::time::timeout(std::time::Duration::from_secs(30), async {
             (
                 auth.verify(&session).await.unwrap(),
-                auth.session_user(&session).await.unwrap().is_some(),
+                auth.session(&session).await.unwrap().is_some(),
                 auth.setup_needed().await.unwrap(),
             )
         })

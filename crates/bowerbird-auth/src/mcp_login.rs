@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use bowerbird_core::TokenScope;
 use bowerbird_core::address_filter::AddressFilter;
+use bowerbird_core::id::UserId;
 use bowerbird_http::FilteredDns;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -53,10 +54,26 @@ struct Code {
     client_name: String,
     redirect_uri: String,
     challenge: String,
-    /// The Session that allowed it: the code ends with it.
-    session: Claims,
+    /// Who allowed it: the code ends with their sign-in.
+    by: Grantor,
     scopes: BTreeSet<TokenScope>,
     expires: i64,
+}
+
+/// The person who allowed an agent in.
+#[derive(Debug, Clone)]
+pub enum Grantor {
+    Session(Claims),
+    ProxyUser(UserId),
+}
+
+impl Grantor {
+    pub fn user_id(&self) -> &UserId {
+        match self {
+            Self::Session(claims) => claims.sub(),
+            Self::ProxyUser(id) => id,
+        }
+    }
 }
 
 /// The query string of an authorization request, as the client sent it.
@@ -129,7 +146,7 @@ impl TokenError {
 
 /// A redeemed code: who allowed the Token to mint, its name, and what it may do.
 pub struct Grant {
-    pub session: Claims,
+    pub by: Grantor,
     pub name: String,
     pub scopes: BTreeSet<TokenScope>,
 }
@@ -199,7 +216,7 @@ impl McpLogin {
     pub async fn consent(
         &self,
         query: &str,
-        session: Claims,
+        by: Grantor,
         allowed: Option<BTreeSet<TokenScope>>,
         now: i64,
     ) -> Result<String, AuthError> {
@@ -222,7 +239,7 @@ impl McpLogin {
                         client_name: agent.name,
                         redirect_uri: request.redirect_uri.clone(),
                         challenge: request.code_challenge,
-                        session,
+                        by,
                         scopes,
                         expires: now + CODE_SECONDS,
                     },
@@ -290,7 +307,7 @@ impl McpLogin {
             ));
         }
         Ok(Grant {
-            session: code.session,
+            by: code.by,
             name: code.client_name,
             scopes: code.scopes,
         })

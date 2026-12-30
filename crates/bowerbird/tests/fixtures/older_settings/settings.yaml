@@ -3,6 +3,13 @@
 appearance:
   theme: amber_terminal
 auth:
+  aws:
+    load_balancer: arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/example/50dc6c495c0c9188
+  cloudflare_access:
+    audience: 4714c1358e65fe4b408ad6d432a5f878f08194bdb4752441fd56faefa9b2b6f2
+    team: example
+  google_iap:
+    audience: /projects/123456789012/global/backendServices/9876543210
   oidc:
     allowed_domains:
     - example.com
@@ -17,6 +24,8 @@ auth:
     enabled: true
     hourly_tries: 90/h
     tries: 12/m
+  pomerium:
+    url: https://127.0.0.1:1/
   token_lifetime: 30d
 cleanup:
   auto_approve:

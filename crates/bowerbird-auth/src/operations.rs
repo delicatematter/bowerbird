@@ -59,7 +59,7 @@ impl Subject {
 /// in as it and remove the owner.
 fn by_a_person(context: &CallContext, what: &str) -> Result<(), OperationError> {
     match context.caller {
-        Caller::User(_) | Caller::OidcUser(_) => Ok(()),
+        Caller::User(_) | Caller::OidcUser(_) | Caller::ProxyUser(_) => Ok(()),
         Caller::Token { .. } => Err(OperationError::new(
             ErrorKind::Forbidden,
             format!("an agent's token cannot {what}"),
@@ -131,7 +131,7 @@ pub struct UserAddInput {
     #[serde(default)]
     #[schemars(length(max = DISPLAY_NAME_MAX))]
     pub display_name: Option<String>,
-    /// Without one the user signs in through OIDC only.
+    /// Without one the user signs in through the sign-in provider only.
     #[serde(default)]
     #[schemars(length(min = PASSWORD_MIN))]
     pub password: Option<Password>,
@@ -144,7 +144,7 @@ pub struct UserAdd {
 impl Operation for UserAdd {
     const NAME: &'static str = "user_add";
     const DESCRIPTION: &'static str = "Add a user who signs in with their email, and a password \
-        or OIDC. Users made by OIDC sign-in need no adding. A person's session only: an agent's \
+        or the sign-in provider. Users it signs in need no adding. A person's session only: an agent's \
         token is refused.";
     const CLASS: ToolClass = ToolClass::Person;
     type Input = UserAddInput;
@@ -162,10 +162,10 @@ impl Operation for UserAdd {
             .transpose()?;
         let password_hash = match input.password {
             Some(password) => Some(hash(&self.auth, password).await?),
-            None if self.auth.oidc().is_none() => {
+            None if !self.auth.provider_signs_in() => {
                 return Err(OperationError::new(
                     ErrorKind::InvalidInput,
-                    "without a password or OIDC this user could never sign in",
+                    "without a password or a sign-in provider this user could never sign in",
                 )
                 .with_hint("give a password"));
             }

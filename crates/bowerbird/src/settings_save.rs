@@ -680,16 +680,17 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
         "issuer": "https://id.example.com",
         "client_id": "bowerbird",
         "client_secret": "auth.oidc.client_secret",
-        "allowed_domains": ["example.com"],
     });
+    let values = json!({"auth.oidc": oidc, "auth.provider": "oidc",
+        "auth.allowed_domains": ["example.com"]});
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let serve = app.saved.restart();
-    let alone = json!({"values": {"auth.oidc": oidc}, "secrets": {"auth.oidc.client_secret": "x"}});
+    let alone = json!({"values": values, "secrets": {"auth.oidc.client_secret": "x"}});
     let answer = call(&app, "settings_save", alone).await;
     assert_eq!(
         refusals(&answer).first().map(|(field, _)| field.as_str()),
-        Some("auth.oidc.enabled"),
+        Some("auth.provider"),
         "{answer}"
     );
     assert!(
@@ -705,8 +706,10 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
         "nothing saved: {view}"
     );
 
+    let mut named = values.clone();
+    named["server.public_url"] = json!("https://bowerbird.example.com");
     let both = json!({
-        "values": {"auth.oidc": oidc, "server.public_url": "https://bowerbird.example.com"},
+        "values": named,
         "secrets": {"auth.oidc.client_secret": "x"},
     });
     let answer = call(&app, "settings_save", both).await;
@@ -722,7 +725,7 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
     .await;
     assert_eq!(
         refusals(&answer).first().map(|(field, _)| field.as_str()),
-        Some("auth.oidc.enabled"),
+        Some("auth.provider"),
         "{answer}"
     );
 }
@@ -753,7 +756,7 @@ fn needs_name_file(named: bool, on: &str) -> String {
     )
 }
 
-const OIDC_ON: &str = "  oidc:\n    issuer: 'https://id.example.com'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n";
+const OIDC_ON: &str = "  provider: oidc\n  oidc:\n    issuer: 'https://id.example.com'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n";
 const CERTIFICATE_ON: &str = "  custom_certificate:\n    enabled: true\n    certificate_path: /certificates/fullchain.pem\n    key_path: /certificates/privkey.pem\n";
 
 /// The refusal at `server.public_url`, whether it is reset or saved empty; nothing is saved.
@@ -779,7 +782,7 @@ async fn clearing_refused(on: &str) -> String {
 #[tokio::test]
 async fn the_dns_name_cannot_be_cleared_while_oidc_is_on() {
     let said = clearing_refused(OIDC_ON).await;
-    assert_eq!(said, "cannot be empty while auth.oidc is on");
+    assert_eq!(said, "cannot be empty while auth.provider is OIDC");
 }
 
 #[tokio::test]
@@ -800,7 +803,7 @@ async fn the_dns_name_cannot_be_cleared_while_https_is_on() {
 #[tokio::test]
 async fn oidc_cannot_be_turned_on_without_the_dns_name() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let off = format!("{OIDC_ON}    enabled: false\n");
+    let off = OIDC_ON.replace("provider: oidc", "provider: none");
     let app = started_on(dir.path(), &needs_name_file(true, &off)).expect("starts");
     // Off, it needs no DNS name.
     let answer = call(
@@ -814,10 +817,11 @@ async fn oidc_cannot_be_turned_on_without_the_dns_name() {
 
     let dir = tempfile::tempdir().expect("temp dir");
     let app = started_on(dir.path(), &needs_name_file(false, &off)).expect("starts");
-    let turn_on = json!({"values": {"auth.oidc.enabled": true}});
+    let turn_on =
+        json!({"values": {"auth.provider": "oidc", "auth.allowed_domains": ["example.com"]}});
     let answer = call(&app, "settings_save", turn_on).await;
     assert!(
-        (refusals(&answer).iter()).any(|(field, _)| field == "auth.oidc.enabled"),
+        (refusals(&answer).iter()).any(|(field, _)| field == "auth.provider"),
         "{answer}"
     );
 }
@@ -2767,7 +2771,9 @@ async fn a_live_key_saved_restarts_nothing() {
         ("prowlarr.url", json!("http://127.0.0.1:2")),
         ("prowlarr.api_key", json!("prowlarr.other_key")),
         ("auth.token_lifetime", json!("30d")),
-        // Off needs `auth.oidc`, a restart key: on is the save here.
+        // Off needs `auth.provider`, a restart key: on is the save here.
+        ("auth.allowed_emails", json!(["bob@example.com"])),
+        ("auth.allowed_domains", json!(["example.org"])),
         ("auth.password.enabled", json!(true)),
         ("auth.password.tries", json!("20/m")),
         ("auth.password.hourly_tries", json!("200/h")),

@@ -14,7 +14,7 @@ import { at } from "../tree";
 import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED, spanLabel } from "../words";
 
 /** A small centered card: the pages shown before the app. */
-function Card({ title, children }: { title: string; children: ReactNode }) {
+export function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="sign-in">
       <div className="sign-in-card">
@@ -63,6 +63,7 @@ export const SETUP_PAGE = "/setup";
 export function Setup({ state, onDone }: { state: SessionState; onDone: () => void }) {
   return (
     <Card title="Set up Bowerbird">
+      <ProxyTrouble state={state} />
       {state.password_sign_in && <SetupForm onDone={onDone} />}
       {state.oidc_button !== "absent" && state.password_sign_in && <p className="or muted">or</p>}
       <OidcButton state={state} />
@@ -101,6 +102,7 @@ export function SignIn({ state, onDone }: { state: Checked; onDone: () => void }
   return (
     <Card title="Sign in">
       {state.oidcFailed && <ErrorBox error={{ kind: "unauthenticated", message: state.oidcFailed }} />}
+      <ProxyTrouble state={state} />
       {state.password_sign_in && <SignInForm onDone={onDone} />}
       <OidcButton state={state} />
     </Card>
@@ -146,6 +148,22 @@ function OidcButton({ state }: { state: SessionState }) {
         {disabled && <Help tip="auth.oidc_lets_nobody_in" about={`Sign in with ${state.oidc}`} />}
       </div>
     </>
+  );
+}
+
+/** Why the proxy signed nobody in, or with passwords off the way to it. */
+function ProxyTrouble({ state }: { state: SessionState }) {
+  if (state.user) return null;
+  if (state.proxy_refused) return <ErrorBox error={{ kind: "unauthenticated", message: state.proxy_refused }} />;
+  if (!state.proxy || state.password_sign_in) return null;
+  const words = `Open through ${state.proxy}`;
+  if (!state.proxy_address) return <p>{words}</p>;
+  return (
+    <div>
+      <a className="button" href={state.proxy_address}>
+        {words}
+      </a>
+    </div>
   );
 }
 

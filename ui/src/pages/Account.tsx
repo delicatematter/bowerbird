@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { call, type OperationError } from "../api";
+import { call, sessionValue, type OperationError } from "../api";
 import { ListHead, PageHead } from "../page-head";
 import { anyLoading, Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
 import { BinButton } from "../bin";
@@ -144,7 +144,8 @@ function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
             value: JSON.stringify([text, was]),
             save: async () => {
               await call<User>("user_set", { password: text, current_password: user.password ? was : undefined });
-              await signIn(user.email, text);
+              // Someone the proxy signed in holds no Session to renew.
+              if (sessionValue()) await signIn(user.email, text);
               followSession();
               onChanged();
             },
@@ -296,7 +297,7 @@ function Users({ user }: { user: User }) {
         </table>
       )}
       {adding && methods.status === "ready" && (
-        <AddUserDialog passwordNeeded={!methods.value.oidc} passwords={methods.value.password_sign_in} onClose={() => setAdding(false)} />
+        <AddUserDialog passwordNeeded={!methods.value.oidc && !methods.value.proxy} passwords={methods.value.password_sign_in} onClose={() => setAdding(false)} />
       )}
     </>
   );

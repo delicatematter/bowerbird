@@ -839,9 +839,14 @@ fn the_mode_is_asked_only_where_listed() {
 /// value goes. None goes into a log line, an error, an Event or a `Debug`.
 const SECRETS_EXPOSED: &[(&str, usize, &str)] = &[
     (
+        "crates/bowerbird-auth/src/jwt.rs",
+        1,
+        "the signature check of a provider's or proxy's token",
+    ),
+    (
         "crates/bowerbird-auth/src/oidc.rs",
-        6,
-        "the OIDC provider's token call, the browser's own copy, the signature check",
+        5,
+        "the OIDC provider's token call, the browser's own copy",
     ),
     (
         "crates/bowerbird-auth/src/operations.rs",

@@ -79,11 +79,11 @@ export const refusalShows = (refusal: string | undefined, { left, paused, tried 
 const near = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 
 /** settings_save judges these against each other, so an edit of one may answer a refusal of another. */
-const JUDGED_TOGETHER = ["server.public_url", "server.custom_certificate"];
+const JUDGED_TOGETHER = [["auth"], ["server.public_url", "server.custom_certificate"]];
 
 /** Whether an edit of setting `key` may answer the refusal of setting `refused`: a new save has to say. */
 export const mayAnswer = (key: string, refused: string): boolean =>
-  near(key, refused) || [key, refused].every((one) => JUDGED_TOGETHER.some((part) => near(one, part)));
+  near(key, refused) || JUDGED_TOGETHER.some((parts) => [key, refused].every((one) => parts.some((part) => near(one, part))));
 
 /** The refusals an edit leaves standing: one whose own value `read` gives as before. */
 export const standing = <T>(refusals: SaveFieldError[], read: (tree: T, refusal: SaveFieldError) => unknown, before: T, after: T) =>

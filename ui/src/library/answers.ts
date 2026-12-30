@@ -251,7 +251,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; files?: bo
   relay_about: (): RelayAboutOutput => ({ upstreams: [] }),
   schedule_list: (): ScheduleListOutput => ({ schedules: SCHEDULES }),
   secret_list: (): SecretListOutput => ({
-    secrets: ["qbittorrent.password", "compare.sonarr.api_key", "tracker.example.username", "tracker.example.password"].map((name) => ({ name, set: true, used_by: [{ by: "settings", field: name }] })),
+    secrets: ["qbittorrent.password", "auth.oidc.client_secret", "compare.sonarr.api_key", "tracker.example.username", "tracker.example.password"].map((name) => ({ name, set: true, used_by: [{ by: "settings", field: name }] })),
   }),
   settings_get: (): SettingsGetOutput => ({ fields: SETTINGS, origins: {}, restarting: false, values }),
   system_info: (): SystemInfoOutput => ({
@@ -291,7 +291,7 @@ const OPERATION = /^\/api\/v1\/operations\/(\w+)$/;
 export function answerCalls() {
   const real = window.fetch;
   window.fetch = async (to, init) => {
-    if (to === "/auth/session") return Response.json({ by_oidc: false, oidc: null, oidc_button: "absent", password_sign_in: true, setup: false, user: USER } satisfies SessionState);
+    if (to === "/auth/session") return Response.json({ oidc: null, oidc_button: "absent", password_sign_in: true, proxy: null, proxy_address: null, proxy_refused: null, setup: false, signed_in_by: "password", user: USER } satisfies SessionState);
     const name = typeof to === "string" ? OPERATION.exec(to)?.[1] : undefined;
     if (name === undefined) return real(to, init);
     const input = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<string, never>;

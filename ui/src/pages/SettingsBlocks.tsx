@@ -37,6 +37,7 @@ import { LIST, hasKey, keyGiven, readsAnew, withKind } from "../lists";
 import { useListPreview } from "../list-preview";
 import { at, withAt } from "../tree";
 import { configApplied, useNow, type LiveMessage } from "../live";
+import { SIGN_IN_PAGE } from "./SignIn";
 import { FeedbackSent, type useFeedbackSent } from "./FeedbackSent";
 import HOMES from "../settings-homes.json";
 import type {
@@ -69,13 +70,13 @@ import {
   pillClass,
   NOT_VALID_YAML,
   OIDC,
-  OIDC_ENABLED,
-  OIDC_WORD,
   PASSWORD_ENABLED,
   PASSWORD_LIMITS,
+  SIGN_IN_PROVIDER,
   ALLOWED_DOMAINS,
   ALLOWED_EMAILS,
   ALLOWS_NO_ONE,
+  OIDC_NEEDS_NAME,
   REQUIRED,
   SHADOW,
   wholeNumber,
@@ -254,13 +255,21 @@ function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnTyp
   };
 }
 
-/** Whether `auth.oidc` as stored or drafted signs in: a block without `enabled` does. */
-const oidcOn = (oidc: unknown) => oidc != null && typeof oidc === "object" && (oidc as { enabled?: unknown }).enabled !== false;
+/** Each provider's fields; Redirect URL follows OIDC's. */
+const PROVIDER_GROUP: Record<string, string> = {
+  oidc: OIDC,
+  google_iap: "auth.google_iap",
+  cloudflare_access: "auth.cloudflare_access",
+  pomerium: "auth.pomerium",
+  aws: "auth.aws",
+};
+
+const LONGEST_PROVIDER_KEY = "auth.cloudflare_access.audience";
 
 /**
- * Your Account, then Password sign-in and OIDC, a section each. A switch the server would refuse from this Session is drawn disabled, the
- * reason under it: password sign-in turns off only from a Session OIDC made while OIDC is on, OIDC only from a password
- * Session, and on only with the DNS name. Off, OIDC keeps its fields for turning on again.
+ * Your Account, then Password sign-in, Sign-in provider, a section each. What the server would refuse from this Session is drawn
+ * disabled, the reason under it: password sign-in turns off only for someone the provider signed in, the provider changes only from a
+ * password's Session. A provider not chosen keeps its fields.
  */
 export function SignInMethods({ signIn, account, signOut, lists, password }: { signIn: SessionState; account: ReactNode; signOut: ReactNode; /** Users and Tokens, above the settings so a laptop shows them whole. */ lists: ReactNode; password: (on: boolean) => ReactNode }) {
   const loaded = useSettings();
@@ -271,29 +280,32 @@ export function SignInMethods({ signIn, account, signOut, lists, password }: { s
   const { fields } = loaded.value;
   const access = settingsAccess(loaded.value, draft, "account");
   const passwordField = fieldAt(fields, PASSWORD_ENABLED);
-  const group = fieldAt(fields, OIDC);
-  const oidcField = fieldAt(fields, OIDC_ENABLED);
-  if (!passwordField || !group || !oidcField) return null;
-  const oidc = access.read(OIDC);
-  // A drafted `enabled` sits under its own key, which a read of the group does not see.
-  const on = oidc.value != null && access.read(OIDC_ENABLED).value !== false;
-  const wasOn = oidcOn(oidc.original);
+  const providerField = fieldAt(fields, SIGN_IN_PROVIDER);
+  if (!passwordField || !providerField) return null;
+  const provider = (access.read(SIGN_IN_PROVIDER).value ?? "none") as string;
+  const saved = (access.read(SIGN_IN_PROVIDER).original ?? "none") as string;
   const passwordOn = access.read(PASSWORD_ENABLED).value !== false;
-  const named = access.read("server.public_url").value != null;
-  const passwordLock = !passwordOn ? undefined : !on ? tipText("auth.password_needs_oidc") : signIn.by_oidc ? undefined : tipText("auth.password_off", { provider: signIn.oidc ?? OIDC_WORD });
-  const oidcLock = on ? (signIn.by_oidc ? tipText("auth.oidc_off") : undefined) : named ? undefined : tipText("auth.oidc_needs_name");
-  const turn = (next: boolean) => {
-    if (oidc.original == null) access.write(OIDC, next ? { ...(defaults(group) as object), enabled: true } : undefined);
-    else access.write(OIDC_ENABLED, next);
-  };
-  // Stored by an older build with both lists empty: the reason shows before any save.
+  const cameThrough = saved !== "none" && signIn.signed_in_by === (saved === "oidc" ? "oidc" : "proxy");
+  const providerName = (provider === "oidc" && signIn.oidc) || choiceWords(provider, providerField);
+  const passwordLock = !passwordOn ? undefined : provider === "none" ? tipText("auth.password_needs_provider") : cameThrough ? undefined : tipText("auth.password_off", { provider: providerName });
+  const providerLock = saved !== "none" && signIn.signed_in_by !== "password" ? <ProviderLock passwords={signIn.password_sign_in} /> : undefined;
+  // A wrong value would lock out who the proxy let in.
+  const proxyLock = cameThrough && saved !== "oidc" && !passwordOn ? tipText("auth.provider_needs_password") : undefined;
+  const group = fieldAt(fields, PROVIDER_GROUP[provider] ?? "");
+  const oidc = fieldAt(fields, OIDC);
+  // Stored with both lists empty, as in a settings file: the reason shows before any save.
   const blank = (which: "value" | "original") => [ALLOWED_EMAILS, ALLOWED_DOMAINS].every((key) => ((access.read(key)[which] ?? []) as unknown[]).length === 0);
-  const noOne = wasOn && blank("original") && blank("value");
-  const oidcAccess: Access = {
+  const noOne = saved !== "none" && blank("original") && blank("value");
+  const nameless = provider === "oidc" && saved !== "oidc" && access.read("server.public_url").value == null;
+  const providerAccess: Access = {
     ...access,
-    errorOf: (key) => access.errorOf(key) ?? (noOne && key === ALLOWED_EMAILS ? ALLOWS_NO_ONE : undefined),
-    read: (key) => (key === OIDC_ENABLED ? { value: on, original: wasOn } : access.read(key)),
-    write: (key, value) => (key === OIDC_ENABLED ? turn(value !== false) : access.write(key, value)),
+    errorOf: (key) =>
+      nameless && key === SIGN_IN_PROVIDER ? OIDC_NEEDS_NAME : (access.errorOf(key) ?? (noOne && key === ALLOWED_EMAILS ? ALLOWS_NO_ONE : undefined)),
+    write: (key, value) => {
+      access.write(key, value);
+      // OIDC's fields sit in a group that is unset until it is first chosen.
+      if (key === SIGN_IN_PROVIDER && oidc && access.read(OIDC).original == null) access.write(OIDC, value === "oidc" ? defaults(oidc) : undefined);
+    },
   };
   return (
     <>
@@ -308,18 +320,28 @@ export function SignInMethods({ signIn, account, signOut, lists, password }: { s
             return field && <FieldEditor key={key} field={field} access={access} />;
           })}
       </SettingsGroup>
-      <SettingsGroup
-        title="OIDC"
-      >
-        <FeatureSwitch field={oidcField} access={oidcAccess} lock={oidcLock} />
-        {on &&
-          group.fields
-            .filter((field) => field.key !== OIDC_ENABLED)
-            .map((field) => <FieldEditor key={field.key} field={field} access={oidcAccess} above={group} />)}
-        {on && <RedirectUrl publicUrl={access.read("server.public_url").value} />}
+      {/* The key column has room for any provider's keys, so a choice never moves the menu (rule 34). */}
+      <SettingsGroup title="Sign-in provider" widest={LONGEST_PROVIDER_KEY}>
+        <Locked field={providerField} access={providerAccess} lock={providerLock} />
+        {group && (
+          <>
+            {/* The server refuses a proxy without any one of its own. */}
+            {group.fields.map((field) => <FieldEditor key={field.key} field={provider === "oidc" ? field : { ...field, required: true }} access={providerAccess} above={group} locked={proxyLock} />)}
+            {provider === "oidc" && <RedirectUrl publicUrl={access.read("server.public_url").value} />}
+            {[ALLOWED_EMAILS, ALLOWED_DOMAINS].map((key) => {
+              const field = fieldAt(fields, key);
+              return field && <FieldEditor key={key} field={field} access={providerAccess} />;
+            })}
+          </>
+        )}
       </SettingsGroup>
     </>
   );
+}
+
+/** The sign-in page takes a password also from someone the provider signed in. */
+function ProviderLock({ passwords }: { passwords: boolean }) {
+  return passwords ? <Link to={SIGN_IN_PAGE}>{tipText("auth.provider_off")}</Link> : tipText("auth.provider_needs_password");
 }
 
 /** A feature's `<feature>.enabled`: its section's first row (rule 21). */
