@@ -1393,6 +1393,16 @@ export type Facts = {
   upscaled?: boolean;
 };
 
+/** The tracker a refusal is for alone. */
+export type FailedLink = {
+  indexer_id: IndexerId;
+  /**
+   * The link failed again after the tracker had handed over another: refused until
+   * forgotten.
+   */
+  lasting?: boolean;
+};
+
 /** A method skipped because the filesystem could not do it. */
 export type Fallback = {
   error: string;
@@ -3844,6 +3854,11 @@ export type Refusal = {
   id: RefusalId;
   /** The job that refused it; its step results say more. */
   job_id: JobId;
+  /**
+   * Its link failed, on this tracker alone: another tracker's release of the name is not
+   * refused.
+   */
+  link?: FailedLink | null;
   part_id: PartId;
   reason: string;
   /** RFC 3339, UTC. */

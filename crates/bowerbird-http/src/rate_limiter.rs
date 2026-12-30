@@ -15,11 +15,27 @@ use tokio::time::Instant;
 
 use crate::lock_or_reset;
 
-/// The longest a service's Retry-After is obeyed: past it, one call an hour asks again.
-pub(crate) const MAX_PAUSE: Duration = Duration::from_secs(60 * 60);
+/// How long a service that asked for a pause is left alone.
+struct PauseBounds {
+    /// Also the pause of one that names no wait.
+    least: Duration,
+    /// The longest a Retry-After is obeyed: past it, one call asks again.
+    most: Duration,
+    /// Raises a shorter wait the service names to `least`.
+    raised: bool,
+}
 
-/// A 429 with no Retry-After leaves the service alone this long.
-const DEFAULT_PAUSE: Duration = Duration::from_secs(60);
+const TRACKER_PAUSE: PauseBounds = PauseBounds {
+    least: Duration::from_secs(10 * 60),
+    most: Duration::from_secs(6 * 60 * 60),
+    raised: true,
+};
+
+const SERVICE_PAUSE: PauseBounds = PauseBounds {
+    least: Duration::from_secs(60),
+    most: Duration::from_secs(60 * 60),
+    raised: false,
+};
 
 const DAY: i64 = 24 * 60 * 60;
 
@@ -625,11 +641,18 @@ impl RateLimiter {
         }
     }
 
-    /// Leaves `key` alone for `wait`, capped at [`MAX_PAUSE`]; `None` is the default pause.
+    /// Leaves `key` alone for `wait`, within its [`PauseBounds`]; `None` is the least pause.
     /// An Indexer that refuses again once its pause ended is left alone twice as long each
     /// time, whatever shorter wait it names. Refusals of calls sent together count once.
     pub(crate) async fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
-        let wait = wait.unwrap_or(DEFAULT_PAUSE).min(MAX_PAUSE);
+        let bounds = match key {
+            RateLimitKey::Indexer(_) => TRACKER_PAUSE,
+            _ => SERVICE_PAUSE,
+        };
+        let mut wait = wait.unwrap_or(bounds.least).min(bounds.most);
+        if bounds.raised {
+            wait = wait.max(bounds.least);
+        }
         let (wait, keep) = {
             let now = Instant::now();
             let mut services = self.services();
@@ -643,7 +666,7 @@ impl RateLimiter {
             let wait = match key {
                 RateLimitKey::Indexer(_) if service.refusals > 1 => {
                     let doubled = 2_u32.saturating_pow(service.refusals - 1);
-                    wait.max(DEFAULT_PAUSE.saturating_mul(doubled).min(MAX_PAUSE))
+                    wait.max(bounds.least.saturating_mul(doubled).min(bounds.most))
                 }
                 _ => wait,
             };
@@ -974,22 +997,22 @@ mod tests {
     async fn a_pause_is_honored_until_it_ends_and_spares_other_services() {
         let limiter = limiter(RateLimit::INDEXER);
         let busy = key("busy");
-        limiter.pause(&busy, Some(Duration::from_secs(120))).await;
+        limiter.pause(&busy, Some(Duration::from_secs(1200))).await;
         let refused = limiter.wait_turn(&busy).await.unwrap_err();
         assert!(
-            matches!(refused, RateLimitError::Paused { wait, .. } if wait == Duration::from_secs(120)),
+            matches!(refused, RateLimitError::Paused { wait, .. } if wait == Duration::from_secs(1200)),
             "{refused:?}"
         );
         limiter.wait_turn(&key("other")).await.unwrap();
 
-        tokio::time::advance(Duration::from_secs(119)).await;
+        tokio::time::advance(Duration::from_secs(1199)).await;
         assert!(limiter.wait_turn(&busy).await.is_err(), "still paused");
         tokio::time::advance(Duration::from_secs(1)).await;
         limiter.wait_turn(&busy).await.unwrap();
     }
 
     /// A site that refuses again once its pause ended is left alone twice as long each
-    /// time, to an hour; calls it refused together count once; a good answer starts it short
+    /// time, to six hours; calls it refused together count once; a good answer starts it short
     /// again. A search is held until then, and by a turn too far away.
     #[tokio::test(start_paused = true)]
     async fn a_refusal_after_a_pause_waits_longer_and_a_good_answer_resets_it() {
@@ -1018,10 +1041,10 @@ mod tests {
             tokio::time::advance(Duration::from_secs(wait.unsigned_abs())).await;
             assert_eq!(limiter.search_held(&busy, false).await, None);
         }
-        assert_eq!(waits, [60, 120, 240, 480, 960, 1920, 3600, 3600]);
+        assert_eq!(waits, [600, 1200, 2400, 4800, 9600, 19_200, 21_600, 21_600]);
         limiter.answered(&busy);
         limiter.pause(&busy, Some(Duration::from_secs(5))).await;
-        assert_eq!(left().await, 5, "short again, as the site asked");
+        assert_eq!(left().await, 600, "short again, never under ten minutes");
     }
 
     /// The next free turn is an hour away and a call waits 5 minutes at most, so a
@@ -1056,16 +1079,14 @@ mod tests {
             tokio::spawn(async move { limiter.wait_turn(&a).await })
         };
         tokio::task::yield_now().await;
-        let paused = limiter
-            .pause(&a, Some(Duration::from_secs(7 * 24 * 60 * 60)))
-            .await;
-        assert_eq!(
-            paused,
-            RateLimitError::Paused {
-                key: a,
-                wait: MAX_PAUSE
-            }
-        );
+        let week = Some(Duration::from_secs(7 * 24 * 60 * 60));
+        let paused = async |key: RateLimitKey| match limiter.pause(&key, week).await {
+            RateLimitError::Paused { wait, .. } => wait.as_secs(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(paused(a).await, 6 * 3600);
+        let relay = RateLimitKey::Relay("relay".to_owned());
+        assert_eq!(paused(relay).await, 3600, "no Tracker");
         assert!(queued.await.unwrap().is_err(), "queued before the 429");
     }
 
@@ -1367,7 +1388,8 @@ mod tests {
             Duration::from_secs(60),
             Arc::new(move || clock.load(Ordering::Relaxed)),
         ));
-        let a = key("a");
+        // No Tracker, whose pause outlasts every queued turn.
+        let a = RateLimitKey::Relay("relay".to_owned());
         let queue = || {
             let (limiter, a) = (Arc::clone(&limiter), a.clone());
             tokio::spawn(async move { limiter.wait_turn(&a).await })
@@ -1405,9 +1427,9 @@ mod tests {
         let limiter = kept(limit, &Arc::new(MemoryStore::default()), start);
         let a = key("a");
         assert_eq!(limiter.refused_until(&a).await, None, "a fresh tracker");
-        limiter.pause(&a, Some(Duration::from_secs(120))).await;
-        assert_eq!(limiter.refused_until(&a).await, Some(start + 120));
-        tokio::time::advance(Duration::from_secs(120)).await;
+        limiter.pause(&a, Some(Duration::from_secs(1200))).await;
+        assert_eq!(limiter.refused_until(&a).await, Some(start + 1200));
+        tokio::time::advance(Duration::from_secs(1200)).await;
         assert_eq!(limiter.refused_until(&a).await, None, "the pause ended");
         limiter.wait_turn(&a).await.unwrap();
         assert_eq!(

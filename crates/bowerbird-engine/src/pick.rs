@@ -665,7 +665,7 @@ fn unread_refusal<'a>(
     (parts.iter())
         .filter_map(|part| subject.inputs.refused.get(part))
         .flatten()
-        .find(|refused| refused.is(&judged.release.name) && !refused.blocked && !refused.unsure)
+        .find(|refused| refused.is(&judged.release) && !refused.blocked && !refused.unsure)
 }
 
 /// Refused only because a person canceled its Download or picked another over it, for every
@@ -674,7 +674,7 @@ fn blocked(judged: &Judged, subject: &Subject) -> bool {
     let mut refusals = (judged.held.iter())
         .filter_map(|part| subject.inputs.refused.get(part))
         .flatten()
-        .filter(|refused| refused.is(&judged.release.name))
+        .filter(|refused| refused.is(&judged.release))
         .peekable();
     refusals.peek().is_some() && refusals.all(|refused| refused.blocked)
 }

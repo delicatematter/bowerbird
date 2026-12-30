@@ -177,11 +177,28 @@ pub fn invisible(c: char) -> bool {
 
 /// A name as a person reads it: one line, with nothing that hides or turns the text around it.
 pub fn clean_name(name: &str) -> String {
-    let shown: String = (name.chars())
-        .map(|c| if c.is_control() { ' ' } else { c })
+    clean(name, char::is_control).trim().to_owned()
+}
+
+/// Longer text as a person reads it: [`clean_name`], its lines and spaces kept.
+pub fn clean_text(text: &str) -> String {
+    clean(text, unseen_control)
+}
+
+/// Whether [`clean_text`] changes `text`.
+pub fn is_clean_text(text: &str) -> bool {
+    !text.contains(|c| unseen_control(c) || invisible(c))
+}
+
+fn unseen_control(c: char) -> bool {
+    c.is_control() && !matches!(c, '\n' | '\r' | '\t')
+}
+
+fn clean(text: &str, spaced: fn(char) -> bool) -> String {
+    (text.chars())
+        .map(|c| if spaced(c) { ' ' } else { c })
         .filter(|c| !invisible(*c))
-        .collect();
-    shown.trim().to_owned()
+        .collect()
 }
 
 /// A Title's name as Bowerbird keeps it: [`clean_name`], cut to [`MAX_NAME_CHARS`].

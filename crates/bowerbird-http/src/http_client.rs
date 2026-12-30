@@ -752,8 +752,10 @@ impl HttpClient {
         };
         key.count_sent(purpose, outcome);
         let pause = match (status, wait) {
-            // A zero wait pauses nothing; the caller sees the status like any other.
-            (_, Some(Duration::ZERO)) => return Ok(response),
+            // A zero wait pauses nothing but a Tracker; the caller sees the status like any other.
+            (_, Some(Duration::ZERO)) if !matches!(key, RateLimitKey::Indexer(_)) => {
+                return Ok(response);
+            }
             (StatusCode::TOO_MANY_REQUESTS, wait) => wait,
             // Whose page a relay's 5xx is decides its pause: `MetadataClient` reads it.
             _ if matches!(key, RateLimitKey::Relay(_)) => return Ok(response),

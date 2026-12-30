@@ -106,6 +106,7 @@ An adapter only converts. It turns a question into a site request, and a site re
 | 2000 levels of nesting while parsing | the page is refused |
 | 200,000 elements made while parsing | the page is refused |
 | 2 s to parse | the page is refused |
+| 64 attributes on an element, 500,000 on a page | the rest are left out |
 | 256 levels in the tree | deeper elements are left out |
 | 256 characters in a selector | the selector is refused |
 

@@ -73,7 +73,7 @@ pub use plugins::{
     CrossSeedTo, CrossSeeding, DownloadClientNow, FormerClient, HitAndRunThreshold, Indexers,
     MustFinish, Plugins, SeedingRules, has_indexer, is_searched,
 };
-pub use refusal::Refusal;
+pub use refusal::{FailedLink, Refusal};
 pub use release_rank::RankedRelease;
 pub use schedule_settings::ScheduleSettings;
 pub use scoring_settings::{ScoringSettings, scoring_of};

@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use bowerbird_core::id::{JobId, PartId, RefusalId, ReleaseId, TitleId};
+use bowerbird_core::id::{IndexerId, JobId, PartId, RefusalId, ReleaseId, TitleId};
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::{Event, FileComparison, LoggedEvent, PartState, date};
+use bowerbird_core::{Event, FileComparison, LoggedEvent, PartState, Release, date};
 use bowerbird_wants::want;
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::job;
 
 // Decide matches it by name, not `release_id`: every Indexer that lists the same upload
-// names it alike.
+// names it alike. One with `link` is its Tracker's alone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Refusal {
     pub id: RefusalId,
@@ -40,6 +40,39 @@ pub struct Refusal {
     /// video's facts decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compared: Option<FileComparison>,
+    /// Its link failed, on this tracker alone: another tracker's release of the name is not
+    /// refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<FailedLink>,
+}
+
+/// The tracker a refusal is for alone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FailedLink {
+    pub indexer_id: IndexerId,
+    /// The link failed again after the tracker had handed over another: refused until
+    /// forgotten.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lasting: bool,
+    /// The Tracker has handed over a link since: no longer refused, kept to tell a second
+    /// failure. [`list`] leaves it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(skip)]
+    pub ended: bool,
+}
+
+impl Refusal {
+    fn has_ended(&self) -> bool {
+        self.link.as_ref().is_some_and(|link| link.ended)
+    }
+
+    fn is_same_link(&self, other: &Self) -> bool {
+        let tracker = |one: &Self| one.link.as_ref().map(|link| link.indexer_id.clone());
+        self.link.is_some()
+            && tracker(self) == tracker(other)
+            && self.part_id == other.part_id
+            && (self.release_name).eq_ignore_ascii_case(&other.release_name)
+    }
 }
 
 /// A Refusal `job::apply` writes, one row per Part.
@@ -53,6 +86,8 @@ pub(crate) struct NewRefusal {
     pub blocked_by: Option<String>,
     pub unsure: bool,
     pub compared: Option<FileComparison>,
+    /// The Tracker whose link failed.
+    pub link_of: Option<IndexerId>,
 }
 
 /// What Decide reads of one Refusal.
@@ -64,11 +99,14 @@ pub(crate) struct Refused {
     pub blocked: bool,
     /// Its file list is Unsure: a pick may still take it.
     pub unsure: bool,
+    /// The one Tracker it is refused on, when its link failed there.
+    pub link_of: Option<IndexerId>,
 }
 
 impl Refused {
-    pub fn is(&self, release_name: &str) -> bool {
-        self.release_name.eq_ignore_ascii_case(release_name)
+    pub fn is(&self, release: &Release) -> bool {
+        self.release_name.eq_ignore_ascii_case(&release.name)
+            && (self.link_of.as_ref()).is_none_or(|tracker| *tracker == release.indexer_id)
     }
 }
 
@@ -78,23 +116,49 @@ pub(crate) fn record(
     refusal: &NewRefusal,
 ) -> Result<(), StoreError> {
     for part_id in &refusal.parts {
-        write(
-            connection,
-            &Refusal {
-                id: RefusalId::generate(),
-                part_id: part_id.clone(),
-                job_id: job_id.clone(),
-                release_id: refusal.release_id.clone(),
-                release_name: refusal.release_name.clone(),
-                client_download_id: refusal.client_download_id.clone(),
-                reason: refusal.reason.clone(),
-                refused_at: date::timestamp(date::now_seconds()),
-                blocked_by: refusal.blocked_by.clone(),
-                unsure: refusal.unsure,
-                compared: refusal.compared.clone(),
-            },
-        )?;
+        let mut new = Refusal {
+            id: RefusalId::generate(),
+            part_id: part_id.clone(),
+            job_id: job_id.clone(),
+            release_id: refusal.release_id.clone(),
+            release_name: refusal.release_name.clone(),
+            client_download_id: refusal.client_download_id.clone(),
+            reason: refusal.reason.clone(),
+            refused_at: date::timestamp(date::now_seconds()),
+            blocked_by: refusal.blocked_by.clone(),
+            unsure: refusal.unsure,
+            compared: refusal.compared.clone(),
+            link: (refusal.link_of.clone()).map(|indexer_id| FailedLink {
+                indexer_id,
+                lasting: false,
+                ended: false,
+            }),
+        };
+        if new.link.is_some() {
+            let known = list_all(connection, std::slice::from_ref(part_id))?;
+            let again = known.iter().any(|one| one.is_same_link(&new));
+            if let Some(link) = &mut new.link {
+                link.lasting = again;
+            }
+        }
+        write(connection, &new)?;
     }
+    Ok(())
+}
+
+/// The Tracker handed over a link: the Releases refused for theirs may be taken again, but
+/// for one that failed twice.
+pub(crate) fn links_work(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE refusal SET body = json_set(body, '$.link.ended', json('true'))
+         WHERE json_extract(body, '$.link.indexer_id') = ?1
+           AND json_extract(body, '$.link.lasting') IS NOT TRUE
+           AND json_extract(body, '$.link.ended') IS NOT TRUE",
+        [indexer_id.as_str()],
+    )?;
     Ok(())
 }
 
@@ -126,6 +190,7 @@ pub(crate) fn refused(
             reason: refusal.reason,
             blocked: refusal.blocked_by.is_some(),
             unsure: refusal.unsure,
+            link_of: refusal.link.map(|link| link.indexer_id),
         };
         let of = match read.blocked {
             true => parts,
@@ -138,8 +203,14 @@ pub(crate) fn refused(
     Ok(refused)
 }
 
-/// Newest first.
+/// Those that stand, newest first.
 pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refusal>, StoreError> {
+    let mut refusals = list_all(connection, parts)?;
+    refusals.retain(|refusal| !refusal.has_ended());
+    Ok(refusals)
+}
+
+fn list_all(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refusal>, StoreError> {
     let ids: Vec<&str> = parts.iter().map(|id| id.as_str()).collect();
     let mut statement = connection.prepare(
         "SELECT id, body FROM refusal WHERE part_id IN (SELECT value FROM json_each(?1))
@@ -174,7 +245,8 @@ pub(crate) fn back_to_work(connection: &mut Connection) -> Result<usize, StoreEr
     Ok(left.len())
 }
 
-/// Deletes the Title's Refusals named, or with none all of them. Answers how many, and a
+/// Deletes the Title's Refusals named, or with none all of them, and what is kept of the same
+/// links' earlier failures. Answers how many, and a
 /// `title.refusal_cleared` for each Part that lost one, to publish after commit.
 pub(crate) fn clear(
     connection: &mut Connection,
@@ -186,18 +258,24 @@ pub(crate) fn clear(
     let title = want::title(&transaction, title_id)?;
     let parts = want::parts(&transaction, title_id)?;
     let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-    let refusals = list(&transaction, &part_ids)?;
+    let refusals = list_all(&transaction, &part_ids)?;
     if let Some(id) = (ids.iter()).find(|id| !refusals.iter().any(|one| one.id == **id)) {
         return Err(StoreError::NotFound(format!("refusal {id} of {title_id}")));
     }
+    let named = |one: &Refusal| ids.is_empty() || ids.contains(&one.id);
     let (mut total, mut logged) = (0, Vec::new());
     for part in parts {
         let mut cleared = 0;
-        for refusal in (refusals.iter())
-            .filter(|one| one.part_id == part.id && (ids.is_empty() || ids.contains(&one.id)))
-        {
-            transaction.execute("DELETE FROM refusal WHERE id = ?1", [&refusal.id])?;
-            cleared += 1;
+        for refusal in refusals.iter().filter(|one| one.part_id == part.id) {
+            let goes = named(refusal)
+                || (refusal.has_ended())
+                    && (refusals.iter()).any(|one| named(one) && one.is_same_link(refusal));
+            if goes {
+                transaction.execute("DELETE FROM refusal WHERE id = ?1", [&refusal.id])?;
+            }
+            if named(refusal) && !refusal.has_ended() {
+                cleared += 1;
+            }
         }
         if cleared > 0 {
             total += cleared;
@@ -218,8 +296,8 @@ pub(crate) fn clear(
 mod tests {
     use super::*;
 
-    /// A Refusal stored by an older build has no `blocked_by`, and one not Unsure omits `unsure`:
-    /// refused, neither blocked nor Unsure.
+    /// A Refusal stored by an older build has no `blocked_by` and no `link`, and one not Unsure
+    /// omits `unsure`: refused on every Tracker, neither blocked nor Unsure.
     #[test]
     fn a_refusal_without_blocked_by_reads_as_not_blocked() {
         let body = r#"{"id": "refusal_0VdmV2s9Qk3RtYbZa", "part_id": "part_0VdmV2s9Qk3RtYbZa",
@@ -230,6 +308,7 @@ mod tests {
             record::decode("refusal", "refusal_0VdmV2s9Qk3RtYbZa", body).expect("decodes");
         assert_eq!(refusal.blocked_by, None);
         assert!(!refusal.unsure);
+        assert_eq!(refusal.link, None);
     }
 
     /// A season pack canceled while it brought E01 stays blocked when E02 is missing later. A
@@ -256,6 +335,7 @@ mod tests {
                 blocked_by,
                 unsure: false,
                 compared: None,
+                link_of: None,
             };
             record(&connection, &JobId::generate(), &refusal).expect("records");
         }

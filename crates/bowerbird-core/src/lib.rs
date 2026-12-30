@@ -36,6 +36,7 @@ mod refusal_cause;
 pub mod release;
 pub mod schedule;
 mod seeding_rule;
+pub mod shown_text;
 pub mod size;
 pub mod span;
 pub mod start;

@@ -54,6 +54,7 @@ pub struct FolderList {
 
 impl Operation for FolderList {
     const NAME: &'static str = "folder_list";
+    const AS_WRITTEN: bool = true;
     const DESCRIPTION: &'static str = "The folders in a folder on Bowerbird's server, to find \
         one for a media path. Names no files, none of Bowerbird's own folders, and at `/` none of \
         the system's.";

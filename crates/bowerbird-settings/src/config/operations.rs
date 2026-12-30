@@ -219,6 +219,7 @@ pub struct ConfigList(Config);
 
 impl Operation for ConfigList {
     const NAME: &'static str = "config_list";
+    const AS_WRITTEN: bool = true;
     const DESCRIPTION: &'static str = "Every config kind, or one, with each item as data and the \
         errors that keep any from loading, by field. A key no field names and the value of a \
         field with an error are left out of `item`, and the item's next save drops them. Send \

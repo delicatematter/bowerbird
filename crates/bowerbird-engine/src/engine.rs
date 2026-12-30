@@ -23,6 +23,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::{Store, StoreError, event_log};
+use bowerbird_core::title::clean_name;
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
@@ -62,8 +63,9 @@ use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
 use crate::first_lookup::Again;
 use crate::job::{
-    self, Alternatives, DownloadCancel, Job, JobRow, JobState, NewSeedingOut, NewStepResult,
-    OtherTitleHolds, Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome, Transition,
+    self, Alternatives, DownloadCancel, Job, JobRow, JobState, LinkTries, NewSeedingOut,
+    NewStepResult, OtherTitleHolds, Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome,
+    Transition,
 };
 use crate::judged_library::JudgedLibrary;
 use crate::last_search;
@@ -95,6 +97,11 @@ const PROFILE_CHANGED: &str = "profile changed";
 /// How long Jobs wait after a refusal before asking again: an Indexer turning down links,
 /// the client turning down adds.
 pub(crate) const RETRY_SECONDS: i64 = 600;
+
+/// The failed try at which a Release is refused for its link.
+const LINK_TRIES: u32 = 5;
+/// The wait after a link's first failed try, doubled at each: the fifth is 2.5 hours in.
+const LINK_WAIT: i64 = 600;
 
 /// How long a Tracker goes unanswered before its `tracker_unavailable` is raised. A site
 /// down for minutes fixes itself and needs nobody; an hour spans several Feed polls, so a
@@ -576,6 +583,8 @@ struct Refusing {
     /// Its Download goes at once, whatever its Tracker's rule says: it still runs, or holds a
     /// program ([`refusing_program`]).
     remove_now: bool,
+    /// Its Tracker's link failed: refused there alone.
+    link: bool,
 }
 
 /// What a season pack's file list does to its Job ([`Engine::file_list`]).
@@ -5357,6 +5366,9 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let (failing, first) = feed::worked(&transaction, &id, worked, now)?;
+                if worked == Worked::Link {
+                    refusal::links_work(&transaction, &id)?;
+                }
                 let unanswered = feed::answered(&transaction, &id)?;
                 let mut closed = Vec::new();
                 if failing {
@@ -5935,7 +5947,10 @@ impl Engine {
             return Some(waits);
         }
         let indexer_id = &release.indexer_id;
-        if self.turning_down_links(indexer_id).await {
+        let tries = running.link_tries_of(release);
+        if tries.is_some_and(|tries| tries.next_at > now)
+            || self.turning_down_links(indexer_id).await
+        {
             return None;
         }
         // Without the Indexer's Config the link's Secret markers cannot be filled. Its
@@ -5961,19 +5976,9 @@ impl Engine {
             && TorrentHashes::of(&file.0).is_some_and(|hashes| !hashes.matches(listed))
         {
             self.indexer_worked(indexer_id, Worked::Link, now).await;
-            return self
-                .refuse_all(
-                    job,
-                    title,
-                    held,
-                    release,
-                    Stage::Fetch,
-                    (
-                        RefusalCause::WrongTorrent,
-                        "the file is not the torrent that was listed".to_owned(),
-                    ),
-                )
-                .await;
+            let reason = "the file is not the torrent that was listed";
+            let refused = (RefusalCause::WrongTorrent, reason.to_owned());
+            return self.refuse_link(job, title, held, release, refused).await;
         }
         // A whole download to learn the list: a pick may still take it.
         if matches!(fetched, Ok(FetchedLink::Magnet(_)))
@@ -6055,6 +6060,10 @@ impl Engine {
             ),
             None => (held, Vec::new(), None),
         };
+        let unread = match &fetched {
+            Ok(FetchedLink::Torrent(file)) => TorrentHashes::of(&file.0).is_none(),
+            _ => false,
+        };
         let added = match fetched {
             Ok(fetched) => {
                 let folder = match self.download_folder(title).await {
@@ -6074,7 +6083,11 @@ impl Engine {
                 self.client_added(&added, now).await;
                 added
             }
-            Err(error) => Err(error),
+            Err(error) => {
+                return self
+                    .link_failed(running, title, held, release, error, now)
+                    .await;
+            }
         };
         match added {
             Ok(id) => {
@@ -6154,29 +6167,115 @@ impl Engine {
                 })
             }
             Err(error) if error.kind == ErrorKind::Unavailable => {
-                tracing::warn!(%indexer_id, %error, "fetch unavailable; retrying");
-                None
-            }
-            // A wrong or expired key would refuse every Release from the Indexer in turn.
-            Err(error) if error.kind == ErrorKind::Forbidden => {
-                tracing::warn!(%indexer_id, %error, "the indexer turned down a link; waiting");
-                self.indexer_failed(indexer_id, FailingCause::LinkRefused, error.message)
-                    .await;
+                tracing::warn!(%error, "the download client is unavailable; retrying");
                 None
             }
             // A plain failure would grab the same Release again at the next search.
             Err(error) => {
-                self.refuse_all(
-                    job,
-                    title,
-                    held,
-                    release,
+                let refusing = refusing(
                     Stage::Fetch,
+                    held,
                     (RefusalCause::NotAdded, error.message),
-                )
-                .await
+                    Vec::new(),
+                );
+                let refusing = Refusing {
+                    link: unread,
+                    ..refusing
+                };
+                self.refuse(job, title, held, release, refusing).await
             }
         }
+    }
+
+    /// The Tracker handed over nothing for `release`'s link. One that went unanswered is asked
+    /// for again, and refused at the [`LINK_TRIES`]th try. A try made while the Tracker itself
+    /// fails does not count.
+    async fn link_failed(
+        &self,
+        running: &JobRow,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+        error: OperationError,
+        now: i64,
+    ) -> Option<Transition> {
+        let (job, indexer_id) = (&running.job, &release.indexer_id);
+        match error.kind {
+            // A wrong or expired key would refuse every Release from the Indexer in turn.
+            ErrorKind::Forbidden => {
+                tracing::warn!(%indexer_id, %error, "the indexer turned down a link; waiting");
+                self.indexer_failed(indexer_id, FailingCause::LinkRefused, error.message)
+                    .await;
+                return None;
+            }
+            ErrorKind::Unavailable => {}
+            _ => {
+                let refused = (RefusalCause::NotAdded, error.message);
+                return self.refuse_link(job, title, held, release, refused).await;
+            }
+        }
+        let of_the_tracker = !error.unanswered()
+            || error.indexer_failing.is_some()
+            || self.has_tracker_failure(indexer_id).await;
+        if of_the_tracker {
+            tracing::warn!(%indexer_id, %error, "the tracker is unavailable; retrying");
+            return None;
+        }
+        let before = (running.link_tries_of(release)).map_or(0, |tries| tries.failed);
+        let failed = before.saturating_add(1);
+        if failed >= LINK_TRIES {
+            let reason = format!("its link failed {failed} times: {}", error.message);
+            let refused = (RefusalCause::NotAdded, reason);
+            return self.refuse_link(job, title, held, release, refused).await;
+        }
+        let reason = format!(
+            "link try {failed} of {LINK_TRIES} failed: {}",
+            error.message
+        );
+        let mut step = NewStepResult::new(Stage::Fetch, "tracker", StepOutcome::Failed, reason);
+        step.release_name = Some(release.name.clone());
+        Some(Transition {
+            link_tries: Some(LinkTries {
+                release_id: release.id.clone(),
+                failed,
+                next_at: now.saturating_add(LINK_WAIT << before),
+            }),
+            ..ended(
+                Stage::Fetch,
+                JobState::Running,
+                PartState::Searching,
+                vec![step],
+            )
+        })
+    }
+
+    /// Whether the Tracker as a whole is failing, unanswered or asking for a pause, as its last
+    /// calls left it. Store errors are logged.
+    async fn has_tracker_failure(&self, indexer_id: &IndexerId) -> bool {
+        let id = indexer_id.clone();
+        match self.inner.store.call(move |c| feed::get(c, &id)).await {
+            Ok(stored) => stored.has_failure(),
+            Err(error) => {
+                tracing::error!(%indexer_id, %error, "reading the tracker's failure");
+                true
+            }
+        }
+    }
+
+    /// Refuses the Release on its Tracker alone, for its link.
+    async fn refuse_link(
+        &self,
+        job: &Job,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+        refused: (RefusalCause, String),
+    ) -> Option<Transition> {
+        let refusing = Refusing {
+            link: true,
+            ..refusing(Stage::Fetch, held, refused, Vec::new())
+        };
+        self.refuse(job, title, held, release, refusing).await
     }
 
     /// Reads a season pack's `files` against the Title's Episode orders, before any
@@ -7194,6 +7293,7 @@ impl Engine {
                     reason: "ruled out".into(),
                     blocked: false,
                     unsure: false,
+                    link_of: None,
                 });
             }
         }
@@ -7351,6 +7451,7 @@ impl Engine {
             incomplete,
             compared,
             remove_now,
+            link,
         } = refusing;
         let warning = incomplete.map(|(file, why)| {
             let found = why.words();
@@ -7362,7 +7463,8 @@ impl Engine {
             NewWarning {
                 want_id: job.want_id.clone(),
                 part_ids: parts.clone(),
-                paths: vec![file],
+                // The release's own name for it, which nothing finds the file by.
+                paths: vec![clean_name(&file)],
                 reason: Some(found),
                 release_id: Some(release.id.clone()),
                 release_name: Some(release.name.clone()),
@@ -7414,6 +7516,7 @@ impl Engine {
                 .then(|| OWN.to_owned()),
             unsure: cause == RefusalCause::Unsure,
             compared: compared.map(|compared| *compared),
+            link_of: link.then(|| release.indexer_id.clone()),
         });
         if let Some(mut placed) = placed {
             placed.steps.extend(steps);
@@ -7639,6 +7742,7 @@ impl Engine {
                 blocked_by: Some(cancel.by.clone()),
                 unsure: false,
                 compared: None,
+                link_of: None,
             }),
             // Nothing betters a pick.
             alternatives: Alternatives::Set(Vec::new()),
@@ -7733,6 +7837,7 @@ impl Engine {
                 blocked_by: Some(cancel.by.clone()),
                 unsure: false,
                 compared: None,
+                link_of: None,
             }),
             seed_out: let_go.seed_out,
             ..ended(job.stage, JobState::Failed, PartState::Missing, steps)
@@ -9324,6 +9429,7 @@ impl Engine {
                         placed: None,
                         incomplete: None,
                         compared: None,
+                        link: false,
                         remove_now: false,
                     })
                 } else {
@@ -9346,6 +9452,7 @@ impl Engine {
                         placed: Some(placed),
                         incomplete: None,
                         compared: None,
+                        link: false,
                         remove_now: false,
                     })
                 } else {
@@ -12225,6 +12332,7 @@ pub(crate) fn ended(
         warning: None,
         shadowed: false,
         put_off: None,
+        link_tries: None,
         no_room: None,
         listed: false,
         torrent_name: None,
@@ -12365,6 +12473,7 @@ fn refuse_no_better(
                 placed: Some(narrowed(placed)),
                 incomplete: None,
                 compared: None,
+                link: false,
                 remove_now: false,
             })
         }
@@ -12438,6 +12547,7 @@ fn refusing(
         incomplete: None,
         compared: None,
         remove_now: false,
+        link: false,
     }
 }
 

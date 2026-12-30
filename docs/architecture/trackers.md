@@ -24,7 +24,8 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 - **Size.** A body over the script host's 4 MB string limit fails the request.
 - **Links.** They are capped, and one with a control character is dropped, because qBittorrent reads each line of `urls` as a download.
 - **Names.** They are capped. A control character becomes a space and an invisible one is taken out, so a name reads the same to a person and an agent.
-- **Magnets.** Nothing fetches a magnet, but its markers are filled before the download client announces to whatever it names. So a magnet listing is dropped as `bad_link` unless every marker in it sits in a `tr=` tracker on the hosts. The user name alone may also sit in `xt`, `dn` or `xl`: it can be a word of the release's name, and those never hold a key.
+- **What an agent reads.** Text of a site reaches people and agents in many fields: names, categories, errors, page bodies. So hidden characters are taken out in one place, `shown_text::clean`, on every operation's answer and every live event. Paths, tags and settings stay exact, since they are sent back.
+- **Magnets.** A magnet with two different v1 hashes is refused at the fetch (`client_download_id::names_two`): the download client picks one, and nothing says which. Nothing fetches a magnet, but its markers are filled before the download client announces to whatever it names. So a magnet listing is dropped as `bad_link` unless every marker in it sits in a `tr=` tracker on the hosts. The user name alone may also sit in `xt`, `dn` or `xl`: it can be a word of the release's name, and those never hold a key.
 
 **Over:** the shared client's own redirect following; giving the adapter the values.
 **Because:** a redirect could take the filled request to any host. Marking the answer means that a passkey the site puts in its links is stored as a marker. The address one of the hosts resolves to is not checked: a tracker may sit at home, or behind a proxy that resolves for it. Over https, a name pointed at an inside machine fails the certificate check. A tracker on plain http has no such check.
@@ -154,6 +155,15 @@ A tracker that is removed and added back with the same id and access is still he
 **Because:** the shipped adapters throw `site_said` on any status but 200. So a 404 after a site moved read as an outage, which nobody but a person can fix. 408 and 429 are the site asking for patience.
 **Revisit if:** a site answers a 4xx for an outage, such as 404 during maintenance.
 
+### A release is refused for its link on its tracker alone
+**Chose:** a link that fails `unavailable` is asked for again after 10, 20, 40 and 80 minutes. The tries are kept on the job (`link_tries`), and the fifth refuses the release. A try with a rate limit wait or a failing cause does not count, nor one while the feed's record has `failing`, `unanswered_since` or `refused_since` (`has_failure`).
+
+A refusal for a link carries `link`, with the tracker. That covers the fifth try, a 4xx, a file that is no torrent and `wrong_torrent`. Decide then matches the name and the tracker. When the tracker next hands over a link for a download (`Worked::Link`), its link refusals are marked `ended`. Every reader leaves an ended one out, and the row stays: a new refusal of the same name, tracker and part finds it and is `lasting`, which nothing ends but `title_clear_refusals`.
+**Over:** asking without end; refusing by name alone, as for what a download holds; a refusal that ends after a set time; a setting for the tries.
+**Because:** one dead link held a film for good, while another release of it was there. Any tracker can list any name, so one tracker's bad link says nothing of the same name elsewhere. A tracker's settings go wrong and keys expire, so a refusal must not outlive that. A link that works is the proof that it is over, where a clock would only guess.
+**Costs:** a film waits for a tracker that is down, even for days, while another tracker has a good release.
+**Revisit if:** trackers that are down for days hold films up often.
+
 ### A challenge page is no refused key
 **Chose:** a page with the header `cf-mitigated: challenge` is a challenge page, whatever its status (`bowerbird_http::is_challenge`). It comes before the status rule above.
 
@@ -174,7 +184,7 @@ A tracker that is removed and added back with the same id and access is still he
 ### A day of being asked to wait is the same warning
 **Chose:** when a site asks to wait (a 429, a 503, or the pause after one), the first time stores `refused_since`. One a day or more later (`REFUSED_FOR`) raises the same `tracker_unavailable`, and sets `unanswered_since` to that first time. Any answer clears both. A spent daily quota stores nothing. A feed poll that meets a pause waits: `feed_list` shows `waits_until` and no `error`.
 **Over:** a second kind of warning; the hour of an unanswered tracker; a timer that looks at waiting tasks.
-**Because:** a waiting search is no failure, so a tracker with no feed that answered 503 for days told nobody. Sites slow callers down for hours and then recover, so an hour is too soon. A waiting search asks again at most an hour after each refusal, so checking then is soon enough. The quota resets by itself.
+**Because:** a waiting search is no failure, so a tracker with no feed that answered 503 for days told nobody. Sites slow callers down for hours and then recover, so an hour is too soon. A waiting search asks again at most 6 hours after each refusal, so checking then is soon enough. The quota resets by itself.
 **Revisit if:** a site is known to slow callers for longer than a day.
 
 ## Rate limits and quotas
@@ -189,9 +199,9 @@ A tracker that is removed and added back with the same id and access is still he
 - A save that fails is logged, and calls go on under the limit in memory.
 - A row that cannot be read refuses the tracker's calls.
 
-Metadata sources and import sources stay in memory. A site's Retry-After is obeyed for at most an hour.
+Metadata sources and import sources stay in memory. A pause (`PauseBounds`) follows the site's Retry-After, from 10 minutes to 6 hours for a tracker and up to an hour for any other service.
 **Over:** memory alone; a write on every call; a write only at shutdown or on a timer.
-**Because:** a site counts what it was sent, not what Bowerbird remembers. Without the row, a restart would send a new burst and start the day's count again. Writing ahead costs one small write per 5 calls. A crash can then cost up to 5 calls, but never grant one. A write only at shutdown or on a timer loses everything in a crash. Going on without a readable row would grant what the row exists to prevent. A save rebuilds the indexers, and `indexer_test` builds its own, so only the shared client sees every call. The hour's cap stops a far-off Retry-After from silencing a tracker for days, and one call an hour is still polite.
+**Because:** a site counts what it was sent, not what Bowerbird remembers. Without the row, a restart would send a new burst and start the day's count again. Writing ahead costs one small write per 5 calls. A crash can then cost up to 5 calls, but never grant one. A write only at shutdown or on a timer loses everything in a crash. Going on without a readable row would grant what the row exists to prevent. A save rebuilds the indexers, and `indexer_test` builds its own, so only the shared client sees every call. The cap stops a far-off Retry-After from silencing a tracker for days, and one call in 6 hours is still polite.
 **Revisit if:** several Bowerbird processes share one account, since each reads the row once; or crashes are so frequent that 5 calls each matter to a small `daily`.
 
 ### A daily quota resets at 00:00 UTC and refuses at once
@@ -207,7 +217,7 @@ Metadata sources and import sources stay in memory. A site's Retry-After is obey
 **Revisit if:** polls often read more pages than the one before, so a day's last polls still wait.
 
 ### A search held back by limits waits as a task
-**Chose:** `search_wait` says why a tracker takes no search now, and until when: a pause, a turn past the longest wait, or a spent quota. A job that no tracker took ends canceled, and one that some took ends as usual. What is left, the parts and the trackers still to ask, goes on the title's `title.search` task, in the transaction that ends the job. The task stays queued with `waits`. The queue skips it and reads the waits again when the first one ends, at most a minute apart. A site's 503 with no Retry-After pauses a tracker as a 429 does. Pauses in a row double, from a minute to an hour.
+**Chose:** `search_wait` says why a tracker takes no search now, and until when: a pause, a turn past the longest wait, or a spent quota. A job that no tracker took ends canceled, and one that some took ends as usual. What is left, the parts and the trackers still to ask, goes on the title's `title.search` task, in the transaction that ends the job. The task stays queued with `waits`. The queue skips it and reads the waits again when the first one ends, at most a minute apart. A site's 503 with no Retry-After pauses a tracker as a 429 does. Pauses in a row double, from 10 minutes to 6 hours.
 **Over:** the job running until the tracker answers; a new job state; failing, and leaving it to the schedules.
 **Because:** a running job holds its parts, so a feed's release could not start one, and what the other trackers found would wait. The queue already survives a restart, shows on every page and can be canceled. No schedule would search for it again.
 **Revisit if:** a search waits for days on one tracker while the others could be asked again.

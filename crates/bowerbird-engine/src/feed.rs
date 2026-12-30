@@ -82,6 +82,11 @@ impl FeedRecord {
             Some(FailingCause::LinkRefused | FailingCause::Refused)
         )
     }
+
+    /// Whether the Tracker itself is failing, unanswered or asking every call to wait.
+    pub fn has_failure(&self) -> bool {
+        self.failing.is_some() || self.unanswered_since.is_some() || self.refused_since.is_some()
+    }
 }
 
 /// What went right for an Indexer, which clears the causes it disproves.

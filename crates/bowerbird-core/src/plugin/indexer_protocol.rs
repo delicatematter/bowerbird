@@ -74,7 +74,7 @@ pub trait IndexerProtocol: Send + Sync {
     /// The Release's link fetched under this Indexer's Rate limit and sign-in, its Secret
     /// markers filled: the only place they are. `forbidden` when the Indexer turns the link
     /// down (401, 403), so its Jobs wait; `invalid_input` refuses the Release; `unavailable`
-    /// retries. The message becomes a Refusal's reason and names no Release.
+    /// is tried again, and refuses it in the end. The message becomes a Refusal's reason and names no Release.
     fn fetch_link<'a>(
         &'a self,
         release: &'a Release,

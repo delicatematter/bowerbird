@@ -25,6 +25,10 @@ pub(crate) const MAX_NESTING: usize = 2_000;
 /// Elements one page may make: about 50 MB of them, where a page of 100 rows makes a few
 /// thousand.
 pub(crate) const MAX_ELEMENTS: usize = 200_000;
+/// Attributes one element keeps, the first ones: a real one has under twenty.
+const MAX_ELEMENT_ATTRIBUTES: usize = 64;
+/// Attributes one page keeps: a page of 4,000 releases in XML has about 120,000.
+const MAX_ATTRIBUTES: usize = 500_000;
 /// The Script host's wall-time limit cannot stop a host function, so parsing keeps its own.
 const PARSE_TIME: Duration = Duration::from_secs(2);
 /// Bytes parsed between two looks at the limits. Small, because each `<p>` makes every
@@ -86,11 +90,22 @@ pub(crate) fn parse_html(text: &str) -> Result<HtmlNode, Box<EvalAltResult>> {
 
 /// [`RcDom`], counting the elements the parser makes: it makes more than the page has
 /// tags. A parse error is dropped, as nothing reads one. An `<option>` is not copied into
-/// `<selectedcontent>`: the copies would go uncounted.
+/// `<selectedcontent>`: the copies would go uncounted. An attribute past
+/// [`MAX_ELEMENT_ATTRIBUTES`] or [`MAX_ATTRIBUTES`] is dropped.
 #[derive(Default)]
 struct Counted {
     dom: RcDom,
     elements: Cell<usize>,
+    attributes: Cell<usize>,
+}
+
+impl Counted {
+    fn kept(&self, mut attributes: Vec<Attribute>, room: usize) -> Vec<Attribute> {
+        let taken = self.attributes.get();
+        attributes.truncate(room.min(MAX_ATTRIBUTES.saturating_sub(taken)));
+        self.attributes.set(taken + attributes.len());
+        attributes
+    }
 }
 
 impl TreeSink for Counted {
@@ -100,6 +115,7 @@ impl TreeSink for Counted {
 
     fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> Handle {
         self.elements.set(self.elements.get() + 1);
+        let attrs = self.kept(attrs, MAX_ELEMENT_ATTRIBUTES);
         self.dom.create_element(name, attrs, flags)
     }
 
@@ -166,6 +182,11 @@ impl TreeSink for Counted {
     }
 
     fn add_attrs_if_missing(&self, target: &Handle, attrs: Vec<Attribute>) {
+        let held = match &target.data {
+            NodeData::Element { attrs, .. } => attrs.borrow().len(),
+            _ => 0,
+        };
+        let attrs = self.kept(attrs, MAX_ELEMENT_ATTRIBUTES.saturating_sub(held));
         self.dom.add_attrs_if_missing(target, attrs);
     }
 
@@ -731,6 +752,39 @@ mod tests {
         let attributes: String = (0..400_000).map(|i| format!("a{i} ")).collect();
         let error = parse_html(&format!("<a {attributes}>")).err().unwrap();
         assert!(error.to_string().contains("not parsed within"), "{error}");
+    }
+
+    #[test]
+    fn attributes_past_the_limits_are_ignored() {
+        fn count(node: &HtmlNode) -> usize {
+            node.0.attributes.len() + node.elements().map(count).sum::<usize>()
+        }
+        let named = |from: usize, to: usize| -> String {
+            (from..to).map(|i| format!(" a{i}={i}")).collect()
+        };
+        let page = format!("<html{}><i{}>x</i>", named(0, 60), named(0, 100));
+        let doc = parse_html(&format!("{page}<html{}>", named(60, 100))).unwrap();
+        let last = |tag: &str| {
+            let element = &doc.select(tag).unwrap()[0];
+            (
+                element.0.attributes.len(),
+                element.attribute("a63").is_some(),
+            )
+        };
+        assert_eq!(last("i"), (64, true));
+        assert_eq!(
+            last("html"),
+            (64, true),
+            "a second <html> adds to the first"
+        );
+
+        // Every paragraph opens the ten formatting elements again.
+        let open: String = (0..10)
+            .map(|i| format!("<b x{i}{}>", named(0, 70)))
+            .collect();
+        let page = format!("<p>{open}</p>{}", "<p>x</p>".repeat(1_000));
+        let kept = count(&parse_html(&page).unwrap());
+        assert_eq!(kept, MAX_ATTRIBUTES);
     }
 
     #[test]

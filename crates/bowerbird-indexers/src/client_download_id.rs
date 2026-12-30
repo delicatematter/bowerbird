@@ -6,8 +6,11 @@
 //! rTorrent knows a torrent by its v1 info hash alone, a hybrid too, and answers an add with
 //! nothing.
 
+use std::collections::BTreeSet;
+
 use bowerbird_core::plugin::{ClientDownloadId, FetchedLink};
 use bowerbird_core::{InfoHash, TorrentHashes};
+use url::form_urlencoded;
 
 /// From `xt=urn:btmh:1220…` (v2) before `xt=urn:btih:` (v1, hex or base32), as a hybrid
 /// magnet carries both. `None` when it has neither.
@@ -51,17 +54,38 @@ fn topics(magnet: &str) -> Option<Vec<String>> {
 }
 
 fn v1_of(topics: &[String]) -> Option<ClientDownloadId> {
-    topics.iter().find_map(|pair| {
-        let value = pair.strip_prefix("xt=urn:btih:")?;
-        if let Ok(hash) = value.parse::<InfoHash>() {
-            return Some(hash.into());
-        }
-        if value.len() != 32 {
-            return None;
-        }
-        let bytes = <[u8; 20]>::try_from(base32(value)?.as_slice()).ok()?;
-        Some(InfoHash::from(bytes).into())
-    })
+    (topics.iter()).find_map(|pair| v1_hash(pair.strip_prefix("xt=urn:btih:")?))
+}
+
+/// In hex or base32.
+fn v1_hash(value: &str) -> Option<ClientDownloadId> {
+    if let Ok(hash) = value.parse::<InfoHash>() {
+        return Some(hash.into());
+    }
+    if value.len() != 32 {
+        return None;
+    }
+    let bytes = <[u8; 20]>::try_from(base32(value)?.as_slice()).ok()?;
+    Some(InfoHash::from(bytes).into())
+}
+
+/// Whether a magnet names more than one v1 torrent, in any spelling a client may read
+/// (`xt.1=`, `XT=`, percent-encoded): which one the client takes is not known before the add.
+pub(crate) fn names_two(magnet: &str) -> bool {
+    let query = magnet.split_once('?').map_or("", |(_, query)| query);
+    let query = query.replace(';', "&");
+    let hashes: BTreeSet<String> = form_urlencoded::parse(query.as_bytes())
+        .filter_map(|(name, value)| {
+            let name = name.to_ascii_lowercase();
+            if name != "xt" && !name.starts_with("xt.") {
+                return None;
+            }
+            let value = value.trim().to_ascii_lowercase();
+            let hash = value.strip_prefix("urn:btih:")?;
+            Some(v1_hash(hash).map_or_else(|| hash.to_owned(), |id| id.to_string()))
+        })
+        .collect();
+    hashes.len() > 1
 }
 
 pub(crate) fn from_torrent(torrent: &[u8]) -> Option<ClientDownloadId> {
@@ -149,6 +173,28 @@ mod tests {
         let v2_only = b"d4:infod12:meta versioni2e4:name1:aee";
         assert!(from_torrent(v2_only).is_some());
         assert_eq!(v1_from_torrent(v2_only), None);
+    }
+
+    #[test]
+    fn a_magnet_names_one_v1_hash() {
+        let one = format!("magnet:?xt=urn:btih:{HEX}");
+        for (rest, two) in [
+            (String::new(), false),
+            (format!("&dn=xt=urn:btih:{HYBRID_V1}"), false),
+            (format!("&xt=urn:btih:{}", HEX.to_uppercase()), false),
+            (
+                "&xt.2=urn:btih:AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT".into(),
+                false,
+            ),
+            (format!("&xt=urn:btmh:1220{HYBRID_V2}"), false),
+            (format!("&xt=urn:btih:{HYBRID_V1}"), true),
+            (format!("&xt.1=urn:btih:{HYBRID_V1}"), true),
+            (format!("&XT=URN:BTIH:{HYBRID_V1}"), true),
+            (format!(";xt=urn:btih:{HYBRID_V1}"), true),
+            (format!("&%78t=urn%3Abt%69h%3a{HYBRID_V1}"), true),
+        ] {
+            assert_eq!(names_two(&format!("{one}{rest}")), two, "{rest}");
+        }
     }
 
     #[test]

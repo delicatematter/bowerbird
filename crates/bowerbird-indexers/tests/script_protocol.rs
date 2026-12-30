@@ -66,6 +66,7 @@ async fn site() -> (String, Asked, Arrived) {
         .route("/busy", get(busy))
         .route("/down", get(down).post(down))
         .route("/status/{code}", get(status).post(status))
+        .route("/no_wait", get(no_wait))
         .route("/challenge", get(cloudflare).post(cloudflare))
         .with_state(Arc::clone(&asked))
         .layer(middleware::from_fn_with_state(Arc::clone(&arrived), arrive));
@@ -138,6 +139,7 @@ async fn hop(
         "away" => format!("http://files.example:{port}/file"),
         "inside" => format!("http://nas.example:{port}/file"),
         "magnet" => "magnet:?xt=urn:btih:0000000000000000000000000000000000000001".to_owned(),
+        "two" => format!("magnet:?xt=urn:btih:{:040}&xt=urn:btih:{:040}", 1, 2),
         _ => "/file".to_owned(),
     };
     (StatusCode::FOUND, [("location", location)])
@@ -181,6 +183,10 @@ async fn torznab(asking: Asking) -> &'static str {
     } else {
         r#"<rss version="2.0"><channel></channel></rss>"#
     }
+}
+
+async fn no_wait() -> (StatusCode, [(&'static str, &'static str); 1]) {
+    (StatusCode::TOO_MANY_REQUESTS, [("retry-after", "0")])
 }
 
 async fn busy() -> (StatusCode, [(&'static str, &'static str); 1]) {
@@ -895,8 +901,8 @@ async fn tracker_list_says_signed_in_refused_and_paused() {
         .duration_since(jiff::Timestamp::now())
         .as_secs();
     assert!(
-        (100..=121).contains(&wait),
-        "the site's Retry-After: {paused}"
+        (590..=601).contains(&wait),
+        "ten minutes, where the site asked for two: {paused}"
     );
     assert!(after["public"].get("refused_until").is_none(), "{after:?}");
 }
@@ -975,19 +981,23 @@ async fn a_4xx_page_is_an_answer() {
     }
 }
 
-/// A 503 that names no wait pauses the Tracker as a 429 does: its searches are held,
+/// A 503 that names no wait, and a 429 that names none to speak of, pause the Tracker ten minutes: its searches are held,
 /// and the next call asks the site nothing.
 #[tokio::test]
 async fn a_503_pauses_the_tracker() {
-    let run = Run::new(&[("other", &answering(503, true))]).await;
+    let down = answering(503, true);
+    let no_wait = down.replace("status/503", "no_wait");
+    let run = Run::new(&[("keyed", &no_wait), ("other", &down)]).await;
     let other = run.indexer("other");
     assert_eq!(other.search_wait().await, None);
     let error = other.feed_page(None).await.unwrap_err();
     assert!(error.message.contains("HTTP 503"), "{error:?}");
+    let _ = run.indexer("keyed").feed_page(None).await;
+    assert!(run.indexer("keyed").search_wait().await.is_some());
     let wait = other.search_wait().await.unwrap();
     assert_eq!(wait.why, NotSearched::RateLimited);
     let left = wait.until - bowerbird_core::date::now_seconds();
-    assert!((50..=61).contains(&left), "{left}");
+    assert!((590..=601).contains(&left), "{left}");
     let refused = other.feed_page(None).await.unwrap_err();
     assert!(refused.retry_after.is_some(), "{refused:?}");
 }
@@ -1400,13 +1410,14 @@ source: |
   fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
   fn parse(response) {
       let base = response.url.split("api/")[0];
-      #{ listings: ["inside", "magnet", "home", "away"].map(|to| #{
+      #{ listings: ["inside", "magnet", "home", "away", "two"].map(|to| #{
           name: "Film.2024.1080p-" + to, link: base + "hop/" + to,
           published_at: "2024-12-06T18:43:40Z" }) }
   }
 "#;
 
-/// A link's redirect leaves the Indexer's hosts for a public address, never an internal one.
+/// A link's redirect leaves the Indexer's hosts for a public address, never an internal one,
+/// nor a magnet naming two torrents.
 #[tokio::test]
 async fn a_link_redirect_goes_to_no_internal_address() {
     let run = Run::new(&[("other", HOPS)]).await;
@@ -1417,7 +1428,9 @@ async fn a_link_redirect_goes_to_no_internal_address() {
     assert!(inside.message.contains("http://nas.example:"), "{inside:?}");
     let magnet = other.fetch_link(&page.releases[1]).await.unwrap();
     assert!(matches!(magnet, FetchedLink::Magnet(_)));
-    for release in &page.releases[2..] {
+    let two = other.fetch_link(&page.releases[4]).await.unwrap_err();
+    assert_eq!(two.kind, ErrorKind::InvalidInput, "two torrents: {two:?}");
+    for release in &page.releases[2..4] {
         let fetched = other.fetch_link(release).await.unwrap();
         assert!(matches!(fetched, FetchedLink::Torrent(_)), "{release:?}");
     }
