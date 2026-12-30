@@ -186,7 +186,7 @@ impl EnumerateSteps {
             let same = |one: &&(AutomationId, Automation)| one.0 == run.id;
             now.iter().find(same) == self.all.iter().find(same)
         });
-        automation::note_runs(connection, runs)
+        automation::note_runs(connection, &runs)
     }
 }
 

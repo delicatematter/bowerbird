@@ -2656,10 +2656,7 @@ export type LoggedEvent = {
 } | {
   /** The caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
-  /**
-   * `renamed from <old> · tagged <new> · untagged <gone> · not added <too long>: at most 40
-   * characters · new poster`, only what changed.
-   */
+  /** `renamed from <old> · new poster`, only what changed. Tags have `title.tags_updated`. */
   change: string;
   name: "title.metadata_refreshed";
   title: Title;

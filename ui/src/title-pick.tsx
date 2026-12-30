@@ -123,6 +123,7 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
       )}
       {releases?.hit_and_run && <HitAndRuns lines={[releases.hit_and_run]} />}
       {clientDown && !!releases?.releases.length && <p className="trouble">{clientDown}</p>}
+      {/* Above the buttons: the list mostly fills the window, and a box under them would push them up (rule 34). */}
       {action.error && <ErrorBox error={action.error} />}
       <div className="actions">
         <span className="choose-button">

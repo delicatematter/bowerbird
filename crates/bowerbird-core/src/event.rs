@@ -119,8 +119,7 @@ pub enum Event {
         /// The profiles and what the change did, e.g. `profile hd → 4k · searching 1 for better`.
         change: String,
     },
-    /// Tags came or went: by a person, by a list or by an automation. A refresh that
-    /// changes them logs `title.metadata_refreshed`.
+    /// Tags came or went: by a person, by a list or by an automation.
     #[serde(rename = "title.tags_updated")]
     TitleTagsUpdated {
         /// The caller, as `Caller` displays; none when Bowerbird did it.
@@ -139,8 +138,7 @@ pub enum Event {
         /// The caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
-        /// `renamed from <old> · tagged <new> · untagged <gone> · not added <too long>: at most 40
-        /// characters · new poster`, only what changed.
+        /// `renamed from <old> · new poster`, only what changed. Tags have `title.tags_updated`.
         change: String,
     },
     /// The title's match changed: one a scan found was matched, it needs a match, its kind or ids

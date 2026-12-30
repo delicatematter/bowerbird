@@ -93,8 +93,6 @@ export function MoveDialog({ title, busy, error, onChoose, onClose }: Taking & {
           })}
         </>
       )}
-      {planning.error && <ErrorBox error={planning.error} />}
-      {error && <ErrorBox error={error} />}
       <div className="actions">
         <ButtonPrimary disabled={busy || planning.pending || !shown || shown.refused.length > 0} onClick={() => shown && onChoose(shown)}>
           Choose
@@ -103,6 +101,8 @@ export function MoveDialog({ title, busy, error, onChoose, onClose }: Taking & {
           Cancel
         </ButtonSecondary>
       </div>
+      {planning.error && <ErrorBox error={planning.error} />}
+      {error && <ErrorBox error={error} />}
     </Modal>
   );
 }
@@ -128,6 +128,7 @@ export function MatchDialog({ title, files, busy, error, onChoose, onClose }: Ta
       </div>
       <input type="search" aria-label="Name" autoFocus value={typed} onChange={(event) => (setTyped(event.target.value), setPicked(undefined))} />
       <MatchList {...search} picked={picked} isNow={isNow} onPick={(one) => setPicked(isNow(one) ? undefined : one)} />
+      {/* Above the buttons: the list mostly fills the window, and a box under them would push them up (rule 34). */}
       {error && <ErrorBox error={error} />}
       <div className="actions">
         <ButtonPrimary disabled={!picked || busy} onClick={() => picked && onChoose(picked.title)}>
