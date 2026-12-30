@@ -79,7 +79,7 @@ The error lists every one, with its file or variable and the known key it resemb
 ## Which keys exist, and their names
 
 ### Internal limits are constants, not settings
-**Chose:** a limit nobody would change is a `#[serde(skip)]` field whose `Default` is the constant, or a struct that is no section at all. A test sets it on the struct. Examples: timeouts, cache sizes and ages, the metadata sources' addresses, how the worker paces itself, the log format.
+**Chose:** a limit nobody would change is a `#[serde(skip)]` field whose `Default` is the constant, or a struct that is no section at all. A test sets it on the struct. Examples: the time to connect, cache sizes and ages, the metadata sources' addresses, how the worker paces itself, the log format.
 **Over:** a key, a form field, a tooltip and an environment variable for each.
 **Because:** every key is a name a release must keep and a field a person reads past. The cost: changing one takes a build.
 **Revisit if:** people ask to change one: then it becomes a key.

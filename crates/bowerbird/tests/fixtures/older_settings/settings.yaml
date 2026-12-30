@@ -52,6 +52,8 @@ engine:
     points: 50
 feedback:
   enabled: false
+http:
+  request_timeout: 1m
 matching:
   refuse_film_under_half_length: false
   refuse_one_disc_of_a_set: false

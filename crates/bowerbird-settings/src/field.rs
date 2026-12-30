@@ -1,6 +1,8 @@
 use std::fmt;
+use std::time::Duration;
 
 use bowerbird_core::config::entry_field;
+use bowerbird_core::span::duration_words;
 use bowerbird_core::{Frequency, Percent, Rate, Size, SizePer, Span, ValidationError};
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
@@ -76,6 +78,7 @@ pub struct Field {
     pub choices: Vec<String>,
     /// What a person reads for each of `choices`, in order; empty when the schema names none.
     pub choice_names: Vec<String>,
+    /// A span's are in seconds, a size's in bytes.
     pub minimum: Option<f64>,
     pub maximum: Option<f64>,
     /// A regular expression a `text` value matches.
@@ -104,7 +107,14 @@ impl Field {
             Shape::Integer => range("a whole number"),
             Shape::Number => range("a number"),
             Shape::Switch => "on or off".to_owned(),
-            Shape::Span => Span::EXPECTS.to_owned(),
+            Shape::Span => match (self.minimum, self.maximum) {
+                (Some(min), Some(max)) => {
+                    format!("{}, from {} to {}", Span::EXPECTS, length(min), length(max))
+                }
+                (Some(min), None) => format!("{}, at least {}", Span::EXPECTS, length(min)),
+                (None, Some(max)) => format!("{}, at most {}", Span::EXPECTS, length(max)),
+                (None, None) => Span::EXPECTS.to_owned(),
+            },
             Shape::Size if self.minimum.is_some() => {
                 format!("{}, more than 0", Size::EXPECTS)
             }
@@ -152,6 +162,16 @@ impl Field {
 
     /// What a refused `value` is told: the bound a whole number is past, else [`Self::expects`].
     fn refusal(&self, value: &Value) -> String {
+        if self.shape == Shape::Span
+            && let Some(Ok(span)) = value.as_str().map(str::parse::<Span>)
+        {
+            let seconds = span.seconds() as f64;
+            return match (self.minimum, self.maximum) {
+                (Some(min), _) if seconds < min => format!("at least {}", length(min)),
+                (_, Some(max)) if seconds > max => format!("at most {}", length(max)),
+                _ => self.expects.clone(),
+            };
+        }
         let number = value.as_f64().filter(|_| self.shape == Shape::Integer);
         match (number, self.minimum, self.maximum) {
             (Some(n), _, Some(max)) if n > max => format!("a whole number, at most {max}"),
@@ -227,7 +247,8 @@ impl Field {
             Shape::Switch => value.is_boolean(),
             Shape::Span => value
                 .as_str()
-                .is_some_and(|text| text.parse::<Span>().is_ok()),
+                .and_then(|text| text.parse::<Span>().ok())
+                .is_some_and(|span| within(span.seconds() as f64)),
             Shape::Size => value
                 .as_str()
                 .and_then(|text| text.parse::<Size>().ok())
@@ -276,6 +297,11 @@ impl Field {
             out.push(ValidationError::new(key, self.refusal(value)));
         }
     }
+}
+
+/// A Span's bound, in seconds, in words: "10 secs".
+fn length(seconds: f64) -> String {
+    duration_words(Duration::from_secs_f64(seconds))
 }
 
 fn entry_key(key: &str, index: usize, entry: &Value) -> String {
@@ -1101,6 +1127,32 @@ mod tests {
         assert!(said[0].contains(&u32::MAX.to_string()), "{said:?}");
         let said = refused(json!({"points": "abc"}));
         assert!(!said[0].contains(&i32::MAX.to_string()), "{said:?}");
+    }
+
+    #[test]
+    fn a_length_of_time_past_a_bound_is_told_that_bound() {
+        #[derive(schemars::JsonSchema)]
+        #[allow(dead_code, reason = "only its schema is read")]
+        struct Item {
+            #[schemars(extend("minimum" = 10, "maximum" = 300))]
+            wait: Span,
+        }
+        let schema = schemars::schema_for!(Item).to_value();
+        let definitions = schema["$defs"].as_object().cloned().unwrap_or_default();
+        let fields = fields_of(&schema, &definitions, "", None);
+        for (wait, bound) in [
+            ("9s", Some("10 secs")),
+            ("10s", None),
+            ("5m", None),
+            ("5m1s", Some("5 mins")),
+        ] {
+            let said = item_errors(&fields, &json!({"wait": wait}));
+            assert_eq!(said.len(), usize::from(bound.is_some()), "{wait}: {said:?}");
+            assert!(
+                said.iter()
+                    .all(|error| error.message.contains(bound.unwrap()))
+            );
+        }
     }
 
     #[test]

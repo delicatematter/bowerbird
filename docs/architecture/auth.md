@@ -176,7 +176,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 ### OIDC has its own HTTP client
 **Chose:** a client from `bowerbird_http::client_builder` with a 15 s timeout. MCP login reads agents' documents with the same settings.
 **Over:** the shared `HttpClient`.
-**Because:** a person is waiting to sign in, so the HTTP settings' timeout is too long.
+**Because:** a person is waiting to sign in, so `http.request_timeout`, 30 seconds and up to 5 minutes, is too long.
 **Revisit if:** OIDC needs the HTTP settings, such as a proxy.
 
 ## Sessions and tokens

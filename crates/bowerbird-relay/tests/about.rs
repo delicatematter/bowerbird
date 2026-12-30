@@ -238,7 +238,7 @@ fn bowerbird_client(relay: &common::TestRelay, cache_dir: PathBuf) -> RelayForma
     let http = HttpClient::new().unwrap();
     let now: Clock = Arc::new(bowerbird_core::date::now_seconds);
     let install = bowerbird_http::InstallId::parse("made-up-install").unwrap();
-    let address = RelayAddress::new(&relay.url(""), &http, Duration::from_secs(10), now, install);
+    let address = RelayAddress::new(&relay.url(""), &http, now, install);
     let cache = Caches::new(cache_dir).file_cache("relay", Duration::from_secs(3600));
     RelayFormat::new(MetadataClient::relayed(
         cache.unwrap(),

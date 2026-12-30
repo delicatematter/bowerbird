@@ -264,6 +264,7 @@ export const HINTS: Record<string, string> = {
   "automation.headers": "Such as a password the receiver asks for.",
   "webhook.signature": "Signs the body of each webhook; check it with Public key.",
   "webhook.max_retry_duration": "A webhook is not tried again past this long after its first try: only that one is dropped as Failed, its automation stays on, and 0 means one try.",
+  "http.request_timeout": "Webhooks and connecting have 10 secs, sign-in has 15 secs.",
   "webhook.key": "The receiver checks with it that Bowerbird sent the webhook.",
   "cleanup.free_space_below": "First added goes first, also when a download does not fit.",
   "cleanup.delete_at_most": "Counted over all disks.",

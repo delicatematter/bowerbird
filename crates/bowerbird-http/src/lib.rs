@@ -18,8 +18,9 @@ use std::sync::{Mutex, MutexGuard};
 
 pub use filtered_dns::FilteredDns;
 pub use http_client::{
-    CHALLENGE_HINT, HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, MITIGATED, NoAnswer,
-    Turn, client_builder, is_challenge, read_body, refused_for_good, refuses_the_key,
+    CHALLENGE_HINT, DEFAULT_REQUEST_TIMEOUT, HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES,
+    MITIGATED, NoAnswer, RequestTimeout, Turn, client_builder, is_challenge, read_body,
+    refused_for_good, refuses_the_key,
 };
 pub use key_scan::{KeyRun, key_runs};
 pub use metadata_client::{FeedbackError, MetadataClient, SourceKey};

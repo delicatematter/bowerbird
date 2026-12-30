@@ -677,6 +677,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Matching settings | `MatchingSettings` | `matching` | The switches of the checks that refuse a wrong release or file, each on unless set. Matching by id, name and year has none. Not the match or the matcher. |
 | Security settings | `SecuritySettings`, `UnpackLimits` | `security` | Whether a program refuses a torrent, and the limits on what an archive or a torrent may ask for before it is refused. Not sign-in, which is `auth`. |
 | Webhook settings | `WebhookSettings` | `webhook` | How long a webhook that is not taken is sent again. Its URL and headers are its automation's. |
+| HTTP settings | `HttpSettings`, `RequestTimeout` | `http`, `http.request_timeout` | How long one request to another service may take. Webhooks, OIDC and an agent's sign-in have their own. |
 | State folder | `Folders::state` | `/state`, `--state-folder` | The database, `config/`, `settings.yaml` and `bowerbird.lock`. |
 | State lock | `StateLock` | `bowerbird.lock` | A lock `serve` takes on a file in the state folder before it touches anything there. A second `serve` on the folder ends at once. `bowerbird secret` does not take it. |
 | Secret | `Secrets`, `SecretName`, `Plaintext`, `Event::SecretSaved`, `Event::SecretRemoved` | `secrets`, `secret_list`, `secret_remove`, `secret.saved`, `secret.removed`, `<name>.sealed`, `bowerbird secret` | A value sealed at rest, one `.sealed` file each. A field holds its name or, left empty, uses the one under its own key. [secrets.md](secrets.md). |

@@ -16,9 +16,11 @@ use crate::rate_limiter::{
     retry_after,
 };
 
+/// Not [`RequestTimeout`]'s: only a connection that failed to open says the site was never
+/// reached, and such a call spends no quota.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// For one whole request, answer included.
-const TIMEOUT: Duration = Duration::from_secs(30);
+/// What [`RequestTimeout`] is until it is set.
+pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest a request waits for its turn under a Rate limit; one that would wait longer
 /// fails instead.
 const RATE_LIMIT_MAX_WAIT: Duration = Duration::from_secs(5 * 60);
@@ -393,28 +395,40 @@ impl Turn {
     }
 }
 
+/// The longest one whole request may take, answer included. It is read as each request is
+/// sent, so a change holds from the next one on.
+#[derive(Clone)]
+pub struct RequestTimeout(Arc<dyn Fn() -> Duration + Send + Sync>);
+
+impl RequestTimeout {
+    pub fn new(read: impl Fn() -> Duration + Send + Sync + 'static) -> Self {
+        Self(Arc::new(read))
+    }
+
+    pub fn get(&self) -> Duration {
+        (self.0)()
+    }
+}
+
+impl Default for RequestTimeout {
+    fn default() -> Self {
+        Self::new(|| DEFAULT_REQUEST_TIMEOUT)
+    }
+}
+
 /// Shared by everything that calls out. Cloning shares the connection pool and the Rate limits.
 #[derive(Clone)]
 pub struct HttpClient {
     clients: Clients,
     rate_limiter: Arc<RateLimiter>,
+    timeout: RequestTimeout,
     /// The proxy every request goes through, by its `host:port`, for errors to name.
     proxy: Option<Arc<str>>,
 }
 
-/// How a relay's connections read; other clients reuse connections and bound only the
-/// whole request.
-#[derive(Clone, Copy, Default)]
-struct Reading {
-    /// The longest an answer may send nothing.
-    deadline: Option<Duration>,
-    /// Each request on a new connection.
-    one_use: bool,
-}
-
 /// Whether a client reuses its connections.
 #[derive(Clone, Copy)]
-pub(crate) enum Connections {
+enum Connections {
     Pooled,
     /// Each request on a new connection.
     OneUse,
@@ -431,18 +445,18 @@ struct Clients {
 }
 
 /// [`HttpClient`]'s clients, through `proxy` if given.
-fn clients(proxy: Option<&str>, reading: Reading, names: Names) -> Result<Clients, HttpError> {
+fn clients(
+    proxy: Option<&str>,
+    connections: Connections,
+    names: Names,
+) -> Result<Clients, HttpError> {
     let builder = || -> Result<reqwest::ClientBuilder, HttpError> {
         let mut builder = client_builder()?
             .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(TIMEOUT)
             // A Referer repeats the previous address, query and all: an Indexer's key
             // would reach whatever host it redirects to.
             .referer(false);
-        if let Some(deadline) = reading.deadline {
-            builder = builder.read_timeout(deadline);
-        }
-        if reading.one_use {
+        if matches!(connections, Connections::OneUse) {
             builder = builder.pool_max_idle_per_host(0);
         }
         let Some(proxy) = proxy else {
@@ -503,6 +517,12 @@ impl HttpClient {
         Self::looking_up(Names::System)
     }
 
+    /// This client, and each made from it, with its requests held to `timeout`.
+    #[must_use]
+    pub fn timing_out_after(self, timeout: RequestTimeout) -> Self {
+        Self { timeout, ..self }
+    }
+
     /// [`HttpClient::new`] whose links off their Indexer's hosts find only `names`, each
     /// filtered as the addresses given and reached on loopback.
     #[cfg(any(test, feature = "testing"))]
@@ -514,10 +534,11 @@ impl HttpClient {
     }
 
     fn looking_up(names: Names) -> Result<Self, HttpError> {
-        let clients = clients(None, Reading::default(), names)?;
+        let clients = clients(None, Connections::Pooled, names)?;
         Ok(Self {
             clients,
             rate_limiter: Arc::new(RateLimiter::new(RateLimit::INDEXER, RATE_LIMIT_MAX_WAIT)),
+            timeout: RequestTimeout::default(),
             proxy: None,
         })
     }
@@ -535,21 +556,13 @@ impl HttpClient {
         })
     }
 
-    /// A direct client under the same Rate limits whose answer fails as a timeout once it
-    /// sends nothing for `deadline`.
-    pub(crate) fn reading_within(
-        &self,
-        deadline: Duration,
-        connections: Connections,
-    ) -> Result<Self, HttpError> {
-        let reading = Reading {
-            deadline: Some(deadline),
-            one_use: matches!(connections, Connections::OneUse),
-        };
-        let clients = clients(None, reading, Names::System)?;
+    /// A direct client under the same Rate limits that sends each request on a new connection.
+    pub(crate) fn one_use(&self) -> Result<Self, HttpError> {
+        let clients = clients(None, Connections::OneUse, Names::System)?;
         Ok(Self {
             clients,
             rate_limiter: Arc::clone(&self.rate_limiter),
+            timeout: self.timeout.clone(),
             proxy: None,
         })
     }
@@ -559,11 +572,12 @@ impl HttpClient {
     /// to end with the far side. `proxy` is `http://host:port`, as
     /// `url_field::check_proxy` lets through.
     pub fn through(&self, proxy: &str) -> Result<Self, HttpError> {
-        let clients = clients(Some(proxy), Reading::default(), Names::System)?;
+        let clients = clients(Some(proxy), Connections::Pooled, Names::System)?;
         let named = proxy.trim_start_matches("http://").trim_end_matches('/');
         Ok(Self {
             clients,
             rate_limiter: Arc::clone(&self.rate_limiter),
+            timeout: self.timeout.clone(),
             proxy: Some(named.into()),
         })
     }
@@ -648,7 +662,9 @@ impl HttpClient {
     /// success here; check it.
     pub async fn send(&self, request: RequestBuilder) -> Result<Response, HttpError> {
         let (client, request) = request.build_split();
-        client.execute(request?).await.map_err(|error| {
+        let mut request = request?;
+        *request.timeout_mut() = Some(self.timeout.get());
+        client.execute(request).await.map_err(|error| {
             let mut error = HttpError::from(error);
             if let HttpError::Request { through, .. } = &mut error {
                 *through = self.proxy.as_deref().map(str::to_owned);
@@ -975,6 +991,36 @@ mod tests {
     #[test]
     fn the_compiled_in_roots_load() {
         HttpClient::new().unwrap();
+    }
+
+    /// The answer starts at once and never ends: its body counts too.
+    #[tokio::test]
+    async fn a_request_ends_at_the_timeout_in_force_when_it_is_sent() {
+        let endless = get(|| async {
+            let first = futures::stream::iter([Ok::<_, std::io::Error>("{")]);
+            let body = futures::StreamExt::chain(first, futures::stream::pending());
+            axum::body::Body::from_stream(body)
+        });
+        let url = serve(Router::new().route("/", endless)).await;
+        let allowed = Arc::new(std::sync::Mutex::new(Duration::from_millis(50)));
+        let read = Arc::clone(&allowed);
+        let client = HttpClient::new()
+            .unwrap()
+            .timing_out_after(RequestTimeout::new(move || *read.lock().unwrap()));
+        let clones = [client.clone(), client.one_use().unwrap()];
+        for allowed_now in [50, 400] {
+            *allowed.lock().unwrap() = Duration::from_millis(allowed_now);
+            for client in &clones {
+                let started = Instant::now();
+                let answer = client.send(client.request(Method::GET, &url)).await;
+                let error = read_body(answer.unwrap(), MAX_BODY_BYTES)
+                    .await
+                    .unwrap_err();
+                let least = Duration::from_millis(allowed_now);
+                assert!((least..least + Duration::from_secs(10)).contains(&started.elapsed()));
+                assert!(matches!(&error, HttpError::Request { error, .. } if error.is_timeout()));
+            }
+        }
     }
 
     /// The live `indexer_test` once said only "error sending request".

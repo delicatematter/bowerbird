@@ -1505,6 +1505,7 @@ export type Field = {
    */
   key: string;
   maximum: number | null;
+  /** A span's are in seconds, a size's in bytes. */
   minimum: number | null;
   /** Takes null: the key unset. */
   nullable: boolean;

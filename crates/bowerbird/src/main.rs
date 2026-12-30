@@ -28,6 +28,7 @@ mod frequency_rewrite;
 mod fresh_metadata;
 mod gone_settings;
 mod http_server;
+mod http_settings;
 mod https;
 #[cfg(test)]
 mod import;
@@ -185,7 +186,8 @@ fn app(
     let caches = bowerbird_http::cache::Caches::new(folders.cache.clone());
     // Built once: clones share the connection pool and the Rate limits. Plugin
     // crates take a clone at registration.
-    let http = HttpClient::new()?;
+    let timeout = http_settings::request_timeout(settings.section()?);
+    let http = HttpClient::new()?.timing_out_after(timeout.clone());
     let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;
     let (download_client, former_client) =
         download_client::chosen(&mut settings, download_settings.clone(), &http, &secrets)?;
@@ -200,7 +202,7 @@ fn app(
     let install = install_id::kept(&folders.state)?;
     let acme = match sources.acme.take() {
         Some(stand_in) => stand_in,
-        None => lets_encrypt::Acme::lets_encrypt()?,
+        None => lets_encrypt::Acme::lets_encrypt(timeout)?,
     };
     let list_addresses = sources.lists.take().unwrap_or_default();
     let (metadata_source, relay, routing) = metadata_source(
@@ -827,7 +829,6 @@ fn metadata_source(
         let address = Arc::new(bowerbird_http::RelayAddress::new(
             address,
             &relay_http,
-            RELAY_READ_DEADLINE,
             relay_clock.clone(),
             install.clone(),
         )?);
@@ -875,10 +876,6 @@ struct SourceConstants {
     /// In place of Plex's and Trakt's own: no test reaches them.
     lists: Option<bowerbird_lists::Addresses>,
 }
-
-/// A relay answer that sends nothing this long went silent, and is asked again on a new
-/// connection.
-const RELAY_READ_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The one place plugins are chosen.
 fn plugins(
@@ -1083,7 +1080,10 @@ pub(crate) fn try_app_in(
         }
     });
     if sources.acme.is_none() {
-        sources.acme = Some(lets_encrypt::Acme::at("http://127.0.0.1:9/directory")?);
+        sources.acme = Some(lets_encrypt::Acme::at(
+            "http://127.0.0.1:9/directory",
+            bowerbird_http::RequestTimeout::default(),
+        )?);
     }
     logs::install();
     let folders = Folders::under(dir);

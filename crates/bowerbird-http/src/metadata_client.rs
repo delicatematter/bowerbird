@@ -49,8 +49,11 @@ const FEEDBACK: &str = "/feedback";
 
 /// Why a call came back without an answer.
 enum Failed {
-    /// The answer sent nothing for the read deadline.
-    Silent(HttpError),
+    /// No whole answer within the timeout.
+    TimedOut {
+        error: HttpError,
+        begun: bool,
+    },
     Error(OperationError),
 }
 
@@ -354,9 +357,10 @@ impl MetadataClient {
         self.send(path, request).await
     }
 
-    /// The body of a success answer. A relay answer that goes silent is asked once more on a new
-    /// connection, and from then on each answer from that address comes on its own: some
-    /// networks freeze a connection to the relay's edge once it has carried about 16 KB.
+    /// The body of a success answer. After a timeout each answer from that relay address comes on
+    /// a connection of its own: some networks freeze a connection to the relay's edge once it has
+    /// carried about 16 KB. An answer that had begun is asked for once more; a relay that began
+    /// none is slow or down, and a second try would only double the wait.
     async fn send(
         &self,
         path: &str,
@@ -368,9 +372,12 @@ impl MetadataClient {
                 .send_on(path, address.marked(request(address.http())))
                 .await
             {
-                Err(Failed::Silent(error)) => {
-                    tracing::warn!(%error, address = address.address(), "a relay answer went silent");
-                    address.went_silent();
+                Err(Failed::TimedOut { error, begun }) => {
+                    tracing::warn!(%error, begun, address = address.address(), "a relay answer timed out");
+                    address.timed_out();
+                    if !begun {
+                        return Err(self.failed(error, path));
+                    }
                     let request = address.marked(request(&address.one_use));
                     self.send_on(path, request).await
                 }
@@ -378,7 +385,7 @@ impl MetadataClient {
             },
         };
         sent.map_err(|failed| match failed {
-            Failed::Silent(error) => self.failed(error, path),
+            Failed::TimedOut { error, .. } => self.failed(error, path),
             Failed::Error(error) => error,
         })
     }
@@ -396,7 +403,7 @@ impl MetadataClient {
             .increment(1);
         // A 429 too: the source's pace, not the Title.
         let held_back = matches!(&sent, Err(HttpError::RateLimited(_)));
-        let response = sent.map_err(|error| match self.failure(error, path) {
+        let response = sent.map_err(|error| match self.failure(error, path, false) {
             Failed::Error(error) if held_back => Failed::Error(error.held_back()),
             failed => failed,
         })?;
@@ -415,7 +422,7 @@ impl MetadataClient {
         }
         read_body(response, MAX_BODY_BYTES)
             .await
-            .map_err(|error| self.failure(error, path))
+            .map_err(|error| self.failure(error, path, true))
     }
 
     /// A relay address's answer that is neither a success nor a 426. A page from in front of the
@@ -470,10 +477,10 @@ impl MetadataClient {
         }
     }
 
-    fn failure(&self, error: HttpError, path: &str) -> Failed {
+    fn failure(&self, error: HttpError, path: &str, begun: bool) -> Failed {
         match &error {
             HttpError::Request { error: sent, .. } if sent.is_timeout() && !sent.is_connect() => {
-                Failed::Silent(error)
+                Failed::TimedOut { error, begun }
             }
             _ => Failed::Error(self.failed(error, path)),
         }
@@ -842,6 +849,11 @@ mod tests {
         (url, connections)
     }
 
+    fn giving_up_after(timeout: Duration) -> HttpClient {
+        let timeout = crate::RequestTimeout::new(move || timeout);
+        HttpClient::new().unwrap().timing_out_after(timeout)
+    }
+
     #[tokio::test]
     async fn a_silent_relay_answer_is_asked_again_and_each_answer_after_gets_a_new_connection() {
         let dir = tempfile_dir("bowerbird-relay-silent");
@@ -849,10 +861,9 @@ mod tests {
         let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
         // One answer fits on a connection; a second on it freezes.
         let (url, connections) = freezing_edge(300).await;
-        let http = HttpClient::new().unwrap();
+        let http = giving_up_after(Duration::from_secs(2));
         let clock: crate::Clock = Arc::new(|| 0);
-        let address =
-            RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install()).unwrap();
+        let address = RelayAddress::new(&url, &http, clock, install()).unwrap();
         let client = MetadataClient::relayed(cache, Arc::new(address));
 
         for id in 1..=4 {
@@ -873,6 +884,26 @@ mod tests {
             5,
             "the silent answer was asked twice"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A second try would only double the wait at a relay that is slow or down.
+    #[tokio::test]
+    async fn a_relay_that_begins_no_answer_is_asked_once() {
+        let dir = tempfile_dir("bowerbird-relay-no-answer");
+        let caches = Caches::new(dir.clone());
+        let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
+        let (url, connections) = freezing_edge(0).await;
+        let http = giving_up_after(Duration::from_millis(200));
+        let clock: crate::Clock = Arc::new(|| 0);
+        let address = RelayAddress::new(&url, &http, clock, install()).unwrap();
+        let client = MetadataClient::relayed(cache, Arc::new(address));
+
+        let error = client.get::<String>("/movie/1", &[], None).await;
+        let error = error.unwrap_err();
+        assert!(error.message.starts_with("timed_out"), "{error}");
+        assert_eq!(client.requests_sent(), 1);
+        assert_eq!(connections.load(Ordering::SeqCst), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -930,8 +961,7 @@ mod tests {
             let client = if relay {
                 let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
                 let clock: crate::Clock = Arc::new(|| 0);
-                let address =
-                    RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install());
+                let address = RelayAddress::new(&url, &http, clock, install());
                 MetadataClient::relayed(cache, Arc::new(address.unwrap()))
             } else {
                 let rate = RateLimit::per_minute(60, 10);
@@ -1008,9 +1038,7 @@ mod tests {
         let time = Arc::clone(&now);
         let clock: crate::Clock = Arc::new(move || time.load(Ordering::SeqCst));
         let http = HttpClient::new().unwrap();
-        let address = Arc::new(
-            RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install()).unwrap(),
-        );
+        let address = Arc::new(RelayAddress::new(&url, &http, clock, install()).unwrap());
         let client = MetadataClient::relayed(cache, Arc::clone(&address));
 
         for (n, (status, body, stop)) in answers.into_iter().enumerate() {
@@ -1052,8 +1080,7 @@ mod tests {
         let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
         let clock: crate::Clock = Arc::new(|| 0);
         let http = HttpClient::new().unwrap();
-        let address =
-            RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install()).unwrap();
+        let address = RelayAddress::new(&url, &http, clock, install()).unwrap();
         let client = MetadataClient::relayed(cache, Arc::new(address));
 
         let year_first = [("year", "2001".to_owned()), ("query", "Made Up".to_owned())];
@@ -1092,7 +1119,7 @@ mod tests {
         let dir = tempfile_dir("bowerbird-relay-feedback");
         let http = HttpClient::new().unwrap();
         let clock: crate::Clock = Arc::new(|| 0);
-        let address = RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install());
+        let address = RelayAddress::new(&url, &http, clock, install());
         let address = Arc::new(address.unwrap());
         let cache = Caches::new(dir.clone()).file_cache("relay", Duration::from_secs(60));
         let relayed = MetadataClient::relayed(cache.unwrap(), Arc::clone(&address));
@@ -1133,7 +1160,7 @@ mod tests {
         let caches = Caches::new(dir.clone());
         let http = HttpClient::new().unwrap();
         let clock: crate::Clock = Arc::new(|| 0);
-        let address = RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install());
+        let address = RelayAddress::new(&url, &http, clock, install());
         let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
         let relayed = MetadataClient::relayed(cache, Arc::new(address.unwrap()));
         let rate = RateLimit::per_minute(60, 10);

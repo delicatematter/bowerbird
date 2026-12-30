@@ -1680,6 +1680,7 @@ const CHOICE_NAMES: Record<string, string> = {
   naming: "Names of newly added folders",
   oidc: "OIDC",
   address: "Custom address",
+  http: "HTTP",
   plex_watchlist: "Plex Watchlist",
   portuguese_br: "Portuguese (Brazil)",
   ...CLIENT_NAMES,

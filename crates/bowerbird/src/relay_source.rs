@@ -211,6 +211,7 @@ struct Door {
     seen: Mutex<Vec<(Instant, String)>>,
     edge: Mutex<Option<Edge>>,
     no_document: AtomicBool,
+    answers_after: Mutex<Option<Duration>>,
     behind: Mutex<Option<Running>>,
     client: reqwest::Client,
 }
@@ -249,6 +250,7 @@ pub(crate) async fn relay_with(tmdb: &str, tvdb: &str, set: impl Fn(&mut Startup
         seen: Mutex::new(Vec::new()),
         edge: Mutex::new(None),
         no_document: AtomicBool::new(false),
+        answers_after: Mutex::new(None),
         behind: Mutex::new(None),
         // Answers go back as the relay sent them, gzip included.
         client: (reqwest::Client::builder().no_gzip())
@@ -363,6 +365,11 @@ impl TestRelay {
         *self.door.edge.lock().expect("edge") = None;
     }
 
+    /// Each answer begins `wait` after its call. The clock is stopped for it, so no test waits.
+    fn answers_after(&self, wait: Duration) {
+        *self.door.answers_after.lock().expect("wait") = Some(wait);
+    }
+
     /// `/about` is a 404, as from a relay with no such path.
     fn without_document(&self) {
         self.door.no_document.store(true, Ordering::SeqCst);
@@ -389,6 +396,12 @@ async fn pass(
         .lock()
         .expect("seen")
         .push((Instant::now(), request));
+    let wait = *door.answers_after.lock().expect("wait");
+    if let Some(wait) = wait {
+        tokio::time::pause();
+        tokio::time::sleep(wait).await;
+        tokio::time::resume();
+    }
     let edge = *door.edge.lock().expect("edge");
     if let Some(edge) = edge.filter(|edge| edge.at.is_none_or(|at| target.contains(at))) {
         return (
@@ -750,6 +763,27 @@ async fn a_fresh_instance_uses_the_project_relay_address() {
     let settings = ok(&app, "settings_get", json!({})).await;
     let address = &settings["values"]["metadata"]["relay_url"];
     assert_eq!(address, bowerbird_metadata::PROJECT_RELAY, "{settings}");
+}
+
+/// No limit of the relay's own cuts an answer off before `http.request_timeout` does.
+#[tokio::test]
+async fn a_relay_has_the_saved_request_timeout_to_answer() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
+    let project = relay(&tmdb, &tvdb).await;
+    let app = app_with_project_relay(dir.path(), &tmdb, &tvdb, &project.url).await;
+    save(
+        &app,
+        json!({"values": {"metadata.films": "relay", "http.request_timeout": "1m"}}),
+    )
+    .await;
+    project.answers_after(Duration::from_secs(14));
+
+    let film = ok(&app, "metadata_lookup", FILM()).await;
+
+    assert_eq!(film["title"]["ids"]["tmdb_id"], 9300001);
+    assert_eq!(project.seen().len(), 1, "{:?}", project.seen());
 }
 
 /// With no metadata setting, films and shows come through the project's relay and no

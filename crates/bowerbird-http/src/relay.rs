@@ -9,7 +9,6 @@ use bowerbird_core::{Frequency, Span};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::http_client::Connections;
 use crate::{Clock, HttpClient, HttpError, RateLimit, lock_or_reset};
 
 /// What a relay's too-old refusal asks of the person; `Watched` tells it from other
@@ -21,7 +20,7 @@ pub const TOO_OLD_HINT: &str = "update Bowerbird, or set tmdb.api_key and tvdb.a
 pub const RELAY_RATE_LIMIT: RateLimit = RateLimit::per_minute(120, 20);
 
 /// The daily check: how long a document without `keep_secs` is kept, a refusal as too old
-/// holds, and one silent answer keeps every answer on a connection of its own.
+/// holds, and one timeout keeps every answer on a connection of its own.
 const DAY: i64 = 24 * 60 * 60;
 
 /// The stop after an edge page, and what each further one in a row adds.
@@ -192,7 +191,7 @@ impl InstallId {
 }
 
 /// One relay address, shared by its clients: the document it served, and whether it
-/// refused this Bowerbird as too old or went silent mid-answer.
+/// refused this Bowerbird as too old or let a call time out.
 pub struct RelayAddress {
     address: String,
     /// Reuses connections.
@@ -213,7 +212,7 @@ struct State {
     /// Unix seconds; `None` until the first fetch since start.
     next_fetch: Option<i64>,
     refused: Option<Refused>,
-    /// After a silent answer: until then each answer comes on a new connection.
+    /// After a timeout: until then each answer comes on a new connection.
     one_use_until: Option<i64>,
     /// After an edge page, until the relay itself answers.
     edge: Option<EdgeStop>,
@@ -247,19 +246,17 @@ struct Refused {
 }
 
 impl RelayAddress {
-    /// Calls to `address` through `http`'s Rate limits, each naming `install`; an answer that
-    /// sends nothing for `read_deadline` went silent.
+    /// Calls to `address` through `http`'s Rate limits, each naming `install`.
     pub fn new(
         address: &str,
         http: &HttpClient,
-        read_deadline: Duration,
         clock: Clock,
         install: InstallId,
     ) -> Result<Self, HttpError> {
         Ok(Self {
             address: address.trim_end_matches('/').to_owned(),
-            pooled: http.reading_within(read_deadline, Connections::Pooled)?,
-            one_use: http.reading_within(read_deadline, Connections::OneUse)?,
+            pooled: http.clone(),
+            one_use: http.one_use()?,
             version: bowerbird_core::build::version().to_owned(),
             install,
             clock,
@@ -423,12 +420,12 @@ impl RelayAddress {
         })
     }
 
-    pub(crate) fn went_silent(&self) {
+    pub(crate) fn timed_out(&self) {
         let now = (self.clock)();
         self.state().one_use_until = Some(now.saturating_add(DAY));
     }
 
-    /// The client for the next answer: a new connection for each since a silent answer,
+    /// The client for the next answer: a new connection for each since a timeout,
     /// until the daily check.
     pub(crate) fn http(&self) -> &HttpClient {
         let now = (self.clock)();
@@ -476,7 +473,6 @@ mod tests {
         let address = RelayAddress::new(
             "http://relay.example",
             &http,
-            Duration::from_secs(1),
             clock,
             InstallId::parse("made-up-install").unwrap(),
         )
@@ -595,7 +591,6 @@ mod tests {
             let address = RelayAddress::new(
                 "http://relay.example",
                 &http,
-                Duration::from_secs(1),
                 clock,
                 InstallId::parse("made-up-install").unwrap(),
             )
