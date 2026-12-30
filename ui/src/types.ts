@@ -42,8 +42,8 @@ export type Adapter = {
   /**
    * The only other hosts the adapter may reach.
    * 
-   * It may contact or link to these and the host of the tracker's `url`. Write each name in
-   * full, like `api.tracker.example`.
+   * It may contact these and the host of the tracker's `url`, and a link with a key goes
+   * only there. Write each name in full, like `api.tracker.example`.
    */
   hosts: string[];
   /**
@@ -221,8 +221,8 @@ export type AdapterInput = {
   /**
    * The only other hosts the adapter may reach.
    * 
-   * It may contact or link to these and the host of the tracker's `url`. Write each name in
-   * full, like `api.tracker.example`.
+   * It may contact these and the host of the tracker's `url`, and a link with a key goes
+   * only there. Write each name in full, like `api.tracker.example`.
    */
   hosts?: string[];
   /**
@@ -2576,7 +2576,7 @@ export type Listing = {
    */
   language: Language | null;
   leechers: number | null;
-  /** A magnet, or an http(s) URL on the indexer's hosts. May hold secret markers. */
+  /** A magnet or an http(s) URL. May hold secret markers, on the indexer's hosts alone. */
   link: string | null;
   name: string | null;
   /** RFC 3339. Required on a feed page: the cursor stops on it. */

@@ -10,7 +10,6 @@ mod mcp_login;
 mod oidc;
 mod operations;
 mod password;
-mod public_address;
 mod routes;
 mod session;
 mod sign_in_limit;

@@ -26,7 +26,7 @@ source: |
       #{ listings: [
           #{ name: "Lantern.Harbor.2022.1080p.WEB-DL-GRP", link: "https://site.example/dl/1",
              published_at: "2024-12-06T18:43:40Z" },
-          #{ name: "Lantern.Harbor.2022.720p.WEB-DL-GRP", link: "https://elsewhere.example/dl/2",
+          #{ name: "Lantern.Harbor.2022.720p.WEB-DL-GRP", link: "https://127.0.0.1/dl/2",
              published_at: "2024-12-06T18:43:40Z" },
       ] }
   }
@@ -292,7 +292,7 @@ async fn a_fixture_that_yields_too_few_says_expected_and_got() {
         fixed["source"]
             .as_str()
             .unwrap()
-            .replace("elsewhere", "site")
+            .replace("127.0.0.1", "site.example")
     );
     let answer = call(
         &registry,

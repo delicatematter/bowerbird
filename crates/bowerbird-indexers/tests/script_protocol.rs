@@ -116,8 +116,8 @@ async fn torrents(
     axum::Json(json!({"data": {"count": 3, "page": page, "limit": 2, "torrents": rows}}))
 }
 
-/// A Release link's redirect: to another host name for this same server, a magnet, or
-/// the torrent file here.
+/// A Release link's redirect: to a public or an internal host name for this same server, a
+/// magnet, or the torrent file here.
 async fn hop(
     state: State<Asked>,
     headers: HeaderMap,
@@ -135,7 +135,8 @@ async fn hop(
         (state, headers, Query(BTreeMap::new())),
     );
     let location = match to.as_str() {
-        "away" => format!("http://localhost:{port}/file"),
+        "away" => format!("http://files.example:{port}/file"),
+        "inside" => format!("http://nas.example:{port}/file"),
         "magnet" => "magnet:?xt=urn:btih:0000000000000000000000000000000000000001".to_owned(),
         _ => "/file".to_owned(),
     };
@@ -327,7 +328,11 @@ impl Run {
             let indexer: Tracker = serde_json::from_value(item).unwrap();
             indexers.insert(IndexerId::new(id), indexer);
         }
-        let http = HttpClient::new().unwrap();
+        let http = HttpClient::with_names(&[
+            ("files.example", &["9.9.9.9".parse().unwrap()]),
+            ("nas.example", &["fd12::20".parse().unwrap()]),
+        ])
+        .unwrap();
         let indexers = Arc::new(Indexers::new(
             watch::channel(Arc::new(indexers)).1,
             adapters,
@@ -1395,41 +1400,30 @@ source: |
   fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
   fn parse(response) {
       let base = response.url.split("api/")[0];
-      #{ listings: ["away", "magnet", "home"].map(|to| #{
+      #{ listings: ["inside", "magnet", "home", "away"].map(|to| #{
           name: "Film.2024.1080p-" + to, link: base + "hop/" + to,
           published_at: "2024-12-06T18:43:40Z" }) }
   }
 "#;
 
-/// A link's redirects stay on the Indexer's hosts, a magnet excepted.
+/// A link's redirect leaves the Indexer's hosts for a public address, never an internal one.
 #[tokio::test]
-async fn a_link_redirect_off_the_hosts_is_not_followed() {
+async fn a_link_redirect_goes_to_no_internal_address() {
     let run = Run::new(&[("other", HOPS)]).await;
     let other = run.indexer("other");
     let page = other.feed_page(None).await.unwrap();
-    let away = other.fetch_link(&page.releases[0]).await.unwrap_err();
-    assert!(
-        away.message.contains("http://localhost:")
-            && away
-                .message
-                .contains("which is not one of the tracker's hosts"),
-        "{away:?}"
-    );
+    let inside = other.fetch_link(&page.releases[0]).await.unwrap_err();
+    assert_eq!(inside.kind, ErrorKind::InvalidInput, "{inside:?}");
+    assert!(inside.message.contains("http://nas.example:"), "{inside:?}");
     let magnet = other.fetch_link(&page.releases[1]).await.unwrap();
     assert!(matches!(magnet, FetchedLink::Magnet(_)));
-    let home = other.fetch_link(&page.releases[2]).await.unwrap();
-    assert!(matches!(home, FetchedLink::Torrent(_)));
-    let files = run
-        .asked()
-        .iter()
-        .filter(|asked| asked.starts_with("file"))
-        .count();
-    assert_eq!(
-        files,
-        1,
-        "only the hop home reached the file: {:?}",
-        run.asked()
-    );
+    for release in &page.releases[2..] {
+        let fetched = other.fetch_link(release).await.unwrap();
+        assert!(matches!(fetched, FetchedLink::Torrent(_)), "{release:?}");
+    }
+    let asked = run.asked();
+    let files = asked.iter().filter(|asked| asked.starts_with("file"));
+    assert_eq!(files.count(), 2, "home and away: {asked:?}");
 }
 
 /// A site with its key in a header, and links with and without one.
@@ -1470,7 +1464,7 @@ async fn a_key_in_a_header_goes_with_a_link_that_holds_none() {
         [
             (true, vec![hop("file", true)]),
             (true, vec![hop("hop home", true), hop("file", true)]),
-            (false, vec![hop("hop away", true)]),
+            (true, vec![hop("hop away", true), hop("file", false)]),
             (true, vec![hop("file", false)]),
         ]
     );
@@ -1780,7 +1774,7 @@ fn a_renamed_torrent_and_a_re_upload_get_new_ids() {
 }
 
 #[test]
-fn a_link_off_the_hosts_is_dropped() {
+fn a_link_to_an_internal_address_is_dropped() {
     let indexer = IndexerId::new("x");
     let hosts = Hosts::new(["api.tracker.example".to_owned()]);
     let contract = Contract {
@@ -1810,7 +1804,7 @@ fn a_link_off_the_hosts_is_dropped() {
 
 /// https on its usual port on any host; plain http or another port only as the Tracker's
 /// own `url` has it. On the Tracker's own host, a link that holds a Secret keeps to that `url`'s
-/// scheme and port.
+/// scheme and port. A link that holds none goes to any of them.
 #[test]
 fn hosts_hold_the_scheme_and_port() {
     let hosts =
@@ -1880,9 +1874,23 @@ fn hosts_hold_the_scheme_and_port() {
             };
             contract.check(vec![listing]).releases.len() == 1
         };
-        assert_eq!(taken(url.to_owned()), allowed, "no key: {url} for {own}");
+        let http = parsed.scheme() != "ftp";
+        assert_eq!(taken(url.to_owned()), http, "no key: {url} for {own}");
         let keyed = allowed && !own_only.contains(&(own, url));
         assert_eq!(taken(format!("{url}/{KEY}")), keyed, "{url} for {own}");
+        // Through a proxy no address can be checked.
+        let hosts = hosts.clone().keeping_links(true);
+        let contract = Contract {
+            hosts: &hosts,
+            ..contract
+        };
+        let listing = Listing {
+            name: Some("A".to_owned()),
+            link: Some(url.to_owned()),
+            ..Listing::default()
+        };
+        let kept = contract.check(vec![listing]).releases.len() == 1;
+        assert_eq!(kept, allowed, "through a proxy: {url} for {own}");
     }
 }
 

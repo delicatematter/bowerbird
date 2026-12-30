@@ -137,8 +137,8 @@ crate::text_enum! {
         BadName = "bad_name",
         /// No `link`.
         NoLink = "no_link",
-        /// A `link` that is neither a magnet nor an http(s) URL on the Indexer's hosts,
-        /// holds a key no marker stands for under a name its Adapter's `plain_params` lacks,
+        /// A `link` that is neither a magnet nor an http(s) URL, leaves the Indexer's hosts
+        /// with a key or for an internal address, holds a key no marker stands for under a name its Adapter's `plain_params` lacks,
         /// holds a line break or other control character, or is over 8,192 bytes.
         BadLink = "bad_link",
         /// A Feed Listing with no `published_at`: the Cursor cannot stop on it.

@@ -119,7 +119,9 @@ impl AdapterIndexer {
         })?;
         let url = Url::parse(&indexer.url)
             .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
-        let hosts = Hosts::new(adapter.hosts.iter().cloned()).with_own(url);
+        let hosts = Hosts::new(adapter.hosts.iter().cloned())
+            .with_own(url)
+            .keeping_links(indexer.proxy.is_some());
         let access = config_access(&values);
         Ok(Self {
             signs_in: adapter.signs_in(),
@@ -1465,15 +1467,15 @@ impl IndexerProtocol for AdapterIndexer {
         async move {
             let access = self.access_now();
             self.link_access_known(release.link.as_str(), &access)?;
-            let within = |url: &Url| self.hosts.allow(url);
+            let on_hosts = |url: &Url| self.hosts.allow(url);
             let headers = (self.link_headers(release.link.as_str(), &access).await)
                 .map_err(|e| self.redacted(e))?;
             let link = release.link.as_str();
             let keyed = !headers.is_empty() || SecretMarker::names_in(link).next().is_some();
-            // A magnet has no host. One off the Hosts is refused below.
+            // A magnet has no host. A link off the Hosts is judged below, and gets no header.
             if keyed
                 && let Ok(url) = Url::parse(access.fill(&release.link)?.expose())
-                && within(&url)
+                && on_hosts(&url)
                 && self.hosts.off_own_address(&url)
             {
                 return Err(self.redacted(off_own_address("the release link", &url)));
@@ -1484,7 +1486,7 @@ impl IndexerProtocol for AdapterIndexer {
                     &access,
                     &release.link,
                     &headers,
-                    &within,
+                    &on_hosts,
                 )
                 .await
         }

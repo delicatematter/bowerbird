@@ -157,7 +157,7 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 **Revisit if:** a receiver cannot take a new key without a gap.
 
 ### A webhook may go home and not to a link-local address
-**Chose:** `url_field::refused_at` refuses link-local, unspecified, multicast and broadcast addresses. A name is checked as it is resolved for the connection. No redirect is followed.
+**Chose:** `AddressFilter::WEBHOOK` refuses link-local, unspecified, multicast and broadcast addresses. A name is looked up once, and the connection goes to [the address that was checked](trackers.md#a-link-with-no-key-may-leave-the-hosts). No redirect is followed.
 **Over:** the public internet alone; any address.
 **Because:** most receivers are at home, and a cloud machine gives out its own credentials at a link-local address.
 

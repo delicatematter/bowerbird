@@ -9,6 +9,7 @@ use bowerbird_core::{
     Access, DownloadLink, ExternalIds, InfoHash, Language, MAGNET_PLAIN, Release, SecretMarker,
     date, invisible, mark_unlisted,
 };
+use bowerbird_http::link_may_leave;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -23,7 +24,7 @@ use crate::variable::USERNAME;
 pub struct Listing {
     #[serde(default)]
     pub name: Option<String>,
-    /// A magnet, or an http(s) URL on the indexer's hosts. May hold secret markers.
+    /// A magnet or an http(s) URL. May hold secret markers, on the indexer's hosts alone.
     #[serde(default)]
     pub link: Option<String>,
     /// The site's own torrent id; joins the release id (rule C).
@@ -99,12 +100,14 @@ pub struct ListingIds {
     pub tvdb_id: Option<i64>,
 }
 
-/// The only addresses an Indexer's requests and links may reach: its Adapter's hosts and its
-/// own `url`. The hosts are lowercased.
+/// The only addresses an Indexer's requests, and its links that hold a key, may reach: its
+/// Adapter's hosts and its own `url`. The hosts are lowercased.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hosts {
     hosts: Vec<String>,
     own: Option<Url>,
+    /// No link leaves them, with or without a key.
+    keep_links: bool,
 }
 
 impl Hosts {
@@ -112,7 +115,10 @@ impl Hosts {
         let mut hosts: Vec<String> = hosts.into_iter().map(|h| h.to_lowercase()).collect();
         hosts.sort();
         hosts.dedup();
-        Self { hosts, own: None }
+        Self {
+            hosts,
+            ..Self::default()
+        }
     }
 
     /// Also `url`: its host, scheme and port.
@@ -120,8 +126,15 @@ impl Hosts {
         let own = url.host_str().map(str::to_owned);
         Self {
             own: Some(url),
+            keep_links: self.keep_links,
             ..Self::new(self.hosts.into_iter().chain(own))
         }
+    }
+
+    /// For a Tracker with a proxy, which looks names up itself: Bowerbird cannot check the
+    /// address a link elsewhere reaches.
+    pub fn keeping_links(self, keep_links: bool) -> Self {
+        Self { keep_links, ..self }
     }
 
     /// The scheme, host and port of `url`: https on its usual port on any of the hosts, plain
@@ -407,7 +420,11 @@ impl Contract<'_> {
             (self.access.fill_text(&link).ok())
                 .and_then(|filled| Url::parse(&filled).ok())
                 .is_some_and(|url| {
-                    self.hosts.allow(&url) && !(keyed && self.hosts.off_own_address(&url))
+                    if self.hosts.allow(&url) {
+                        !(keyed && self.hosts.off_own_address(&url))
+                    } else {
+                        !keyed && !self.hosts.keep_links && link_may_leave(&url, self.access)
+                    }
                 })
         };
         // qBittorrent takes one link per line.

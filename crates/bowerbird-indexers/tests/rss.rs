@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::http::Uri;
 use bowerbird_core::ErrorKind;
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::{DropReason, FetchedLink, IndexerProtocol};
+use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
+use bowerbird_indexers::{RecordedResponse, run_recorded, shipped};
 use serde_json::json;
 
 use crate::common;
@@ -172,4 +174,84 @@ async fn an_rss_feed_with_search_asks_by_name_with_the_year_or_tag() {
     let sent = ["Good%20Film%202026", "Good%20Show%20S01E07"]
         .map(|words| format!("/{address}&rows=200&search={words}"));
     assert_eq!(*asked.lock().unwrap(), sent);
+}
+
+/// Sites that keep their torrent files on another host, by how each writes the link.
+#[test]
+fn a_file_on_another_host_is_kept_unless_its_link_holds_a_key() {
+    let mut host = ScriptHost::new(ScriptLimits::default());
+    bowerbird_indexers::register_host_functions(host.engine_mut());
+    let adapter = &shipped()[&AdapterId::new("rss")];
+    let compiled = host.compile(&adapter.source).unwrap();
+    let hash = "0123456789ABCDEF0123456789ABCDEF01234567";
+    for (case, feed, link, kept) in [
+        (
+            "a shared file host, http, the name as a query",
+            "https://www.lime.example/rss/",
+            format!(
+                "http://files.example/torrent/{hash}.torrent?title=Lantern-Harbor-(1080p)[GRP]"
+            ),
+            true,
+        ),
+        (
+            "a storage host",
+            "https://feed.anime.example/rss2",
+            format!(
+                "http://storage.anime.example/torrents/{hash}/%5BGRP%5D%20Lantern%20-%2001.torrent"
+            ),
+            true,
+        ),
+        (
+            "a short link",
+            "https://feed.example/",
+            "http://re.short.example/20a4ed4eFC".to_owned(),
+            true,
+        ),
+        (
+            "www",
+            "https://site.example/rss",
+            "https://www.site.example/download/1.torrent".to_owned(),
+            true,
+        ),
+        (
+            "http",
+            "https://site.example/rss",
+            "http://site.example/download/1.torrent".to_owned(),
+            true,
+        ),
+        (
+            "a key in the path",
+            "https://rss.site.example/feed",
+            "https://www.site.example/rss/download/1/0123456789abcdef0123/a.torrent".to_owned(),
+            false,
+        ),
+        (
+            "a key in the query",
+            "https://rss.site.example/feed",
+            "https://www.site.example/download?id=1&zq=abc".to_owned(),
+            false,
+        ),
+        (
+            "this machine",
+            "https://site.example/rss",
+            "http://127.0.0.1/1.torrent".to_owned(),
+            false,
+        ),
+        (
+            "a home router",
+            "https://site.example/rss",
+            "http://[fe80::1]/1.torrent".to_owned(),
+            false,
+        ),
+    ] {
+        let recorded = json!({"function": "feed_request", "response": {
+            "status": 200, "url": feed, "headers": {},
+            "body": format!("<rss><channel>{}</channel></rss>", item("Lantern.Harbor.2022.1080p.WEB-DL-GRP", &link, DATE)),
+        }});
+        let recorded: RecordedResponse = serde_json::from_value(recorded).unwrap();
+        let tested = run_recorded(&host, &compiled, adapter, None, &recorded);
+        assert_eq!(tested.listings.len(), 1, "{case}: {:?}", tested.yields);
+        let dropped = tested.listings[0].dropped.as_ref();
+        assert_eq!(dropped.is_none(), kept, "{case}: {dropped:?}");
+    }
 }

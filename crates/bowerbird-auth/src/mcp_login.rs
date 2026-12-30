@@ -6,6 +6,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 
 use bowerbird_core::TokenScope;
+use bowerbird_core::address_filter::AddressFilter;
+use bowerbird_http::FilteredDns;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -13,7 +15,6 @@ use url::{Url, form_urlencoded};
 
 use crate::auth::AuthError;
 use crate::credential::Claims;
-use crate::public_address::{self, PublicOnly};
 use crate::user::display_name_cut;
 use crate::value::{base64url, random};
 
@@ -146,7 +147,9 @@ impl McpLogin {
             client: crate::oidc::http_client(|builder| {
                 builder
                     .redirect(reqwest::redirect::Policy::none())
-                    .dns_resolver(PublicOnly { or_loopback: local })
+                    .dns_resolver(FilteredDns::new(
+                        AddressFilter::PUBLIC_ONLY.or_loopback(local),
+                    ))
             })
             .map_err(AuthError::Settings)?,
             local,
@@ -403,7 +406,7 @@ fn agent_name(given: &str) -> String {
 
 /// A Client ID Metadata Document's address: https with a path, on the public internet. On
 /// loopback, plain http too, only while Bowerbird itself is there (`local`). A name is
-/// checked as it is resolved, by [`PublicOnly`].
+/// checked as it is resolved, by [`FilteredDns`].
 fn client_id_url(client_id: &str, local: bool) -> Result<Url, AuthError> {
     let url = Url::parse(client_id).map_err(|error| refused(format!("client_id: {error}")))?;
     let secure = url.scheme() == "https" || (url.scheme() == "http" && loopback(&url));
@@ -412,7 +415,9 @@ fn client_id_url(client_id: &str, local: bool) -> Result<Url, AuthError> {
             "client_id must be the https address of the client's metadata document",
         ));
     }
-    if !(local && loopback(&url)) && !public_address::may_be_public(&url) {
+    let internal = url.host_str() == Some("localhost")
+        || AddressFilter::PUBLIC_ONLY.refused_host(&url).is_some();
+    if internal && !(local && loopback(&url)) {
         return Err(refused(
             "client_id must be on the public internet, or on this machine while server.public_url is",
         ));
