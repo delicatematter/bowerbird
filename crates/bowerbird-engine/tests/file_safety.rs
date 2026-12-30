@@ -19,9 +19,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
 use bowerbird_core::id::{JobId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadFile, DownloadState,
-    PartMetadata, Picture, Placed, PlacementMethod, Placer, ReadFailure, Retire, SourcePath,
-    StorageProbe, TitleMetadata,
+    ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadFigures, DownloadFile,
+    DownloadState, PartMetadata, Picture, Placed, PlacementMethod, Placer, ReadFailure, Retire,
+    SourcePath, StorageProbe, TitleMetadata,
 };
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, Mode, OperationError, PartState, WarningKind};
 use bowerbird_engine::{Engine, Job, JobState, Plugins, StepOutcome, StepResult};
@@ -1063,6 +1063,60 @@ async fn a_download_inside_the_library_out_of_sight_or_shared_keeps_its_files() 
                 "{name}: {steps:#?}"
             );
         }
+    }
+}
+
+/// A canceled Job's Download with no file yet has none to keep, so its step reads as when its
+/// files went with it. The client is still told to delete nothing: what it names was not seen.
+/// Out of sight, a Download with data, or one the client checks, has files that stay. So has one
+/// with a file in a Media path, though the client has not a byte.
+#[tokio::test]
+async fn a_download_with_nothing_written_reads_as_one_whose_files_went() {
+    let lib = films();
+    let mut went = None;
+    // Of two files, how many are on disk; whether the client keeps files, and the step says so.
+    for (name, folder, written, progress, checking, keeps, says_so) in [
+        ("Arrival", "downloads", 2, 0.5, false, false, false),
+        ("Sicario", "downloads", 1, 0.5, false, false, false),
+        ("Prisoners", "downloads", 0, 0.0, false, true, false),
+        ("Enemy", "downloads", 0, 0.5, false, true, true),
+        ("Incendies", "downloads", 0, 0.0, true, true, true),
+        ("Polytechnique", "films/incoming", 1, 0.0, false, true, true),
+    ] {
+        let (title, part) = lib.film(name, 2016).await;
+        lib.set_missing(&part).await;
+        let job = lib.start_upgrade(&title, &format!("{name}.2016")).await;
+        let id = ClientDownloadId::new(format!("fake-{}", lib.client.added().len()));
+        let files = ["film.mkv", "Player.exe"].map(|file| format!("{folder}/{name}/{file}"));
+        for path in &files[..written] {
+            lib.write(path, b"half");
+        }
+        let figures = DownloadFigures {
+            bytes_done: Some(if progress > 0.0 { 4 } else { 0 }),
+            ..Default::default()
+        };
+        lib.client
+            .set_status(&id, DownloadState::Downloading, progress, figures);
+        if checking {
+            lib.client.check(&id, progress);
+        }
+        let listed = files.map(|path| DownloadFile {
+            path: lib.path(path),
+            bytes: 4,
+        });
+        lib.client.set_files(&id, listed.to_vec());
+        remove!(lib, title, Apply).unwrap();
+        lib.engine.tick().await.unwrap();
+
+        let (job, steps) = lib.world.job(&lib.engine, &job).await;
+        assert_eq!(job.state, JobState::Canceled, "{name}: {steps:#?}");
+        assert_eq!(lib.client.removed().last(), Some(&id), "{name}");
+        assert_eq!(lib.client.kept_files().contains(&id), keeps, "{name}");
+        let step = (steps.iter().rev()).find(|step| step.step == "download client");
+        let step = step.unwrap_or_else(|| panic!("{name}: {steps:#?}"));
+        assert_eq!(step.outcome, StepOutcome::Ok, "{name}");
+        let went = went.get_or_insert_with(|| step.reason.clone());
+        assert_eq!(*went != step.reason, says_so, "{name}: {}", step.reason);
     }
 }
 

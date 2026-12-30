@@ -1,5 +1,6 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
@@ -12,12 +13,12 @@ use bowerbird_core::id::{
     WantId,
 };
 use bowerbird_core::plugin::{
-    Blame, Candidate, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
-    DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles,
-    DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink,
-    IndexerProtocol, NameChecks, Picture, Placed, PlacedAs, PlacementMethod, Processed, Retire,
-    SearchQuery, SourcePath, StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread,
-    cannot_read, past_the_cache, unchecked,
+    Blame, CHECKING, Candidate, ClientDownload, ClientDownloadId, ClientState, Container,
+    DestinationPath, DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile,
+    DownloadFiles, DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause,
+    FetchedLink, IndexerProtocol, NameChecks, Picture, Placed, PlacedAs, PlacementMethod,
+    Processed, Retire, SearchQuery, SourcePath, StorageProbe, Stuck, StuckKind, Tracks, Unchecked,
+    Unread, cannot_read, past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -53,6 +54,7 @@ use tokio::time::Instant as TokioInstant;
 
 use crate::automated;
 use crate::cleanup_settings::CleanupSettings;
+use crate::client_switch::has_nothing;
 use crate::cross_seed::CrossSeed;
 use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
@@ -68,6 +70,7 @@ use crate::last_search;
 use crate::live_progress::{self, Fetching};
 use crate::matching_settings::MatchingSettings;
 use crate::pacing::{self, Asks, Pacer, SearchClock};
+use crate::partial::Leaving;
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
@@ -7669,7 +7672,7 @@ impl Engine {
             (Ok(true), _) => Some((StepOutcome::Ok, "kept: a job still holds it".into())),
             (Ok(false), Some(client)) => {
                 let leaving = match self.seed_folder_of(id).await? {
-                    None => self.keep_files(client.as_ref(), id).await?.into(),
+                    None => self.keep_files(client.as_ref(), id).await?,
                     Some(own) => self.leaving(client.as_ref(), id, &own).await?,
                 };
                 let removed = client.remove(id, leaving.files).await;
@@ -7697,20 +7700,53 @@ impl Engine {
         })
     }
 
-    /// Why the client must keep the Download's files when it removes it, if it must:
-    /// `guard::keep_files`, plus the client-side reasons (files call failed, no Library, files
-    /// another torrent uses).
+    /// How the Download leaves the client: with its files, unless `guard::keep_files` or a
+    /// client-side reason (files call failed, no Library, files another torrent uses) says why
+    /// not. One with no file yet keeps none, so it gives no reason.
     async fn keep_files(
         &self,
         client: &dyn DownloadClient,
         id: &ClientDownloadId,
-    ) -> Result<Option<String>, OperationError> {
+    ) -> Result<Leaving, OperationError> {
         let files = client.files(id).await;
         self.client_said(&files).await;
-        Ok(match self.keeps(files).await? {
+        let listed = files.as_ref().map(|files| files.files.clone());
+        let listed = listed.unwrap_or_default();
+        let kept = match self.keeps(files).await? {
             None => self.shared(client, id).await,
             kept => kept,
+        };
+        Ok(match kept {
+            Some(_) if self.never_written(client, id, listed).await? => Leaving::keeping(None),
+            kept => kept.into(),
         })
+    }
+
+    /// Whether the Download has no file to keep: none of `listed` is here, and the client has
+    /// not a byte of it. The client is asked last, so nothing was written when they were looked
+    /// for. One it checks can be a finished one, at any progress.
+    async fn never_written(
+        &self,
+        client: &dyn DownloadClient,
+        id: &ClientDownloadId,
+        listed: Vec<DownloadFile>,
+    ) -> Result<bool, OperationError> {
+        let absent = |file: &DownloadFile| {
+            guard::on_disk(&file.path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        };
+        let absent = tokio::task::spawn_blocking(move || listed.iter().all(absent)).await;
+        if !absent.unwrap_or(false) {
+            return Ok(false);
+        }
+        let there = client.downloads(std::slice::from_ref(id)).await;
+        self.client_said(&there).await;
+        match there {
+            Ok(there) => Ok((there.first()).is_some_and(|download| {
+                has_nothing(download) && download.message.as_deref() != Some(CHECKING)
+            })),
+            Err(error) if error.kind == ErrorKind::Unavailable => Err(error),
+            Err(_) => Ok(false),
+        }
     }
 
     pub(crate) async fn keeps(

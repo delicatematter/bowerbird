@@ -320,6 +320,7 @@ fn is_finished(download: &ClientDownload) -> bool {
     }
 }
 
-fn has_nothing(download: &ClientDownload) -> bool {
+/// The client has not a byte of it.
+pub(crate) fn has_nothing(download: &ClientDownload) -> bool {
     download.progress <= 0.0 && download.figures.bytes_done.unwrap_or(0) == 0
 }

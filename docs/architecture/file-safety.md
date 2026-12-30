@@ -310,7 +310,7 @@ A media path that is not loaded is a mistake, never a deletion. Until it is back
 **Revisit if:** people keep libraries of links to other disks on purpose.
 
 ### A download's files are deleted only when provably outside the library
-**Chose:** `Delete` only when every media path and every file resolves here, and no file's resolved folders are a media path's folder by device and inode. Anything else keeps the files. A file hardlinked into the library is deleted all the same. An unfinished file counts under the name the client gives it, `.part` or `.!qB` added. A file not there is passed over when another of the download's is: the client has not begun it.
+**Chose:** `Delete` only when every media path and every file resolves here, and no file's resolved folders are a media path's folder by device and inode. Anything else keeps the files. A file hardlinked into the library is deleted all the same. An unfinished file counts under the name the client gives it, `.part` or `.!qB` added. A file not there is passed over when another of the download's is: the client has not begun it. When none is there and the client has not a byte, it is still told `Keep`, but the step names no kept file.
 **Over:** comparing resolved paths as text and passing over what does not resolve.
 **Because:** an unmapped save path, an unmounted media path or a bind mount made the old check say "not in the library" about library files. A kept download costs disk that a person clears; a hardlink's other link keeps the data.
 **Revisit if:** a client names unfinished files another way. Or someone mounts a subfolder of a media path a second time as the downloads folder: its files share no folder inode with the media path, so this check misses it, as `OwnFolders` does.
