@@ -2733,6 +2733,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("naming.episode_file", json!("{title} S{season}E{episode}")),
         ("matching.refuse_unrelated_name", json!(false)),
         ("security.refuse_programs.enabled", json!(false)),
+        ("security.listed_size_tolerance", json!("0%")),
         ("security.max_archive_entries", json!(500)),
         ("security.max_unpacked_size", json!("100%")),
         ("security.max_partial_download", json!("1GB")),

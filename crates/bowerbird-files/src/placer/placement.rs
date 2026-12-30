@@ -654,10 +654,20 @@ pub(super) fn write_temp(method: PlacementMethod, source: &Path, temp: &Path) ->
     let metadata = input.metadata()?;
     let output = OpenOptions::new().write(true).create_new(true).open(temp)?;
     fill(&input, &output, metadata.len())?;
-    output.set_permissions(metadata.permissions())?;
+    kept_mode(output.set_permissions(metadata.permissions()))?;
     // Data on disk before the rename publishes the name; otherwise a crash can leave the
     // destination name pointing at a hole.
     output.sync_all()
+}
+
+/// Only its owner may change a file's mode, and an SMB, exFAT or FAT mount can give every file
+/// another owner than the process that wrote it. The mode the mount gives it stands then.
+fn kept_mode(set: io::Result<()>) -> io::Result<()> {
+    use rustix::io::Errno;
+    set.or_else(|error| match Errno::from_io_error(&error) {
+        Some(Errno::PERM) => Ok(()),
+        _ => Err(error),
+    })
 }
 
 /// ZFS answers `FICLONE` with `EAGAIN` for a file whose data is not on disk yet, which takes it
@@ -1424,6 +1434,21 @@ mod tests {
         // The temp folder's filesystem has it.
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(probe(dir.path()).unwrap().cannot_move, None);
+    }
+
+    /// The answer of a mount whose files belong to another user, as no test can own one's file.
+    #[test]
+    fn only_a_mode_that_is_not_ours_to_change_is_left() {
+        use rustix::io::Errno;
+        for (errno, goes_on) in [
+            (Errno::PERM, true),
+            (Errno::ACCESS, false),
+            (Errno::IO, false),
+            (Errno::ROFS, false),
+            (Errno::NOSPC, false),
+        ] {
+            assert_eq!(kept_mode(Err(errno.into())).is_ok(), goes_on, "{errno}");
+        }
     }
 
     #[test]

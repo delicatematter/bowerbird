@@ -617,7 +617,11 @@ impl Lib {
 }
 
 fn release(name: &str) -> Release {
-    common::release_from("tracker", name)
+    Release {
+        // Their torrents' files are of any size.
+        bytes: None,
+        ..common::release_from("tracker", name)
+    }
 }
 
 fn published(name: &str, at: Option<&str>) -> Release {

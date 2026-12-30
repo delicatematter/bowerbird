@@ -1343,6 +1343,84 @@ async fn a_running_magnet_with_a_program_is_removed_once_its_files_are_known() {
     }
 }
 
+/// 5.2: a torrent may be larger than listed by `security.listed_size_tolerance`, 25% at first.
+/// Past it, one read from its torrent file is never added and a magnet is removed. A pick is taken.
+#[tokio::test]
+async fn a_torrent_larger_than_listed_past_the_tolerance_is_refused_and_the_next_tried() {
+    let [first, second] = names(Of::Film);
+    for (case, listed, holds, tolerance, picked, refused) in [
+        ("at it", Some(1000), 1250, None, false, false),
+        ("past it", Some(1000), 1251, None, false, true),
+        ("at none", Some(1000), 1000, Some("0%"), false, false),
+        ("past none", Some(1000), 1001, Some("0%"), false, true),
+        (
+            "within one saved",
+            Some(1000),
+            3000,
+            Some("200%"),
+            false,
+            false,
+        ),
+        ("no size listed", None, 5000, None, false, false),
+        ("listed as nothing", Some(0), 5000, None, false, false),
+        ("picked", Some(1000), 5000, None, true, false),
+    ] {
+        for magnet in [false, true] {
+            let case = format!("{case}, magnet {magnet}");
+            let found = [first, second].map(|name| Release {
+                bytes: listed,
+                ..release(name, None)
+            });
+            let mut offered = offered_with(Of::Film, World::new(), found.to_vec()).await;
+            let (engine, saving) = offered.rig.saving_engine(offered.rig.plugins.clone());
+            offered.rig.engine = engine;
+            if let Some(tolerance) = tolerance {
+                saving.save("security.listed_size_tolerance", json!(tolerance));
+            }
+            if !magnet {
+                let data = vec![0; holds];
+                let torrent = torrent_of_files(first, &[("a.mkv", &data)], 16_384);
+                let mut torrents = offered.feed.torrents.lock().unwrap();
+                torrents.insert(first.to_owned(), torrent);
+            }
+            if picked {
+                let input = json!({"title_id": offered.title_id, "release_name": first});
+                offered.call("title_set_pick", input).await;
+            }
+            offered.round().await;
+            if magnet {
+                assert_eq!(
+                    offered.taken(),
+                    [first],
+                    "{case}: its size is not known yet"
+                );
+                offered.status(DownloadState::Downloading, 0);
+                let file = DownloadFile {
+                    path: PathBuf::from("/downloads/a.mkv"),
+                    bytes: holds as u64,
+                };
+                offered.client.set_files(&id(1), vec![file]);
+                offered.round().await;
+            }
+            offered.round().await;
+
+            let causes: Vec<_> = (offered.refused().into_iter())
+                .map(|(name, cause, _)| (name, cause))
+                .collect();
+            let cause = (first.to_owned(), RefusalCause::LargerThanListed);
+            assert_eq!(causes, Vec::from_iter(refused.then_some(cause)), "{case}");
+            let removed = Vec::from_iter((refused && magnet).then(|| id(1)));
+            assert_eq!(offered.client.removed(), removed, "{case}");
+            let taken: &[&str] = match (refused, magnet) {
+                (true, true) => &[first, second],
+                (true, false) => &[second],
+                (false, _) => &[first],
+            };
+            assert_eq!(offered.taken(), taken, "{case}");
+        }
+    }
+}
+
 /// An old store's Part left `needs_help`, a state no longer there, goes back to work at the
 /// first round, and its next search takes a Release not refused.
 #[tokio::test]

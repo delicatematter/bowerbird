@@ -45,6 +45,17 @@ Three questions settle most cases:
 **Because:** in December 2026 a hijacked torrent site served zips that held only a program. Seeding one on spreads it from the person's own client, which is worse than an early stop on one tracker. The switch is there for a person who knows better.
 **Revisit if:** a tracker punishes these early stops, or programs come in 7z archives, which Bowerbird does not open.
 
+### A torrent far larger than its listing is refused
+**Chose:** `security.listed_size_tolerance`, 25%, is how much larger than listed a torrent may be. Past it the release is refused as `larger_than_listed` (`Engine::not_as_listed`), from the torrent file before the add, or from a magnet's files while it runs. A person's pick is not. The room check then asks for the torrent's own size (`same_file::own_bytes`): too little, and the job waits as before the add, a magnet out of the client.
+**Over:** the room check alone; no tolerance; refusing a complete download.
+**Because:**
+- The listed size chose the release and claimed its room, so a false one spends the disk others count on.
+- Sites round and count in different units. One that writes GB and counts by 1024 lists 7% too little, 10% in TB, and one decimal hides up to 5% more. A listing can also leave out samples and subtitles.
+- A pick overrules the size. A complete download has already cost its space.
+- A magnet's room is checked once, and its list is kept. Checked again, space the client set aside for it would read as taken, and it would be removed and added in turns.
+
+**Revisit if:** good releases are refused by it.
+
 ### A media path names its own download folder
 **Chose:** a required `download_folder` on the media path, as Bowerbird sees it. The path mappings turn it into the save path. A folder no mapping covers, or none, holds the download back and refuses no release. The media path is chosen before the add as at placement, by [`media_path_choice::choose`](../../crates/bowerbird-library/src/media_path_choice.rs).
 **Over:** the client's own default folder, which can change or lie inside the library without a save here; a category or a save path per kind.

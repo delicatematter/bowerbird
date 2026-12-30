@@ -61,6 +61,7 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Chose:** one order everywhere, `PlacementMethod::ORDER`: `hardlink`, `reflink` (`FICLONE`), `block_share` (`copy_file_range`), `copy`. The first that works places the file, and `fell_back` keeps why each before it did not.
 - A Move to across filesystems uses `PlacementMethod::APART`, the same without `hardlink`. On one filesystem the file is renamed, so a copy is made only where a link cannot reach, and the old name is deleted once the copy is checked.
 - `reflink` goes on to the next method on any error but a full disk, since each filesystem refuses in its own way. ZFS answers `EAGAIN` for data not on disk yet, so that one is tried three times, two seconds apart. A `copy` never goes on.
+- A copy, clone or block share takes the source's mode. `EPERM` from that is let pass (`kept_mode`): a mount that gives every file another owner takes the bytes and refuses the mode, and no other method would do better.
 - `serve` still writes a 64 KiB file in each media path at startup, after its path changes, and every ten minutes while it fails or is read-only. That is only to find a read-only mount: `statvfs` first, else the write that fails.
 
 **Over:** a filesystem saved for each media path, found by a probe or picked by hand.

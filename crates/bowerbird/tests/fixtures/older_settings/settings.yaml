@@ -120,6 +120,7 @@ scoring:
   upscaled: -900
   wait_for_better: 2h
 security:
+  listed_size_tolerance: 40%
   max_archive_entries: 20000
   max_partial_download: 1GB
   max_partial_piece_size: 34MB
