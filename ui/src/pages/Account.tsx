@@ -434,15 +434,15 @@ function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) 
   );
 }
 
-/** Under the button: what holds it, or what refused the last press. */
+/** Under the button: what refused the last press, then what holds it, so a tick never moves the box. */
 const TokenRefusal = ({ scopes, error }: { scopes: TokenScope[]; error?: OperationError }) => (
   <>
-    <ScopeNeeded scopes={scopes} />
     {error && (
       <div className="token-refusal">
         <ErrorBox error={error} />
       </div>
     )}
+    <ScopeNeeded scopes={scopes} />
   </>
 );
 

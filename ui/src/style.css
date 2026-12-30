@@ -6502,8 +6502,8 @@ td.row-actions {
   margin-top: var(--space-2);
 }
 
-/* Under the buttons, so what refused a save moves neither of them (rule 34). */
-.form-actions > .token-refusal {
+/* Under the buttons and a save's mark, so what holds or refused a save moves none of them (rule 34). */
+.form-actions > :is(.field-example, .token-refusal) {
   order: 2;
   flex-basis: 100%;
 }
