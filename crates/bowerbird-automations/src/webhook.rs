@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use bowerbird_core::address_filter::AddressFilter;
 use bowerbird_core::condition::{SeasonValues, TitleValues};
 use bowerbird_core::config::ValidationError;
 use bowerbird_core::id::WebhookId;
@@ -52,7 +53,8 @@ impl Webhook {
         // Named as the page names it.
         let refused = url_field::check_webhook("webhook.url", &self.url, "Headers").or_else(|| {
             let url = Url::parse(&self.url).ok()?;
-            url_field::refused_host(&url).map(|why| ValidationError::new("webhook.url", why))
+            (AddressFilter::WEBHOOK.refused_host(&url))
+                .map(|why| ValidationError::new("webhook.url", why))
         });
         errors.extend(refused);
         let mut names = BTreeSet::new();

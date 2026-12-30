@@ -402,7 +402,8 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Site session | `SiteSessions`, `SiteSession`, `DaysSignIns`, `SignIns`, `SignInKind`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧`, `session_cookie`, `indexer_site_session`, `sign_ins` | The cookies a form sign-in got, kept per tracker in memory alone. Not a session. |
 | Sign-in hold | `SignInHold`, `HoldWhy`, `SignInHoldRecord` | `sign_in_hold`, `sign_in_hold_clear`, `tracker.auth_hold_cleared`, `since`, `why` | No form sign-in is tried for a tracker until a person clears it. `why` is `refused` or `unexpected`; a sign-in with no answer holds nothing. |
 | HTML node | `HtmlNode` | `html()` | One node of a parsed HTML page in an adapter, read with a small set of selectors. |
-| Hosts | `Hosts` | `hosts` | The only hosts an adapter's requests and links may reach. |
+| Hosts | `Hosts` | `hosts` | The only hosts an adapter's requests, and its links that hold a key, may reach. |
+| Address filter | `AddressFilter`, `FilteredDns` | | The banned address ranges a client is held to: `PUBLIC_ONLY` for a link off the hosts and an agent's sign-in document, `WEBHOOK` for a webhook. |
 | Site request, site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What an adapter asks Bowerbird to send, and what came back. Secrets stand as markers in both; the user name does not in the one a script reads. |
 | Search failure | `SearchFailure`, `engine::search_failure`, `SEARCH_FAILURE_WORDS` (ui) | `failed`, `refused`, `unanswered`, `rate_limited`, `quota_spent`, `unreadable` | Why one search of a tracker failed. |
 | Search terms | `SearchTerms`, `IndexerProtocol::search_terms`, `SiteRequest::terms`, `engine::asked_terms`, `release_spelling` | `terms` | The words or filter a search sends a tracker, served with the releases it brought or its search failure. |

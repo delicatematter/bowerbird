@@ -1352,8 +1352,9 @@ const ALLOWED_SERVER_TEXT: &[(&str, &str)] = &[
     ("crates/bowerbird/tests/source_rules.rs", ""),
     // Made-up leaks for the check on commit messages.
     (".github/leak-check-test.sh", ""),
-    // Sample addresses of the private and special blocks it refuses.
-    ("crates/bowerbird-auth/src/public_address.rs", ""),
+    // Sample addresses of the private and special blocks they refuse.
+    ("crates/bowerbird-core/src/address_filter.rs", ""),
+    ("crates/bowerbird-http/src/off_hosts.rs", ""),
     // The local setup's own Docker network.
     ("local/compose.yaml", "172.31.79."),
     // The packages' contact, which a deb must have.

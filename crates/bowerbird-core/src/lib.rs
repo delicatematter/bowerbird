@@ -3,6 +3,7 @@
 //! them. Tables and engine stages live in their own crates.
 
 mod access;
+pub mod address_filter;
 pub mod comparison;
 pub mod condition;
 pub mod config;
@@ -52,7 +53,8 @@ pub mod watched;
 pub mod words;
 
 pub use access::{
-    Access, FilledLink, MAGNET_PLAIN, SecretMarker, mark_unlisted, percent_encode_marked,
+    Access, FilledLink, MAGNET_PLAIN, SecretMarker, mark_unlisted, percent_decode,
+    percent_encode_marked,
 };
 pub use bowerbird_upstream::metadata_types::{UnknownVariant, Word, build, certificate, date};
 pub use bowerbird_upstream::text_enum;

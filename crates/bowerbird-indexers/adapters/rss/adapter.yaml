@@ -13,7 +13,7 @@ variables:
   - {name: feed, label: Feed Address, secret: true, help: "What follows the URL in the address of the site's RSS feed with download links."}
   - {name: key, label: Key, secret: true, help: "The key in that address, by itself."}
 link_access: [apikey, auth, authkey, passkey, rsskey, token, torrent_pass]
-plain_params: [id, torrentid, torrent, tid, action, type, file, name, hit]
+plain_params: [id, torrentid, torrent, tid, action, type, file, name, title, hit]
 search: []
 source: |
   fn feed_request(feed) {

@@ -1,11 +1,10 @@
-use std::net::SocketAddr;
 use std::time::Duration;
 
-use bowerbird_core::url_field;
-use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use bowerbird_core::address_filter::AddressFilter;
 use reqwest::header::HeaderMap;
 use reqwest::{Url, redirect};
 
+use crate::filtered_dns::{FilteredDns, refused};
 use crate::http_client::{HttpError, authority, client_builder};
 
 /// For the whole request, answer included.
@@ -13,7 +12,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, thiserror::Error)]
 pub enum WebhookError {
-    /// See [`url_field::refused_at`].
+    /// See [`AddressFilter::WEBHOOK`].
     #[error("{host}: {why}")]
     NotAllowed { host: String, why: &'static str },
     #[error(transparent)]
@@ -31,7 +30,7 @@ impl WebhookClient {
             .timeout(TIMEOUT)
             .referer(false)
             .redirect(redirect::Policy::none())
-            .dns_resolver(Checked)
+            .dns_resolver(FilteredDns::new(AddressFilter::WEBHOOK))
             .build()
             .map(Self)
             .map_err(HttpError::Build)
@@ -49,7 +48,7 @@ impl WebhookClient {
             host: authority(&url),
             why,
         };
-        if let Some(why) = url_field::refused_host(&url) {
+        if let Some(why) = AddressFilter::WEBHOOK.refused_host(&url) {
             return Err(not_allowed(why));
         }
         let sent = (self.0.post(url.clone()).headers(headers).body(body))
@@ -67,41 +66,10 @@ impl WebhookClient {
     }
 }
 
-/// A name leads only where an address may. Checked as it is resolved for the connection, so an
-/// answer that changes in between is no way around it.
-struct Checked;
-
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-struct Refused(&'static str);
-
-impl Resolve for Checked {
-    fn resolve(&self, name: Name) -> Resolving {
-        Box::pin(async move {
-            let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
-            let found: Vec<SocketAddr> = found.collect();
-            if let Some(why) = (found.iter()).find_map(|at| url_field::refused_at(at.ip())) {
-                return Err(Refused(why).into());
-            }
-            let found: Addrs = Box::new(found.into_iter());
-            Ok(found)
-        })
-    }
-}
-
-fn refused(error: &reqwest::Error) -> Option<&'static str> {
-    let mut source = std::error::Error::source(error);
-    while let Some(cause) = source {
-        if let Some(Refused(why)) = cause.downcast_ref() {
-            return Some(why);
-        }
-        source = cause.source();
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
+    use reqwest::dns::{Name, Resolve as _};
+
     use super::*;
 
     /// A literal address is refused before a connection, a name once it is resolved.
@@ -116,10 +84,11 @@ mod tests {
             let error = post(url).await.unwrap_err();
             assert!(matches!(error, WebhookError::NotAllowed { .. }), "{url}");
         }
+        let filtered = FilteredDns::new(AddressFilter::WEBHOOK);
         // An address in digits is a name to no resolver, so this stays on this machine.
         let name: Name = "0.0.0.0".parse().unwrap();
-        assert!(Checked.resolve(name).await.is_err());
+        assert!(filtered.resolve(name).await.is_err());
         let name: Name = "127.0.0.1".parse().unwrap();
-        assert!(Checked.resolve(name).await.is_ok());
+        assert!(filtered.resolve(name).await.is_ok());
     }
 }

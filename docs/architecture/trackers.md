@@ -16,7 +16,7 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 ### A request goes to the hosts only, with keys filled on the wire
 **Chose:** Bowerbird sends every site request itself, under these rules:
 
-- **Hosts.** The URL's host must be in the header's `hosts` or be the host of the tracker's `url`. Hosts match by exact name, so an adapter also lists a site's download subdomain. A secret may not be part of the host.
+- **Hosts.** The URL's host must be in the header's `hosts` or be the host of the tracker's `url`. Hosts match by exact name, so an adapter also lists a download subdomain whose links hold a key. A link with no key [may go elsewhere](#a-link-with-no-key-may-leave-the-hosts). A secret may not be part of the host.
 - **https.** A host is reached over https on its usual port. Plain http, or another port, works only as the tracker's `url` has it. So a link never sends a key in clear for a site on https.
 - **A secret keeps to its address.** On the host of the tracker's `url`, a request, session or link that carries a secret goes only to that `url`'s scheme and port. One with none may also use https on its usual port. A site that moved from http to https therefore needs its `url` changed and its secrets given again, as [any moved address does](secrets.md#a-moved-address-needs-its-secret-again).
 - **Redirects.** None is followed; the 3xx reaches `parse`. Only a release link is followed, by hand ([below](#the-indexer-fetches-its-own-link)).
@@ -27,7 +27,7 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 - **Magnets.** Nothing fetches a magnet, but its markers are filled before the download client announces to whatever it names. So a magnet listing is dropped as `bad_link` unless every marker in it sits in a `tr=` tracker on the hosts. The user name alone may also sit in `xt`, `dn` or `xl`: it can be a word of the release's name, and those never hold a key.
 
 **Over:** the shared client's own redirect following; giving the adapter the values.
-**Because:** a redirect could take the filled request to any host. Marking the answer means that a passkey the site puts in its links is stored as a marker. The address a host resolves to is not checked: a tracker may sit at home, or behind a proxy that resolves for it. Over https, a name pointed at an inside machine fails the certificate check. A tracker on plain http has no such check.
+**Because:** a redirect could take the filled request to any host. Marking the answer means that a passkey the site puts in its links is stored as a marker. The address one of the hosts resolves to is not checked: a tracker may sit at home, or behind a proxy that resolves for it. Over https, a name pointed at an inside machine fails the certificate check. A tracker on plain http has no such check.
 **Revisit if:** a site echoes a secret in a form that marking does not find (next entry).
 
 ### A key is found plain or percent-encoded, never transformed
@@ -272,15 +272,29 @@ Metadata sources and import sources stay in memory. A site's Retry-After is obey
 ### The indexer fetches its own link
 **Chose:** `IndexerProtocol::fetch_link` gives the download client a torrent file or a magnet. The HTTP client follows redirects by hand:
 
-- Every hop is on the hosts or is a magnet, and goes under the tracker's rate limit.
+- A hop is on the hosts, [leaves them](#a-link-with-no-key-may-leave-the-hosts) or is a magnet, and goes under the tracker's rate limit.
 - Markers are filled on the first hop only.
-- The tracker's Cookie header goes only to the link's own origin: the site session's, or, without a form, the one in the adapter's feed request. With a link that holds no marker, the feed request's other headers that hold one go there too. No other header goes.
+- The tracker's Cookie header goes only to the link's own origin: the site session's, or, without a form, the one in the adapter's feed request. With a link that holds no marker, the feed request's other headers that hold one go there too. No other header goes, and none does once a hop has left the hosts.
 - No `Referer` is sent anywhere.
 
 A release whose tracker left config is refused.
 **Over:** the download client getting the link itself; reqwest's own redirects; sending the feed request's key headers with every link.
 **Because:** a site that wants its cookie on the download works only this way, and the keys stay with the indexer. A link that holds a key needs no header, so a site gets each key in one place. reqwest keeps custom headers across hosts, and sends the previous address, key and all, as `Referer`. Without its tracker, a marked link cannot be filled, and a job waiting for it would wait for good.
 **Revisit if:** people often remove a tracker and add it back while its jobs are fetching.
+
+### A link with no key may leave the hosts
+**Chose:** a release link that holds no key, and each redirect that holds none of the tracker's secrets, may go to any host over http or https, at a public address. The rest stay on the hosts.
+
+- **Address.** `AddressFilter` (`bowerbird-core`) holds the banned ranges, one list for public addresses alone and one for [webhooks](automations.md#a-webhook-may-go-home-and-not-to-a-link-local-address). An agent's [sign-in document](auth.md) is held to the first too. `FilteredDns` (`bowerbird-http`) puts a list on a client: it looks a name up once, refuses it if any address it gave is banned, and hands the client those addresses to connect to. An address in digits is checked before the request.
+- **Key in a link.** Known values are markers, and `plain_params` covers the query. A run in the host or path that `key_runs` takes for a key counts as one.
+- **Key in a redirect.** Only a value Bowerbird holds counts. The site that wrote the redirect knows any other key in it already.
+- **Refused by the other host.** A 401 or 403 there refuses the release and leaves the tracker as it is: no key was sent.
+- **Proxy.** With a tracker's `proxy` nothing leaves the hosts, because the proxy looks the name up and Bowerbird never sees the address.
+
+**Over:** exact hosts for every link; each file host named in the adapter; any address, internal ones too.
+**Because:** many sites keep torrent files on another host, or redirect there, and a person learned the name only from a refused release. What the rule protects is the key, and a link without one has none to lose. The public internet alone, because a hacked site could otherwise have Bowerbird call a machine at home.
+**Not covered:** a machine at home with a public IPv6 address counts as public. An adapter can put what it read on a page, other than a known secret, in a link to any host.
+**Revisit if:** a site puts something that only looks like a key in its links to another host.
 
 ### A fetched torrent file is checked against the listed hash
 **Chose:** when a listing gives `info_hash` and the fetched file's hash differs, the release is refused (`wrong_torrent`) before the client sees it. `TorrentHashes::matches` compares them. A magnet, and a file that is no torrent, are not checked.

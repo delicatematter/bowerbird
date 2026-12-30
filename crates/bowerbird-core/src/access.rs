@@ -46,6 +46,15 @@ impl Access {
         (self.values.iter()).any(|(_, value)| text.contains(&value.to_lowercase()))
     }
 
+    /// `url` holds a value in any case, percent-encoded up to twice or with `+` for a space.
+    pub fn is_in_url(&self, url: &str) -> bool {
+        let once = percent_decode(url);
+        let twice = percent_decode(&once);
+        [url, &once, &twice]
+            .iter()
+            .any(|text| self.is_in(text) || self.is_in(&text.replace('+', " ")))
+    }
+
     /// Every name and value, each prefixed with its length so no two Accesses read the
     /// same: what a stored hash of the Access is taken over.
     pub fn hash_input(&self) -> String {
@@ -235,7 +244,9 @@ pub fn mark_unlisted(link: &str, plain: &[String]) -> (String, Vec<String>) {
                 {
                     None
                 }
-                Some(("tr", value)) if magnet && plain_tracker(&decode(value), plain) => None,
+                Some(("tr", value)) if magnet && plain_tracker(&percent_decode(value), plain) => {
+                    None
+                }
                 // An unlisted name with no value may be the key itself.
                 Some((_, "")) => Some((String::new(), "query")),
                 Some((name, _)) => Some((format!("{name}="), name)),
@@ -281,7 +292,7 @@ fn only_markers(text: &str) -> bool {
 }
 
 /// `text` with each `%XX` read as its byte; what is not UTF-8 is replaced.
-fn decode(text: &str) -> String {
+pub fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;

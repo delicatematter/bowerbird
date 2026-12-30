@@ -60,8 +60,8 @@ pub struct Adapter {
     pub hit_and_run_threshold: Option<Percent>,
     /// The only other hosts the adapter may reach.
     ///
-    /// It may contact or link to these and the host of the tracker's `url`. Write each name in
-    /// full, like `api.tracker.example`.
+    /// It may contact these and the host of the tracker's `url`, and a link with a key goes
+    /// only there. Write each name in full, like `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
     /// The values each tracker that uses this adapter fills in.

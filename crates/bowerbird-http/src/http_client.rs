@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bowerbird_core::address_filter::AddressFilter;
 use bowerbird_core::plugin::{FeedPaces, FetchedLink, TorrentFile};
 use bowerbird_core::want::NotSearched;
 use bowerbird_core::words::UNAUTHORIZED;
@@ -8,6 +9,8 @@ use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError
 use reqwest::header::{HeaderMap, LOCATION, RETRY_AFTER};
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
 
+use crate::filtered_dns::{self, FilteredDns, Names};
+use crate::off_hosts;
 use crate::rate_limiter::{
     CallPurpose, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitStore, RateLimiter,
     retry_after,
@@ -393,9 +396,7 @@ impl Turn {
 /// Shared by everything that calls out. Cloning shares the connection pool and the Rate limits.
 #[derive(Clone)]
 pub struct HttpClient {
-    client: reqwest::Client,
-    /// Follows no redirect: [`HttpClient::fetch_link`] follows them by hand.
-    link_client: reqwest::Client,
+    clients: Clients,
     rate_limiter: Arc<RateLimiter>,
     /// The proxy every request goes through, by its `host:port`, for errors to name.
     proxy: Option<Arc<str>>,
@@ -419,11 +420,18 @@ pub(crate) enum Connections {
     OneUse,
 }
 
-/// [`HttpClient`]'s two clients, through `proxy` if given.
-fn clients(
-    proxy: Option<&str>,
-    reading: Reading,
-) -> Result<(reqwest::Client, reqwest::Client), HttpError> {
+#[derive(Clone)]
+struct Clients {
+    shared: reqwest::Client,
+    /// Follows no redirect: [`HttpClient::fetch_link`] follows them by hand.
+    link: reqwest::Client,
+    /// `link` held to [`AddressFilter::PUBLIC_ONLY`]. `None` through a proxy, which looks
+    /// names up itself: no address is seen here.
+    public: Option<reqwest::Client>,
+}
+
+/// [`HttpClient`]'s clients, through `proxy` if given.
+fn clients(proxy: Option<&str>, reading: Reading, names: Names) -> Result<Clients, HttpError> {
     let builder = || -> Result<reqwest::ClientBuilder, HttpError> {
         let mut builder = client_builder()?
             .connect_timeout(CONNECT_TIMEOUT)
@@ -443,7 +451,7 @@ fn clients(
         let proxy = reqwest::Proxy::all(proxy).map_err(HttpError::Build)?;
         Ok(builder.proxy(proxy))
     };
-    let client = builder()?
+    let shared = builder()?
         // A redirect to a magnet comes back as the 30x, not an error.
         .redirect(redirect::Policy::custom(|attempt| {
             let from = attempt.previous().last();
@@ -459,11 +467,29 @@ fn clients(
         }))
         .build()
         .map_err(HttpError::Build)?;
-    let link_client = builder()?
+    let link = builder()?
         .redirect(redirect::Policy::none())
         .build()
         .map_err(HttpError::Build)?;
-    Ok((client, link_client))
+    let public = if proxy.is_some() {
+        None
+    } else {
+        let filtered = FilteredDns {
+            filter: AddressFilter::PUBLIC_ONLY,
+            names,
+        };
+        let public = builder()?
+            .redirect(redirect::Policy::none())
+            .dns_resolver(filtered)
+            .build()
+            .map_err(HttpError::Build)?;
+        Some(public)
+    };
+    Ok(Clients {
+        shared,
+        link,
+        public,
+    })
 }
 
 /// As many as reqwest's default policy follows.
@@ -474,10 +500,23 @@ const MAX_TORRENT_BYTES: usize = 16_000_000;
 
 impl HttpClient {
     pub fn new() -> Result<Self, HttpError> {
-        let (client, link_client) = clients(None, Reading::default())?;
+        Self::looking_up(Names::System)
+    }
+
+    /// [`HttpClient::new`] whose links off their Indexer's hosts find only `names`, each
+    /// filtered as the addresses given and reached on loopback.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn with_names(names: &[(&str, &[std::net::IpAddr])]) -> Result<Self, HttpError> {
+        let names = (names.iter())
+            .map(|(name, at)| ((*name).to_owned(), at.to_vec()))
+            .collect();
+        Self::looking_up(Names::StandIn(Arc::new(names)))
+    }
+
+    fn looking_up(names: Names) -> Result<Self, HttpError> {
+        let clients = clients(None, Reading::default(), names)?;
         Ok(Self {
-            client,
-            link_client,
+            clients,
             rate_limiter: Arc::new(RateLimiter::new(RateLimit::INDEXER, RATE_LIMIT_MAX_WAIT)),
             proxy: None,
         })
@@ -507,10 +546,9 @@ impl HttpClient {
             deadline: Some(deadline),
             one_use: matches!(connections, Connections::OneUse),
         };
-        let (client, link_client) = clients(None, reading)?;
+        let clients = clients(None, reading, Names::System)?;
         Ok(Self {
-            client,
-            link_client,
+            clients,
             rate_limiter: Arc::clone(&self.rate_limiter),
             proxy: None,
         })
@@ -521,11 +559,10 @@ impl HttpClient {
     /// to end with the far side. `proxy` is `http://host:port`, as
     /// `url_field::check_proxy` lets through.
     pub fn through(&self, proxy: &str) -> Result<Self, HttpError> {
-        let (client, link_client) = clients(Some(proxy), Reading::default())?;
+        let clients = clients(Some(proxy), Reading::default(), Names::System)?;
         let named = proxy.trim_start_matches("http://").trim_end_matches('/');
         Ok(Self {
-            client,
-            link_client,
+            clients,
             rate_limiter: Arc::clone(&self.rate_limiter),
             proxy: Some(named.into()),
         })
@@ -598,13 +635,13 @@ impl HttpClient {
     /// Send it with [`HttpClient::send`] or [`HttpClient::send_limited`]; its own `send` skips
     /// the Rate limit. A redirect to another host or port is an error.
     pub fn request(&self, method: Method, url: &str) -> RequestBuilder {
-        self.client.request(method, url)
+        self.clients.shared.request(method, url)
     }
 
     /// [`HttpClient::request`] that follows no redirect: the caller sees the 3xx. For a
     /// request whose every hop must be checked against an Indexer's hosts.
     pub fn request_unfollowed(&self, method: Method, url: &str) -> RequestBuilder {
-        self.link_client.request(method, url)
+        self.clients.link.request(method, url)
     }
 
     /// Under no Rate limit: for the download client and Jellyfin. Any status is a
@@ -737,8 +774,9 @@ impl HttpClient {
     /// markers filled from `access`, every hop under `key`'s Rate limit. Redirects are
     /// followed by hand so `headers` (the Indexer's sign-in) go to the link's own origin
     /// alone; a redirect to a magnet ends there. Errors name hosts only, with `access`'s
-    /// values marked. A hop whose URL `within` turns down is refused: an Adapter Indexer
-    /// keeps a redirect on its Hosts.
+    /// values marked. A hop whose URL `hosts` turns down leaves the Indexer's hosts: it goes to
+    /// a public address alone, with no header, and not if it holds a key. A redirect holds one
+    /// when it has one of `access`'s values: the site that wrote it knows any other already.
     ///
     /// [`IndexerProtocol::fetch_link`]: bowerbird_core::plugin::IndexerProtocol::fetch_link
     pub async fn fetch_link(
@@ -747,13 +785,13 @@ impl HttpClient {
         access: &Access,
         link: &DownloadLink,
         headers: &HeaderMap,
-        within: &(dyn Fn(&reqwest::Url) -> bool + Sync),
+        hosts: &(dyn Fn(&reqwest::Url) -> bool + Sync),
     ) -> Result<FetchedLink, OperationError> {
         let filled = access.fill(link)?;
         if filled.is_magnet() {
             return Ok(FetchedLink::Magnet(filled));
         }
-        self.follow_link(key, access, &filled, headers, within)
+        self.follow_link(key, access, &filled, headers, hosts)
             .await
             .map_err(|error| crate::redact_error(error, access))
     }
@@ -764,31 +802,47 @@ impl HttpClient {
         access: &Access,
         link: &FilledLink,
         headers: &HeaderMap,
-        within: &(dyn Fn(&reqwest::Url) -> bool + Sync),
+        hosts: &(dyn Fn(&reqwest::Url) -> bool + Sync),
     ) -> Result<FetchedLink, OperationError> {
         let first = reqwest::Url::parse(link.expose()).map_err(|_| {
             OperationError::new(ErrorKind::InvalidInput, "the release link is not a URL")
         })?;
         let mut url = first.clone();
-        for _ in 0..=MAX_REDIRECTS {
-            if !within(&url) {
-                let origin = url.origin().ascii_serialization();
-                let message = if access.is_in(&origin) {
-                    "the release link went to a host that holds one of the tracker's secrets"
-                        .to_owned()
-                } else {
-                    format!(
-                        "the release link went to {origin}, which is not one of the tracker's hosts"
-                    )
+        // Once a link left the hosts, another site chose every address after.
+        let mut left = false;
+        for hop in 0..=MAX_REDIRECTS {
+            let on_hosts = hosts(&url);
+            left |= !on_hosts;
+            let client = if on_hosts {
+                &self.clients.link
+            } else {
+                let keyless = match hop {
+                    0 => off_hosts::keyless(&url, access),
+                    _ => !access.is_in_url(url.as_str()),
                 };
-                return Err(OperationError::new(ErrorKind::InvalidInput, message));
-            }
-            let mut request = self.link_client.request(Method::GET, url.clone());
-            if url.origin() == first.origin() {
+                let Some(client) = self.clients.public.as_ref().filter(|_| keyless) else {
+                    return Err(link_went(&url, access, "not one of the tracker's hosts"));
+                };
+                if let Some(why) = AddressFilter::PUBLIC_ONLY.refused_host(&url) {
+                    return Err(link_went(&url, access, why));
+                }
+                client
+            };
+            let mut request = client.request(Method::GET, url.clone());
+            if !left && url.origin() == first.origin() {
                 request = request.headers(headers.clone());
             }
             let turn = self.turn(key).await?.used_for(CallPurpose::TorrentFile);
-            let response = self.send_in_turn(turn, key, request).await?;
+            let response = (self.send_in_turn(turn, key, request).await).map_err(|error| {
+                let refused = match &error {
+                    HttpError::Request { error, .. } => filtered_dns::refused(error),
+                    _ => None,
+                };
+                match refused {
+                    Some(why) => link_went(&url, access, why),
+                    None => error.into(),
+                }
+            })?;
             let status = response.status();
             let location = response
                 .headers()
@@ -814,7 +868,7 @@ impl HttpClient {
                 }
             }
             if !status.is_success() {
-                return Err(link_refused(&response));
+                return Err(link_refused(&response, on_hosts));
             }
             return read_torrent(response).await;
         }
@@ -823,6 +877,17 @@ impl HttpClient {
             format!("the release link redirected more than {MAX_REDIRECTS} times"),
         ))
     }
+}
+
+/// A link or its redirect that may not go to `url`, which is `what`.
+fn link_went(url: &reqwest::Url, access: &Access, what: &str) -> OperationError {
+    let origin = url.origin().ascii_serialization();
+    let message = if access.is_in(&origin) {
+        "the release link went to a host that holds one of the tracker's secrets".to_owned()
+    } else {
+        format!("the release link went to {origin}, which is {what}")
+    };
+    OperationError::new(ErrorKind::InvalidInput, message)
 }
 
 /// The body as a torrent file, refused past [`MAX_TORRENT_BYTES`] so a misbehaving
@@ -875,13 +940,14 @@ pub fn refused_for_good(status: StatusCode) -> bool {
 /// A wrong or expired key is the Indexer's fault, not the Release's: `forbidden`. Any
 /// other 4xx `refused_for_good` means the link expired or was removed, and retrying it
 /// every poll would never end. The messages name no Release: the Engine says so once per
-/// reason. A challenge is the site down to Bowerbird: retried.
-fn link_refused(response: &Response) -> OperationError {
+/// reason. A challenge is the site down to Bowerbird: retried. Off the Indexer's hosts no key
+/// was sent, so there a 401 or 403 is the link's fault too.
+fn link_refused(response: &Response, on_hosts: bool) -> OperationError {
     let error = HttpError::answered(response);
     let HttpError::Status { status, .. } = error else {
         return error.into();
     };
-    if refuses_the_key(status) {
+    if on_hosts && refuses_the_key(status) {
         return OperationError::new(ErrorKind::Forbidden, UNAUTHORIZED)
             .with_hint("check the tracker's key");
     }
