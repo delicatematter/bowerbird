@@ -1,0 +1,539 @@
+/* The Security page alone. The other pages' look is in site.css. */
+
+/* The film runs past both edges of the window. */
+html,
+body {
+  overflow-x: clip;
+}
+
+main h2 {
+  margin-top: 72px;
+}
+
+main h2 + p {
+  margin: 8px 0 0;
+  color: var(--dim);
+}
+
+main h2,
+main h2 + p {
+  text-align: center;
+  text-wrap: balance;
+}
+
+main a:not([class]) {
+  color: inherit;
+}
+
+.report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 24px;
+}
+
+.report .install {
+  margin: 0;
+}
+
+.report p {
+  margin: 0;
+  color: var(--dim);
+}
+
+/* Every wide block is as wide as the five frames. */
+.wide {
+  --width: min(952px, 100vw - 40px);
+
+  width: var(--width);
+  margin-left: calc(50% - var(--width) / 2);
+}
+
+.code {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--beam);
+  color: var(--page);
+  font: 600 12px/1 var(--mono);
+}
+
+.pic {
+  display: block;
+  fill: none;
+  stroke: var(--beam);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pic .on {
+  fill: var(--beam);
+}
+
+.pic .cut {
+  stroke: var(--page);
+  stroke-width: 3;
+}
+
+/* A strip of film across the window, a frame for each step. */
+.film {
+  --hole: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='10'%3E%3Crect x='5' width='14' height='10' rx='2.5' fill='%23080808'/%3E%3C/svg%3E");
+
+  position: relative;
+  margin-top: 32px;
+}
+
+.film::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: min(100vw, 2112px);
+  height: 140px;
+  transform: translateX(-50%);
+  background:
+    var(--hole) calc(50% + 12px) 7px repeat-x,
+    var(--hole) calc(50% + 12px) 123px repeat-x,
+    var(--beam);
+}
+
+.film ol {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 90px;
+  margin-top: 25px;
+  border-radius: 5px;
+  background: var(--page);
+}
+
+.frame b {
+  position: absolute;
+  top: 7px;
+  left: 9px;
+  color: var(--faint);
+  font: 500 12px/1 var(--mono);
+}
+
+.frame .pic {
+  width: 80px;
+  margin-left: 6px;
+}
+
+/* The empty frames before the first step and after the last. */
+.film li:first-child .frame::before,
+.film li:last-child .frame::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--page);
+}
+
+.film li:first-child .frame::before {
+  right: calc(100% + 8px);
+  box-shadow: -192px 0 var(--page), -384px 0 var(--page);
+}
+
+.film li:last-child .frame::after {
+  left: calc(100% + 8px);
+  box-shadow: 192px 0 var(--page), 384px 0 var(--page);
+}
+
+.film h3,
+.rooms h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.25;
+}
+
+.film h3 {
+  margin-top: 36px;
+  padding-bottom: 6px;
+  text-wrap: balance;
+}
+
+/* Each empty frame is one flat tone darker than the one before it. */
+@media (width >= 1080px) {
+  .film ol > li {
+    position: relative;
+  }
+
+  .film ol > li:first-child::before,
+  .film ol > li:last-child::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    width: 192px;
+    height: 140px;
+    background: rgb(8 8 8 / 0.62);
+  }
+
+  .film ol > li:first-child::before {
+    right: calc(100% + 4px);
+    box-shadow: -192px 0 rgb(8 8 8 / 0.88), -384px 0 rgb(8 8 8 / 0.97);
+  }
+
+  .film ol > li:last-child::after {
+    left: calc(100% + 4px);
+    box-shadow: 192px 0 rgb(8 8 8 / 0.88), 384px 0 rgb(8 8 8 / 0.97);
+  }
+}
+
+/* The risks hang on a line below their step. */
+.risks {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.risks li {
+  position: relative;
+}
+
+.film .risks li::before,
+.film .risks li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: -14px;
+  left: 17px;
+  width: 2px;
+  height: 14px;
+  background: var(--beam);
+}
+
+.film .risks li:not(:last-child)::after {
+  top: 22px;
+  bottom: 0;
+  height: auto;
+}
+
+.risks a {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 8px;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.risks a span + span {
+  padding-top: 1px;
+  text-wrap: balance;
+}
+
+.risks a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* A theater cut open, a room for each part. */
+.theater {
+  margin-top: 32px;
+}
+
+.roof {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.roof .wall {
+  fill: var(--panel);
+  stroke: var(--beam);
+  stroke-width: 3.9;
+}
+
+.roof .fins {
+  stroke: var(--line-bright);
+  stroke-width: 2;
+}
+
+.roof .sign {
+  fill: var(--beam);
+}
+
+.roof .bulbs {
+  fill: var(--page);
+}
+
+.roof text {
+  fill: var(--page);
+  font: 700 32px/1 var(--display);
+  letter-spacing: 0.12em;
+}
+
+.rooms {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+  margin: 0;
+  padding: 3px;
+  background: var(--beam);
+  list-style: none;
+}
+
+.rooms > li {
+  padding: 20px 12px 18px;
+  background: var(--page);
+}
+
+.rooms > li > .pic {
+  width: 100%;
+  height: 80px;
+  margin-bottom: 12px;
+  border-bottom: 2px solid var(--line-bright);
+}
+
+.rooms h3 {
+  min-height: 40px;
+}
+
+table {
+  margin-top: 48px;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 10px 24px 10px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  text-wrap: pretty;
+}
+
+th {
+  font-weight: 600;
+}
+
+:is(th, td):first-child {
+  padding-left: 8px;
+}
+
+:is(th, td):last-child {
+  padding-right: 8px;
+}
+
+thead th {
+  padding-block: 8px;
+  border-color: var(--line-bright);
+  color: var(--faint);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.defenses th[scope="row"] {
+  text-wrap: balance;
+}
+
+.defenses .what {
+  color: var(--dim);
+}
+
+.defenses .step th {
+  color: var(--beam);
+  font: 600 16px/1.3 var(--display);
+}
+
+tr[id] {
+  scroll-margin-top: 40vh;
+}
+
+tr[id]:target {
+  background: var(--raised);
+}
+
+:is(.settings, .sign-in) {
+  margin-top: 24px;
+}
+
+.sign-in td:last-child,
+.settings td:last-child {
+  color: var(--dim);
+}
+
+@media (width >= 1080px) {
+  .film h3,
+  .rooms h3 {
+    font-size: 15px;
+  }
+
+  .risks a {
+    grid-template-columns: 32px 1fr;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .risks .code {
+    width: 32px;
+    height: 20px;
+    font-size: 11px;
+  }
+
+  .film .risks li::before,
+  .film .risks li:not(:last-child)::after {
+    left: 15px;
+  }
+
+  .film .risks li:not(:last-child)::after {
+    top: 20px;
+  }
+}
+
+@media (width < 1080px) {
+  .rooms {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
+  .rooms > li {
+    grid-column: span 2;
+  }
+
+  .rooms > li:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+
+  .rooms h3 {
+    min-height: 0;
+  }
+}
+
+/* Where the five frames do not fit, the strip keeps their size and scrolls sideways. */
+@media (width < 992px) {
+  .film {
+    --width: 100vw;
+
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 20px;
+    scrollbar-width: none;
+  }
+
+  .film::-webkit-scrollbar {
+    display: none;
+  }
+
+  .film::before {
+    left: 0;
+    width: 992px;
+    transform: none;
+  }
+
+  .film ol {
+    width: 992px;
+    padding-inline: 20px;
+    overflow: clip;
+  }
+
+  .film ol > li {
+    scroll-snap-align: start;
+  }
+}
+
+@media (width >= 900px) {
+  .defenses :is(th, td):first-child {
+    width: 60px;
+  }
+
+  .defenses th[scope="row"] {
+    width: 196px;
+  }
+
+  .defenses .what {
+    width: 34%;
+  }
+
+  .defenses .step th {
+    padding-block: 24px 8px;
+  }
+
+  .sign-in th:first-child {
+    width: 256px;
+  }
+
+  .sign-in td:last-child {
+    width: 38%;
+  }
+
+  .settings th:first-child {
+    width: 292px;
+  }
+
+  .settings td:nth-child(2) {
+    width: 90px;
+  }
+
+  .settings td:nth-child(3) {
+    width: 35%;
+  }
+}
+
+/* A table's row becomes a block. */
+@media (width < 900px) {
+  table,
+  tbody {
+    display: block;
+  }
+
+  thead {
+    display: none;
+  }
+
+  tbody tr {
+    display: grid;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .defenses tr[id] {
+    grid-template-columns: 48px 1fr;
+  }
+
+  .defenses tr[id] td:nth-child(n + 3) {
+    grid-column: 2;
+  }
+
+  tbody :is(th, td):nth-child(n) {
+    padding: 2px 0;
+    border: 0;
+  }
+
+  .defenses .step {
+    padding-top: 24px;
+  }
+}
+
+@media (width < 700px) {
+  .rooms {
+    grid-template-columns: 1fr;
+  }
+
+  .rooms > li:nth-child(n) {
+    grid-column: auto;
+  }
+}

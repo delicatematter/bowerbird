@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="The risks Bowerbird guards against, and how." />
+    <meta name="theme-color" content="#080808" />
+    <link rel="icon" type="image/svg+xml" href="bowerbird-icon-small.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icon-32.png" />
+    <link rel="icon" href="favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <!-- .github/site-build.sh writes the site's address in place of SITE_URL. -->
+    <link rel="canonical" href="SITE_URL/security" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="SITE_URL/security" />
+    <meta property="og:title" content="Bowerbird security" />
+    <meta property="og:description" content="The risks Bowerbird guards against, and how." />
+    <meta property="og:image" content="SITE_URL/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Bowerbird logo" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Bowerbird security" />
+    <meta name="twitter:description" content="The risks Bowerbird guards against, and how." />
+    <link rel="stylesheet" href="site.css" />
+    <link rel="stylesheet" href="security.css" />
+    <title>Bowerbird security</title>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./"><img src="bowerbird-icon.svg" alt="" width="40" height="40" />Bowerbird</a>
+      <a class="page" href="security" aria-current="page">Security</a>
+      <a class="page" href="faq">FAQ</a>
+      <!-- site-build.sh fills in COUNT, here and in the label, or leaves the stars out when it has no count. -->
+      <a class="repo" href="https://github.com/delicatematter/bowerbird" aria-label="bowerbird on GitHub, COUNT stars">
+        <span class="name">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path
+              d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
+            />
+          </svg>
+          <span>bowerbird</span>
+        </span>
+        <span class="stars"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z" /></svg>COUNT</span>
+      </a>
+    </header>
+    <main>
+      <h1>Security</h1>
+      <p class="intro">
+        Torrents come from strangers, so Bowerbird checks each one at every step. This page lists the risks, to your
+        library and to Bowerbird itself, and the defense against each.
+      </p>
+      <div class="report">
+        <a class="install" href="https://github.com/delicatematter/bowerbird/security/advisories/new">Report a problem privately</a>
+        <p>Please do not open a public issue. Only the newest release gets security fixes.</p>
+      </div>
+
+      <h2 id="torrent">Media management threat model</h2>
+      <p>Threats at each step, from tracker to library</p>
+      <div class="film wide">
+        <ol>
+          <li>
+            <div class="frame">
+              <b>1</b>
+              <svg class="pic" viewBox="0 0 96 74" aria-hidden="true"><path d="M12 12h48M12 24h48M12 48h30M12 60h26"/><rect class="on" x="12" y="31" width="42" height="10" rx="2"/><circle cx="62" cy="38" r="17"/><path d="m74 50 13 14" stroke-width="4"/></svg>
+            </div>
+            <h3>Found on a tracker</h3>
+            <ul class="risks">
+              <li><a href="#r1"><span class="code">R1</span><span>Untrusted link</span></a></li>
+              <li><a href="#r2"><span class="code">R2</span><span>Prompt injection</span></a></li>
+              <li><a href="#r3"><span class="code">R3</span><span>Fake release</span></a></li>
+            </ul>
+          </li>
+          <li>
+            <div class="frame">
+              <b>2</b>
+              <svg class="pic" viewBox="0 0 96 74" aria-hidden="true"><rect x="18" y="6" width="60" height="60" rx="3"/><path d="M38 6v60M58 6v60M18 26h60M18 46h60"/><path class="on" d="M18 26h40v20h20v17a3 3 0 0 1-3 3H21a3 3 0 0 1-3-3z"/><path class="cut" style="stroke-width:2" d="M38 28v36M58 48v16M20 46h36"/></svg>
+            </div>
+            <h3>Downloaded</h3>
+            <ul class="risks">
+              <li><a href="#r4"><span class="code">R4</span><span>Broken torrent file</span></a></li>
+              <li><a href="#r5"><span class="code">R5</span><span>Cross-seed corruption</span></a></li>
+              <li><a href="#r6"><span class="code">R6</span><span>Executable in a torrent</span></a></li>
+              <li><a href="#r7"><span class="code">R7</span><span>Download folder escape</span></a></li>
+            </ul>
+          </li>
+          <li>
+            <div class="frame">
+              <b>3</b>
+              <svg class="pic" viewBox="0 0 96 74" aria-hidden="true"><path d="M16 40h64v27H16zM16 40 6 28M80 40l10-12"/><path d="M34 40H16l-10-12h20zM62 40h18l10-12H70z"/><rect class="on" x="34" y="4" width="28" height="46" rx="2"/><path class="cut" d="M40 13h16M40 21h16"/><path d="M40 58h16"/></svg>
+            </div>
+            <h3>Unpacked</h3>
+            <ul class="risks">
+              <li><a href="#r8"><span class="code">R8</span><span>Archive bomb</span></a></li>
+              <li><a href="#r9"><span class="code">R9</span><span>File flood</span></a></li>
+              <li><a href="#r10"><span class="code">R10</span><span>False file size</span></a></li>
+              <li><a href="#r11"><span class="code">R11</span><span>Archive folder escape</span></a></li>
+            </ul>
+          </li>
+          <li>
+            <div class="frame">
+              <b>4</b>
+              <svg class="pic" viewBox="0 0 96 74" aria-hidden="true"><path d="M4 12h88M4 60h88M20 12v48M76 12v48"/><path d="M12 5v1M26 5v1M40 5v1M54 5v1M68 5v1M82 5v1M12 67v1M26 67v1M40 67v1M54 67v1M68 67v1M82 67v1" stroke-width="5"/><circle class="on" cx="48" cy="36" r="16"/><path class="cut" d="m40 36 6 7 11-14"/></svg>
+            </div>
+            <h3>Checked</h3>
+            <ul class="risks">
+              <li><a href="#r12"><span class="code">R12</span><span>Malicious video file</span></a></li>
+              <li><a href="#r13"><span class="code">R13</span><span>Incomplete video</span></a></li>
+            </ul>
+          </li>
+          <li>
+            <div class="frame">
+              <b>5</b>
+              <svg class="pic" viewBox="0 0 96 74" aria-hidden="true"><path d="M6 60h84M12 60v7M84 60v7"/><rect x="12" y="20" width="11" height="40"/><rect x="25" y="12" width="13" height="48"/><rect class="on" x="42" y="6" width="16" height="52" rx="1"/><path class="cut" d="M46 15h8M46 49h8"/><rect x="62" y="24" width="10" height="36"/><rect x="74" y="16" width="11" height="44"/></svg>
+            </div>
+            <h3>Placed in the library</h3>
+            <ul class="risks">
+              <li><a href="#r14"><span class="code">R14</span><span>Library folder escape</span></a></li>
+              <li><a href="#r15"><span class="code">R15</span><span>Library file loss</span></a></li>
+            </ul>
+          </li>
+        </ol>
+      </div>
+      <table class="wide defenses" aria-label="Defenses in the media management threat model">
+        <thead>
+          <tr><th scope="col">Code</th><th scope="col">Risk</th><th scope="col">What it is</th><th scope="col">How Bowerbird defends</th></tr>
+        </thead>
+        <tbody>
+          <tr class="step"><th colspan="4" scope="rowgroup">Found on a tracker</th></tr>
+          <tr id="r1">
+            <td><span class="code">R1</span></td>
+            <th scope="row">Untrusted link</th>
+            <td class="what">A tracker's response could point Bowerbird at another server, even one on your own network.</td>
+            <td>Searches and links that carry a key go only to the tracker's own hosts, redirects included. A link without a key may lead to another host, but only at a public IP address.</td>
+          </tr>
+          <tr id="r2">
+            <td><span class="code">R2</span></td>
+            <th scope="row">Prompt injection</th>
+            <td class="what">A release name can carry instructions meant for an AI agent.</td>
+            <td>Hidden characters and line breaks are stripped from release names, and agents are told that text from a site is data. An agent's token is limited to the scopes you gave it.</td>
+          </tr>
+          <tr id="r3">
+            <td><span class="code">R3</span></td>
+            <th scope="row">Fake release</th>
+            <td class="what">A release named 2160p can hold a lower-resolution video.</td>
+            <td>Bowerbird measures the downloaded video. If it falls to a lower quality level than the name claims, the release is refused, unless you picked it yourself.</td>
+          </tr>
+        </tbody>
+        <tbody>
+          <tr class="step"><th colspan="4" scope="rowgroup">Downloaded</th></tr>
+          <tr id="r4">
+            <td><span class="code">R4</span></td>
+            <th scope="row">Broken torrent file</th>
+            <td class="what">A malformed torrent file could crash its parser.</td>
+            <td>Bowerbird's own parser limits how deep a torrent file may nest and how much it may list. A release whose torrent file cannot be read is refused.</td>
+          </tr>
+          <tr id="r5">
+            <td><span class="code">R5</span></td>
+            <th scope="row">Cross-seed corruption</th>
+            <td class="what">In a partial cross-seed, two torrents share one video on disk, and a mismatched second torrent could overwrite parts of it.</td>
+            <td>Partial cross-seeding is off by default. When it is on, Bowerbird first verifies every piece that lies entirely within your video, and refuses torrents with large pieces.</td>
+          </tr>
+          <tr id="r6">
+            <td><span class="code">R6</span></td>
+            <th scope="row">Executable in a torrent</th>
+            <td class="what">A fake torrent can hold malware and rely on you to open it.</td>
+            <td>By default, a torrent that lists an executable, such as an exe, msi, bat or lnk file, is refused before the download. If a RAR or zip archive in it turns out to hold one, the torrent is removed with its files. Bowerbird never runs a downloaded file.</td>
+          </tr>
+          <tr id="r7">
+            <td><span class="code">R7</span></td>
+            <th scope="row">Download folder escape</th>
+            <td class="what">A file name or symlink could point outside the download folder (path traversal).</td>
+            <td>Absolute paths, <code>..</code> and symlinks that lead outside are refused.</td>
+          </tr>
+        </tbody>
+        <tbody>
+          <tr class="step"><th colspan="4" scope="rowgroup">Unpacked</th></tr>
+          <tr id="r8">
+            <td><span class="code">R8</span></td>
+            <th scope="row">Archive bomb</th>
+            <td class="what">A small archive can unpack into something huge.</td>
+            <td>An archive may unpack to at most 200% of its own size, or to 16 MiB if that is more. You can change the percentage.</td>
+          </tr>
+          <tr id="r9">
+            <td><span class="code">R9</span></td>
+            <th scope="row">File flood</th>
+            <td class="what">An archive can list so many files that the list alone uses up the memory.</td>
+            <td>The archives in one download may list at most 10,000 files in total. You can change the limit.</td>
+          </tr>
+          <tr id="r10">
+            <td><span class="code">R10</span></td>
+            <th scope="row">False file size</th>
+            <td class="what">An archive can declare a false size for a file.</td>
+            <td>Unpacking stops at a file that does not match its declared size, and nothing from that archive is kept. Free disk space is checked before writing.</td>
+          </tr>
+          <tr id="r11">
+            <td><span class="code">R11</span></td>
+            <th scope="row">Archive folder escape</th>
+            <td class="what">A file name or symlink in an archive can lead to another folder (zip slip).</td>
+            <td>Files are written only inside the unpack folder, and links are never created. An archive with clashing file names is not unpacked.</td>
+          </tr>
+        </tbody>
+        <tbody>
+          <tr class="step"><th colspan="4" scope="rowgroup">Checked</th></tr>
+          <tr id="r12">
+            <td><span class="code">R12</span></td>
+            <th scope="row">Malicious video file</th>
+            <td class="what">A crafted video header can crash the program that parses it.</td>
+            <td>Bowerbird's own parsers check every length field before using it. A file that fails is marked unreadable.</td>
+          </tr>
+          <tr id="r13">
+            <td><span class="code">R13</span></td>
+            <th scope="row">Incomplete video</th>
+            <td class="what">A download can be empty, a sample or only part of a film.</td>
+            <td>The video must be readable and complete, and by default a film must run at least half its listed runtime. A video with no sound, or only in languages you do not accept, is refused unless you picked the release yourself.</td>
+          </tr>
+        </tbody>
+        <tbody>
+          <tr class="step"><th colspan="4" scope="rowgroup">Placed in the library</th></tr>
+          <tr id="r14">
+            <td><span class="code">R14</span></td>
+            <th scope="row">Library folder escape</th>
+            <td class="what">A title or file name could hold characters that change the path, such as a slash.</td>
+            <td>Bowerbird builds each path itself and replaces or removes those characters, so the file stays in its library folder.</td>
+          </tr>
+          <tr id="r15">
+            <td><span class="code">R15</span></td>
+            <th scope="row">Library file loss</th>
+            <td class="what">A bad upgrade could cost you the file you already have.</td>
+            <td>The old file is removed only after the new one is checked and in place. An unexpected file at that path is never overwritten.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2 id="bowerbird">Bowerbird itself</h2>
+      <p>Threats to the program, its interfaces and its builds</p>
+      <div class="theater wide">
+        <svg class="roof" viewBox="0 0 1240 130" aria-hidden="true"><path class="wall" d="M2 130V98H270V70H440V36H800V70H970V98H1238V130"/><path class="fins" d="M26 112V130M42 112V130M58 112V130M74 112V130M90 112V130M106 112V130M122 112V130M138 112V130M154 112V130M170 112V130M186 112V130M202 112V130M218 112V130M234 112V130M250 112V130M290 84V130M306 84V130M322 84V130M338 84V130M354 84V130M370 84V130M386 84V130M402 84V130M418 84V130M810 84V130M826 84V130M842 84V130M858 84V130M874 84V130M890 84V130M906 84V130M922 84V130M938 84V130M954 84V130M986 112V130M1002 112V130M1018 112V130M1034 112V130M1050 112V130M1066 112V130M1082 112V130M1098 112V130M1114 112V130M1130 112V130M1146 112V130M1162 112V130M1178 112V130M1194 112V130M1210 112V130"/><rect class="sign" x="468" y="46" width="304" height="78" rx="6"/><g class="bulbs"><circle cx="480" cy="56" r="3"/><circle cx="500" cy="56" r="3"/><circle cx="520" cy="56" r="3"/><circle cx="540" cy="56" r="3"/><circle cx="560" cy="56" r="3"/><circle cx="580" cy="56" r="3"/><circle cx="600" cy="56" r="3"/><circle cx="620" cy="56" r="3"/><circle cx="640" cy="56" r="3"/><circle cx="660" cy="56" r="3"/><circle cx="680" cy="56" r="3"/><circle cx="700" cy="56" r="3"/><circle cx="720" cy="56" r="3"/><circle cx="740" cy="56" r="3"/><circle cx="760" cy="56" r="3"/><circle cx="480" cy="114" r="3"/><circle cx="500" cy="114" r="3"/><circle cx="520" cy="114" r="3"/><circle cx="540" cy="114" r="3"/><circle cx="560" cy="114" r="3"/><circle cx="580" cy="114" r="3"/><circle cx="600" cy="114" r="3"/><circle cx="620" cy="114" r="3"/><circle cx="640" cy="114" r="3"/><circle cx="660" cy="114" r="3"/><circle cx="680" cy="114" r="3"/><circle cx="700" cy="114" r="3"/><circle cx="720" cy="114" r="3"/><circle cx="740" cy="114" r="3"/><circle cx="760" cy="114" r="3"/><circle cx="480" cy="75" r="3"/><circle cx="480" cy="95" r="3"/><circle cx="760" cy="75" r="3"/><circle cx="760" cy="95" r="3"/></g><text x="622" y="96" text-anchor="middle">BOWERBIRD</text></svg>
+        <ol class="rooms">
+          <li>
+            <svg class="pic" viewBox="0 0 96 74" aria-hidden="true"><circle cx="30" cy="15" r="13"/><circle cx="58" cy="15" r="13"/><circle class="on" cx="30" cy="15" r="4"/><circle class="on" cx="58" cy="15" r="4"/><rect x="18" y="31" width="50" height="24" rx="3"/><path class="on" d="M68 37h8l8-5v22l-8-5h-8z"/><path d="M30 55 22 72M56 55l8 17"/></svg>
+            <h3>The program</h3>
+            <ul class="risks">
+              <li><a href="#r16"><span class="code">R16</span><span>Runtime safety</span></a></li>
+              <li><a href="#r17"><span class="code">R17</span><span>Stolen backup</span></a></li>
+              <li><a href="#r18"><span class="code">R18</span><span>Leaked credentials</span></a></li>
+              <li><a href="#r19"><span class="code">R19</span><span>Minimal permissions</span></a></li>
+            </ul>
+          </li>
+          <li>
+            <svg class="pic" viewBox="0 0 96 74" aria-hidden="true"><path d="M20 72V24a28 21 0 0 1 56 0v48M14 48h68"/><path d="M34 48V34a14 14 0 0 1 28 0v14"/><path class="on" d="M34 54h28v4a3 3 0 0 0 0 6v4H34v-4a3 3 0 0 0 0-6z"/></svg>
+            <h3>Web UI and API</h3>
+            <ul class="risks">
+              <li><a href="#r20"><span class="code">R20</span><span>Unauthorized access</span></a></li>
+              <li><a href="#r21"><span class="code">R21</span><span>Password guessing</span></a></li>
+              <li><a href="#r22"><span class="code">R22</span><span>Cross-site attack</span></a></li>
+            </ul>
+          </li>
+          <li>
+            <svg class="pic" viewBox="0 0 96 74" aria-hidden="true"><rect x="26" y="22" width="44" height="32" rx="9"/><path class="on" d="M32 20h32v-9a4 4 0 0 0-4-4H36a4 4 0 0 0-4 4z"/><circle cx="39" cy="36" r="3"/><circle cx="57" cy="36" r="3"/><path d="M41 46h14M26 34h-6v10M70 34h6v10M40 54v7M56 54v7M20 72v-5a6 6 0 0 1 6-6h44a6 6 0 0 1 6 6v5"/></svg>
+            <h3>Agents over MCP</h3>
+            <ul class="risks">
+              <li><a href="#r23"><span class="code">R23</span><span>Unauthorized agent</span></a></li>
+              <li><a href="#r24"><span class="code">R24</span><span>Agent overreach</span></a></li>
+            </ul>
+          </li>
+          <li>
+            <svg class="pic" viewBox="0 0 96 74" aria-hidden="true"><rect x="10" y="10" width="76" height="46" rx="3"/><path d="M26 19v28M48 19v28M70 19v28"/><rect class="on" x="19" y="20" width="14" height="8" rx="2"/><rect class="on" x="41" y="38" width="14" height="8" rx="2"/><rect class="on" x="63" y="26" width="14" height="8" rx="2"/><path d="M22 56v16M74 56v16"/></svg>
+            <h3>Automations and webhooks</h3>
+            <ul class="risks">
+              <li><a href="#r25"><span class="code">R25</span><span>Runaway script</span></a></li>
+              <li><a href="#r26"><span class="code">R26</span><span>Webhook resource exhaustion</span></a></li>
+              <li><a href="#r27"><span class="code">R27</span><span>Forged webhook</span></a></li>
+            </ul>
+          </li>
+          <li>
+            <svg class="pic" viewBox="0 0 96 74" aria-hidden="true"><path d="M14 26h60v46M14 72V26l8-14h44l8 14M44 12v14M14 42h60M14 57h60"/><circle class="on" cx="72" cy="48" r="15"/><path class="cut" d="m65 48 5 6 9-11"/></svg>
+            <h3>Updates and the build</h3>
+            <ul class="risks">
+              <li><a href="#r28"><span class="code">R28</span><span>Vulnerable dependency</span></a></li>
+              <li><a href="#r29"><span class="code">R29</span><span>Image integrity</span></a></li>
+              <li><a href="#r30"><span class="code">R30</span><span>CI safety</span></a></li>
+            </ul>
+          </li>
+        </ol>
+      </div>
+      <table class="wide defenses" aria-label="Defenses of Bowerbird itself">
+        <thead>
+          <tr><th scope="col">Code</th><th scope="col">Risk</th><th scope="col">What it is</th><th scope="col">How Bowerbird defends</th></tr>
+        </thead>
+        <tbody>
+          <tr class="step"><th colspan="4" scope="rowgroup">The program</th></tr>
+          <tr id="r16">
+            <td><span class="code">R16</span></td>
+            <th scope="row">Runtime safety</th>
+            <td class="what">A crafted file could exploit a memory bug, and an attacker who gets in uses the shell and tools they find there.</td>
+            <td>Bowerbird is written in Rust, and its own code has no <code>unsafe</code> blocks. The image is built <code>FROM scratch</code>: no shell, no package manager, no system libraries.</td>
+          </tr>
+          <tr id="r17">
+            <td><span class="code">R17</span></td>
+            <th scope="row">Stolen backup</th>
+            <td class="what">A copy of Bowerbird's folders includes your passwords and API keys.</td>
+            <td>Secrets are encrypted with AES-256. The key is in a separate folder, so you can keep it out of the same backup.</td>
+          </tr>
+          <tr id="r18">
+            <td><span class="code">R18</span></td>
+            <th scope="row">Leaked credentials</th>
+            <td class="what">A redirect or a changed address could send your API key to another server.</td>
+            <td>A secret is sent only to the service it was saved for. If you change the address, you enter the secret again.</td>
+          </tr>
+          <tr id="r19">
+            <td><span class="code">R19</span></td>
+            <th scope="row">Minimal permissions</th>
+            <td class="what">A compromised program can do everything its user and its folders allow.</td>
+            <td>Bowerbird runs as a non-root user with no Linux capabilities, and each build is tested in a rootless container before release. Set up as in the install guide, it can write only to its own folders and the ones you name.</td>
+          </tr>
+        </tbody>
+        <tbody>
+          <tr class="step"><th colspan="4" scope="rowgroup">Web UI and API</th></tr>
+          <tr id="r20">
+            <td><span class="code">R20</span></td>
+            <th scope="row">Unauthorized access</th>
+            <td class="what">Anyone who can reach Bowerbird's address could try to use it.</td>
+            <td>Once the first account exists, every page and API call needs a sign-in. People sign in <a href="#sign-in">with a password or through OIDC</a>.</td>
+          </tr>
+          <tr id="r21">
+            <td><span class="code">R21</span></td>
+            <th scope="row">Password guessing</th>
+            <td class="what">An attacker can try many passwords in a row (brute force).</td>
+            <td>Password attempts are rate-limited, and passwords are stored as Argon2id hashes. With OIDC you can <a href="#sign-in">turn passwords off</a>.</td>
+          </tr>
+          <tr id="r22">
+            <td><span class="code">R22</span></td>
+            <th scope="row">Cross-site attack</th>
+            <td class="what">A website open in another tab could try to act as you (CSRF, clickjacking).</td>
+            <td>The session is never in a cookie, so another site cannot use it. A Content Security Policy allows only Bowerbird's own scripts and blocks framing.</td>
+          </tr>
+        </tbody>
+        <tbody>
+          <tr class="step"><th colspan="4" scope="rowgroup">Agents over MCP</th></tr>
+          <tr id="r23">
+            <td><span class="code">R23</span></td>
+            <th scope="row">Unauthorized agent</th>
+            <td class="what">An AI agent you did not approve could try to connect.</td>
+            <td>Each agent needs its own token, approved by a signed-in person, who picks its scopes. It expires after 90 days by default, and you can revoke it.</td>
+          </tr>
+          <tr id="r24">
+            <td><span class="code">R24</span></td>
+            <th scope="row">Agent overreach</th>
+            <td class="what">A connected agent could try to do more than you meant, or give itself or others more access.</td>
+            <td>An agent can do only what its scopes allow: <code>read</code>, <code>request</code>, <code>manage</code>, <code>delete</code> and <code>metrics</code>. No scope lets it manage users, tokens, passwords or sign-in settings, and it never sees a stored secret.</td>
+          </tr>
+        </tbody>
+        <tbody>
+          <tr class="step"><th colspan="4" scope="rowgroup">Automations and webhooks</th></tr>
+          <tr id="r25">
+            <td><span class="code">R25</span></td>
+            <th scope="row">Runaway script</th>
+            <td class="what">Tracker adapters and automations are scripts, and a faulty one could loop forever or use up the memory.</td>
+            <td>Scripts run in a sandbox with limits on steps, time and the size of their data. They cannot read files or open connections.</td>
+          </tr>
+          <tr id="r26">
+            <td><span class="code">R26</span></td>
+            <th scope="row">Webhook resource exhaustion</th>
+            <td class="what">A slow or dead webhook receiver could tie up Bowerbird.</td>
+            <td>Webhooks are sent in the background, with a 10-second timeout. A failed one is retried for 1 hour by default, then given up. <code>webhook.max_retry_duration</code> sets how long.</td>
+          </tr>
+          <tr id="r27">
+            <td><span class="code">R27</span></td>
+            <th scope="row">Forged webhook</th>
+            <td class="what">Another program could send your receiver a fake Bowerbird webhook.</td>
+            <td>Each webhook is signed, including its timestamp and address. Your receiver can verify it with Bowerbird's public key.</td>
+          </tr>
+        </tbody>
+        <tbody>
+          <tr class="step"><th colspan="4" scope="rowgroup">Updates and the build</th></tr>
+          <tr id="r28">
+            <td><span class="code">R28</span></td>
+            <th scope="row">Vulnerable dependency</th>
+            <td class="what">A library Bowerbird uses can have a known vulnerability.</td>
+            <td>Dependencies are pinned and scanned daily for known vulnerabilities. Most updates wait 7 days; security fixes do not.</td>
+          </tr>
+          <tr id="r29">
+            <td><span class="code">R29</span></td>
+            <th scope="row">Image integrity</th>
+            <td class="what">Someone could pass off a modified image or package as the real one.</td>
+            <td>Images and packages are signed. apt and dnf check packages against a signed list automatically, and you can <a href="https://github.com/delicatematter/bowerbird/blob/main/docs/release.md#verify-an-image">verify an image</a> yourself.</td>
+          </tr>
+          <tr id="r30">
+            <td><span class="code">R30</span></td>
+            <th scope="row">CI safety</th>
+            <td class="what">A stranger's pull request could slip code into a release.</td>
+            <td>Releases are built only from the main branch, after all checks pass. CI never runs code from a fork.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2 id="sign-in">Ways to sign in</h2>
+      <p>For people. Agents and scripts use tokens.</p>
+      <table class="wide sign-in" aria-label="Ways to sign in">
+        <thead>
+          <tr><th scope="col">Method</th><th scope="col">How it works</th><th scope="col">Who gets in</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Password</th>
+            <td>A person types their email and a password of at least 10 characters. Someone signed in through OIDC can turn passwords off.</td>
+            <td>The first account, and the people you add.</td>
+          </tr>
+          <tr>
+            <th scope="row">OIDC</th>
+            <td>An identity provider you choose, such as Google, signs people in. Its own rules apply, such as two-factor sign-in.</td>
+            <td>Verified emails that are on your list, or at a domain on your list. A public mail domain, such as gmail.com, is refused.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2 id="settings">Settings you can change</h2>
+      <p>
+        Find them in Settings &gt; Advanced, under Security. Changes apply at once. A partial cross-seed is a torrent from
+        a second tracker with the same video but different small files. Its two limits can be changed once a tracker
+        allows partial cross-seeding.
+      </p>
+      <table class="wide settings" aria-label="Settings you can change">
+        <thead>
+          <tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">What it sets</th><th scope="col">When it refuses</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row"><code>security.refuse_programs.enabled</code></th>
+            <td>On</td>
+            <td>Whether a torrent with an executable is refused. The file types are exe, scr, pif, lnk, bat, cmd, msi, ps1, vbs, vbe, jse, wsf and hta.</td>
+            <td>The release is refused, also one you picked yourself. A finished download is removed with its files.</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>security.max_archive_entries</code></th>
+            <td>10,000</td>
+            <td>The most files the archives in one download may list in total. A real release lists far fewer.</td>
+            <td>The archive is not unpacked. If it may contain the video, the release is refused.</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>security.max_unpacked_size</code></th>
+            <td>200%</td>
+            <td>The largest unpacked size, as a percentage of the archive's size. At 200%, a 5 GB archive may unpack to 10 GB. Video barely compresses, so a real release stays well below this.</td>
+            <td>The archive is not unpacked. If it may contain the video, the release is refused.</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>security.max_partial_download</code></th>
+            <td>100 MB</td>
+            <td>The most to download for one partial cross-seed: its small extra files, such as an NFO or subtitles.</td>
+            <td>The cross-seed is not added. Your files stay as they are.</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>security.max_partial_piece_size</code></th>
+            <td>17 MB</td>
+            <td>The largest piece size allowed in a partial cross-seed. Smaller pieces let Bowerbird verify more of your video. The default allows 16 MiB pieces and refuses 32 MiB.</td>
+            <td>The cross-seed is not added. Your files stay as they are.</td>
+          </tr>
+        </tbody>
+      </table>
+    </main>
+  </body>
+</html>

@@ -302,6 +302,7 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 ## Docs
 
 - [FAQ](https://bowerbird.sh/faq)
+- [Security](https://bowerbird.sh/security)
 - [How it behaves](BEHAVIORS.md)
 - [Design principles](docs/design-principles.md)
 - [Behavior principles](docs/behavior-principles.md)
