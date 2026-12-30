@@ -169,6 +169,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Pattern | Use for | Import |
 |---|---|---|
 | Dialog | A form over the page; asks before dropping edits | `Dialog`, `DraftDialog` from `form.tsx` |
+| Set up with Tailscale | The steps that give Bowerbird a certificate from Tailscale, each command with Copy, filled in for this install | `TailscaleSetup` from `tailscale-dialog.tsx` |
 | Agent instructions | The text that tells an agent how to add or change an adapter, selected, with Copy and Close | `AgentInstructions` from `agent-instructions.tsx` |
 | Confirm dialog | The confirm for a question no button can ask by itself: one read from the server first (Cancel of a download), or one a save, a link or a closing dialog asks | `ConfirmDialog` from `confirm.tsx` |
 | Unauthorized | A call Bowerbird refused for a missing scope, on any page. It opens by itself; a page adds nothing | `Unauthorized` from `unauthorized.tsx`, once in `main.tsx` |

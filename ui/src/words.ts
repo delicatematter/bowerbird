@@ -2228,6 +2228,8 @@ export const COPY_WORDS = { copied: "Copied", failed: "Failed" } as const;
 
 export const AGENT_INSTRUCTIONS = "Agent instructions";
 
+export const SET_UP_WITH_TAILSCALE = "Set up with Tailscale";
+
 /** A Config item the running process leaves out: its file is not valid YAML, or a field is refused. */
 export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | null {
   if (file.item === null) return NOT_VALID_YAML;

@@ -186,7 +186,7 @@ export const HINTS: Record<string, string> = {
   "auth.oidc_lets_nobody_in": "Lets nobody in until settings allow an email or domain.",
   "account.password": "A new one revokes your tokens, except for metrics.",
   "auth.oidc_needs_name": "Set server.public_url in Advanced first.",
-  "server.custom_certificate_needs_name": "Set server.public_url first.",
+  "server.custom_certificate_needs_name": "Set server.public_url to an https:// address first.",
   "users": "The people who may sign in.",
   "tokens": "Agents get one by MCP login. Add one here for scripts.",
   "connections.prowlarr": "Its sites are the trackers marked Prowlarr.",

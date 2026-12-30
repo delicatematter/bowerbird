@@ -389,7 +389,7 @@ async fn the_files_are_served_and_a_bad_pair_leaves_the_last_good_one() {
     }
     let (word, reason, open) = s.read_at(end).await;
     assert_eq!((word, open), (Failed, failed()));
-    assert_eq!(reason.as_deref(), Some("ended on 2029-01-01"));
+    assert_eq!(reason.as_deref(), Some("ended on 1 Jan 2029"));
     assert_eq!(s.ends(), Some(end), "run out, it is still served");
     let plain = fetch_plain(s.address).await;
     assert!(plain.starts_with("HTTP/1.1 307"), "no password in clear");

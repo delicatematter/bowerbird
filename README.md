@@ -307,6 +307,7 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 - [Design principles](docs/design-principles.md)
 - [Behavior principles](docs/behavior-principles.md)
 - [Engineering principles](docs/engineering-principles.md)
+- [HTTPS with Tailscale](docs/tailscale.md)
 - [Metrics and alerts](docs/metrics.md)
 - [Receive a webhook](docs/webhooks.md)
 - [The demo library](docs/demo-library.md)

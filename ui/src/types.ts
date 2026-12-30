@@ -7045,6 +7045,8 @@ export type SystemInfoOutput = {
    * `BOWERBIRD_COMMIT`.
    */
   commit: string;
+  /** It runs from Bowerbird's own container image, so a folder on the host needs a mount. */
+  container: boolean;
   /** The metadata source films are asked now. */
   films_source: MetadataSourceName;
   /**
@@ -7056,6 +7058,8 @@ export type SystemInfoOutput = {
   install_id: string;
   /** The mode this process started in; a saved change applies at the restart it causes. */
   mode: Mode;
+  /** The user and group ids this process runs as: `1000:1000`. */
+  runs_as: string;
   /** What the caller may do: a token's scopes. A person's session has all. */
   scopes: TokenScope[];
   /** The metadata source shows are asked now. */

@@ -38,10 +38,10 @@ export const ButtonPrimary = button("primary");
 export const ButtonDanger = button("danger");
 export const ButtonLink = button("link");
 
-/** Copy, then what came of it; both words hold the width, so nothing beside it moves (rule 34). */
-export function ButtonCopy({ copied, disabled, onClick }: { copied?: string; disabled?: boolean; onClick: () => void }) {
+/** Copy, then what came of it; both words hold the width, so nothing beside it moves (rule 34). `one`: of several, so none is the primary. */
+export function ButtonCopy({ copied, disabled, one, label, onClick }: { copied?: string; disabled?: boolean; one?: boolean; label?: string; onClick: () => void }) {
   return (
-    <button type="button" className="primary saving-button" disabled={disabled} onClick={onClick}>
+    <button type="button" className={one ? "saving-button" : "primary saving-button"} disabled={disabled} aria-label={label && !copied ? `Copy ${label}` : undefined} onClick={onClick}>
       <span className={copied && "off"}>Copy</span>
       <span className={copied ? undefined : "off"} role="status">
         {copied ?? "Copied"}

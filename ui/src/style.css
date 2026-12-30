@@ -5141,6 +5141,77 @@ table.account-list td[data-label="User"] {
   margin: 0;
 }
 
+.picked-file {
+  display: flex;
+  width: var(--long-box);
+  max-width: 100%;
+}
+
+/* `SetupDialog` of tailscale-dialog.tsx: a number, what to do, then each command with its Copy. */
+.dialog.guide-dialog {
+  width: min(56rem, 100%);
+}
+
+.guide-dialog p {
+  margin: 0;
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-7);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps > li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+}
+
+.steps > li > .count {
+  font-variant-numeric: tabular-nums;
+}
+
+.steps > li > :is(.step-words, dl) {
+  grid-column: 2 / -1;
+}
+
+.steps > li > code {
+  grid-column: 2;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.steps .flag {
+  white-space: nowrap;
+}
+
+.steps dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-7);
+  margin: 0;
+}
+
+.steps dt {
+  color: var(--dim);
+}
+
+.steps dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .steps dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .dialog-scroll {
   display: grid;
   /* A field has a min-height, so an auto row would shrink to it instead of scrolling. */

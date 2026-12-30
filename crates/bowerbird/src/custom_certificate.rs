@@ -110,7 +110,7 @@ pub(crate) fn provider() -> CryptoProvider {
 }
 
 fn day(seconds: i64) -> String {
-    date::date(seconds.div_euclid(86_400))
+    date::day_words(seconds.div_euclid(86_400))
 }
 
 /// What a [`Refusal`] is about, so its reason stands at that field.

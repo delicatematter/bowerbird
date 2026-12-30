@@ -13,6 +13,7 @@ import { NotFound } from "../not-found";
 import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
 import { downloadsAsked, folderAsked, folderReason, overlapOf } from "../folder-mark";
 import { BrowseFolder } from "../folder-pick";
+import { TailscaleSetup } from "../tailscale-dialog";
 import { afterPress } from "../press";
 import { Link, redirect, useLocation } from "../router";
 import { RULE_KINDS, TAG_MAX_CHARS, addedId, kindSwitched, kindsWord, lacking, lastFor, libraryChanges, libraryWithout, movedPast, needsTag, put, sharedKinds, shares, stepPast, tagEntries, tagsFitting, tagTooLong, tagsOf, tagsText, takes, withEveryKind, withTags, type RuleKind } from "../placement-rules";
@@ -467,7 +468,8 @@ export function Https() {
       const file = typeof value === "string" ? value : "";
       return (
         <>
-          {file ? <PinnedText name={field.key} text={file} /> : <span className="muted">{NOT_SET}</span>}
+          {/* One width, so the two Browse stand in line. */}
+          <span className="picked-file">{file ? <PinnedText name={field.key} text={file} /> : <span className="muted">{NOT_SET}</span>}</span>
           <BrowseFolder file folder={file} label={field.key} disabled={disabled} onPick={onChange} />
         </>
       );
@@ -475,13 +477,15 @@ export function Https() {
   };
   const { value, original } = access.read(CUSTOM_CERTIFICATE_ENABLED);
   const on = value === true;
-  const lock = on || access.read("server.public_url").value ? undefined : tipText("server.custom_certificate_needs_name");
+  const address = access.read("server.public_url").value;
+  const secure = typeof address === "string" && URL.canParse(address) && new URL(address).protocol === "https:";
+  const lock = on || secure ? undefined : tipText("server.custom_certificate_needs_name");
   const { state, expires_at, reason } = info.value.certificate;
   const saved = on && original === true;
   // One in use shows only when it ends.
   const failed = state === "failed";
   return (
-    <SettingsGroup title="HTTPS" widest={CERTIFICATE_PATH}>
+    <SettingsGroup title="HTTPS" add={<TailscaleSetup info={info.value} publicUrl={access.read("server.public_url").value} />} widest={CERTIFICATE_PATH}>
       <FeatureSwitch field={field} access={access} lock={lock} />
       {on &&
         [CERTIFICATE_PATH, KEY_PATH].map((key) => {

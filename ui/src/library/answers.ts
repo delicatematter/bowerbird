@@ -257,6 +257,8 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; files?: bo
   system_info: (): SystemInfoOutput => ({
     scopes: ["read", "request", "manage", "delete", "metrics"],
     certificate: { state: "active", expires_at: "2027-03-01T00:00:00Z" },
+    runs_as: "1000:1000",
+    container: true,
     commit: "0123456789abcdef",
     films_source: "relay",
     shows_source: "relay",
