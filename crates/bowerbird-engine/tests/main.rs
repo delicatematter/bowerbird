@@ -71,6 +71,7 @@ mod one_codec;
 mod one_title;
 mod other_titles;
 mod out_rule;
+mod own_folders;
 mod pack_against_held;
 mod packs_across_seasons;
 mod partial_cross_seeds;

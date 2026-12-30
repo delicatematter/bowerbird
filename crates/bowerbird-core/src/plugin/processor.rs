@@ -28,12 +28,14 @@ pub trait Processor: Send + Sync {
 /// What the archives of one Download may hold, by the `security` settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UnpackLimits {
-    /// The most entries they list together.
+    /// The most files and folders they list together.
     pub entries: u64,
     /// The most they unpack to, as a share of their own size.
     pub unpacked: Percent,
     /// Whether a program in one refuses the Release.
     pub refuse_programs: bool,
+    /// Whether a disc image in one does.
+    pub refuse_disc_images: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

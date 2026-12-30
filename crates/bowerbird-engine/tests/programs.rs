@@ -227,6 +227,43 @@ async fn a_program_refuses_a_torrent_only_while_the_switch_is_on() {
     }
 }
 
+/// It can hold programs, and it can be the film.
+#[tokio::test]
+async fn a_disc_image_is_a_program_until_unchecked_files_are_allowed() {
+    let zipped = zip_of(&[("dune.iso", FILM)]);
+    for (case, listed) in [
+        (
+            "beside a film",
+            [("sparks-dune.avi", FILM), ("extra.iso", EXE)],
+        ),
+        (
+            "in a zip",
+            [("a.zip", &zipped[..]), ("read me.txt", b"about")],
+        ),
+    ] {
+        for allowed in [false, true] {
+            let h = hunt(true);
+            (h.saving).save("storage.allow_unchecked_files", json!(allowed));
+            let torrent = torrent_of_files(NAME, &listed, 16_384);
+            h.feed
+                .torrents
+                .lock()
+                .unwrap()
+                .insert(NAME.to_owned(), torrent);
+            h.ask("Dune", NAME, true).await;
+            if h.rig.taken() == [NAME] {
+                let files = h.write(&format!("downloads/{NAME}"), &listed);
+                h.complete(1, files).await;
+            }
+            let causes: Vec<_> = (h.refused().await.into_iter())
+                .map(|(_, cause)| cause)
+                .collect();
+            let refused: &[&str] = if allowed { &[] } else { &["holds_program"] };
+            assert_eq!(causes, refused, "{case}, allowed: {allowed}");
+        }
+    }
+}
+
 /// Turned on after a film was placed from a zip with a program: that Download seeds on and the
 /// Library keeps every file. The next Download with one goes, and it alone.
 #[tokio::test]

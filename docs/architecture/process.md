@@ -56,9 +56,10 @@ The first check that fails decides. In a season pack, a video no better than the
 ### An archive's own claims are checked
 **Chose:** Bowerbird checks these itself, for RAR and zip alike. An archive is left unread when:
 - its headers claim more than `security.max_unpacked_size` of its size, 200% by default, counted over both nesting levels; 16 MiB is always allowed. In a RAR every member counts, since the one pass over the set decodes them all;
-- it would bring the files listed by all archives in the download past `security.max_archive_entries`, 10,000 by default, counted over both nesting levels. A file in a RAR counts once, however many volumes it spans. A zip64 states its count in its end record, which is read before the crate opens it;
+- it would bring the files and folders of all archives in the download past `security.max_archive_entries`, 10,000 by default, counted over both nesting levels. A file in a RAR counts once, however many volumes it spans, and a folder counts once, listed or not. A zip64 states its count in its end record, which is read before the crate opens it;
 - a member is longer or shorter than its header says;
-- a member's name cannot be a file below the unpack folder.
+- a member's name cannot be a file below the unpack folder;
+- a path in it is more than 16 folders deep. A small archive could otherwise make thousands of folders with a few long names, and removing a folder holds one open file for each level.
 
 **Chose:** the first two are settings, since a good release past one is then a setting to change and not a new build. The rest has no setting: no good archive needs it.
 **Over:** the archive crates' own limits, which differ in what they check; a failure for a person.

@@ -487,7 +487,7 @@ fn paired(
     torrent: TorrentFile,
     own: DownloadFiles,
     to: CrossSeedTo,
-    limits: &SecuritySettings,
+    (limits, allow_unchecked_files): (&SecuritySettings, bool),
 ) -> Result<Paired, Look> {
     let Some(hashes) = TorrentHashes::of(&torrent.0) else {
         return Err(Look::No(Some("the link is not a torrent file".into())));
@@ -498,7 +498,7 @@ fn paired(
     };
     let holds_program = security_settings::program(&listed).is_some();
     // The Job's own Download can hold one, taken while the switch was off.
-    if let Some(program) = limits.refused_program(&listed) {
+    if let Some(program) = limits.refused_program(&listed, allow_unchecked_files) {
         let reason = security_settings::program_reason(&program);
         return Err(Look::Unfit(Unfit::Files(reason)));
     }
@@ -910,9 +910,10 @@ impl Engine {
             // A refusal too: a link days old says nothing of the Tracker's other links.
             Some(Some(Err(error))) => return Look::No(Some(error.message)),
         };
-        let limits = self.inner.security.get();
+        let (limits, unchecked) = (self.inner.security.get(), self.allow_unchecked_files());
         // Hashing a torrent file and comparing its list is CPU work.
-        let compared = bowerbird_core::blocking(move || paired(torrent, own, to, &limits)).await;
+        let compared =
+            bowerbird_core::blocking(move || paired(torrent, own, to, (&limits, unchecked))).await;
         let Paired {
             torrent,
             own,

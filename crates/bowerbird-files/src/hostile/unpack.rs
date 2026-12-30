@@ -208,6 +208,7 @@ fn all_archives_share_one_limit_of_entries() {
             share: LIMITS.unpacked,
             entries: Entries::new(entries),
             refuse_programs: true,
+            refuse_disc_images: true,
         };
         let out = unpack_level(&dir.path().join("into"), &files, &mut left, free_bytes).unwrap();
         let words = left.entries.too_many();
@@ -215,6 +216,127 @@ fn all_archives_share_one_limit_of_entries() {
         assert_eq!(too_many.count(), unread, "{label}: {:?}", out.unread);
         assert_eq!(out.unread.len(), unread, "{label}: {:?}", out.unread);
     }
+}
+
+#[test]
+fn a_disc_image_in_an_archive_is_a_program_or_a_film_by_the_limits() {
+    for refuse_disc_images in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let zip = zip_of(&[("Film.2021.iso", VIDEO)]);
+        let files = lay_out(dir.path(), &vec![("film.zip".to_owned(), zip)]);
+        let limits = UnpackLimits {
+            refuse_disc_images,
+            ..LIMITS
+        };
+        let out = unpack(&dir.path().join("into"), &files, limits, free_bytes);
+        let refused = matches!(&out, Err(Stopped::HoldsProgram { program, .. }) if program == "Film.2021.iso");
+        assert_eq!(
+            (refused, out.is_ok()),
+            (refuse_disc_images, !refuse_disc_images)
+        );
+    }
+}
+
+/// Folders count toward the limit too, each once, whether the archive lists them or not.
+#[test]
+fn an_archive_makes_few_folders_and_none_deep() {
+    let deep = |folders: usize, name: &str| format!("{}{name}", "d/".repeat(folders));
+    let many =
+        |files: usize| -> Vec<String> { (0..files).map(|n| format!("{n}/{n}.mkv")).collect() };
+    let hundred: Vec<String> = (0..40).map(|n| deep(100, &format!("{n}.mkv"))).collect();
+    let too_many = "lists too many files and folders";
+    for (case, names, entries, unread) in [
+        ("16 deep", vec![deep(16, "a.mkv")], 17, None),
+        (
+            "a folder past them",
+            vec![deep(16, "a.mkv")],
+            16,
+            Some(too_many),
+        ),
+        (
+            "17 deep",
+            vec![deep(17, "a.mkv")],
+            10_000,
+            Some("more than 16 folders deep"),
+        ),
+        (
+            "a text 17 deep",
+            vec!["a.mkv".into(), deep(17, "a.txt")],
+            10_000,
+            Some("folders deep"),
+        ),
+        (
+            "only a folder",
+            vec!["a.mkv".into(), deep(17, "")],
+            10_000,
+            Some("folders deep"),
+        ),
+        (
+            "by Windows",
+            vec!["d\\".repeat(17) + "a.mkv"],
+            10_000,
+            Some("folders deep"),
+        ),
+        ("many files 100 deep", hundred, 10_000, Some("folders deep")),
+        ("each in its folder", many(20), 40, None),
+        ("one too many", many(20), 39, Some(too_many)),
+        (
+            "a listed folder is one",
+            vec!["e/".into(), "e/a.mkv".into(), "e/b.mkv".into()],
+            3,
+            None,
+        ),
+        (
+            "listed last",
+            vec!["e/f/a.mkv".into(), "e/".into(), "e/f/".into()],
+            3,
+            None,
+        ),
+    ] {
+        let members: Vec<(&str, &[u8])> = names.iter().map(|name| (&name[..], VIDEO)).collect();
+        let rar: Vec<_> = members
+            .iter()
+            .map(|(name, bytes)| (*name, *bytes, false))
+            .collect();
+        // The RAR maker writes no folders.
+        let folder = names.iter().any(|name| name.ends_with('/'));
+        let rar = (!folder).then(|| ("film.rar", rar4_of(&rar)));
+        let zip = ("film.zip", zip_with_folders(&members));
+        for (name, archive) in std::iter::once(zip).chain(rar) {
+            let dir = tempfile::tempdir().unwrap();
+            let into = dir.path().join("into");
+            let files = lay_out(&dir.path().join("seed"), &vec![(name.to_owned(), archive)]);
+            let limits = UnpackLimits { entries, ..LIMITS };
+            let out = unpack(&into, &files, limits, free_bytes).unwrap();
+            let Some(why) = unread else {
+                assert_eq!(out.unread, [], "{case}, {name}");
+                continue;
+            };
+            assert!(
+                out.made.is_empty() && !into.exists(),
+                "{case}, {name}: {out:?}"
+            );
+            assert!(
+                out.unread[0].reason.contains(why),
+                "{case}, {name}: {out:?}"
+            );
+        }
+    }
+}
+
+/// A name that ends in `/` is a folder of its own.
+fn zip_with_folders(members: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in members {
+        if name.ends_with('/') {
+            writer.add_directory(*name, options).unwrap();
+        } else {
+            writer.start_file(*name, options).unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+    }
+    writer.finish().unwrap().into_inner()
 }
 
 #[test]
@@ -324,6 +446,7 @@ fn damaged_archives_end_in_a_value() {
 fn a_program_in_an_archive_is_never_written() {
     const EXE: &[u8] = b"MZ";
     let film = ("Film.2021.mkv", VIDEO);
+    let deep = "d/".repeat(17) + "setup.exe";
     let nested = zip_of(&[film, ("setup.exe", EXE)]);
     let mut encrypted = zip_of(&[("setup.exe", EXE), film]);
     // The flag of each entry in the central directory.
@@ -381,6 +504,12 @@ fn a_program_in_an_archive_is_never_written() {
             0,
         ),
         (
+            "deeper than any folder is made",
+            vec![("a.zip", zip_of(&[(&deep, EXE), film]))],
+            Some(("a.zip", &deep)),
+            0,
+        ),
+        (
             "none",
             vec![("a.zip", zip_of(&[film, ("exe", EXE), ("a.exe/b.nfo", EXE)]))],
             None,
@@ -396,6 +525,7 @@ fn a_program_in_an_archive_is_never_written() {
             let files = lay_out(&dir.path().join("seed"), &archives.collect());
             let limits = UnpackLimits {
                 refuse_programs,
+                refuse_disc_images: refuse_programs,
                 ..LIMITS
             };
             match (unpack(&into, &files, limits, free_bytes), names) {

@@ -199,7 +199,7 @@ async fn seeds_out_after(world: World, setup: Setup, files: Vec<DownloadFile>, c
 /// Whatever refuses a complete Download, it seeds out its Tracker's seed time.
 #[tokio::test]
 async fn a_refused_complete_download_seeds_out_its_tracker_s_seed_time() {
-    let (short, disc) = ("/downloads/Heron/heron.mkv", "/downloads/Heron/heron.iso");
+    let (short, disc) = ("/downloads/Heron/heron.mkv", "/downloads/Heron/heron.vob");
     let setup = Setup::new(8 * GB, hours_72());
     seeds_out_after(World::new(), setup, vec![not_on_disk(short, 1)], "short").await;
 

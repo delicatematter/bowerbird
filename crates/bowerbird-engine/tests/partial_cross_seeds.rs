@@ -200,7 +200,7 @@ impl Partials {
         let start = common::now();
         rig.engine.tick_at(start).await.unwrap();
         assert_eq!(rig.taken(), [NAME], "taken from home");
-        let folder = rig.path("downloads").join(NAME);
+        let folder = rig.client.added_to()[0].join(NAME);
         fs::create_dir_all(&folder).unwrap();
         let held = [(VIDEO, film()), (NFO, vec![b'h'; 300])].map(|(name, bytes)| {
             let path = folder.join(name);
@@ -241,7 +241,7 @@ impl Partials {
             bytes: bytes.len() as u64,
         });
         self.client().complete(&first(), files.collect());
-        (self.client()).set_save_path(&first(), self.rig.path("downloads"));
+        (self.client()).set_save_path(&first(), self.client().added_to()[0].clone());
         self.at(0).await;
     }
 
@@ -525,8 +525,8 @@ async fn the_very_same_files_need_no_folder() {
     partials.away_has(same);
     partials.placed().await;
     let client = partials.client();
-    let downloads = partials.rig.path("downloads");
-    assert_eq!(client.added_to().last(), Some(&downloads));
+    let held_in = client.added_to()[0].clone();
+    assert_eq!(client.added_to().last(), Some(&held_in));
     assert_eq!(client.over_files(), [second()]);
     // Over the held files themselves, so never started short of a byte.
     partials.lacks(DownloadState::Paused, 1);
@@ -561,8 +561,8 @@ async fn the_very_same_files_may_have_pieces_of_any_size() {
         partials.placed().await;
         let client = partials.client();
         assert_eq!(client.over_files(), [second()], "{to:?}");
-        let downloads = partials.rig.path("downloads");
-        assert_eq!(client.added_to().last(), Some(&downloads), "{to:?}");
+        let held_in = client.added_to()[0].clone();
+        assert_eq!(client.added_to().last(), Some(&held_in), "{to:?}");
     }
 }
 
@@ -1166,7 +1166,7 @@ async fn a_failed_move_leaves_nothing_in_the_first_downloads_folder() {
         }
 
         let own = client.added_to().last().unwrap().clone();
-        let theirs = partials.rig.path("downloads");
+        let theirs = client.added_to()[0].clone();
         for (name, bytes) in &files[..3] {
             fs::write(own.join(NAME).join(name), bytes).unwrap();
         }

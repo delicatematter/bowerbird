@@ -73,6 +73,7 @@ use crate::last_search;
 use crate::links::Linked;
 use crate::live_progress::{self, Fetching};
 use crate::matching_settings::MatchingSettings;
+use crate::own_folder;
 use crate::pacing::{self, Asks, Pacer, SearchClock};
 use crate::partial::Leaving;
 use crate::placing;
@@ -216,6 +217,8 @@ pub(crate) struct Inner {
     /// Why a Job of this round waits: its Media path has no `download_folder`, or one the client
     /// cannot save into. The other Jobs go on.
     folder_refused: Mutex<Option<String>>,
+    /// The own folders of Downloads no longer in the client, and since when.
+    pub(crate) left_folders: Mutex<HashMap<PathBuf, TokioInstant>>,
     /// What the Live read asks the client for; the tick fills it.
     pub(crate) fetching: watch::Sender<Fetching>,
     /// The Trackers' answers `title_list_releases` gave, which a pick takes.
@@ -854,6 +857,7 @@ impl Engine {
                 put_back: AtomicBool::new(false),
                 adds_turned_down: Mutex::default(),
                 folder_refused: Mutex::default(),
+                left_folders: Mutex::default(),
                 fetching: watch::Sender::default(),
                 pick_lists: Mutex::default(),
                 statting,
@@ -2017,6 +2021,7 @@ impl Engine {
         if let Err(error) = self.end_seeding(now, listed.as_deref()).await {
             tracing::error!(%error, "removing placed downloads");
         }
+        self.remove_left_folders().await;
         Ok(())
     }
 
@@ -6167,11 +6172,20 @@ impl Engine {
                         return None;
                     }
                 };
-                let cleared = self.clear_given_up(&client, release, &fetched).await;
+                let ids = own_folder::ids_of(&client, release, &fetched).await;
+                let own = ids.as_ref().ok().and_then(|ids| ids.first());
+                let folder = self.own_folder(own, folder).await;
+                let cleared = match ids {
+                    Ok(ids) => self.clear_given_up(client.as_ref(), ids).await,
+                    Err(error) => Err(error),
+                };
                 let added = match cleared {
                     Ok(()) => client.add(release, fetched, &folder).await,
                     Err(error) => Err(error),
                 };
+                if added.is_err() {
+                    self.left_folder(folder).await;
+                }
                 self.client_added(&added, now).await;
                 added
             }
@@ -6637,7 +6651,9 @@ impl Engine {
 
     /// The Refusal of a Download whose `files` hold a program, or cannot be a release's.
     fn not_media(&self, held: &[Part], files: &[DownloadFile]) -> Option<Refusing> {
-        if let Some(program) = self.inner.security.get().refused_program(files) {
+        let refused =
+            (self.inner.security.get()).refused_program(files, self.allow_unchecked_files());
+        if let Some(program) = refused {
             return Some(refusing_program(Stage::Fetch, held, &program, Vec::new()));
         }
         let media = bowerbird_library::may_hold_media(files.iter().map(|file| file.path.as_path()));
@@ -7972,6 +7988,9 @@ impl Engine {
                 let removed = client.remove(id, leaving.files).await;
                 self.client_said(&removed).await;
                 if removed.is_ok() {
+                    if let Some(save_path) = leaving.save_path.clone() {
+                        self.left_folder(save_path).await;
+                    }
                     let ended = leaving.clone();
                     // Of no use to anyone: its failure is logged.
                     let _ = tokio::task::spawn_blocking(move || ended.delete_begun()).await;
@@ -8004,16 +8023,20 @@ impl Engine {
     ) -> Result<Leaving, OperationError> {
         let files = client.files(id).await;
         self.client_said(&files).await;
-        let listed = files.as_ref().map(|files| files.files.clone());
-        let listed = listed.unwrap_or_default();
+        let (save_path, listed) = match &files {
+            Ok(files) => (Some(files.save_path.clone()), files.files.clone()),
+            Err(_) => (None, Vec::new()),
+        };
         let kept = match self.keeps(files).await? {
             None => self.shared(client, id).await,
             kept => kept,
         };
-        Ok(match kept {
+        let mut leaving = match kept {
             Some(_) if self.never_written(client, id, listed).await? => Leaving::keeping(None),
             kept => kept.into(),
-        })
+        };
+        leaving.save_path = save_path;
+        Ok(leaving)
     }
 
     /// Whether the Download has no file to keep: none of `listed` is here, and the client has
@@ -8710,7 +8733,7 @@ impl Engine {
             let (taken, loose): (Vec<DownloadFile>, Vec<DownloadFile>) =
                 files.into_iter().partition(|file| processor.takes(file));
             let step = "processor";
-            let limits = self.inner.security.get().unpack();
+            let limits = (self.inner.security.get()).unpack(self.allow_unchecked_files());
             match processor.process(&taken, dir, limits).await {
                 Ok(Processed::Done { made, unread: left }) => {
                     if let Some(empty) = unpacked_empty(&made).await {

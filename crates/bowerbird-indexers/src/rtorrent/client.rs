@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::{fs, io};
 
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadClientKind,
@@ -58,6 +59,22 @@ pub struct RTorrent {
 /// rTorrent answers, and fails at its own work.
 fn trouble(message: impl Into<String>) -> OperationError {
     OperationError::new(ErrorKind::Unavailable, message).client_state(ClientState::Error)
+}
+
+/// Makes the Download's own folder, open to whom the folder that holds it is: rTorrent can run as
+/// another user.
+fn make_folder(folder: &Path) -> io::Result<()> {
+    match fs::create_dir(folder) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
+        made => made?,
+    }
+    let holder = folder.parent().and_then(|holder| fs::metadata(holder).ok());
+    // Some shares take no mode. The folder is there all the same.
+    if let Some(Err(error)) = holder.map(|holder| fs::set_permissions(folder, holder.permissions()))
+    {
+        tracing::debug!(folder = %folder.display(), %error, "setting a download's folder's mode");
+    }
+    Ok(())
 }
 
 fn unreadable() -> OperationError {
@@ -298,7 +315,7 @@ impl RTorrent {
         })
     }
 
-    /// It makes the torrent's own folder and none above it, and an older one stops without a word
+    /// It makes the folder a torrent names and none above it, and an older one stops without a word
     /// where one is missing.
     async fn has_folder(&self, folder: &Path) -> Result<(), OperationError> {
         self.folder_there(folder)?;
@@ -356,6 +373,11 @@ impl RTorrent {
             Some(label) if label == self.settings.category => return Ok(id),
             Some(_) => return Err(self.not_ours("rTorrent already has the torrent")),
             None => {}
+        }
+        let own = folder.to_owned();
+        if let Err(error) = blocking(move || make_folder(&own)).await? {
+            return Err(trouble(format!("making {}: {error}", folder.display()))
+                .with_hint("let Bowerbird write in the media path's download_folder"));
         }
         let (label, folder) = (
             quoted("d.custom1.set", &self.settings.category),

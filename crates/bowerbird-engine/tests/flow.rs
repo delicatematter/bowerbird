@@ -1640,7 +1640,7 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
 async fn an_unread_file_is_placed_only_when_the_setting_allows() {
     let container = "a container Bowerbird does not read";
     for (name, bytes, why, mark) in [
-        ("dune.iso", &b"CD001"[..], "a disc image, not read", "disc"),
+        ("dune.vob", &b"CD001"[..], "a disc image, not read", "disc"),
         ("dune.wmv", &[0x47; 188], container, "container"),
         ("dune.mpg", &[0x47; 188], container, "container"),
     ] {

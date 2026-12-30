@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::Engine;
 use crate::job::{self, JobRecord};
+use crate::own_folder;
 use crate::security_settings::SecuritySettings;
 
 /// In a download folder, holds each Partial cross-seed's own folder.
@@ -36,7 +37,8 @@ const CANNOT_LINK: &str = "its files differ and the held ones cannot be hard lin
 /// The folder of one Partial cross-seed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SeedFolder {
-    /// The folder the Job's own Download is saved in, which holds [`SEED_FOLDERS`].
+    /// The download folder of the Job's own Download, which holds [`SEED_FOLDERS`]. That
+    /// Download's own folder goes with it, and this one can stay.
     save_path: PathBuf,
     /// Every id its torrent can have in the client. The first is the folder's name.
     ids: (ClientDownloadId, Vec<ClientDownloadId>),
@@ -49,7 +51,7 @@ pub(crate) struct SeedFolder {
 impl SeedFolder {
     fn of(own: &DownloadFiles, hashes: &TorrentHashes, client: &dyn DownloadClient) -> Self {
         Self {
-            save_path: own.save_path.clone(),
+            save_path: (own_folder::holder_of(&own.save_path).unwrap_or(&own.save_path)).to_owned(),
             ids: ids(hashes),
             held: own.files.iter().map(|file| file.path.clone()).collect(),
             client: client.kind(),
@@ -168,6 +170,8 @@ pub(crate) struct Leaving {
     pub(crate) files: RemoveFiles,
     /// Why files stay, if some do.
     pub(crate) kept: Option<String>,
+    /// Where it is saved, when that can be a folder of its own.
+    pub(crate) save_path: Option<PathBuf>,
     /// To delete once it is gone, in this folder.
     begun: (PathBuf, Vec<PathBuf>),
 }
@@ -192,6 +196,7 @@ impl Leaving {
         Self {
             files: RemoveFiles::Keep,
             kept,
+            save_path: None,
             begun: (PathBuf::new(), Vec::new()),
         }
     }

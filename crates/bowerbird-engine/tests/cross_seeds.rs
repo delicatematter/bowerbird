@@ -123,7 +123,7 @@ impl Seeds {
     }
 
     fn on_disk(&self) -> DownloadFile {
-        let path = self.rig.path("downloads").join(FILE);
+        let path = self.rig.client.added_to()[0].join(FILE);
         let bytes = film().len() as u64;
         DownloadFile { path, bytes }
     }
@@ -196,7 +196,8 @@ async fn the_same_release_on_another_tracker_seeds_from_the_same_files() {
     seeds.placed().await;
     let client = &seeds.rig.client;
     assert_eq!(client.over_files(), [download(2)]);
-    assert_eq!(client.added_to().last(), Some(&seeds.rig.path("downloads")));
+    let own = client.added_to()[0].clone();
+    assert_eq!(client.added_to().last(), Some(&own), "where its files are");
     assert_eq!(client.started(), [], "not before its check");
     let rows = seeds.rows().await;
     let row = (rows.iter()).find(|row| row["client_download_id"] == "fake-2");
@@ -557,20 +558,20 @@ async fn a_torrent_the_client_already_has_elsewhere_is_left_alone() {
         panic!("not v1");
     };
     let id = ClientDownloadId::from(hash);
-    for (folder, added) in [("elsewhere", 0), ("downloads", 1)] {
+    for (elsewhere, added) in [(true, 0), (false, 1)] {
         let seeds = Seeds::same().await;
         let client = &seeds.rig.client;
         client.set_status(&id, DownloadState::Paused, 0.0, DownloadFigures::default());
         client.set_name(&id, FILE);
-        let file = DownloadFile {
-            path: seeds.rig.path(folder).join(FILE),
-            ..seeds.on_disk()
-        };
+        let mut file = seeds.on_disk();
+        if elsewhere {
+            file.path = seeds.rig.path("elsewhere").join(FILE);
+        }
         client.set_files(&id, vec![file]);
         seeds.placed().await;
         seeds.at(HOUR).await;
-        assert_eq!(client.over_files().len(), added, "{folder}");
-        assert_eq!(client.removed(), [], "{folder}");
+        assert_eq!(client.over_files().len(), added, "elsewhere: {elsewhere}");
+        assert_eq!(client.removed(), [], "elsewhere: {elsewhere}");
     }
 }
 

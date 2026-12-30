@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -319,6 +320,26 @@ async fn an_add_carries_its_label_and_the_folder_as_rtorrent_sees_it() {
     let held = &fake.torrents[&HASH.to_uppercase()];
     assert_eq!(held["d.custom1"], "bowerbird");
     assert_eq!(held["d.directory"], "/downloads/films");
+}
+
+/// rTorrent makes none above the one a torrent names.
+#[tokio::test]
+async fn an_add_makes_the_downloads_own_folder_as_open_as_the_one_it_is_in() {
+    let start = start_with("hunter2").await;
+    let films = start.downloads.join("films");
+    fs::set_permissions(&films, fs::Permissions::from_mode(0o775)).unwrap();
+    let own = films.join(HASH);
+    for case in ["made", "there"] {
+        start.client.add(&release(), link(), &own).await.unwrap();
+        let mode = fs::metadata(&own).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o775, "{case}");
+        start.fake.lock().unwrap().torrents.clear();
+    }
+
+    let nowhere = start.downloads.join("shows").join(HASH);
+    let error = (start.client.add(&release(), link(), &nowhere).await).unwrap_err();
+    assert_eq!(ClientState::of(&error), ClientState::Error, "{error:?}");
+    assert_eq!(start.called("load.start"), 2, "not added");
 }
 
 /// An add of a torrent rTorrent has changes nothing there, and answers as any other.
