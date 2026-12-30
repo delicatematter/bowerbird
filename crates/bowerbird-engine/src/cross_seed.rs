@@ -31,7 +31,7 @@ use crate::job::{
 use crate::partial::{self, FILES_DIFFER, Partial, SeedFolderMade};
 use crate::plugins::CrossSeedTo;
 use crate::same_file::{plain, same_elsewhere};
-use crate::security_settings::SecuritySettings;
+use crate::security_settings::{self, SecuritySettings};
 use crate::{feed, last_search};
 
 /// Where a cross-seed stands in the client.
@@ -98,6 +98,7 @@ pub(crate) struct Comparing {
     partial: Option<Partial>,
     /// What to try when a byte differs although every name and size is the same, or why not.
     or_partial: Result<(Vec<PieceFile>, Partial), Unfit>,
+    holds_program: bool,
     pieces: Arc<TorrentPieces>,
     /// The Job's own Download.
     own: DownloadFiles,
@@ -149,6 +150,9 @@ impl Comparing {
 
     /// Whether its Tracker still takes such a one, and it is within the limits.
     fn is_taken(&self, to: Option<CrossSeedTo>, limits: &SecuritySettings) -> bool {
+        if self.holds_program && limits.refuse_programs.enabled {
+            return false;
+        }
         match (&self.partial, to) {
             (None, to) => to.is_some(),
             (Some(partial), Some(CrossSeedTo::Partial)) => {
@@ -826,12 +830,16 @@ impl Engine {
         let (Some(listed), Some(pieces)) = (listed, TorrentPieces::of(&torrent.0)) else {
             return Look::No(Some("its torrent file cannot be compared".into()));
         };
+        let limits = self.inner.security.get();
+        let holds_program = security_settings::program(&listed).is_some();
+        // The Job's own Download can hold one, taken while the switch was off.
+        if let Some(program) = limits.refused_program(&listed) {
+            return Look::Unfit(Unfit::Files(security_settings::program_reason(&program)));
+        }
         let same = same_files(&listed, &own);
         let partly = match to {
             CrossSeedTo::Strict => Err(FILES_DIFFER.into()),
-            CrossSeedTo::Partial => {
-                partial::pair(listed, &own, &pieces, &self.inner.security.get())
-            }
+            CrossSeedTo::Partial => partial::pair(listed, &own, &pieces, &limits),
         };
         let mut partly = partly.map_err(Unfit::Files);
         if partly.is_ok() {
@@ -867,6 +875,7 @@ impl Engine {
             files,
             partial,
             or_partial,
+            holds_program,
             pieces,
             own,
             stop,

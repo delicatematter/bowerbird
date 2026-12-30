@@ -81,6 +81,7 @@ mod picks;
 mod pieces;
 mod placed_during_move;
 mod profile_searches;
+mod programs;
 mod quota_spent;
 mod rate_wait;
 mod read_only;
@@ -129,3 +130,5 @@ mod want_life;
 mod want_states;
 mod wanted_episode;
 mod year_season;
+#[path = "common/zips.rs"]
+mod zips;

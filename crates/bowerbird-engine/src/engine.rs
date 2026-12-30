@@ -77,7 +77,7 @@ use crate::refusal::{self, NewRefusal, Refused};
 use crate::same_file::{self, ByList, FileLists, PlacedFrom};
 use crate::schedule_settings::ScheduleSettings;
 use crate::scoring_settings::ScoringSettings;
-use crate::security_settings::SecuritySettings;
+use crate::security_settings::{self, SecuritySettings};
 use crate::seeding;
 use crate::stall::{self, At, StuckFor, Watch};
 use crate::storage_settings::StorageSettings;
@@ -573,8 +573,9 @@ struct Refusing {
     /// The refused video against the held file, for a cause one of its facts decides.
     /// Boxed: large, and most Refusings have none.
     compared: Option<Box<FileComparison>>,
-    /// Its Download still runs: removed at once, whatever the cause says of a complete one.
-    unfinished: bool,
+    /// Its Download goes at once, whatever its Tracker's rule says: it still runs, or holds a
+    /// program ([`refusing_program`]).
+    remove_now: bool,
 }
 
 /// What a season pack's file list does to its Job ([`Engine::file_list`]).
@@ -6025,7 +6026,7 @@ impl Engine {
             _ => read_now,
         };
         if let Some(files) = &listed
-            && let Some(refusing) = not_media(held, files)
+            && let Some(refusing) = self.not_media(held, files)
         {
             self.indexer_worked(indexer_id, Worked::Link, now).await;
             return self.refuse(job, title, held, release, refusing).await;
@@ -6346,7 +6347,7 @@ impl Engine {
                             .await;
                     }
                 };
-                if let Some(refusing) = not_media(held, &files) {
+                if let Some(refusing) = self.not_media(held, &files) {
                     return self.refuse(job, title, held, release, refusing).await;
                 }
                 match short_of(release, &files) {
@@ -6448,8 +6449,19 @@ impl Engine {
             .await
     }
 
-    /// [`not_media`] of a running Download whose torrent file was not read before it was added.
-    /// Asks the client each round until it knows the files.
+    /// The Refusal of a Download whose `files` hold a program, or cannot be a release's.
+    fn not_media(&self, held: &[Part], files: &[DownloadFile]) -> Option<Refusing> {
+        if let Some(program) = self.inner.security.get().refused_program(files) {
+            return Some(refusing_program(Stage::Fetch, held, &program, Vec::new()));
+        }
+        let media = bowerbird_library::may_hold_media(files.iter().map(|file| file.path.as_path()));
+        let cause = RefusalCause::NotMedia;
+        let refused = (cause, cause.as_str().to_owned());
+        (!media).then(|| refusing(Stage::Fetch, held, refused, Vec::new()))
+    }
+
+    /// [`Engine::not_media`] of a running Download whose torrent file was not read before it was
+    /// added. Asks the client each round until it knows the files.
     async fn running_not_media(
         &self,
         running: &JobRow,
@@ -6467,13 +6479,13 @@ impl Engine {
         if files.is_empty() {
             return None;
         }
-        let refusing = not_media(held, &files);
+        let refusing = self.not_media(held, &files);
         if refusing.is_none() {
             let mut read = self.inner.lists_read.lock().await;
             read.insert(job_id.clone(), id.clone());
         }
         refusing.map(|refusing| Refusing {
-            unfinished: true,
+            remove_now: true,
             ..refusing
         })
     }
@@ -7267,7 +7279,7 @@ impl Engine {
             placed,
             incomplete,
             compared,
-            unfinished,
+            remove_now,
         } = refusing;
         let warning = incomplete.map(|(file, why)| {
             let found = why.words();
@@ -7288,7 +7300,7 @@ impl Engine {
         });
         let mut seed_out = None;
         if placed.is_none() {
-            let complete = !unfinished && seeding::complete_when_refused(cause);
+            let complete = !remove_now && seeding::complete_when_refused(cause);
             let let_go = match self.let_go_refused(job, release, complete, stage).await {
                 Ok(let_go) => let_go,
                 Err(error) => left_in_client(stage, job, release, &error),
@@ -8454,7 +8466,10 @@ impl Engine {
                             Stage::Process,
                             step,
                             StepOutcome::Ok,
-                            "done",
+                            match made.len() {
+                                1 => "1 file".to_owned(),
+                                n => format!("{n} files"),
+                            },
                         ));
                     }
                     unread = left;
@@ -8465,6 +8480,18 @@ impl Engine {
                     remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
                     steps.push(self.not_unpacked(&media_path_id, needs).await);
                     return Placing::Failed(steps);
+                }
+                Ok(Processed::HoldsProgram { archive, program }) => {
+                    // Only its list was read, so it is a check and no unpacking.
+                    let reason = security_settings::program_reason(&program);
+                    steps.push(NewStepResult::new(
+                        Stage::Process,
+                        "verify",
+                        StepOutcome::Rejected,
+                        format!("{archive}, not unpacked: {reason}"),
+                    ));
+                    let refusing = refusing_program(Stage::Process, &held, &program, steps);
+                    return Placing::Refuse(refusing);
                 }
                 Ok(Processed::Refused { reason }) => {
                     steps.push(NewStepResult::new(
@@ -9226,7 +9253,7 @@ impl Engine {
                         placed: None,
                         incomplete: None,
                         compared: None,
-                        unfinished: false,
+                        remove_now: false,
                     })
                 } else {
                     Placing::Failed(steps)
@@ -9248,7 +9275,7 @@ impl Engine {
                         placed: Some(placed),
                         incomplete: None,
                         compared: None,
-                        unfinished: false,
+                        remove_now: false,
                     })
                 } else {
                     Placing::Done(placed)
@@ -12267,7 +12294,7 @@ fn refuse_no_better(
                 placed: Some(narrowed(placed)),
                 incomplete: None,
                 compared: None,
-                unfinished: false,
+                remove_now: false,
             })
         }
         Placing::Refuse(mut refusing) => {
@@ -12303,14 +12330,20 @@ fn left_in_client(stage: Stage, job: &Job, release: &Release, error: &OperationE
     }
 }
 
-/// The Refusal of a Download whose `files` cannot be a release's.
-fn not_media(held: &[Part], files: &[DownloadFile]) -> Option<Refusing> {
-    if bowerbird_library::may_hold_media(files.iter().map(|file| file.path.as_path())) {
-        return None;
+/// The Refusal of a Download found to hold a program. An exception to its Tracker's seeding rule: a
+/// complete one is removed at once too, with its files. Seeding on would hand the program to others
+/// from the person's own client, which is worse than what the Tracker makes of an early stop.
+fn refusing_program(
+    stage: Stage,
+    held: &[Part],
+    program: &str,
+    steps: Vec<NewStepResult>,
+) -> Refusing {
+    let reason = security_settings::program_reason(program);
+    Refusing {
+        remove_now: true,
+        ..refusing(stage, held, (RefusalCause::HoldsProgram, reason), steps)
     }
-    let cause = RefusalCause::NotMedia;
-    let refused = (cause, cause.as_str().to_owned());
-    Some(refusing(Stage::Fetch, held, refused, Vec::new()))
 }
 
 /// The Release refused for every Part still wanted.
@@ -12333,7 +12366,7 @@ fn refusing(
         placed: None,
         incomplete: None,
         compared: None,
-        unfinished: false,
+        remove_now: false,
     }
 }
 

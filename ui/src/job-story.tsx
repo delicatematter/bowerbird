@@ -11,12 +11,13 @@ import { TableRow } from "./table-row";
 import { searchesOf } from "./tracker-answers";
 import { TrackerAnswers } from "./tracker-answers-table";
 import { TrackerName, TrackerNames } from "./tracker-names";
-import { STATES } from "./states";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
+  JOB_OUTCOME_LABEL,
   RELEASE_ROW_LABEL,
   chosenWords,
   countOf,
+  dotJoined,
   mediaPathWords,
   pointsLabel,
   scoreParts,
@@ -204,7 +205,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
             sizeText: sizeWords(o.judged),
             seeders: o.judged.seeders,
             held: false,
-            state: held.some((name) => sameRelease(name, o.name)) ? RELEASE_ROW_LABEL.same : undefined,
+            state: dotJoined([o === picked && RELEASE_ROW_LABEL.chosen, held.some((name) => sameRelease(name, o.name)) && RELEASE_ROW_LABEL.same]) || undefined,
             recommended: o === picked,
             out,
             fewSeeders: out && rejects.includes("min_seeders"),
@@ -246,7 +247,7 @@ function Steps({ steps }: { steps: StepResult[] }) {
               if (words == null || saidAgain(step, steps.slice(index + 1))) return null;
               return (
                 <TableRow rowStyle="plain" key={index}>
-                  <td className={`step-word${step.outcome === "ok" ? " tone-info" : step.outcome === "rejected" || step.outcome === "failed" ? " tone-error" : ""}`}>{step.detail?.name === "missed" ? STATES.missing.word : words}</td>
+                  <td className={`step-word${step.outcome === "ok" ? " tone-info" : step.outcome === "rejected" || step.outcome === "failed" ? " tone-error" : ""}`}>{step.detail?.name === "missed" ? JOB_OUTCOME_LABEL[step.detail.missed.outcome ?? "failed"] : words}</td>
                   <td className={step.outcome === "ok" ? "tone-info" : undefined}>
                     <Outcome step={step} />
                   </td>
@@ -262,7 +263,7 @@ function Steps({ steps }: { steps: StepResult[] }) {
 }
 
 function Outcome({ step }: { step: StepResult }) {
-  if (step.detail?.name === "missed") return <MissedWords missed={step.detail.missed} />;
+  if (step.detail?.name === "missed") return <MissedWords missed={step.detail.missed} leadSaid={step.detail.missed.outcome === "nothing_found"} />;
   if (step.detail?.name === "quota_spent") return <QuotaSpent resetsAt={step.detail.resets_at} />;
   if (step.detail?.name === "rate_limited") return <Waiting until={step.detail.until} />;
   if (step.detail?.name === "not_placed") {

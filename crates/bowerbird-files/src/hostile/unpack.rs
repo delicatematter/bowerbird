@@ -207,6 +207,7 @@ fn all_archives_share_one_limit_of_entries() {
             bytes: SMALL,
             share: LIMITS.unpacked,
             entries: Entries::new(entries),
+            refuse_programs: true,
         };
         let out = unpack_level(&dir.path().join("into"), &files, &mut left, free_bytes).unwrap();
         let words = left.entries.too_many();
@@ -313,6 +314,110 @@ fn damaged_archives_end_in_a_value() {
                 damaged[at] = random() as u8;
             }
             unpacked(name, damaged, |_, _| {});
+        }
+    }
+}
+
+/// Nothing is written of the archives' level that lists a program, and with the switch off the
+/// program itself is not.
+#[test]
+fn a_program_in_an_archive_is_never_written() {
+    const EXE: &[u8] = b"MZ";
+    let film = ("Film.2021.mkv", VIDEO);
+    let nested = zip_of(&[film, ("setup.exe", EXE)]);
+    let mut encrypted = zip_of(&[("setup.exe", EXE), film]);
+    // The flag of each entry in the central directory.
+    for at in 0..encrypted.len() - 4 {
+        if encrypted[at..].starts_with(b"PK\x01\x02") {
+            encrypted[at + 8] |= 1;
+        }
+    }
+    let rar = rar4_of(&[
+        ("Film.2021.mkv", VIDEO, false),
+        ("a\\Setup.SCR", EXE, false),
+    ]);
+    let two = |second: Vec<u8>| vec![("a.zip", zip_of(&[film])), ("b.zip", second)];
+    for (case, archives, names, made) in [
+        (
+            "only one",
+            vec![("a.zip", zip_of(&[("setup.exe", EXE)]))],
+            Some(("a.zip", "setup.exe")),
+            0,
+        ),
+        (
+            "beside a film",
+            vec![("a.zip", nested.clone())],
+            Some(("a.zip", "setup.exe")),
+            1,
+        ),
+        (
+            "in a RAR",
+            vec![("a.rar", rar)],
+            Some(("a.rar", "a\\Setup.SCR")),
+            1,
+        ),
+        (
+            "in the second archive",
+            two(nested.clone()),
+            Some(("b.zip", "setup.exe")),
+            1,
+        ),
+        (
+            "in an archive in one",
+            vec![("a.zip", zip_of(&[("b.zip", &nested)]))],
+            Some(("b.zip", "setup.exe")),
+            1,
+        ),
+        (
+            "encrypted",
+            vec![("a.zip", encrypted)],
+            Some(("a.zip", "setup.exe")),
+            0,
+        ),
+        (
+            "after a name that leads out",
+            vec![("a.zip", zip_of(&[("../x.mkv", VIDEO), ("setup.exe", EXE)]))],
+            Some(("a.zip", "setup.exe")),
+            0,
+        ),
+        (
+            "none",
+            vec![("a.zip", zip_of(&[film, ("exe", EXE), ("a.exe/b.nfo", EXE)]))],
+            None,
+            1,
+        ),
+    ] {
+        for refuse_programs in [true, false] {
+            let case = format!("{case}, {refuse_programs}");
+            let dir = tempfile::tempdir().unwrap();
+            let into = dir.path().join("into");
+            let archives =
+                (archives.iter()).map(|(name, bytes)| ((*name).to_owned(), bytes.clone()));
+            let files = lay_out(&dir.path().join("seed"), &archives.collect());
+            let limits = UnpackLimits {
+                refuse_programs,
+                ..LIMITS
+            };
+            match (unpack(&into, &files, limits, free_bytes), names) {
+                (Err(Stopped::HoldsProgram { archive, program }), Some(names))
+                    if refuse_programs =>
+                {
+                    assert_eq!((&archive[..], &program[..]), names, "{case}");
+                    assert!(!into.join(film.0).exists(), "{case}");
+                }
+                (Ok(out), _) if !refuse_programs || names.is_none() => {
+                    let films = out.made.iter().filter(|file| file.path.ends_with(film.0));
+                    assert_eq!(
+                        (films.count(), out.made.len()),
+                        (made, made),
+                        "{case}: {out:?}"
+                    );
+                }
+                (out, _) => panic!("{case}: {out:?}"),
+            }
+            for program in ["setup.exe", "a/Setup.SCR"] {
+                assert!(!into.join(program).exists(), "{case}: {program}");
+            }
         }
     }
 }

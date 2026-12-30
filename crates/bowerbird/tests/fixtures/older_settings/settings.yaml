@@ -122,6 +122,8 @@ security:
   max_partial_download: 1GB
   max_partial_piece_size: 34MB
   max_unpacked_size: 300%
+  refuse_programs:
+    enabled: false
 server:
   lets_encrypt:
     enabled: true

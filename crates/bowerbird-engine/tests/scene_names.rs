@@ -6,8 +6,8 @@
 #![allow(clippy::disallowed_methods, reason = "tests set up their own files")]
 
 use crate::common;
+use crate::zips::zip_of;
 
-use std::io::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -19,19 +19,6 @@ use common::{Rig, World, hd, release_from};
 
 const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 const SAMPLE: &[u8] = include_bytes!("fixtures/recorded/sample-1m04s-576x432.avi");
-
-fn zip_of(members: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut out = std::io::Cursor::new(Vec::new());
-    let mut writer = zip::ZipWriter::new(&mut out);
-    for (name, bytes) in members {
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
-        writer.start_file(*name, options).unwrap();
-        writer.write_all(bytes).unwrap();
-    }
-    writer.finish().unwrap();
-    out.into_inner()
-}
 
 fn rig(release: &str) -> Rig {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);

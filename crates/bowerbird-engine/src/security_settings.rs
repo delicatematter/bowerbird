@@ -1,5 +1,5 @@
-use bowerbird_core::plugin::UnpackLimits;
-use bowerbird_core::{Percent, Size};
+use bowerbird_core::plugin::{DownloadFile, UnpackLimits};
+use bowerbird_core::{Percent, RefusalCause, Size};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 /// unpack to, the one level of archives in archives, and which file names are taken.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["max_archive_entries", "max_unpacked_size", "max_partial_download", "max_partial_piece_size"]))]
+#[schemars(extend("x-order" = ["refuse_programs", "max_archive_entries", "max_unpacked_size", "max_partial_download", "max_partial_piece_size"]))]
 pub struct SecuritySettings {
+    /// Refusing a torrent that holds a program.
+    pub refuse_programs: RefuseProgramsSettings,
     /// The most files one download's archives may list.
     ///
     /// All its RAR and zip archives count together, and a file counts once, however many volumes it
@@ -39,10 +41,29 @@ pub struct SecuritySettings {
     pub max_partial_piece_size: Size,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct RefuseProgramsSettings {
+    /// Refuse a torrent that holds a program, such as an exe.
+    ///
+    /// One whose file list shows it is not downloaded. One found to hold it after the download,
+    /// also inside a RAR or zip archive, is removed from the download client at once with its
+    /// files, whatever its tracker's seeding rule says. Off, a program refuses nothing, and it is
+    /// still never placed in the library.
+    pub enabled: bool,
+}
+
+impl Default for RefuseProgramsSettings {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
 impl Default for SecuritySettings {
     fn default() -> Self {
         const MB: u64 = 1_000_000;
         Self {
+            refuse_programs: RefuseProgramsSettings::default(),
             max_archive_entries: 10_000,
             max_unpacked_size: Percent::whole(200),
             max_partial_download: Size::from_bytes(100 * MB),
@@ -56,8 +77,25 @@ impl SecuritySettings {
         UnpackLimits {
             entries: self.max_archive_entries,
             unpacked: self.max_unpacked_size,
+            refuse_programs: self.refuse_programs.enabled,
         }
     }
+
+    /// The program among `files` that refuses their Release.
+    pub(crate) fn refused_program(&self, files: &[DownloadFile]) -> Option<String> {
+        (self.refuse_programs.enabled).then(|| program(files))?
+    }
+}
+
+/// The name of the first program among `files`.
+pub(crate) fn program(files: &[DownloadFile]) -> Option<String> {
+    let file = (files.iter()).find(|file| bowerbird_library::is_program(&file.path))?;
+    Some(file.path.file_name()?.to_string_lossy().into_owned())
+}
+
+/// Why a Release that holds `program` is refused, as it is stored.
+pub(crate) fn program_reason(program: &str) -> String {
+    format!("{} · {program}", RefusalCause::HoldsProgram.as_str())
 }
 
 impl SettingsSection for SecuritySettings {

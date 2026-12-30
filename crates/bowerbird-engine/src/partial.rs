@@ -30,7 +30,7 @@ use crate::security_settings::SecuritySettings;
 const SEED_FOLDERS: &str = ".bowerbird-seed";
 
 pub(crate) const FILES_DIFFER: &str = "its files differ";
-const NOT_MEDIA: &str = "a program, or no video";
+pub(crate) const NO_VIDEO: &str = "no video";
 const CANNOT_LINK: &str = "its files differ and the held ones cannot be hard linked here";
 
 /// The folder of one Partial cross-seed.
@@ -247,7 +247,7 @@ pub(crate) fn pair(
     limits: &SecuritySettings,
 ) -> Result<(Vec<PieceFile>, Partial), String> {
     if !may_hold_media(listed.iter().map(|file| file.path.as_path())) {
-        return Err(NOT_MEDIA.into());
+        return Err(NO_VIDEO.into());
     }
     let is_main = |path: &Path| is_main_video(path) || archive(path).is_some();
     let mut files = Vec::with_capacity(listed.len());
@@ -718,7 +718,7 @@ mod tests {
         let held: Files = &[("a.mkv", 100), ("a.nfo", 5)];
         let two: Files = &[("a.mkv", 100), ("b.mkv", 100)];
         let parts: Files = &[("a.rar", 50), ("a.r00", 50), ("a.r01", 7)];
-        let cases: [(&str, Files, Files, Found); 22] = [
+        let cases: [(&str, Files, Files, Found); 21] = [
             (
                 "another nfo",
                 held,
@@ -775,12 +775,6 @@ mod tests {
                 Err("more than 40B to download"),
             ),
             (
-                "a program beside it",
-                held,
-                &[("a.mkv", 100), ("a.exe", 1)],
-                Err(NOT_MEDIA),
-            ),
-            (
                 "an edge piece more",
                 held,
                 &[("a.srt", 41), ("a.mkv", 100)],
@@ -798,7 +792,7 @@ mod tests {
                 &[("a.mkv", 100), ("b.mkv", 9)],
                 Err(FILES_DIFFER),
             ),
-            ("no video", held, &[("a.nfo", 5)], Err(NOT_MEDIA)),
+            ("no video", held, &[("a.nfo", 5)], Err(NO_VIDEO)),
             (
                 "nothing to prove",
                 &[("a.mkv", 9)],

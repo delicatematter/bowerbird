@@ -675,7 +675,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, then the environment, which wins over it, then `--log-level`, which wins over both. [settings.md](settings.md). |
 | Settings section | `SettingsSection`, `<Area>Settings` | | Part of the Settings under its own top-level key. |
 | Matching settings | `MatchingSettings` | `matching` | The switches of the checks that refuse a wrong release or file, each on unless set. Matching by id, name and year has none. Not the match or the matcher. |
-| Security settings | `SecuritySettings`, `UnpackLimits` | `security` | The limits on what an archive or a torrent may ask for before it is refused. Not sign-in, which is `auth`. |
+| Security settings | `SecuritySettings`, `UnpackLimits` | `security` | Whether a program refuses a torrent, and the limits on what an archive or a torrent may ask for before it is refused. Not sign-in, which is `auth`. |
 | Webhook settings | `WebhookSettings` | `webhook` | How long a webhook that is not taken is sent again. Its URL and headers are its automation's. |
 | State folder | `Folders::state` | `/state`, `--state-folder` | The database, `config/`, `settings.yaml` and `bowerbird.lock`. |
 | State lock | `StateLock` | `bowerbird.lock` | A lock `serve` takes on a file in the state folder before it touches anything there. A second `serve` on the folder ends at once. `bowerbird secret` does not take it. |

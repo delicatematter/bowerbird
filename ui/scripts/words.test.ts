@@ -774,6 +774,7 @@ test("a reason's constant is put in words where it opens a line or follows other
   assert.deepEqual(numbersIn(other("1 hr")), ["58", "1", "35", "1"]);
   assert.doesNotMatch(other("1 hr"), /listed/);
   assert.match(other("none"), /listed none$/, "nothing listed to be instead of");
+  assert.match(reasonWords("not added: holds_program · setup.exe"), /^not added: [a-z][^·_]+ setup\.exe$/, "the program is named, and the sentence goes on");
   assert.equal(reasonWords("disk_full · 3 GB free"), "disk_full · 3 GB free");
   assert.equal(reasonWords("a plain reason"), "a plain reason");
 });

@@ -389,7 +389,7 @@ const crossSeedsPartly = (item: unknown) => at(item, "cross_seeding.enabled") ==
 const OF_CROSS_SEEDS = ["security.max_partial_download", "security.max_partial_piece_size"];
 
 /**
- * Advanced's Security: each `security` limit as a setting row. A setting stands by the switch it belongs to, but these
+ * Advanced's Security: its switch, then each `security` limit as a setting row. A setting stands by the switch it belongs to, but these
  * are limits for safety and stand together here, so the cross-seeds' are disabled while no tracker cross-seeds with
  * Partial. They keep their values. The archives' need no tracker, so they never wait for the list.
  */
@@ -405,7 +405,7 @@ export function Security() {
   const partial = trackers.status === "ready" && trackers.value.kinds.some(({ items }) => items.some(({ item }) => crossSeedsPartly(item)));
   return (
     <SettingsGroup title="Security" data-section="security">
-      {section.fields.map((field) => (
+      {section.fields.flatMap((field) => (field.shape === "group" ? field.fields : [field])).map((field) => (
         <FieldEditor key={field.key} field={field} access={!partial && OF_CROSS_SEEDS.includes(field.key) ? { ...access, disabled: true } : access} />
       ))}
       {/* One line under both: they are off for one reason. */}

@@ -48,6 +48,11 @@ The first check that fails decides. In a season pack, a video no better than the
 **Because:** scene video sets are nearly all stored and not encrypted, and a "release" with a password is the common spam pattern. Another release is the fix, not a person.
 **Revisit if:** refusals of one kind show up for releases people want.
 
+### A program in an archive ends the run
+**Chose:** an archive whose list has a program answers `HoldsProgram`, with `security.refuse_programs.enabled` on. That comes before every check that leaves an archive unread, since an unread archive beside a good video refuses nothing. What follows is in [downloads.md](downloads.md#a-program-refuses-a-torrent-and-ends-its-seeding).
+**Over:** leaving the archive unread.
+**Because:** the refusal must hold also when another archive has the video.
+
 ### An archive's own claims are checked
 **Chose:** Bowerbird checks these itself, for RAR and zip alike. An archive is left unread when:
 - its headers claim more than `security.max_unpacked_size` of its size, 200% by default, counted over both nesting levels; 16 MiB is always allowed. In a RAR every member counts, since the one pass over the set decodes them all;
