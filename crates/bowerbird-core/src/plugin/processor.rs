@@ -49,8 +49,8 @@ pub enum Processed {
         unread: Vec<Unread>,
     },
     /// An archive lists a program, and `UnpackLimits::refuse_programs` is on. The program is not
-    /// written. The reason names both, for a person.
-    HoldsProgram { reason: String },
+    /// written.
+    HoldsProgram { archive: String, program: String },
     /// The Release cannot give the Parts what it claimed. The reason is for a person.
     Refused { reason: String },
 }

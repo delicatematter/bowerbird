@@ -341,43 +341,43 @@ fn a_program_in_an_archive_is_never_written() {
         (
             "only one",
             vec![("a.zip", zip_of(&[("setup.exe", EXE)]))],
-            Some("a.zip: holds a program, setup.exe"),
+            Some(("a.zip", "setup.exe")),
             0,
         ),
         (
             "beside a film",
             vec![("a.zip", nested.clone())],
-            Some("a.zip: holds a program, setup.exe"),
+            Some(("a.zip", "setup.exe")),
             1,
         ),
         (
             "in a RAR",
             vec![("a.rar", rar)],
-            Some("a.rar: holds a program, a\\Setup.SCR"),
+            Some(("a.rar", "a\\Setup.SCR")),
             1,
         ),
         (
             "in the second archive",
             two(nested.clone()),
-            Some("b.zip: holds a program, setup.exe"),
+            Some(("b.zip", "setup.exe")),
             1,
         ),
         (
             "in an archive in one",
             vec![("a.zip", zip_of(&[("b.zip", &nested)]))],
-            Some("b.zip: holds a program, setup.exe"),
+            Some(("b.zip", "setup.exe")),
             1,
         ),
         (
             "encrypted",
             vec![("a.zip", encrypted)],
-            Some("a.zip: holds a program, setup.exe"),
+            Some(("a.zip", "setup.exe")),
             0,
         ),
         (
             "after a name that leads out",
             vec![("a.zip", zip_of(&[("../x.mkv", VIDEO), ("setup.exe", EXE)]))],
-            Some("a.zip: holds a program, setup.exe"),
+            Some(("a.zip", "setup.exe")),
             0,
         ),
         (
@@ -399,8 +399,10 @@ fn a_program_in_an_archive_is_never_written() {
                 ..LIMITS
             };
             match (unpack(&into, &files, limits, free_bytes), names) {
-                (Err(Stopped::HoldsProgram { reason }), Some(names)) if refuse_programs => {
-                    assert_eq!(reason, names, "{case}");
+                (Err(Stopped::HoldsProgram { archive, program }), Some(names))
+                    if refuse_programs =>
+                {
+                    assert_eq!((&archive[..], &program[..]), names, "{case}");
                     assert!(!into.join(film.0).exists(), "{case}");
                 }
                 (Ok(out), _) if !refuse_programs || names.is_none() => {

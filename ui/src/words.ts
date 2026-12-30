@@ -818,7 +818,8 @@ const REFUSAL_WORDS: Partial<Record<RefusalCause, string>> = {
   wrong_language: "Wrong language",
   below_claim: COMPARISON_WORDS.level_down,
   no_video: "No video",
-  not_media: "Holds a program, or no video",
+  not_media: "No video",
+  holds_program: "Holds a program",
   canceled: "Canceled",
 };
 
@@ -847,7 +848,7 @@ const insteadWords = (line: string) =>
 
 /**
  * A served or stored reason line with its constant in words: `score_short · 675 → 560 · S01E02` reads
- * "Score not high enough: 675 → 560, S01E02", as `comparisonWords` writes it. The constant may follow other text.
+ * "Score not high enough: 675 → 560, S01E02", as `comparisonWords` writes it. The constant may follow other text, in lower case then.
  */
 export function reasonWords(line: string): string {
   if (REASON_WORDS[line]) return REASON_WORDS[line];
@@ -856,7 +857,7 @@ export function reasonWords(line: string): string {
     if (!words) return whole;
     // With no deciding fact, only the episodes follow.
     const onlyParts = reason in COMPARISON_WORDS && !rest.includes(" → ");
-    return `${before}${words}${onlyParts ? ", " : ": "}${rest.replaceAll(" · ", ", ")}`;
+    return `${before}${before ? words.charAt(0).toLowerCase() + words.slice(1) : words}${onlyParts ? ", " : ": "}${rest.replaceAll(" · ", ", ")}`;
   });
 }
 

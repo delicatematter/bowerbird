@@ -1270,16 +1270,20 @@ async fn a_torrent_with_a_program_or_no_video_is_never_added() {
         torrent_of_files("Brasswick", &files, 16_384)
     };
     for of in BOTH {
-        for (case, files, taken) in [
-            ("a program", &["a.exe"][..], false),
-            ("a program beside a video", &["a.mkv", "a.lnk"], false),
-            ("no video", &["a.nfo"], false),
+        for (case, files, reason) in [
+            ("a program", &["a.exe"][..], Some("holds_program · a.exe")),
+            (
+                "a program beside a video",
+                &["a.mkv", "b/a.lnk"],
+                Some("holds_program · a.lnk"),
+            ),
+            ("no video", &["a.nfo"], Some("not_media")),
             (
                 "beside a video",
                 &["a.mkv", "a.nfo", "a.srt", "a.jpg"],
-                true,
+                None,
             ),
-            ("archives", &["a.rar", "a.r00", "a.sfv"], true),
+            ("archives", &["a.rar", "a.r00", "a.sfv"], None),
         ] {
             let mut offered = offered(of, World::new(), None).await;
             let [first, second] = offered.names;
@@ -1287,12 +1291,16 @@ async fn a_torrent_with_a_program_or_no_video_is_never_added() {
             offered.feed.torrents.lock().unwrap().extend([torrent]);
             offered.round().await;
             let refused = offered.refused();
-            if taken {
+            let Some(reason) = reason else {
                 assert_eq!(refused, [], "{of:?}, {case}");
                 assert_eq!(offered.taken(), [first], "{of:?}, {case}");
                 continue;
-            }
-            let refusal = (first.to_owned(), RefusalCause::NotMedia, "not_media".into());
+            };
+            let cause = match reason {
+                "not_media" => RefusalCause::NotMedia,
+                _ => RefusalCause::HoldsProgram,
+            };
+            let refusal = (first.to_owned(), cause, reason.into());
             assert_eq!(refused, [refusal], "{of:?}, {case}");
             assert_eq!(offered.taken(), [second], "{of:?}, {case}");
         }
@@ -1319,7 +1327,8 @@ async fn a_running_magnet_with_a_program_is_removed_once_its_files_are_known() {
             offered.client.set_files(&id(1), vec![file(name)]);
             offered.round().await;
             if refused {
-                let refusal = (first.to_owned(), RefusalCause::NotMedia, "not_media".into());
+                let cause = RefusalCause::HoldsProgram;
+                let refusal = (first.to_owned(), cause, "holds_program · a.exe".into());
                 assert_eq!(offered.refused(), [refusal], "{of:?}, {name}");
                 assert_eq!(offered.client.removed(), [id(1)], "{of:?}, {name}");
                 offered.round().await;

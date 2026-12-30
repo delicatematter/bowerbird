@@ -77,7 +77,7 @@ use crate::refusal::{self, NewRefusal, Refused};
 use crate::same_file::{self, ByList, FileLists, PlacedFrom};
 use crate::schedule_settings::ScheduleSettings;
 use crate::scoring_settings::ScoringSettings;
-use crate::security_settings::SecuritySettings;
+use crate::security_settings::{self, SecuritySettings};
 use crate::seeding;
 use crate::stall::{self, At, StuckFor, Watch};
 use crate::storage_settings::StorageSettings;
@@ -6451,11 +6451,13 @@ impl Engine {
 
     /// The Refusal of a Download whose `files` hold a program, or cannot be a release's.
     fn not_media(&self, held: &[Part], files: &[DownloadFile]) -> Option<Refusing> {
-        if self.inner.security.get().refuses_program(files) {
-            return Some(refusing_program(Stage::Fetch, held, Vec::new()));
+        if let Some(program) = self.inner.security.get().refused_program(files) {
+            return Some(refusing_program(Stage::Fetch, held, &program, Vec::new()));
         }
         let media = bowerbird_library::may_hold_media(files.iter().map(|file| file.path.as_path()));
-        (!media).then(|| refusing_not_media(Stage::Fetch, held, Vec::new()))
+        let cause = RefusalCause::NotMedia;
+        let refused = (cause, cause.as_str().to_owned());
+        (!media).then(|| refusing(Stage::Fetch, held, refused, Vec::new()))
     }
 
     /// [`Engine::not_media`] of a running Download whose torrent file was not read before it was
@@ -8464,7 +8466,10 @@ impl Engine {
                             Stage::Process,
                             step,
                             StepOutcome::Ok,
-                            "done",
+                            match made.len() {
+                                1 => "1 file".to_owned(),
+                                n => format!("{n} files"),
+                            },
                         ));
                     }
                     unread = left;
@@ -8476,14 +8481,17 @@ impl Engine {
                     steps.push(self.not_unpacked(&media_path_id, needs).await);
                     return Placing::Failed(steps);
                 }
-                Ok(Processed::HoldsProgram { reason }) => {
+                Ok(Processed::HoldsProgram { archive, program }) => {
+                    // Only its list was read, so it is a check and no unpacking.
+                    let reason = security_settings::program_reason(&program);
                     steps.push(NewStepResult::new(
                         Stage::Process,
-                        step,
+                        "verify",
                         StepOutcome::Rejected,
-                        reason,
+                        format!("{archive}, not unpacked: {reason}"),
                     ));
-                    return Placing::Refuse(refusing_program(Stage::Process, &held, steps));
+                    let refusing = refusing_program(Stage::Process, &held, &program, steps);
+                    return Placing::Refuse(refusing);
                 }
                 Ok(Processed::Refused { reason }) => {
                     steps.push(NewStepResult::new(
@@ -12325,16 +12333,17 @@ fn left_in_client(stage: Stage, job: &Job, release: &Release, error: &OperationE
 /// The Refusal of a Download found to hold a program. An exception to its Tracker's seeding rule: a
 /// complete one is removed at once too, with its files. Seeding on would hand the program to others
 /// from the person's own client, which is worse than what the Tracker makes of an early stop.
-fn refusing_program(stage: Stage, held: &[Part], steps: Vec<NewStepResult>) -> Refusing {
+fn refusing_program(
+    stage: Stage,
+    held: &[Part],
+    program: &str,
+    steps: Vec<NewStepResult>,
+) -> Refusing {
+    let reason = security_settings::program_reason(program);
     Refusing {
         remove_now: true,
-        ..refusing_not_media(stage, held, steps)
+        ..refusing(stage, held, (RefusalCause::HoldsProgram, reason), steps)
     }
-}
-
-fn refusing_not_media(stage: Stage, held: &[Part], steps: Vec<NewStepResult>) -> Refusing {
-    let cause = RefusalCause::NotMedia;
-    refusing(stage, held, (cause, cause.as_str().to_owned()), steps)
 }
 
 /// The Release refused for every Part still wanted.

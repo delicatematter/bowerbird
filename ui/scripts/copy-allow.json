@@ -261,7 +261,7 @@
   },
   {
     "file": "src/hints.ts",
-    "text": "Refuses a torrent that holds a program, and deletes a finished download that holds one at once, without seeding it.",
+    "text": "Refuses a torrent that holds a program, such as an exe, and deletes a finished download with one at once, without seeding it.",
     "reason": "The key does not say that files are deleted or that the tracker's seeding rule is skipped."
   },
   {

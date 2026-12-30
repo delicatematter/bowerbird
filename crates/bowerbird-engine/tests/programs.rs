@@ -125,8 +125,8 @@ impl Hunt {
 /// What becomes of the first Release.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Becomes {
-    /// Refused, and never sent.
-    NotSent,
+    /// Refused for this cause, and never sent.
+    NotSent(&'static str),
     /// Refused after the download, and gone from the client with its files.
     Removed,
     /// Refused after the download, for this cause, and left to its Tracker's rule.
@@ -145,8 +145,20 @@ async fn a_program_refuses_a_torrent_only_while_the_switch_is_on() {
     let exe: (&str, &[u8]) = ("setup.exe", EXE);
     let magnet = false;
     for (case, listed, files, on, off) in [
-        ("listed", true, vec![film, exe], NotSent, Placed),
-        ("only it, listed", true, vec![exe], NotSent, NotSent),
+        (
+            "listed",
+            true,
+            vec![film, exe],
+            NotSent("holds_program"),
+            Placed,
+        ),
+        (
+            "only it, listed",
+            true,
+            vec![exe],
+            NotSent("holds_program"),
+            NotSent("not_media"),
+        ),
         ("a magnet's", magnet, vec![film, exe], Removed, Placed),
         (
             "a zip of only it",
@@ -173,7 +185,7 @@ async fn a_program_refuses_a_torrent_only_while_the_switch_is_on() {
                 torrents.insert(NAME.to_owned(), torrent);
             }
             h.ask("Dune", NAME, picked).await;
-            if becomes == NotSent {
+            if matches!(becomes, NotSent(_)) {
                 h.rig.tick().await;
             } else {
                 assert_eq!(h.rig.taken(), [NAME], "{case}: sent");
@@ -182,8 +194,8 @@ async fn a_program_refuses_a_torrent_only_while_the_switch_is_on() {
             }
 
             let cause = match becomes {
-                NotSent | Removed => Some("not_media"),
-                Kept(cause) => Some(cause),
+                NotSent(cause) | Kept(cause) => Some(cause),
+                Removed => Some("holds_program"),
                 Placed => None,
             };
             let cause = cause.map(|cause| (NAME.to_owned(), cause.to_owned()));
@@ -196,8 +208,8 @@ async fn a_program_refuses_a_torrent_only_while_the_switch_is_on() {
             assert_eq!(h.rig.client.removed(), removed, "{case}");
             assert_eq!(h.rig.client.kept_files(), [], "{case}: with its files");
             let taken: &[&str] = match (becomes, picked) {
-                (NotSent, true) => &[],
-                (NotSent, false) => &[OTHER],
+                (NotSent(_), true) => &[],
+                (NotSent(_), false) => &[OTHER],
                 (Placed, _) | (_, true) => &[NAME],
                 (_, false) => &[NAME, OTHER],
             };

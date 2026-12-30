@@ -34,7 +34,7 @@ Three questions settle most cases:
 **Because:** another release would meet the same disk, and a download may go on from other peers after a tracker failed. Asked in the poll, it is one call per stuck download, however many pages are open. A tracker's URL carries the passkey, so only its message is passed on.
 
 ### A file list that is no release's refuses it
-**Chose:** a torrent that lists a program, or neither a video nor an archive, is refused as `not_media` (`Engine::not_media`). A torrent file is read before the add. For a magnet, the job asks the client for the files each round until it knows them. One still running is removed at once, unless its tracker makes it finish.
+**Chose:** a torrent that lists a program is refused as `holds_program`, and one with neither a video nor an archive as `not_media` (`Engine::not_media`). A torrent file is read before the add. For a magnet, the job asks the client for the files each round until it knows them. One still running is removed at once, unless its tracker makes it finish.
 **Over:** letting it download, since only videos are placed; the client's own list of excluded names.
 **Because:** a program was downloaded and then shared with others from the user's client. The types are a fixed list of what runs when opened (`is_program`). `.jar` is not on it, since Blu-ray menus hold some, nor `.com`, since a site's text file can end so.
 **Revisit if:** a good release is refused for a file on the list.

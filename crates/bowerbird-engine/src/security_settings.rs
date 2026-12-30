@@ -1,5 +1,5 @@
 use bowerbird_core::plugin::{DownloadFile, UnpackLimits};
-use bowerbird_core::{Percent, Size};
+use bowerbird_core::{Percent, RefusalCause, Size};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -81,14 +81,21 @@ impl SecuritySettings {
         }
     }
 
-    /// Whether a program among `files` refuses their Release.
-    pub(crate) fn refuses_program(&self, files: &[DownloadFile]) -> bool {
-        self.refuse_programs.enabled && holds_program(files)
+    /// The program among `files` that refuses their Release.
+    pub(crate) fn refused_program(&self, files: &[DownloadFile]) -> Option<String> {
+        (self.refuse_programs.enabled).then(|| program(files))?
     }
 }
 
-pub(crate) fn holds_program(files: &[DownloadFile]) -> bool {
-    (files.iter()).any(|file| bowerbird_library::is_program(&file.path))
+/// The name of the first program among `files`.
+pub(crate) fn program(files: &[DownloadFile]) -> Option<String> {
+    let file = (files.iter()).find(|file| bowerbird_library::is_program(&file.path))?;
+    Some(file.path.file_name()?.to_string_lossy().into_owned())
+}
+
+/// Why a Release that holds `program` is refused, as it is stored.
+pub(crate) fn program_reason(program: &str) -> String {
+    format!("{} · {program}", RefusalCause::HoldsProgram.as_str())
 }
 
 impl SettingsSection for SecuritySettings {

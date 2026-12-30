@@ -831,10 +831,10 @@ impl Engine {
             return Look::No(Some("its torrent file cannot be compared".into()));
         };
         let limits = self.inner.security.get();
-        let holds_program = security_settings::holds_program(&listed);
+        let holds_program = security_settings::program(&listed).is_some();
         // The Job's own Download can hold one, taken while the switch was off.
-        if holds_program && limits.refuse_programs.enabled {
-            return Look::Unfit(Unfit::Files(partial::NOT_MEDIA.to_owned()));
+        if let Some(program) = limits.refused_program(&listed) {
+            return Look::Unfit(Unfit::Files(security_settings::program_reason(&program)));
         }
         let same = same_files(&listed, &own);
         let partly = match to {

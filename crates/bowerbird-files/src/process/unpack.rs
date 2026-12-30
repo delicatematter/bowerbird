@@ -52,7 +52,9 @@ impl Processor for Unpack {
             match unpacked {
                 Ok(Unpacked { made, unread }) => Ok(Processed::Done { made, unread }),
                 Err(Stopped::NoRoom { needs }) => Ok(Processed::NoRoom { needs }),
-                Err(Stopped::HoldsProgram { reason }) => Ok(Processed::HoldsProgram { reason }),
+                Err(Stopped::HoldsProgram { archive, program }) => {
+                    Ok(Processed::HoldsProgram { archive, program })
+                }
                 Err(Stopped::Failed(error)) => Err(error),
             }
         }
@@ -74,9 +76,9 @@ fn is_program(name: &str) -> bool {
 /// Why nothing was unpacked. All but `HoldsProgram` are a person's to fix, never the Release's.
 #[derive(Debug)]
 enum Stopped {
-    /// Names the archive and the program.
     HoldsProgram {
-        reason: String,
+        archive: String,
+        program: String,
     },
     /// The disk needs this much free, the spare and what the run wrote before included.
     NoRoom {
@@ -264,7 +266,8 @@ fn unpack_level(
             && left.refuse_programs
         {
             return Err(Stopped::HoldsProgram {
-                reason: format!("{name}: holds a program, {}", clipped(program)),
+                program: clipped(program),
+                archive: name,
             });
         }
         let opened = opened.and_then(|set| {

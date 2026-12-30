@@ -2216,7 +2216,7 @@ async fn a_download_holding_only_a_program_keeps_the_held_film() {
     assert!(
         steps
             .iter()
-            .any(|s| s.outcome == StepOutcome::Failed && s.reason == "not_media"),
+            .any(|s| s.outcome == StepOutcome::Failed && s.reason.starts_with("holds_program · ")),
         "{steps:#?}"
     );
     assert_eq!(
