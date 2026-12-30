@@ -139,11 +139,11 @@ impl Lib {
         }
     }
 
-    /// A missing film under `hd`, with IMDb id `n`.
+    /// A missing film under `hd`, with IMDb id `n + 1`: 0 is no id.
     async fn film(&self, name: &str, n: usize) -> TitleId {
         let missing = PartState::Missing;
         let (want, _) = self.matched_film(name, 2019, "hd", missing, None).await;
-        let (title_id, imdb) = (want.title.id.clone(), format!("tt{n:07}"));
+        let (title_id, imdb) = (want.title.id.clone(), format!("tt{:07}", n + 1));
         self.store
             .call(move |c| {
                 c.execute(

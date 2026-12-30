@@ -4,7 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::metadata_types::date;
 use crate::metadata_types::language::Language;
-use crate::metadata_types::title::{ExternalIds, Kind, LanguageName};
+use crate::metadata_types::title::{ExternalIds, Kind, LanguageName, title_name};
 use crate::text_enum;
 
 /// What a metadata source knows about a title.
@@ -65,6 +65,20 @@ impl TitleMetadata {
             orders: Vec::new(),
             tmdb_parts: Vec::new(),
         }
+    }
+
+    /// Every name in it as Bowerbird keeps one ([`title_name`]).
+    #[must_use]
+    pub fn with_clean_names(mut self) -> Self {
+        let names = std::iter::once(&mut self.name)
+            .chain(&mut self.aliases)
+            .chain(&mut self.original_name)
+            .chain(self.language_names.iter_mut().map(|named| &mut named.name))
+            .chain((self.parts.iter_mut()).filter_map(|part| part.name.as_mut()));
+        for name in names {
+            *name = title_name(name);
+        }
+        self
     }
 }
 

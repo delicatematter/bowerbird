@@ -755,7 +755,7 @@ fn apply_tag(name: &str, value: String, container: &mut Container) {
         "TMDB" if container.ids.tmdb_id.is_none() => {
             let id = value.trim();
             let id = id.strip_prefix("movie/").unwrap_or(id);
-            container.ids.tmdb_id = id.parse().ok();
+            container.ids.tmdb_id = id.parse().ok().and_then(bowerbird_core::title::number_id);
         }
         _ => {}
     }

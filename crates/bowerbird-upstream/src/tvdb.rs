@@ -298,13 +298,8 @@ fn ids(tvdb_id: u64, remote: &[RemoteId]) -> ExternalIds {
             })
             .map(|id| id.id.trim())
     };
-    ExternalIds {
-        tvdb_id: Some(tvdb_id),
-        tmdb_id: of("TheMovieDB.com")
-            .and_then(|id| id.parse().ok())
-            .filter(|id| *id > 0),
-        imdb_id: of("IMDB").and_then(crate::metadata_types::title::imdb_id),
-    }
+    let tmdb_id = of("TheMovieDB.com").and_then(|id| id.parse().ok());
+    ExternalIds::read(tmdb_id, of("IMDB"), Some(tvdb_id))
 }
 
 fn facts(

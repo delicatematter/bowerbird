@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bowerbird_core::title::imdb_id;
+use bowerbird_core::title::is_plain_id;
 use bowerbird_core::{ExternalIds, WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow, date};
 use reqwest::Method;
 use serde::Deserialize;
@@ -72,11 +72,8 @@ impl Item {
     }
 
     fn ids(&self) -> ExternalIds {
-        ExternalIds {
-            tmdb_id: self.provider("Tmdb").and_then(|id| id.parse().ok()),
-            imdb_id: self.provider("Imdb").and_then(imdb_id),
-            tvdb_id: self.provider("Tvdb").and_then(|id| id.parse().ok()),
-        }
+        let number = |name: &str| self.provider(name).and_then(|id| id.parse().ok());
+        ExternalIds::read(number("Tmdb"), self.provider("Imdb"), number("Tvdb"))
     }
 
     /// Whether it was played, and when, if Jellyfin knows.
@@ -100,7 +97,7 @@ impl Jellyfin {
     /// Adds every film and episode, as each user has it, to `into`. A failed call fails it whole.
     pub(crate) async fn watch_history(&self, into: &mut WatchHistory) -> Result<(), String> {
         let users: Vec<User> = self.get("/Users", &[]).await?;
-        for user in users {
+        for user in users.into_iter().filter(|user| is_plain_id(&user.id)) {
             let mut shows: BTreeMap<String, Vec<WatchedEpisode>> = BTreeMap::new();
             let mut start = 0;
             for page in 0.. {
@@ -124,7 +121,8 @@ impl Jellyfin {
                         continue;
                     }
                     let (played, at) = item.played();
-                    match (item.kind.as_str(), &item.series_id) {
+                    let series = item.series_id.as_ref().filter(|id| is_plain_id(id));
+                    match (item.kind.as_str(), series) {
                         ("Movie", _) => into.films.push(WatchedFilm {
                             ids: item.ids(),
                             played,

@@ -4,7 +4,7 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::client_paths::PathMapping;
+use crate::client_paths::{self, PathMapping};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -97,9 +97,14 @@ impl SettingsSection for QbittorrentSettings {
     const KEY: &'static str = "qbittorrent";
 
     fn validate(&self) -> Vec<ValidationError> {
-        (self.url.as_deref())
-            .and_then(|url| url_field::check("qbittorrent.url", url, Some("qbittorrent.password")))
-            .into_iter()
+        let url = (self.url.as_deref())
+            .and_then(|url| url_field::check("qbittorrent.url", url, Some("qbittorrent.password")));
+        // A torrent with no category has an empty one: with that for ours, every such torrent
+        // of another owner would be.
+        let category = (self.category.trim().is_empty())
+            .then(|| ValidationError::new("qbittorrent.category", "a category"));
+        (url.into_iter().chain(category))
+            .chain(client_paths::refused("qbittorrent", &self.path_mappings))
             .collect()
     }
 }

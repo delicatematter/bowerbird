@@ -124,7 +124,12 @@ impl MetadataSource for Sources {
         &'a self,
         query: &'a TitleQuery,
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
-        self.of(query.kind).search(query)
+        let found = self.of(query.kind).search(query);
+        async move {
+            let titles = found.await?.into_iter();
+            Ok(titles.map(TitleMetadata::with_clean_names).collect())
+        }
+        .boxed()
     }
 
     fn lookup<'a>(
@@ -132,7 +137,8 @@ impl MetadataSource for Sources {
         kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
-        self.of(kind).lookup(kind, ids)
+        let found = self.of(kind).lookup(kind, ids);
+        async move { Ok(found.await?.with_clean_names()) }.boxed()
     }
 
     fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
@@ -143,13 +149,14 @@ impl MetadataSource for Sources {
         &'a self,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<Option<TitleMetadata>, OperationError>> {
-        match self.routing.shows() {
+        let found = match self.routing.shows() {
             MetadataSourceName::Relay => self.relay.tmdb_show(ids),
             MetadataSourceName::Tvdb if self.tmdb.unusable().is_none() => self.tmdb.tmdb_show(ids),
             MetadataSourceName::Tvdb | MetadataSourceName::Tmdb => {
                 std::future::ready(Ok(None)).boxed()
             }
-        }
+        };
+        async move { Ok(found.await?.map(TitleMetadata::with_clean_names)) }.boxed()
     }
 
     fn requests_sent(&self) -> u64 {

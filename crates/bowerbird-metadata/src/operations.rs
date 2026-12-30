@@ -396,7 +396,7 @@ pub struct MetadataLookupInput {
     #[serde(default)]
     pub imdb_id: Option<String>,
     /// The same three ids as one object; one also given on its own wins.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "ExternalIds::asked")]
     pub ids: ExternalIds,
     /// title_create's `tags`: answers as if it had them.
     #[serde(default)]
@@ -452,14 +452,17 @@ impl Operation for MetadataLookup {
         _: CallContext,
         input: MetadataLookupInput,
     ) -> Result<MetadataLookupOutput, OperationError> {
-        let ids = picked(
+        let invalid = |message: &str| OperationError::new(ErrorKind::InvalidInput, message);
+        let imdb_id = input.imdb_id.or(input.ids.imdb_id);
+        let ids = ExternalIds::checked(
             input.tmdb_id.or(input.ids.tmdb_id),
+            imdb_id.as_deref(),
             input.tvdb_id.or(input.ids.tvdb_id),
-            input.imdb_id.or(input.ids.imdb_id),
         )
-        .ok_or_else(|| {
-            OperationError::new(ErrorKind::InvalidInput, "pass tmdb_id, tvdb_id or imdb_id")
-        })?;
+        .map_err(|message| invalid(&message))?;
+        if ids.is_empty() {
+            return Err(invalid("pass tmdb_id, tvdb_id or imdb_id"));
+        }
         let title = self.source.lookup(input.kind, &ids).await?;
         // Never stored: the Media path choice reads only its Tags.
         let unsaved = Title {
@@ -874,19 +877,4 @@ pub async fn refresh_cached(
 ) -> Result<RefreshedTitle, OperationError> {
     let title = store.call(move |c| want::title(c, &title_id)).await?;
     refresh_one(source, store, bus, &title, &bowerbird_core::date::today()).await
-}
-
-/// The ids a caller picked a Title by; `None` when it gave none. The IMDb id in the stored
-/// form, so `want::by_ids` finds `108778` as `tt0108778`.
-fn picked(
-    tmdb_id: Option<u64>,
-    tvdb_id: Option<u64>,
-    imdb_id: Option<String>,
-) -> Option<ExternalIds> {
-    let ids = ExternalIds {
-        tmdb_id,
-        imdb_id: imdb_id.as_deref().and_then(bowerbird_core::title::imdb_id),
-        tvdb_id,
-    };
-    (!ids.is_empty()).then_some(ids)
 }

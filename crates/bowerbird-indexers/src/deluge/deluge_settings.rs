@@ -4,7 +4,7 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::client_paths::PathMapping;
+use crate::client_paths::{self, PathMapping};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -57,6 +57,8 @@ impl SettingsSection for DelugeSettings {
             let message = "a label of lower-case letters, digits, `.`, `_` and `-`";
             ValidationError::new("deluge.category", message)
         });
-        url.into_iter().chain(category).collect()
+        (url.into_iter().chain(category))
+            .chain(client_paths::refused("deluge", &self.path_mappings))
+            .collect()
     }
 }

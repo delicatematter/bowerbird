@@ -19,7 +19,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::title::{
     LanguageName, METADATA_LIMIT, METADATA_UNREFRESHED_LIMIT, comparable, comparable_without_year,
-    name_and_year,
+    name_and_year, title_name,
 };
 use bowerbird_core::want::whole_seasons;
 use bowerbird_core::{
@@ -6783,7 +6783,7 @@ pub fn take_import(
     set_missing_ids(&mut title, ids);
     set_kind(&mut title, kind);
     if title.metadata_at.is_none() {
-        name.clone_into(&mut title.name);
+        title.name = title_name(name);
         title.year = year.or(title.year);
         title.needs_pick = false;
     }
@@ -6861,6 +6861,12 @@ fn find_title(
     except: Option<&TitleId>,
     by: SameBy,
 ) -> Result<Option<TitleId>, StoreError> {
+    // As it is kept, so a cut name finds its Title again.
+    let name = title_name(named.name);
+    let named = &Named {
+        name: &name,
+        ..*named
+    };
     let ids = named.ids;
     let by_id = !ids.is_empty();
     let show = named.kind.is_show();
@@ -6912,7 +6918,7 @@ pub(crate) fn insert_title(
     let title = TitleRecord {
         id: TitleId::generate(),
         kind: named.kind,
-        name: named.name.to_owned(),
+        name: title_name(named.name),
         year: named.year,
         ids: named.ids.clone(),
         poster: None,

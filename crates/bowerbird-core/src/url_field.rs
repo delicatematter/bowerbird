@@ -5,7 +5,7 @@
 
 use url::Url;
 
-use crate::ValidationError;
+use crate::{ValidationError, free_text};
 
 const NOT_HTTP: &str = "an address starting http:// or https://";
 
@@ -29,6 +29,10 @@ fn refused(
 ) -> Option<ValidationError> {
     if value.trim().is_empty() {
         return Some(ValidationError::new(field, "required"));
+    }
+    // `Url` drops a line break without a word.
+    if let Some(why) = free_text::refused(value) {
+        return Some(ValidationError::new(field, why));
     }
     let url = match Url::parse(value) {
         Ok(url) => url,
@@ -62,6 +66,9 @@ const NOT_PROXY: &str = "an HTTP proxy's address, http://host:port";
 /// of the value.
 pub fn check_proxy(field: &str, value: &str) -> Option<ValidationError> {
     let refused = |message: &str| Some(ValidationError::new(field, message));
+    if let Some(why) = free_text::refused(value) {
+        return refused(why);
+    }
     let Ok(url) = Url::parse(value) else {
         return refused(NOT_PROXY);
     };
@@ -142,5 +149,10 @@ mod tests {
             message("http://tracker:99999").as_deref(),
             Some("not an address")
         );
+        for broken in ["http://tracker\n.example", "http://tracker.example/\t"] {
+            assert_eq!(message(broken).as_deref(), Some(free_text::ONE_LINE));
+            let proxy = check_proxy("proxy", broken).map(|error| error.message);
+            assert_eq!(proxy.as_deref(), Some(free_text::ONE_LINE));
+        }
     }
 }

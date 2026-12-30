@@ -111,7 +111,7 @@ pub struct LibraryAdoptInput {
     #[serde(default)]
     pub year: Option<u16>,
     /// The title with these ids is the one, whatever its name.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "ExternalIds::asked")]
     pub ids: ExternalIds,
     /// The episode a file holds. Default: what its name says.
     #[serde(default)]
@@ -158,7 +158,7 @@ impl Operation for LibraryAdopt {
         input: LibraryAdoptInput,
     ) -> Result<LibraryAdoptOutput, OperationError> {
         check_path(&input.path)?;
-        if input.name.trim().is_empty() {
+        if bowerbird_core::title::title_name(&input.name).is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
                 "name is empty",

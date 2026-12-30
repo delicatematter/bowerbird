@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::id::EventId;
-use bowerbird_core::path_mapping;
+use bowerbird_core::path_mapping::{self, OtherSide};
 use bowerbird_core::store::{Store, event_log};
-use bowerbird_core::{Event, EventBus, LoggedEvent, MediaPath, ValidationError};
+use bowerbird_core::{Event, EventBus, LoggedEvent, ValidationError};
 use serde::Serialize;
 use tokio::time::Instant;
 
@@ -86,23 +86,14 @@ pub(crate) fn map_path<'a>(
 /// What is wrong with a server's `path_mappings`, whose own path is under `key`.
 pub(crate) fn check_mappings<'a>(
     mappings: impl Iterator<Item = (&'a Path, &'a Path)>,
-    key: &str,
+    key: &'static str,
 ) -> Vec<ValidationError> {
-    let mut errors = Vec::new();
-    for (index, (local, server)) in mappings.enumerate() {
-        for (path, key, example) in [
-            (local, "path_in_bowerbird", MediaPath::EXAMPLE),
-            (server, key, SERVER_PATH_EXAMPLE),
-        ] {
-            if !path.is_absolute() {
-                errors.push(ValidationError::new(
-                    format!("path_mappings.{index}.{key}"),
-                    format!("an absolute path, like {example}"),
-                ));
-            }
-        }
-    }
-    errors
+    let server = OtherSide {
+        key,
+        example: SERVER_PATH_EXAMPLE,
+        on_windows: false,
+    };
+    path_mapping::refused("path_mappings", mappings, &server)
 }
 
 /// A server's own path, as its empty field shows it and its refusal names it.

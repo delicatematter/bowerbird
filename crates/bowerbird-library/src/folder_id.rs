@@ -44,7 +44,12 @@ pub fn read(folder: &str) -> (String, Option<ExternalIds>) {
 }
 
 fn parse(kind: &str, value: &str) -> Option<ExternalIds> {
-    let number = || value.parse::<u64>().ok().filter(|id| *id > 0);
+    let number = || {
+        value
+            .parse()
+            .ok()
+            .and_then(bowerbird_core::title::number_id)
+    };
     Some(match kind.to_ascii_lowercase().as_str() {
         "tmdb" => ExternalIds {
             tmdb_id: Some(number()?),

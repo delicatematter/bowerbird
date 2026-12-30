@@ -39,8 +39,7 @@ pub(crate) fn run(folders: &Folders, command: SecretCommand) -> anyhow::Result<(
     Ok(())
 }
 
-/// One line typed with echo off, or all of a pipe. `Plaintext::new` then drops trailing
-/// line endings, as it does for a value from the page.
+/// One line typed with echo off, or all of a pipe, checked as a value from the page is.
 fn read_value(name: &SecretName) -> anyhow::Result<Plaintext> {
     let stdin = std::io::stdin();
     // Room up front: a String that grows leaves its old copy unwiped.
@@ -50,7 +49,7 @@ fn read_value(name: &SecretName) -> anyhow::Result<Plaintext> {
             .lock()
             .read_to_string(&mut value)
             .context("reading standard input")?;
-        return Ok(Plaintext::new(std::mem::take(&mut *value)));
+        return Ok(Plaintext::entered(std::mem::take(&mut *value))?);
     }
     eprint!("{name}: ");
     let before = tcgetattr(&stdin).context("reading the terminal's mode")?;
@@ -62,5 +61,5 @@ fn read_value(name: &SecretName) -> anyhow::Result<Plaintext> {
     eprintln!();
     read.context("reading standard input")?;
     restored.context("turning echo back on")?;
-    Ok(Plaintext::new(std::mem::take(&mut *value)))
+    Ok(Plaintext::entered(std::mem::take(&mut *value))?)
 }

@@ -17,6 +17,8 @@ mod described;
 mod download_client;
 mod download_folders;
 #[cfg(test)]
+mod entered_values;
+#[cfg(test)]
 mod feedback_sent;
 mod folders;
 #[cfg(test)]

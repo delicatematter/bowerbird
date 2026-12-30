@@ -4,7 +4,7 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::client_paths::PathMapping;
+use crate::client_paths::{self, PathMapping};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -60,6 +60,8 @@ impl SettingsSection for RTorrentSettings {
         // another owner would be.
         let category = (self.category.trim().is_empty())
             .then(|| ValidationError::new("rtorrent.category", "a label"));
-        url.into_iter().chain(category).collect()
+        (url.into_iter().chain(category))
+            .chain(client_paths::refused("rtorrent", &self.path_mappings))
+            .collect()
     }
 }

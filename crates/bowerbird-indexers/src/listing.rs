@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, HashSet};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
-use bowerbird_core::title::imdb_id;
+use bowerbird_core::title::{MAX_NAME_CHARS, clean_name};
 use bowerbird_core::{
     Access, DownloadLink, ExternalIds, InfoHash, Language, MAGNET_PLAIN, Release, SecretMarker,
-    date, invisible, mark_unlisted,
+    date, mark_unlisted,
 };
 use bowerbird_http::link_may_leave;
 use schemars::JsonSchema;
@@ -187,7 +187,6 @@ impl Hosts {
 }
 
 /// Far past any real release name, which is also a file name.
-const MAX_NAME_CHARS: usize = 1_000;
 /// Room for a magnet with dozens of trackers.
 const MAX_LINK_BYTES: usize = 8_192;
 
@@ -504,13 +503,11 @@ impl Contract<'_> {
             None => None,
         };
         let listed = listing.ids.unwrap_or_default();
-        let positive = |id: Option<i64>| {
-            id.and_then(|id| u64::try_from(id).ok())
-                .filter(|&id| id > 0)
-        };
+        let positive = |id: Option<i64>| id.and_then(|id| u64::try_from(id).ok());
         // Left out whole: cut, two torrents could share one.
-        let site_id = (listing.site_id.map(SiteText::into_text))
-            .filter(|site_id| site_id.len() <= MAX_LINK_BYTES);
+        let site_id = (listing.site_id.map(SiteText::into_text)).filter(|site_id| {
+            site_id.len() <= MAX_LINK_BYTES && !site_id.contains(char::is_control)
+        });
         let category = (listing.category).map(|category| {
             (category.chars().filter(|c| !c.is_control()))
                 .take(MAX_CATEGORY_CHARS)
@@ -525,15 +522,11 @@ impl Contract<'_> {
             seeders,
             peers: seeders.zip(leechers).map(|(s, l)| s.saturating_add(l)),
             published_at,
-            ids: ExternalIds {
-                tmdb_id: positive(listed.tmdb_id),
-                imdb_id: listed
-                    .imdb_id
-                    .map(SiteText::into_text)
-                    .as_deref()
-                    .and_then(imdb_id),
-                tvdb_id: positive(listed.tvdb_id),
-            },
+            ids: ExternalIds::read(
+                positive(listed.tmdb_id),
+                listed.imdb_id.map(SiteText::into_text).as_deref(),
+                positive(listed.tvdb_id),
+            ),
             info_url,
             info_hash,
             category_language: listing.language,
@@ -546,13 +539,4 @@ impl Contract<'_> {
 
 fn is_http(url: &str) -> bool {
     Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
-}
-
-/// A name as a person reads it: one line, with nothing that hides or turns the text around it.
-fn clean_name(name: &str) -> String {
-    let shown: String = (name.chars())
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .filter(|c| !invisible(*c))
-        .collect();
-    shown.trim().to_owned()
 }

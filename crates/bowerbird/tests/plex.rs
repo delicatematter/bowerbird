@@ -36,6 +36,8 @@ async fn fake_plex() -> (String, Arc<Mutex<Vec<String>>>) {
                     section("1", 40, &["/media/films", "/media/more"]),
                     section("2", 41, &["/media/shows"]),
                     section("3", -1, &["/media/empty"]),
+                    // Its key is no id, so it is passed over.
+                    section("../4", -1, &["/media/odd"]),
                 ];
                 return json!({"MediaContainer": {"Directory": sections}}).to_string();
             }
@@ -56,7 +58,7 @@ async fn plex_rescans_the_changed_folders_in_the_sections_that_hold_them() {
         .collect();
     let many: Vec<&str> = many.iter().map(String::as_str).collect();
     let film = "/library/sections/1/refresh";
-    let cases: [(&str, &[&str], &[&str]); 5] = [
+    let cases: [(&str, &[&str], &[&str]); 6] = [
         (
             "a folder as Plex sees it, in its section",
             &[
@@ -82,6 +84,11 @@ async fn plex_rescans_the_changed_folders_in_the_sections_that_hold_them() {
             "a section that never held a file is scanned whole",
             &["/pool/empty/Up/Up.mkv"],
             &["/library/sections/3/refresh"],
+        ),
+        (
+            "a section whose key is no id",
+            &["/pool/odd/Up/Up.mkv"],
+            &[],
         ),
         ("more than 100 folders", &many, &[film]),
     ];

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bowerbird_core::config::entry_field;
 use bowerbird_core::span::duration_words;
-use bowerbird_core::{Frequency, Percent, Rate, Size, SizePer, Span, ValidationError};
+use bowerbird_core::{Frequency, Percent, Rate, Size, SizePer, Span, ValidationError, free_text};
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -97,6 +97,9 @@ pub struct Field {
     /// its shape's. Absent for a shape picked rather than typed, and for a number: a gray
     /// number reads as a value that applies.
     pub example: Option<String>,
+    /// Holds a script, from the schema's `x-code`: many lines of any length.
+    #[serde(skip)]
+    pub code: bool,
 }
 
 impl Field {
@@ -232,6 +235,12 @@ impl Field {
             out.push(ValidationError::new(key, "required"));
             return;
         }
+        let text = matches!(self.shape, Shape::Text | Shape::Profile | Shape::MediaPath);
+        let written = value.as_str().filter(|_| text && !self.code);
+        if let Some(why) = written.and_then(free_text::refused) {
+            out.push(ValidationError::new(key, why));
+            return;
+        }
         let within = |n: f64| {
             self.minimum.is_none_or(|min| n >= min) && self.maximum.is_none_or(|max| n <= max)
         };
@@ -280,6 +289,10 @@ impl Field {
             Shape::Map => {
                 if let (Some(entries), Some(item)) = (value.as_object(), &self.item) {
                     for (name, entry) in entries {
+                        if let Some(why) = free_text::refused(name) {
+                            out.push(ValidationError::new(key, why));
+                            continue;
+                        }
                         item.check(&format!("{key}.{name}"), entry, out);
                     }
                 }
@@ -317,6 +330,17 @@ pub fn item_errors(fields: &[Field], item: &Value) -> Vec<ValidationError> {
         None => out.push(ValidationError::new("", "keys and values")),
     }
     out
+}
+
+/// Each text under `group` that is not [`free_text`], by its dotted key: what a settings
+/// section's own type cannot refuse. `group` sits at `key`, where `fields`' keys start.
+pub(crate) fn text_errors(fields: &[Field], key: &str, group: &Value) -> Vec<ValidationError> {
+    let mut errors = Vec::new();
+    if let Some(map) = group.as_object() {
+        check_group(fields, key, key, map, &mut errors);
+    }
+    errors.retain(|error| [free_text::ONE_LINE, free_text::TOO_LONG].contains(&&*error.message));
+    errors
 }
 
 /// A key no Field names.
@@ -733,6 +757,7 @@ impl Walker<'_> {
                     .and_then(Value::as_str)
                     .map(paragraphs);
                 field.required = required.contains(&name.as_str());
+                field.code = property.get("x-code") == Some(&Value::Bool(true));
                 if let Some(example) = property.get("examples").and_then(|e| e.get(0)) {
                     field.set_example(example);
                 }
@@ -786,6 +811,7 @@ impl Walker<'_> {
             restarts: None,
             expects: String::new(),
             example: None,
+            code: false,
         };
         if depth > MAX_DEPTH {
             return field;

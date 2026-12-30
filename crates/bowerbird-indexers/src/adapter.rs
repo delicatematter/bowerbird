@@ -103,6 +103,7 @@ pub struct Adapter {
     ///
     /// `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
     /// reads its answers.
+    #[schemars(extend("x-code" = true))]
     pub source: String,
 }
 
