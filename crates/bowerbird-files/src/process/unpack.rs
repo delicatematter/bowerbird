@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Write as _};
+use std::io::{self, BufReader, BufWriter, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
@@ -11,6 +11,7 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use rars::filename::LegacyNameEncoding;
 use rars::volume_name;
+use zip::read::ArchiveOffset;
 
 /// Extracts the videos in a Download's RAR and zip archives into the Unpack folder, reading
 /// the archives where they seed, and one more level for archives inside them.
@@ -22,10 +23,14 @@ const HEADROOM: u64 = 1 << 30;
 
 /// The most an archive may unpack to, as a multiple of its own size. Video barely compresses,
 /// so more is a damaged or hostile archive.
-const MAX_GROWTH: u64 = 10;
+const MAX_GROWTH: u64 = 2;
 
 /// What any archive may unpack to, however small it is.
 const SMALL: u64 = 16 << 20;
+
+/// The most entries read from all archives of a Download together: each one takes memory, and
+/// the archives stay open until all are checked.
+const MAX_ENTRIES: u64 = 200_000;
 
 /// The longest file name a filesystem takes, in bytes.
 const MAX_NAME: usize = 255;
@@ -91,9 +96,18 @@ struct Unpacked {
     unread: Vec<Unread>,
 }
 
+/// What a run may still take from its archives, both levels together.
+struct Left {
+    bytes: u64,
+    entries: u64,
+}
+
 fn unpack(dir: &Path, archives: &[DownloadFile], free: FreeBytes) -> Result<Unpacked, Stopped> {
-    let mut room = most_unpacked(total(archives.iter().map(|file| file.bytes)));
-    let outer = unpack_level(dir, archives, &mut room, free)?;
+    let mut left = Left {
+        bytes: most_unpacked(total(archives.iter().map(|file| file.bytes))),
+        entries: MAX_ENTRIES,
+    };
+    let outer = unpack_level(dir, archives, &mut left, free)?;
     let written = total(outer.made.iter().map(|file| file.bytes));
     let (nested, mut videos): (Vec<DownloadFile>, Vec<DownloadFile>) = outer
         .made
@@ -106,7 +120,7 @@ fn unpack(dir: &Path, archives: &[DownloadFile], free: FreeBytes) -> Result<Unpa
             unread,
         });
     }
-    let inner = unpack_level(dir, &nested, &mut room, free).map_err(|stopped| match stopped {
+    let inner = unpack_level(dir, &nested, &mut left, free).map_err(|stopped| match stopped {
         Stopped::NoRoom { needs } => Stopped::NoRoom {
             needs: needs.saturating_add(written),
         },
@@ -131,11 +145,11 @@ fn unpack(dir: &Path, archives: &[DownloadFile], free: FreeBytes) -> Result<Unpa
 /// of them. A set that cannot be opened or extracted is left unread and nothing of it is
 /// kept: whether the Release needs it is the engine's call, after matching. An `Err` is a
 /// person's to fix, never the Release's: an archive Bowerbird cannot read, or the Unpack
-/// folder's I/O or space. `room` is what may still be unpacked, both levels together.
+/// folder's I/O or space.
 fn unpack_level(
     dir: &Path,
     archives: &[DownloadFile],
-    room: &mut u64,
+    left: &mut Left,
     free: FreeBytes,
 ) -> Result<Unpacked, Stopped> {
     let mut sets = Vec::new();
@@ -147,10 +161,16 @@ fn unpack_level(
         let path = &file.path;
         let name = file_name(path);
         let opened = match archive(path) {
-            Some(Archive::Rar) => match open_rar(path) {
+            Some(Archive::Rar) => match open_rar(path, &mut left.entries) {
                 Ok(Some(set)) => Ok(set),
                 Ok(None) => {
                     later_volumes.push(path);
+                    continue;
+                }
+                // Its first volume has said so for the whole set.
+                Err(Extract::Unread(reason))
+                    if reason == TOO_MANY && with_first.contains(&set_key(path)) =>
+                {
                     continue;
                 }
                 Err(Extract::Unread(reason)) => Err(format!("{name}: {reason}")),
@@ -158,7 +178,7 @@ fn unpack_level(
                     return Err(cannot_read_at(path, &error).into());
                 }
             },
-            Some(Archive::Zip) => match open_zip(path) {
+            Some(Archive::Zip) => match open_zip(path, &mut left.entries) {
                 Ok(set) => Ok(set),
                 Err(Extract::Unread(reason)) => Err(format!("{name}: {reason}")),
                 Err(Extract::CannotRead(error) | Extract::Io(error)) => {
@@ -178,15 +198,14 @@ fn unpack_level(
         let key = set_key(path);
         let bytes = set_bytes(archives, &key);
         let opened = opened.and_then(|set| {
-            let declared = total(set.members.iter().map(|member| member.bytes));
-            if declared > most_unpacked(bytes).min(*room) {
+            if set.decodes > most_unpacked(bytes).min(left.bytes) {
                 return Err(format!(
                     "{name}: says it holds {}, too much for an archive of {}",
-                    Size::measured(declared),
+                    Size::measured(set.decodes),
                     Size::measured(bytes)
                 ));
             }
-            *room -= declared;
+            left.bytes -= set.decodes;
             Ok(set)
         });
         match opened {
@@ -344,6 +363,9 @@ fn remove<'a>(dir: &Path, paths: impl IntoIterator<Item = &'a PathBuf>) {
 struct Set {
     reader: Reader,
     members: Vec<Member>,
+    /// What reading them decodes, by the headers. A RAR's other members count too: a set is
+    /// read in one pass, so they are decoded on the way.
+    decodes: u64,
 }
 
 struct Member {
@@ -583,11 +605,10 @@ impl io::Write for Sender {
 }
 
 /// rars leaves every limit off unless asked. The output limit is each set's own, what its
-/// headers declare; the space check bounds that. The filter programs a RAR 3 archive can
-/// carry stay off.
+/// headers declare; the space check bounds that. [`read_volume`] limits the headers. The filter
+/// programs a RAR 3 archive can carry stay off.
 fn rar_limits() -> rars::ArchiveReadOptions<'static> {
     rars::ArchiveReadOptions::new()
-        .with_max_header_count(200_000)
         .with_max_header_bytes(64 << 20)
         .with_max_rar50_dictionary_bytes(256 << 20)
         .with_max_reader_workspace_bytes(512 << 20)
@@ -595,17 +616,19 @@ fn rar_limits() -> rars::ArchiveReadOptions<'static> {
 }
 
 /// `Ok(None)` for a later volume of a set, which its first volume reads.
-fn open_rar(path: &Path) -> Result<Option<Set>, Extract> {
-    let first = read_volume(path)?;
+fn open_rar(path: &Path, entries: &mut u64) -> Result<Option<Set>, Extract> {
+    let first = read_volume(path, entries)?;
     let named_first = volume_name::parse(path).is_none_or(|name| name.index == Some(0));
     if !first.is_first_volume().unwrap_or(named_first) {
         return Ok(None);
     }
-    let volumes = with_later_volumes(path, first)?;
+    let volumes = with_later_volumes(path, first, entries)?;
     let mut members = Vec::new();
+    let mut decodes = 0u64;
     let mut kept = Vec::new();
     for member in rars::volume_members(&volumes).map_err(|error| Extract::rar(&error))? {
         let meta = member.meta;
+        decodes = decodes.saturating_add(meta.unpacked_size);
         let name = match String::from_utf8(meta.name.clone()) {
             Ok(name) => name,
             // A RAR 4 name in the code page of the computer that made it.
@@ -635,16 +658,32 @@ fn open_rar(path: &Path) -> Result<Option<Set>, Extract> {
             at: None,
         }),
         members,
+        decodes,
     }))
 }
 
-fn read_volume(path: &Path) -> Result<rars::Archive, Extract> {
-    rars::ArchiveReader::read_path_with_options(path, rar_limits())
-        .map_err(|error| Extract::rar(&error))
+/// Takes the volume's headers from `entries`.
+fn read_volume(path: &Path, entries: &mut u64) -> Result<rars::Archive, Extract> {
+    let limits = rar_limits().with_max_header_count(*entries);
+    let volume = rars::ArchiveReader::read_path_with_options(path, limits)
+        .map_err(|error| Extract::rar(&error))?;
+    let headers = match &volume {
+        rars::Archive::Rar13(archive) => archive.entries.len(),
+        rars::Archive::Rar15To40(archive) => archive.blocks.len(),
+        rars::Archive::Rar50Plus(archive) => archive.blocks.len(),
+        _ => volume.member_refs().count(),
+    };
+    // A volume has a header of its own.
+    *entries = entries.saturating_sub((headers + volume.skipped_blocks().len()) as u64 + 1);
+    Ok(volume)
 }
 
 /// The set `first` begins, its later volumes found beside it by name.
-fn with_later_volumes(path: &Path, first: rars::Archive) -> Result<Vec<rars::Archive>, Extract> {
+fn with_later_volumes(
+    path: &Path,
+    first: rars::Archive,
+    entries: &mut u64,
+) -> Result<Vec<rars::Archive>, Extract> {
     let mut volumes = vec![first];
     while let Some(last) = volumes.last() {
         let more = last.has_next_volume();
@@ -669,7 +708,7 @@ fn with_later_volumes(path: &Path, first: rars::Archive) -> Result<Vec<rars::Arc
             )));
         }
         match next {
-            Some(next) => match read_volume(&next) {
+            Some(next) => match read_volume(&next, entries) {
                 Err(Extract::CannotRead(error)) if error.kind() == io::ErrorKind::NotFound => {
                     return Err(missing(index));
                 }
@@ -724,9 +763,22 @@ fn clipped(name: &str) -> String {
     }
 }
 
-fn open_zip(path: &Path) -> Result<Set, Extract> {
-    let file = File::open(path).map_err(Extract::reading)?;
-    let mut archive = zip::ZipArchive::new(BufReader::new(file)).map_err(Extract::zip)?;
+fn open_zip(path: &Path, entries: &mut u64) -> Result<Set, Extract> {
+    let mut file = File::open(path).map_err(Extract::reading)?;
+    let zip64 = zip64_entries(&mut file).map_err(Extract::reading)?;
+    if zip64.is_some_and(|stated| stated > *entries) {
+        return Err(Extract::Unread(TOO_MANY.to_owned()));
+    }
+    let archive_offset = match zip64 {
+        // The crate then reads only the records counted here, and searches for no other.
+        Some(_) => ArchiveOffset::Known(0),
+        None => ArchiveOffset::Detect,
+    };
+    let config = zip::read::Config { archive_offset };
+    let mut archive =
+        zip::ZipArchive::with_config(config, BufReader::new(file)).map_err(Extract::zip)?;
+    *entries = (entries.checked_sub(archive.len() as u64))
+        .ok_or_else(|| Extract::Unread(TOO_MANY.to_owned()))?;
     let mut members = Vec::new();
     for index in 0..archive.len() {
         let member = archive.by_index_raw(index).map_err(Extract::zip)?;
@@ -749,9 +801,45 @@ fn open_zip(path: &Path) -> Result<Set, Extract> {
     }
     Ok(Set {
         reader: Reader::Zip(Box::new(archive)),
+        decodes: total(members.iter().map(|member| member.bytes)),
         members,
     })
 }
+
+/// The most entries a zip64 end record of the file states, read before the crate opens it: the
+/// crate holds every entry in memory. `None` without such a record; the older end record
+/// states 65,535 at most. A locator, 20 bytes before the end record, says where the zip64 one is.
+fn zip64_entries(file: &mut File) -> io::Result<Option<u64>> {
+    /// The end record is 22 bytes and a comment of at most 64 KiB.
+    const TAIL: u64 = 20 + 22 + (1 << 16);
+    let length = file.metadata()?.len();
+    let mut tail = Vec::new();
+    file.seek(SeekFrom::Start(length.saturating_sub(TAIL)))?;
+    file.read_to_end(&mut tail)?;
+    let mut most = None;
+    for locator in tail.windows(16).filter(|at| at.starts_with(b"PK\x06\x07")) {
+        let mut record = [0; 40];
+        file.seek(SeekFrom::Start(number_at(locator, 8)))?;
+        match file.read_exact(&mut record) {
+            Ok(()) if record.starts_with(b"PK\x06\x06") => {
+                most = most.max(Some(number_at(&record, 32)));
+            }
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {}
+            Err(error) => return Err(error),
+        }
+    }
+    file.rewind()?;
+    Ok(most)
+}
+
+fn number_at(bytes: &[u8], at: usize) -> u64 {
+    let eight = bytes[at..].first_chunk().copied();
+    u64::from_le_bytes(eight.unwrap_or_default())
+}
+
+/// The same words for every archive past [`MAX_ENTRIES`], after its name.
+const TOO_MANY: &str = "lists too many files to unpack";
 
 /// The same words for every encrypted archive, after its name.
 const ENCRYPTED: &str = "encrypted archive";
@@ -764,6 +852,7 @@ fn rar_reason(error: &rars::Error) -> String {
         // Built without decryption, the one feature it can miss.
         _ if matches!(cause, rars::Error::FeatureDisabled { .. }) => ENCRYPTED.to_owned(),
         Kind::PasswordRequired | Kind::BadPassword => ENCRYPTED.to_owned(),
+        _ if matches!(cause, rars::Error::HeaderCountLimitExceeded { .. }) => TOO_MANY.to_owned(),
         Kind::UnsupportedFeature | Kind::ResourceLimit => {
             format!("{cause}, which Bowerbird cannot unpack")
         }
@@ -800,20 +889,25 @@ fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
+/// Archives made to break the rules here.
+#[cfg(test)]
+#[path = "../hostile/unpack.rs"]
+mod hostile;
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// The video member of every RAR fixture.
-    const VIDEO: &[u8] = &[0; 2048];
-    const RAR: &[u8] = include_bytes!("../../tests/fixtures/process/rar/film.rar");
+    pub(super) const VIDEO: &[u8] = &[0; 2048];
+    pub(super) const RAR: &[u8] = include_bytes!("../../tests/fixtures/process/rar/film.rar");
     const VOLUMES: [&[u8]; 3] = [
         include_bytes!("../../tests/fixtures/process/rar/volumes/1.rar"),
         include_bytes!("../../tests/fixtures/process/rar/volumes/2.rar"),
         include_bytes!("../../tests/fixtures/process/rar/volumes/3.rar"),
     ];
 
-    fn zip_of(members: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(super) fn zip_of(members: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = io::Cursor::new(Vec::new());
         let mut writer = zip::ZipWriter::new(&mut out);
         for (name, bytes) in members {
@@ -827,7 +921,7 @@ mod tests {
     }
 
     /// File names and bytes, as the Download holds them.
-    type Download = Vec<(String, Vec<u8>)>;
+    pub(super) type Download = Vec<(String, Vec<u8>)>;
 
     /// What a run gave: the files made and the reasons of the archives left unread.
     #[derive(Debug, PartialEq, Eq)]
@@ -843,7 +937,7 @@ mod tests {
         }
     }
 
-    fn lay_out(dir: &Path, download: &Download) -> Vec<DownloadFile> {
+    pub(super) fn lay_out(dir: &Path, download: &Download) -> Vec<DownloadFile> {
         download
             .iter()
             .map(|(name, bytes)| {
@@ -1224,7 +1318,7 @@ mod tests {
     const LARGE_CRC: u32 = 0xc544_b974;
 
     /// The CRC-32 that zip and RAR use.
-    fn crc32(bytes: &[u8]) -> u32 {
+    pub(super) fn crc32(bytes: &[u8]) -> u32 {
         !bytes.iter().fold(u32::MAX, |crc, byte| {
             (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
                 (crc >> 1) ^ (0xedb8_8320 * (crc & 1))
@@ -1233,7 +1327,7 @@ mod tests {
     }
 
     /// A RAR 4 header, its CRC-16 (CRC-32's low half) filled in.
-    fn rar4_block(kind: u8, flags: u16, fields: &[u8]) -> Vec<u8> {
+    pub(super) fn rar4_block(kind: u8, flags: u16, fields: &[u8]) -> Vec<u8> {
         let size = u16::try_from(7 + fields.len()).unwrap();
         let mut block = vec![0, 0, kind];
         block.extend(flags.to_le_bytes());
@@ -1245,7 +1339,7 @@ mod tests {
     }
 
     /// A stored RAR 4 archive of these members; a damaged one has a wrong CRC.
-    fn rar4_of(members: &[(&str, &[u8], bool)]) -> Vec<u8> {
+    pub(super) fn rar4_of(members: &[(&str, &[u8], bool)]) -> Vec<u8> {
         let mut archive = b"Rar!\x1a\x07\x00".to_vec();
         archive.extend(rar4_block(0x73, 0, &[0; 6]));
         for (name, bytes, damaged) in members {
@@ -1269,7 +1363,7 @@ mod tests {
     }
 
     /// A stored zip whose central directory declares `declared` bytes for each member.
-    fn zip_declaring(members: &[(&str, u64)]) -> Vec<u8> {
+    pub(super) fn zip_declaring(members: &[(&str, u64)]) -> Vec<u8> {
         let data = b"abcd";
         let crc = crc32(data);
         let (mut out, mut central) = (Vec::new(), Vec::new());
@@ -1367,10 +1461,13 @@ mod tests {
     fn both_levels_share_one_limit() {
         let dir = tempfile::tempdir().unwrap();
         let files = lay_out(dir.path(), &vec![("film.rar".to_owned(), RAR.to_vec())]);
-        let mut room = VIDEO.len() as u64;
-        let first = unpack_level(&dir.path().join("a"), &files, &mut room, free_bytes).unwrap();
-        assert_eq!((first.made.len(), room), (1, 0), "takes what is left");
-        let second = unpack_level(&dir.path().join("b"), &files, &mut room, free_bytes).unwrap();
+        let mut left = Left {
+            bytes: VIDEO.len() as u64,
+            entries: MAX_ENTRIES,
+        };
+        let first = unpack_level(&dir.path().join("a"), &files, &mut left, free_bytes).unwrap();
+        assert_eq!((first.made.len(), left.bytes), (1, 0), "takes what is left");
+        let second = unpack_level(&dir.path().join("b"), &files, &mut left, free_bytes).unwrap();
         assert_eq!(
             (second.made.len(), second.unread.len()),
             (0, 1),
@@ -1421,7 +1518,7 @@ mod tests {
             std::os::unix::fs::symlink(dir.path().join(&name), folder.join(&name)).unwrap();
         }
         assert!(matches!(
-            open_rar(&first),
+            open_rar(&first, &mut { MAX_ENTRIES }),
             Err(Extract::Unread(why)) if why == "volume 2 of the set is a symlink out of its folder"
         ));
     }
@@ -1431,7 +1528,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("film.rar");
         std::fs::write(&path, RAR).unwrap();
-        let Ok(Some(mut set)) = open_rar(&path) else {
+        let Ok(Some(mut set)) = open_rar(&path, &mut { MAX_ENTRIES }) else {
             panic!("not opened");
         };
         let mut full = [0u8; 10];
@@ -1530,7 +1627,7 @@ mod tests {
         ] {
             let path = dir.path().join("film.rar");
             sparse(&path, archive);
-            let Ok(Some(mut set)) = open_rar(&path) else {
+            let Ok(Some(mut set)) = open_rar(&path, &mut { MAX_ENTRIES }) else {
                 panic!("{format}: not opened");
             };
             let [member] = &set.members[..] else {

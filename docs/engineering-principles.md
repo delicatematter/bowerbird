@@ -55,7 +55,7 @@ Everything Bowerbird needs to run is compiled into one file.
 
 Input from a site, a file or a stranger is checked before it is used.
 
-- **Means:** An archive that claims more than ten times its own size is refused. A key is never sent on to another host by a redirect. CI never runs code from a fork.
+- **Means:** An archive that claims more than twice its own size is refused. A key is never sent on to another host by a redirect. CI never runs code from a fork.
 - **Not:** A size, path or link taken at its word. A stranger's text followed as an instruction. A defense against an attack that cannot happen.
 
 ## E9. Our own work, safe to publish
