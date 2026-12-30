@@ -5,8 +5,10 @@ import { ErrorBox, Loading, useLoad } from "./common";
 import { download } from "./download";
 import type { WebhookKeyGetOutput } from "./types";
 
+export const useWebhookKey = () => useLoad("webhook_key_get", () => call<WebhookKeyGetOutput>("webhook_key_get", {}));
+
 export function WebhookKey() {
-  const key = useLoad("webhook_key_get", () => call<WebhookKeyGetOutput>("webhook_key_get", {}));
+  const key = useWebhookKey();
   if (key.status === "loading") return <Loading />;
   if (key.status === "failed") return <ErrorBox error={key.error} />;
   const { jwk, pem } = key.value;

@@ -20,14 +20,16 @@ const TEXTS = [
   ["Feedback", "feedback"],
 ] as const;
 
-export function FeedbackSent() {
-  const list = usePagedList<Report, FeedbackListOutput>({
+export const useFeedbackSent = () =>
+  usePagedList<Report, FeedbackListOutput>({
     key: "feedback_list",
     page: PAGE,
     read: (offset, limit) => call<FeedbackListOutput>("feedback_list", { offset, limit }),
     rereadOn: (change) => change.kind === "nudge" && change.nudge.name === "feedback",
     idOf: (report) => report.id,
   });
+
+export function FeedbackSent({ list }: { list: ReturnType<typeof useFeedbackSent> }) {
   if (!list.items) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
   if (list.items.length === 0) return <Empty title="No reports sent" />;
   const stated = list.items.some((report) => report.unconfirmed);

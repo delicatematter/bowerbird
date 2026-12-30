@@ -60,6 +60,8 @@ export function Wants() {
   const clearAll = clearTo({ name: "", shown: "open", sort });
   const wants = list.items ?? [];
   const total = list.total;
+  // Filters and chips are not drawn before the tabs over them.
+  const topDrawn = !!counts || !!list.error;
   // With no Want at all there is nothing to filter or sort.
   const none = !name && !!counts?.by_state.every((row) => row.wants === 0);
 
@@ -70,13 +72,13 @@ export function Wants() {
         summary={counts && total !== undefined && headCount(total, !!name || !!missing, tabOf(counts, none ? "all" : shown))}
         tabs={counts && !none && <StateCounts counts={counts} shown={shown} onShow={show} />}
       />
-      {!none && (
+      {topDrawn && !none && (
         <FilterBar>
           <TextFilter label="Filter by name" value={name} onChange={(next) => redirect(addressOf({ ...filter, name: next }))} />
           <Choice label="Sort" value={sort} options={SORTS} onChange={(next: WantSort) => redirect(addressOf({ ...filter, sort: next }))} />
         </FilterBar>
       )}
-      <FilterChips chips={chips} />
+      {topDrawn && <FilterChips chips={chips} />}
       {list.error && <ErrorBox error={list.error} />}
       {!list.error &&
         total === 0 &&

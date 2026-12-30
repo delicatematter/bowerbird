@@ -65,9 +65,14 @@ function hardErrorWords({ kind, warning_ids, missing, client, trackers }: HardEr
 const changed = (change: LiveMessage) =>
   change.kind === "event" && (change.event.name.startsWith("warning.") || change.event.name === "config.updated");
 
+const useInfo = () => useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), changed);
+
+/** Whether the hard errors are still being read. */
+export const useHardErrorsLoading = () => useInfo().status === "loading";
+
 /** Undefined until read. */
 function useHardErrors(): HardError[] | undefined {
-  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), changed);
+  const info = useInfo();
   return info.status === "ready" ? info.value.hard_errors : undefined;
 }
 

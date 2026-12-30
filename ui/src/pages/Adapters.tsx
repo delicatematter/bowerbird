@@ -6,15 +6,15 @@ import { ButtonPrimary } from "../button";
 import { Help } from "../help";
 import { BinButton } from "../bin";
 import { ListHead } from "../page-head";
-import { ErrorBox, ItemTrouble, Loading, toOperationError } from "../common";
+import { anyLoading, ErrorBox, ItemTrouble, Loading, toOperationError } from "../common";
 import { FieldKey } from "../fields";
 import { Dialog } from "../form";
 import { saveSettings } from "../settings-save";
 import { Named, TrackerNames, namesOf, useAdapterList, useTrackerList } from "../tracker-names";
 import type { AdapterContractOutput, Item, ListedAdapter, OperationError, ShippedAdapter } from "../types";
 import { adapterCheckWords, adapterSavedWords, pillClass } from "../words";
-import { RemoveItem } from "./SettingsBlocks";
-import { ADAPTERS_LIST, Trackers, trackerPage, useConfigList } from "./Trackers";
+import { RemoveItem, useSettings } from "./SettingsBlocks";
+import { ADAPTERS_LIST, Trackers, TrackersHead, trackerPage, useConfigList, useFeeds } from "./Trackers";
 import { ProwlarrConnection } from "./ProwlarrConnection";
 import { AgentInstructions } from "../agent-instructions";
 import { adapterPage } from "./AdapterPage";
@@ -24,6 +24,14 @@ import { TableRow } from "../table-row";
 
 /** Settings > Trackers: the Trackers, then the Adapters under their own headline. */
 export function TrackersAndAdapters() {
+  if (anyLoading(useTrackerList(), useAdapterList(), useConfigList("tracker"), useConfigList("adapter"), useFeeds(), useSettings())) {
+    return (
+      <section>
+        <TrackersHead />
+        <Loading />
+      </section>
+    );
+  }
   return (
     <>
       <Trackers />
@@ -65,14 +73,7 @@ export function Adapters() {
   if (trackerList.status === "failed") return <ErrorBox error={trackerList.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
   if (trackers.status === "failed") return <ErrorBox error={trackers.error} />;
-  if (adapterList.status !== "ready" || trackerList.status !== "ready" || configured.status !== "ready" || trackers.status !== "ready") {
-    return (
-      <Anchored drawn={false}>
-        {head}
-        <Loading />
-      </Anchored>
-    );
-  }
+  if (adapterList.status !== "ready" || trackerList.status !== "ready" || configured.status !== "ready" || trackers.status !== "ready") return <Loading />;
   const { adapters } = adapterList.value;
   const names = namesOf(trackerList.value, adapterList.value);
   const prowlarrs = new Set((trackers.value.kinds[0]?.items ?? []).filter((tracker) => throughProwlarr(tracker.item)).map((tracker) => tracker.id));
@@ -83,7 +84,7 @@ export function Adapters() {
   // A width with no column still takes room: with none of the three, only Name and the bin are left.
   const widths = Object.values(columns).some(Boolean) ? ADAPTER_COLUMNS.widths : ADAPTER_COLUMNS.widths.slice(0, 2);
   return (
-    <Anchored drawn>
+    <Anchored>
       {head}
       <ColumnTable columns={{ ...ADAPTER_COLUMNS, widths }} className="stack config-rows">
         <thead>
@@ -109,12 +110,12 @@ export function Adapters() {
   );
 }
 
-/** The section scrolls into view once its rows are drawn when the address names it. */
-function Anchored({ drawn, children }: { drawn: boolean; children: React.ReactNode }) {
+/** The section scrolls into view when the address names it. */
+function Anchored({ children }: { children: React.ReactNode }) {
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (drawn && location.hash === "#adapters") section.current?.scrollIntoView();
-  }, [drawn]);
+    if (location.hash === "#adapters") section.current?.scrollIntoView();
+  }, []);
   return (
     <section id="adapters" ref={section}>
       {children}
