@@ -8,7 +8,7 @@ import type { TokenScope } from "./types";
 /** What each allows, in the server's order, which every list of a token's scopes keeps. */
 const SCOPES: Record<TokenScope, string> = {
   read: "See the library, settings and activity",
-  request: "Ask for titles, pick releases, cancel",
+  request: "Ask for titles, pick releases, cancel downloads",
   manage: "Change settings and trackers, move files",
   delete: "Delete files from the library",
   metrics: "Read the metrics for Prometheus",

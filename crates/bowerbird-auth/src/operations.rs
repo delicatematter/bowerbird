@@ -499,6 +499,10 @@ pub struct TokenSetInput {
     pub token_id: TokenId,
     /// Everything it may do from now on, at least one.
     pub scopes: BTreeSet<TokenScope>,
+    /// The scopes as you read them: only what differs from these changes, so a change made
+    /// since stays.
+    #[serde(default)]
+    pub was: Option<BTreeSet<TokenScope>>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -530,11 +534,14 @@ impl Operation for TokenSet {
     ) -> Result<TokenSetOutput, OperationError> {
         by_a_person(&context, "change a token")?;
         some_scope(&input.scopes)?;
+        let now = self.auth.now();
         let (token, logged) = self
             .auth
             .store()
             .call(move |connection| {
-                token::set_scopes(connection, &input.token_id, &input.scopes, &context.caller)
+                let was = input.was.as_ref();
+                let by = &context.caller;
+                token::set_scopes(connection, &input.token_id, &input.scopes, was, by, now)
             })
             .await?;
         let Some(logged) = logged else {

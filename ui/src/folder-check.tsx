@@ -11,6 +11,9 @@ import { shownError } from "./words";
 /** How long typing rests before the folder is checked. */
 const PAUSE = 400;
 
+/** The longest a page is held back for them: a mount that hangs never answers. */
+const FIRST_ANSWERS = 2000;
+
 /** A check's answer, or `failed` when the call itself failed and nothing was learned about the folder. */
 export type Check = MediaPathCheckOutput & { failed?: boolean };
 
@@ -57,8 +60,10 @@ export function useFolderCheck(folders: string[], edited: Edited, idAt: (folder:
       answered({ folder: false, failed: true, copies: false, error: shownError(toOperationError(error).message) }),
     );
   };
+  // Those it opened with are asked at once: nobody typed them.
+  const opened = useRef({ keys, folders });
   useEffect(() => {
-    const timer = setTimeout(() => folders.forEach(check), PAUSE);
+    const timer = setTimeout(() => folders.forEach(check), keys === opened.current.keys ? 0 : PAUSE);
     return () => clearTimeout(timer);
   }, [keys]);
   // Made on the host meanwhile, a folder that was not there is found once the person is back.
@@ -67,6 +72,13 @@ export function useFolderCheck(folders: string[], edited: Edited, idAt: (folder:
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [keys]);
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), FIRST_ANSWERS);
+    return () => clearTimeout(timer);
+  }, []);
+  /** Before the first answer about each folder it opened with: a page is drawn after it, so a refusal's line moves nothing (D10). */
+  const waits = !late && opened.current.folders.some((folder) => folder !== "" && !checks[folder]);
   /** Asks about each afresh, whatever it answered before. */
   const recheck = async (all: string[]): Promise<Record<string, Check>> => {
     const answers = await Promise.all(
@@ -80,7 +92,7 @@ export function useFolderCheck(folders: string[], edited: Edited, idAt: (folder:
   };
   /** Whether files would be copied into the folder; absent until that is known. */
   const copiesInto = (folder: string) => copied[keyOf(folder)];
-  return { checks, fresh, check, recheck, copiesInto };
+  return { checks, fresh, check, recheck, copiesInto, waits };
 }
 
 /** A folder's mark, after its field: the spinner while it is checked, then a check, or a cross. */

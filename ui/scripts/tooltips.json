@@ -106,7 +106,7 @@
   "settings: auth.password.enabled": "Sign in with an email and password.",
   "settings: auth.password.hourly_tries": "Password sign-ins an hour, for everyone together.",
   "settings: auth.password.tries": "Password sign-ins a minute, for everyone together.",
-  "settings: auth.token_lifetime": "How long an agent stays signed in after MCP login.",
+  "settings: auth.token_lifetime": "How long a new token lasts.",
   "settings: cleanup.auto_approve": "Approving what is marked, with no person.",
   "settings: cleanup.auto_approve.after": "How long after its mark.",
   "settings: cleanup.auto_approve.enabled": "Approve what is marked, with no person.",

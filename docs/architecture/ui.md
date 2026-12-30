@@ -300,7 +300,8 @@ The search is never narrower than its placeholder. A long account name gives way
 **Chose:** a page whose blocks read for themselves names those reads in `anyLoading` and shows its head and Loading until all have answered. The blocks then draw from the kept values, in one go. A read that failed counts as answered, so its block says why. The menu waits for the hard errors in the same way, and the fonts are fetched with the page.
 **Over:** each block with its own Loading; empty room kept for each.
 **Because:** a block that came late pushed down what a person was reading. The height of a block is not known before its read. All these reads are answered from Bowerbird's own store, so the slowest of them costs little.
-**Not waited for:** what asks the disk or another server, such as a connection's test or a download folder's check. Its answer goes into the block that is there.
+**The disk too:** Settings > Storage and setup's Media paths also wait for the first check of each folder in the table, as a refusal adds a line to its row. They wait 2 seconds at most, because a mount that hangs never answers.
+**Not waited for:** what asks another server, such as a connection's test. Its answer goes into the block that is there.
 
 ### A dialog opens once what it shows is read
 **Chose:** with `loading` set, `Dialog` shows only the backdrop and a Loading line. It opens whole when its reads answer.

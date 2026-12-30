@@ -16,7 +16,7 @@ import { STATES } from "./states";
 import { byDay, startsAt } from "./task-days";
 import { stripOf } from "./task-strip";
 import type { Task, TaskListOutput, TasksWaiting } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, CANCELING_LABEL, KEEP_LABEL, SEARCHING, TASK_WORDS, cancelAllWords, cancelTaskWords, changeWords, clockLabel, countOf, shownError, taskRefusalWords } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, CANCELING_LABEL, KEEP_LABEL, SEARCHING, TASK_WORDS, cancelAllWords, cancelTaskWords, changeWords, clockLabel, countOf, shownError, taskRefusalWords, untitledWords } from "./words";
 
 /** A saved Automation ends the webhooks it no longer sends. */
 const tasksChanged = (change: LiveMessage) => configApplied(change) || (change.kind === "nudge" && change.nudge.name === "task");
@@ -128,9 +128,8 @@ function Section({ title, tasks }: { title: string; tasks: Task[] }) {
 }
 
 function WaitingHead({ waiting }: { waiting: TasksWaiting }) {
-  const { titles, last, kinds } = waiting;
-  // Scans are of no Title.
-  const parts: ReactNode[] = [titles > 0 && countOf(titles, "title"), last != null && <>last <When at={last} due /></>].filter(Boolean);
+  const { titles, untitled, last, kinds } = waiting;
+  const parts: ReactNode[] = [titles > 0 && countOf(titles, "title"), ...untitledWords(untitled), last != null && <>last <When at={last} due /></>].filter(Boolean);
   return (
     <>
       <ListHead

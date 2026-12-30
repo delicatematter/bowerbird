@@ -3,7 +3,7 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import { Page } from "../App";
 import { DraftProvider, FieldEditor, PlainRow, SaveBar, errorLookup, type Access } from "../fields";
 import { PageHead, SettingsGroup } from "../page-head";
-import { ConfigList, Feedback, LetsEncrypt, Server, MediaPaths, MetadataSources, fieldAt } from "../pages/SettingsBlocks";
+import { ConfigList, Feedback, LetsEncrypt, Server, MediaPaths, MetadataSources, fieldAt, useDownloadChecks, useSavedLibrary } from "../pages/SettingsBlocks";
 import { SettingsLayout, SettingsPane } from "../pages/Settings";
 import { useFeedbackSent } from "../pages/FeedbackSent";
 import { Schedules } from "../pages/Schedules";
@@ -97,6 +97,7 @@ function View({ name, from, children }: { name: string; from: string; children: 
 
 export function SettingsSamples() {
   const sent = useFeedbackSent();
+  const folders = useDownloadChecks(useSavedLibrary());
   return (
     <>
       <Section title="Settings" bare>
@@ -129,7 +130,7 @@ export function SettingsSamples() {
         </View>
         <View name="MediaPaths" from="pages/SettingsBlocks.tsx">
           <DraftProvider onSaved={nothing}>
-            <MediaPaths />
+            <MediaPaths folders={folders} />
           </DraftProvider>
         </View>
         <View name="Server, LetsEncrypt" from="pages/SettingsBlocks.tsx">

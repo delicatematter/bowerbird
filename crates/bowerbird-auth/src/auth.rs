@@ -553,9 +553,8 @@ impl Auth {
         let lifetime = lifetime.or_else(|| {
             (!token::metrics_alone(&scopes)).then(|| self.inner.settings.get().token_lifetime)
         });
-        let expires_at = lifetime
-            .map(|lifetime| now + lifetime.as_i64())
-            .filter(|expires_at| *expires_at < NEVER);
+        // However long, one with a lifetime is never stored as one that never ends.
+        let expires_at = lifetime.map(|lifetime| (now + lifetime.as_i64()).min(NEVER - 1));
         let new = NewToken {
             id: TokenId::generate(),
             user,

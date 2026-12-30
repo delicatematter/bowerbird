@@ -398,6 +398,9 @@ pub enum Event {
         token: String,
         /// The email of the user it signs in as.
         user: String,
+        /// What it may do; absent when an older build logged it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        scopes: Vec<TokenScope>,
     },
     /// `token_remove` revoked a token.
     #[serde(rename = "token.removed")]
