@@ -120,7 +120,7 @@ function Webhooks() {
       only={["webhook.max_retry_duration"]}
       title="Webhooks"
       after={
-        <PlainRow name="Public key" tip="webhook.key.rotate">
+        <PlainRow name="Public key" tip="webhook.key">
           <WebhookKey />
           <ButtonSecondary
             label="Rotate the webhook signing key"
