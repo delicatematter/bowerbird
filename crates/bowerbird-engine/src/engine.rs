@@ -2341,7 +2341,7 @@ impl Engine {
         }
     }
 
-    /// What the worker does unasked: search Parts that are due, as far as the pacer allows.
+    /// What the worker does unasked: search Parts that are due.
     /// Errors are logged; the next run retries.
     async fn pace(&self) {
         self.search_paced(date::now_seconds()).await;
@@ -2382,8 +2382,12 @@ impl Engine {
         let clock = self.search_clock(&library).await?;
         let (missing, spent) = (self.searchable(&library, &clock)).await?;
         let group = |part: &Part| (part.title_id.clone(), part.season, part.state);
+        let asked: HashSet<_> = (missing.iter())
+            .filter(|w| clock.asked.contains(&w.part.id))
+            .map(|w| group(&w.part))
+            .collect();
         // Each group once, in the order the search pacer hands them out.
-        let mut grouped = HashSet::new();
+        let mut grouped = asked.clone();
         let due: Vec<TitleId> = (missing.iter())
             .filter(|w| grouped.insert(group(&w.part)))
             .map(|w| w.part.title_id.clone())
@@ -2394,6 +2398,9 @@ impl Engine {
             let start = starts.entry(title_id).or_insert(at);
             *start = (*start).min(at);
         };
+        for (title_id, ..) in asked {
+            sooner(title_id, now);
+        }
         for (title_id, at) in due.into_iter().zip(paced) {
             sooner(title_id, at);
         }
@@ -2810,11 +2817,9 @@ impl Engine {
         }
     }
 
-    /// Parts never searched for real or asked for since.
+    /// Parts asked for since their last search, all now, and those never searched for real, as
+    /// the pacer allows.
     async fn search_due(&self, now: i64) -> Result<(), StoreError> {
-        if !self.inner.search_pacer.lock().await.ready(now) {
-            return Ok(());
-        }
         let library = self.judged_library().await?;
         let clock = self.search_clock(&library).await?;
         // Before pacing, so Parts no Job may start for never spend the searches others could use.
@@ -2825,17 +2830,20 @@ impl Engine {
                 Ok((due, titles))
             })
             .await?;
-        let starts = job_starts(&due, &titles);
-        let taken = (self.inner.search_pacer.lock().await).take(now, starts.len());
-        if !starts.is_empty() {
+        let (asked, unasked): (Vec<_>, Vec<_>) = (job_starts(&due, &titles).into_iter())
+            .partition(|(_, parts)| parts.iter().any(|id| clock.asked.contains(id)));
+        let taken = (self.inner.search_pacer.lock().await).take(now, unasked.len());
+        if !due.is_empty() {
             tracing::debug!(
                 due = due.len(),
-                searches = starts.len(),
+                asked = asked.len(),
+                unasked = unasked.len(),
                 taken,
                 "searching due parts"
             );
         }
-        let starts = (starts.into_iter().take(taken))
+        let starts = (asked.into_iter())
+            .chain(unasked.into_iter().take(taken))
             .map(|(title_id, parts)| (title_id, parts, Asks::Every))
             .collect();
         let started = self.start_jobs(starts, Vec::new()).await?;

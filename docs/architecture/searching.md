@@ -69,15 +69,15 @@ A season turned on searches that season alone. A repeated `title_create` that br
 **Revisit if:** a title nobody asked for should still be upgraded.
 
 ### An ask searches what it brings into the scope at once
-**Chose:** a part that an ask moves to `missing` is marked `PartRecord::asked`. The asks are `title_create` and `title_update`. The worker searches it at the start spacing, whatever its jobs say. The next search job to start for it clears the mark. Parts already in the scope are left alone.
+**Chose:** a part that an ask moves to `missing` is marked `PartRecord::asked`. The asks are `title_create` and `title_update`. When the title is not matched yet, its match marks what it finds missing, unless an import made the want. The worker searches a marked part in its next round, whatever its jobs say. The next search job to start for it clears the mark, and so does a pick or a cancel of its download. Parts already in the scope are left alone.
 **Over:** comparing the ask's time with the last job's; a list of asked parts in memory.
 **Because:** jobs are stamped by the wall clock, so within one second a comparison either misses the ask or searches again and again. A list in memory is lost at a restart. The mark goes when a job starts, not when it searches, so a job that fails at once is still one try per ask. A feed's job does not clear it, since it judges only what the feed offered.
 **Revisit if:** something other than an ask should search a part at once.
 
 ### Starts are spaced, not queued
-**Chose:** the worker starts at most one search a minute for asked parts and parts never searched. The most overdue goes first. The rate limit of each tracker is the backstop.
-**Over:** starting every due part at once and letting the rate limit queue them.
-**Because:** hundreds of wants would otherwise burst at every tracker after a restart or an import, and queued requests hold jobs in `searching`.
+**Chose:** the worker starts at most one search a minute for parts never searched that nobody asked for, such as an episode that just came out. An asked part starts at once and spends no turn of the others. The rate limit of each tracker holds both.
+**Over:** one spacing for all, which made the third film a person asked for wait two minutes; starting every due part at once.
+**Because:** a day's new episodes would otherwise burst at every tracker, and queued requests hold jobs in `searching`. A person waits for what they asked for.
 **Revisit if:** one spacing is wrong for every tracker.
 
 ## What is missing is searched once, staggered

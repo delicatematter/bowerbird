@@ -24,8 +24,8 @@ pub struct EngineSettings {
     /// Constant: the longest that wait grows to.
     #[serde(skip)]
     pub match_max_interval_minutes: u64,
-    /// Constant: the least time between two searches for missing parts, so many wants never
-    /// burst at the indexers.
+    /// Constant: the least time between two searches for missing parts nobody asked for, so many
+    /// never burst at the indexers.
     #[serde(skip)]
     pub start_spacing_seconds: u64,
     /// Audio languages to take, each with its points.

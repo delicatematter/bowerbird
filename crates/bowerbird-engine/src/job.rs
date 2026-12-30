@@ -1248,6 +1248,8 @@ pub(crate) fn start_picked(
     for part_id in parts {
         hold(transaction, &id, part_id)?;
         settle(transaction, part_id, PartState::Searching)?;
+        // The pick answers the ask.
+        want::set_asked(transaction, part_id, false)?;
     }
     // A held file keeps its mark until the pick's file is placed (`apply`): a failed pick
     // leaves nothing saying the person chose it. A Part with no file is marked now, until
@@ -3406,11 +3408,16 @@ pub(crate) fn ask_cancel(
         by,
         pick: None,
     });
-    // A canceled pick is no longer the person's choice: what comes next is theirs to ask.
-    // Only a Part with no file carries the pick's mark; a held file keeps its own.
+    let parts = get(connection, job_id)?.job.part_ids;
+    // What comes next is the person's to ask (BEHAVIORS.md 5.15), also when a Feed brought the
+    // Download before the Part's own search.
+    for part_id in &parts {
+        want::set_asked(connection, part_id, false)?;
+    }
+    // A canceled pick is no longer the person's choice. Only a Part with no file carries the
+    // pick's mark; a held file keeps its own.
     if record.picked {
         record.picked = false;
-        let parts = get(connection, job_id)?.job.part_ids;
         want::set_picked(connection, &fileless(connection, &parts)?, false)?;
     }
     write(connection, &record)?;

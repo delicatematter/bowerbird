@@ -107,7 +107,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ### The next search is foreseen at each read
 **Chose:** `Engine::search_starts` runs the search pacer forward, and reads when the queued staggered searches start (`missing_starts`), from now on each `title_list_wanted` and `title_read`. A season of one state counts as one search. It judges the held files of open wants, and of done ones for a file off target.
 **Over:** the time a part becomes due; a stored schedule.
-**Because:** at one search a minute a queue of hundreds takes hours, so a due time alone reads "now" long before the search. A stored time goes stale with every search and setting.
+**Because:** what nobody asked for starts at one search a minute, so a queue of hundreds takes hours and a due time alone reads "now" long before the search. A stored time goes stale with every search and setting.
 **Revisit if:** the Wants page gets slow, or a tracker without a feed is common.
 
 ## Reads over the whole library
