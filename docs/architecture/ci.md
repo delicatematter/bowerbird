@@ -225,17 +225,17 @@ The workflows run in the old image until the second one merges. ci.yml then only
 
 | Pull request | Waits | Merged by |
 |---|---|---|
-| cargo minor and patch; pnpm minor and patch; each major alone | until its releases are 7 days old | Renovate, once green |
-| A fix for a known vulnerability | no | Renovate, once green |
+| cargo minor and patch; pnpm minor and patch; each major alone | until its releases are 7 days old | GitHub's auto-merge, once green |
+| A fix for a known vulnerability | no | GitHub's auto-merge, once green |
 | The CI image's inputs, all in one (actions, toolchain, base, tools, pnpm) | no | an agent, after it updates the sha256s in install.sh; it then [pins the new image](#a-change-to-the-image-takes-two-pull-requests) |
 | Lock files, on the first of each month | no | an agent, after it reads the diff and looks up versions younger than 7 days |
 
-- Renovate squash-merges on a later run, once the checks are green and nobody else has pushed to the branch ([AGENTS.md](../../AGENTS.md)). If someone has, an agent merges it.
+- Renovate turns on auto-merge when it opens or updates a pull request, so GitHub squash-merges it as soon as the two required checks pass. If that failed, Renovate's next run merges a green one itself.
 - When a run is red, ci.yml's `retry` job adds the `rebase` label. Renovate's next run then rebuilds the branch on current main.
 - `retry` labels only a branch whose newest commit is Renovate's, because a rebase drops other people's commits. It never labels the CI image's.
 
-**Over:** Dependabot, which cannot group the CI image's inputs or read install.sh; GitHub's auto-merge (`platformAutomerge`), which waits only for the two required checks, while Renovate waits for every check on the commit; an agent merging every pull request; a weekly window; running a failed run again, which tests the old commit without main's fixes.
-**Because:** groups keep the queue short, and the tests catch an update that breaks the build. A hijacked release is usually found within days, so most updates wait 7. Renovate cannot hold back what a lock file refresh brings in, so an agent reads that one. Renovate counts every check on a commit, so only a new commit clears a failure. Its default of two pull requests an hour would hold some back for days, so that limit is off.
+**Over:** Dependabot, which cannot group the CI image's inputs or read install.sh; Renovate merging on its next run (`platformAutomerge: false`), which leaves a green pull request open for a day, and longer when that run updates the branch; an agent merging every pull request; a weekly window; running a failed run again, which tests the old commit without main's fixes.
+**Because:** groups keep the queue short, and the tests catch an update that breaks the build. A hijacked release is usually found within days, so most updates wait 7. Renovate cannot hold back what a lock file refresh brings in, so an agent reads that one. The two required checks test every update that merges by itself. Its default of two pull requests an hour would hold some back for days, so that limit is off.
 **Revisit if:** an update that passed CI breaks the running product.
 
 ### Known vulnerabilities are checked in CI and daily
