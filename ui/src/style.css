@@ -4872,7 +4872,12 @@ select {
   display: none;
 }
 
+.list-row:has(> .field-error) {
+  flex-wrap: wrap;
+}
+
 .list-row > .field-error {
+  flex-basis: 100%;
   white-space: normal;
 }
 

@@ -100,6 +100,17 @@ pub(crate) fn joint_check() -> JointCheck {
                     "fill in this or allowed_domains, or nobody can sign in with OIDC",
                 );
             }
+            if touched {
+                let public = after.oidc.iter().flat_map(|oidc| oidc.public_domains());
+                for (index, domain) in public {
+                    refuse(
+                        &format!("auth.oidc.allowed_domains.{index}"),
+                        &format!(
+                            "Anyone can get an email at {domain}. List people in allowed_emails."
+                        ),
+                    );
+                }
+            }
             match save.caller {
                 Caller::OidcUser(_) if oidc_off => refuse(
                     OIDC_KEY,
@@ -536,6 +547,57 @@ mod tests {
         (answer["errors"].as_array().expect("errors").iter())
             .map(|error| error["field"].as_str().expect("field").to_owned())
             .collect()
+    }
+
+    /// A save refuses a public mail domain in any spelling. One an older build stored still
+    /// starts, lets nobody in and refuses no save about something else.
+    #[tokio::test]
+    async fn a_public_mail_domain_lets_nobody_in() {
+        let person = Caller::User(UserId::generate());
+        let domains = |list: Value| json!({"values": {"auth.oidc.allowed_domains": list}});
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = with_settings(dir.path(), OIDC).expect("starts");
+        let mixed = domains(json!(["example.com", " GMail.com ", "example.org"]));
+        assert_eq!(
+            planned(&app, &person, mixed).await,
+            ["auth.oidc.allowed_domains.1"]
+        );
+        drop(app);
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let stored = OIDC.replace("example.com']", "gmail.com']");
+        let app = with_settings(dir.path(), &stored).expect("starts with a public domain");
+        assert!(app.auth.oidc_allows_no_one());
+        let other = json!({"values": {"server.log_level": "debug"}});
+        assert_eq!(planned(&app, &person, other).await, [""; 0]);
+    }
+
+    /// Each way an email reaches the log: signing in, and a call refused about it.
+    #[tokio::test]
+    async fn no_log_line_holds_an_email() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = with_settings(dir.path(), OIDC).expect("starts");
+        let logs = crate::logs::Logs::capture();
+        let user = ada(&app).await;
+        assert!(password_signs_in(&app).await);
+        let person = Caller::User(user.clone());
+        let known = json!({"email": "ada@example.com", "password": PASSWORD});
+        for (name, input) in [
+            ("user_add", known),
+            ("user_add", json!({"email": "ada at example.com"})),
+            (
+                "user_set",
+                json!({"email": "bob@example.com", "display_name": "Bob"}),
+            ),
+            ("user_remove", json!({"email": "bob@example.com"})),
+        ] {
+            let answer = call(&app, &person, name, input).await;
+            assert!(answer["refused"].is_string(), "{name}: {answer}");
+        }
+        let logged = logs.finish();
+        assert_eq!(logged.matches(" failed").count(), 4, "{logged}");
+        assert!(logged.contains(user.as_str()), "{logged}");
+        assert!(!logged.contains("example.com"), "{logged}");
     }
 
     /// As for users: a Token names neither who vouches for them nor whom they may be. A

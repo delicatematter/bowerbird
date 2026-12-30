@@ -89,6 +89,11 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Because:** BEHAVIORS.md 9.2. One key for both methods lets the same person sign in either way.
 **Revisit if:** a provider gives its users no stable, verified email.
 
+### The log names a user by id
+**Chose:** a log line has the user's id, and an error that may be logged leaves the email out. `AuthError::NotAllowed` shows it to the person signing in, and its log line does not.
+**Over:** the email.
+**Because:** a log gets shared when someone asks for help.
+
 ### The last user stays
 **Chose:** `user_remove` refuses the last user.
 **Over:** letting them go, so setup shows again.
@@ -102,11 +107,11 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Because:** a minimum length stops one-word passwords like "root". Argon2id and the two limits below make guessing slow.
 **Revisit if:** sign-in has to face the internet.
 
-### A new password needs only a session
-**Chose:** `user_set` takes the new `password` without the current one. The page signs in again with the new password, because the change also ends its own session.
-**Over:** a second box for the current password.
-**Because:** it works like every other password field. A token still cannot do it.
-**Revisit if:** browsers left signed in become a real risk.
+### A new password needs the current one
+**Chose:** `user_set` takes a new `password` only with the right `current_password`, which counts as a sign-in try. A user with no password yet sets one without it. The page signs in again with the new password, because the change also ends its own session.
+**Over:** a session alone.
+**Because:** only the person who knows a password changes it. The limits on tries hold wherever a password is checked.
+**Given up:** a person who signs in through OIDC and forgot their password cannot set a new one.
 
 ### A new password ends every other way in
 **Chose:** a password change ends all of the user's sessions and revokes all of their tokens, each logged as `token.removed`. The agents log in again. A token with `metrics` alone stays, because it changes nothing.
@@ -144,10 +149,11 @@ Bowerbird is made for a home network where the people trust each other. It is no
 ### OIDC adds its users, by verified email and a list
 **Chose:** the ID token must hold `email` with `email_verified: true`. The email must be in `auth.oidc.allowed_emails`, or its domain in `auth.oidc.allowed_domains`. Then OIDC signs in the user with that email, and adds them when there is none, named by the `name` claim.
 - A save that leaves OIDC on with both lists empty is refused. A start with such older settings goes on, lets nobody in through OIDC, and raises an `oidc_allows_no_one` warning.
+- A save that changes `auth.oidc` refuses a public mail domain (`PUBLIC_DOMAINS`) in `allowed_domains`. A stored one lets nobody in: `domains()` leaves it out, so a start goes on as with an empty list.
 - `user_remove` keeps the email in `removed_user`. OIDC refuses it until `user_add` adds the person again. Without that, a removed person would be back at their next sign-in.
 
 **Over:** linking each `sub` to a user by hand; empty lists that let anyone in; refusing to start.
-**Because:** a public provider such as Google vouches for anyone, so Bowerbird has to hold the gate.
+**Because:** a public provider such as Google vouches for anyone, so Bowerbird has to hold the gate. A public mail domain in the list would open it to everyone.
 **Revisit if:** a private provider's users share no domain and are too many to list.
 
 ### OIDC and Let's Encrypt need `server.public_url`

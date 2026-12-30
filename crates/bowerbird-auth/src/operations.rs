@@ -169,7 +169,7 @@ impl Operation for UserAdd {
             }
             None => None,
         };
-        let message = format!("a user with email {} exists", input.email);
+        let message = "a user with this email exists".to_owned();
         let new = NewUser {
             email: input.email,
             display_name,
@@ -241,6 +241,10 @@ pub struct UserSetInput {
     #[serde(default)]
     #[schemars(length(min = PASSWORD_MIN), extend("writeOnly" = true))]
     pub password: Option<String>,
+    /// The caller's password now. A new `password` needs it, unless they have none yet.
+    #[serde(default)]
+    #[schemars(extend("writeOnly" = true))]
+    pub current_password: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -259,8 +263,8 @@ pub struct UserSet {
 impl Operation for UserSet {
     const NAME: &'static str = "user_set";
     const DESCRIPTION: &'static str = "Change a user's display name, or your own password. Only \
-        a person's session may set a password, never an agent's token. Its current display name \
-        changes nothing: `change` null.";
+        a person's session may set a password, with `current_password`, never an agent's token. \
+        Its current display name changes nothing: `change` null.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = UserSetInput;
     type Output = UserSetOutput;
@@ -292,7 +296,20 @@ impl Operation for UserSet {
                     "only its own user changes a password",
                 ));
             }
-            Some(password) => Some(hash(&self.auth, password).await?),
+            Some(password) => {
+                new_password(&password)?;
+                let current = input.current_password.unwrap_or_default();
+                let matches = (self.auth)
+                    .current_password_matches(user_id.clone(), current)
+                    .await?;
+                if !matches {
+                    return Err(
+                        OperationError::new(ErrorKind::InvalidInput, "Wrong password")
+                            .with_hint("send the current one as current_password"),
+                    );
+                }
+                Some(self.auth.hash_password(password).await?)
+            }
             None => None,
         };
         let caller = context.caller.clone();

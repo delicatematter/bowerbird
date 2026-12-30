@@ -377,12 +377,8 @@ async fn setup(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, ApiEr
         .map(|name| operations::display_name(&name))
         .transpose()?;
     operations::new_password(&input.password)?;
-    let email = input.email.clone();
     match auth.setup(input.email, display_name, input.password).await {
-        Ok(Some(value)) => {
-            tracing::info!(%email, "set up with the first user");
-            Ok(signed_in(value))
-        }
+        Ok(Some(value)) => Ok(signed_in(value)),
         Ok(None) => Err(OperationError::new(ErrorKind::Conflict, "already set up")
             .with_hint("sign in instead")
             .into()),
@@ -399,12 +395,8 @@ struct SignInInput {
 
 async fn sign_in(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, ApiError> {
     let input: SignInInput = body(&bytes)?;
-    let email = input.email.clone();
     match auth.sign_in(input.email, input.password).await {
-        Ok(Some(value)) => {
-            tracing::info!(%email, "signed in");
-            Ok(signed_in(value))
-        }
+        Ok(Some(value)) => Ok(signed_in(value)),
         Ok(None) => {
             // No email: people type their password into it.
             tracing::warn!("sign-in refused");
@@ -484,9 +476,8 @@ async fn oidc_finish(State(auth): State<Auth>, bytes: Bytes) -> Result<Response,
         .finish(&pending, &input.code, auth.now())
         .await
         .map_err(oidc_failed)?;
-    let email = vouched.email.clone();
     let user_id = auth.oidc_user(vouched).await.map_err(oidc_failed)?;
-    tracing::info!(%email, "signed in through OIDC");
+    tracing::info!(user = %user_id, "signed in through OIDC");
     Ok(signed_in(
         auth.start_session(user_id, true).await.map_err(fail)?,
     ))
@@ -494,14 +485,19 @@ async fn oidc_finish(State(auth): State<Auth>, bytes: Bytes) -> Result<Response,
 
 /// A refusal is shown as it is; anything else only in the log.
 fn oidc_failed(error: AuthError) -> ApiError {
-    if let AuthError::Refused(message) = &error {
-        tracing::warn!(message, "OIDC sign-in refused");
-        return ApiError(error.into());
+    match &error {
+        AuthError::Refused(message) => tracing::warn!(message, "OIDC sign-in refused"),
+        AuthError::NotAllowed(_) => {
+            tracing::warn!("OIDC sign-in refused: neither list has the email")
+        }
+        _ => {
+            tracing::error!(%error, "OIDC sign-in failed");
+            return OperationError::new(ErrorKind::Unavailable, "OIDC sign-in failed")
+                .with_hint("the server log says why")
+                .into();
+        }
     }
-    tracing::error!(%error, "OIDC sign-in failed");
-    OperationError::new(ErrorKind::Unavailable, "OIDC sign-in failed")
-        .with_hint("the server log says why")
-        .into()
+    ApiError(error.into())
 }
 
 fn metadata(auth: &Auth, document: impl Fn(&McpLogin) -> serde_json::Value) -> Response {
@@ -1889,7 +1885,7 @@ mod tests {
             .operation(
                 "user_set",
                 &login.session,
-                json!({"password": "new white horse"}),
+                json!({"password": "new white horse", "current_password": "correct horse"}),
             )
             .await;
         assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
@@ -1928,7 +1924,7 @@ mod tests {
             .operation(
                 "user_set",
                 &login.session,
-                json!({"password": "new white horse"}),
+                json!({"password": "new white horse", "current_password": "correct horse"}),
             )
             .await;
         assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
@@ -1981,7 +1977,7 @@ mod tests {
         let value = made.json()["value"].as_str().unwrap().to_owned();
         let scrape = || send(&login.app, "GET", "/metrics", Some(&value), None);
 
-        let password = json!({"password": "new white horse"});
+        let password = json!({"password": "new white horse", "current_password": "correct horse"});
         let changed = login.operation("user_set", &login.session, password).await;
         assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
         let input = json!({"email": ADA, "password": "new white horse"});
@@ -2193,7 +2189,7 @@ mod tests {
         let renamed = json!({"email": "bob@example.com", "display_name": "Bob"});
         let renamed = login.operation("user_set", &login.session, renamed).await;
         assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
-        let own = json!({"email": ADA, "password": "new white horse"});
+        let own = json!({"email": ADA, "password": "new white horse", "current_password": "correct horse"});
         let own = login.operation("user_set", &login.session, own).await;
         assert_eq!(own.status, StatusCode::OK, "{}", own.body);
     }
@@ -2243,6 +2239,54 @@ mod tests {
         send(&app, "POST", SETUP_PATH, None, Some(ten))
             .await
             .session();
+    }
+
+    /// Each wrong one counts as a sign-in try. Who has no password yet sets one without.
+    #[tokio::test]
+    async fn a_new_password_needs_the_current_one() {
+        let issuer = issuer("eve@example.com").await;
+        let url = issuer.lock().unwrap().url.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let auth = oidc_auth(&dir, &url).await;
+        let mut registry = Registry::default();
+        crate::register(&mut registry, &auth).unwrap();
+        let app = Router::new()
+            .merge(bowerbird_http::rest::router(Arc::new(registry)))
+            .layer(middleware::from_fn_with_state(auth.clone(), authenticate))
+            .merge(router(auth.clone()));
+        let set = async |session: &str, input: Value| {
+            let path = format!("{}/user_set", bowerbird_http::rest::OPERATIONS_PATH);
+            send(&app, "POST", &path, Some(session), Some(input)).await
+        };
+        let ada = json!({"email": ADA, "password": "correct horse"});
+        let ada = (send(&app, "POST", SETUP_PATH, None, Some(ada)).await).session();
+        let eve = oidc_sign_in(&app, &issuer).await.session();
+        let first = set(&eve, json!({"password": "new white horse"})).await;
+        assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+
+        for (case, input) in [
+            ("none", json!({"password": "new white horse"})),
+            (
+                "a wrong one",
+                json!({"password": "new white horse", "current_password": "new white horse"}),
+            ),
+        ] {
+            let refused = set(&ada, input).await;
+            assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{case}");
+        }
+        let right = json!({"password": "new white horse", "current_password": "correct horse"});
+        let state = send(&app, "GET", SESSION_PATH, Some(&ada), None).await;
+        assert_eq!(state.json()["user"]["email"], json!(ADA), "still signed in");
+        for _ in 2..10 {
+            set(&ada, json!({"password": "new white horse"})).await;
+        }
+        let over = set(&ada, right).await;
+        assert_eq!(
+            over.status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{}",
+            over.body
+        );
     }
 
     /// `user_set` and `user_add` refuse a short one too; a stored short one signs in.
@@ -2301,7 +2345,8 @@ mod tests {
         let token = login.token().await;
         let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
         let ada = json!({"email": ADA});
-        let new_password = json!({"password": "new white horse"});
+        let new_password =
+            json!({"password": "new white horse", "current_password": "correct horse"});
         let own = login.tokens().await[0]["id"].clone();
         for (name, input) in [
             ("user_add", bob.clone()),
@@ -2595,7 +2640,7 @@ mod tests {
             .clone();
         for input in [
             json!({"email": "bob@example.com", "display_name": "Bob"}),
-            json!({"password": "new white horse"}),
+            json!({"password": "new white horse", "current_password": "correct horse"}),
         ] {
             let reply = login.operation("user_set", &login.session, input).await;
             assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
@@ -2774,7 +2819,7 @@ mod tests {
             .operation(
                 "user_set",
                 &login.session,
-                json!({"password": "new white horse"}),
+                json!({"password": "new white horse", "current_password": "correct horse"}),
             )
             .await;
         assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);

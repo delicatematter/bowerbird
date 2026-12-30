@@ -200,6 +200,13 @@ fn app(
         store.clone(),
     )));
     let install = install_id::kept(&folders.state)?;
+    // `app` also runs in plain tests, outside any runtime.
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        runtime.spawn(install_id::renew_monthly(
+            folders.state.clone(),
+            install.clone(),
+        ));
+    }
     let acme = match sources.acme.take() {
         Some(stand_in) => stand_in,
         None => lets_encrypt::Acme::lets_encrypt(timeout)?,

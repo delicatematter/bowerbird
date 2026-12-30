@@ -42,6 +42,9 @@ pub enum AuthError {
     /// Shown to the person signing in as it is.
     #[error("{0}")]
     Refused(String),
+    /// Neither OIDC list lets this email in. Shown to the person signing in, never logged.
+    #[error("{0} may not sign in here.")]
+    NotAllowed(Email),
     /// Over `auth.password`'s limits: the seconds until an attempt fits.
     #[error("too many sign-in attempts, try again in {}", duration_words(Duration::from_secs(*.0)))]
     TooMany(u64),
@@ -59,7 +62,9 @@ impl From<AuthError> for OperationError {
             AuthError::Store(error) => error.into(),
             AuthError::Oidc(_) => Self::new(ErrorKind::Unavailable, error.to_string()),
             AuthError::TooMany(_) => Self::new(ErrorKind::Unavailable, error.to_string()),
-            AuthError::Refused(_) => Self::new(ErrorKind::Forbidden, error.to_string()),
+            AuthError::Refused(_) | AuthError::NotAllowed(_) => {
+                Self::new(ErrorKind::Forbidden, error.to_string())
+            }
             _ => Self::new(ErrorKind::Internal, error.to_string()),
         }
     }
@@ -333,11 +338,7 @@ impl Auth {
         password: String,
     ) -> Result<Option<TokenValue>, AuthError> {
         self.passwords_on()?;
-        (self.inner.sign_in_limit)
-            .take(&self.inner.settings.get().password, Instant::now())
-            .map_err(|wait| {
-                AuthError::TooMany(wait.as_secs() + u64::from(wait.subsec_nanos() > 0))
-            })?;
+        self.take_try()?;
         let stored = self
             .store()
             .call(move |connection| user::password(connection, &email))
@@ -348,9 +349,37 @@ impl Auth {
         };
         let matches = self.password_matches(password, hash).await?;
         match user_id {
-            Some(user_id) if matches => Ok(Some(self.start_session(user_id, false).await?)),
+            Some(user_id) if matches => {
+                tracing::info!(user = %user_id, "signed in");
+                Ok(Some(self.start_session(user_id, false).await?))
+            }
             _ => Ok(None),
         }
+    }
+
+    /// Counts one password about to be checked, or refuses it over the limits.
+    fn take_try(&self) -> Result<(), AuthError> {
+        (self.inner.sign_in_limit)
+            .take(&self.inner.settings.get().password, Instant::now())
+            .map_err(|wait| AuthError::TooMany(wait.as_secs() + u64::from(wait.subsec_nanos() > 0)))
+    }
+
+    /// Whether `current` is the user's password, or they have none yet. Counts as a sign-in
+    /// try.
+    pub(crate) async fn current_password_matches(
+        &self,
+        user_id: UserId,
+        current: String,
+    ) -> Result<bool, AuthError> {
+        let stored = self
+            .store()
+            .look_up(move |connection| user::password_hash(connection, &user_id))
+            .await?;
+        if stored.is_none() {
+            return Ok(true);
+        }
+        self.take_try()?;
+        self.password_matches(current, stored).await
     }
 
     /// Creates the first user and signs them in; `None` once any user exists. Without a
@@ -388,6 +417,7 @@ impl Auth {
         let Some(user) = added else {
             return Ok(None);
         };
+        tracing::info!(user = %user.id, "set up with the first user");
         Ok(Some(self.start_session(user.id, false).await?))
     }
 
@@ -404,7 +434,6 @@ impl Auth {
                 if user::was_removed(&transaction, &vouched.email)? {
                     return Ok(None);
                 }
-                tracing::info!(email = %vouched.email, "adding a user at their first OIDC sign-in");
                 let new = NewUser {
                     email: vouched.email,
                     display_name: vouched
@@ -415,6 +444,7 @@ impl Auth {
                     password_hash: None,
                 };
                 let user = user::add(&transaction, new)?;
+                tracing::info!(user = %user.id, "adding a user at their first OIDC sign-in");
                 let logged = event_log::append(
                     &transaction,
                     &Event::UserAdded {

@@ -186,7 +186,8 @@ pub struct OidcSettings {
     pub allowed_emails: Vec<String>,
     /// The domains whose emails may all sign in.
     ///
-    /// Like `example.com`. A public one, such as `gmail.com`, lets in anyone with an account there.
+    /// Like `example.com`. A public one, such as `gmail.com`, is refused: anyone can get an email
+    /// there.
     #[serde(default)]
     #[schemars(example = ["example.com"])]
     pub allowed_domains: Vec<String>,
@@ -205,11 +206,21 @@ impl OidcSettings {
             .collect()
     }
 
-    /// `allowed_domains` as sign-in compares them.
+    /// `allowed_domains` as sign-in compares them. A public one, stored by an older build, lets
+    /// nobody in.
     pub(crate) fn domains(&self) -> Vec<String> {
         (self.allowed_domains.iter())
-            .map(|domain| domain.trim().trim_start_matches('@').to_lowercase())
-            .filter(|domain| !domain.is_empty())
+            .map(|domain| compared(domain))
+            .filter(|domain| !domain.is_empty() && !PUBLIC_DOMAINS.contains(&domain.as_str()))
+            .collect()
+    }
+
+    /// The public mail domains in `allowed_domains`, each with its index. A save refuses them.
+    pub fn public_domains(&self) -> Vec<(usize, String)> {
+        (self.allowed_domains.iter())
+            .map(|domain| compared(domain))
+            .enumerate()
+            .filter(|(_, domain)| PUBLIC_DOMAINS.contains(&domain.as_str()))
             .collect()
     }
 
@@ -217,6 +228,30 @@ impl OidcSettings {
     pub fn allows_someone(&self) -> bool {
         !self.emails().is_empty() || !self.domains().is_empty()
     }
+}
+
+/// Anyone can get an email at these.
+const PUBLIC_DOMAINS: [&str; 16] = [
+    "gmail.com",
+    "googlemail.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "yahoo.com",
+    "icloud.com",
+    "me.com",
+    "proton.me",
+    "protonmail.com",
+    "aol.com",
+    "gmx.com",
+    "gmx.net",
+    "mail.com",
+    "yandex.com",
+    "zoho.com",
+];
+
+fn compared(domain: &str) -> String {
+    domain.trim().trim_start_matches('@').to_lowercase()
 }
 
 fn on() -> bool {

@@ -642,7 +642,7 @@ pub(crate) mod tests {
         let password = post(
             &format!("{}/user_set", bowerbird_http::rest::OPERATIONS_PATH),
             &kept,
-            json!({"password": "new white horse"}),
+            json!({"password": "new white horse", "current_password": "media_path"}),
         );
         let (status, body) = send(&router, password).await;
         assert_eq!(status, StatusCode::OK, "{body}");
