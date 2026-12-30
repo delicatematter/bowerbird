@@ -2,6 +2,7 @@
 // Why a value is refused before any save, when a form says so, and which of the server's refusals an edit clears.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fromText } from "../src/draft.ts";
 import { refusalShows, refusalsIn, standing, valueRefusal } from "../src/refusals.ts";
 import { levelRefusals, refusedValue, type Draft } from "../src/tuner.ts";
 import type { Field, SaveFieldError } from "../src/types.ts";
@@ -13,7 +14,8 @@ const field = (key: string, more: Partial<Field> = {}): Field =>
 test("a value is refused by its shape and its bounds", () => {
   const count = field("at_once", { shape: "integer", minimum: 1, maximum: 9 });
   assert.equal(valueRefusal(count, 9), undefined);
-  assert.equal(valueRefusal(count, 10), "a at_once");
+  assert.equal(valueRefusal(count, "x"), "a at_once");
+  assert.notEqual(valueRefusal(count, 10), undefined);
   assert.equal(valueRefusal(field("wait", { shape: "span" }), "abc"), A_NUMBER);
   assert.equal(valueRefusal(field("wait", { shape: "span" }), "6h"), undefined);
   const perDay = field("most", { shape: "size_per" });
@@ -25,6 +27,17 @@ test("a value is refused by its shape and its bounds", () => {
   assert.deepEqual(new Set(refused), new Set([valueRefusal(most, "")]), "one line for each");
   assert.equal(valueRefusal(field("url", { required: true }), ""), REQUIRED);
   assert.equal(valueRefusal(field("url", { nullable: true }), null), undefined);
+});
+
+test("a whole number too large for its key, or to hold exactly, is told the largest it takes", () => {
+  const points = field("points", { shape: "integer", minimum: 1 });
+  const typed = (text: string, one = points) => valueRefusal(one, fromText(one, text));
+  const largest = String(Number.MAX_SAFE_INTEGER);
+  assert.equal(typed(largest), undefined);
+  for (const text of ["9007199254740993", "1".repeat(400)]) assert.ok(typed(text)?.includes(largest), text);
+  assert.ok(typed("-9007199254740993", field("points", { shape: "integer" }))?.includes(`-${largest}`));
+  assert.ok(typed("5000000000", { ...points, maximum: 2147483647 })?.includes("2147483647"));
+  assert.equal(typed("abc"), "a points");
 });
 
 test("a refusal inside a list or a map is keyed at its own row", () => {

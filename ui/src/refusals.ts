@@ -5,17 +5,29 @@ import { at } from "./tree.ts";
 import type { Field, SaveFieldError } from "./types";
 import { A_NUMBER, isFrequency, percentValue, rateBytes, sizePerBytes, REQUIRED, sizeBytes, spanSeconds } from "./words.ts";
 
+/** Why a whole number past what its key holds, or past what a page holds exactly, is refused. */
+export function outOfRange(number: number, { minimum, maximum }: Partial<Pick<Field, "minimum" | "maximum">>): string | undefined {
+  const most = Math.min(maximum ?? Infinity, Number.MAX_SAFE_INTEGER);
+  const least = Math.max(minimum ?? -Infinity, Number.MIN_SAFE_INTEGER);
+  return number > most ? `A whole number, at most ${most}` : number < least ? `A whole number, at least ${least}` : undefined;
+}
+
 /** Why a simple field refuses `value`: what it takes. A value left out follows its default. */
 export function valueRefusal(field: Field, value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (value === null) return field.nullable ? undefined : field.required ? REQUIRED : field.expects;
   // As settings_save refuses it: an emptied required text is missing, not text.
   if (value === "" && field.required && field.shape === "text") return REQUIRED;
+  if (field.shape === "integer") {
+    // Digits too many for a number stay text (`fromText`), and read as Infinity.
+    const range = outOfRange(Number(value), field);
+    if (range) return range;
+  }
   const within = (n: number) => (field.minimum == null || n >= field.minimum) && (field.maximum == null || n <= field.maximum);
   const percent = typeof value === "string" ? percentValue(value) : null;
   const fits =
     field.shape === "integer"
-      ? typeof value === "number" && Number.isInteger(value) && within(value)
+      ? typeof value === "number" && Number.isInteger(value)
       : field.shape === "number"
         ? typeof value === "number" && within(value)
         : field.shape === "choice"

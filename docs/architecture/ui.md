@@ -187,7 +187,7 @@ A list with nothing at all shows no filter, sort or tab. Two pages keep their ta
 
 - Its text comes from one dictionary, `ui/src/hints.ts`, by a setting's whole key, a config key after its kind (`tracker.proxy`), or a short dotted name. An id with no entry draws no mark.
 - A fact the page holds, such as the server's reason, is passed as `text`.
-- The tip opens above or below the row, and closes as the pointer leaves the mark. A control it covers stays in reach.
+- The tip opens above, below or after the row, at the first of them where it hides no text and no control. Where each would hide something, as between the rows of a full panel, it opens below. It closes as the pointer leaves the mark, and a control it covers stays in reach.
 - The mark stays on the line of what it explains, and its name says what that is: "About Hard link on films".
 
 **Over:** a tooltip on any element; a line of help under each field; a field's doc comment as its tip.

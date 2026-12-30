@@ -6,7 +6,7 @@ import { ApiError, call } from "../api";
 import { ErrorBox, ItemTrouble, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, useSettled, whyWords } from "../common";
 import { same } from "../draft";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
-import { refusalsIn, standing } from "../refusals";
+import { outOfRange, refusalsIn, standing } from "../refusals";
 import { FieldError, FieldKey, Input, RequiredMark, SaveBar, UnitInput, stopAt, useLeaveGuard } from "../fields";
 import { GB_PER_HOUR, PERCENT, timeAmount } from "../units";
 import { ButtonSecondary } from "../button";
@@ -280,12 +280,13 @@ function Row(props: { name: string; tip?: string; changed: boolean; /** Its Fiel
 }
 
 /** A whole number, its refusal under it; `signs`, it reads `+200` once left. A half-typed one (`-`) waits for its digits. */
-function NumberBox({ label, value, signs, refused, onChange }: { label: string; value: number; signs?: boolean; refused?: string; onChange: (value: number) => void }) {
+function NumberBox({ label, value, field = {}, signs, refused, onChange }: { label: string; value: number; field?: Partial<Field>; signs?: boolean; refused?: string; onChange: (value: number) => void }) {
   const shown = (n: number) => (signs ? signed(n) : String(n));
   const [text, setText] = useState(shown(value));
   useEffect(() => setText((now) => (Number(now) === value ? now : shown(value))), [value]);
   const whole = (typed: string) => /^[+-]?\d+$/.test(typed.trim());
-  const [known, leave] = useRefusal(whole(text) ? undefined : text.trim() === "" ? REQUIRED : "A whole number", text);
+  const range = whole(text) ? outOfRange(Number(text), field) : undefined;
+  const [known, leave] = useRefusal(whole(text) ? range : text.trim() === "" ? REQUIRED : "A whole number", text);
   const said = known ?? refused;
   return (
     <>
@@ -302,7 +303,7 @@ function NumberBox({ label, value, signs, refused, onChange }: { label: string; 
         }}
         onBlur={(event) => {
           leave(event);
-          if (whole(text)) setText(shown(Number(text)));
+          if (whole(text) && !range) setText(shown(Number(text)));
         }}
       />
       {said && <FieldError>{said}</FieldError>}
@@ -320,12 +321,13 @@ type SectionProps = { draft: Draft; saved: Saved; edit: Edit; refusalAt: Refusal
 export function Scoring({ draft, saved, fields, edit, refusalAt }: SectionProps & { fields: Field[] }) {
   return (
     <SettingsGroup title="Scoring">
-      {(fieldAt(fields, "scoring")?.fields ?? []).filter(({ key }) => key !== WAIT).map(({ key: name }) => {
+      {(fieldAt(fields, "scoring")?.fields ?? []).filter(({ key }) => key !== WAIT).map((field) => {
+        const name = field.key;
         const key = name.slice("scoring.".length);
         const refused = refusalAt(name);
         return (
           <Row key={key} name={name} tip={name} changed={draft.scoring[key] !== saved.draft.scoring[key]}>
-            <NumberBox label={name} signs={!key.endsWith("_threshold")} value={draft.scoring[key]} refused={refused} onChange={(value) => edit((d) => void (d.scoring[key] = value))} />
+            <NumberBox label={name} field={field} signs={!key.endsWith("_threshold")} value={draft.scoring[key]} refused={refused} onChange={(value) => edit((d) => void (d.scoring[key] = value))} />
           </Row>
         );
       })}

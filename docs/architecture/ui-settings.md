@@ -111,7 +111,7 @@ Nothing on a Settings page is written until Save, with two exceptions. A confirm
 **Because:** a value half typed is not wrong yet, and a form should not open full of refusals.
 
 ### A refused value says what its field takes
-**Chose:** one wording from the field, served as its `expects`: "a whole number, at least 0". The page and `settings_save` both use it, and a bound is part of it. It never says "must"; `a_refusal_says_what_its_field_takes` holds that. `settings_save` checks every value against its field before the Rust type parses it. A number field is a text input, so "abc" stays as typed.
+**Chose:** one wording from the field, served as its `expects`: "a whole number, at least 0". The page and `settings_save` both use it, and a bound is part of it. It never says "must"; `a_refusal_says_what_its_field_takes` holds that. `settings_save` checks every value against its field before the Rust type parses it. A number field is a text input, so "abc" stays as typed. A whole number past its 32-bit type, or past what the browser holds exactly, is told that bound alone: "at most 2147483647".
 **Over:** serde's message ("invalid type: string, expected u32"); checks only in the browser.
 **Because:** a Rust type's name tells a person nothing, and an agent should get the words a person sees.
 

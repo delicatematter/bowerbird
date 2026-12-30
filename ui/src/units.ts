@@ -247,6 +247,17 @@ export function storedOf(text: string, unit: Unit): string | undefined {
   return Number.isFinite(number) && number >= 0 && /^[0-9.]+$/.test(typed) ? unit.stored(number) : typed;
 }
 
+/**
+ * Typed text that brings its own unit, as the number and the unit a reload shows: `250MB` in a GB field is 250 in MB.
+ * Null for a bare number, for text that does not read, and for a period the key does not take.
+ */
+export function unitTyped(text: string, unit: Unit): { text: string; unit: Unit } | null {
+  const typed = text.trim();
+  if (unit.number(typed) === null || (unit.key && !unit.menu && !typed.endsWith(`/${unit.key}`))) return null;
+  const own = fittingUnit(typed, unit);
+  return { text: shownNumber(typed, own), unit: own };
+}
+
 /** A value with its unit, as a read-only place writes it: `1.5 hrs`. */
 export const unitWords = (stored: string, unit: Unit) => {
   const shown = shownNumber(stored, unit);

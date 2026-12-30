@@ -4713,6 +4713,7 @@ button.tip-value:active {
   font-weight: 400;
   line-height: 1.45;
   white-space: normal;
+  overflow-wrap: anywhere;
   /* A click on a control under the tip reaches it. */
   pointer-events: none;
 }
