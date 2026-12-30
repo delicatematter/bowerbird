@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakeMetadataSource};
+use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakeMetadataSource, torrent_of_files};
 use bowerbird_core::id::{ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ClientState, DownloadClient as _, DownloadClientKind, DownloadFigures,
@@ -747,21 +747,19 @@ async fn a_download_no_job_holds_is_added_anew_not_taken_as_finished() {
 
             // Back while it is in progress in the other one.
             *chosen.lock().unwrap() = None;
-            let files_read = old.files_calls();
             offered.round().await;
             let kept = if ours { vec![id(1)] } else { vec![] };
             assert_eq!(old.kept_files(), kept, "{case}");
             assert_eq!(old.removed(), kept, "{case}");
             if ours {
-                assert_eq!(offered.part_state().await, PartState::Downloading);
-                let now = old.downloads(&[id(1)]).await.unwrap();
-                assert_eq!(now[0].state, DownloadState::Queued, "{case}: to be checked");
-                // Read only of a Download that is complete, as this one was before the add.
+                let state = offered.part_state().await;
                 assert_eq!(
-                    old.files_calls(),
-                    files_read,
+                    state,
+                    PartState::Downloading,
                     "{case}: not taken as finished"
                 );
+                let now = old.downloads(&[id(1)]).await.unwrap();
+                assert_eq!(now[0].state, DownloadState::Queued, "{case}: to be checked");
             }
         }
     }
@@ -1259,6 +1257,79 @@ async fn a_torrent_file_is_added_only_when_it_is_the_one_listed() {
             );
             let state = offered.part_state().await;
             assert_eq!(state, PartState::Downloading, "{case}");
+        }
+    }
+}
+
+/// A torrent whose file list holds a program, or neither a video nor an archive, is never sent,
+/// and the next Release is tried. What comes beside a video refuses nothing.
+#[tokio::test]
+async fn a_torrent_with_a_program_or_no_video_is_never_added() {
+    let of_files = |files: &[&str]| {
+        let files: Vec<(&str, &[u8])> = files.iter().map(|name| (*name, &b"a"[..])).collect();
+        torrent_of_files("Brasswick", &files, 16_384)
+    };
+    for of in BOTH {
+        for (case, files, taken) in [
+            ("a program", &["a.exe"][..], false),
+            ("a program beside a video", &["a.mkv", "a.lnk"], false),
+            ("no video", &["a.nfo"], false),
+            (
+                "beside a video",
+                &["a.mkv", "a.nfo", "a.srt", "a.jpg"],
+                true,
+            ),
+            ("archives", &["a.rar", "a.r00", "a.sfv"], true),
+        ] {
+            let mut offered = offered(of, World::new(), None).await;
+            let [first, second] = offered.names;
+            let torrent = (first.to_owned(), of_files(files));
+            offered.feed.torrents.lock().unwrap().extend([torrent]);
+            offered.round().await;
+            let refused = offered.refused();
+            if taken {
+                assert_eq!(refused, [], "{of:?}, {case}");
+                assert_eq!(offered.taken(), [first], "{of:?}, {case}");
+                continue;
+            }
+            let refusal = (first.to_owned(), RefusalCause::NotMedia, "not_media".into());
+            assert_eq!(refused, [refusal], "{of:?}, {case}");
+            assert_eq!(offered.taken(), [second], "{of:?}, {case}");
+        }
+    }
+}
+
+/// A magnet's files are known only once its Download runs: refused then, and removed at once.
+/// Files that may be a release's are asked for no more.
+#[tokio::test]
+async fn a_running_magnet_with_a_program_is_removed_once_its_files_are_known() {
+    let file = |name: &str| DownloadFile {
+        path: PathBuf::from("/downloads").join(name),
+        bytes: 1,
+    };
+    for of in BOTH {
+        for (name, refused) in [("a.exe", true), ("a.mkv", false)] {
+            let mut offered = offered(of, World::new(), None).await;
+            let [first, second] = offered.names;
+            offered.round().await;
+            offered.status(DownloadState::Downloading, 0);
+            offered.round().await;
+            assert_eq!(offered.refused(), [], "{of:?}, {name}: not known yet");
+
+            offered.client.set_files(&id(1), vec![file(name)]);
+            offered.round().await;
+            if refused {
+                let refusal = (first.to_owned(), RefusalCause::NotMedia, "not_media".into());
+                assert_eq!(offered.refused(), [refusal], "{of:?}, {name}");
+                assert_eq!(offered.client.removed(), [id(1)], "{of:?}, {name}");
+                offered.round().await;
+                assert_eq!(offered.taken(), [first, second], "{of:?}, {name}");
+                continue;
+            }
+            let asked = offered.client.files_calls();
+            offered.round().await;
+            assert_eq!(offered.client.files_calls(), asked, "{of:?}, {name}");
+            assert_eq!(offered.taken(), [first], "{of:?}, {name}");
         }
     }
 }

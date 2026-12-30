@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{ErrorKind, OperationError, PieceFile, TorrentHashes, TorrentPieces};
-use bowerbird_library::{archive, is_main_video};
+use bowerbird_library::{archive, is_main_video, may_hold_media};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +31,7 @@ const SEED_FOLDERS: &str = ".bowerbird-seed";
 pub(crate) const FILES_DIFFER: &str = "its files differ";
 /// An edge piece is not proved, so with larger ones too much of a held video stays unproved.
 const MAX_PIECE_BYTES: u64 = 16 << 20;
+const NOT_MEDIA: &str = "a program, or no video";
 const LARGE_PIECES: &str = "its pieces are too large";
 const TOO_MUCH: &str = "too much to download";
 const CANNOT_LINK: &str = "its files differ and the held ones cannot be hard linked here";
@@ -248,6 +249,9 @@ pub(crate) fn pair(
     pieces: &TorrentPieces,
     max_download: u64,
 ) -> Result<(Vec<PieceFile>, Partial), &'static str> {
+    if !may_hold_media(listed.iter().map(|file| file.path.as_path())) {
+        return Err(NOT_MEDIA);
+    }
     let is_main = |path: &Path| is_main_video(path) || archive(path).is_some();
     let mut files = Vec::with_capacity(listed.len());
     for file in &listed {
@@ -701,7 +705,7 @@ mod tests {
         let held: Files = &[("a.mkv", 100), ("a.nfo", 5)];
         let two: Files = &[("a.mkv", 100), ("b.mkv", 100)];
         let parts: Files = &[("a.rar", 50), ("a.r00", 50), ("a.r01", 7)];
-        let cases: [(&str, Files, Files, Found); 21] = [
+        let cases: [(&str, Files, Files, Found); 22] = [
             (
                 "another nfo",
                 held,
@@ -758,6 +762,12 @@ mod tests {
                 Err(TOO_MUCH),
             ),
             (
+                "a program beside it",
+                held,
+                &[("a.mkv", 100), ("a.exe", 1)],
+                Err(NOT_MEDIA),
+            ),
+            (
                 "an edge piece more",
                 held,
                 &[("a.srt", 41), ("a.mkv", 100)],
@@ -775,7 +785,7 @@ mod tests {
                 &[("a.mkv", 100), ("b.mkv", 9)],
                 Err(FILES_DIFFER),
             ),
-            ("no video", held, &[("a.nfo", 5)], Err(FILES_DIFFER)),
+            ("no video", held, &[("a.nfo", 5)], Err(NOT_MEDIA)),
             (
                 "nothing to prove",
                 &[("a.mkv", 9)],

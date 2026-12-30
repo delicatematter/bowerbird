@@ -22,7 +22,8 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 - **Redirects.** None is followed; the 3xx reaches `parse`. Only a release link is followed, by hand ([below](#the-indexer-fetches-its-own-link)).
 - **Markers.** They are filled as the request leaves. Every access value but the user name ([below](#a-user-name-stays-in-what-a-script-reads)) in the answer's status line, headers and body is marked again before `parse` sees it, whether plain, percent-encoded or escaped as JSON or HTML, by name or by number.
 - **Size.** A body over the script host's 4 MB string limit fails the request.
-- **Links and names.** Both are capped and hold no control character, because qBittorrent reads each line of `urls` as a download.
+- **Links.** They are capped, and one with a control character is dropped, because qBittorrent reads each line of `urls` as a download.
+- **Names.** They are capped. A control character becomes a space and an invisible one is taken out, so a name reads the same to a person and an agent.
 - **Magnets.** Nothing fetches a magnet, but its markers are filled before the download client announces to whatever it names. So a magnet listing is dropped as `bad_link` unless every marker in it sits in a `tr=` tracker on the hosts. The user name alone may also sit in `xt`, `dn` or `xl`: it can be a word of the release's name, and those never hold a key.
 
 **Over:** the shared client's own redirect following; giving the adapter the values.

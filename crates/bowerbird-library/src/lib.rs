@@ -35,6 +35,7 @@ mod same_file;
 mod scan_refusal;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod torrent_contents;
 mod unmatched;
 
 pub use absent::{Absent, Looks, STANDS, STANDS_TO_START, absent};
@@ -69,6 +70,7 @@ pub use recognize::FileRead;
 pub use scan_refusal::{
     CHECK_MOUNTED, ScanRefusal, ScanRefusalCause, absent_by_refusal, refuse_absent,
 };
+pub use torrent_contents::may_hold_media;
 pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,
     judge_again, warn_not_imported,
