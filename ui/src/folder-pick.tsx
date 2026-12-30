@@ -21,8 +21,8 @@ const there = (path: string) =>
     (error: unknown) => !["not_found", "invalid_input"].includes(toOperationError(error).kind),
   );
 
-/** `folder` is what the field holds, `label` the field's name. With `file`, both are a file's. */
-export function BrowseFolder({ folder, label, file, disabled, onPick }: { folder: string; label: string; file?: boolean; disabled?: boolean; onPick: (path: string) => void }) {
+/** `folder` is what the field holds, `label` the field's name. With `file`, what the file is, both are a file's. */
+export function BrowseFolder({ folder, label, file, disabled, onPick }: { folder: string; label: string; file?: string; disabled?: boolean; onPick: (path: string) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -44,7 +44,7 @@ export function BrowseFolder({ folder, label, file, disabled, onPick }: { folder
   );
 }
 
-function FolderPick({ from, file = false, onPick, onClose }: { from: string; file?: boolean; onPick: (path: string) => void; onClose: () => void }) {
+function FolderPick({ from, file, onPick, onClose }: { from: string; file?: string; onPick: (path: string) => void; onClose: () => void }) {
   /** The lit folder; the top lights none. */
   const [at, setAt] = useState<string>();
   /** The lit file, in the lit folder. */
@@ -77,7 +77,7 @@ function FolderPick({ from, file = false, onPick, onClose }: { from: string; fil
   const above = at === undefined ? undefined : folderAbove(at);
   const lit = above === undefined ? undefined : at;
   const chosen = file ? picked : refused === lit ? undefined : lit;
-  const title = file ? "Pick a file" : "Pick a folder";
+  const title = file ? `Pick the ${file}` : "Pick a folder";
   const pickFile = file
     ? (path: string) => {
         setAt(folderAbove(path));

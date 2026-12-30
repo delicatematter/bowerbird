@@ -66,7 +66,7 @@ impl Operation for FolderList {
     const AS_WRITTEN: bool = true;
     const DESCRIPTION: &'static str = "The folders in a folder on Bowerbird's server, to find \
         one for a media path. Names none of Bowerbird's own folders, and at `/` none of the \
-        system's. With `files`, also the files Bowerbird may read; it reads none.";
+        system's. With `files`, also the files, those Bowerbird may not read too; it reads none.";
     const READ_ONLY: bool = true;
     type Input = FolderListInput;
     type Output = FolderListOutput;
@@ -138,8 +138,8 @@ struct Names {
 }
 
 /// The names in `path`, a link's by what it leads to, sorted without regard to capitals: folders less
-/// Bowerbird's `own` and, at the top, the system's, and with `files` those Bowerbird may read. It
-/// gives up at `until`.
+/// Bowerbird's `own` and, at the top, the system's, and with `files` the files. It gives up at
+/// `until`.
 fn names_in(path: &Path, files: bool, own: &OwnFolders, until: Instant) -> io::Result<Names> {
     let mut names = Names::default();
     let top = path.parent().is_none();
@@ -175,11 +175,7 @@ fn names_in(path: &Path, files: bool, own: &OwnFolders, until: Instant) -> io::R
             if !own.contains(&leads_to) && !(top && hidden.contains(&name.as_str())) {
                 names.folders.push(name);
             }
-        } else if files
-            && kind.is_file()
-            && !own.iter().any(|own| leads_to.starts_with(own))
-            && may_read(&leads_to)
-        {
+        } else if files && kind.is_file() && !own.iter().any(|own| leads_to.starts_with(own)) {
             names.files.push(name);
         }
     }
@@ -187,11 +183,6 @@ fn names_in(path: &Path, files: bool, own: &OwnFolders, until: Instant) -> io::R
         names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
     }
     Ok(names)
-}
-
-/// Asks the system, and opens nothing.
-fn may_read(file: &Path) -> bool {
-    rustix::fs::access(file, rustix::fs::Access::READ_OK).is_ok()
 }
 
 #[cfg(test)]
@@ -250,7 +241,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn with_files_the_files_bowerbird_may_read_come_after_the_folders() {
+    async fn with_files_every_file_comes_after_the_folders() {
         let dir = tempfile::tempdir().unwrap();
         let at = |name: &str| dir.path().join(name);
         for folder in ["live", "state/config"] {
@@ -263,15 +254,12 @@ mod tests {
         symlink(at("state/own.db"), at("to-own.db")).unwrap();
         symlink(at("gone"), at("to-nothing")).unwrap();
         fs::set_permissions(at("locked.pem"), fs::Permissions::from_mode(0o000)).unwrap();
-        // Root reads it all the same.
-        let root = fs::File::open(at("locked.pem")).is_ok();
         let own = OwnFolders::state(at("state"));
 
         let input = json!({"path": dir.path(), "files": true});
         let listed = list_beside(own.clone(), input).await.unwrap();
 
-        let mut names = vec!["live", "cert.pem", "Chain.pem", "locked.pem", "privkey.pem"];
-        names.retain(|name| root || *name != "locked.pem");
+        let names = ["live", "cert.pem", "Chain.pem", "locked.pem", "privkey.pem"];
         assert_eq!(listed["items"], json!(names), "{listed}");
         assert_eq!(listed["folders"], 1, "{listed}");
         let paged = json!({"path": dir.path(), "files": true, "offset": 1, "limit": 1});

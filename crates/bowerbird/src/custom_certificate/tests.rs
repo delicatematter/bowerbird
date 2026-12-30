@@ -283,9 +283,8 @@ impl Started {
         (state.state, state.reason, open)
     }
 
-    fn ends(&self) -> Option<i64> {
-        let served = self.custom.0.certificates.served();
-        served.map(|served| served.validity.not_after)
+    async fn effect(&self) -> Option<String> {
+        self.custom.state().await.expect("read").effect
     }
 }
 
@@ -333,6 +332,7 @@ async fn the_files_are_served_and_a_bad_pair_leaves_the_last_good_one() {
     let (word, reason, open) = s.read_at(START).await;
     let missing = "certificate: no such file; key: no such file".to_owned();
     assert_eq!((word, reason, open), (Failed, Some(missing), failed()));
+    assert_eq!(s.effect().await.as_deref(), Some(PLAIN));
     assert!(
         fetch_plain(s.address).await.ends_with("hello"),
         "no usable file yet: plain HTTP, so the page opens"
@@ -347,7 +347,14 @@ async fn the_files_are_served_and_a_bad_pair_leaves_the_last_good_one() {
     assert_eq!(s.read_at(START).await, (Active, None, vec![]));
     let answer = fetch_tls(s.address, &first.0).await.expect("the first");
     assert!(answer.ends_with("hello"), "{answer}");
-    // Then plain HTTP answers only a redirect, to the DNS name whatever the Host.
+    // A reload of a page opened over plain HTTP leads to the same page over HTTPS.
+    let mut reload = TcpStream::connect(s.address).await.expect("connected");
+    let page = "GET /settings/advanced?key=x HTTP/1.1\r\nHost: 192.0.2.1:7979\r\n\r\n";
+    let answer = ask(&mut reload, page).await;
+    assert!(answer.starts_with("http/1.1 307"), "{answer}");
+    let to = format!("location: https://{HOST}/settings/advanced?key=x\r\n");
+    assert!(answer.contains(&to), "{answer}");
+    // Plain HTTP answers only a redirect, to the DNS name whatever the Host.
     let post = "POST /api/x?y=1 HTTP/1.1\r\nHost: 192.0.2.1:7979\r\nContent-Length: 0\r\n\r\n";
     let mut new = TcpStream::connect(s.address).await.expect("connected");
     for (case, stream) in [("kept open", &mut kept_open), ("new", &mut new)] {
@@ -374,13 +381,14 @@ async fn the_files_are_served_and_a_bad_pair_leaves_the_last_good_one() {
         let (word, reason, open) = s.read_at(START).await;
         assert_eq!((word, open), (Failed, failed()), "{case}");
         assert!(reason.is_some(), "{case}");
+        assert_eq!(s.effect().await.as_deref(), Some(LAST_GOOD), "{case}");
         (fetch_tls(s.address, &renewed.0).await).unwrap_or_else(|error| panic!("{case}: {error}"));
     }
 
     s.write(&renewed);
     assert_eq!(s.read_at(START).await, (Active, None, vec![]));
     // 731 days: a tenth is the last 73.
-    let end = s.ends().expect("served");
+    let end = s.custom.ends().expect("served");
     for (now, open) in [
         (end - 74 * DAY, vec![]),
         (end - 73 * DAY, vec!["certificate_ending".to_owned()]),
@@ -390,9 +398,25 @@ async fn the_files_are_served_and_a_bad_pair_leaves_the_last_good_one() {
     let (word, reason, open) = s.read_at(end).await;
     assert_eq!((word, open), (Failed, failed()));
     assert_eq!(reason.as_deref(), Some("ended on 1 Jan 2029"));
-    assert_eq!(s.ends(), Some(end), "run out, it is still served");
+    assert_eq!(s.effect().await.as_deref(), Some(OUT_OF_TIME));
+    assert_eq!(s.custom.ends(), Some(end), "run out, it is still served");
     let plain = fetch_plain(s.address).await;
     assert!(plain.starts_with("HTTP/1.1 307"), "no password in clear");
+}
+
+#[tokio::test]
+async fn an_open_page_hears_of_a_renewed_certificate() {
+    let s = started(true).await;
+    let mut nudges = s.custom.0.bus.subscribe_nudges();
+    for (case, years, told) in [
+        ("the first", (2000, 2100), true),
+        ("read again", (2000, 2100), false),
+        ("renewed", (2000, 2101), true),
+    ] {
+        s.write(&issued_for(&[HOST], years.0, years.1));
+        s.custom.reload().await.expect("read");
+        assert_eq!(nudges.try_recv().is_ok(), told, "{case}");
+    }
 }
 
 #[tokio::test]

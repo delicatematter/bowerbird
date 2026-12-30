@@ -139,7 +139,7 @@ In Settings > Advanced, from the top:
 | `server.custom_certificate.certificate_path` | `/certificates/bowerbird.crt` | `/srv/certificates/bowerbird.crt` |
 | `server.custom_certificate.key_path` | `/certificates/bowerbird.key` | `/srv/certificates/bowerbird.key` |
 
-Pick the two files with Browse, which lists only files Bowerbird may read. The save is refused, with the reason at the setting, when the files cannot be served.
+Pick the two files with Browse. The save is refused, with the reason at the setting, when the files cannot be served.
 
 ## Renew it
 
@@ -178,7 +178,7 @@ With cron, put one line in `/etc/cron.d/bowerbird-certificate`:
 
 | What you see | What to do |
 |---|---|
-| Browse does not list the key | Another user owns it. Delete both files, then run step 4 as Bowerbird's user |
+| The key cannot be read | Another user owns it. Delete both files, then run step 4 as Bowerbird's user |
 | Does not cover the name | `server.public_url` has another name than the certificate. Use the whole `.ts.net` name |
 | `tailscale cert` says access denied | `TS_PERMIT_CERT_UID` is not Bowerbird's user id, or Tailscale was not restarted |
 | `sudo` says unknown user | No account on the server has that id. Use the systemd timer, which needs none |

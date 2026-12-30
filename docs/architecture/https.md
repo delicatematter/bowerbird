@@ -16,7 +16,7 @@ How Bowerbird serves HTTPS itself, for an install with no proxy in front. Read i
 **Because:** the person is still at the page. An answer about the files would tell a token which files exist.
 
 ### The files are picked, never typed
-**Chose:** the page picks both with Browse, over `folder_list` with `files`. It names the files Bowerbird may read, and opens none.
+**Chose:** the page picks both with Browse, over `folder_list` with `files`. It names every file and opens none. One Bowerbird may not read is refused at its field by the save, so a key written by the wrong user is seen, not missing.
 **Over:** a text field; a second browser for files.
 **Because:** a mistyped path is then not possible, and there is one way to look through the server's folders.
 

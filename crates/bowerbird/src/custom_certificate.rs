@@ -14,7 +14,7 @@ use std::time::Duration;
 use bowerbird::server_settings::{CertificateFiles, ServerSettings};
 use bowerbird_core::certificate::{self, Validity};
 use bowerbird_core::store::Store;
-use bowerbird_core::{Caller, EventBus, OperationError, date};
+use bowerbird_core::{Caller, EventBus, Nudge, OperationError, date};
 use bowerbird_settings::config::{Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_settings::{Live, SettingsSection as _};
 use bowerbird_wants::warning;
@@ -45,6 +45,9 @@ pub struct CertificateState {
     /// Why the files cannot be used; only while `failed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// What is served meanwhile; only while `failed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<String>,
 }
 
 bowerbird_core::text_enum! {
@@ -301,10 +304,22 @@ pub(crate) fn joint_check() -> JointCheck {
     })
 }
 
+/// What is served while the files cannot be used.
+const LAST_GOOD: &str = "the last good certificate is still in use";
+const OUT_OF_TIME: &str = "browsers warn before they open Bowerbird";
+const PLAIN: &str = "served over plain HTTP";
+
+/// Why the files cannot be used, and what is served meanwhile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Failure {
+    reason: String,
+    effect: &'static str,
+}
+
 /// What the page and the Warnings say of the files last read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Said {
-    failed: Option<String>,
+    failed: Option<Failure>,
     /// When the certificate in use ends, once that is soon.
     ending: Option<String>,
 }
@@ -372,6 +387,12 @@ impl CustomCertificate {
                         Some(reasons.join("; "))
                     }
                 };
+                let effect = match certificates.served() {
+                    None => PLAIN,
+                    Some(served) if not_in_time(served.validity, now).is_some() => OUT_OF_TIME,
+                    Some(_) => LAST_GOOD,
+                };
+                let failed = failed.map(|reason| Failure { reason, effect });
                 let ending = (certificates.served())
                     .filter(|served| ends_soon(served.validity, now))
                     .map(|served| format!("ends on {}", day(served.validity.not_after)));
@@ -391,15 +412,21 @@ impl CustomCertificate {
         (self.0.last.lock()).map_or_else(|_| Default::default(), |last| last.clone())
     }
 
-    /// [`load`](Self::load) off the async threads.
+    /// [`load`](Self::load) off the async threads, telling the pages of a renewed certificate.
     async fn reload(&self) -> Result<(), OperationError> {
         let custom = self.clone();
-        bowerbird_core::blocking(move || custom.load(date::now_seconds())).await
+        let ended = self.ends();
+        bowerbird_core::blocking(move || custom.load(date::now_seconds())).await?;
+        if self.ends() != ended {
+            self.0.bus.nudge(Nudge::Certificate);
+        }
+        Ok(())
     }
 
     /// Makes the Warnings match what was last read.
     async fn warn(&self) -> anyhow::Result<()> {
         let Said { failed, ending } = self.last().1;
+        let failed = failed.map(|Failure { reason, effect }| format!("{effect}; {reason}"));
         warning_checks::store_and_publish(&self.0.store, &self.0.bus, move |connection| {
             warning::certificate(connection, failed.as_deref(), ending.as_deref())
         })
@@ -428,6 +455,12 @@ impl CustomCertificate {
         }
     }
 
+    /// When the certificate served now ends.
+    fn ends(&self) -> Option<i64> {
+        let served = self.0.certificates.served();
+        served.map(|served| served.validity.not_after)
+    }
+
     pub(crate) async fn state(&self) -> Result<CertificateState, OperationError> {
         let certificates = &self.0.certificates;
         let Some(files) = certificates.settings.get().certificate_files() else {
@@ -435,6 +468,7 @@ impl CustomCertificate {
                 state: CertificateWord::Off,
                 expires_at: None,
                 reason: None,
+                effect: None,
             });
         };
         // A page asks as soon as its save is written, before `run` has seen it.
@@ -447,9 +481,9 @@ impl CustomCertificate {
                 Some(_) => CertificateWord::Failed,
                 None => CertificateWord::Active,
             },
-            expires_at: (certificates.served())
-                .map(|served| date::timestamp(served.validity.not_after)),
-            reason: failed,
+            expires_at: self.ends().map(date::timestamp),
+            effect: (failed.as_ref()).map(|failed| failed.effect.to_owned()),
+            reason: failed.map(|failed| failed.reason),
         })
     }
 }

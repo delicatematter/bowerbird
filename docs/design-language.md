@@ -462,7 +462,7 @@ What `design-check` lets through, each with its reason:
 | `count` | `src/fields.tsx` `src/pages/ImportStep.tsx (3)` | Which row of which list, for a screen reader; it counts no title |
 | `count` | `src/pages/Organizer.tsx` | The label of a row's files; it holds no number |
 | `switch` | `src/pages/AutomationPage.tsx` | An automation's Enabled: Name and Description come first |
-| `state` | `src/pages/SettingsBlocks.tsx (2)` | The certificate's state, a row of its own with its date; the row style of a refused media path |
+| `state` | `src/pages/SettingsBlocks.tsx` | The row style of a refused media path |
 | `state` | `src/save-cancel.tsx` | The label of a Save while its Preview is read (rule 57) |
 | `word` | `src/paged-list.tsx` `src/pages/SettingsBlocks.tsx` `src/rule-fields.tsx` | The × inside a tag; its label says the word |
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |

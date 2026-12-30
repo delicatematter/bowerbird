@@ -3,7 +3,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { ButtonCopy, ButtonLink } from "./button";
 import { useCopy } from "./common";
 import { Modal } from "./modal";
-import { tailscaleSetup } from "./tailscale-setup";
+import { PLACEHOLDER, tailscaleSetup } from "./tailscale-setup";
 import type { SystemInfoOutput } from "./types";
 import { SET_UP_WITH_TAILSCALE } from "./words";
 
@@ -46,6 +46,12 @@ function SetupDialog({ info, publicUrl, onClose }: Install & { onClose: () => vo
           </Step>
           <Step at={4} commands={[setup.certificate]}>
             Get the certificate as that user.
+            {setup.unnamed && (
+              <>
+                {" "}
+                Here and in step 5, replace <code>{PLACEHOLDER}</code> with this server's name in Tailscale.
+              </>
+            )}
           </Step>
           <Step
             at={5}
@@ -67,7 +73,7 @@ function SetupDialog({ info, publicUrl, onClose }: Install & { onClose: () => vo
             Fill in these settings from the top, then save.
           </Step>
         </ol>
-        <p>Run step 4 every day from a timer. It renews the files before their 90 days end.</p>
+        <p>Run step 4 every day from a timer. It renews the files before their 90 days end, and Bowerbird uses them within a minute, without a restart.</p>
       </div>
       <div className="actions">
         <button type="button" onClick={onClose}>

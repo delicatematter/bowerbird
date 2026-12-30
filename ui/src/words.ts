@@ -284,8 +284,8 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   list_saved: "List saved",
 };
 
-/** The custom certificate's state while its files cannot be used; one in use shows only when it ends. */
-export const CERTIFICATE_FAILED = "Failed";
+/** The custom certificate's state while its files cannot be used, as its Warning's pill; one in use shows only when it ends. */
+export const CERTIFICATE_FAILED = "Files refused";
 
 /** `new_releases`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
 export const NO_FEED_OUTCOME = "no feed";
@@ -1976,7 +1976,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   password_sign_in: "On",
   oidc_allows_no_one: "No one allowed",
   setting_needed: "Needed",
-  certificate_failed: "Failed",
+  certificate_failed: CERTIFICATE_FAILED,
   certificate_ending: "Ends soon",
   no_match: NO_MATCH_LABEL,
   file_longer: LENGTH_LABEL.longer,
@@ -2043,7 +2043,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   password_sign_in: "Warning closed",
   oidc_allows_no_one: "closed",
   setting_needed: "closed",
-  certificate_failed: "no longer failing",
+  certificate_failed: "no longer refused",
   certificate_ending: "closed",
   no_match: "matched",
   file_longer: "closed",

@@ -1,6 +1,6 @@
 // The steps of Set up with Tailscale, filled in for this install. Evidence for each: docs/tailscale.md.
 
-const PLACEHOLDER = "<machine>.<tailnet>.ts.net";
+export const PLACEHOLDER = "<machine>.<tailnet>.ts.net";
 const ON_THE_SERVER = "/srv/certificates";
 const IN_THE_CONTAINER = "/certificates";
 
@@ -17,6 +17,8 @@ export function tailscaleSetup({ runsAs, container, publicUrl, port }: { runsAs:
   const machine = machineIn(publicUrl);
   const read = container ? IN_THE_CONTAINER : ON_THE_SERVER;
   return {
+    /** The commands name no real machine yet. */
+    unnamed: machine === PLACEHOLDER,
     folder: `sudo install -d -o ${user} -g ${group} ${ON_THE_SERVER}`,
     /** Only in a container; elsewhere Bowerbird reads the server's own path. */
     mount: container ? `volumes:\n  - ${ON_THE_SERVER}:${IN_THE_CONTAINER}:ro` : undefined,

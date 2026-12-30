@@ -727,6 +727,8 @@ export type CanceledDownload = {
 
 /** The state Settings > Advanced shows under the switch. */
 export type CertificateState = {
+  /** What is served meanwhile; only while `failed`. */
+  effect?: string | null;
   /** RFC 3339, UTC: when the certificate served now expires. */
   expires_at?: string | null;
   /** Why the files cannot be used; only while `failed`. */
@@ -8862,6 +8864,8 @@ export type Nudge = {
   title_id: TitleId;
 } | {
   name: "release_list";
+} | {
+  name: "certificate";
 };
 
 /**

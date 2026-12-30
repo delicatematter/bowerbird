@@ -5,9 +5,9 @@ export const HINTS: Record<string, string> = {
   // Settings
   "prowlarr.url": "Each site it has becomes a tracker here.",
   "prowlarr.api_key": "In Prowlarr: Settings → General → API key.",
-  "server.custom_certificate.enabled": "Serves HTTPS with your own certificate files.",
-  "server.custom_certificate.certificate_path": "The certificate, then its issuers, as PEM.",
-  "server.custom_certificate.key_path": "The certificate's private key, as PEM without a password.",
+  "server.custom_certificate.enabled": "Serves HTTPS with your own certificate files from the save on, without a restart, and leads `http://` addresses to it.",
+  "server.custom_certificate.certificate_path": "The certificate, then its issuers, as PEM, read again every minute.",
+  "server.custom_certificate.key_path": "Its private key, as PEM without a password, read again every minute.",
   "auth.password.enabled": "Sign in with an email and password.",
   "auth.password.tries": "Password sign-ins a minute, right or wrong, for everyone.",
   "auth.password.hourly_tries": "Password sign-ins an hour, right or wrong, for everyone.",

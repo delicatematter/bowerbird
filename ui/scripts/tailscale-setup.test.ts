@@ -23,10 +23,12 @@ test("in a container the folder is mounted and read there; elsewhere the server'
 
 test("the name is the address's only when Tailscale can give a certificate for it", () => {
   const named = tailscaleSetup(given);
+  assert.equal(named.unnamed, false);
   assert.ok(named.certificate.endsWith(" den.tail1234.ts.net"));
   assert.equal(value(named, "public_url"), "https://den.tail1234.ts.net:7979");
   for (const publicUrl of [undefined, "", "https://media.example.com", "https://ts.net.example.com"]) {
-    assert.ok(tailscaleSetup({ ...given, publicUrl }).certificate.endsWith(" <machine>.<tailnet>.ts.net"));
+    const unnamed = tailscaleSetup({ ...given, publicUrl });
+    assert.ok(unnamed.unnamed && unnamed.certificate.endsWith(" <machine>.<tailnet>.ts.net"));
   }
   assert.equal(value(tailscaleSetup({ ...given, port: "" }), "public_url"), "https://den.tail1234.ts.net");
 });

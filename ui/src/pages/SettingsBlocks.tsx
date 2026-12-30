@@ -36,7 +36,7 @@ import { clientIn, isClient } from "../download-client";
 import { LIST, hasKey, keyGiven, readsAnew, withKind } from "../lists";
 import { useListPreview } from "../list-preview";
 import { at, withAt } from "../tree";
-import { configApplied, type LiveMessage } from "../live";
+import { configApplied, useNow, type LiveMessage } from "../live";
 import { FeedbackSent, type useFeedbackSent } from "./FeedbackSent";
 import HOMES from "../settings-homes.json";
 import type {
@@ -441,9 +441,10 @@ const CUSTOM_CERTIFICATE_ENABLED = "server.custom_certificate.enabled";
 const CERTIFICATE_PATH = "server.custom_certificate.certificate_path";
 const KEY_PATH = "server.custom_certificate.key_path";
 
-/** What refreshes the certificate's state: a save, or files that fail or work again. */
+/** What refreshes the certificate's state: a save, files that fail or work again, or a renewed certificate. */
 const certificateChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["config.updated", "warning.raised", "warning.closed"].includes(change.event.name);
+  (change.kind === "nudge" && change.nudge.name === "certificate") ||
+  (change.kind === "event" && ["config.updated", "warning.raised", "warning.closed"].includes(change.event.name));
 
 /**
  * Advanced's HTTPS: its switch, which needs the DNS name, then the two files, picked and never typed; while saved on, the
@@ -469,8 +470,8 @@ export function Https() {
       return (
         <>
           {/* One width, so the two Browse stand in line. */}
-          <span className="picked-file">{file ? <PinnedText name={field.key} text={file} /> : <span className="muted">{NOT_SET}</span>}</span>
-          <BrowseFolder file folder={file} label={field.key} disabled={disabled} onPick={onChange} />
+          <span className="picked-file">{file ? <FilePath path={file} /> : <span className="muted">{NOT_SET}</span>}</span>
+          <BrowseFolder file={field.key === KEY_PATH ? "key" : "certificate"} folder={file} label={field.key} disabled={disabled} onPick={onChange} />
         </>
       );
     },
@@ -480,10 +481,12 @@ export function Https() {
   const address = access.read("server.public_url").value;
   const secure = typeof address === "string" && URL.canParse(address) && new URL(address).protocol === "https:";
   const lock = on || secure ? undefined : tipText("server.custom_certificate_needs_name");
-  const { state, expires_at, reason } = info.value.certificate;
+  const { state, expires_at, reason, effect } = info.value.certificate;
   const saved = on && original === true;
   // One in use shows only when it ends.
   const failed = state === "failed";
+  // Ended says it already; the last good one, still in use, does not.
+  const told = reason?.startsWith("ended on ") && !!expires_at && Date.parse(expires_at) <= Date.now();
   return (
     <SettingsGroup title="HTTPS" add={<TailscaleSetup info={info.value} publicUrl={access.read("server.public_url").value} />} widest={CERTIFICATE_PATH}>
       <FeatureSwitch field={field} access={access} lock={lock} />
@@ -497,13 +500,31 @@ export function Https() {
           {failed && <span className={pillClass("trouble")}>{CERTIFICATE_FAILED}</span>}
           {expires_at && (
             <span>
-              Ends <When at={expires_at} />
+              <EndWord at={expires_at} /> <When at={expires_at} />
             </span>
           )}
         </PlainRow>
       )}
-      {saved && reason && <PlainRow name="Reason">{capitalized(shownError(reason))}</PlainRow>}
+      {saved && effect && <PlainRow name="Meanwhile">{capitalized(effect)}</PlainRow>}
+      {saved && reason && !told && <PlainRow name="Reason">{capitalized(shownError(reason))}</PlainRow>}
     </SettingsGroup>
+  );
+}
+
+/** Ticks with the `When` beside it. */
+function EndWord({ at }: { at: string }) {
+  const now = useNow();
+  return <>{Date.parse(at) > now ? "Ends" : "Ended"}</>;
+}
+
+/** A path too long for its line is cut in its folder: the file's name tells it from the other. */
+function FilePath({ path }: { path: string }) {
+  const at = path.lastIndexOf("/");
+  return (
+    <span className="file-path" title={path}>
+      <span className="pinned-value">{path.slice(0, at)}</span>
+      <span className="pinned-value">{path.slice(at)}</span>
+    </span>
   );
 }
 
