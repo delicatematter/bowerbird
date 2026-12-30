@@ -177,6 +177,55 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 | **Secrets:** `Secrets::set`, `set_blocking`, `delete` | `settings_save` (it deletes those it leaves unnamed), `secret_remove`, `bowerbird secret`, the signing key's first start | `<secrets>/<name>.sealed` | names in `[a-z0-9._-]`; a temporary `.<name>.sealed.<random>.tmp`, `create_new`, mode 600, synced, renamed |
 | **The key:** `Secrets::open` | any start with no key, an empty key folder and no `.sealed` file | `<key>/key` | `create_new`, mode 600; never while a secret exists |
 
+## When a disk is not mounted
+
+A media path that is not loaded is a mistake, never a deletion. Until it is back, Bowerbird changes nothing there and downloads nothing new for it. [One rule](#one-rule-read-from-the-disk-says-a-media-path-is-loaded-for-the-scan-the-guard-and-starting-a-download) decides it, and this is what it gives:
+
+| The media path | Is |
+|---|---|
+| Its folder is missing or does not read | not loaded |
+| Its disk gives no answer in 30 seconds, asked before a file is placed or a download starts | not loaded |
+| One media file recorded there is on the disk | loaded |
+| None of them is, whatever else is in the folder | not loaded |
+| None of them is, but a scan finds one under a new name, or a newer file recorded there for the same film or episode | loaded |
+| Its folder reads, and nothing is recorded there yet | loaded |
+| Some of its files were deleted by hand | loaded: a scan marks them gone |
+| All of its files were deleted by hand | not loaded, until a person answers The files are really gone |
+
+**How old an answer may be:**
+
+| Asked | An earlier answer counts for |
+|---|---|
+| By a scan, before it marks a file gone | nothing: it reads the disk |
+| Before a file is copied in | 30 seconds |
+| Right before that file takes its final name | nothing: it reads the disk |
+| Before a file is deleted, replaced or moved | 30 seconds |
+| Before a download starts, for a feed, a search, an upgrade, a person or an agent | 1 hour, so a download can still start within an hour of the last look |
+
+**While it is not loaded:**
+
+- Its files are never written, moved, replaced, deleted or marked gone. Its films and shows stay in the library. Their files read not found, unless the folder is there but does not read.
+- A release in a feed is not taken, and its film or show is marked `search_again`. A search a person or an agent asks for answers `not_loaded` and searches nothing. A request reads Not loaded.
+- A download already running finishes and waits in the client. It keeps seeding, and is neither failed nor refused.
+- One warning, Media path not loaded, names the path. It is raised by whichever first finds the disk gone: Bowerbird's start, a scan, placing a file or starting a download. It offers The files are really gone when the folder reads, else Scan.
+- The other media paths work as usual.
+
+**When the disk is back:**
+
+1. A scan finds a recorded file: when Bowerbird starts, when `library_scan` is due (every 6 hours by default), or when a person or an agent asks. Only a scan closes the warning and lets a download start there again.
+2. Each download that waited is placed, and files there can be deleted and replaced again.
+3. The next `search_again` run searches for each film or show marked. It runs once a day by default, and no sooner than an hour after Bowerbird starts. The mark goes once every tracker asked has answered.
+
+**How often the disk is read for this:**
+
+| When | What is read |
+|---|---|
+| At a start | in active, one recorded file, and a test that the folder can be written; in shadow, nothing |
+| Loaded, and nothing asks | nothing |
+| Loaded, and something asks | the recorded file found last; if it is gone, the others until one is found |
+| Not loaded | nothing until the next scan, except before a file is placed, deleted, replaced or moved on any media path |
+| A scan | the whole media path |
+
 ## Deleting the old file
 
 ### Retire checks in the transaction, deletes after the commit
@@ -285,10 +334,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Revisit if:** people need nested media paths, such as one per kind under a whole-disk media path.
 
 ### One rule, read from the disk, says a media path is loaded: for the scan, the guard and starting a download
-**Chose:** a media path is loaded when its folder lists and one media file recorded there is on disk (`absent.rs`). With nothing recorded, the folder alone decides. The file found last is tried first, so a healthy media path costs one existence check. The answer (`Looks`) stands 30 seconds, and an hour for starting a download. The placer asks again right before the final name, whatever the last answer was.
-- **No answer:** before placing or starting a download, a disk that gives none in 30 seconds counts as not loaded.
-- **How often the disk is read:** a start reads one file and tests that the folder can be written. If the file found last is gone, the others are tried until one is found. Once a media path is not loaded, its folder is read only by a scan, or before a file is placed, replaced, moved or deleted on any media path.
-
+**Chose:** a media path is loaded when its folder lists and one media file recorded there is on disk (`absent.rs`). With nothing recorded, the folder alone decides. The file found last is tried first, so a healthy media path costs one existence check. The answer (`Looks`) stands 30 seconds, and an hour for starting a download. The placer asks again right before the final name, whatever the last answer was. [When a disk is not mounted](#when-a-disk-is-not-mounted) gives each case.
 **Over:** an empty folder as the only sign; a share of files that may be missing; a marker file in the media path; the filesystem's id.
 **Because:** one stray file in a bare mount point made the folder read as not empty, and a new file was then written under the mount. A share refuses deletions a person meant. A person may delete a marker file, and a network or union mount gives no steady id. The recorded files are facts Bowerbird already has. Every new media path starts empty and has nothing to lose.
 **Revisit if:** a union filesystem loses one branch and its files read gone while another branch still holds one.
