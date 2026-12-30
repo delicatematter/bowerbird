@@ -26,6 +26,13 @@ awk -v url="${2:-https://bowerbird.sh}" -v stars="${3:-}" '
     sub(/\.0k/, "k", count)
     sub(/COUNT/, count)
   }
+  # A browser keeps a stylesheet for 10 minutes: a changed one needs a new address, or a new page shows with the old one.
+  /rel="stylesheet"/ {
+    match($0, /[a-z-]+\.css/)
+    "cksum < site/" substr($0, RSTART, RLENGTH) | getline sum
+    sub(/ .*/, "", sum)
+    sub(/\.css/, ".css?v=" sum)
+  }
   match($0, /<pre[^>]*><code>/) {
     printf "%s", substr($0, 1, RSTART + RLENGTH - 1)
     $0 = substr($0, RSTART + RLENGTH)
