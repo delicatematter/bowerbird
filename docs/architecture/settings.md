@@ -106,15 +106,15 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** a person who learned one switch knows them all.
 
 ### A renamed key has no alias
-**Chose:** a key has one name, and a start stops on an old one ([what a rename does](../conventions/rust.md#settings)). Older spellings are read or rewritten in these places only:
+**Chose:** a key has one name, and a start gives a renamed one its new name ([where a rename goes](../conventions/rust.md#settings)). Older spellings are read or rewritten in these places only:
 
-- `KEPT_ENV`: variables that deploys already set.
+- `RENAMED` in `gone_settings.rs`: `settings.yaml`, rewritten at a start, and environment variables, when read.
 - `older_state::rewrite` and the `rewrite_before_load` calls in `main.rs`: files, once at a start.
 - `ConfigKind::rename_old_keys`: a config item, in memory at each load.
 - `was` in `text_enum!`, `#[serde(alias)]` and `schedule::read_when`: stored records, when read.
 
-**Over:** aliases; new environment names, which an install's image and manifest would have to change with the build.
-**Because:** an alias is a second name everyone must know forever. A rewrite at start kept the values a person set. Before v1 a new rename has none: the pull request names both keys.
+**Over:** aliases; a start that stops on the old name, which an install that updates by itself would not survive.
+**Because:** an alias is a second name everyone must know forever. A rewrite at start keeps the values a person set.
 
 ### Fields come from the JSON Schema, on the server
 **Chose:** a `Field` is read from the schemars schema, with defaults from the section's `Default`. `settings_get` and `config_schema` serve them. What cannot be told as a field (one of several objects) is `any`, edited as JSON.

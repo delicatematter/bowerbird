@@ -129,7 +129,7 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     );
 }
 
-/// A settings file from an older build, read as unset, would start Active. Each key a Config
+/// A misspelled `server.mode`, read as unset, would start Active. Each key a Config
 /// file holds and no field names refuses too.
 #[tokio::test]
 async fn an_old_name_refuses_the_start_and_is_not_ignored() {
@@ -149,8 +149,8 @@ async fn an_old_name_refuses_the_start_and_is_not_ignored() {
         }
     };
     assert_eq!(
-        refused("settings.yaml", "serve:\n  mode: shadow\n"),
-        "file FILE: unknown key `serve.mode`, did you mean `server.mode`?"
+        refused("settings.yaml", "sever:\n  mode: shadow\n"),
+        "file FILE: unknown key `sever.mode`, did you mean `server.mode`?"
     );
     assert_eq!(
         refused("settings.yaml", "downloads:\n  give_up_after_minutes: 90\n"),

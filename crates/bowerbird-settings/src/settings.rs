@@ -21,28 +21,18 @@ use crate::field::{
     Field, Own, Shape, UnknownKey, closest, drop_secret_values, drop_unknown, fields_of,
     own_in_group, text_errors,
 };
+use crate::older_names::OlderNames;
 
 /// In the state folder: the one settings file, read at start and rewritten by `settings_save`.
 pub const SETTINGS_FILE: &str = "settings.yaml";
 const ENV_PREFIX: &str = "BOWERBIRD_";
 const ENV_SEPARATOR: &str = "__";
 
-/// Names a deploy already sets, kept when their setting moved to another section.
-const KEPT_ENV: [(&str, &str); 4] = [
-    ("BOWERBIRD_SERVE__LISTEN", "server.listen"),
-    ("BOWERBIRD_SERVE__MODE", "server.mode"),
-    ("BOWERBIRD_AUTH__PUBLIC_URL", "server.public_url"),
-    ("BOWERBIRD_SERVER__METRICS", "server.metrics.enabled"),
-];
-
 /// The dotted key's parts that `name` sets.
 fn env_path(name: &str) -> Vec<String> {
-    match KEPT_ENV.iter().find(|(kept, _)| *kept == name) {
-        Some((_, key)) => key.split('.').map(str::to_owned).collect(),
-        None => (name[ENV_PREFIX.len()..].split(ENV_SEPARATOR))
-            .map(str::to_lowercase)
-            .collect(),
-    }
+    (name[ENV_PREFIX.len()..].split(ENV_SEPARATOR))
+        .map(str::to_lowercase)
+        .collect()
 }
 
 /// The variable that sets dotted `key`.
@@ -343,6 +333,29 @@ impl Settings {
     #[must_use]
     pub fn with_secrets(mut self, secrets: Secrets) -> Self {
         self.sources.secrets = Some(secrets);
+        self
+    }
+
+    /// A variable under an older name sets today's, unless that is set too, and one of a setting
+    /// no longer there is left out. Call before [`Self::set_by_flag`] and claiming any section.
+    #[must_use]
+    pub fn with_older_names(mut self, names: &OlderNames) -> Self {
+        let mut renamed = Vec::new();
+        let mut kept = Vec::new();
+        for mut item in std::mem::take(&mut self.sources.overrides) {
+            let key = item.path.join(".");
+            match names.today(&key) {
+                Some(today) if today == key => kept.push(item),
+                Some(today) => {
+                    item.path = today.split('.').map(str::to_owned).collect();
+                    renamed.push(item);
+                }
+                None => {}
+            }
+        }
+        // The later one wins.
+        renamed.append(&mut kept);
+        self.sources.overrides = renamed;
         self
     }
 
@@ -935,20 +948,25 @@ mod tests {
         assert!(effective.schema["properties"]["server"].is_object());
     }
 
-    /// A deploy sets these: refused, its next start would fail; unread, it would start Active.
     #[test]
-    fn the_names_a_deploy_sets_keep_setting_their_moved_keys() {
-        for (name, key) in KEPT_ENV {
-            assert_eq!(env_path(name).join("."), key);
+    fn a_variable_under_an_older_name_sets_todays_and_a_gone_one_is_left_out() {
+        const NAMES: OlderNames = OlderNames {
+            renamed: &[("serve.listen", "server.listen")],
+            gone: &[("server", "email")],
+        };
+        const OLD: (&str, &str) = ("BOWERBIRD_SERVE__LISTEN", "0.0.0.0:1");
+        const NEW: (&str, &str) = ("BOWERBIRD_SERVER__LISTEN", "0.0.0.0:2");
+        const GONE: (&str, &str) = ("BOWERBIRD_SERVER__EMAIL", "you@example.com");
+        for (set, port, from) in [(vec![OLD, GONE], 1, OLD.0), (vec![OLD, NEW], 2, NEW.0)] {
+            let mut s = settings("", &set).with_older_names(&NAMES);
+            let server = s.section::<ServerSettings>().unwrap().get();
+            assert_eq!(server.listen, SocketAddr::from(([0, 0, 0, 0], port)));
+            let effective = s.finish().unwrap();
+            assert_eq!(
+                effective.origins["server.listen"],
+                Origin::Environment(from.to_owned())
+            );
         }
-        let mut s = settings("", &[("BOWERBIRD_SERVE__LISTEN", "0.0.0.0:1")]);
-        let server = s.section::<ServerSettings>().unwrap().get();
-        assert_eq!(server.listen, SocketAddr::from(([0, 0, 0, 0], 1)));
-        let effective = s.finish().unwrap();
-        assert_eq!(
-            effective.origins["server.listen"],
-            Origin::Environment("BOWERBIRD_SERVE__LISTEN".to_owned())
-        );
     }
 
     #[test]
@@ -976,9 +994,9 @@ mod tests {
             message.starts_with(&format!("server.workers (from file {FILE})")),
             "{message}"
         );
-        let message = error("", &[("BOWERBIRD_SERVE__LISTEN", "nope")]);
+        let message = error("", &[("BOWERBIRD_SERVER__LISTEN", "nope")]);
         assert!(
-            message.starts_with("server.listen (from environment BOWERBIRD_SERVE__LISTEN)"),
+            message.starts_with("server.listen (from environment BOWERBIRD_SERVER__LISTEN)"),
             "{message}"
         );
     }

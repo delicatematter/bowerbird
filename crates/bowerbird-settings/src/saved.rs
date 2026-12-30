@@ -510,7 +510,7 @@ fn path_of_mut<'a>(tree: &'a mut Map<String, Value>, key: &str) -> Option<&'a mu
     }
 }
 
-fn set_path(tree: &mut Map<String, Value>, key: &str, value: Value) {
+pub(crate) fn set_path(tree: &mut Map<String, Value>, key: &str, value: Value) {
     let Some((head, rest)) = key.split_once('.') else {
         tree.insert(key.to_owned(), value);
         return;
@@ -525,7 +525,7 @@ fn set_path(tree: &mut Map<String, Value>, key: &str, value: Value) {
 }
 
 /// Also drops a mapping left empty, so the file holds only what was saved.
-fn remove_path(tree: &mut Map<String, Value>, key: &str) {
+pub(crate) fn remove_path(tree: &mut Map<String, Value>, key: &str) {
     let Some((head, rest)) = key.split_once('.') else {
         tree.remove(key);
         return;
