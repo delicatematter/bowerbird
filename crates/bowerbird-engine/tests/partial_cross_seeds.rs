@@ -476,6 +476,23 @@ async fn the_very_same_files_need_no_folder() {
     partials.held_as_before("another nfo of one size");
 }
 
+/// The limit on the size of a piece is Partial's: the very same files are proved whole.
+#[tokio::test]
+async fn the_very_same_files_may_have_pieces_of_any_size() {
+    let max_download = TO_FETCH;
+    for to in [CrossSeedTo::Strict, CrossSeedTo::Partial { max_download }] {
+        let partials = Partials::new(1).await;
+        *partials.to.lock().unwrap() = Some(to);
+        let files: [(&str, &[u8]); 2] = [(VIDEO, &film()), (NFO, &[b'h'; 300])];
+        partials.away_has(torrent_of_files(NAME, &files, (16 << 20) + 1));
+        partials.placed().await;
+        let client = partials.client();
+        assert_eq!(client.over_files(), [second()], "{to:?}");
+        let downloads = partials.rig.path("downloads");
+        assert_eq!(client.added_to().last(), Some(&downloads), "{to:?}");
+    }
+}
+
 /// A copy takes the size again, so only a link will do, and Bowerbird sees for itself that it is one.
 #[tokio::test]
 async fn where_no_hard_link_can_be_made_nothing_is_added() {

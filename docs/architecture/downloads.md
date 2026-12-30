@@ -309,6 +309,12 @@ The steps and limits are in BEHAVIORS.md 5.51. An **edge piece** cannot be prove
 **Because:** a client renames, cuts and deletes what it was given, so it gets names of its own. A copy takes the space again, and few disks can clone. The rest of the video is proved by then, so an edge piece writes the bytes that are there already, unless that very part differs.
 **Revisit if:** a held file is ever found changed by one.
 
+### Partial takes pieces of 16 MiB at most
+**Chose:** a torrent with larger pieces is refused (`partial::pair`). Strict has no such limit, since it proves every piece.
+**Over:** `max_download` alone, which limits what is downloaded and not what stays unproved; a setting.
+**Because:** an edge piece is not proved, and it can lie almost whole in a held video. With larger pieces too much of the video stays unproved.
+**Cost:** a release with larger pieces is cross-seeded only when all its files are the same.
+
 ### Transmission's incomplete folder rules Partial out
 **Chose:** nothing is added while it is on (`DownloadClient::refuses_partial`), and the job says to turn it off.
 **Over:** adding it, then moving the torrent to its own folder, which takes it out of the incomplete folder.

@@ -220,6 +220,10 @@ impl TorrentPieces {
         })
     }
 
+    pub fn piece_bytes(&self) -> u64 {
+        self.piece_bytes
+    }
+
     /// The bytes of the pieces that touch a file not held: what a client has to download. `None`
     /// when `files` are not what the pieces were made of.
     pub fn to_fetch(&self, files: &[PieceFile]) -> Option<u64> {
