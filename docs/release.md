@@ -85,7 +85,7 @@ The repository needs the Admin role on each package, under "Manage Actions acces
 GitHub signs each image as image.yml builds it, with a record of the commit and the run. You need the `gh` command, signed in to GitHub:
 
 ```sh
-gh attestation verify oci://ghcr.io/delicatematter/bowerbird:latest \
+gh attestation verify oci://ghcr.io/delicatematter/bowerbird:v0 \
   --repo delicatematter/bowerbird \
   --signer-workflow delicatematter/bowerbird/.github/workflows/image.yml
 ```
@@ -101,7 +101,7 @@ gh release verify-asset v0.19.9 bowerbird-linux-amd64.deb -R delicatematter/bowe
 What the image contains is signed too, as a CycloneDX list:
 
 ```sh
-gh attestation verify oci://ghcr.io/delicatematter/bowerbird:latest \
+gh attestation verify oci://ghcr.io/delicatematter/bowerbird:v0 \
   --repo delicatematter/bowerbird \
   --predicate-type https://cyclonedx.org/bom \
   --format json --jq '.[0].verificationResult.statement.predicate' > sbom.json
@@ -109,7 +109,7 @@ gh attestation verify oci://ghcr.io/delicatematter/bowerbird:latest \
 
 ## The version
 
-To start a new minor or major, edit `version` under `[workspace.package]` in `Cargo.toml`, and commit the `Cargo.lock` lines that `cargo update -w` changes. Every crate takes that version, so without the lock lines every `cargo build --locked` in CI fails. Nothing else is edited.
+To start a new minor or major, edit `version` under `[workspace.package]` in `Cargo.toml`, and commit the `Cargo.lock` lines that `cargo update -w` changes. Every crate takes that version, so without the lock lines every `cargo build --locked` in CI fails. Nothing else is edited. After the first release of a new major, change the image tag, like `v0`, in the install steps of `README.md` and `site/index.html`, and on this page.
 
 | In `Cargo.toml` | Commit on main | Its build's version |
 | --- | --- | --- |

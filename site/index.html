@@ -151,7 +151,7 @@ sudo chown -R 1000:1000 state secrets cache key
         <p>Put this in <code>compose.yaml</code>, in the same place, and run <code>docker compose up -d</code>:</p>
         <pre tabindex="0"><code>services:
   bowerbird:
-    image: ghcr.io/delicatematter/bowerbird:latest
+    image: ghcr.io/delicatematter/bowerbird:v0
     # The user and group Bowerbird runs as: the ones that own your media.
     user: "1000:1000"
     # The container can change only the folders below.
@@ -190,16 +190,17 @@ sudo chown -R 1000:1000 state secrets cache key
   -v "$PWD/cache:/cache" \
   -v "$PWD/key:/key" \
   -v /mnt:/mnt \
-  ghcr.io/delicatematter/bowerbird:latest
+  ghcr.io/delicatematter/bowerbird:v0
 </code></pre>
         <p>
-          To update, run <code>docker pull ghcr.io/delicatematter/bowerbird:latest</code>,
+          To update, run <code>docker pull ghcr.io/delicatematter/bowerbird:v0</code>,
           <code>docker stop bowerbird</code> and <code>docker rm bowerbird</code>, then the command above again.
         </p>
         <p>
-          There is a release a day. Instead of <code>latest</code> you can stay on a major version with <code>v0</code>,
-          or on a minor one with <code>v0.19</code>. A single release, like <code>v0.19.9</code>, is kept for 90 days
-          only.
+          There is a release a day. With <code>v0</code>, an update never brings a new major version. That one can need
+          changes from you, so you move to it yourself, by changing the tag. <code>latest</code> moves to it with any
+          update, and <code>v0.19</code> stays on one minor version. A single release, like <code>v0.19.9</code>, is
+          kept for 90 days only.
         </p>
       </section>
       <section class="linux">
