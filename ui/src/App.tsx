@@ -37,7 +37,7 @@ import { LibrarySearch } from "./pages/LibrarySearch";
 import { Preview } from "./preview-dialog";
 import { SHADOW, countOf } from "./words";
 import { followPageName } from "./page-name";
-import { HardErrors } from "./hard-errors";
+import { HardErrors, useHardErrorsLoading } from "./hard-errors";
 import { TaskBar } from "./task-bar";
 import { paint } from "./theme";
 import { useSettings } from "./pages/SettingsBlocks";
@@ -122,8 +122,9 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const tab = titleTab !== undefined && path === `/titles/${titleTab.titleId}` ? titleTab.tab : undefined;
   const on = (prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
   const warnings = useOpenWarnings();
-  // Neither the menu nor a page shows before it is known whether setup closes them.
-  if (onboarding.status === "loading") return <Loading />;
+  const errorsLoading = useHardErrorsLoading();
+  // Neither the menu nor a page shows before it is known whether setup closes them, and which hard errors stand above it (rule 26).
+  if (onboarding.status === "loading" || errorsLoading) return <Loading />;
   return (
     <Closed.Provider value={closed}>
       <SkipLink />

@@ -58,8 +58,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 
   Not checked.
 - **66. A page is dense, so it takes little scrolling** (D6). A page's main list uses the height the window has.
-- **26. What keeps Bowerbird from working shows in one banner,** under the menu and above the page, on every page. Which rows it has: [BEHAVIORS.md](../BEHAVIORS.md) 7.9. A row has no link on the page its link opens. A row raised while a page is open waits for the next page, so the page never moves down.
-  Code: `HardErrors` (`hard-errors.tsx`).
+- **26. What keeps Bowerbird from working shows in one banner,** under the menu and above the page, on every page. Which rows it has: [BEHAVIORS.md](../BEHAVIORS.md) 7.9. A row has no link on the page its link opens. The first page is drawn once the rows are known, and a row raised while a page is open waits for the next page, so the page never moves down.
+  Code: `HardErrors`, `useHardErrorsLoading` (`hard-errors.tsx`).
 
 ## Words, hints and states
 
@@ -81,14 +81,14 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `priorityWords`, `factCell` (`words.ts`).
 - **40. A kind (film, show) is told by a glyph or a shape,** never by color.
   Code: `KindTag`, `KindMark` (`common.tsx`).
-- **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. There is one spinner, a film reel in `--beam` that turns. A progress has one of three styles, and nothing else draws one. None moves for a person who asked for less motion.
+- **41. While something is fetched, the page shows a spinner or a progress line** where the result will be. A page whose blocks wait for different reads shows its head and Loading, then all its blocks at once, so none pushes another down (D10). There is one spinner, a film reel in `--beam` that turns. A progress has one of three styles, and nothing else draws one. None moves for a person who asked for less motion.
   - **`thin`, a slim bar, is the default.** Every progress is thin unless the next two lines name its place: the strip under the top menu, Downloads, Activity, a title page, library search and the Import list's Matching. Its fill is `--beam`, gray while a download is queued, and full while nobody knows how far the work is.
   - **`film`, frames of a film strip that fill in,** is on a card, one frame for each episode, with the bar in its place past 24. It is also what a check or a plan shows while it runs: Switch to active as it opens, beside Checking…, and a dialog that is working out what a change will do (rule 67), beside Calculating…. That is the tuner's Preview, and Organize's Apply and Search. A check or a plan stays for 1 second at the least, so it never flashes.
   - **`reel`, a full film reel that winds onto an empty one, with its count,** is only on setup's Scan step, beside Radarr and Sonarr on setup's Import step, and over the Import list while an import runs.
 
   Each dialog keeps one height while it calculates and after, so its answer moves no button (rule 34); a longer answer scrolls.
 
-  Code: `Loading`, `Spinner` (`common.tsx`); `Progress` (`progress.tsx`); `leastWait` (`least-wait.ts`).
+  Code: `Loading`, `Spinner`, `anyLoading` (`common.tsx`); `Progress` (`progress.tsx`); `leastWait` (`least-wait.ts`).
 - **24. A decision (a pick, a refusal, a replacement) shows its reason in fixed words,** one short line for each reason, over a table of held against chosen. The same reason reads the same on every page. It has no generated sentence, and only the API and MCP show the constant (`score_up`).
   Code: `comparisonWords`, `reasonWords`, `chosenWords` (`words.ts`).
   Code: `Comparisons`, `FileCompared` (`comparison.tsx`).

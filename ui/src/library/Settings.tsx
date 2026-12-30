@@ -5,6 +5,7 @@ import { DraftProvider, FieldEditor, PlainRow, SaveBar, errorLookup, type Access
 import { PageHead, SettingsGroup } from "../page-head";
 import { ConfigList, Feedback, LetsEncrypt, Server, MediaPaths, MetadataSources, fieldAt } from "../pages/SettingsBlocks";
 import { SettingsLayout, SettingsPane } from "../pages/Settings";
+import { useFeedbackSent } from "../pages/FeedbackSent";
 import { Schedules } from "../pages/Schedules";
 import { Automations } from "../pages/Automations";
 import { Scoring } from "../pages/Tuner";
@@ -95,6 +96,7 @@ function View({ name, from, children }: { name: string; from: string; children: 
 }
 
 export function SettingsSamples() {
+  const sent = useFeedbackSent();
   return (
     <>
       <Section title="Settings" bare>
@@ -142,7 +144,7 @@ export function SettingsSamples() {
         <View name="MetadataSources, Feedback" from="pages/SettingsBlocks.tsx">
           <DraftProvider onSaved={nothing}>
             <MetadataSources />
-            <Feedback />
+            <Feedback sent={sent} />
           </DraftProvider>
         </View>
         <View name="Schedules" from="pages/Schedules.tsx">

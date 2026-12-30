@@ -3,12 +3,12 @@ import { call } from "../api";
 import { PageHead, SettingsGroup } from "../page-head";
 import { AskedMark, ButtonSecondary } from "../button";
 import { MetadataCredits, MetadataInUse } from "../attribution";
-import { ErrorBox, Loading, readBack, useAction, useLoad } from "../common";
+import { anyLoading, ErrorBox, Loading, readBack, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { deleteOf } from "../confirm";
-import { DraftProvider, PlainRow } from "../fields";
+import { DraftProvider, PlainRow, useSecretList } from "../fields";
 import { Link } from "../router";
-import type { CacheClearOutput, InstallRotateOutput, SystemInfoOutput, User, WebhookKeyRotateOutput } from "../types";
-import { WebhookKey } from "../webhook-key";
+import type { CacheClearOutput, ConfigSchemaOutput, InstallRotateOutput, SystemInfoOutput, User, WebhookKeyRotateOutput } from "../types";
+import { WebhookKey, useWebhookKey } from "../webhook-key";
 import { useClientSwitch } from "../client-switch";
 import { pickedOnly } from "../download-client";
 import { useSettings } from "../settings";
@@ -18,9 +18,11 @@ import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
 import { NameRules } from "./NameRules";
 import { ConfigItems, Feedback, LetsEncrypt, Matching, MediaPaths, MetadataSources, Security, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { useFeedbackSent } from "./FeedbackSent";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { Automations } from "./Automations";
+import { useConfigList } from "./Trackers";
 import { Warnings } from "./Warnings";
 import { CompareConnections } from "./CompareConnections";
 import { ROTATING_LABEL, STEP_MARK_WORDS } from "../words";
@@ -162,15 +164,75 @@ function MetadataCaches() {
   );
 }
 
-function Subpage(props: { page: SettingsPage; head: ReactNode; children?: ReactNode; after?: ReactNode }) {
+/** A page of several blocks: only its head while what they stand on `waits`. */
+function Subpage({ title, waits, children }: { title: string; waits: boolean; children: ReactNode }) {
   return (
     <section>
-      {props.head}
-      {props.children}
-      <ConfigItems page={props.page} />
-      <SettingValues page={props.page} />
-      {props.after}
+      <PageHead title={title} />
+      {waits ? <Loading /> : children}
     </section>
+  );
+}
+
+function StorageSettings() {
+  const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  return (
+    <Subpage title="Storage" waits={anyLoading(useSettings(), useMediaPaths(), useLibraryConfig(), schema)}>
+      <MediaPaths />
+      <ConfigItems page="storage" />
+      <SettingValues page="storage" />
+      <NameRules />
+    </Subpage>
+  );
+}
+
+function MetadataSettings() {
+  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}));
+  const sent = useFeedbackSent();
+  return (
+    <Subpage title="Metadata" waits={anyLoading(useSettings(), useSecretList(), info) || (!sent.items && !sent.error)}>
+      <MetadataInUse />
+      <MetadataSources>
+        <InstallId />
+      </MetadataSources>
+      <MetadataCaches />
+      <Feedback sent={sent} />
+      <MetadataCredits />
+    </Subpage>
+  );
+}
+
+function ConnectionSettings() {
+  return (
+    <Subpage title="Connections" waits={anyLoading(useSettings(), useSecretList(), useConfigList("jellyfin_sink"), useConfigList("plex_server"), useConfigList("list"))}>
+      <CompareConnections />
+      <ConfigItems page="connections" />
+    </Subpage>
+  );
+}
+
+/** The tracker list is not waited for: see Security in design-language.md's exceptions. */
+function AdvancedSettings() {
+  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}));
+  const waits = anyLoading(useSettings(), useSecretList(), info, useWebhookKey());
+  return (
+    <>
+      <Subpage title="Advanced" waits={waits}>
+        <Server />
+        <LetsEncrypt />
+        <Matching />
+        <Security />
+        <WebhookSigning />
+        <ConfigItems page="advanced" />
+        <SettingValues page="advanced" />
+      </Subpage>
+      {!waits && (
+        <>
+          <Secrets />
+          <Build />
+        </>
+      )}
+    </>
   );
 }
 
@@ -205,11 +267,7 @@ export function SettingsSubpage(props: { page: SettingsPage; user: User; onChang
 function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onChanged: () => void }) {
   switch (page) {
     case "storage":
-      return (
-        <Subpage page={page} head={<PageHead title="Storage" />} after={<NameRules />}>
-          <MediaPaths />
-        </Subpage>
-      );
+      return <StorageSettings />;
     case "tuner":
       return <Tuner />;
     case "trackers":
@@ -217,52 +275,18 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
     case "downloads":
       return <DownloadSettings />;
     case "metadata":
-      return (
-        <section>
-          <PageHead title="Metadata" />
-          <MetadataInUse />
-          <MetadataSources>
-            <InstallId />
-          </MetadataSources>
-          <MetadataCaches />
-          <Feedback />
-          <MetadataCredits />
-        </section>
-      );
+      return <MetadataSettings />;
     case "automations":
       return <Automations />;
     case "account":
       return <Account user={user} onChanged={onChanged} />;
     case "connections":
-      return (
-        <section>
-          <PageHead title="Connections" />
-          <CompareConnections />
-          <ConfigItems page={page} />
-        </section>
-      );
+      return <ConnectionSettings />;
     case "warnings":
       return <Warnings />;
     case "schedules":
-      return (
-        <>
-          <Schedules />
-          <SettingValues page={page} title="General" />
-        </>
-      );
+      return <Schedules />;
     case "advanced":
-      return (
-        <>
-          <Subpage page={page} head={<PageHead title="Advanced" />}>
-            <Server />
-            <LetsEncrypt />
-            <Matching />
-            <Security />
-            <WebhookSigning />
-          </Subpage>
-          <Secrets />
-          <Build />
-        </>
-      );
+      return <AdvancedSettings />;
   }
 }

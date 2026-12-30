@@ -1,7 +1,6 @@
 // Settings > Trackers: rows only. A Tracker is added and edited on its own page (TrackerPage.tsx), and
 // `ui/scripts/tracker-list.test.ts` fails on an input drawn here.
 import { Th } from "../columns";
-import type { ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { When, Why, Empty, ErrorBox, ItemTrouble, Loading, useLoad } from "../common";
@@ -40,7 +39,7 @@ export const trackerPage = (id?: string) => `${TRACKERS}/${encodeURIComponent(id
 /** A Tracker item's `enabled`: absent is on. */
 export const switchedOn = (item: unknown) => at(item, "enabled") !== false;
 
-export const useConfigList = (kind: "tracker" | "adapter") =>
+export const useConfigList = (kind: string) =>
   useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
 export const useFeeds = () =>
   useLoad(
@@ -49,28 +48,18 @@ export const useFeeds = () =>
     (change) => (change.kind === "nudge" && change.nudge.name === "feed") || configApplied(change),
   );
 
+export const TrackersHead = () => <PageHead title="Trackers" actions={<ButtonPrimary onClick={() => navigate(trackerPage())}>Add tracker</ButtonPrimary>} />;
+
 /** Each Tracker in Config as a row. */
 export function Trackers() {
   const listed = useTrackerList();
   const adapterList = useAdapterList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
-  const head = (count?: ReactNode) => (
-    <>
-      <PageHead title="Trackers" summary={count} actions={<ButtonPrimary onClick={() => navigate(trackerPage())}>Add tracker</ButtonPrimary>} />
-    </>
-  );
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;
   if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
-  if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready") {
-    return (
-      <section>
-        {head()}
-        <Loading />
-      </section>
-    );
-  }
+  if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready") return <Loading />;
   const { trackers } = listed.value;
   const names = namesOf(listed.value, adapterList.value);
   const saved = configured.value.kinds[0]?.items ?? [];
@@ -79,7 +68,7 @@ export function Trackers() {
   const stated = saved.some((file) => statedOf(file, listedOf(file.id), feedOf(file.id)));
   return (
     <section>
-      {head()}
+      <TrackersHead />
       {saved.length === 0 ? (
         <Empty title="No trackers" />
       ) : (

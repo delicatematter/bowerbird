@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
-import { Empty, ErrorBox, Loading, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, whyWords, type Loaded } from "../common";
+import { anyLoading, Empty, ErrorBox, Loading, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, whyWords, type Loaded } from "../common";
 import { hasMark } from "../cleanup-state";
 import { NotFound } from "../not-found";
 import { DraftProvider } from "../fields";
@@ -44,7 +44,7 @@ import type {
 } from "../types";
 import { AttemptPick, picksChanged } from "../unmatched";
 import { kindWord, NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, isShow, nameAndYear, shownError, spanMinutes, uncheckedLabel } from "../words";
-import { History } from "./TitleHistory";
+import { History, useHistory } from "./TitleHistory";
 import { wantableAgain } from "./Warnings";
 
 /** The header tab a Title's page lights. */
@@ -83,7 +83,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
 
 /** Drawn once what its lines stand on is in too, so none moves as it comes. */
 function Opened({ got }: { got: TitleReadOutput }) {
-  const waits = [useChoices(), useMediaPaths(), useAttempt(got.title), useSearchPlan(got.title)].some((loaded) => loaded.status === "loading");
+  const waits = anyLoading(useChoices(), useMediaPaths(), useAttempt(got.title), useSearchPlan(got.title), useHistory(got.title), useExtraVideos(got));
   // Once drawn it stays, whatever is read again.
   const drawn = useRef(false);
   drawn.current ||= !waits;
@@ -241,7 +241,7 @@ function Drafted({ got }: { got: TitleReadOutput }) {
           <FormHold>
             {want && <Refused title={title} parts={parts} want={want} />}
             {(!want || !want.matched) && <Identify title={title} want={want} />}
-            {!show && files.length > 0 && <ExtraVideos files={files} />}
+            {!show && files.length > 0 && <ExtraVideos got={got} />}
             <Unchecked files={files} />
             <History title={title} />
           </FormHold>
@@ -443,8 +443,9 @@ function Unchecked({ files }: { files: TitleFile[] }) {
   );
 }
 
-/** Other videos the last scan found beside the film's file and left alone. */
-function ExtraVideos({ files }: { files: TitleFile[] }) {
+/** The other videos beside a film's files; it asks nothing for a show. */
+function useExtraVideos({ title, media_files }: TitleReadOutput) {
+  const files = isShow(title.kind) ? [] : media_files;
   // Each folder once: a film's pieces share theirs.
   const folders = new Map<string, { media_path_id: string; under: string }>();
   for (const file of files) {
@@ -453,7 +454,7 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
     const under = file.path.slice(0, slash);
     folders.set(`${file.media_path_id}/${under}`, { media_path_id: file.media_path_id, under });
   }
-  const loaded = useLoad(
+  return useLoad(
     `library_unmatched:extra:${[...folders.keys()].join("|")}`,
     () =>
       Promise.all(
@@ -463,6 +464,11 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
       ),
     (change) => change.kind === "event" && change.event.name === "media_path.scanned",
   );
+}
+
+/** Other videos the last scan found beside the film's file and left alone. */
+function ExtraVideos({ got }: { got: TitleReadOutput }) {
+  const loaded = useExtraVideos(got);
   if (loaded.status !== "ready") return null;
   const skipped = loaded.value.flatMap((page) => page.items);
   if (skipped.length === 0) return null;

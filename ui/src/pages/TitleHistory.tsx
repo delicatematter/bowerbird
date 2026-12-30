@@ -28,13 +28,16 @@ function refreshes(title: Title) {
       : change.kind === "nudge" && change.nudge.name === "job";
 }
 
-/** The Title's ended Jobs, newest first, folded at the page's foot; absent while it has none. */
-export function History({ title }: { title: Title }) {
-  const loaded = useLoad(
+export const useHistory = (title: Title) =>
+  useLoad(
     `job_list:title:${title.id}`,
     () => call<JobListOutput>("job_list", { title_id: title.id, limit: MAX_PAGE }),
     refreshes(title),
   );
+
+/** The Title's ended Jobs, newest first, folded at the page's foot; absent while it has none. */
+export function History({ title }: { title: Title }) {
+  const loaded = useHistory(title);
   if (loaded.status !== "ready") return null;
   const jobs = loaded.value.items.filter((job) => job.state !== "running");
   if (jobs.length === 0) return null;

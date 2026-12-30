@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { ColumnTable, type Columns } from "../columns";
-import { ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, Waiting, When } from "../common";
+import { anyLoading, ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, Waiting, When } from "../common";
 import { FieldError, judged, UnitInput, useDraft } from "../fields";
 import { useRefusal } from "../form-hold";
 import { fittingUnit, spanUnit, unitWords, type Unit } from "../units";
@@ -25,6 +25,7 @@ import {
   shownError,
 } from "../words";
 import { Link } from "../router";
+import { SettingValues, useSettings } from "./SettingsBlocks";
 import { trackerPage, useFeeds } from "./Trackers";
 import { Help } from "../help";
 import { Checkbox } from "../checkbox";
@@ -43,32 +44,39 @@ const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["10.5rem", "5.25
 /** Each row edits in place; the page's Save sends what changed. */
 export function Schedules() {
   const loaded = useLoad("schedule_list", loadSchedules, schedulesChanged);
-  if (loaded.status === "loading") return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { schedules } = loaded.value;
+  const waits = anyLoading(loaded, useSettings(), useFeeds(), useMediaPaths());
   return (
-    <section>
-      <PageHead title="Schedules" />
-      <div className="table-scroll">
-        <ColumnTable columns={SCHEDULE_COLUMNS} className="schedules stack">
-          <thead>
-            <TableRow rowStyle="head">
-              <th>Name</th>
-              <th>Enabled</th>
-              <th>Every</th>
-              <th>Last run</th>
-              <th>Next run</th>
-              <th />
-            </TableRow>
-          </thead>
-          <tbody>
-            {schedules.map((schedule) => (
-              <Row key={schedule.id} schedule={schedule} />
-            ))}
-          </tbody>
-        </ColumnTable>
-      </div>
-    </section>
+    <>
+      <section>
+        <PageHead title="Schedules" />
+        {waits ? <Loading /> : loaded.status === "failed" ? <ErrorBox error={loaded.error} /> : loaded.status === "ready" && <Table schedules={loaded.value.schedules} />}
+      </section>
+      {!waits && <SettingValues page="schedules" title="General" />}
+    </>
+  );
+}
+
+function Table({ schedules }: ScheduleListOutput) {
+  return (
+    <div className="table-scroll">
+      <ColumnTable columns={SCHEDULE_COLUMNS} className="schedules stack">
+        <thead>
+          <TableRow rowStyle="head">
+            <th>Name</th>
+            <th>Enabled</th>
+            <th>Every</th>
+            <th>Last run</th>
+            <th>Next run</th>
+            <th />
+          </TableRow>
+        </thead>
+        <tbody>
+          {schedules.map((schedule) => (
+            <Row key={schedule.id} schedule={schedule} />
+          ))}
+        </tbody>
+      </ColumnTable>
+    </div>
   );
 }
 

@@ -252,6 +252,9 @@ export function useLoad<T>(
   return loaded;
 }
 
+/** Whether one of `loads` is still on its way: a page is drawn once what its blocks stand on is in, so none moves as it comes (D10). */
+export const anyLoading = (...loads: Loaded<unknown>[]) => loads.some(({ status }) => status === "loading");
+
 /** After an action here: every page re-reads, since not every change writes an Event. */
 export function announceChange() {
   emit({ kind: "reload" });

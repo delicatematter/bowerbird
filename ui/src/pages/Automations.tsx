@@ -4,7 +4,7 @@ import { call } from "../api";
 import { ACTIONS, AUTOMATION, automationPage, filledAutomation, importedFrom, inRunOrder, movedAutomations, NEW, opensIn, orderSave, outcomeOf, TRIGGER_WORDS, trimmedForm, type Automation, type AutomationOf } from "../automations";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ColumnTable, type Columns } from "../columns";
-import { Empty, ErrorBox, ItemTrouble, Loading, readBack, Spinner, toOperationError, useLoad, When, type Loaded } from "../common";
+import { anyLoading, Empty, ErrorBox, ItemTrouble, Loading, readBack, Spinner, toOperationError, useLoad, When, type Loaded } from "../common";
 import { DraftProvider, useDraft } from "../fields";
 import { Help } from "../help";
 import { configApplied } from "../live";
@@ -100,6 +100,7 @@ const COLUMNS: Columns = { name: "automations", widths: ["76px", "164px", "222px
 export function Automations() {
   const loaded = useAutomationItems();
   const ran = useLastRuns();
+  const waits = anyLoading(loaded, ran, useSettings());
   const [failed, setFailed] = useState<OperationError>();
   // A move shows at once, before it is saved.
   const [sent, setSent] = useState<Record<string, unknown>>({});
@@ -124,27 +125,36 @@ export function Automations() {
     };
   };
 
+  const head = (
+    <PageHead
+      title={
+        <>
+          Automations <Help tip="automation.order" about="Automations" />
+        </>
+      }
+      actions={
+        <>
+          <Import onFailed={setFailed} />
+          <ButtonPrimary onClick={() => navigate(automationPage(NEW))}>Add automation</ButtonPrimary>
+        </>
+      }
+    />
+  );
+  if (waits) {
+    return (
+      <section>
+        {head}
+        <Loading />
+      </section>
+    );
+  }
   return (
     <section>
-      <PageHead
-        title={
-          <>
-            Automations <Help tip="automation.order" about="Automations" />
-          </>
-        }
-        actions={
-          <>
-            <Import onFailed={setFailed} />
-            <ButtonPrimary onClick={() => navigate(automationPage(NEW))}>Add automation</ButtonPrimary>
-          </>
-        }
-      />
+      {head}
       {failed && <ErrorBox error={failed} />}
       {ran.status === "failed" && <ErrorBox error={ran.error} />}
       {loaded.status === "failed" ? (
         <ErrorBox error={loaded.error} />
-      ) : loaded.status !== "ready" ? (
-        <Loading />
       ) : items.length === 0 ? (
         <Empty title="No automations" />
       ) : (
@@ -183,7 +193,7 @@ export function Automations() {
                   </td>
                   <Does automation={automation} />
                   <td data-label="Last run">
-                    {ran.status !== "failed" && <LastRunAt loading={ran.status === "loading"} run={run} />}
+                    {ran.status !== "failed" && <LastRunAt loading={false} run={run} />}
                     {runErrors(run).length > 0 && <span className="tone-bad"> Failed</span>}
                   </td>
                   <td className="row-actions">

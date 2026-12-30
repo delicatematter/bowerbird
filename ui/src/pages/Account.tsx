@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
-import { Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
+import { anyLoading, Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
 import { BinButton } from "../bin";
 import { session, signIn } from "../auth";
 import { FieldError, FieldKey, PinnedText, PlainRow, RequiredMark, UnitInput, useDraft } from "../fields";
@@ -17,7 +17,7 @@ import { Help } from "../help";
 import { SecretBox } from "../secret-box";
 import { SignOut } from "../sign-out";
 import { TableRow } from "../table-row";
-import { SettingValues, SignInMethods } from "./SettingsBlocks";
+import { SettingValues, SignInMethods, useSettings } from "./SettingsBlocks";
 
 const TOKEN_LIFETIME = "auth.token_lifetime";
 
@@ -29,12 +29,13 @@ const AGENTS_GUIDE = "https://github.com/DelicateMatter/bowerbird#agents";
 /** Your Username and password, how people sign in and who can, and the Tokens agents and scrapers hold. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
   const methods = useLoad("session:methods", session, false);
+  const waits = anyLoading(methods, useSettings(), useUsers(), useTokens());
   return (
     <section>
       <PageHead title="Sign-in and tokens" summary={user.email} />
-      {methods.status === "loading" && <Loading />}
-      {methods.status === "failed" && <ErrorBox error={methods.error} />}
-      {methods.status === "ready" && (
+      {waits && <Loading />}
+      {!waits && methods.status === "failed" && <ErrorBox error={methods.error} />}
+      {!waits && methods.status === "ready" && (
         <SignInMethods
           signIn={methods.value}
           account={<Username user={user} onChanged={onChanged} />}
@@ -204,9 +205,11 @@ function NewPassword(props: {
 const userChanged = (change: LiveMessage) =>
   change.kind === "event" && ["user.added", "user.changed"].includes(change.event.name);
 
+const useUsers = () => useLoad("user_list", () => call<UserListOutput>("user_list", {}), userChanged);
+
 function Users({ user }: { user: User }) {
   const methods = useLoad("session:methods", session, false);
-  const people = useLoad("user_list", () => call<UserListOutput>("user_list", {}), userChanged);
+  const people = useUsers();
   const remove = useAction();
   const [adding, setAdding] = useState(false);
   return (
@@ -219,7 +222,6 @@ function Users({ user }: { user: User }) {
         }
         add={<ButtonPrimary onClick={() => setAdding(true)}>Add user</ButtonPrimary>} />
       {remove.error && <ErrorBox error={remove.error} />}
-      {people.status === "loading" && <Loading />}
       {people.status === "failed" && <ErrorBox error={people.error} />}
       {people.status === "ready" && (
         <table className="stack account-list">
@@ -347,7 +349,6 @@ function Tokens() {
         }
       />
       {action.error && <ErrorBox error={action.error} />}
-      {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
         (loaded.value.tokens.length === 0 ? (

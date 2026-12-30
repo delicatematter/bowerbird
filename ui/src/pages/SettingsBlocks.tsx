@@ -37,7 +37,7 @@ import { LIST, hasKey, keyGiven, readsAnew, withKind } from "../lists";
 import { useListPreview } from "../list-preview";
 import { at, withAt } from "../tree";
 import { configApplied, type LiveMessage } from "../live";
-import { FeedbackSent } from "./FeedbackSent";
+import { FeedbackSent, type useFeedbackSent } from "./FeedbackSent";
 import HOMES from "../settings-homes.json";
 import type {
   ConfigListOutput,
@@ -562,7 +562,7 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
 }
 
 /** Agents' reports to the project: the switch, then those sent. Locked while the project's relay, the address's default, is not in use. */
-export function Feedback() {
+export function Feedback({ sent }: { sent: ReturnType<typeof useFeedbackSent> }) {
   const loaded = useSettings();
   const draft = useDraft();
   if (loaded.status === "loading") return <Loading />;
@@ -579,7 +579,7 @@ export function Feedback() {
       <SettingsGroup title="Reports from AI agents to Bowerbird's makers">
         <FeatureSwitch field={enabled} access={access} lock={reachable ? undefined : tipText("feedback.needs_relay")} />
       </SettingsGroup>
-      {value("feedback.enabled") === true && <FeedbackSent />}
+      {value("feedback.enabled") === true && <FeedbackSent list={sent} />}
     </>
   );
 }
