@@ -120,7 +120,7 @@ On a terminal, lines are text. Anywhere else each line is one flat JSON object. 
 | `commit` | | The build's commit. |
 | any other | | Bowerbird's own fields, like `want_id`, and those of the operation the line belongs to (`operation`, `caller`). |
 
-No field holds a secret, or a link with a credential in it. Errors are redacted where they are made, and a panic's message as it is logged.
+No line holds a secret, or a link with a credential in it, so a log can be shared as it is. [secrets.md](secrets.md#a-secrets-type-does-not-print-it) says what keeps it so.
 
 ## Following a fault at `debug`
 

@@ -55,7 +55,7 @@ pub struct Qbittorrent {
 #[derive(Clone, Default)]
 struct LoginState {
     /// `name=value` as qBittorrent set it: qBittorrent 5 lets the cookie be renamed.
-    cookie: Option<String>,
+    cookie: Option<Plaintext>,
     /// The password `cookie` was given for: a new one signs in again, so a wrong one never
     /// hides behind the old session.
     signed_in_with: Option<Plaintext>,
@@ -132,7 +132,7 @@ impl Qbittorrent {
     /// 5.0 and 5.1 refuse with 200 `Fails.` and no cookie, 5.2 on with 401; a banned
     /// address gets 403 on every version. Sent without the old cookie: 5.3.1 answers a
     /// login from a live session 204 with no new one.
-    async fn login(&self, username: &str, password: &Plaintext) -> Result<String, LoginRefusal> {
+    async fn login(&self, username: &str, password: &Plaintext) -> Result<Plaintext, LoginRefusal> {
         let form = [("username", username), ("password", password.expose())];
         let response = self
             .http
@@ -156,13 +156,13 @@ impl Qbittorrent {
             .get(SET_COOKIE)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.split(';').next())
-            .map(str::to_owned);
+            .map(|value| Plaintext::new(value.to_owned()));
         cookie.ok_or(LoginRefusal::Credentials)
     }
 
     /// The cookie to send, logging in when there is none or it is `stale`. A refusal is
     /// remembered for [`REFUSED_FOR`], so a wrong password does not walk into the ban.
-    async fn cookie(&self, stale: Option<&str>) -> Result<Option<String>, OperationError> {
+    async fn cookie(&self, stale: Option<&Plaintext>) -> Result<Option<Plaintext>, OperationError> {
         let Some(SignInWith::Password {
             username,
             password: secret,
@@ -175,11 +175,11 @@ impl Qbittorrent {
             Some(name) => self.secrets.peek(name),
             None => Some(Plaintext::new(String::new())),
         };
-        if let Some(current) = session.cookie.as_deref()
+        if let Some(current) = session.cookie.as_ref()
             && Some(current) != stale
             && session.signed_in_with == now
         {
-            return Ok(Some(current.to_owned()));
+            return Ok(Some(current.clone()));
         }
         let password = match secret {
             Some(name) => self.secret(name, "set qBittorrent's password on Settings")?,
@@ -246,7 +246,7 @@ impl Qbittorrent {
         session: &mut LoginState,
         username: &str,
         password: Plaintext,
-    ) -> Result<Option<String>, OperationError> {
+    ) -> Result<Option<Plaintext>, OperationError> {
         match self.login(username, &password).await {
             Ok(fresh) => {
                 *session = LoginState {
@@ -275,21 +275,21 @@ impl Qbittorrent {
             return self.send_with_key(build(self), name).await;
         }
         let cookie = self.cookie(None).await?;
-        let response = self.send_with(build(self), cookie.as_deref()).await?;
+        let response = self.send_with(build(self), cookie.as_ref()).await?;
         if response.status() != StatusCode::FORBIDDEN || cookie.is_none() {
             return Ok(response);
         }
-        let cookie = self.cookie(cookie.as_deref()).await?;
-        Ok(self.send_with(build(self), cookie.as_deref()).await?)
+        let cookie = self.cookie(cookie.as_ref()).await?;
+        Ok(self.send_with(build(self), cookie.as_ref()).await?)
     }
 
     async fn send_with(
         &self,
         request: RequestBuilder,
-        cookie: Option<&str>,
+        cookie: Option<&Plaintext>,
     ) -> Result<Response, HttpError> {
         let request = match cookie {
-            Some(cookie) => request.header(COOKIE, cookie),
+            Some(cookie) => request.header(COOKIE, cookie.expose()),
             None => request,
         };
         self.http.send(request).await

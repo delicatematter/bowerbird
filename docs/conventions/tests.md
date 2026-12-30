@@ -66,3 +66,4 @@ By eye: the sections above. By [`source_rules.rs`](../../crates/bowerbird/tests/
 | No engine test file adds its own `call`, `try_call` or `tick` | `engine_tests_call_through_the_shared_rig` |
 | No browser, page or DOM in a frontend test | `no_frontend_test_has_a_browser` |
 | Every behavior names tests that exist | `every_behavior_names_tests_that_exist` |
+| A secret stays in a type that does not print it | `secrets_are_exposed_only_where_listed`, `no_secret_is_held_as_plain_text` |

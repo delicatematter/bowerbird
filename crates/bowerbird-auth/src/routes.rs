@@ -14,6 +14,7 @@ use axum::routing::{MethodRouter, get, post};
 use axum::{Json, Router};
 use bowerbird_core::{Caller, ErrorKind, OperationError, TokenScope};
 use bowerbird_http::rest::{self, ApiError};
+use bowerbird_secrets::Plaintext;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,7 @@ use crate::credential::Claims;
 use crate::mcp_login::{self, Agent, McpLogin, TokenError};
 use crate::oidc::{self, Pending};
 use crate::operations;
+use crate::password::Password;
 use crate::user::{Email, User};
 use crate::value::TokenValue;
 
@@ -351,13 +353,13 @@ fn body<T: DeserializeOwned>(body: &Bytes) -> Result<T, ApiError> {
 /// The UI keeps `session` in local storage and sends it as `Authorization: Bearer`.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SignedIn {
-    session: String,
+    #[serde(serialize_with = "TokenValue::serialize_exposed")]
+    #[schemars(with = "String")]
+    session: TokenValue,
 }
 
 fn signed_in(value: TokenValue) -> Response {
-    let body = SignedIn {
-        session: value.into_exposed(),
-    };
+    let body = SignedIn { session: value };
     ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
 }
 
@@ -367,7 +369,7 @@ struct SetupInput {
     email: Email,
     #[serde(default)]
     display_name: Option<String>,
-    password: String,
+    password: Password,
 }
 
 async fn setup(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, ApiError> {
@@ -390,7 +392,7 @@ async fn setup(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, ApiEr
 #[serde(deny_unknown_fields)]
 struct SignInInput {
     email: Email,
-    password: String,
+    password: Password,
 }
 
 async fn sign_in(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, ApiError> {
@@ -432,7 +434,7 @@ async fn sign_out(State(auth): State<Auth>, headers: HeaderMap) -> Response {
 }
 
 /// Where to send the browser, and what its page keeps until the provider sends it back.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Serialize, JsonSchema)]
 pub struct OidcStarted {
     url: String,
     pending: String,
@@ -453,7 +455,7 @@ async fn oidc_start(State(auth): State<Auth>) -> Result<Response, ApiError> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OidcFinish {
-    code: String,
+    code: Plaintext,
     state: String,
     pending: String,
 }
@@ -598,7 +600,8 @@ async fn consent(
 /// RFC 6749 5.1, without a refresh token: when a Token ends, the agent logs in again.
 #[derive(Serialize)]
 struct Issued {
-    access_token: String,
+    #[serde(serialize_with = "TokenValue::serialize_exposed")]
+    access_token: TokenValue,
     token_type: &'static str,
     expires_in: i64,
     /// What the person picked, which may not be what was asked for.
@@ -631,7 +634,7 @@ async fn token(State(auth): State<Auth>, bytes: Bytes) -> Response {
         Ok(Some((value, expires_in))) => {
             tracing::info!(name, "MCP login issued a token");
             let issued = Issued {
-                access_token: value.into_exposed(),
+                access_token: value,
                 token_type: "Bearer",
                 expires_in,
                 scope,
@@ -667,7 +670,7 @@ mod tests {
     use tower::ServiceExt as _;
 
     use super::*;
-    use bowerbird_secrets::{Plaintext, SecretName, Secrets};
+    use bowerbird_secrets::{SecretName, Secrets};
 
     use crate::auth_settings::{AuthSettings, OidcSettings, PasswordSettings};
     use crate::session::{SigningKey, session_key};
@@ -979,7 +982,7 @@ mod tests {
             Some(Caller::User(user_id)) => user_id,
             other => panic!("{other:?}"),
         };
-        let mint = |claims: &Claims| key.mint(claims).unwrap();
+        let mint = |claims: &Claims| key.mint(claims).unwrap().expose().to_owned();
         let later = now_seconds() + 86_400;
         let expired = mint(&Claims::Ui {
             sub: user_id.clone(),
@@ -1004,7 +1007,7 @@ mod tests {
         });
         let mut as_mcp = signed.clone();
         as_mcp["aud"] = "mcp".into();
-        let as_token = key.mint(&as_mcp).unwrap();
+        let as_token = key.mint(&as_mcp).unwrap().expose().to_owned();
         let other_payload = other_user.split('.').nth(1).unwrap();
         let tampered_payload = format!("{}.{other_payload}.{}", parts[0], parts[2]);
         let flipped = if parts[2].starts_with('A') { "B" } else { "A" };

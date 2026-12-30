@@ -83,8 +83,8 @@ impl<T> Answer<T> {
     }
 }
 
-/// `POST /login`.
-#[derive(Debug, Deserialize)]
+/// `POST /login`. No `Debug`: it holds the token.
+#[derive(Deserialize)]
 pub struct SignedIn {
     pub token: String,
 }

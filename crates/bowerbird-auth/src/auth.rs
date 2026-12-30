@@ -20,7 +20,7 @@ use crate::auth_settings::AuthSettings;
 use crate::credential::{self, Claims, NEVER};
 use crate::mcp_login::McpLogin;
 use crate::oidc::{Oidc, Vouched};
-use crate::password;
+use crate::password::Password;
 use crate::session::{KeyError, SigningKey};
 use crate::sign_in_limit::SignInLimit;
 use crate::token::{self, NewToken};
@@ -267,7 +267,7 @@ impl Auth {
     /// Who a bearer Session or Token signs in as, with the Token's scopes; `None` if it is
     /// neither, or ended. A Token without a scope is from before scopes, and no longer works.
     pub async fn verify(&self, value: &TokenValue) -> Result<Option<Caller>, AuthError> {
-        let Some(claims) = self.key().read(value.expose(), self.now()) else {
+        let Some(claims) = self.key().read(value, self.now()) else {
             return Ok(None);
         };
         let caller = self.store().look_up(move |connection| {
@@ -294,7 +294,7 @@ impl Auth {
 
     /// A Session's claims, unless it is forged or ended. A Token is not one.
     pub(crate) async fn session(&self, value: &TokenValue) -> Result<Option<Claims>, AuthError> {
-        let claims = self.key().read(value.expose(), self.now());
+        let claims = self.key().read(value, self.now());
         let Some(claims @ Claims::Ui { .. }) = claims else {
             return Ok(None);
         };
@@ -335,7 +335,7 @@ impl Auth {
     pub async fn sign_in(
         &self,
         email: Email,
-        password: String,
+        password: Password,
     ) -> Result<Option<TokenValue>, AuthError> {
         self.passwords_on()?;
         self.take_try()?;
@@ -369,7 +369,7 @@ impl Auth {
     pub(crate) async fn current_password_matches(
         &self,
         user_id: UserId,
-        current: String,
+        current: Password,
     ) -> Result<bool, AuthError> {
         let stored = self
             .store()
@@ -389,7 +389,7 @@ impl Auth {
         &self,
         email: Email,
         display_name: Option<String>,
-        password: String,
+        password: Password,
     ) -> Result<Option<TokenValue>, AuthError> {
         if !self.setup_needed().await? {
             return Ok(None);
@@ -469,19 +469,18 @@ impl Auth {
         Ok(user_id)
     }
 
-    pub(crate) async fn hash_password(&self, password: String) -> Result<String, AuthError> {
-        self.hashing(move || password::hash(&password))
+    pub(crate) async fn hash_password(&self, password: Password) -> Result<String, AuthError> {
+        self.hashing(move || password.hash())
             .await?
             .map_err(|error| AuthError::Hash(error.to_string()))
     }
 
     pub(crate) async fn password_matches(
         &self,
-        password: String,
+        password: Password,
         hash: Option<String>,
     ) -> Result<bool, AuthError> {
-        self.hashing(move || password::verify(&password, hash.as_deref()))
-            .await
+        self.hashing(move || password.verify(hash.as_deref())).await
     }
 
     async fn hashing<T: Send + 'static>(
@@ -514,7 +513,7 @@ impl Auth {
         self.store()
             .call(move |connection| credential::add(connection, &claims, None, now))
             .await?;
-        Ok(TokenValue::new(jwt))
+        Ok(jwt)
     }
 
     /// Logs a call refused for a Token's scopes, so a person sees which one it lacks.
@@ -567,7 +566,7 @@ impl Auth {
             return Ok(None);
         };
         self.bus().publish(logged);
-        Ok(Some((TokenValue::new(jwt), lifetime)))
+        Ok(Some((jwt, lifetime)))
     }
 
     /// A new Token a person made, and its JWT. Without a `lifetime` one that only reads
@@ -598,7 +597,7 @@ impl Auth {
             .call(move |connection| token::add(connection, &new, now))
             .await?;
         self.bus().publish(logged);
-        Ok((token, TokenValue::new(jwt)))
+        Ok((token, jwt))
     }
 
     /// Sign-out: the Session's row goes. Anything but a valid Session is ignored.

@@ -685,12 +685,18 @@ fn under_any<V>(key: &str, keys: &BTreeMap<String, V>) -> bool {
     })
 }
 
+/// The error names a line and never quotes it: the file may hold a secret typed in by hand.
+pub(crate) fn read_yaml(text: &str) -> Result<Value, serde_saphyr::Error> {
+    let options = serde_saphyr::options! { with_snippet: false };
+    serde_saphyr::from_str_with_options(text, options)
+}
+
 fn parse_map(path: &Path, text: &str) -> Result<Map<String, Value>, SettingsError> {
     let syntax = |message: String| SettingsError::Syntax {
         path: path.to_owned(),
         message,
     };
-    match serde_saphyr::from_str::<Value>(text) {
+    match read_yaml(text) {
         Ok(Value::Object(map)) => Ok(map),
         Ok(Value::Null) => Ok(Map::new()),
         Ok(_) => Err(syntax("expected a mapping of sections".to_owned())),
@@ -1137,5 +1143,17 @@ mod tests {
         assert_eq!(example.absolute, PathBuf::from("/elsewhere/s.db"));
         let effective = s.finish().unwrap();
         assert_eq!(effective.configured["example"]["path"], json!("s.db"));
+    }
+
+    #[test]
+    fn a_syntax_error_does_not_quote_the_file() {
+        for text in [
+            "tmdb:\n  api_key: hunter2\n bad: [\n",
+            "tmdb: \"hunter2\n",
+            "tmdb: {api_key: hunter2, api_key: hunter2",
+        ] {
+            let error = parse_map(Path::new("settings.yaml"), text).unwrap_err();
+            assert!(!error.to_string().contains("hunter2"), "{error}");
+        }
     }
 }

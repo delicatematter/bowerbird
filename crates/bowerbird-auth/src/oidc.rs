@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aws_lc_rs::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
-use bowerbird_secrets::{SecretName, SecretUse, Secrets};
+use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::Mutex;
@@ -78,7 +78,7 @@ struct Header {
 
 #[derive(Debug, Deserialize)]
 struct TokenResponse {
-    id_token: String,
+    id_token: Plaintext,
 }
 
 #[derive(Debug, Deserialize)]
@@ -128,7 +128,7 @@ pub struct Vouched {
 pub struct Pending {
     state: String,
     nonce: String,
-    verifier: String,
+    verifier: Plaintext,
 }
 
 impl Pending {
@@ -136,7 +136,7 @@ impl Pending {
         Ok(Self {
             state: random(16)?,
             nonce: random(16)?,
-            verifier: random(32)?,
+            verifier: Plaintext::new(random(32)?),
         })
     }
 
@@ -146,7 +146,7 @@ impl Pending {
 
     /// base64url never contains `.`, so it separates the parts.
     pub fn encode(&self) -> String {
-        format!("{}.{}.{}", self.state, self.nonce, self.verifier)
+        format!("{}.{}.{}", self.state, self.nonce, self.verifier.expose())
     }
 
     pub fn decode(value: &str) -> Option<Self> {
@@ -154,7 +154,7 @@ impl Pending {
         let pending = Self {
             state: parts.next()?.to_owned(),
             nonce: parts.next()?.to_owned(),
-            verifier: parts.next()?.to_owned(),
+            verifier: Plaintext::new(parts.next()?.to_owned()),
         };
         parts.next().is_none().then_some(pending)
     }
@@ -257,7 +257,7 @@ impl Oidc {
     pub async fn start(&self) -> Result<Started, AuthError> {
         let discovery = self.discover().await?;
         let pending = Pending::new()?;
-        let challenge = base64url(&Sha256::digest(pending.verifier.as_bytes()));
+        let challenge = base64url(&Sha256::digest(pending.verifier.expose().as_bytes()));
         let mut url = discovery.authorization_endpoint.clone();
         url.query_pairs_mut()
             .append_pair("response_type", "code")
@@ -275,15 +275,15 @@ impl Oidc {
     pub async fn finish(
         &self,
         pending: &Pending,
-        code: &str,
+        code: &Plaintext,
         now: i64,
     ) -> Result<Vouched, AuthError> {
         let discovery = self.discover().await?;
         let body = form_urlencoded::Serializer::new(String::new())
             .append_pair("grant_type", "authorization_code")
-            .append_pair("code", code)
+            .append_pair("code", code.expose())
             .append_pair("redirect_uri", self.redirect_url.as_str())
-            .append_pair("code_verifier", &pending.verifier)
+            .append_pair("code_verifier", pending.verifier.expose())
             .finish();
         // client_secret_basic, the spec's default; RFC 6749 wants both halves form-encoded.
         let encode = |value: &str| form_urlencoded::byte_serialize(value.as_bytes()).collect();
@@ -423,10 +423,10 @@ async fn read_json<T: serde::de::DeserializeOwned>(
 
 /// The ID token's claims, once an RS256 signature by one of the provider's keys checks out.
 /// Any other `alg` is refused: the token never chooses how it is checked.
-fn verified_claims(id_token: &str, jwks: &Jwks) -> Result<IdTokenClaims, AuthError> {
+fn verified_claims(id_token: &Plaintext, jwks: &Jwks) -> Result<IdTokenClaims, AuthError> {
     let invalid = |what: String| AuthError::Oidc(format!("ID token: {what}"));
     let decode = |part: &str| from_base64url(part).map_err(|error| invalid(error.to_string()));
-    let Some((signed, signature)) = id_token.rsplit_once('.') else {
+    let Some((signed, signature)) = id_token.expose().rsplit_once('.') else {
         return Err(invalid("not a JWT".into()));
     };
     let Some((header, payload)) = signed.split_once('.') else {
@@ -501,7 +501,7 @@ mod tests {
         Pending {
             state: "state".into(),
             nonce: "nonce".into(),
-            verifier: "verifier".into(),
+            verifier: Plaintext::new("verifier".into()),
         }
     }
 
@@ -576,7 +576,10 @@ mod tests {
                 format!("{}.{payload}.c2ln", header(r#"{"alg":"RS256"}"#)),
             ),
         ] {
-            assert!(verified_claims(&token, &none).is_err(), "{what}");
+            assert!(
+                verified_claims(&Plaintext::new(token), &none).is_err(),
+                "{what}"
+            );
         }
     }
 

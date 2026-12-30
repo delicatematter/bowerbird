@@ -33,6 +33,12 @@ impl Plaintext {
         Ok(Self(value))
     }
 
+    /// A password a person chose, kept to the last character: what one types is what was hashed.
+    pub fn exact(value: String) -> Self {
+        Self(Zeroizing::new(value))
+    }
+
+    /// The only way to the value. `secrets_are_exposed_only_where_listed` counts the calls.
     pub fn expose(&self) -> &str {
         &self.0
     }

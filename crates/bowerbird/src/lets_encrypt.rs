@@ -297,7 +297,8 @@ impl LetsEncrypt {
                 Ok(served) => certificates.serve(served),
                 Err(error) => tracing::warn!(%error, "the kept Let's Encrypt certificate"),
             },
-            Some(Err(error)) => tracing::warn!(%error, "the kept Let's Encrypt certificate"),
+            // serde's error could quote the private key.
+            Some(Err(_)) => tracing::warn!("the kept Let's Encrypt certificate cannot be read"),
             None => {}
         }
         Self(Arc::new(Inner {
@@ -495,7 +496,8 @@ impl LetsEncrypt {
         if let Some(Ok(kept)) = kept.map(|kept| serde_json::from_str::<KeptAccount>(kept.expose()))
         {
             let credentials = serde_json::from_value(kept.credentials.clone())
-                .map_err(|error| error.to_string())?;
+                // serde's error could quote the account's key.
+                .map_err(|_| "the kept Let's Encrypt account cannot be read".to_owned())?;
             let account = Account::builder_with_http((inner.acme.client)())
                 .from_credentials(credentials)
                 .await

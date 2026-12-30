@@ -9,7 +9,7 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::credential::Claims;
-use crate::value::{base64url, from_base64url, random};
+use crate::value::{TokenValue, base64url, from_base64url, random};
 
 /// `{"alg":"HS256","typ":"JWT"}`, the only header minted or accepted: a token never chooses
 /// how it is checked.
@@ -85,16 +85,16 @@ impl SigningKey {
             .chain_update(signed.as_bytes())
     }
 
-    pub fn mint(&self, claims: &impl Serialize) -> Result<String, serde_json::Error> {
+    pub fn mint(&self, claims: &impl Serialize) -> Result<TokenValue, serde_json::Error> {
         let signed = format!("{HEADER}.{}", base64url(&serde_json::to_vec(claims)?));
         let signature = base64url(&self.mac(&signed).finalize().into_bytes());
-        Ok(format!("{signed}.{signature}"))
+        Ok(TokenValue::new(format!("{signed}.{signature}")))
     }
 
     /// The claims of a JWT this key signed that has not expired at `now`. Says nothing of
     /// its row.
-    pub fn read(&self, jwt: &str, now: i64) -> Option<Claims> {
-        let rest = jwt.strip_prefix(HEADER)?.strip_prefix('.')?;
+    pub fn read(&self, jwt: &TokenValue, now: i64) -> Option<Claims> {
+        let rest = jwt.expose().strip_prefix(HEADER)?.strip_prefix('.')?;
         let (payload, signature) = rest.rsplit_once('.')?;
         let signature = from_base64url(signature).ok()?;
         self.mac(&format!("{HEADER}.{payload}"))
