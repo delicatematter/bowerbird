@@ -22,7 +22,7 @@ import { SaveCancel, useSaving, type Before, type Saving, type Submit } from "./
 import { NAME_RULES, nameChanges, type NameRule } from "./naming";
 import { at, withAt } from "./tree";
 import { refusalLine } from "./tuner";
-import { defaultOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, storedOf, unitOf, wordAfter, unitWords, type Unit } from "./units";
+import { defaultOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, storedOf, unitOf, unitTyped, wordAfter, unitWords, type Unit } from "./units";
 import {
   chosen,
   defaults,
@@ -986,6 +986,14 @@ export function UnitInput(props: {
     // An emptied field stands for the default value.
     if ((storedOf(text, unit) ?? props.byDefault) !== (held || undefined)) reopen();
   }, [held]);
+  // Not while typing: `1h` may become `1h30m`.
+  const settle = () => {
+    const own = unitTyped(text, unit);
+    if (own) {
+      setUnit(own.unit);
+      setText(own.text);
+    } else if (text.trim() === "" && props.byDefault !== undefined) reopen();
+  };
   return (
     <span className="unit-input">
       <input
@@ -1005,7 +1013,8 @@ export function UnitInput(props: {
           setText(event.target.value);
           props.onChange(storedOf(event.target.value, unit));
         }}
-        onBlur={() => text.trim() === "" && props.byDefault !== undefined && reopen()}
+        onBlur={() => afterPress(settle)}
+        onKeyDown={(event) => event.key === "Enter" && settle()}
       />
       {menu.length > 0 ? (
         <select

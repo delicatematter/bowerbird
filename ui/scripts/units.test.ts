@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Field } from "../src/types.ts";
-import { GB, PERCENT, isLong, shownNumber, fittingLetter, fittingUnit, menuUnits, sizeUnit, spanUnit, storedOf, timeAmount, unitOf, frequencyUnit, unitWords, wordAfter, type Unit } from "../src/units.ts";
+import { GB, PERCENT, isLong, shownNumber, fittingLetter, fittingUnit, menuUnits, sizeUnit, spanUnit, storedOf, timeAmount, unitOf, frequencyUnit, unitTyped, unitWords, wordAfter, type Unit } from "../src/units.ts";
 import { rateBytes, sizeBytes, sizePerBytes, spanSeconds } from "../src/words.ts";
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}) => ({ key, shape, default: null, example: null, maximum: null, fields: [], ...more }) as unknown as Field;
@@ -55,6 +55,23 @@ test("text that is not a number stays as typed, so the field refuses it; empty s
   assert.ok(unit);
   for (const typed of ["abc", "-1", "1e3"]) assert.equal(spanSeconds(storedOf(typed, unit) ?? ""), null, typed);
   assert.equal(storedOf(" ", unit), undefined);
+});
+
+test("a value typed with its unit shows that unit once, as after a reload", () => {
+  const cases: [string, Unit, string, string][] = [
+    ["250MB", GB, "250", "MB"],
+    ["300%", PERCENT, "300", "%"],
+    ["1h30m", spanUnit("h"), "90", "mins"],
+    [" 2TB/w ", unitOf(field("x", "size_per")) as Unit, "2", "TB per week"],
+    ["96/h", frequencyUnit("m"), "96", "per hr"],
+  ];
+  for (const [typed, unit, text, word] of cases) {
+    const own = unitTyped(typed, unit);
+    assert.deepEqual([own?.text, own?.unit.word], [text, word], typed);
+  }
+  for (const typed of ["250", "abc", ""]) assert.equal(unitTyped(typed, GB), null, typed);
+  const daily = unitOf(field("rate_limit.daily", "frequency")) as Unit;
+  assert.deepEqual([unitTyped("40/m", daily), unitTyped("40/d", daily)?.text], [null, "40"], "a period the key does not take stays as typed");
 });
 
 test("an address or a path is long by its key, example or default, never by the text typed", () => {

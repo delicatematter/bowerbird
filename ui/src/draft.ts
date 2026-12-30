@@ -50,7 +50,7 @@ export function defaults(field: Field): unknown {
       return field.nullable ? null : "0/m";
     case "integer":
     case "number":
-      return field.nullable ? null : (field.minimum ?? 0);
+      return field.nullable ? null : Math.max(field.minimum ?? 0, 0);
     case "switch":
       return field.nullable ? null : false;
     case "choice":

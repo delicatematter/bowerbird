@@ -138,6 +138,28 @@ impl Field {
         }
     }
 
+    /// Bounds a whole number by its 32-bit Rust type where the key sets no bound. Not in
+    /// [`Self::expects`]: only a number past one needs to be told.
+    fn hold_in(&mut self, schema: &Value) {
+        let (least, most) = match schema.get("format").and_then(Value::as_str) {
+            Some("int32") => (f64::from(i32::MIN), f64::from(i32::MAX)),
+            Some("uint32") => (0.0, f64::from(u32::MAX)),
+            _ => return,
+        };
+        self.minimum.get_or_insert(least);
+        self.maximum.get_or_insert(most);
+    }
+
+    /// What a refused `value` is told: the bound a whole number is past, else [`Self::expects`].
+    fn refusal(&self, value: &Value) -> String {
+        let number = value.as_f64().filter(|_| self.shape == Shape::Integer);
+        match (number, self.minimum, self.maximum) {
+            (Some(n), _, Some(max)) if n > max => format!("a whole number, at most {max}"),
+            (Some(n), Some(min), _) if n < min => format!("a whole number, at least {min}"),
+            _ => self.expects.clone(),
+        }
+    }
+
     /// The written shapes' one form each; a text or a number needs its key's own.
     fn shape_example(&self) -> Option<&'static str> {
         match self.shape {
@@ -251,7 +273,7 @@ impl Field {
             Shape::Any => true,
         };
         if !fits {
-            out.push(ValidationError::new(key, self.expects.clone()));
+            out.push(ValidationError::new(key, self.refusal(value)));
         }
     }
 }
@@ -712,6 +734,9 @@ impl Walker<'_> {
     fn field(&self, schema: &Value, key: String, default: Option<Value>, depth: usize) -> Field {
         let mut field = self.read(schema, key, default, depth);
         field.expects = field.wording();
+        if field.shape == Shape::Integer {
+            field.hold_in(self.resolve(schema).0);
+        }
         field.example = field.shape_example().map(str::to_owned);
         field
     }
@@ -1046,6 +1071,36 @@ mod tests {
             errors(json!({"name": "a", "hosts": {"h": {"weight": 10}}})),
             [pair("hosts.h.weight", "a whole number, at most 9")]
         );
+    }
+
+    #[test]
+    fn a_whole_number_past_its_type_is_told_the_bound_it_passed() {
+        #[derive(schemars::JsonSchema)]
+        #[allow(dead_code, reason = "only its schema is read")]
+        struct Item {
+            points: i32,
+            at_once: Option<u32>,
+        }
+        let schema = schemars::schema_for!(Item).to_value();
+        let fields = fields_of(&schema, &Map::new(), "", None);
+        let refused = |item: Value| -> Vec<String> {
+            (item_errors(&fields, &item).into_iter())
+                .map(|error| error.message)
+                .collect()
+        };
+        let largest = json!({"points": i32::MAX, "at_once": u32::MAX});
+        assert_eq!(refused(largest), [""; 0]);
+        for (points, bound) in [
+            (i64::from(i32::MAX) + 1, i32::MAX),
+            (i64::from(i32::MIN) - 1, i32::MIN),
+        ] {
+            let said = refused(json!({"points": points}));
+            assert!(said[0].contains(&bound.to_string()), "{said:?}");
+        }
+        let said = refused(json!({"points": 1, "at_once": u64::from(u32::MAX) + 1}));
+        assert!(said[0].contains(&u32::MAX.to_string()), "{said:?}");
+        let said = refused(json!({"points": "abc"}));
+        assert!(!said[0].contains(&i32::MAX.to_string()), "{said:?}");
     }
 
     #[test]

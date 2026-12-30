@@ -6,6 +6,7 @@ import { HINTS } from "./hints";
 
 const GAP = 6;
 const MARGIN = 8;
+const STEP = 10;
 /** What a tip must not cover: the row of the thing it explains. */
 const CLEAR = ".field, legend, th, tr, .panel-head";
 
@@ -16,6 +17,28 @@ export function rowOf(mark: Element): Element {
   let at = mark.parentElement;
   while (at && at !== document.body && /^(inline|contents)/.test(getComputedStyle(at).display)) at = at.parentElement;
   return at ?? document.body;
+}
+
+const CONTROLS = ["input", "select", "textarea", "button", "img", "svg"].join();
+
+/** Whether text or a control shows at a point of the window. The tip takes no pointer, so it is never what is found. */
+function drawnAt(x: number, y: number): boolean {
+  const at = document.elementFromPoint(x, y);
+  if (!at) return false;
+  if (at.closest(CONTROLS)) return true;
+  return [...at.childNodes].some((node) => {
+    if (node.nodeType !== Node.TEXT_NODE || !node.nodeValue?.trim()) return false;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return [...range.getClientRects()].some((box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
+  });
+}
+
+/** Whether a tip at `left`, `top` would hide any of the page. The step is under a line's height and a mark's width. */
+function hides(left: number, top: number, width: number, height: number): boolean {
+  for (let y = top; y < top + height + STEP; y += STEP)
+    for (let x = left; x < left + width + STEP; x += STEP) if (drawnAt(Math.min(x, left + width), Math.min(y, top + height))) return true;
+  return false;
 }
 
 /** The id prefix of the keys a form draws, for their hints: `tracker.` on a Tracker's form; Settings has none. */
@@ -34,8 +57,8 @@ function blank(text: ReactNode): boolean {
 }
 
 /**
- * A question mark after the thing it explains, named "About `about`"; its tip shows above or below
- * that thing's row. `tip` names the hint in hints.ts; `text` is a fact the page holds instead (an error, a reason the
+ * A question mark after the thing it explains, named "About `about`"; its tip shows above, below
+ * or after that thing's row, at the first of them where it hides nothing, else below. `tip` names the hint in hints.ts; `text` is a fact the page holds instead (an error, a reason the
  * server gave, a file's headers), never a hint written here (hints.test.ts). With `details` it is named
  * "Details of `about`", for facts the row has no room for. With `head`, that value is the mark, as a
  * Level's size for a file, read out as `label` where its own text does not say enough; with `off` too, it is a button that cannot act, and the tip says why. With `id`, a field's input names the tip in `aria-describedby` too. Nothing to show, no mark.
@@ -61,19 +84,23 @@ export function Help(props: { tip?: string; fill?: Record<string, string>; text?
       const box = tip.current;
       if (!at || !box) return;
       const spot = at.getBoundingClientRect();
-      const row = rowOf(at).getBoundingClientRect();
+      const about = rowOf(at);
+      const row = about.getBoundingClientRect();
       const { width, height } = box.getBoundingClientRect();
-      const above = row.top - GAP - height;
-      const below = row.bottom + GAP;
-      const top = above >= MARGIN || below + height > window.innerHeight - MARGIN ? Math.max(MARGIN, above) : below;
       // Inside the page column, as every box is (rule 55); the window's edge where there is no column.
       const main = document.querySelector("main");
       const frame = main?.getBoundingClientRect();
       const pad = main ? getComputedStyle(main) : undefined;
       const start = Math.max(MARGIN, frame && pad ? frame.left + parseFloat(pad.paddingLeft) : 0);
       const end = Math.min(window.innerWidth - MARGIN, frame && pad ? frame.right - parseFloat(pad.paddingRight) : Infinity);
-      const left = Math.min(Math.max(start, spot.left - MARGIN), end - width);
-      setStyle({ top, left: Math.max(MARGIN, left) });
+      const left = Math.max(MARGIN, Math.min(Math.max(start, spot.left - MARGIN), end - width));
+      const above = { top: row.top - GAP - height, left };
+      const below = { top: row.bottom + GAP, left };
+      const drawn = [...about.querySelectorAll(":scope > .field-value > *")].map((part) => part.getBoundingClientRect().right);
+      const after = { top: row.top + (row.height - height) / 2, left: Math.max(...drawn) + MARGIN };
+      const fits = (one: typeof above) => one.top >= MARGIN && one.top + height <= window.innerHeight - MARGIN && one.left + width <= end;
+      const clear = [above, below, ...(drawn.length > 0 ? [after] : [])].find((one) => fits(one) && !hides(one.left, one.top, width, height));
+      setStyle(clear ?? (fits(below) ? below : { ...above, top: Math.max(MARGIN, above.top) }));
     };
     place();
     window.addEventListener("scroll", place, true);
