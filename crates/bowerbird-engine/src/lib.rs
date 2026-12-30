@@ -38,6 +38,7 @@ mod same_file;
 mod schedule_settings;
 pub mod schedules;
 mod scoring_settings;
+mod security_settings;
 mod seeding;
 mod shadow_plan;
 mod stall;
@@ -76,6 +77,7 @@ pub use refusal::Refusal;
 pub use release_rank::RankedRelease;
 pub use schedule_settings::ScheduleSettings;
 pub use scoring_settings::{ScoringSettings, scoring_of};
+pub use security_settings::SecuritySettings;
 pub use storage_settings::StorageSettings;
 pub use task::{
     OWN, Task, TaskAdded, TaskChange, TaskListInput, TaskListOutput, TaskState, first_searches,

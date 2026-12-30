@@ -1558,6 +1558,7 @@ pub(crate) mod testing {
             Live::fixed(Default::default()),
             Live::fixed(Default::default()),
             Live::fixed(Default::default()),
+            Live::fixed(Default::default()),
             Live::fixed(DownloadSettings::default()),
             Live::fixed(ScheduleSettings::default()),
             Live::fixed(Default::default()),

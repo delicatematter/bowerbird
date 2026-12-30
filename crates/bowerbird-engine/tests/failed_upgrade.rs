@@ -178,6 +178,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         Live::fixed(settings),
         common::choosing_at_once(),
         Live::fixed(Default::default()),
+        Live::fixed(Default::default()),
         Live::fixed(world.storage.clone()),
         Live::fixed(downloads),
         Live::fixed(world.schedule_settings.clone()),

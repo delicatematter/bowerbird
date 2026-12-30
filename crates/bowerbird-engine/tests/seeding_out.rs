@@ -110,6 +110,7 @@ fn rig(mut world: World, setup: Setup) -> Rig {
             Live::fixed(rig.settings.clone()),
             common::choosing_at_once(),
             Live::fixed(Default::default()),
+            Live::fixed(Default::default()),
             Live::fixed(rig.storage.clone()),
             Live::fixed(downloads),
             Live::fixed(rig.schedule_settings.clone()),

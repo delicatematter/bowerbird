@@ -117,6 +117,11 @@ scoring:
   shows_upgrade_threshold: 300
   upscaled: -900
   wait_for_better: 2h
+security:
+  max_archive_entries: 20000
+  max_partial_download: 1GB
+  max_partial_piece_size: 34MB
+  max_unpacked_size: 300%
 server:
   lets_encrypt:
     enabled: true

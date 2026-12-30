@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::WantId;
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Processed, Processor};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Processed, Processor, UnpackLimits};
 use bowerbird_core::{OperationError, PartState};
 use bowerbird_engine::{Job, JobState, Stage};
 use bowerbird_files::placer::FilePlacer;
@@ -51,11 +51,12 @@ impl Processor for SlowUnpack {
         &'a self,
         taken: &'a [DownloadFile],
         into: &'a Path,
+        limits: UnpackLimits,
     ) -> BoxFuture<'a, Result<Processed, OperationError>> {
         async move {
             // On the paused clock: it ends only when the test's clock passes `UNPACK`.
             tokio::time::sleep_until(Instant::now() + UNPACK).await;
-            Unpack.process(taken, into).await
+            Unpack.process(taken, into, limits).await
         }
         .boxed()
     }

@@ -74,6 +74,7 @@ use crate::refusal::{self, NewRefusal, Refused};
 use crate::same_file::{self, ByList, FileLists, PlacedFrom};
 use crate::schedule_settings::ScheduleSettings;
 use crate::scoring_settings::ScoringSettings;
+use crate::security_settings::SecuritySettings;
 use crate::seeding;
 use crate::stall::{self, At, StuckFor, Watch};
 use crate::storage_settings::StorageSettings;
@@ -152,6 +153,7 @@ pub(crate) struct Inner {
     pub(crate) settings: Live<EngineSettings>,
     pub(crate) scoring: Live<ScoringSettings>,
     pub(crate) matching: Live<MatchingSettings>,
+    pub(crate) security: Live<SecuritySettings>,
     pub(crate) cleanup: Live<CleanupSettings>,
     pub(crate) cleanup_look: std::sync::Mutex<crate::cleaning_up::LastLook>,
     pub(crate) storage: Live<StorageSettings>,
@@ -776,6 +778,7 @@ impl Engine {
         settings: Live<EngineSettings>,
         scoring: Live<ScoringSettings>,
         matching: Live<MatchingSettings>,
+        security: Live<SecuritySettings>,
         storage: Live<StorageSettings>,
         downloads: Live<DownloadSettings>,
         schedule_settings: Live<ScheduleSettings>,
@@ -828,6 +831,7 @@ impl Engine {
                 settings,
                 scoring,
                 matching,
+                security,
                 storage,
                 downloads,
                 store,
@@ -8376,7 +8380,8 @@ impl Engine {
             let (taken, loose): (Vec<DownloadFile>, Vec<DownloadFile>) =
                 files.into_iter().partition(|file| processor.takes(file));
             let step = "processor";
-            match processor.process(&taken, dir).await {
+            let limits = self.inner.security.get().unpack();
+            match processor.process(&taken, dir, limits).await {
                 Ok(Processed::Done { made, unread: left }) => {
                     if let Some(empty) = unpacked_empty(&made).await {
                         let name = empty.path.file_name().unwrap_or_default().to_string_lossy();

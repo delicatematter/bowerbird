@@ -245,6 +245,26 @@
     "reason": "The switch is not clear without this explanation."
   },
   {
+    "file": "src/hints.ts",
+    "text": "An archive that takes a download's archives past this many files stays packed, and the release is refused only if that archive may hold a wanted video.",
+    "reason": "What happens past the limit: the archive and the release are not refused alike."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "An archive that would grow past this share of its own size stays packed, but up to 16.8 MB is always allowed.",
+    "reason": "The limit has a floor that no other place on the page shows."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Refuses a partial cross-seed with larger pieces, which leave more of a held video unchecked: 17 MB takes pieces of 16.8 MB, and the next size is 33.6 MB.",
+    "reason": "Why the size matters, and why the default is an odd number: a person needs both to pick another."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Strict takes a torrent with all files the same, while Partial needs only the same video and downloads the files that differ, up to `security.max_partial_download` in Advanced > Security.",
+    "reason": "What Partial means and downloads, and where its limit is set."
+  },
+  {
     "file": "src/words.ts",
     "text": "its want is canceled",
     "reason": "The words of the agreed title page design."

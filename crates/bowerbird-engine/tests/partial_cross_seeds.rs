@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{
     StorageProbe, TorrentFile,
 };
 use bowerbird_core::{
-    ErrorKind, Mode, OperationError, PartState, Release, RemoveWhen, TorrentHashes, date,
+    ErrorKind, Mode, OperationError, PartState, Release, RemoveWhen, Size, TorrentHashes, date,
 };
 use bowerbird_engine::CrossSeedTo;
 use bowerbird_files::placer::FilePlacer;
@@ -28,7 +28,7 @@ use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 use serde_json::{Value, json};
 
-use crate::common::{self, DAY, Rig, World, levels, managed};
+use crate::common::{self, DAY, Rig, Saving, World, levels, managed};
 
 const NAME: &str = "Heron.2020.1080p.WEB-DL-GROUP";
 /// As another Tracker writes it.
@@ -39,6 +39,12 @@ const PIECE: usize = 1000;
 /// The nfo of the other Tracker comes first, so its last piece is an edge piece.
 const NFO_BYTES: usize = 1500;
 const TO_FETCH: u64 = 2000;
+const MAX_DOWNLOAD: &str = "security.max_partial_download";
+const MAX_PIECE: &str = "security.max_partial_piece_size";
+
+fn size(bytes: u64) -> String {
+    Size::from_bytes(bytes).to_string()
+}
 const WHOLE: u64 = 41_500;
 
 const MINUTE: i64 = 60;
@@ -144,6 +150,7 @@ struct Partials {
     away: Arc<FakeFeed>,
     /// What is cross-seeded to `away`.
     to: Arc<Mutex<Option<CrossSeedTo>>>,
+    saving: Saving,
     placer: Arc<LinkPlacer>,
     start: i64,
     /// Each held file's path, inode and bytes.
@@ -160,15 +167,14 @@ impl Partials {
         };
         let home = FakeFeed::finding(vec![listed("home", NAME, 40_300)]);
         let away = FakeFeed::finding(vec![listed("away", AWAY_NAME, 40_300)]);
-        let max_download = TO_FETCH;
-        let to = Arc::new(Mutex::new(Some(CrossSeedTo::Partial { max_download })));
+        let to = Arc::new(Mutex::new(Some(CrossSeedTo::Partial)));
         let placer = Arc::new(LinkPlacer {
             disk: Mutex::new(Disk::Links),
             links: Mutex::default(),
             other: FakePlacer::default(),
         });
         let profile = json!({ "up": levels(&["1080p"]) });
-        let rig = Rig::with(World::new(), profile, |plugins| {
+        let mut rig = Rig::with(World::new(), profile, |plugins| {
             plugins.indexers = common::indexers(vec![("home", home), ("away", away.clone())]);
             plugins.seeding_rules = Arc::new(move |tracker| {
                 let (ratio, days) = match tracker.as_str() {
@@ -183,6 +189,10 @@ impl Partials {
             });
             plugins.placer = placer.clone();
         });
+        let (engine, saving) = rig.saving_engine(rig.plugins.clone());
+        rig.engine = engine;
+        saving.save("storage.allow_unchecked_files", json!(true));
+        saving.save(MAX_DOWNLOAD, json!(size(TO_FETCH)));
         let wanted = rig.matched_film("Heron", 2020, "up", PartState::Missing, None);
         let title_id = wanted.await.0.title.id;
         rig.engine.search_title(title_id).await.unwrap();
@@ -201,6 +211,7 @@ impl Partials {
             rig,
             away,
             to,
+            saving,
             placer,
             start,
             held: held.to_vec(),
@@ -418,21 +429,49 @@ async fn a_release_with_another_nfo_seeds_from_a_folder_of_its_own() {
 /// Refused before anything is made.
 #[tokio::test]
 async fn nothing_is_made_for_a_release_that_is_refused() {
-    let partial = |max_download| Some(CrossSeedTo::Partial { max_download });
+    let partial = Some(CrossSeedTo::Partial);
     let nfo = [b'n'; NFO_BYTES];
     let mut damaged = film();
     damaged[20_000] ^= 1;
     let damaged = torrent_of_files(NAME, &[(NFO, &nfo), (VIDEO, &damaged)], PIECE);
     let longer = [&film()[..], b"x"].concat();
     let longer = torrent_of_files(NAME, &[(NFO, &nfo), (VIDEO, &longer)], PIECE);
-    for (case, to, torrent) in [
-        ("Strict", Some(CrossSeedTo::Strict), torrent()),
-        ("a byte too much", partial(TO_FETCH - 1), torrent()),
-        ("a wrong byte in the video", partial(TO_FETCH), damaged),
-        ("a byte more in the video", partial(TO_FETCH), longer),
+    let download = |bytes| (MAX_DOWNLOAD, bytes);
+    for (case, to, (key, limit), torrent) in [
+        (
+            "Strict",
+            Some(CrossSeedTo::Strict),
+            download(TO_FETCH),
+            torrent(),
+        ),
+        (
+            "pieces a byte too large",
+            partial,
+            (MAX_PIECE, PIECE as u64 - 1),
+            torrent(),
+        ),
+        (
+            "a byte too much",
+            partial,
+            download(TO_FETCH - 1),
+            torrent(),
+        ),
+        (
+            "a wrong byte in the video",
+            partial,
+            download(TO_FETCH),
+            damaged,
+        ),
+        (
+            "a byte more in the video",
+            partial,
+            download(TO_FETCH),
+            longer,
+        ),
     ] {
         let partials = Partials::new(1).await;
         *partials.to.lock().unwrap() = to;
+        partials.saving.save(key, json!(size(limit)));
         partials.away_has(torrent);
         partials.placed().await;
         partials.at(HOUR).await;
@@ -479,12 +518,11 @@ async fn the_very_same_files_need_no_folder() {
 /// The limit on the size of a piece is Partial's: the very same files are proved whole.
 #[tokio::test]
 async fn the_very_same_files_may_have_pieces_of_any_size() {
-    let max_download = TO_FETCH;
-    for to in [CrossSeedTo::Strict, CrossSeedTo::Partial { max_download }] {
+    for to in [CrossSeedTo::Strict, CrossSeedTo::Partial] {
         let partials = Partials::new(1).await;
         *partials.to.lock().unwrap() = Some(to);
         let files: [(&str, &[u8]); 2] = [(VIDEO, &film()), (NFO, &[b'h'; 300])];
-        partials.away_has(torrent_of_files(NAME, &files, (16 << 20) + 1));
+        partials.away_has(torrent_of_files(NAME, &files, 32 << 20));
         partials.placed().await;
         let client = partials.client();
         assert_eq!(client.over_files(), [second()], "{to:?}");
@@ -718,11 +756,18 @@ async fn a_partial_cross_seed_waits_for_the_client() {
 /// made, and one already added is followed to its end.
 #[tokio::test]
 async fn a_partial_cross_seed_follows_the_settings() {
-    let lower = CrossSeedTo::Partial { max_download: 1 };
-    for to in [None, Some(CrossSeedTo::Strict), Some(lower)] {
+    let partial = Some(CrossSeedTo::Partial);
+    for (to, max_download) in [
+        (None, TO_FETCH),
+        (Some(CrossSeedTo::Strict), TO_FETCH),
+        (partial, 1),
+    ] {
         let partials = Partials::new(1).await;
         partials.not_added().await;
         *partials.to.lock().unwrap() = to;
+        partials
+            .saving
+            .save(MAX_DOWNLOAD, json!(size(max_download)));
         for minutes in 1..4 {
             partials.at(minutes * MINUTE).await;
         }

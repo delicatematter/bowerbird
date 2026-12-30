@@ -1084,11 +1084,10 @@ export type CrossSeeding = {
    * `strict` takes only the very same files.
    * 
    * `partial` also takes a release with the same video and downloads its other files, into a
-   * folder of its own that holds hard links to the videos.
+   * folder of its own that holds hard links to the videos. `security.max_partial_download`
+   * limits what it downloads.
    */
   match?: CrossSeedMatch;
-  /** The most to download for one release, with `partial`. */
-  max_download?: Size;
 };
 
 /**

@@ -24,16 +24,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::Engine;
 use crate::job::{self, JobRecord};
+use crate::security_settings::SecuritySettings;
 
 /// In a download folder, holds each Partial cross-seed's own folder.
 const SEED_FOLDERS: &str = ".bowerbird-seed";
 
 pub(crate) const FILES_DIFFER: &str = "its files differ";
-/// An edge piece is not proved, so with larger ones too much of a held video stays unproved.
-const MAX_PIECE_BYTES: u64 = 16 << 20;
 const NOT_MEDIA: &str = "a program, or no video";
-const LARGE_PIECES: &str = "its pieces are too large";
-const TOO_MUCH: &str = "too much to download";
 const CANNOT_LINK: &str = "its files differ and the held ones cannot be hard linked here";
 
 /// The folder of one Partial cross-seed.
@@ -247,10 +244,10 @@ pub(crate) fn pair(
     listed: Vec<DownloadFile>,
     own: &DownloadFiles,
     pieces: &TorrentPieces,
-    max_download: u64,
-) -> Result<(Vec<PieceFile>, Partial), &'static str> {
+    limits: &SecuritySettings,
+) -> Result<(Vec<PieceFile>, Partial), String> {
     if !may_hold_media(listed.iter().map(|file| file.path.as_path())) {
-        return Err(NOT_MEDIA);
+        return Err(NOT_MEDIA.into());
     }
     let is_main = |path: &Path| is_main_video(path) || archive(path).is_some();
     let mut files = Vec::with_capacity(listed.len());
@@ -260,7 +257,7 @@ pub(crate) fn pair(
             false => None,
         };
         if held.is_some() && files.iter().any(|known: &PieceFile| known.held == held) {
-            return Err(FILES_DIFFER);
+            return Err(FILES_DIFFER.into());
         }
         files.push(PieceFile {
             bytes: file.bytes,
@@ -270,16 +267,31 @@ pub(crate) fn pair(
     let to_fetch = pieces.to_fetch(&files).ok_or(FILES_DIFFER)?;
     // With nothing to prove, it can be anything.
     if to_fetch == files.iter().map(|file| file.bytes).sum::<u64>() {
-        return Err(FILES_DIFFER);
+        return Err(FILES_DIFFER.into());
     }
-    if pieces.piece_bytes() > MAX_PIECE_BYTES {
-        return Err(LARGE_PIECES);
-    }
-    if to_fetch > max_download {
-        return Err(TOO_MUCH);
+    if let Some(past) = past_limit(pieces, to_fetch, limits) {
+        return Err(past);
     }
     let names = listed.into_iter().map(|file| file.path).collect();
     Ok((files, Partial { names, to_fetch }))
+}
+
+/// Why a torrent is past the limits; `None` within them. An edge piece is not proved, so with larger
+/// ones too much of a held video stays unproved.
+pub(crate) fn past_limit(
+    pieces: &TorrentPieces,
+    to_fetch: u64,
+    limits: &SecuritySettings,
+) -> Option<String> {
+    let piece = limits.max_partial_piece_size;
+    let download = limits.max_partial_download;
+    if pieces.piece_bytes() > piece.bytes() {
+        Some(format!("its pieces are larger than {piece}"))
+    } else if to_fetch > download.bytes() {
+        Some(format!("more than {download} to download"))
+    } else {
+        None
+    }
 }
 
 /// The held file that `file` of a torrent is. `None` when none has its size, or several do and no
@@ -673,6 +685,7 @@ fn taken(path: &Path) -> String {
 #[cfg(test)]
 #[allow(clippy::disallowed_methods, reason = "tests set up their own files")]
 mod tests {
+    use bowerbird_core::Size;
     use bowerbird_core::fake::torrent_of_files;
     use bowerbird_core::unambiguous_torrent_files;
 
@@ -759,7 +772,7 @@ mod tests {
                 "a byte more",
                 held,
                 &[("a.mkv", 100), ("a.srt", 41)],
-                Err(TOO_MUCH),
+                Err("more than 40B to download"),
             ),
             (
                 "a program beside it",
@@ -771,7 +784,7 @@ mod tests {
                 "an edge piece more",
                 held,
                 &[("a.srt", 41), ("a.mkv", 100)],
-                Err(TOO_MUCH),
+                Err("more than 40B to download"),
             ),
             (
                 "a video one byte longer",
@@ -824,6 +837,10 @@ mod tests {
                 Err(FILES_DIFFER),
             ),
         ];
+        let limits = SecuritySettings {
+            max_partial_download: Size::from_bytes(40),
+            ..SecuritySettings::default()
+        };
         for (case, held, listed, wanted) in cases {
             let save_path = PathBuf::from("/downloads");
             let own = DownloadFiles {
@@ -842,11 +859,11 @@ mod tests {
             let torrent = torrent_of_files("a", &listed, 10).0;
             let files = unambiguous_torrent_files(&torrent).unwrap();
             let pieces = TorrentPieces::of(&torrent).unwrap();
-            let found = pair(files, &own, &pieces, 40).map(|(files, partial)| {
+            let found = pair(files, &own, &pieces, &limits).map(|(files, partial)| {
                 let held = files.into_iter().map(|file| file.held);
                 (held.collect::<Vec<_>>(), partial.to_fetch)
             });
-            let wanted = wanted.map(|(held, to_fetch)| {
+            let wanted = wanted.map_err(str::to_owned).map(|(held, to_fetch)| {
                 let path = |name: &&str| Path::new("/downloads/a").join(name);
                 let held = (held.iter()).map(|name| (!name.is_empty()).then(|| path(name)));
                 (held.collect::<Vec<_>>(), to_fetch)
@@ -856,7 +873,7 @@ mod tests {
     }
 
     #[test]
-    fn a_partial_cross_seed_has_pieces_of_16_mib_at_most() {
+    fn a_partial_cross_seed_has_pieces_within_the_limit() {
         const MIB: u64 = 1 << 20;
         let save_path = PathBuf::from("/downloads");
         let video = |path| DownloadFile {
@@ -867,15 +884,20 @@ mod tests {
             files: vec![video(save_path.join("a.mkv"))],
             save_path,
         };
-        for (case, piece_bytes, max_download, wanted) in [
-            ("as large as may be", 16 * MIB, 1, Ok(1)),
-            ("a byte more", 16 * MIB + 1, 64 * MIB, Err(LARGE_PIECES)),
-            (
-                "too much to download as well",
-                32 * MIB,
-                0,
-                Err(LARGE_PIECES),
-            ),
+        let limits = SecuritySettings::default();
+        let lower = SecuritySettings {
+            max_partial_piece_size: Size::from_bytes(16 * MIB - 1),
+            ..limits.clone()
+        };
+        let higher = SecuritySettings {
+            max_partial_piece_size: Size::from_bytes(32 * MIB),
+            ..limits.clone()
+        };
+        for (case, piece_bytes, limits, taken) in [
+            ("pieces taken by default", 16 * MIB, &limits, true),
+            ("the next size by default", 32 * MIB, &limits, false),
+            ("a byte over a lower limit", 16 * MIB, &lower, false),
+            ("as large as a higher limit", 32 * MIB, &higher, true),
         ] {
             let nfo = DownloadFile {
                 path: "a.nfo".into(),
@@ -888,12 +910,14 @@ mod tests {
                 hashes.len()
             );
             let pieces = TorrentPieces::of(torrent.as_bytes()).unwrap();
-            let found = pair(
-                vec![video("a.mkv".into()), nfo],
-                &own,
-                &pieces,
-                max_download,
-            );
+            let found = pair(vec![video("a.mkv".into()), nfo], &own, &pieces, limits);
+            let wanted = match taken {
+                true => Ok(1),
+                false => Err(format!(
+                    "its pieces are larger than {}",
+                    limits.max_partial_piece_size
+                )),
+            };
             assert_eq!(found.map(|(_, partial)| partial.to_fetch), wanted, "{case}");
         }
     }

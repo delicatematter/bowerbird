@@ -1,6 +1,7 @@
 adapter: example-key
 cross_seeding:
   enabled: true
+  max_download: 500MB
 must_finish_at: 10%
 seeding:
   managed: true

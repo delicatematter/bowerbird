@@ -31,6 +31,7 @@ use crate::job::{
 use crate::partial::{self, FILES_DIFFER, Partial, SeedFolderMade};
 use crate::plugins::CrossSeedTo;
 use crate::same_file::{plain, same_elsewhere};
+use crate::security_settings::SecuritySettings;
 use crate::{feed, last_search};
 
 /// Where a cross-seed stands in the client.
@@ -146,12 +147,12 @@ impl Comparing {
         }
     }
 
-    /// Whether its Tracker still takes such a one.
-    fn is_taken(&self, to: Option<CrossSeedTo>) -> bool {
+    /// Whether its Tracker still takes such a one, and it is within the limits.
+    fn is_taken(&self, to: Option<CrossSeedTo>, limits: &SecuritySettings) -> bool {
         match (&self.partial, to) {
             (None, to) => to.is_some(),
-            (Some(partial), Some(CrossSeedTo::Partial { max_download })) => {
-                partial.to_fetch <= max_download
+            (Some(partial), Some(CrossSeedTo::Partial)) => {
+                partial::past_limit(&self.pieces, partial.to_fetch, limits).is_none()
             }
             (Some(_), _) => false,
         }
@@ -702,11 +703,12 @@ impl Engine {
     ) -> Result<(), StoreError> {
         let waiting = self.inner.store.call(|c| waiting(c)).await?;
         let mut held = self.inner.comparing.lock().await;
+        let limits = self.inner.security.get();
         let mut went_on = Vec::new();
         for comparing in std::mem::take(&mut *held) {
             // Its Job let go of the files meanwhile, or its Tracker was switched off.
             let to = (self.inner.plugins.cross_seeding)(&comparing.release.indexer_id);
-            let on = comparing.is_taken(to);
+            let on = comparing.is_taken(to, &limits);
             let Some(next) = (waiting.iter()).find(|next| on && next.is(&comparing)) else {
                 comparing.stop.store(true, Ordering::Relaxed);
                 continue;
@@ -826,12 +828,12 @@ impl Engine {
         };
         let same = same_files(&listed, &own);
         let partly = match to {
-            CrossSeedTo::Strict => Err(FILES_DIFFER),
-            CrossSeedTo::Partial { max_download } => {
-                partial::pair(listed, &own, &pieces, max_download)
+            CrossSeedTo::Strict => Err(FILES_DIFFER.into()),
+            CrossSeedTo::Partial => {
+                partial::pair(listed, &own, &pieces, &self.inner.security.get())
             }
         };
-        let mut partly = partly.map_err(|reason| Unfit::Files(reason.into()));
+        let mut partly = partly.map_err(Unfit::Files);
         if partly.is_ok() {
             let refuses = client.refuses_partial().await;
             self.client_said(&refuses).await;

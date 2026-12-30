@@ -24,7 +24,7 @@ test("a duration, a size and a rate show in the key's unit and store a value the
   assert.deepEqual([rate.word, rate.shown], ["GB/h", "0.7"]);
   assert.equal(rateBytes(rate.again ?? ""), 700e6);
 
-  const size = roundTrip(field("cross_seeding.max_download", "size", { default: "100MB" }), "1.5GB");
+  const size = roundTrip(field("security.max_partial_download", "size", { default: "100MB" }), "1.5GB");
   assert.deepEqual([size.word, size.shown], ["MB", "1500"]);
   assert.equal(sizeBytes(size.again ?? ""), 1.5e9);
 
