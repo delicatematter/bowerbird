@@ -62,7 +62,7 @@ A key in a config item or in `settings.yaml` is not a stored record: a removed o
 - Compared: each column's name, type, NOT NULL, default and primary key; UNIQUE constraints; foreign keys; STRICT.
 - Not compared: indexes, triggers and CHECKs. So a changed index or trigger needs a new name, or an old store keeps the old one.
 - The error names the first difference of each table, and each table no file defines, and says to wipe.
-- A table that no build needs any more is in `RETIRED` (`database.rs`), and the open drops it first. Only a copy of what is kept elsewhere may go there.
+- A table that no build needs any more is in `RETIRED` (`database.rs`), and the open drops it first. Only what no build can use may go there: a copy of what is kept elsewhere, or a mark on something that no longer works.
 - The check runs before the files do. Otherwise an index on a column an older table lacks would fail first, with SQLite's message in place of ours.
 
 **Over:** comparing the text in `sqlite_schema.sql`; no check.

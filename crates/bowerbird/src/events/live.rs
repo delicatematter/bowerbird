@@ -6,16 +6,16 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::Router;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::{Extension, Router};
 use bowerbird_auth::{Auth, TokenValue};
 use bowerbird_core::id::EventId;
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::{ErrorKind, EventBus, LoggedEvent, OperationError};
+use bowerbird_core::{Caller, ErrorKind, EventBus, LoggedEvent, OperationError, TokenScope};
 use bowerbird_http::rest::ApiError;
 use serde::Deserialize;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, watch};
@@ -80,8 +80,14 @@ impl Live {
 async fn open(
     State((live, auth)): State<(Live, Auth)>,
     Query(query): Query<LiveQuery>,
+    caller: Option<Extension<Caller>>,
     headers: HeaderMap,
 ) -> Response {
+    if let Some(Extension(caller)) = caller
+        && let Err(refused) = bowerbird_http::rest::needs(&caller, TokenScope::Read)
+    {
+        return refused.into_response();
+    }
     // The auth layer already verified this bearer; the raw value is kept to re-verify it.
     // Reached only when the router is mounted without that layer.
     let Some(credential) = bowerbird_http::rest::bearer_token(&headers).map(TokenValue::new) else {
@@ -183,7 +189,7 @@ async fn run(
 /// the user removed, a Token revoked, or either expired all end the stream.
 async fn still_valid(auth: &Auth, credential: &TokenValue) -> bool {
     match auth.verify(credential).await {
-        Ok(caller) => caller.is_some(),
+        Ok(caller) => caller.is_some_and(|caller| caller.has(TokenScope::Read)),
         Err(error) => {
             tracing::warn!(%error, "re-checking a live stream's credential");
             false

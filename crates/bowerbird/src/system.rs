@@ -9,7 +9,7 @@ use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Kind, Library, Mode, NoInput, Operation, OperationError,
-    Registry, RegistryError, ToolClass, ValidationError, Warning, WarningKind, build,
+    Registry, RegistryError, TokenScope, ToolClass, ValidationError, Warning, WarningKind, build,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_library::{LibraryConfig, onboarding};
@@ -57,6 +57,8 @@ pub struct SystemInfoOutput {
     pub commit: &'static str,
     /// The mode this process started in; a saved change applies at the restart it causes.
     pub mode: Mode,
+    /// What the caller may do: a token's scopes. A person's session has all.
+    pub scopes: BTreeSet<TokenScope>,
     /// RFC 3339, UTC: when this process started. `version`, `commit` and `mode` stay the
     /// same over a restart; this does not.
     pub started_at: String,
@@ -193,7 +195,11 @@ impl Operation for SystemInfo {
     type Input = NoInput;
     type Output = SystemInfoOutput;
 
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<SystemInfoOutput, OperationError> {
+    async fn call(
+        &self,
+        context: CallContext,
+        _: NoInput,
+    ) -> Result<SystemInfoOutput, OperationError> {
         let library_config = self.library.clone();
         let trackers: Vec<IndexerId> = (self.indexers)().into_keys().collect();
         let files = self.config_files().await?;
@@ -233,6 +239,7 @@ impl Operation for SystemInfo {
             version: build::version(),
             commit: build::commit(),
             mode: self.mode,
+            scopes: context.caller.scopes(),
             started_at: bowerbird_core::date::timestamp(self.started_at),
             hard_errors,
             films_source: self.routing.films(),

@@ -9,7 +9,8 @@ use std::time::Duration;
 use bowerbird_core::id::{MediaFileId, MediaPathId, ProfileId, TaskId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    CallContext, ErrorKind, LoggedEvent, Nudge, Operation, OperationError, Part, Title, ToolClass,
+    CallContext, ErrorKind, LoggedEvent, Nudge, Operation, OperationError, Part, Title, TokenScope,
+    ToolClass,
 };
 use bowerbird_library::doctor;
 use bowerbird_library::gauges;
@@ -69,6 +70,9 @@ pub(crate) enum OnFiles {
 pub(crate) trait TaskHandler: Send + Sync {
     /// `entity.action`, lower case, one dot.
     fn kind(&self) -> &'static str;
+
+    /// The scope a Token needs to add or run one, besides that of `task_add` and `task_run`.
+    fn scope(&self) -> TokenScope;
 
     /// Its change, `kind` included.
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema;
@@ -208,6 +212,10 @@ impl TaskHandler for FileMove {
         FILE_MOVE
     }
 
+    fn scope(&self) -> TokenScope {
+        TokenScope::Manage
+    }
+
     fn files(&self) -> OnFiles {
         OnFiles::Changes
     }
@@ -284,6 +292,10 @@ struct TitleSetProfileChange {
 impl TaskHandler for TitleSetProfile {
     fn kind(&self) -> &'static str {
         "title.set_profile"
+    }
+
+    fn scope(&self) -> TokenScope {
+        TokenScope::Request
     }
 
     fn searches(&self) -> bool {
@@ -402,6 +414,10 @@ impl TaskHandler for TitleSetLocked {
         "title.set_locked"
     }
 
+    fn scope(&self) -> TokenScope {
+        TokenScope::Request
+    }
+
     fn searches(&self) -> bool {
         true
     }
@@ -467,6 +483,10 @@ impl TaskHandler for TitleDelete {
         "title.remove"
     }
 
+    fn scope(&self) -> TokenScope {
+        TokenScope::Delete
+    }
+
     fn files(&self) -> OnFiles {
         OnFiles::Changes
     }
@@ -529,6 +549,10 @@ impl TaskHandler for TitleCleanUp {
         TITLE_CLEAN_UP
     }
 
+    fn scope(&self) -> TokenScope {
+        TokenScope::Delete
+    }
+
     fn files(&self) -> OnFiles {
         OnFiles::Changes
     }
@@ -570,6 +594,10 @@ struct SeasonCleanUpChange {
 impl TaskHandler for SeasonCleanUp {
     fn kind(&self) -> &'static str {
         SEASON_CLEAN_UP
+    }
+
+    fn scope(&self) -> TokenScope {
+        TokenScope::Delete
     }
 
     fn files(&self) -> OnFiles {
@@ -631,6 +659,10 @@ struct FileReplaceChange {
 impl TaskHandler for FileReplace {
     fn kind(&self) -> &'static str {
         "file.replace"
+    }
+
+    fn scope(&self) -> TokenScope {
+        TokenScope::Request
     }
 
     fn searches(&self) -> bool {
@@ -806,6 +838,10 @@ impl TaskHandler for FileIgnore {
         "file.ignore"
     }
 
+    fn scope(&self) -> TokenScope {
+        TokenScope::Request
+    }
+
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
         tagged::<FileIgnoreChange>(generator, self.kind())
     }
@@ -866,6 +902,10 @@ struct FileKeepChange {
 impl TaskHandler for FileKeep {
     fn kind(&self) -> &'static str {
         "file.keep"
+    }
+
+    fn scope(&self) -> TokenScope {
+        TokenScope::Delete
     }
 
     fn files(&self) -> OnFiles {
@@ -964,6 +1004,10 @@ impl TaskHandler for TitleLookupTask {
         TITLE_LOOKUP
     }
 
+    fn scope(&self) -> TokenScope {
+        TokenScope::Request
+    }
+
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
         tagged::<TitleLookupChange>(generator, self.kind())
     }
@@ -1026,6 +1070,10 @@ impl TaskHandler for TitleRefreshTask {
         TITLE_REFRESH
     }
 
+    fn scope(&self) -> TokenScope {
+        TokenScope::Request
+    }
+
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
         tagged::<TitleRefreshChange>(generator, self.kind())
     }
@@ -1082,6 +1130,10 @@ struct TitleSearchChange {
 impl TaskHandler for TitleSearchTask {
     fn kind(&self) -> &'static str {
         self.0
+    }
+
+    fn scope(&self) -> TokenScope {
+        TokenScope::Request
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
@@ -1220,6 +1272,10 @@ struct MediaPathScanChange {
 impl TaskHandler for MediaPathScanTask {
     fn kind(&self) -> &'static str {
         MEDIA_PATH_SCAN
+    }
+
+    fn scope(&self) -> TokenScope {
+        TokenScope::Manage
     }
 
     fn files(&self) -> OnFiles {

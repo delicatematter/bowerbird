@@ -186,9 +186,7 @@ fn texts(facts: &Dynamic) -> Vec<String> {
 pub(crate) fn compile(automation: &Automation) -> Result<Script, ScriptError> {
     let source = automation.source();
     let script = HOST.compile(&source)?;
-    if !automation.triggers.iter().all(|one| one.is_enumerated())
-        && NO_MARK.compile(&source).is_err()
-    {
+    if !automation.triggers.iter().all(|one| one.is_enumerated()) && marks(&source) {
         return Err(marks_elsewhere());
     }
     let has_run = (script.functions().iter())
@@ -200,6 +198,11 @@ pub(crate) fn compile(automation: &Automation) -> Result<Script, ScriptError> {
         ));
     }
     Ok(script)
+}
+
+/// Whether code that compiles calls `cleanup_mark()`.
+pub(crate) fn marks(source: &str) -> bool {
+    NO_MARK.compile(source).is_err() && HOST.compile(source).is_ok()
 }
 
 fn marks_elsewhere() -> ScriptError {
@@ -238,6 +241,10 @@ pub fn run(
             }
             // A call by its name in a text compiles anywhere.
             "cleanup_mark" if !event.trigger.is_enumerated() => return Err(marks_elsewhere()),
+            // Else a Token without `delete` could save it.
+            "cleanup_mark" if !marks(&automation.source()) => {
+                return Err(wrong("cleanup_mark() is called by its name".to_owned()));
+            }
             "cleanup_mark" => actions.push(Action::CleanupMark),
             "webhook_send" => {
                 if automation.webhook.is_none() {

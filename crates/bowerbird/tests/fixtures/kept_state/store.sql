@@ -132,6 +132,14 @@ CREATE TABLE metrics_token (
     id TEXT PRIMARY KEY REFERENCES credential (id) ON DELETE CASCADE
 ) STRICT;
 INSERT INTO metrics_token VALUES('token_0VeZQ4nLk8sVdRb2U');
+INSERT INTO credential VALUES('token_0VeZQ4nLk8sVdRb2V','user_0VdiXxBmOlyfS6ISf','token','Example script',1797194799,4102444800,0);
+CREATE TABLE token_scope (
+    id TEXT NOT NULL REFERENCES credential (id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    PRIMARY KEY (id, scope)
+) STRICT, WITHOUT ROWID;
+INSERT INTO token_scope VALUES('token_0VeZQ4nLk8sVdRb2V','read');
+INSERT INTO token_scope VALUES('token_0VeZQ4nLk8sVdRb2V','request');
 CREATE TABLE job (
     id TEXT PRIMARY KEY,
     title_id TEXT NOT NULL REFERENCES title (id),

@@ -314,12 +314,13 @@ pub(crate) mod tests {
 
     use axum::body::Body;
     use axum::http::{Request, header};
+    use bowerbird_core::{TokenScope, ToolClass};
     use serde_json::json;
     use tower::ServiceExt as _;
 
     use super::*;
     use crate::test_router::{
-        mcp, mcp_answer, router_with, send, session_of, setup, token_of, tool,
+        mcp, mcp_answer, router_with, send, session_of, setup, token_of, token_with, tool,
     };
 
     fn operation(name: &str, bearer: Option<&str>) -> Request<Body> {
@@ -374,8 +375,15 @@ pub(crate) mod tests {
         );
     }
 
-    /// A scraper's Token reads `/metrics` and nothing else, until a person removes it. Only
-    /// a person makes one.
+    fn get_with(path: &str, bearer: &str) -> Request<Body> {
+        Request::get(path)
+            .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    /// A Token with `metrics` alone reads `/metrics` and nothing else, until a person removes
+    /// it. Only a person makes one.
     #[tokio::test]
     async fn a_metrics_token_reads_the_metrics_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
@@ -383,54 +391,49 @@ pub(crate) mod tests {
         let session = session_of(&router, "ada@example.com").await;
         let agent = token_of(&router, &session).await;
         let call = |name: &str, bearer: &str, input: serde_json::Value| {
-            let request =
-                Request::post(format!("{}/{name}", bowerbird_http::rest::OPERATIONS_PATH))
-                    .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(input.to_string()))
-                    .unwrap();
-            send(&router, request)
+            let path = format!("{}/{name}", bowerbird_http::rest::OPERATIONS_PATH);
+            send(&router, post(&path, bearer, input))
         };
-        let scrape = |bearer: &str| {
-            let request = Request::get("/metrics")
-                .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
-                .body(Body::empty())
-                .unwrap();
-            send(&router, request)
-        };
+        let scrape = |bearer: &str| send(&router, get_with("/metrics", bearer));
 
-        let input = json!({"name": "Prometheus"});
+        let input = json!({"name": "Prometheus", "scopes": ["metrics"]});
         let (status, body) = call("token_add", &agent, input.clone()).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-        let (status, body) = call("token_add", &session, json!({"name": " "})).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        for wrong in [
+            json!({"name": " ", "scopes": ["metrics"]}),
+            json!({"name": "Prometheus", "scopes": []}),
+        ] {
+            let (status, body) = call("token_add", &session, wrong).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        }
         let (status, body) = call("token_add", &session, input).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let made: serde_json::Value = serde_json::from_str(&body).unwrap();
         let metrics = made["value"].as_str().unwrap();
         assert_eq!(made["token"]["expires_at"], json!(null));
-        assert_eq!(made["token"]["metrics_only"], json!(true));
+        assert_eq!(made["token"]["scopes"], json!(["metrics"]));
 
         assert_eq!(
             scrape(metrics).await,
             (StatusCode::OK, "the metrics".into())
         );
-        for spec in registry.iter() {
+        // One of class Person reads its input first, then refuses every Token.
+        let by_scope = registry
+            .iter()
+            .filter(|spec| spec.class != ToolClass::Person);
+        for spec in by_scope {
             let (status, body) = send(&router, operation(spec.name, Some(metrics))).await;
-            assert_eq!(status, StatusCode::UNAUTHORIZED, "{}: {body}", spec.name);
-            let (status, body) = send(&router, mcp_call(spec.name, Some(metrics))).await;
-            assert_eq!(status, StatusCode::UNAUTHORIZED, "{}: {body}", spec.name);
+            assert_eq!(status, StatusCode::FORBIDDEN, "{}: {body}", spec.name);
         }
+        let refused = tool(&router, metrics, "system_info", json!({})).await;
+        assert!(refused.unwrap_err().contains("forbidden"), "over MCP too");
         for path in [
             bowerbird_http::rest::OPERATIONS_PATH,
+            &format!("{}/system_info", bowerbird_http::rest::OPERATIONS_PATH),
             bowerbird::events::LIVE_PATH,
         ] {
-            let request = Request::get(path)
-                .header(header::AUTHORIZATION, format!("Bearer {metrics}"))
-                .body(Body::empty())
-                .unwrap();
-            let (status, body) = send(&router, request).await;
-            assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}: {body}");
+            let (status, body) = send(&router, get_with(path, metrics)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
         }
 
         let (_, listed) = call("token_list", &session, json!({})).await;
@@ -445,20 +448,21 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn the_metrics_take_a_session_or_a_token() {
+    async fn the_metrics_take_a_session_or_a_token_with_the_scope() {
         let dir = tempfile::tempdir().unwrap();
         let (router, _) = router(&dir);
         let session = session_of(&router, "ada@example.com").await;
-        let token = token_of(&router, &session).await;
-        for bearer in [session, token] {
-            let scrape = Request::get("/metrics")
-                .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
-                .body(Body::empty())
-                .unwrap();
-            assert_eq!(
-                send(&router, scrape).await,
-                (StatusCode::OK, "the metrics".into())
-            );
+        let without: Vec<_> = (TokenScope::ALL.iter().copied())
+            .filter(|scope| *scope != TokenScope::Metrics)
+            .collect();
+        let refused = token_with(&router, &session, &without).await;
+        for (bearer, status) in [
+            (token_of(&router, &session).await, StatusCode::OK),
+            (refused, StatusCode::FORBIDDEN),
+            (session, StatusCode::OK),
+        ] {
+            let scraped = send(&router, get_with("/metrics", &bearer)).await;
+            assert_eq!(scraped.0, status);
         }
     }
 
@@ -612,10 +616,20 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
         assert!(ends_within(&mut stream, tick).await, "signed out");
 
-        let mut stream = open_live(&router, &token).await;
         let (status, body) = send(&router, operation("token_list", Some(&kept))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let tokens: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let set = |scopes: serde_json::Value| {
+            let path = format!("{}/token_set", bowerbird_http::rest::OPERATIONS_PATH);
+            let input = json!({"token_id": tokens["tokens"][0]["id"], "scopes": scopes});
+            send(&router, post(&path, &kept, input))
+        };
+        let mut stream = open_live(&router, &token).await;
+        assert_eq!(set(json!(["request"])).await.0, StatusCode::OK);
+        assert!(ends_within(&mut stream, tick).await, "it reads no more");
+        assert_eq!(set(json!(["read"])).await.0, StatusCode::OK);
+
+        let mut stream = open_live(&router, &token).await;
         let remove = post(
             &format!("{}/token_remove", bowerbird_http::rest::OPERATIONS_PATH),
             &kept,

@@ -65,6 +65,7 @@ Text takes a type style and a tone from [Styles](design-language.md#styles). Its
 |---|---|---|
 | Checkbox | Every on/off value: a tick in a table row, a switch everywhere else | `Checkbox` from `checkbox.tsx`, its `type` `inside-table-row` or `switch` |
 | Tick saved on click | A row's on/off that saves at once, outside a draft | `SavedCheckbox` from `saved-checkbox.tsx` |
+| Scope ticks | What a token may do, a row each; `explained` gives each its line | `ScopeTicks` from `scope-ticks.tsx` |
 | Season ticks | Which seasons of a show are wanted, a row each | `SeasonTable` from `title-seasons.tsx` |
 | Size slider | A file's size against its profile's Target and Allowed; read only | `SizeSlider` from `size-slider.tsx` |
 | Segmented tabs | One of a few views or filters; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` |

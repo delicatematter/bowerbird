@@ -16,8 +16,8 @@ use bowerbird_core::want::{Seeks, season_airing};
 use bowerbird_core::{
     CallContext, ErrorKind, HdrSeen, JobOutcome, Kind, Library, LibraryPath, Limit, MediaPath,
     NoInput, NotSearched, Offset, Operation, OperationError, Page, PartNumber, PartState, Quality,
-    Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, TitleFlag, ToolClass,
-    Want, WantDetail, Warning, WarningAnswer, WarningKind, date,
+    Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, TitleFlag, TokenScope,
+    ToolClass, Want, WantDetail, Warning, WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::doctor::{self, Finding};
@@ -1035,6 +1035,18 @@ impl Operation for ReleaseRank {
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = crate::release_rank::ReleaseRankInput;
     type Output = crate::release_rank::ReleaseRankOutput;
+
+    /// As `title_list_releases` does.
+    async fn also_needs(
+        &self,
+        input: &crate::release_rank::ReleaseRankInput,
+    ) -> Result<Vec<TokenScope>, OperationError> {
+        Ok(input
+            .search
+            .then_some(TokenScope::Request)
+            .into_iter()
+            .collect())
+    }
 
     async fn call(
         &self,

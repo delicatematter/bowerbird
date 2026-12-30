@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::future::Future;
 
+use bowerbird_core::TokenScope;
 use bowerbird_core::id::{AutomationId, TaskId, WebhookId};
 use bowerbird_core::store::StoreError;
 use bowerbird_wants::automation::{self, DueWebhook, UnsentWebhook};
@@ -38,6 +39,10 @@ struct WebhookSendChange {
 impl TaskHandler for WebhookSend {
     fn kind(&self) -> &'static str {
         WEBHOOK_SEND
+    }
+
+    fn scope(&self) -> TokenScope {
+        TokenScope::Request
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {

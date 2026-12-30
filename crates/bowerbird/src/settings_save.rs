@@ -1683,6 +1683,7 @@ async fn a_token_that_lets_a_tracker_reach_a_new_host_gives_its_secrets_again() 
     let token = Caller::Token {
         user,
         token: bowerbird_core::id::TokenId::generate(),
+        scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
     };
     let adapter = |id: &str, hosts: &[&str]| {
         let mut item = giving(0);
@@ -3543,6 +3544,7 @@ async fn a_moved_address_needs_its_secret_again() {
     let token = Caller::Token {
         user: user.clone(),
         token: bowerbird_core::id::TokenId::generate(),
+        scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
     };
     let person = Caller::User(user);
     let save = async |caller: &Caller, input: Value| -> Vec<String> {

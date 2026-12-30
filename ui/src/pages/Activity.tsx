@@ -20,6 +20,7 @@ import type {
   Part,
   Title,
   TitleReadOutput,
+  TokenScope,
   Want,
 } from "../types";
 import { CancelDownload } from "../cancel-download";
@@ -388,6 +389,8 @@ const EVENTS: Record<EventName, Described> = {
   "secret.saved": { label: "Secret set", group: "settings" },
   "secret.removed": { label: "Secret removed", group: "settings" },
   "token.added": { label: "Token allowed", group: "settings" },
+  "token.changed": { label: "Token changed", group: "settings" },
+  "token.refused": { label: "Token refused", group: "settings" },
   "token.removed": { label: "Token revoked", group: "settings" },
   "user.added": { label: "User added", group: "settings" },
   "user.changed": { label: "User changed", group: "settings" },
@@ -433,6 +436,8 @@ function titleIdOf(event: LoggedEvent): string | undefined {
   return undefined;
 }
 
+type RefusedCall = Extract<LoggedEvent, { name: "token.refused" }>;
+
 type Who = (by: string | null | undefined) => ReactNode;
 
 function EventRow({ event, fresh, who }: { event: LoggedEvent; fresh: Set<string>; who: Who }) {
@@ -467,6 +472,7 @@ const FOLDS: Partial<Record<EventName, string>> = {
   "season.cleanup_marked": "marked",
   "title.cleanup_approved": "approved",
   "season.cleanup_approved": "approved",
+  "token.refused": "was refused",
 };
 
 function titleChange(event: LoggedEvent): { id: string; change: string }[] {
@@ -496,6 +502,8 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
             <span>
               {/\.cleanup_/.test(newest.name) ? (
                 <CleanupRun newest={newest} titles={titles.size} who={who} />
+              ) : newest.name === "token.refused" ? (
+                <RefusedRun newest={newest} run={run} who={who} />
               ) : titles.size === 1 ? (
                 <>
                   {describe(newest, who)} · {countOf(run.length, "time")}
@@ -1003,6 +1011,20 @@ function describe(event: LoggedEvent, caller: Who) {
           {who(event.by)} allowed token <b>{event.token}</b>
         </>
       );
+    case "token.changed":
+      return (
+        <>
+          {who(event.by)} changed token <b>{event.token}</b>: <ScopesTurned scopes={event.added} to="on" />
+          {event.added.length > 0 && event.removed.length > 0 && ", "}
+          <ScopesTurned scopes={event.removed} to="off" />
+        </>
+      );
+    case "token.refused":
+      return (
+        <>
+          {who(event.by)} was refused <code>{event.operation}</code>: no scope <code>{event.scopes.join(", ")}</code>
+        </>
+      );
     case "token.removed":
       return (
         <>
@@ -1052,6 +1074,31 @@ function describe(event: LoggedEvent, caller: Who) {
       return <code>{(unknown as { name: string }).name}</code>;
     }
   }
+}
+
+/** "`manage, delete` on". */
+function ScopesTurned({ scopes, to }: { scopes: TokenScope[]; to: "on" | "off" }) {
+  if (scopes.length === 0) return null;
+  return (
+    <>
+      <code>{scopes.join(", ")}</code> {to}
+    </>
+  );
+}
+
+/** "Claude Code was refused `title_delete`: no scope `delete` · 3 times", or "was refused 3 times" where the calls differ. */
+function RefusedRun({ newest, run, who }: { newest: RefusedCall; run: LoggedEvent[]; who: Who }) {
+  const times = countOf(run.length, "time");
+  const same = run.every((event) => event.name === newest.name && event.operation === newest.operation && event.scopes.join() === newest.scopes.join());
+  return same ? (
+    <>
+      {describe(newest, who)} · {times}
+    </>
+  ) : (
+    <>
+      {who(newest.by)} was refused {times}
+    </>
+  );
 }
 
 /** "Old seasons marked seasons of 4 Titles for cleanup". */

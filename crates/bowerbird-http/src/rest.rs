@@ -10,7 +10,9 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Extension, Json, Router};
-use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, OperationSpec, Registry};
+use bowerbird_core::{
+    CallContext, Caller, ErrorKind, OperationError, OperationSpec, Registry, TokenScope,
+};
 use serde_json::{Value, json};
 
 pub const OPERATIONS_PATH: &str = "/api/v1/operations";
@@ -47,8 +49,25 @@ async fn other_method() -> Response {
 }
 
 /// Without output schemas, as MCP's `tools/list`: they were most of its bytes.
-async fn list(State(registry): State<Arc<Registry>>) -> Json<Value> {
-    Json(registry.iter().map(listed).collect())
+async fn list(
+    State(registry): State<Arc<Registry>>,
+    caller: Option<Extension<Caller>>,
+) -> Result<Json<Value>, ApiError> {
+    reads(caller)?;
+    Ok(Json(registry.iter().map(listed).collect()))
+}
+
+fn reads(caller: Option<Extension<Caller>>) -> Result<(), ApiError> {
+    let Extension(caller) = caller.ok_or_else(missing_caller)?;
+    needs(&caller, TokenScope::Read)
+}
+
+/// Refuses a Token without `scope`, on a route that is no operation.
+pub fn needs(caller: &Caller, scope: TokenScope) -> Result<(), ApiError> {
+    if caller.has(scope) {
+        return Ok(());
+    }
+    Err(OperationError::lacks(vec![scope]).into())
 }
 
 fn listed(spec: &OperationSpec) -> Value {
@@ -63,7 +82,9 @@ fn listed(spec: &OperationSpec) -> Value {
 async fn describe(
     State(registry): State<Arc<Registry>>,
     Path(name): Path<String>,
+    caller: Option<Extension<Caller>>,
 ) -> Result<Json<Value>, ApiError> {
+    reads(caller)?;
     let spec = registry.get(&name).ok_or_else(|| {
         OperationError::new(ErrorKind::NotFound, format!("no operation named {name}"))
     })?;

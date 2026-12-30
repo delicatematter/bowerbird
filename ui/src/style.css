@@ -4546,10 +4546,6 @@ button.fold:hover {
   color: var(--ink);
 }
 
-.fold code {
-  font-size: inherit;
-}
-
 .panel-head > .muted {
   display: flex;
   margin-left: auto;
@@ -5023,6 +5019,16 @@ table.rows td.row-end > .field-error {
 /* A Sign-in list leaves the gap other blocks leave before the next. */
 table.account-list {
   margin-bottom: var(--space-6);
+}
+
+.sign-in-card .scope-ticks {
+  margin-top: var(--space-7);
+}
+
+/* The ticks keep to their width, and the scopes start beside them. */
+.scope-ticks td:first-child {
+  width: 1px;
+  padding-right: 0;
 }
 
 /* An email is one long word: it breaks rather than widen the table past its page. */

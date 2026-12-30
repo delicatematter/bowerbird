@@ -382,8 +382,9 @@ fn connect(path: &Path) -> Result<Connection, StoreError> {
 }
 
 /// Tables an older build made and no file defines any more. Nothing in them is worth keeping:
-/// `tag_rule_set` was a copy of Config files.
-const RETIRED: [&str; 1] = ["tag_rule_set"];
+/// `tag_rule_set` was a copy of Config files, `metrics_token` marked Tokens from before scopes,
+/// which no longer work.
+const RETIRED: [&str; 2] = ["tag_rule_set", "metrics_token"];
 
 fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     let mut connection = connect(path)?;

@@ -999,23 +999,15 @@ async fn a_newer_build_reads_every_kept_row() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|token| (&token["name"], &token["metrics_only"], &token["expires_at"]))
+        .map(|token| (&token["name"], &token["scopes"], &token["expires_at"]))
         .collect();
     assert_eq!(
         read,
-        [
-            (
-                &json!("Example scraper with an end"),
-                &json!(true),
-                &json!("2100-01-01T00:00:00Z")
-            ),
-            (&json!("Example scraper"), &json!(true), &json!(null)),
-            (
-                &json!("Example agent"),
-                &json!(false),
-                &json!("2027-12-13T20:46:39Z")
-            ),
-        ],
+        [(
+            &json!("Example script"),
+            &json!(["read", "request"]),
+            &json!("2100-01-01T00:00:00Z")
+        )],
         "Tokens"
     );
     for (operation, input) in [

@@ -1,9 +1,11 @@
-//! Tokens: JWTs an agent gets through MCP login, or a person makes for a metrics scraper,
-//! each a `credential` row with a name.
+//! Tokens: JWTs an agent gets through MCP login, or a person makes, each a `credential` row
+//! with a name, and its scopes in `token_scope`.
+
+use std::collections::BTreeSet;
 
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::store::{StoreError, event_log};
-use bowerbird_core::{Caller, Event, LoggedEvent, date};
+use bowerbird_core::{Caller, Event, LoggedEvent, TokenScope, date};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -15,25 +17,43 @@ use crate::user::Email;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Token {
     pub id: TokenId,
-    /// The agent's name, from its client metadata; a metrics token's, as typed.
+    /// The agent's name, from its client metadata; as typed for one a person made.
     pub name: String,
     /// The user it signs in as, who allowed it.
     pub user: Email,
     /// RFC 3339, UTC.
     pub added_at: String,
-    /// RFC 3339, UTC. MCP login runs again after it. None for a metrics token that lasts
-    /// until it is removed.
+    /// RFC 3339, UTC. MCP login runs again after it. None for one that lasts until it is
+    /// removed.
     pub expires_at: Option<String>,
-    /// It only reads `/metrics`; no operation takes it.
-    pub metrics_only: bool,
+    /// What it may do.
+    pub scopes: BTreeSet<TokenScope>,
 }
 
-/// Tokens not revoked, with their user's email.
+/// Whether it only reads `/metrics`.
+pub fn metrics_alone(scopes: &BTreeSet<TokenScope>) -> bool {
+    scopes.iter().eq([&TokenScope::Metrics])
+}
+
+/// Tokens not revoked, with their user's email. One from before scopes is not listed: it no
+/// longer works.
 const SELECT: &str = "SELECT credential.id, credential.name, user.email, credential.added_at,
-        credential.expires_at, metrics_token.id IS NOT NULL
+        credential.expires_at,
+        (SELECT json_group_array(scope) FROM token_scope WHERE token_scope.id = credential.id)
     FROM credential JOIN user ON user.id = credential.user_id
-    LEFT JOIN metrics_token ON metrics_token.id = credential.id
-    WHERE credential.kind = 'token' AND NOT credential.revoked";
+    WHERE credential.kind = 'token' AND NOT credential.revoked
+        AND EXISTS (SELECT 1 FROM token_scope WHERE token_scope.id = credential.id)";
+
+fn read_scopes(row: &Row<'_>, column: usize) -> rusqlite::Result<BTreeSet<TokenScope>> {
+    let listed: String = row.get(column)?;
+    serde_json::from_str(&listed).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(
+            column,
+            rusqlite::types::Type::Text,
+            Box::new(error),
+        )
+    })
+}
 
 fn read(row: &Row<'_>) -> rusqlite::Result<Token> {
     let expires_at: i64 = row.get(4)?;
@@ -43,8 +63,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Token> {
         user: Email::from_stored(row.get(2)?),
         added_at: date::timestamp(row.get(3)?),
         expires_at: (expires_at != NEVER).then(|| date::timestamp(expires_at)),
-        // One from before the `metrics_token` table has no row there and never ends.
-        metrics_only: row.get(5)? || expires_at == NEVER,
+        scopes: read_scopes(row, 5)?,
     })
 }
 
@@ -65,58 +84,44 @@ pub fn name(
         .optional()?)
 }
 
-/// Records an agent's Token for `user`, the User who allowed it, and logs `token.added`.
+/// A Token to record.
+#[derive(Debug, Clone)]
+pub struct NewToken {
+    pub id: TokenId,
+    /// Who allowed or made it.
+    pub user: UserId,
+    pub name: String,
+    pub scopes: BTreeSet<TokenScope>,
+    /// `None` never ends.
+    pub expires_at: Option<i64>,
+}
+
+impl NewToken {
+    pub fn claims(&self) -> Claims {
+        Claims::Token {
+            sub: self.user.clone(),
+            jti: self.id.clone(),
+            exp: self.expires_at,
+        }
+    }
+}
+
+/// Records a Token and its scopes, and logs `token.added`.
 pub fn add(
     connection: &mut Connection,
-    id: &TokenId,
-    user: &UserId,
-    name: &str,
-    now: i64,
-    expires_at: i64,
-) -> Result<LoggedEvent, StoreError> {
-    let claims = Claims::Mcp {
-        sub: user.clone(),
-        jti: id.clone(),
-        exp: expires_at,
-    };
-    Ok(record(connection, &claims, id, name, now)?.1)
-}
-
-/// Records a Token that only reads `/metrics`, made by `user`, and logs `token.added`. It
-/// never ends without an `expires_at`.
-pub fn add_metrics(
-    connection: &mut Connection,
-    id: &TokenId,
-    user: &UserId,
-    name: &str,
-    now: i64,
-    expires_at: Option<i64>,
-) -> Result<(Token, LoggedEvent), StoreError> {
-    let claims = Claims::Metrics {
-        sub: user.clone(),
-        jti: id.clone(),
-        exp: expires_at,
-    };
-    record(connection, &claims, id, name, now)
-}
-
-fn record(
-    connection: &mut Connection,
-    claims: &Claims,
-    id: &TokenId,
-    name: &str,
+    new: &NewToken,
     now: i64,
 ) -> Result<(Token, LoggedEvent), StoreError> {
     let transaction = connection.transaction()?;
-    credential::add(&transaction, claims, Some(name), now)?;
-    if matches!(claims, Claims::Metrics { .. }) {
-        transaction.execute("INSERT INTO metrics_token (id) VALUES (?1)", [id])?;
+    credential::add(&transaction, &new.claims(), Some(&new.name), now)?;
+    for scope in &new.scopes {
+        add_scope(&transaction, &new.id, *scope)?;
     }
-    let token = get(&transaction, id)?;
+    let token = get(&transaction, &new.id)?;
     let logged = event_log::append(
         &transaction,
         &Event::TokenAdded {
-            by: Caller::User(claims.sub().clone()).to_string(),
+            by: Caller::User(new.user.clone()).to_string(),
             token_id: token.id.clone(),
             token: token.name.clone(),
             user: token.user.to_string(),
@@ -124,6 +129,63 @@ fn record(
     )?;
     transaction.commit()?;
     Ok((token, logged))
+}
+
+fn add_scope(connection: &Connection, id: &TokenId, scope: TokenScope) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO token_scope (id, scope) VALUES (?1, ?2)",
+        (id, scope.as_str()),
+    )?;
+    Ok(())
+}
+
+/// What the Token may do; empty for one from before scopes.
+pub fn scopes(connection: &Connection, id: &TokenId) -> Result<BTreeSet<TokenScope>, StoreError> {
+    let listed = connection.query_row(
+        "SELECT json_group_array(scope) FROM token_scope WHERE id = ?1",
+        [id],
+        |row| read_scopes(row, 0),
+    )?;
+    Ok(listed)
+}
+
+/// Gives the Token exactly `scopes` and logs `token.changed`; `None` when it had them.
+pub fn set_scopes(
+    connection: &mut Connection,
+    id: &TokenId,
+    scopes: &BTreeSet<TokenScope>,
+    by: &Caller,
+) -> Result<(Token, Option<LoggedEvent>), StoreError> {
+    let transaction = connection.transaction()?;
+    let before = get(&transaction, id)?;
+    let added: Vec<_> = scopes.difference(&before.scopes).copied().collect();
+    let removed: Vec<_> = before.scopes.difference(scopes).copied().collect();
+    if added.is_empty() && removed.is_empty() {
+        return Ok((before, None));
+    }
+    for scope in &added {
+        add_scope(&transaction, id, *scope)?;
+    }
+    for scope in &removed {
+        transaction.execute(
+            "DELETE FROM token_scope WHERE id = ?1 AND scope = ?2",
+            (id, scope.as_str()),
+        )?;
+    }
+    let token = get(&transaction, id)?;
+    let logged = event_log::append(
+        &transaction,
+        &Event::TokenChanged {
+            by: by.to_string(),
+            token_id: token.id.clone(),
+            token: token.name.clone(),
+            user: token.user.to_string(),
+            added,
+            removed,
+        },
+    )?;
+    transaction.commit()?;
+    Ok((token, Some(logged)))
 }
 
 /// Every valid Token at `now`, newest first.
@@ -158,8 +220,8 @@ pub fn revoke(
     Ok((token, logged))
 }
 
-/// Revokes every agent's Token of `user` valid at `now`, as [`revoke`] does each. A metrics
-/// Token stays: it signs nobody in. Call it inside a transaction.
+/// Revokes every Token of `user` valid at `now`, as [`revoke`] does each. One that only reads
+/// `/metrics` stays: it signs nobody in. Call it inside a transaction.
 pub fn revoke_all(
     connection: &Connection,
     user: &UserId,
@@ -174,7 +236,7 @@ pub fn revoke_all(
         .collect::<rusqlite::Result<Vec<_>>>()?;
     tokens
         .iter()
-        .filter(|token| !token.metrics_only)
+        .filter(|token| !metrics_alone(&token.scopes))
         .map(|token| mark_revoked(connection, token, &by.to_string(), now))
         .collect()
 }

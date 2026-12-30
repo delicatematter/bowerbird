@@ -1,9 +1,13 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{SessionId, TokenId, UserId};
+use bowerbird_core::operation::ScopeRefused;
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::{Caller, ErrorKind, Event, EventBus, OperationError, Span, duration_words};
+use bowerbird_core::{
+    Caller, ErrorKind, Event, EventBus, OperationError, Span, TokenScope, duration_words,
+};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use rusqlite::Connection;
@@ -19,7 +23,7 @@ use crate::oidc::{Oidc, Vouched};
 use crate::password;
 use crate::session::{KeyError, SigningKey};
 use crate::sign_in_limit::SignInLimit;
-use crate::token;
+use crate::token::{self, NewToken};
 use crate::user::{self, Email, NewUser, User};
 use crate::value::TokenValue;
 
@@ -255,54 +259,46 @@ impl Auth {
         Ok(!any)
     }
 
-    /// Who a bearer Session or agent's Token signs in as; `None` if it is neither, or ended.
+    /// Who a bearer Session or Token signs in as, with the Token's scopes; `None` if it is
+    /// neither, or ended. A Token without a scope is from before scopes, and no longer works.
     pub async fn verify(&self, value: &TokenValue) -> Result<Option<Caller>, AuthError> {
-        let Some(claims) = self.valid(value).await? else {
+        let Some(claims) = self.key().read(value.expose(), self.now()) else {
             return Ok(None);
         };
-        Ok(Some(match claims {
-            Claims::Ui {
-                sub, by_oidc: true, ..
-            } => Caller::OidcUser(sub),
-            Claims::Ui { sub, .. } => Caller::User(sub),
-            Claims::Mcp { sub, jti, .. } => Caller::Token {
-                user: sub,
-                token: jti,
-            },
-            Claims::Metrics { .. } => return Ok(None),
-        }))
+        let caller = self.store().look_up(move |connection| {
+            if !credential::valid(connection, &claims)? {
+                return Ok(None);
+            }
+            Ok(match claims {
+                Claims::Ui {
+                    sub, by_oidc: true, ..
+                } => Some(Caller::OidcUser(sub)),
+                Claims::Ui { sub, .. } => Some(Caller::User(sub)),
+                Claims::Token { sub, jti, .. } => {
+                    let scopes = token::scopes(connection, &jti)?;
+                    (!scopes.is_empty()).then_some(Caller::Token {
+                        user: sub,
+                        token: jti,
+                        scopes,
+                    })
+                }
+            })
+        });
+        Ok(caller.await?)
     }
 
-    /// Whether it is a valid Token that only reads `/metrics`.
-    pub(crate) async fn metrics_token(&self, value: &TokenValue) -> Result<bool, AuthError> {
-        let claims = self.valid(value).await?;
-        Ok(matches!(claims, Some(Claims::Metrics { .. })))
-    }
-
-    /// The claims of a Session or Token this key signed whose row says it is valid. An
-    /// agent's Token also needs MCP login on.
-    async fn valid(&self, value: &TokenValue) -> Result<Option<Claims>, AuthError> {
-        let now = self.now();
-        let Some(claims) = self.key().read(value.expose(), now) else {
+    /// A Session's claims, unless it is forged or ended. A Token is not one.
+    pub(crate) async fn session(&self, value: &TokenValue) -> Result<Option<Claims>, AuthError> {
+        let claims = self.key().read(value.expose(), self.now());
+        let Some(claims @ Claims::Ui { .. }) = claims else {
             return Ok(None);
         };
-        if matches!(claims, Claims::Mcp { .. }) && self.mcp_login().is_none() {
-            return Ok(None);
-        }
         Ok(self
             .store()
             .look_up(
                 move |connection| Ok(credential::valid(connection, &claims)?.then_some(claims)),
             )
             .await?)
-    }
-
-    /// A Session's claims, unless it is forged or ended. A Token is not one.
-    pub(crate) async fn session(&self, value: &TokenValue) -> Result<Option<Claims>, AuthError> {
-        Ok(self
-            .valid(value)
-            .await?
-            .filter(|claims| matches!(claims, Claims::Ui { .. })))
     }
 
     /// Who a Token signs in as, unless it is forged or ended. A Session is not one.
@@ -491,32 +487,50 @@ impl Auth {
         Ok(TokenValue::new(jwt))
     }
 
+    /// Logs a call refused for a Token's scopes, so a person sees which one it lacks.
+    pub(crate) async fn log_scope_refused(&self, refused: ScopeRefused) {
+        let event = Event::TokenRefused {
+            by: refused.caller.to_string(),
+            operation: refused.operation.to_owned(),
+            scopes: refused.lacks,
+        };
+        let logged = (self.store())
+            .call(move |connection| event_log::append(connection, &event))
+            .await;
+        match logged {
+            Ok(logged) => self.bus().publish(logged),
+            Err(error) => tracing::error!(%error, "logging a refused call"),
+        }
+    }
+
     /// A new Token's JWT for the person whose `session` allowed it, named for the agent, and
     /// its lifetime in seconds. None once that Session ended, as at a password change.
     pub(crate) async fn start_token(
         &self,
         session: Claims,
         name: String,
+        scopes: BTreeSet<TokenScope>,
     ) -> Result<Option<(TokenValue, i64)>, AuthError> {
         if self.mcp_login().is_none() {
             return Err(AuthError::Settings("MCP login needs public_url".into()));
         }
         let now = self.now();
         let lifetime = self.inner.settings.get().token_lifetime.as_i64();
-        let id = TokenId::generate();
-        let expires_at = now + lifetime;
-        let jwt = self.key().mint(&Claims::Mcp {
-            sub: session.sub().clone(),
-            jti: id.clone(),
-            exp: expires_at,
-        })?;
+        let new = NewToken {
+            id: TokenId::generate(),
+            user: session.sub().clone(),
+            name,
+            scopes,
+            expires_at: Some(now + lifetime),
+        };
+        let jwt = self.key().mint(&new.claims())?;
         let logged = self
             .store()
             .call(move |connection| {
                 if !credential::valid(connection, &session)? {
                     return Ok(None);
                 }
-                token::add(connection, &id, session.sub(), &name, now, expires_at).map(Some)
+                Ok(Some(token::add(connection, &new, now)?.1))
             })
             .await?;
         let Some(logged) = logged else {
@@ -526,28 +540,33 @@ impl Auth {
         Ok(Some((TokenValue::new(jwt), lifetime)))
     }
 
-    /// A new Token that only reads `/metrics`, and its JWT. It never ends without a `lifetime`.
-    pub(crate) async fn start_metrics_token(
+    /// A new Token a person made, and its JWT. Without a `lifetime` one that only reads
+    /// `/metrics` never ends, and any other lasts `auth.token_lifetime`.
+    pub(crate) async fn start_made_token(
         &self,
         user: UserId,
         name: String,
+        scopes: BTreeSet<TokenScope>,
         lifetime: Option<Span>,
     ) -> Result<(token::Token, TokenValue), AuthError> {
         let now = self.now();
+        let lifetime = lifetime.or_else(|| {
+            (!token::metrics_alone(&scopes)).then(|| self.inner.settings.get().token_lifetime)
+        });
         let expires_at = lifetime
             .map(|lifetime| now + lifetime.as_i64())
             .filter(|expires_at| *expires_at < NEVER);
-        let id = TokenId::generate();
-        let jwt = self.key().mint(&Claims::Metrics {
-            sub: user.clone(),
-            jti: id.clone(),
-            exp: expires_at,
-        })?;
+        let new = NewToken {
+            id: TokenId::generate(),
+            user,
+            name,
+            scopes,
+            expires_at,
+        };
+        let jwt = self.key().mint(&new.claims())?;
         let (token, logged) = self
             .store()
-            .call(move |connection| {
-                token::add_metrics(connection, &id, &user, &name, now, expires_at)
-            })
+            .call(move |connection| token::add(connection, &new, now))
             .await?;
         self.bus().publish(logged);
         Ok((token, TokenValue::new(jwt)))

@@ -2878,6 +2878,27 @@ export type LoggedEvent = {
   /** The email of the user it signed in as. */
   user: string;
 } | {
+  /** The scopes turned on. */
+  added: TokenScope[];
+  /** The person, as `Caller` displays. */
+  by: string;
+  name: "token.changed";
+  /** The scopes turned off. */
+  removed: TokenScope[];
+  /** The token's name: the agent's, or as typed. */
+  token: string;
+  token_id: TokenId;
+  /** The email of the user it signs in as. */
+  user: string;
+} | {
+  /** The token, as `Caller` displays. */
+  by: string;
+  name: "token.refused";
+  /** The operation it called. */
+  operation: string;
+  /** Every scope it lacks. */
+  scopes: TokenScope[];
+} | {
   /** The caller, as `Caller` displays. */
   by: string;
   name: "user.removed";
@@ -5429,21 +5450,24 @@ export type Token = {
   /** RFC 3339, UTC. */
   added_at: string;
   /**
-   * RFC 3339, UTC. MCP login runs again after it. None for a metrics token that lasts
-   * until it is removed.
+   * RFC 3339, UTC. MCP login runs again after it. None for one that lasts until it is
+   * removed.
    */
   expires_at: string | null;
   id: TokenId;
-  /** It only reads `/metrics`; no operation takes it. */
-  metrics_only: boolean;
-  /** The agent's name, from its client metadata; a metrics token's, as typed. */
+  /** The agent's name, from its client metadata; as typed for one a person made. */
   name: string;
+  /** What it may do. */
+  scopes: TokenScope[];
   /** The user it signs in as, who allowed it. */
   user: Email;
 };
 
 /** A `token_` id. */
 export type TokenId = string;
+
+/** One thing a token is allowed: a token has at least one, and none brings another. */
+export type TokenScope = "read" | "request" | "manage" | "delete" | "metrics";
 
 /** A tracker, defined in `config/trackers/<id>.yaml`. Its own keys are flat; the page groups them. */
 export type Tracker = {
@@ -7012,6 +7036,8 @@ export type SystemInfoOutput = {
   install_id: string;
   /** The mode this process started in; a saved change applies at the restart it causes. */
   mode: Mode;
+  /** What the caller may do: a token's scopes. A person's session has all. */
+  scopes: TokenScope[];
   /** The metadata source shows are asked now. */
   shows_source: MetadataSourceName;
   /**
@@ -7476,15 +7502,37 @@ export type TokenRemoveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   /**
-   * RFC 3339, UTC. MCP login runs again after it. None for a metrics token that lasts
-   * until it is removed.
+   * RFC 3339, UTC. MCP login runs again after it. None for one that lasts until it is
+   * removed.
    */
   expires_at: string | null;
   id: TokenId;
-  /** It only reads `/metrics`; no operation takes it. */
-  metrics_only: boolean;
-  /** The agent's name, from its client metadata; a metrics token's, as typed. */
+  /** The agent's name, from its client metadata; as typed for one a person made. */
   name: string;
+  /** What it may do. */
+  scopes: TokenScope[];
+  /** The user it signs in as, who allowed it. */
+  user: Email;
+};
+
+export type TokenSetOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  /**
+   * The scopes that changed, e.g. `delete on · request off`; null when the token already
+   * had these: nothing is logged.
+   */
+  change: string | null;
+  /**
+   * RFC 3339, UTC. MCP login runs again after it. None for one that lasts until it is
+   * removed.
+   */
+  expires_at: string | null;
+  id: TokenId;
+  /** The agent's name, from its client metadata; as typed for one a person made. */
+  name: string;
+  /** What it may do. */
+  scopes: TokenScope[];
   /** The user it signs in as, who allowed it. */
   user: Email;
 };
@@ -8590,15 +8638,26 @@ export type TitleUpdateInput = {
 };
 
 export type TokenAddInput = {
-  /** How long it lasts, like `90d`. Never ends when left out. */
+  /**
+   * How long it lasts, like `90d`. When left out: `metrics` alone never ends, any other
+   * lasts `auth.token_lifetime`.
+   */
   lifetime?: Span | null;
-  /** What the list and Activity call it, like the scraper's name. */
+  /** What the list and Activity call it. */
   name: string;
+  /** What it may do, at least one. */
+  scopes: TokenScope[];
 };
 
 export type TokenListInput = Record<string, never>;
 
 export type TokenRemoveInput = {
+  token_id: TokenId;
+};
+
+export type TokenSetInput = {
+  /** Everything it may do from now on, at least one. */
+  scopes: TokenScope[];
   token_id: TokenId;
 };
 

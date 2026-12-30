@@ -15,7 +15,7 @@ use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::want::{AttemptOutcome, NotSearched, SearchWait};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError,
-    Page, PartState, ToolClass, date, text_enum,
+    Page, PartState, TokenScope, ToolClass, date, text_enum,
 };
 use bowerbird_library::guard::Identity;
 use bowerbird_wants::want;
@@ -2688,6 +2688,15 @@ impl Operation for TaskAdd {
     type Input = TaskAddInput;
     type Output = TaskAddOutput;
 
+    async fn also_needs(&self, input: &TaskAddInput) -> Result<Vec<TokenScope>, OperationError> {
+        Ok(input
+            .changes
+            .iter()
+            .filter_map(|change| self.engine.handler(&change.0.kind))
+            .map(TaskHandler::scope)
+            .collect())
+    }
+
     async fn call(
         &self,
         context: CallContext,
@@ -2867,6 +2876,15 @@ impl Operation for TaskRun {
         `not_before`. It starts as soon as a place is free; trackers' limits still hold.";
     type Input = TaskRunInput;
     type Output = TaskRunOutput;
+
+    async fn also_needs(&self, input: &TaskRunInput) -> Result<Vec<TokenScope>, OperationError> {
+        let id = input.task_id.clone();
+        let (_, task) = (self.engine.inner.store)
+            .read(move |c| read(c, &id))
+            .await?;
+        let handler = self.engine.handler(&task.change.kind);
+        Ok(handler.map(TaskHandler::scope).into_iter().collect())
+    }
 
     async fn call(
         &self,
@@ -3330,6 +3348,10 @@ mod tests {
     impl TaskHandler for Probe {
         fn kind(&self) -> &'static str {
             self.kind
+        }
+
+        fn scope(&self) -> TokenScope {
+            TokenScope::Request
         }
 
         fn files(&self) -> OnFiles {
@@ -3925,6 +3947,49 @@ mod tests {
         worker.await.unwrap();
         assert_eq!(probed.file_probe.most.load(Ordering::SeqCst), 1);
         assert!(probed.settled_states().await.iter().all(|s| *s == Done));
+    }
+
+    /// Running a Task needs the scope of what it does, whoever queued it.
+    #[tokio::test]
+    async fn running_a_task_needs_its_kinds_scope() {
+        use TokenScope::{Delete, Manage, Request};
+        let probed = probed().await;
+        let run = TaskRun {
+            engine: probed.engine().clone(),
+        };
+        let mut needs = Vec::new();
+        for handler in HANDLERS {
+            let task = TaskRecord::new(probed.change(handler.kind()), "ada");
+            let task_id = task.id.clone();
+            (probed.held.store)
+                .call(move |c| insert(c, &TaskId::generate(), &task))
+                .await
+                .unwrap();
+            let scopes = run.also_needs(&TaskRunInput { task_id }).await.unwrap();
+            needs.push((handler.kind(), scopes));
+        }
+        needs.sort_unstable();
+        assert_eq!(
+            needs,
+            [
+                ("file.ignore", vec![Request]),
+                ("file.keep", vec![Delete]),
+                ("file.move", vec![Manage]),
+                ("file.replace", vec![Request]),
+                ("media_path.scan", vec![Manage]),
+                ("season.clean_up", vec![Delete]),
+                ("title.clean_up", vec![Delete]),
+                ("title.lookup", vec![Request]),
+                ("title.preview", vec![Request]),
+                ("title.refresh", vec![Request]),
+                ("title.remove", vec![Delete]),
+                ("title.search", vec![Request]),
+                ("title.search_missing", vec![Request]),
+                ("title.set_locked", vec![Request]),
+                ("title.set_profile", vec![Request]),
+                ("webhook.send", vec![Request]),
+            ]
+        );
     }
 
     /// Four Tasks run and two wait: canceling all takes the two, and leaves those that run.

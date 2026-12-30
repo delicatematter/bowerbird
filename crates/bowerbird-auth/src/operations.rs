@@ -1,8 +1,10 @@
+use std::collections::BTreeSet;
+
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, NoInput, Operation, OperationError, Registry,
-    RegistryError, Span, ToolClass,
+    RegistryError, Span, TokenScope, ToolClass,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -19,7 +21,13 @@ pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryErro
         .register(UserRemove { auth: auth.clone() })?
         .register(TokenList { auth: auth.clone() })?
         .register(TokenAdd { auth: auth.clone() })?
+        .register(TokenSet { auth: auth.clone() })?
         .register(TokenRemove { auth: auth.clone() })?;
+    let log = auth.clone();
+    registry.on_scope_refused(move |refused| {
+        let auth = log.clone();
+        Box::pin(async move { auth.log_scope_refused(refused).await })
+    });
     Ok(())
 }
 
@@ -395,9 +403,7 @@ pub struct TokenList {
 impl Operation for TokenList {
     const NAME: &'static str = "token_list";
     const DESCRIPTION: &'static str = "Every valid token: its agent, the user it signs in as, \
-        and when it ends; and `mcp_url`, the MCP address. An agent's token comes only from MCP \
-        login, which a signed-in person allows in a browser. A `metrics_only` one is a \
-        scraper's: it only reads /metrics.";
+        its `scopes`, and when it ends; and `mcp_url`, the MCP address.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TokenListOutput;
@@ -420,9 +426,12 @@ impl Operation for TokenList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TokenAddInput {
-    /// What the list and Activity call it, like the scraper's name.
+    /// What the list and Activity call it.
     pub name: String,
-    /// How long it lasts, like `90d`. Never ends when left out.
+    /// What it may do, at least one.
+    pub scopes: BTreeSet<TokenScope>,
+    /// How long it lasts, like `90d`. When left out: `metrics` alone never ends, any other
+    /// lasts `auth.token_lifetime`.
     pub lifetime: Option<Span>,
 }
 
@@ -440,8 +449,8 @@ pub struct TokenAdd {
 
 impl Operation for TokenAdd {
     const NAME: &'static str = "token_add";
-    const DESCRIPTION: &'static str = "Make a token that only reads /metrics, for a Prometheus \
-        scraper. It lasts for `lifetime`, else until token_remove. `value` is answered this once. A person's \
+    const DESCRIPTION: &'static str = "Make a token for a script or a Prometheus scraper; an \
+        agent gets its own through MCP login. `value` is answered this once. A person's \
         session only: an agent's token is refused.";
     const CLASS: ToolClass = ToolClass::Person;
     type Input = TokenAddInput;
@@ -454,6 +463,7 @@ impl Operation for TokenAdd {
     ) -> Result<TokenAddOutput, OperationError> {
         by_a_person(&context, "make a token")?;
         let name = short_name("name", &input.name)?;
+        some_scope(&input.scopes)?;
         if input.lifetime.is_some_and(Span::is_zero) {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
@@ -463,11 +473,84 @@ impl Operation for TokenAdd {
         let user = context.caller.user_id().clone();
         let (token, value) = self
             .auth
-            .start_metrics_token(user, name, input.lifetime)
+            .start_made_token(user, name, input.scopes, input.lifetime)
             .await?;
         Ok(TokenAddOutput {
             token,
             value: value.into_exposed(),
+        })
+    }
+}
+
+/// A Token without a scope could do nothing.
+pub(crate) fn some_scope(scopes: &BTreeSet<TokenScope>) -> Result<(), OperationError> {
+    if scopes.is_empty() {
+        return Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            "scopes needs at least one",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TokenSetInput {
+    pub token_id: TokenId,
+    /// Everything it may do from now on, at least one.
+    pub scopes: BTreeSet<TokenScope>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TokenSetOutput {
+    #[serde(flatten)]
+    pub token: Token,
+    /// The scopes that changed, e.g. `delete on · request off`; null when the token already
+    /// had these: nothing is logged.
+    pub change: Option<String>,
+}
+
+pub struct TokenSet {
+    auth: Auth,
+}
+
+impl Operation for TokenSet {
+    const NAME: &'static str = "token_set";
+    const DESCRIPTION: &'static str = "Change a token's scopes, from its next call on. \
+        A person's session only: an agent's token is refused.";
+    const CLASS: ToolClass = ToolClass::Person;
+    type Input = TokenSetInput;
+    type Output = TokenSetOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: TokenSetInput,
+    ) -> Result<TokenSetOutput, OperationError> {
+        by_a_person(&context, "change a token")?;
+        some_scope(&input.scopes)?;
+        let (token, logged) = self
+            .auth
+            .store()
+            .call(move |connection| {
+                token::set_scopes(connection, &input.token_id, &input.scopes, &context.caller)
+            })
+            .await?;
+        let Some(logged) = logged else {
+            return Ok(TokenSetOutput {
+                token,
+                change: None,
+            });
+        };
+        let mut change = Vec::new();
+        if let Event::TokenChanged { added, removed, .. } = &logged.event {
+            change.extend(added.iter().map(|scope| format!("{scope} on")));
+            change.extend(removed.iter().map(|scope| format!("{scope} off")));
+        }
+        self.auth.bus().publish(logged);
+        Ok(TokenSetOutput {
+            token,
+            change: Some(change.join(" · ")),
         })
     }
 }

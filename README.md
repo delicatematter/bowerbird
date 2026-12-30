@@ -251,7 +251,7 @@ A site with Torznab, UNIT3D, NexusPHP, Arcadia or an RSS feed of your own needs 
 
 ## Agents
 
-Claude needs an HTTPS address for Bowerbird. Tailscale or Cloudflare Tunnel can give you one. The address is open to the internet, so create your account first and use a strong password. An agent can call `/mcp` only with its own token, which it gets after you sign in to Bowerbird and allow it.
+Claude needs an HTTPS address for Bowerbird. Tailscale or Cloudflare Tunnel can give you one. The address is open to the internet, so create your account first and use a strong password. An agent can call `/mcp` only with its own token, which it gets after you sign in to Bowerbird, pick what it may do and allow it.
 
 [Tailscale](https://tailscale.com):
 
@@ -289,6 +289,7 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 - Few dependencies. CI refuses one with a known advisory or an unapproved license.
 - Automated patching: updates are opened, tested and merged by a bot, and go out with the next daily release.
 - No anonymous access: every page and every API call needs a sign-in. The one exception is a new install, where the first person to open it creates the first user. An agent gets its own token, which a signed-in person must allow.
+- A token has scopes: `read`, `request`, `manage`, `delete` and `metrics`. You tick them when an agent signs in, and can change them at any time. An agent that lacks one is refused. Scopes are for tokens; every person you add can do everything.
 - Sign in with a password or through OIDC.
 - Bowerbird checks that a file it places is a video. It does not check the picture, subtitles and fonts inside, which your player opens. Keep Plex, Jellyfin and your other players updated.
 - Secrets are encrypted before they are stored and are never shown again.

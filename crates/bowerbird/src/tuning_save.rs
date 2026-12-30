@@ -588,6 +588,7 @@ mod tests {
             caller: Caller::Token {
                 user: UserId::generate(),
                 token: TokenId::generate(),
+                scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
             },
         };
         let agents = app.registry.call(context, "settings_save", edit.clone());

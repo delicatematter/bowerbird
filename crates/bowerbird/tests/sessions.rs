@@ -281,7 +281,7 @@ async fn mcp_login(bowerbird: &Bowerbird, session: &str) -> String {
         .append_pair("code_challenge_method", "S256")
         .append_pair("resource", &format!("{PUBLIC_URL}/mcp"))
         .finish();
-    let consent = json!({"request": query, "allow": true});
+    let consent = json!({"request": query, "allow": true, "scopes": ["read", "request", "manage"]});
     let (status, body) = bowerbird
         .post("/auth/consent", Some(session), consent)
         .await;

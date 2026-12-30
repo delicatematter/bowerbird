@@ -7,7 +7,9 @@ use crate::{Field, NO_SUCH_SETTING, Prepared, SavedSettings};
 use bowerbird_core::config::ChangedValue;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::plugin::{ClientLeft, ClientState};
-use bowerbird_core::{CallContext, Caller, Operation, OperationError, Registry, RegistryError};
+use bowerbird_core::{
+    CallContext, Caller, Operation, OperationError, Registry, RegistryError, TokenScope,
+};
 use bowerbird_secrets::{Plaintext, SecretName};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -440,6 +442,20 @@ impl Operation for SettingsSave {
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 
+    /// `cleanup` settings and Automations that mark decide which Library files are deleted.
+    async fn also_needs(
+        &self,
+        input: &SettingsSaveInput,
+    ) -> Result<Vec<TokenScope>, OperationError> {
+        let cleanup = (input.values.keys().chain(&input.reset))
+            .any(|key| key.split('.').next() == Some("cleanup"));
+        let deletes = cleanup || {
+            let (items, changes) = (self.0.config.clone(), input.config.clone());
+            bowerbird_core::blocking(move || items.deletes_files(changes)).await??
+        };
+        Ok(deletes.then_some(TokenScope::Delete).into_iter().collect())
+    }
+
     fn refused(output: &SettingsSaveOutput) -> bool {
         !output.errors.is_empty()
     }
@@ -798,6 +814,7 @@ mod tests {
             Caller::Token {
                 user,
                 token: TokenId::generate(),
+                scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
             },
         ]
     }

@@ -1,5 +1,5 @@
-//! Who may call: users who sign in by password or OIDC, their Sessions, Tokens agents get
-//! through MCP login, and Tokens that only read `/metrics`. [`authenticate`] resolves the [`Caller`](bowerbird_core::Caller)
+//! Who may call: users who sign in by password or OIDC, their Sessions, and Tokens, which
+//! agents get through MCP login or a person makes, each with its scopes. [`authenticate`] resolves the [`Caller`](bowerbird_core::Caller)
 //! for every HTTP request; nothing over HTTP goes without one.
 
 mod auth;

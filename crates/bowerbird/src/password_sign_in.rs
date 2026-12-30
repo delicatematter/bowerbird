@@ -251,6 +251,7 @@ mod tests {
         let token = Caller::Token {
             user: ada.clone(),
             token: TokenId::generate(),
+            scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
         };
         let by_oidc = Caller::OidcUser(ada.clone());
         let kept = (app
@@ -367,6 +368,7 @@ mod tests {
         let token = Caller::Token {
             user: user.clone(),
             token: TokenId::generate(),
+            scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
         };
         let by_password = Caller::User(user.clone());
         assert_eq!(
@@ -545,6 +547,7 @@ mod tests {
         let token = Caller::Token {
             user,
             token: TokenId::generate(),
+            scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
         };
         let dir = tempfile::tempdir().expect("temp dir");
         let app = with_settings(dir.path(), OIDC).expect("starts");

@@ -1469,7 +1469,7 @@ export function everyError(typed: string): string | undefined {
   return seconds > LONGEST_EVERY ? `At most ${timeAmount(365, "d")}` : undefined;
 }
 
-/** Why `typed` cannot be a metrics Token's lifetime, if it cannot. Left empty, the Token never ends. */
+/** Why `typed` cannot be a Token's lifetime, if it cannot. Empty is allowed. */
 export function lifetimeProblem(typed: string | undefined): string | undefined {
   if (typed === undefined) return undefined;
   const seconds = spanSeconds(typed);

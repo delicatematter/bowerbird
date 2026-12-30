@@ -7,6 +7,7 @@ import type { SessionState, User } from "../types";
 import { FieldError } from "../fields";
 import { Help } from "../help";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
+import { NEW_TOKEN_SCOPES, ScopeTicks } from "../scope-ticks";
 import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 
 /** A small centered card: the pages shown before the app. */
@@ -165,14 +166,15 @@ export function ChooseName({ user, onDone }: { user: User; onDone: () => void })
   );
 }
 
-/** MCP login's authorization page: the agent asking, then Allow or Deny. */
+/** MCP login's authorization page: the agent asking, what it may do, then Allow or Deny. */
 export const AUTHORIZE_PAGE = "/authorize";
 
 export function Consent({ user }: { user: User }) {
   const request = location.search.slice(1);
   const asking = useLoad(`authorize:${request}`, () => agent(request), false);
   const { pending: busy, error, run } = useAction();
-  const answer = (allow: boolean) => run(() => consent(request, allow));
+  const [scopes, setScopes] = useState(NEW_TOKEN_SCOPES);
+  const answer = (allow: boolean) => run(() => consent(request, allow, allow ? scopes : []));
   if (asking.status === "loading") return <Loading />;
   if (asking.status === "failed") {
     return <ErrorBox error={asking.error} />;
@@ -188,9 +190,10 @@ export function Consent({ user }: { user: User }) {
         <dt>As</dt>
         <dd>{user.email}</dd>
       </dl>
+      <ScopeTicks scopes={scopes} explained disabled={busy} onChange={setScopes} />
       {error && <ErrorBox error={error} />}
       <div className="consent-actions">
-        <ButtonPrimary disabled={busy} onClick={() => answer(true)}>
+        <ButtonPrimary disabled={busy || scopes.length === 0} onClick={() => answer(true)}>
           Allow
         </ButtonPrimary>
         <button type="button" disabled={busy} onClick={() => answer(false)}>

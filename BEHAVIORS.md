@@ -2550,16 +2550,26 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A person stays signed in for 30 days, then signs in again.
   - The last user cannot be removed.
   - An agent gets a token that lasts 90 days, unless you change `auth.token_lifetime`. After that the agent must ask again.
+  - The page that lets an agent in shows five ticks, one for each scope (9.3). `read` and `request` are ticked, whatever the agent asks for. Allow is off while nothing is ticked.
   - An agent's name is shown as one line of at most 64 characters, without hidden characters.
   - An agent publishes a document about itself. The document must be on the public internet, or on Bowerbird's own machine while `server.public_url` is there too. If that document says the agent can sign in only with a secret or key of its own, the sign-in is refused.
   - Tests: `setup_first_then_sign_in`; `an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token`; `an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days`; `an_agent_signs_in_only_if_its_document_allows_no_secret_or_key`; `a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke`; `an_agents_name_is_one_short_line`; `a_removed_oidc_user_stays_removed_until_added_again`; `nobody_resets_another_users_password`; `ui/scripts/oidc-return.test.ts`; `the_oidc_button_waits_for_setup_and_is_disabled_while_it_lets_nobody_in`; `the_oidc_button_comes_once_setup_is_ended`; `oidc_needs_an_email_or_a_domain_to_let_in`; `an_email_signs_in_by_either_list_and_nobody_by_two_empty_ones`; `many_oidc_starts_ask_the_provider_once`
-- **9.3** There are no roles. Every signed-in person and every agent can do everything, with these exceptions:
-  - Nobody can change another person's password.
-  - An agent cannot add or remove people, change a password, make a metrics token or revoke a token.
-  - An agent cannot change who signs in, or where. That covers every `auth` setting and secret, `server.public_url`, `server.lets_encrypt.enabled` and `server.lets_encrypt_email`. The refusal tells the agent that a person does this on the web pages.
+- **9.3** Every signed-in person can do everything, except change another person's password. A token can do only what its scopes allow. An agent has a token, and so has a script or a monitoring tool.
+  - There are five scopes. None brings another, and a token has at least one.
+    - `read`: look at the library, settings and activity.
+    - `request`: ask for titles, search, pick a release, cancel.
+    - `manage`: change settings, trackers, profiles, automations and schedules, and move files.
+    - `delete`: delete library files, or approve their deletion.
+    - `metrics`: read the metrics (9.27).
+  - Every operation has one scope, and a plan needs the same scopes as the change. Some inputs need one more. To delete seasons with `title_update` needs `delete`. To move files with it needs `manage`. A task needs the scope of what it does. A save of a cleanup setting, or of an automation that marks for cleanup, needs `delete`.
+  - A call without its scope is refused, and nothing changes. The refusal names every scope that is missing and says where a person can add it. Activity shows who was refused what.
+  - A person makes a token by hand on Settings > Sign-in and tokens, with any of the five. Its value is shown once. It lasts as long as an agent's, or as long as the person says.
+  - A person changes a token's scopes in the list there. The change works at the token's next call, with no new sign-in.
+  - A token made before there were scopes does not work. Its agent signs in again.
+  - No scope lets a token add or remove people, change a password, or make, change or revoke a token.
+  - No scope lets a token change who signs in, or where. That covers every `auth` setting and secret, `server.public_url`, `server.lets_encrypt.enabled` and `server.lets_encrypt_email`. The refusal tells the agent that a person does this on the web pages.
   - An agent cannot start a search of many films and shows with a save or a list of changes (2.20, 8.40), and cannot apply library search (3.43).
-  - A metrics token can only read the metrics (9.27).
-  - Tests: `nobody_resets_another_users_password`; `a_token_does_not_manage_users`; `a_token_does_not_change_who_signs_in`; `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not`; `apply_downloads_what_was_found_and_searches_nothing_again`
+  - Tests: `nobody_resets_another_users_password`; `every_operation_has_one_scope`; `a_token_without_the_scope_is_refused`; `a_token_with_only_the_scope_passes_the_check`; `a_person_passes_the_check_of_every_operation`; `an_input_that_does_more_needs_a_second_scope`; `turning_on_an_automation_that_marks_needs_delete`; `a_mark_not_written_as_a_call_is_refused`; `running_a_task_needs_its_kinds_scope`; `an_agent_gets_only_the_scopes_a_person_picked`; `a_changed_scope_counts_at_the_next_call`; `a_made_token_ends_after_the_token_lifetime`; `a_token_from_before_scopes_is_refused`; `a_refused_call_is_an_event_with_what_it_lacked`; `a_token_manages_no_user_and_no_token`; `a_token_does_not_change_who_signs_in`; `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not`; `apply_downloads_what_was_found_and_searches_nothing_again`
 - **9.4** The library, profiles and trackers are kept as files. Bowerbird writes those files when you or an agent saves a change. Agents never edit them on disk.
   - An agent makes every change through one save. Bowerbird checks the whole save first. If anything in it is refused, nothing is saved.
   - An agent can ask what a save would do before it saves. The answer lists each setting and field that would change, with its value before and after, each item added or removed, and each secret that would be deleted. For a secret it says only that it changes.
@@ -2599,6 +2609,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **9.9** Activity names who did each thing: a person by name, an agent by its token's name, an automation by its name, or Bowerbird itself.
   - The history names who picked a release that a person picked, and who canceled a download.
   - A line about a user shows the name that user had at the time. The names stay after a user, a token, a tracker or an automation is removed.
+  - Three or more refused calls of one token in a row are one line, which opens to each.
   - Adding a film or show from search makes one line. The match made with it gets no line of its own.
   - A match reads Matched, not Updated.
   - Clearing refused releases says how many were cleared.
@@ -2644,7 +2655,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **9.15** A new password needs at least 10 characters. There is no maximum and no rule about which characters. This holds at setup, when you change your password, and when you add a user.
   - At setup and when you add a user, the password is typed twice. Save waits until the two agree. If they differ, the second box says Passwords differ.
   - You change your own password on Settings > Sign-in and tokens. You type the new one in the Password row and press Save. The current password is not asked for.
-  - A new password signs you out everywhere, revokes your agents' tokens, and ends any agent sign-in that is not finished. The page signs you in again with the new password.
+  - A new password signs you out everywhere, revokes your tokens but those with `metrics` alone, and ends any agent sign-in that is not finished. The page signs you in again with the new password.
   - A forgotten password cannot be reset. Another signed-in person can remove you and add you again with a new password. You can also sign in through OIDC (9.39). If neither is possible, Bowerbird must be wiped and set up again.
   - While password sign-in is on, about 10 tries a minute and 100 an hour are allowed, for everyone together. Right and wrong passwords both count.
   - A try over the limit is refused before its password is checked, and the page says in how many seconds to try again. With these limits the wait is at most 36 seconds.
@@ -2692,11 +2703,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `missed_reasons_read_as_words`; `an_install_that_set_its_sources_keeps_them`; `ui/scripts/words.test.ts`; `a_regional_language_reads_by_its_region`; `a_choice_titled_in_the_schema_is_served_by_name`
 - **9.27** Bowerbird serves its metrics at `/metrics`, unless `server.metrics.enabled` is off. Turned off, that address answers Not found. A change applies at the next read.
   - A monitoring tool must sign in like everyone else, by sending a token.
-  - A person makes a metrics token for that tool on Settings > Sign-in and tokens. The token can only read `/metrics`.
-  - The token is shown once. It never expires, unless the person gives it a lifetime when they make it. A lifetime cannot be changed later. Once it is over, the token is refused as an unknown one is, and it leaves the list of tokens.
+  - A token needs the scope `metrics` for it. A person makes one for the tool on Settings > Sign-in and tokens (9.3). With `metrics` alone it can only read `/metrics`.
+  - A token with `metrics` alone never expires, unless the person gives it a lifetime when they make it. A lifetime cannot be changed later. Once it is over, the token is refused as an unknown one is, and it leaves the list of tokens.
   - The list says when each token ends, or Never.
-  - A metrics token also ends when it is revoked on that page or the person who made it is removed. A new password does not end it.
-  - Tests: `the_metrics_take_a_session_or_a_token`; `no_operation_is_reachable_without_signing_in`; `the_metrics_switch_turns_the_endpoint_off_and_on`; `a_live_key_saved_restarts_nothing`; `a_metrics_token_reads_the_metrics_and_nothing_else`; `a_metrics_token_lasts_until_it_is_removed`; `a_metrics_token_given_a_lifetime_ends_after_it`; `ui/scripts/token-lifetime.test.ts`
+  - A token also ends when it is revoked on that page or the person who made it is removed. A new password does not end one with `metrics` alone.
+  - Tests: `the_metrics_take_a_session_or_a_token_with_the_scope`; `no_operation_is_reachable_without_signing_in`; `the_metrics_switch_turns_the_endpoint_off_and_on`; `a_live_key_saved_restarts_nothing`; `a_metrics_token_reads_the_metrics_and_nothing_else`; `a_metrics_token_lasts_until_it_is_removed`; `a_metrics_token_given_a_lifetime_ends_after_it`; `ui/scripts/token-lifetime.test.ts`
 - **9.29** A refused value looks the same on every form: on a settings page, in a dialog and at sign-in. The reason stands under the field, in red, and starts with a capital letter.
   - The reason says what the field takes. For example: an absolute path, like /media/films.
   - The page checks a value when you leave its field, or when you stop typing for a moment. The server checks it again at the save. A value over a limit gets the same words both times.

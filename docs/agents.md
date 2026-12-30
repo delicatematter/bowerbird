@@ -12,6 +12,34 @@ This page is for an AI agent that runs Bowerbird. Bowerbird manages a media libr
 6. Never repeat or log the value of a secret. Bowerbird never shows a stored one.
 7. Never change Bowerbird's files, database or library on disk. Use the tools.
 8. When a call is refused, read `message` and `hint`. Do not look for another tool that gets around the refusal.
+9. When your token lacks a scope, tell the person which one and what you want it for. Then wait. Do not ask them to turn on more than that.
+
+## What your token may do
+
+A token has one or more scopes. The person ticks them when you sign in, and can change them later on Settings > Sign-in and tokens. `system_info` answers yours in `scopes`. A change counts at your next call.
+
+| Scope | Allows |
+|---|---|
+| `read` | Look at the library, settings and activity. Changes nothing. |
+| `request` | Ask for titles, search, pick a release, cancel, change one title |
+| `manage` | Settings, trackers, profiles, automations, schedules, imports, moving files |
+| `delete` | Delete library files, or approve their deletion |
+| `metrics` | Read `/metrics`. No tool needs it. |
+
+No scope brings another. `read` and `request` are ticked at first. Every tool needs the scope in its row under "Every tool". Some calls need one more:
+
+| Call | Also needs |
+|---|---|
+| `title_update` with `seasons_deleted` | `delete` |
+| `title_update` with `media_path_id` | `manage` |
+| `task_add` or `task_run` of `file.move` | `manage` |
+| `task_add` or `task_run` of `title.remove` or `file.keep` | `delete` |
+| `task_run` of `title.clean_up` or `season.clean_up` | `delete` |
+| `task_run` of `media_path.scan` | `manage` |
+| `settings_save` of a `cleanup` setting, or of an automation that marks for cleanup | `delete` |
+| `release_rank` with `search: true` | `request` |
+
+A plan needs the same scopes as the change. A refused call answers `forbidden` and names every scope that is missing. The person sees it in Activity.
 
 ## What starts a download
 
@@ -68,123 +96,124 @@ A tracker can count that as a hit and run. A plan says so in `hit_and_run`. Tell
 | Settings | 15 | Changes settings or records. Starts no download and touches no media file. |
 | Download | 12 | Can start a download, now or later. A better file then replaces the held one. |
 | Files | 12 | Can move or delete library files, or delete a download's files. Many also start downloads. |
-| Person | 4 | Needs a signed-in person. An agent is refused. |
+| Person | 5 | Needs a signed-in person. An agent is refused. |
 
 A tool stands in the highest class it can reach. Its MCP hints in `tools/list` follow from the class: `readOnlyHint` when it changes nothing, `destructiveHint` when what it deletes or replaces is lost, and `openWorldHint` when it reaches another service.
 
-| Tool | Class | What it does | Undo | Check first |
-|---|---|---|---|---|
-| `schedule_run` | Files | Runs a schedule now, even one that is off. `new_releases` and `search_again` start downloads. `stuck_downloads` cancels stuck downloads and deletes their files. `pruning` deletes old events and jobs. `prowlarr_sync` adds and removes trackers. `list_sync` makes what is new on each list wanted. | No | `schedule_list` |
-| `settings_save` | Files | Saves settings, config items and secrets. See "What a save can start". | Save the old values again. A deleted secret is lost. | Itself, `plan: true` |
-| `task_add` | Files | Queues a change to many titles: profile, Locked, move, remove, search, keep one of two files. | Before it runs: `task_cancel`. After: by kind; a deleted file is lost. | Itself, `plan: true` |
-| `task_run` | Files | Runs a queued task now, with that task's effect. | As the task | `task_list` |
-| `title_cancel` | Files | Stops wanting the title. Its running download is removed with its files. Library files stay. | `title_create` asks again. The download starts over. | Itself, `plan: true` |
-| `title_cancel_download` | Files | Removes a running download with its files and refuses that release from now on. | `title_set_pick`, or `title_clear_refusals` | Itself, `plan: true` |
-| `title_delete` | Files | Takes the title out. Deletes its library files while `storage.delete_files_of_removed_titles` is on, which is the default. | `title_create` brings back the title. Deleted files are lost. | Itself, `plan: true` |
-| `title_move` | Files | Moves the title's files to another media path, one task per file. | Move it back | Itself, `plan: true` |
-| `title_set_pick` | Files | Downloads one release now. It replaces the held file even when the profile rules it out. It can stop a running download. Unlike a person's pick, it cannot take a release that reads as another film or show, or as extras. | `title_cancel_download` until it is placed. The replaced file is lost. | `title_list_releases` |
-| `title_set_profile` | Files | Changes the profile and searches now. Better files replace held ones. A running download the new profile rules out can be replaced. | Set the old profile. Replaced files are lost. | `title_update`, `plan: true`, `profile_id` |
-| `title_update` | Files | Changes the match, tags, profile, Locked, wanted seasons, Keep, media path. `seasons_deleted` deletes files. `media_path_id` moves files. Can start downloads. | Save the old values. Deleted files are lost. | Itself, `plan: true` |
-| `warning_answer` | Files | `want` searches and downloads. `cancel` stops the want and its download. `remove` takes the title out when no other file of it is on disk. `keep` leaves everything as it is. See "Answer a warning". | No | `warning_get`: its `answers` |
-| `import_rescan` | Download | In setup only: looks again for folders the import could not see. The import then goes on by itself. | No | `import_get` |
-| `import_run` | Download | Brings in titles, files and wants from Radarr and Sonarr, and the lists you name. Writes nothing to them. Starts no search. Feeds and later searches then download what is missing. | No bulk undo | `import_check` |
-| `library_adopt` | Download | Records files already on disk as a title's, and wants the title. Moves nothing. A feed can then bring missing or better files. | `title_delete`, after its plan | `library_unmatched` |
-| `library_scan` | Download | Reads the disk and updates the records. Changes no media file. A media path found loaded lets waiting downloads be placed. `confirm_gone: true` marks every file of an empty media path gone. | A file that comes back is found again | `media_path_list` |
-| `library_search` | Download | `start` searches for many titles. `apply` starts downloads for what was found, and is refused to an agent. `cancel` and `dismiss` end it. | `cancel` before `apply` | `library_search_get` |
-| `shadow_leave` | Download | Settles what waits before the switch to active. `queue` searches in active, `lock` locks the titles, `skip` leaves them. Drops waiting choices. Does not switch the mode. | No | `shadow_plan` |
-| `schedule_set` | Download | Turns a schedule on or off, or changes how often it runs. One turned on does its work at its next run. A `fixed` one is refused. | Set the old value | `schedule_list` |
-| `sign_in_hold_clear` | Download | Lets Bowerbird sign in once more at a tracker. The site can lock the account. Its feed then goes on. | No | `tracker_list`. A person checks the account in a browser first. |
-| `title_clear_refusals` | Download | Forgets the refused releases of a title and searches now. | No | `title_list_refusals` |
-| `title_create` | Download | Wants a film or show. Bowerbird matches it, searches and downloads. | `title_cancel` | `metadata_lookup` |
-| `title_refresh` | Download | Looks the metadata up again. New episodes can become wanted. A match leads to a search. It can join two titles. | No | `title_read` |
-| `title_search` | Download | Searches now and downloads missing and better files. Forgets the title's picks. `season` also wants that season. | `title_cancel_download` until it is placed | Itself, `plan: true` |
-| `adapter_fixture_keep` | Settings | Stores a site response as a test for an adapter. | `adapter_fixture_remove` | `adapter_fixture_list` |
-| `adapter_fixture_remove` | Settings | Deletes a stored test response. | No | `adapter_fixture_list` |
-| `cache_clear` | Settings | Empties one cache, or all. The next read asks the source, and the next `metadata_refresh` looks every title up again. | Not needed | `cache_stats` |
-| `cleanup_approve` | Settings | Approves one film, show or season that an automation marked for cleanup. Its files are deleted when room is needed. | `title_update` with `keep` or `seasons_kept` | `cleanup_list` |
-| `feedback_add` | Settings | Sends a report about Bowerbird to its makers. Show your user the text and ask first. | No | None |
-| `indexer_test` | Settings | Calls a tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
-| `install_rotate` | Settings | Gives this install a new id. The old id is lost. | No | None |
-| `library_ignore` | Settings | Hides a file or folder from the import list. The disk is not touched. | `undo: true` | `library_unmatched` |
-| `new_want_profile_set` | Settings | Sets the profile your new wants start with. | Set the old one | `profile_list` |
-| `onboarding_skip` | Settings | Ends setup, or passes one step. | No | `onboarding_get` |
-| `secret_remove` | Settings | Deletes a secret. Refused while something uses it. | No. A person must give it again. | `secret_list` |
-| `task_cancel` | Settings | Cancels queued tasks. `all: true` cancels every one but the `background` ones. | Queue them again | `task_list` |
-| `user_set` | Settings | Changes a user. A token can change only the display name. | Set the old name | `user_list` |
-| `warning_dismiss` | Settings | Sets a warning aside. It stays open. | `undo: true` | `warning_get` |
-| `webhook_key_rotate` | Settings | Signs webhooks with a new key from now on. Every receiver must take the new public key. The old key is lost. | No | `webhook_key_get` |
-| `token_add` | Person | Makes a token. Refused to an agent. | `token_remove` | `token_list` |
-| `token_remove` | Person | Ends a token. Refused to an agent. | No | `token_list` |
-| `user_add` | Person | Adds a user. Refused to an agent. | `user_remove` | `user_list` |
-| `user_remove` | Person | Removes a user. Refused to an agent. | No | `user_list` |
+| Tool | Class | Scope | What it does | Undo | Check first |
+|---|---|---|---|---|---|
+| `schedule_run` | Files | `manage` | Runs a schedule now, even one that is off. `new_releases` and `search_again` start downloads. `stuck_downloads` cancels stuck downloads and deletes their files. `pruning` deletes old events and jobs. `prowlarr_sync` adds and removes trackers. `list_sync` makes what is new on each list wanted. | No | `schedule_list` |
+| `settings_save` | Files | `manage` | Saves settings, config items and secrets. See "What a save can start". | Save the old values again. A deleted secret is lost. | Itself, `plan: true` |
+| `task_add` | Files | `request` | Queues a change to many titles: profile, Locked, move, remove, search, keep one of two files. | Before it runs: `task_cancel`. After: by kind; a deleted file is lost. | Itself, `plan: true` |
+| `task_run` | Files | `request` | Runs a queued task now, with that task's effect. | As the task | `task_list` |
+| `title_cancel` | Files | `request` | Stops wanting the title. Its running download is removed with its files. Library files stay. | `title_create` asks again. The download starts over. | Itself, `plan: true` |
+| `title_cancel_download` | Files | `request` | Removes a running download with its files and refuses that release from now on. | `title_set_pick`, or `title_clear_refusals` | Itself, `plan: true` |
+| `title_delete` | Files | `delete` | Takes the title out. Deletes its library files while `storage.delete_files_of_removed_titles` is on, which is the default. | `title_create` brings back the title. Deleted files are lost. | Itself, `plan: true` |
+| `title_move` | Files | `manage` | Moves the title's files to another media path, one task per file. | Move it back | Itself, `plan: true` |
+| `title_set_pick` | Files | `request` | Downloads one release now. It replaces the held file even when the profile rules it out. It can stop a running download. Unlike a person's pick, it cannot take a release that reads as another film or show, or as extras. | `title_cancel_download` until it is placed. The replaced file is lost. | `title_list_releases` |
+| `title_set_profile` | Files | `request` | Changes the profile and searches now. Better files replace held ones. A running download the new profile rules out can be replaced. | Set the old profile. Replaced files are lost. | `title_update`, `plan: true`, `profile_id` |
+| `title_update` | Files | `request` | Changes the match, tags, profile, Locked, wanted seasons, Keep, media path. `seasons_deleted` deletes files. `media_path_id` moves files. Can start downloads. | Save the old values. Deleted files are lost. | Itself, `plan: true` |
+| `warning_answer` | Files | `request` | `want` searches and downloads. `cancel` stops the want and its download. `remove` takes the title out when no other file of it is on disk. `keep` leaves everything as it is. See "Answer a warning". | No | `warning_get`: its `answers` |
+| `import_rescan` | Download | `manage` | In setup only: looks again for folders the import could not see. The import then goes on by itself. | No | `import_get` |
+| `import_run` | Download | `manage` | Brings in titles, files and wants from Radarr and Sonarr, and the lists you name. Writes nothing to them. Starts no search. Feeds and later searches then download what is missing. | No bulk undo | `import_check` |
+| `library_adopt` | Download | `manage` | Records files already on disk as a title's, and wants the title. Moves nothing. A feed can then bring missing or better files. | `title_delete`, after its plan | `library_unmatched` |
+| `library_scan` | Download | `manage` | Reads the disk and updates the records. Changes no media file. A media path found loaded lets waiting downloads be placed. `confirm_gone: true` marks every file of an empty media path gone. | A file that comes back is found again | `media_path_list` |
+| `library_search` | Download | `request` | `start` searches for many titles. `apply` starts downloads for what was found, and is refused to an agent. `cancel` and `dismiss` end it. | `cancel` before `apply` | `library_search_get` |
+| `shadow_leave` | Download | `manage` | Settles what waits before the switch to active. `queue` searches in active, `lock` locks the titles, `skip` leaves them. Drops waiting choices. Does not switch the mode. | No | `shadow_plan` |
+| `schedule_set` | Download | `manage` | Turns a schedule on or off, or changes how often it runs. One turned on does its work at its next run. A `fixed` one is refused. | Set the old value | `schedule_list` |
+| `sign_in_hold_clear` | Download | `manage` | Lets Bowerbird sign in once more at a tracker. The site can lock the account. Its feed then goes on. | No | `tracker_list`. A person checks the account in a browser first. |
+| `title_clear_refusals` | Download | `request` | Forgets the refused releases of a title and searches now. | No | `title_list_refusals` |
+| `title_create` | Download | `request` | Wants a film or show. Bowerbird matches it, searches and downloads. | `title_cancel` | `metadata_lookup` |
+| `title_refresh` | Download | `request` | Looks the metadata up again. New episodes can become wanted. A match leads to a search. It can join two titles. | No | `title_read` |
+| `title_search` | Download | `request` | Searches now and downloads missing and better files. Forgets the title's picks. `season` also wants that season. | `title_cancel_download` until it is placed | Itself, `plan: true` |
+| `adapter_fixture_keep` | Settings | `manage` | Stores a site response as a test for an adapter. | `adapter_fixture_remove` | `adapter_fixture_list` |
+| `adapter_fixture_remove` | Settings | `manage` | Deletes a stored test response. | No | `adapter_fixture_list` |
+| `cache_clear` | Settings | `manage` | Empties one cache, or all. The next read asks the source, and the next `metadata_refresh` looks every title up again. | Not needed | `cache_stats` |
+| `cleanup_approve` | Settings | `delete` | Approves one film, show or season that an automation marked for cleanup. Its files are deleted when room is needed. | `title_update` with `keep` or `seasons_kept` | `cleanup_list` |
+| `feedback_add` | Settings | `request` | Sends a report about Bowerbird to its makers. Show your user the text and ask first. | No | None |
+| `indexer_test` | Settings | `manage` | Calls a tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
+| `install_rotate` | Settings | `manage` | Gives this install a new id. The old id is lost. | No | None |
+| `library_ignore` | Settings | `manage` | Hides a file or folder from the import list. The disk is not touched. | `undo: true` | `library_unmatched` |
+| `new_want_profile_set` | Settings | `request` | Sets the profile your new wants start with. | Set the old one | `profile_list` |
+| `onboarding_skip` | Settings | `manage` | Ends setup, or passes one step. | No | `onboarding_get` |
+| `secret_remove` | Settings | `manage` | Deletes a secret. Refused while something uses it. | No. A person must give it again. | `secret_list` |
+| `task_cancel` | Settings | `request` | Cancels queued tasks. `all: true` cancels every one but the `background` ones. | Queue them again | `task_list` |
+| `user_set` | Settings | `manage` | Changes a user. A token can change only the display name. | Set the old name | `user_list` |
+| `warning_dismiss` | Settings | `request` | Sets a warning aside. It stays open. | `undo: true` | `warning_get` |
+| `webhook_key_rotate` | Settings | `manage` | Signs webhooks with a new key from now on. Every receiver must take the new public key. The old key is lost. | No | `webhook_key_get` |
+| `token_add` | Person | `manage` | Makes a token. Refused to an agent. | `token_remove` | `token_list` |
+| `token_set` | Person | `manage` | Changes a token's scopes. Refused to an agent. | Set the old ones | `token_list` |
+| `token_remove` | Person | `manage` | Ends a token. Refused to an agent. | No | `token_list` |
+| `user_add` | Person | `manage` | Adds a user. Refused to an agent. | `user_remove` | `user_list` |
+| `user_remove` | Person | `manage` | Removes a user. Refused to an agent. | No | `user_list` |
 
 These have nothing to undo, and need no check first:
 
-| Tool | Class | What it does |
-|---|---|---|
-| `compare_test` | Live read | Tests the stored Radarr and Sonarr. |
-| `download_folder_list` | Live read | Asks the download client for its folders. |
-| `download_list` | Live read | Asks the download client for its downloads and records their state. |
-| `import_check` | Live read | Counts what Radarr and Sonarr hold. The API key is sent there and not kept. |
-| `jellyfin_test` | Live read | Tests each Jellyfin. |
-| `media_path_check` | Live read | In active, writes and removes small test files in the folder. With `download_folder` it also places a 1 MiB test file, in shadow too. `downloads: true` writes nothing. |
-| `metadata_lookup` | Live read | Fetches one film or show from the metadata source. |
-| `metadata_search` | Live read | Searches the metadata source. |
-| `plex_test` | Live read | Tests each Plex server. |
-| `list_preview` | Live read | Counts what a list would ask for, saved or not. |
-| `list_test` | Live read | Reads each list that is on, and counts its titles. |
-| `prowlarr_test` | Live read | Tests Prowlarr. |
-| `relay_about` | Live read | Fetches the relay's credits. |
-| `release_rank` | Live read | Ranks the last search under settings to try. `search: true` searches every tracker and uses quota. |
-| `title_list_releases` | Live read | Searches every tracker now and uses quota. Starts no download. |
-| `adapter_check` | Read | Checks an adapter. Calls no site. |
-| `adapter_contract` | Read | How to write an adapter. |
-| `adapter_fixture_list` | Read | Stored test responses of an adapter. |
-| `adapter_list` | Read | Adapters and the trackers that use them. |
-| `automation_check` | Read | Tests an automation on test events. Does nothing for real. |
-| `automation_list` | Read | Automations in the order they run, and when each last ran. |
-| `cache_stats` | Read | Size and use of each cache. |
-| `cleanup_list` | Read | What automations marked for cleanup, and what is approved. |
-| `compare_list` | Read | Bowerbird's choices beside Radarr's and Sonarr's. |
-| `config_list` | Read | Config items and their errors. |
-| `config_schema` | Read | The fields of each config kind. |
-| `event_list` | Read | What happened, and who did it. |
-| `feed_list` | Read | The state of each tracker's feed. |
-| `feedback_list` | Read | The reports sent from this Bowerbird. |
-| `folder_list` | Read | Folders on the server. |
-| `import_folder_check` | Read | Compares a folder with one an import could not see. |
-| `import_get` | Read | The state of the import. |
-| `indexer_response` | Read | A tracker's last responses. Secrets show as markers. |
-| `job_get` | Read | One job, step by step. |
-| `job_list` | Read | Jobs, last changed first. |
-| `library_search_get` | Read | The library search on offer, and what it found. |
-| `library_unmatched` | Read | Files the last scan could not match. |
-| `match_attempt_list` | Read | Titles that need a person to pick the match. |
-| `media_path_list` | Read | Media paths, whether each is loaded, and free space. |
-| `onboarding_get` | Read | What setup still needs. |
-| `profile_check` | Read | Judges a release name against a profile. |
-| `profile_list` | Read | Profiles and how many titles use each. |
-| `release_explain` | Read | Ranks release names and says why. |
-| `release_parse` | Read | Reads a release name. |
-| `schedule_list` | Read | Schedules, their next run and last runs. |
-| `secret_list` | Read | Secret names and what uses them. Never a value. |
-| `settings_get` | Read | Every setting, its value and where it came from. |
-| `shadow_plan` | Read | What a switch to active would download or replace. |
-| `sink_list` | Read | Where events are sent, and what fails. |
-| `system_info` | Read | Version, mode, start time and hard errors. |
-| `task_list` | Read | The tasks of the newest run, then the `background` ones, Bowerbird's own upkeep, which no page shows. |
-| `title_explain_placement` | Read | Which media path a title goes to, and why. |
-| `title_list` | Read | Titles in the library. |
-| `title_list_refusals` | Read | Releases refused for a title, and why. |
-| `title_list_tags` | Read | A title's tags and where each came from. |
-| `title_list_wanted` | Read | Wants, those that need a person first. |
-| `title_read` | Read | One title: want, files, jobs, downloads, warnings. |
-| `token_list` | Read | Tokens, never their secret. |
-| `tracker_list` | Read | Trackers with quota, rate limit and sign-in state. |
-| `user_list` | Read | Users. |
-| `warning_get` | Read | One open warning. |
-| `warning_list` | Read | Open warnings and the answers each takes. |
-| `webhook_key_get` | Read | The public key that checks this install's webhooks, as a JWK and as PEM. |
+| Tool | Class | Scope | What it does |
+|---|---|---|---|
+| `compare_test` | Live read | `read` | Tests the stored Radarr and Sonarr. |
+| `download_folder_list` | Live read | `read` | Asks the download client for its folders. |
+| `download_list` | Live read | `read` | Asks the download client for its downloads and records their state. |
+| `import_check` | Live read | `manage` | Counts what Radarr and Sonarr hold. The API key is sent there and not kept. |
+| `jellyfin_test` | Live read | `read` | Tests each Jellyfin. |
+| `media_path_check` | Live read | `manage` | In active, writes and removes small test files in the folder. With `download_folder` it also places a 1 MiB test file, in shadow too. `downloads: true` writes nothing. |
+| `metadata_lookup` | Live read | `read` | Fetches one film or show from the metadata source. |
+| `metadata_search` | Live read | `read` | Searches the metadata source. |
+| `plex_test` | Live read | `read` | Tests each Plex server. |
+| `list_preview` | Live read | `manage` | Counts what a list would ask for, saved or not. |
+| `list_test` | Live read | `read` | Reads each list that is on, and counts its titles. |
+| `prowlarr_test` | Live read | `manage` | Tests Prowlarr. |
+| `relay_about` | Live read | `read` | Fetches the relay's credits. |
+| `release_rank` | Live read | `read` | Ranks the last search under settings to try. `search: true` searches every tracker and uses quota. |
+| `title_list_releases` | Live read | `request` | Searches every tracker now and uses quota. Starts no download. |
+| `adapter_check` | Read | `read` | Checks an adapter. Calls no site. |
+| `adapter_contract` | Read | `read` | How to write an adapter. |
+| `adapter_fixture_list` | Read | `read` | Stored test responses of an adapter. |
+| `adapter_list` | Read | `read` | Adapters and the trackers that use them. |
+| `automation_check` | Read | `read` | Tests an automation on test events. Does nothing for real. |
+| `automation_list` | Read | `read` | Automations in the order they run, and when each last ran. |
+| `cache_stats` | Read | `read` | Size and use of each cache. |
+| `cleanup_list` | Read | `read` | What automations marked for cleanup, and what is approved. |
+| `compare_list` | Read | `read` | Bowerbird's choices beside Radarr's and Sonarr's. |
+| `config_list` | Read | `read` | Config items and their errors. |
+| `config_schema` | Read | `read` | The fields of each config kind. |
+| `event_list` | Read | `read` | What happened, and who did it. |
+| `feed_list` | Read | `read` | The state of each tracker's feed. |
+| `feedback_list` | Read | `read` | The reports sent from this Bowerbird. |
+| `folder_list` | Read | `manage` | Folders on the server. |
+| `import_folder_check` | Read | `manage` | Compares a folder with one an import could not see. |
+| `import_get` | Read | `read` | The state of the import. |
+| `indexer_response` | Read | `read` | A tracker's last responses. Secrets show as markers. |
+| `job_get` | Read | `read` | One job, step by step. |
+| `job_list` | Read | `read` | Jobs, last changed first. |
+| `library_search_get` | Read | `read` | The library search on offer, and what it found. |
+| `library_unmatched` | Read | `read` | Files the last scan could not match. |
+| `match_attempt_list` | Read | `read` | Titles that need a person to pick the match. |
+| `media_path_list` | Read | `read` | Media paths, whether each is loaded, and free space. |
+| `onboarding_get` | Read | `read` | What setup still needs. |
+| `profile_check` | Read | `read` | Judges a release name against a profile. |
+| `profile_list` | Read | `read` | Profiles and how many titles use each. |
+| `release_explain` | Read | `read` | Ranks release names and says why. |
+| `release_parse` | Read | `read` | Reads a release name. |
+| `schedule_list` | Read | `read` | Schedules, their next run and last runs. |
+| `secret_list` | Read | `read` | Secret names and what uses them. Never a value. |
+| `settings_get` | Read | `read` | Every setting, its value and where it came from. |
+| `shadow_plan` | Read | `read` | What a switch to active would download or replace. |
+| `sink_list` | Read | `read` | Where events are sent, and what fails. |
+| `system_info` | Read | `read` | Version, mode, your scopes, start time and hard errors. |
+| `task_list` | Read | `read` | The tasks of the newest run, then the `background` ones, Bowerbird's own upkeep, which no page shows. |
+| `title_explain_placement` | Read | `read` | Which media path a title goes to, and why. |
+| `title_list` | Read | `read` | Titles in the library. |
+| `title_list_refusals` | Read | `read` | Releases refused for a title, and why. |
+| `title_list_tags` | Read | `read` | A title's tags and where each came from. |
+| `title_list_wanted` | Read | `read` | Wants, those that need a person first. |
+| `title_read` | Read | `read` | One title: want, files, jobs, downloads, warnings. |
+| `token_list` | Read | `read` | Tokens, never their secret. |
+| `tracker_list` | Read | `read` | Trackers with quota, rate limit and sign-in state. |
+| `user_list` | Read | `read` | Users. |
+| `warning_get` | Read | `read` | One open warning. |
+| `warning_list` | Read | `read` | Open warnings and the answers each takes. |
+| `webhook_key_get` | Read | `read` | The public key that checks this install's webhooks, as a JWK and as PEM. |
 
 ## Shadow and active
 
