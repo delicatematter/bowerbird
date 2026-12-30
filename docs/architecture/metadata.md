@@ -174,8 +174,8 @@ Query parameters go to the relay sorted by name, because its edge caches by the 
 **Revisit if:** an edge answers JSON, or one call an hour is too many for an edge that keeps blocking.
 
 ### Every relay call names the version and a random install id
-**Chose:** `bowerbird-version` and `bowerbird-install` headers go on every call to a relay, `/about` included, and never on a direct call. The id is 16 random bytes in hex, made at the first start and kept in `install_id` in the state folder. Settings > Metadata shows it.
-**Over:** a signed id with enrollment; the id in `User-Agent`; making the id at the first relay call.
+**Chose:** `bowerbird-version` and `bowerbird-install` headers go on every call to a relay, `/about` included, and never on a direct call. The id is 16 random bytes in hex, made at the first start and kept in `install_id` in the state folder. A new one replaces it once that file is 30 days old, looked at when Bowerbird starts and once a day. Settings > Metadata shows it.
+**Over:** one id for good; a signed id with enrollment; the id in `User-Agent`; making the id at the first relay call.
 **Because:** the relay only counts installs, so nothing needs a signature. An edge keeps a copy per `User-Agent`, so an id there would give every install its own copies. The first relay call is async, where a file write would block; the start is not.
 **Revisit if:** the relay ever paces or refuses by the id.
 

@@ -927,6 +927,44 @@ async fn rotate_gives_the_next_relay_call_a_new_install_id_and_a_restart_keeps_i
     );
 }
 
+/// A month-old id is replaced, at a start and while Bowerbird runs; a younger one is not.
+#[tokio::test]
+async fn the_install_id_changes_after_a_month() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let folders = crate::folders::Folders::under(dir.path());
+    let app = async || crate::app_with_sources(dir.path(), crate::SourceConstants::default());
+    let shown =
+        async |app: &crate::App| ok(app, "system_info", json!({})).await["install_id"].clone();
+    let aged = |days: u64| {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(folders.state.join("install_id"))
+            .expect("the id's file");
+        let age = std::time::Duration::from_secs(days * 86_400);
+        file.set_modified(std::time::SystemTime::now() - age)
+            .expect("aged");
+    };
+    let first = app().await;
+    let made = shown(&first).await;
+    drop(first);
+    aged(29);
+    let restarted = app().await;
+    assert_eq!(shown(&restarted).await, made, "29 days old");
+    drop(restarted);
+    aged(30);
+    let restarted = app().await;
+    let second = shown(&restarted).await;
+    assert_ne!(second, made, "30 days old at a start");
+
+    aged(30);
+    let sent = bowerbird_http::InstallId::parse(second.as_str().expect("id")).expect("an id");
+    crate::install_id::renew(&folders.state, &sent).expect("renewed");
+    let third = sent.get();
+    assert_ne!(second, third, "30 days old while it runs");
+    crate::install_id::renew(&folders.state, &sent).expect("looked");
+    assert_eq!(sent.get(), third, "a new id is young");
+}
+
 /// A relay with TMDB switched off is not TMDB saying a film does not exist.
 #[tokio::test]
 async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {

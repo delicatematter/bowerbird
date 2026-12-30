@@ -501,9 +501,10 @@ impl LetsEncrypt {
                 .await
                 .map_err(said)?;
             if kept.email != email {
+                let without_email = |error| said(error).replace(email, "the email");
                 match account.update_contacts(&[&format!("mailto:{email}")]).await {
                     Err(error) if gone(&error) => return self.new_account(email).await,
-                    updated => updated.map_err(said)?,
+                    updated => updated.map_err(without_email)?,
                 }
                 let moved = KeptAccount {
                     email: email.to_owned(),
@@ -518,6 +519,7 @@ impl LetsEncrypt {
 
     /// A new account for `email`, kept in place of any other.
     async fn new_account(&self, email: &str) -> Result<Account, String> {
+        let without_email = |error| said(error).replace(email, "the email");
         let inner = &self.0;
         let contact = format!("mailto:{email}");
         // Turning the switch on is agreeing to Let's Encrypt's subscriber agreement.
@@ -530,7 +532,7 @@ impl LetsEncrypt {
         let (account, credentials) = (Account::builder_with_http((inner.acme.client)())
             .create(&new, directory, None)
             .await)
-            .map_err(said)?;
+            .map_err(without_email)?;
         let kept = KeptAccount {
             email: email.to_owned(),
             credentials: serde_json::to_value(&credentials).map_err(|e| e.to_string())?,

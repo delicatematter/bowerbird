@@ -8696,6 +8696,8 @@ export type UserRemoveInput = {
 };
 
 export type UserSetInput = {
+  /** The caller's password now. A new `password` needs it, unless they have none yet. */
+  current_password?: string | null;
   /** The name the web UI shows. */
   display_name?: string | null;
   /** Default: the caller. */

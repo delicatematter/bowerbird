@@ -353,7 +353,7 @@ impl Oidc {
         let allowed = self.allowed_emails.contains(&email)
             || (self.allowed_domains.iter()).any(|domain| domain == email.domain());
         if !allowed {
-            return Err(AuthError::Refused(format!("{email} may not sign in here.")));
+            return Err(AuthError::NotAllowed(email));
         }
         let name = claims
             .name
@@ -521,6 +521,7 @@ mod tests {
     /// Either list is enough: allowed emails and allowed domains work together.
     #[test]
     fn an_email_signs_in_by_either_list_and_nobody_by_two_empty_ones() {
+        const LISTED: &str = concat!("ada@", "gmail.com");
         let lets_in = |emails: &[&str], domains: &[&str], email: &str| {
             let owned = |list: &[&str]| list.iter().map(|&one| one.to_owned()).collect();
             let settings = OidcSettings {
@@ -546,6 +547,8 @@ mod tests {
             (&[], domains, "bob@example.com", true),
             (&[], domains, "bob@sub.example.com", false),
             (&[], &[], "ada@example.org", false),
+            (&[LISTED], &["Gmail.com"], LISTED, true),
+            (emails, &["Gmail.com"], concat!("bob@", "gmail.com"), false),
             (&[" "], &["", "@"], "ada@example.org", false),
         ] {
             let got = lets_in(emails, domains, email);

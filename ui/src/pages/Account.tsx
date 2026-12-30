@@ -62,18 +62,30 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
 
 const USERNAME = "username";
 const PASSWORD = "password";
+const CURRENT_PASSWORD = "current-password";
 
 /**
  * A row the page's Save sends by `user_set`, as it sends a setting; `data-own`, not `data-key`: it is no setting.
- * `name` is a plain word: it is no key.
+ * `name` is a plain word: it is no key. `refused`: what the server said of the last save.
  */
-function OwnRow(props: { id: string; name: string; tip?: string; typed: string; changed: boolean; refusal?: string; children: ReactNode }) {
-  const draft = useDraft();
-  const [shown, leave] = useRefusal(props.changed ? props.refusal : undefined, props.typed);
-  const refusal = shown ?? draft.ownErrors[props.id];
+function OwnRow(props: {
+  id: string;
+  name: string;
+  tip?: string;
+  typed: string;
+  changed: boolean;
+  required?: boolean;
+  refusal?: string;
+  refused?: string;
+  children: ReactNode;
+}) {
+  const { required = false } = props;
+  const [shown, leave] = useRefusal(required && props.typed === "" ? REQUIRED : props.refusal, props.typed);
+  const refusal = shown ?? props.refused;
   return (
     <div className={`field${props.changed ? " changed" : ""}${refusal ? " invalid" : ""}`} data-own={props.id} onBlur={leave}>
       <FieldKey plain name={props.name} htmlFor={props.id}>
+        <RequiredMark when={required} />
         <Help tip={props.tip} about={props.name} />
         {props.changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
@@ -109,7 +121,7 @@ function Username({ user, onChanged }: { user: User; onChanged: () => void }) {
           },
     );
   return (
-    <OwnRow id={USERNAME} name="Username" typed={name} changed={edit !== undefined} refusal={problem}>
+    <OwnRow id={USERNAME} name="Username" typed={name} changed={edit !== undefined} refusal={edit && problem} refused={draft.ownErrors[USERNAME]}>
       <input id={USERNAME} type="text" autoComplete="username" value={name} onChange={(e) => type(e.target.value)} />
     </OwnRow>
   );
@@ -117,23 +129,21 @@ function Username({ user, onChanged }: { user: User; onChanged: () => void }) {
 
 /**
  * The shared Secret field: a typed password replaces the stored one at Save. It ends every Session of the user, this one
- * too, so the save signs in again with it.
+ * too, so the save signs in again with it. Whoever has a password gives it too; what the server refuses is about that one.
  */
 function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
   const draft = useDraft();
-  const typed = draft.own[PASSWORD]?.value ?? "";
-  const problem = passwordProblem(typed);
-  const type = (text: string) =>
+  const [typed = "", current = ""] = JSON.parse(draft.own[PASSWORD]?.value ?? "[]") as string[];
+  const refused = draft.ownErrors[PASSWORD];
+  const type = (text: string, was: string) =>
     draft.setOwn(
       PASSWORD,
-      text === ""
+      text === "" && was === ""
         ? undefined
         : {
-            value: text,
+            value: JSON.stringify([text, was]),
             save: async () => {
-              const refused = passwordProblem(text);
-              if (refused) throw new Error(refused);
-              await call<User>("user_set", { password: text });
+              await call<User>("user_set", { password: text, current_password: user.password ? was : undefined });
               await signIn(user.email, text);
               followSession();
               onChanged();
@@ -141,11 +151,35 @@ function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
           },
     );
   return (
-    <OwnRow id={PASSWORD} name="Password" tip="account.password" typed={typed} changed={typed !== ""} refusal={problem}>
-      <span className="secret">
-        <SecretBox label="Password" stored={user.password} typed={typed} onType={type} />
-      </span>
-    </OwnRow>
+    <>
+      <OwnRow
+        id={PASSWORD}
+        name="Password"
+        tip="account.password"
+        typed={typed}
+        changed={typed !== ""}
+        refusal={typed === "" && current !== "" ? REQUIRED : passwordProblem(typed)}
+        refused={user.password ? undefined : refused}
+      >
+        <span className="secret">
+          <SecretBox label="Password" stored={user.password} typed={typed} onType={(text) => type(text, current)} />
+        </span>
+      </OwnRow>
+      {user.password && (
+        <OwnRow
+          id={CURRENT_PASSWORD}
+          name="Current password"
+          typed={current}
+          changed={current !== ""}
+          required={typed !== ""}
+          refused={refused}
+        >
+          <span className="secret">
+            <SecretBox label="Current password" stored={false} typed={current} onType={(text) => type(typed, text)} />
+          </span>
+        </OwnRow>
+      )}
+    </>
   );
 }
 

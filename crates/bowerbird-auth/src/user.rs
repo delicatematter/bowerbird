@@ -19,8 +19,8 @@ use crate::credential;
 pub struct Email(String);
 
 #[derive(Debug, thiserror::Error)]
-#[error("{0:?} is not an email address")]
-pub struct InvalidEmail(String);
+#[error("not an email address")]
+pub struct InvalidEmail;
 
 impl FromStr for Email {
     type Err = InvalidEmail;
@@ -39,7 +39,7 @@ impl FromStr for Email {
         if valid {
             Ok(Self(email))
         } else {
-            Err(InvalidEmail(text.to_owned()))
+            Err(InvalidEmail)
         }
     }
 }
@@ -260,7 +260,12 @@ pub(crate) fn was_removed(connection: &Connection, email: &Email) -> Result<bool
 }
 
 pub fn get(connection: &Connection, email: &Email) -> Result<User, StoreError> {
-    find(connection, email)?.ok_or_else(|| StoreError::NotFound(format!("user {email}")))
+    find(connection, email)?.ok_or_else(no_such_email)
+}
+
+/// Without the email: the refusal is logged.
+fn no_such_email() -> StoreError {
+    StoreError::NotFound("a user with this email".into())
 }
 
 pub fn by_id(connection: &Connection, id: &UserId) -> Result<User, StoreError> {
@@ -286,6 +291,14 @@ pub fn password(
             hash: user.password_hash,
         }),
     )
+}
+
+/// `None`: the user signs in through OIDC only.
+pub(crate) fn password_hash(
+    connection: &Connection,
+    id: &UserId,
+) -> Result<Option<String>, StoreError> {
+    Ok(read(connection, id)?.and_then(|user| user.password_hash))
 }
 
 pub fn set_display_name(
@@ -372,8 +385,7 @@ pub fn remove(
     by: &Caller,
 ) -> Result<(User, LoggedEvent), StoreError> {
     let transaction = connection.transaction()?;
-    let user = read_by_email(&transaction, email)?
-        .ok_or_else(|| StoreError::NotFound(format!("user {email}")))?;
+    let user = read_by_email(&transaction, email)?.ok_or_else(no_such_email)?;
     let users: i64 = transaction.query_row("SELECT COUNT(*) FROM user", [], |row| row.get(0))?;
     if users == 1 {
         return Err(StoreError::Conflict(
