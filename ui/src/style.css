@@ -3791,10 +3791,15 @@ td > .facts dd {
   box-shadow: 0 -1px 0 var(--line-faint);
 }
 
-/* The count and any reason sit above Add and Cancel on their own row, so a narrow bar never wraps them below. */
+/* The count and what Add waits for sit above Add and Cancel on their own row, so a narrow bar never wraps them below. */
 .add-dialog > .actions > :not(button) {
   order: -1;
   flex-basis: 100%;
+}
+
+/* Under them, as in every form (rule 34). With the releases listed the bar is at the window's foot, and above them it moves neither. */
+.add-dialog:not(.picking) > .actions > .field-error {
+  order: 2;
 }
 
 .scope-head {
@@ -6083,9 +6088,14 @@ li.skipped .setup-step-word {
     padding: var(--space-7);
   }
 
-  /* One place for every dialog's buttons: the screen's foot. */
+  /* One place for every dialog's buttons: the screen's foot, with what holds or refused a press above them. */
   .dialog[aria-modal] > .actions {
+    order: 1;
     margin-top: auto;
+  }
+
+  .dialog[aria-modal] > .actions > :is(.error-box, .field-error, .field-example) {
+    order: -1;
   }
 
   .dialog-scroll {
@@ -6504,12 +6514,14 @@ td.row-actions {
 }
 
 /* Under the buttons and a save's mark, so what holds or refused a save moves none of them (rule 34). */
-.form-actions > :is(.field-example, .token-refusal) {
+.form-actions > :is(.field-example, .error-box) {
   order: 2;
   flex-basis: 100%;
 }
 
-.token-refusal > .error-box {
+.form-actions > .error-box,
+.dialog > .actions ~ .error-box {
+  flex-shrink: 0;
   margin: 0;
 }
 

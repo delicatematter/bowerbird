@@ -1,7 +1,7 @@
 //! Automations at the steps of a Want: the stored copy of their Config items, what they read,
 //! and when each last ran.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use bowerbird_automations::{
     AddSteps, Automation, AutomationEvent, ReleaseValues, Run, Sample, Step, Trigger, Webhook,
@@ -317,22 +317,18 @@ pub fn webhook_tried(
 /// Warning does, until a save.
 pub(crate) fn note_runs(
     connection: &Connection,
-    runs: Vec<Run>,
+    runs: &[Run],
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut each = BTreeMap::<AutomationId, Run>::new();
+    let mut each = BTreeMap::new();
     for run in runs {
         if let Some(request) = &run.webhook {
             keep_webhook(connection, &run.id, request)?;
         }
-        match each.get_mut(&run.id) {
-            Some(first) => first.error = first.error.take().or(run.error),
-            None => {
-                each.insert(run.id.clone(), run);
-            }
-        }
+        let (_, error) = each.entry(&run.id).or_insert((&run.name, None));
+        *error = error.or(run.error.as_ref());
     }
     let mut logged = Vec::new();
-    for (id, run) in each {
+    for (id, (name, error)) in each {
         let at = date::timestamp(date::now_seconds());
         record::put(
             connection,
@@ -341,10 +337,10 @@ pub(crate) fn note_runs(
             id.as_str(),
             &RunRecord { at },
         )?;
-        if let Some(error) = run.error {
+        if let Some(error) = error {
             let (kind, error) = (WarningKind::AutomationFailed, error.to_string());
             logged.extend(warning::automation_failed(
-                connection, kind, &id, &run.name, &error,
+                connection, kind, id, name, &error,
             )?);
         }
     }
@@ -478,7 +474,7 @@ pub fn fire(
             logged.push(event_log::append(connection, &event)?);
         }
     }
-    logged.extend(note_runs(connection, runs)?);
+    logged.extend(note_runs(connection, &runs)?);
     Ok(logged)
 }
 
@@ -500,17 +496,16 @@ pub(crate) fn tags_updated(runs: &[Run], before: &Title, after: Title, change: &
 }
 
 /// Fires `title.metadata_refreshed` for a Title about to be written with its new details. Its Tags
-/// change on `title`, and the caller logs them with the Tags it returns, left out as too long.
+/// change on `title`, and the caller logs them from the runs it returns.
 pub(crate) fn refreshed(
     connection: &Connection,
     title: &mut TitleRecord,
-) -> Result<BTreeSet<Tag>, StoreError> {
+) -> Result<Vec<Run>, StoreError> {
     let step = step(connection, Trigger::TitleMetadataRefreshed)?;
     let runs = run(connection, &step, title, None)?;
-    let too_long = too_long(&runs);
     // Its Warning is in the log; a page reads it at its next load.
-    note_runs(connection, runs)?;
-    Ok(too_long)
+    note_runs(connection, &runs)?;
+    Ok(runs)
 }
 
 fn run(

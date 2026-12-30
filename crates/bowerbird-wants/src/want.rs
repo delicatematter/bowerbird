@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_automations::Trigger;
+use bowerbird_automations::{Run, Trigger, too_long};
 use bowerbird_core::condition::{Known, SeasonYear};
 use bowerbird_core::id::{
     IndexerId, JobId, ListId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId, WantId,
@@ -2207,7 +2207,7 @@ fn refresh_in(
         .collect();
     let before = record.ids.clone();
     record.name.clone_from(&metadata.name);
-    let too_long = take_details(transaction, &mut record, metadata, picked)?;
+    let runs = take_details(transaction, &mut record, metadata, picked)?;
     record.aliases = bowerbird_core::title::aliases(
         &record.name,
         metadata.aliases.iter().cloned().chain(earlier),
@@ -2223,9 +2223,15 @@ fn refresh_in(
     // keeps its ids, so it never takes in a Title of the Library that holds a new one.
     let removed = record.removed_at.is_some();
     // Taken before merge_holders: a holder's merge logs its own Event.
+    let after = record.title();
     let change = (!removed)
-        .then(|| refresh_change(&shown, &record.title(), &too_long, says))
+        .then(|| refresh_change(&shown, &after, says))
         .flatten();
+    let tagged = if removed || says == Says::Rename {
+        Vec::new()
+    } else {
+        tags_changed(&shown, &after, &too_long(&runs))
+    };
     let (mut logged, moved) = if removed {
         record.ids = before;
         write_title(transaction, &record)?;
@@ -2243,6 +2249,15 @@ fn refresh_in(
             },
         )?);
     }
+    if !tagged.is_empty() {
+        // Not the Tags a merge brought: no Automation gave those.
+        let after = Title {
+            ids: record.ids.clone(),
+            ..after
+        };
+        let event = automation::tags_updated(&runs, &shown, after, &tagged);
+        logged.push(event_log::append(transaction, &event)?);
+    }
     // No Want: no Scope takes the new Parts.
     let unwanted = Scope::nothing();
     let scope = want.as_ref().map_or(&unwanted, |want| &want.scope);
@@ -2258,33 +2273,24 @@ fn refresh_in(
     Ok((refreshed, logged))
 }
 
-/// What a refresh's `title.metadata_refreshed` names.
+/// What a refresh logs.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Says {
-    /// Name, Tags and poster.
+    /// Name and poster, and the Tags in a `title.tags_updated` of the Automations' own.
     All,
     /// Under a match or merge, whose own Event stands for the Tags and poster.
     Rename,
 }
 
 /// What a refresh changed that a person sees, as `title.metadata_refreshed` says it: `renamed from
-/// <old> · tagged <new> · untagged <gone> · not added <too long>: at most 40 characters · new
-/// poster`; `None` when nothing.
-fn refresh_change(
-    before: &Title,
-    after: &Title,
-    too_long: &BTreeSet<Tag>,
-    says: Says,
-) -> Option<String> {
+/// <old> · new poster`; `None` when nothing.
+fn refresh_change(before: &Title, after: &Title, says: Says) -> Option<String> {
     let mut said = Vec::new();
     if before.name != after.name {
         said.push(format!("renamed from {}", before.name));
     }
-    if says == Says::All {
-        said.extend(tags_changed(before, after, too_long));
-        if before.poster != after.poster {
-            said.push("new poster".into());
-        }
+    if says == Says::All && before.poster != after.poster {
+        said.push("new poster".into());
     }
     (!said.is_empty()).then(|| said.join(" · "))
 }
@@ -7003,13 +7009,13 @@ fn take_details(
     title: &mut TitleRecord,
     metadata: &TitleMetadata,
     picked: bool,
-) -> Result<BTreeSet<Tag>, StoreError> {
+) -> Result<Vec<Run>, StoreError> {
     let first = title.facts.is_none();
     fill_in(title, metadata);
     if first || !picked {
         return automation::refreshed(connection, title);
     }
-    Ok(BTreeSet::new())
+    Ok(Vec::new())
 }
 
 /// One Title per external id: each other Title holding one of `record`'s ids is merged
@@ -9553,7 +9559,7 @@ mod tests {
             assert_eq!(renamed.aliases, ["Nattfärjan", "Night Ferry"]);
             assert_eq!(
                 title_changes(connection)?.last().map(String::as_str),
-                Some("renamed from Night Ferry")
+                Some("Bowerbird: renamed from Night Ferry")
             );
 
             metadata.aliases = Vec::new();
@@ -9570,11 +9576,12 @@ mod tests {
         .await;
     }
 
-    /// Each change a refresh or an Automation logged, oldest first.
+    /// Each change a refresh or an Automation logged after who made it, oldest first.
     fn title_changes(connection: &Connection) -> rusqlite::Result<Vec<String>> {
         connection
             .prepare(
-                "SELECT json_extract(payload, '$.change') FROM event
+                "SELECT coalesce(json_extract(payload, '$.automation'), 'Bowerbird') || ': '
+                     || json_extract(payload, '$.change') FROM event
                  WHERE name IN ('title.metadata_refreshed', 'title.tags_updated') ORDER BY id",
             )?
             .query_map([], |row| row.get(0))?
@@ -9616,7 +9623,7 @@ mod tests {
             refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
             assert_eq!(
                 title_changes(connection)?[logged..],
-                ["tagged comedy · new poster"]
+                ["Bowerbird: new poster", "Genres: tagged comedy"]
             );
             let logged = title_changes(connection)?.len();
             let long = "a".repeat(Tag::MAX_CHARS + 1);
@@ -9626,7 +9633,7 @@ mod tests {
             metadata.facts.genres.push("noir".into());
             refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
             let said = title_changes(connection)?[logged..].join("\n");
-            assert!(said.starts_with("tagged noir · "), "{said}");
+            assert!(said.starts_with("Genres: tagged noir · "), "{said}");
             assert!(said.contains(&long), "the event names what it left out: {said}");
             let tags = title(connection, &title_id)?.tags;
             assert!(tags.contains(&added), "a person's tag stays");
@@ -9714,7 +9721,7 @@ mod tests {
             assert_eq!(read(connection, &title_id), changed, "a new file");
             assert_eq!(
                 title_changes(connection)?[logged..],
-                ["tagged noir"],
+                ["Mine: tagged noir"],
                 "once"
             );
             automation::delete(connection, &AutomationId::new("mine"))?;

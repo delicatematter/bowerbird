@@ -1827,7 +1827,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - An Activity entry keeps the name, year and ids of its film or show for as long as the entry itself is kept, removed or not and however old they are. It never holds that text.
   - The daily `pruning` run drops the text, whatever `pruning.keep_activity` says.
   - Tests: `an_event_keeps_a_titles_name_and_year_and_not_how_its_source_describes_it`; `an_event_older_than_five_months_loses_its_titles_source_text_and_keeps_its_place`, `a_title_not_refreshed_loses_its_source_text_and_keeps_what_names_it`, `a_title_asked_for_again_after_its_text_went_is_due_for_a_refresh`
-- **6.17** A look-up that changes what a film or show shows leaves one line in Activity, unless the film is removed. The line names a new name, the tags added and removed, and a new poster. A look-up that changes none of these leaves no line.
+- **6.17** Activity says when a look-up changes the name, poster or tags of a film or show, unless the film is removed. A new name and a new poster make one line. Changed tags make their own, which names the automations that changed them (5.50).
   - A look-up runs the automations on `title.metadata_refreshed` (5.52), and only they change tags then.
   - Tests: `a_refresh_logs_the_tags_and_poster_it_changed_but_keeps_a_persons_tags`, `a_refresh_that_changes_nothing_logs_nothing`, `a_refresh_takes_the_new_name_and_keeps_the_old_as_an_alias`
 - **6.18** Bowerbird follows the pace and the paths each relay gives, and leaves a relay alone when the relay asks for that. While it does, your own key answers if you set it (6.14).

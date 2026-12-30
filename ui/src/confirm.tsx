@@ -83,7 +83,6 @@ export function ConfirmDialog(props: Confirm & { onConfirm: () => unknown; onClo
         </div>
         {text && <p>{text}</p>}
         {children}
-        {error && <ErrorBox error={error} />}
         <div className="actions">
           {other && (
             <button type="button" disabled={running} onClick={other.onPress}>
@@ -99,6 +98,7 @@ export function ConfirmDialog(props: Confirm & { onConfirm: () => unknown; onClo
             {cancel}
           </button>
         </div>
+        {error && <ErrorBox error={error} />}
       </Modal>
     </span>
   );
