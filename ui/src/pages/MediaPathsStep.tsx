@@ -1,6 +1,7 @@
 // Setup's Media paths step: the table of Settings > Storage, with the root folders of Radarr and Sonarr filled in, and Next.
 import { useState, type ReactNode } from "react";
-import { ErrorBox, Loading, useLibraryConfig } from "../common";
+import { anyLoading, ErrorBox, Loading, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { call } from "../api";
 import { DraftProvider } from "../fields";
 import { useFolderCheck } from "../folder-check";
 import { folderAsked, overlapOf } from "../folder-mark";
@@ -10,8 +11,8 @@ import { lacking, libraryChanges } from "../placement-rules";
 import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
 import { entriesOf, foldersConfirmed, libraryFilled, type Arr } from "../setup-arr";
 import { StepButtons, useStepNext } from "../step-buttons";
-import type { DownloadFolderListOutput, SaveFieldError } from "../types";
-import { ItemErrors, MediaPaths, errorsAt, useDownloadFolders, type SaidOfPath } from "./SettingsBlocks";
+import type { ConfigSchemaOutput, DownloadFolderListOutput, SaveFieldError } from "../types";
+import { ItemErrors, MediaPaths, errorsAt, useDownloadChecks, useDownloadFolders, type SaidOfPath } from "./SettingsBlocks";
 
 type Props = {
   arr: Arr;
@@ -26,13 +27,20 @@ type Props = {
 export function MediaPathsStep(props: Props) {
   const library = useLibraryConfig();
   const downloads = useDownloadFolders();
-  const next = useStepNext(props.onNext);
-  if (library.status === "ready" && downloads.known) return <Paths {...props} downloads={downloads.folders} saved={library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item} />;
+  const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  const waits = anyLoading(useMediaPaths(), schema);
+  if (!waits && library.status === "ready" && downloads.known) return <Paths {...props} downloads={downloads.folders} saved={library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item} />;
+  return <Waiting {...props}>{library.status === "failed" ? <ErrorBox error={library.error} /> : <Loading />}</Waiting>;
+}
+
+/** The step before its table can be drawn. */
+function Waiting({ onNext, skip, children }: Pick<Props, "onNext" | "skip"> & { children: ReactNode }) {
+  const next = useStepNext(onNext);
   return (
     <>
       <PageHead title="Media paths" />
-      {library.status === "failed" ? <ErrorBox error={library.error} /> : <Loading />}
-      <StepButtons next={next} now={{ given: false }} onNext={() => undefined} skip={props.skip} />
+      {children}
+      <StepButtons next={next} now={{ given: false }} onNext={() => undefined} skip={skip} />
     </>
   );
 }
@@ -47,8 +55,9 @@ function Paths({ arr, saved, downloads, onSaved, onNext, onRemoved, skip }: Prop
   const paths = entriesOf(edited ?? filledIn);
   const ids = paths.map((one) => one.id);
   const at = (folder: string) => paths.find((one) => one.path === folder);
-  const { checks, recheck, copiesInto } = useFolderCheck(paths.map((one) => one.path), paths.map(({ id, path, downloads }) => ({ id, path, download_folder: downloads })), (folder) => at(folder)?.id, false, (folder) => at(folder)?.downloads ?? "");
+  const { checks, recheck, copiesInto, waits } = useFolderCheck(paths.map((one) => one.path), paths.map(({ id, path, downloads }) => ({ id, path, download_folder: downloads })), (folder) => at(folder)?.id, false, (folder) => at(folder)?.downloads ?? "");
   const item = edited ?? filledIn;
+  const folders = useDownloadChecks(item);
   const lacks = new Map((Array.isArray(item.media_paths) ? item.media_paths : []).map((one) => [one?.id, lacking(item, one ?? {})]));
   const held = edited || filled ? { item, from: filledIn, onChange: (now: Record<string, unknown>) => (setRefused([]), setEdited(now)) } : undefined;
   const changed = libraryChanges(filledIn, item).count;
@@ -74,10 +83,17 @@ function Paths({ arr, saved, downloads, onSaved, onNext, onRemoved, skip }: Prop
     await onSaved(ids, arr.found && foldersConfirmed(roots, ids));
     return true;
   };
+  if (waits || folders.waits) {
+    return (
+      <Waiting onNext={onNext} skip={skip}>
+        <Loading />
+      </Waiting>
+    );
+  }
   return (
     <div className="paths-step">
       <DraftProvider onSaved={() => undefined}>
-        <MediaPaths page held={held} said={said} onRemoved={onRemoved} />
+        <MediaPaths page folders={folders} held={held} said={said} onRemoved={onRemoved} />
         <ItemErrors errors={refused.filter((error) => !placed.has(error))} fields={[]} />
         <StepButtons next={next} now={{ ...now, refused: now.refused || [...lacks.values()].some((keys) => keys.length > 0) }} onNext={() => next.press(apply)} note={changed > 0 && <span className="changed-count">{changed} changed</span>} skip={skip} />
       </DraftProvider>

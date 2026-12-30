@@ -1,5 +1,5 @@
 // The server's sign-in routes, outside the operations: they work before anyone signs in.
-import { ApiError, authorization, forgetSession, keepSession, refused, sessionValue } from "./api";
+import { ApiError, authorization, forgetSession, keepSession, refused, sessionEnded, sessionValue } from "./api";
 import { oidcReturn } from "./oidc-return";
 import { redirect } from "./router";
 import type { Agent, Consented, OidcStarted, SessionState, SignedIn, TokenScope } from "./types";
@@ -40,6 +40,13 @@ async function post<T>(path: string, body?: object): Promise<T | undefined> {
   // Sign-out answers with no body.
   return (await response.json().catch(() => undefined)) as T | undefined;
 }
+
+/** For what only a signed-in person sends: a 401 shows sign-in, which comes back to this address. */
+const postSignedIn = <T,>(path: string, body: object) =>
+  post<T>(path, body).catch((error: unknown) => {
+    if (error instanceof ApiError && error.error.kind === "unauthenticated") sessionEnded();
+    throw error;
+  });
 
 async function signedIn(path: string, body: object): Promise<void> {
   const answer = await post<SignedIn>(path, body);
@@ -86,14 +93,14 @@ async function finishOidc(): Promise<void> {
 
 /** The agent an MCP login request (`/authorize`'s query string) is for. */
 export async function agent(request: string): Promise<Agent> {
-  const answer = await post<Agent>("/auth/authorize", { request });
+  const answer = await postSignedIn<Agent>("/auth/authorize", { request });
   if (!answer) throw new ApiError({ kind: "internal", message: "no agent" });
   return answer;
 }
 
 /** Allow with these scopes, or Deny with none; then the browser goes back to the agent. */
 export async function consent(request: string, allow: boolean, scopes: TokenScope[]): Promise<void> {
-  const answer = await post<Consented>("/auth/consent", { request, allow, scopes });
+  const answer = await postSignedIn<Consented>("/auth/consent", { request, allow, scopes });
   if (!answer) throw new ApiError({ kind: "internal", message: "no redirect" });
   location.assign(answer.redirect);
 }

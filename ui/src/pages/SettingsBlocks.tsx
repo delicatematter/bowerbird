@@ -1075,19 +1075,33 @@ const folderIn = (item: unknown, id?: string): string | undefined => {
 /** A Media path's last move; `n` makes each one new, so a second move the same way refocuses too. */
 type Moving = Moved & { id: unknown };
 
+/** The Library as saved; undefined while it is read, or when its file cannot be. */
+export function useSavedLibrary(): unknown {
+  const list = useLibraryConfig();
+  return list.status === "ready" ? list.value.kinds[0]?.items.find((entry) => entry.id === LIBRARY)?.item : undefined;
+}
+
+/** Each download folder of the Library `item`, checked. */
+export function useDownloadChecks(item: unknown) {
+  const entries = mediaPathList(at(item, "media_paths")) ?? [];
+  return useFolderCheck([...new Set(entries.map((entry) => folderOf(String(at(entry, DOWNLOAD_FOLDER) ?? ""))))], entries.map(checkedAs), () => undefined, true);
+}
+
 /**
  * The Media paths as a table, in the order a Title is matched: the last one that takes a Kind takes the rest of it. The
  * one form adds and edits one. Setup's step is the same table: `page` puts its name and buttons in the page's head, and
  * `held` is a Library not saved yet, which every change goes to in place of a save.
  */
 export function MediaPaths(props: {
+  /** The page's own, as the page waits for its first answers. */
+  folders: ReturnType<typeof useDownloadChecks>;
   page?: boolean;
   /** `from`: the Library as its edits began. */
   held?: { item: Record<string, unknown>; from: Record<string, unknown>; onChange: (item: Record<string, unknown>) => void };
   said?: (id: string) => SaidOfPath;
   onRemoved?: (id: string) => void;
 }) {
-  const { held } = props;
+  const { held, folders } = props;
   const loaded = useMediaPaths();
   const list = useLibraryConfig();
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
@@ -1109,7 +1123,6 @@ export function MediaPaths(props: {
   }, [list.status === "ready" ? list.value : undefined]);
   const ready = loaded.status === "ready" && list.status === "ready";
   const inOrder = mediaPathList(at(held?.item ?? sent ?? savedItem?.item, "media_paths")) ?? [];
-  const folders = useFolderCheck([...new Set(inOrder.map((entry) => folderOf(String(at(entry, DOWNLOAD_FOLDER) ?? ""))))], inOrder.map(checkedAs), () => undefined, true);
   useEffect(() => {
     if (shown) document.querySelector(`[data-media-path="${CSS.escape(shown)}"]`)?.scrollIntoView({ block: "start" });
   }, [shown, ready]);

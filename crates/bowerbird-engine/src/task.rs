@@ -2648,10 +2648,26 @@ fn waiting(
         params![run.as_str(), date::timestamp(now), kinds.handled,],
         |row| Ok((count(row.get(0)?), row.get(1)?, row.get(2)?)),
     )?;
+    let untitled = connection
+        .prepare(&format!(
+            "SELECT json_extract(body, '$.change.kind') AS kind, count(*)
+             FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
+                 AND json_extract(body, '$.change.title_id') IS NULL AND {}
+             GROUP BY kind ORDER BY count(*) DESC, kind",
+            handled(2)
+        ))?
+        .query_map(params![run.as_str(), kinds.handled], |row| {
+            Ok(UntitledTasks {
+                kind: row.get(0)?,
+                tasks: count(row.get(1)?),
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
     let mut kinds: Vec<String> = serde_json::from_str(&listed)?;
     kinds.sort();
     Ok(TasksWaiting {
         titles,
+        untitled,
         last,
         kinds,
     })
@@ -2769,10 +2785,19 @@ pub struct TaskListOutput {
 pub struct TasksWaiting {
     /// How many titles they are of.
     pub titles: u32,
+    /// Those of no title, such as webhooks and scans, the most first.
+    pub untitled: Vec<UntitledTasks>,
     /// When the last one starts; null when each may start now.
     pub last: Option<String>,
     /// They are of these kinds, first by name.
     pub kinds: Vec<String>,
+}
+
+/// The queued tasks of one kind that are of no title.
+#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct UntitledTasks {
+    pub kind: String,
+    pub tasks: u32,
 }
 
 /// The tasks that run and those just ended. A queued one is not counted.
@@ -4069,8 +4094,15 @@ mod tests {
                     (2, &[TITLE_SEARCH.into(), TITLE_SEARCH_MISSING.into()][..])
                 );
                 assert_eq!(waiting.last, at(24));
+                assert_eq!(waiting.untitled, []);
                 queue(c, &kinds, &[task(PROBE, &a, None)])?;
                 assert_eq!(read(c)?.1.kinds.len(), 3);
+                let scan = |id| TaskRecord::new(scan_of(id), "ada");
+                queue(c, &kinds, &[scan("a"), scan("b")])?;
+                let waiting = read(c)?.1;
+                assert_eq!(waiting.titles, 2, "a scan is of no title");
+                let untitled = waiting.untitled.iter().map(|of| (&of.kind[..], of.tasks));
+                assert_eq!(untitled.collect::<Vec<_>>(), [(SCAN_PROBE, 2)]);
                 Ok(())
             })
             .await

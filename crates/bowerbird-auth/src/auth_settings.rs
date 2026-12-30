@@ -10,7 +10,10 @@ use crate::user::Email;
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["password", "oidc", "token_lifetime"]))]
 pub struct AuthSettings {
-    /// How long an agent stays signed in after MCP login.
+    /// How long a new token lasts.
+    ///
+    /// An agent's token, and one added without a lifetime of its own. One with `metrics` alone
+    /// never ends.
     ///
     /// Like all of `auth`, only a signed-in person changes it, never a token.
     pub token_lifetime: Span,

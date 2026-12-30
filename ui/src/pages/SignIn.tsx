@@ -2,13 +2,16 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { ButtonPrimary } from "../button";
 import { agent, consent, setup, signIn, startOidc, type Checked } from "../auth";
-import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
+import { anyLoading, ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
 import type { SessionState, User } from "../types";
 import { FieldError } from "../fields";
-import { Help } from "../help";
+import { Help, tipText } from "../help";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
+import { Link } from "../router";
 import { NEW_TOKEN_SCOPES, ScopeNeeded, ScopeTicks } from "../scope-ticks";
-import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
+import { TOKEN_LIFETIME, useSettings } from "../settings";
+import { at } from "../tree";
+import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED, spanLabel } from "../words";
 
 /** A small centered card: the pages shown before the app. */
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -174,11 +177,24 @@ export function Consent({ user }: { user: User }) {
   const asking = useLoad(`authorize:${request}`, () => agent(request), false);
   const { pending: busy, error, run } = useAction();
   const [scopes, setScopes] = useState(NEW_TOKEN_SCOPES);
-  const answer = (allow: boolean) => run(() => consent(request, allow, allow ? scopes : []));
-  if (asking.status === "loading") return <Loading />;
-  if (asking.status === "failed") {
-    return <ErrorBox error={asking.error} />;
+  const [allowed, setAllowed] = useState(false);
+  const answer = (allow: boolean) => {
+    setAllowed(allow);
+    void run(() => consent(request, allow, allow ? scopes : []));
+  };
+  const settings = useSettings();
+  if (anyLoading(asking, settings)) return <Loading />;
+  if (asking.status !== "ready") {
+    return (
+      <Card title="Connect an agent">
+        {asking.status === "failed" && (asking.error.kind === "not_found" ? <p>{tipText("auth.oidc_needs_name")}</p> : <ErrorBox error={asking.error} />)}
+        <Link className="button" to="/">
+          Library
+        </Link>
+      </Card>
+    );
   }
+  const lasts = settings.status === "ready" ? at(settings.value.values, TOKEN_LIFETIME) : undefined;
   const { name, host, redirect_host } = asking.value;
   return (
     <Card title={name}>
@@ -189,12 +205,18 @@ export function Consent({ user }: { user: User }) {
         <dd>{redirect_host}</dd>
         <dt>As</dt>
         <dd>{user.email}</dd>
+        {typeof lasts === "string" && (
+          <>
+            <dt>Ends after</dt>
+            <dd>{spanLabel(lasts)}</dd>
+          </>
+        )}
       </dl>
       <ScopeTicks scopes={scopes} disabled={busy} onChange={setScopes} />
       {error && <ErrorBox error={error} />}
       <div className="consent-actions">
         <ButtonPrimary disabled={busy || scopes.length === 0} onClick={() => answer(true)}>
-          Allow
+          {busy && allowed ? "Allowing…" : "Allow"}
         </ButtonPrimary>
         <button type="button" disabled={busy} onClick={() => answer(false)}>
           Deny

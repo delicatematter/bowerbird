@@ -5042,6 +5042,18 @@ table.account-list {
   padding-right: 0;
 }
 
+/* A long token name wraps in its column: it takes no width from the emails. */
+.account-list th.token-names {
+  width: 34%;
+}
+
+.account-list .token-name {
+  display: block;
+  width: 0;
+  min-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 /* An email is one long word: it breaks rather than widen the table past its page. */
 table.account-list td[data-label="User"] {
   overflow-wrap: anywhere;
