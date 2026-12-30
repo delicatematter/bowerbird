@@ -18,6 +18,10 @@ test("a value is refused by its shape and its bounds", () => {
   assert.notEqual(valueRefusal(count, 10), undefined);
   assert.equal(valueRefusal(field("wait", { shape: "span" }), "abc"), A_NUMBER);
   assert.equal(valueRefusal(field("wait", { shape: "span" }), "6h"), undefined);
+  const within = field("timeout", { shape: "span", minimum: 10, maximum: 300 });
+  const ends = ["9s", "10s", "5m", "301s", "abc"].map((value) => valueRefusal(within, value) === undefined);
+  assert.deepEqual(ends, [false, true, true, false, false]);
+  assert.equal(new Set(["9s", "301s", "abc"].map((value) => valueRefusal(within, value))).size, 3, "a line for each");
   const perDay = field("most", { shape: "size_per" });
   assert.equal(valueRefusal(perDay, "500GB"), A_NUMBER);
   assert.equal(valueRefusal(perDay, "500GB/d"), undefined);

@@ -1056,7 +1056,7 @@ pub(crate) fn background_refresh(title_id: TitleId, since: i64) -> TaskRecord {
 /// Looks one matched Title up again, reading the source's cache, as a refresh of every show
 /// queues it. One in the background runs at its own pace instead
 /// ([`Engine::work_background_at`]). Its quit rule is the HTTP client's per-call timeout
-/// (`bowerbird_http`'s `TIMEOUT`): a source that stops answering fails the call, so the lookup ends.
+/// (`http.request_timeout`): a source that stops answering fails the call, so the lookup ends.
 pub(crate) struct TitleRefreshTask;
 
 #[derive(Deserialize, JsonSchema)]

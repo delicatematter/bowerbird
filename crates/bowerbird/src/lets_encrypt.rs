@@ -15,6 +15,7 @@ use bowerbird_core::date;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
+use bowerbird_http::RequestTimeout;
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use bowerbird_settings::Live;
 use bytes::Bytes;
@@ -163,28 +164,28 @@ pub(crate) struct Acme {
 }
 
 impl Acme {
-    pub(crate) fn lets_encrypt() -> anyhow::Result<Self> {
-        Self::at(instant_acme::LetsEncrypt::Production.url())
+    pub(crate) fn lets_encrypt(timeout: RequestTimeout) -> anyhow::Result<Self> {
+        Self::at(instant_acme::LetsEncrypt::Production.url(), timeout)
     }
 
-    pub(crate) fn at(directory: &str) -> anyhow::Result<Self> {
+    pub(crate) fn at(directory: &str, timeout: RequestTimeout) -> anyhow::Result<Self> {
         let client = bowerbird_http::client_builder()?.build()?;
         Ok(Self {
             directory: directory.to_owned(),
-            client: Arc::new(move || Box::new(Reqwest(client.clone()))),
+            client: Arc::new(move || Box::new(Reqwest(client.clone(), timeout.clone()))),
         })
     }
 }
 
 /// Our one HTTP client, so no second TLS stack: the crate's default brings hyper-rustls.
-struct Reqwest(reqwest::Client);
+struct Reqwest(reqwest::Client, RequestTimeout);
 
 impl HttpClient for Reqwest {
     fn request(
         &self,
         request: http::Request<BodyWrapper<Bytes>>,
     ) -> Pin<Box<dyn Future<Output = Result<BytesResponse, instant_acme::Error>> + Send>> {
-        let client = self.0.clone();
+        let (client, timeout) = (self.0.clone(), self.1.get());
         Box::pin(async move {
             let (parts, body) = request.into_parts();
             let body = match body.collect().await {
@@ -195,6 +196,7 @@ impl HttpClient for Reqwest {
                 .request(parts.method, parts.uri.to_string())
                 .headers(parts.headers)
                 .body(body)
+                .timeout(timeout)
                 .send()
                 .await
                 .map_err(|error| instant_acme::Error::Other(Box::new(error)))?;

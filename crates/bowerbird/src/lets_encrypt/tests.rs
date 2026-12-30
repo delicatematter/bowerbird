@@ -357,3 +357,16 @@ async fn arrives(calls: &mut tokio::sync::mpsc::UnboundedReceiver<()>) {
     let call = tokio::time::timeout(std::time::Duration::from_secs(30), calls.recv()).await;
     assert!(matches!(call, Ok(Some(()))), "run was never called");
 }
+
+#[tokio::test]
+async fn a_certificate_request_ends_at_the_timeout() {
+    // Takes a connection and never answers.
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/directory", silent.local_addr().unwrap());
+    let timeout = bowerbird_http::RequestTimeout::new(|| std::time::Duration::from_millis(50));
+    let acme = super::Acme::at(&url, timeout).unwrap();
+    let request = http::Request::get(&url).body(super::BodyWrapper::default());
+    let asked = (acme.client)().request(request.unwrap());
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(5), asked).await;
+    assert!(ended.unwrap().is_err());
+}

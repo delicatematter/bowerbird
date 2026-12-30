@@ -3,7 +3,7 @@
 import { mustGive } from "./field-marks.ts";
 import { at } from "./tree.ts";
 import type { Field, SaveFieldError } from "./types";
-import { A_NUMBER, isFrequency, percentValue, rateBytes, sizePerBytes, REQUIRED, sizeBytes, spanSeconds } from "./words.ts";
+import { A_NUMBER, durationLabel, isFrequency, percentValue, rateBytes, sizePerBytes, REQUIRED, sizeBytes, spanSeconds } from "./words.ts";
 
 /** Why a whole number past what its key holds, or past what a page holds exactly, is refused. */
 export function outOfRange(number: number, { minimum, maximum }: Partial<Pick<Field, "minimum" | "maximum">>): string | undefined {
@@ -23,6 +23,12 @@ export function valueRefusal(field: Field, value: unknown): string | undefined {
     const range = outOfRange(Number(value), field);
     if (range) return range;
   }
+  if (field.shape === "span") {
+    const seconds = typeof value === "string" ? spanSeconds(value) : null;
+    if (seconds === null) return field.minimum == null ? A_NUMBER : `A number, at least ${durationLabel(field.minimum)}`;
+    if (field.minimum != null && seconds < field.minimum) return `At least ${durationLabel(field.minimum)}`;
+    return field.maximum != null && seconds > field.maximum ? `At most ${durationLabel(field.maximum)}` : undefined;
+  }
   const within = (n: number) => (field.minimum == null || n >= field.minimum) && (field.maximum == null || n <= field.maximum);
   const percent = typeof value === "string" ? percentValue(value) : null;
   const fits =
@@ -32,9 +38,7 @@ export function valueRefusal(field: Field, value: unknown): string | undefined {
         ? typeof value === "number" && within(value)
         : field.shape === "choice"
           ? typeof value === "string" && field.choices.includes(value)
-          : field.shape === "span"
-            ? typeof value === "string" && spanSeconds(value) !== null
-            : field.shape === "size"
+          : field.shape === "size"
               ? typeof value === "string" && (sizeBytes(value) ?? -1) >= (field.minimum ?? 0)
               : field.shape === "rate"
                 ? typeof value === "string" && rateBytes(value) !== null
@@ -48,7 +52,7 @@ export function valueRefusal(field: Field, value: unknown): string | undefined {
   if (fits) return undefined;
   // The field holds a bare number, so the served words, which show the stored form, would mislead.
   if (field.shape === "size" && field.minimum) return "A number, more than 0";
-  return ["span", "size", "rate", "size_per", "frequency"].includes(field.shape) ? A_NUMBER : field.expects;
+  return ["size", "rate", "size_per", "frequency"].includes(field.shape) ? A_NUMBER : field.expects;
 }
 
 export type Refusal = { field: string; message: string };

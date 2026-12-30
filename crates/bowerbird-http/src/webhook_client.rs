@@ -7,7 +7,8 @@ use reqwest::{Url, redirect};
 use crate::filtered_dns::{FilteredDns, refused};
 use crate::http_client::{HttpError, authority, client_builder};
 
-/// For the whole request, answer included.
+/// For the whole request, answer included. Not `http.request_timeout`: few are sent at once, so a
+/// slow receiver holds up the others, and one not taken is sent again.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, thiserror::Error)]

@@ -381,7 +381,7 @@ impl Oidc {
 }
 
 /// Its own client, not the shared `HttpClient`: a person waiting to sign in should wait 15 s at
-/// most.
+/// most, whatever `http.request_timeout` is.
 pub(crate) fn http_client(
     set: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
 ) -> Result<reqwest::Client, String> {
