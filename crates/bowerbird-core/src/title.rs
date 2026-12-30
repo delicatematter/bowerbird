@@ -6,9 +6,16 @@ use crate::language::Language;
 use crate::plugin::{Rating, ShowStatus, ShowType};
 use crate::tag::Tag;
 pub use bowerbird_upstream::metadata_types::title::{
-    ExternalIds, Kind, LanguageName, aliases, comparable, imdb_id, language_names, non_empty,
-    original_name, release_spelling,
+    ExternalIds, Kind, LanguageName, MAX_NAME_CHARS, aliases, clean_name, comparable, imdb_id,
+    invisible, language_names, non_empty, number_id, original_name, release_spelling, title_name,
 };
+
+/// Whether a remote service's own id is ASCII letters, digits, `-` and `_`, at most 64. One
+/// that is not is ignored: these go into the paths of later calls.
+pub fn is_plain_id(id: &str) -> bool {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+    (1..=64).contains(&id.len()) && id.bytes().all(plain)
+}
 
 /// How a show's Parts are searched and matched, from its Tags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::part;
+use bowerbird_core::title::title_name;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartState,
@@ -94,7 +95,7 @@ pub struct TitleCreateInput {
     pub year: Option<u16>,
     /// When known: indexers search by them. A film already stored with the same id is reused
     /// whatever its name.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "ExternalIds::asked")]
     pub ids: ExternalIds,
     /// Which parts to get. Default: all, and parts announced later too; a title's want
     /// keeps its own unless canceled. A film takes only "all". One that asks for
@@ -174,7 +175,7 @@ impl Operation for TitleCreate {
         context: CallContext,
         input: TitleCreateInput,
     ) -> Result<TitleCreateOutput, OperationError> {
-        if input.name.trim().is_empty() {
+        if title_name(&input.name).is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
                 "name is empty",

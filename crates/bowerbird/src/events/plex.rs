@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::PlexServerId;
 use bowerbird_core::path_mapping::map_prefix;
-use bowerbird_core::title::imdb_id;
+use bowerbird_core::title::{imdb_id, is_plain_id, number_id};
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     ConfigKind, ExternalIds, MediaPath, Reached, ValidationError, WatchHistory, WatchedEpisode,
@@ -218,9 +218,9 @@ impl Item {
         let mut ids = ExternalIds::default();
         for guid in &self.guids {
             match guid.id.split_once("://") {
-                Some(("tmdb", id)) => ids.tmdb_id = id.parse().ok(),
+                Some(("tmdb", id)) => ids.tmdb_id = id.parse().ok().and_then(number_id),
                 Some(("imdb", id)) => ids.imdb_id = imdb_id(id),
-                Some(("tvdb", id)) => ids.tvdb_id = id.parse().ok(),
+                Some(("tvdb", id)) => ids.tvdb_id = id.parse().ok().and_then(number_id),
                 _ => {}
             }
         }
@@ -294,7 +294,8 @@ impl Plex {
             let page: Plays = self.get("/status/sessions/history/all", &query).await?;
             let read = page.plays.len();
             for play in page.plays {
-                let Some(key) = play.rating_key.filter(|_| play.account_id != Some(OWNER)) else {
+                let other = play.account_id != Some(OWNER);
+                let Some(key) = (play.rating_key).filter(|key| other && is_plain_id(key)) else {
                     continue;
                 };
                 let last = others.entry(key).or_default();
@@ -341,7 +342,8 @@ impl Plex {
                 let read = items.items.len();
                 for item in items.items {
                     let (played, at) = item.played(&others);
-                    match (kind, &item.grandparent_rating_key) {
+                    let show = item.grandparent_rating_key.as_ref();
+                    match (kind, show.filter(|key| is_plain_id(key))) {
                         ("1", _) => into.films.push(WatchedFilm {
                             ids: item.ids(),
                             played,
@@ -394,7 +396,8 @@ impl Plex {
 
     async fn sections(&self) -> Result<Vec<Section>, String> {
         let answer: Sections = self.get("/library/sections", &[]).await?;
-        Ok(answer.sections)
+        let sections = answer.sections.into_iter();
+        Ok(sections.filter(|one| is_plain_id(&one.key)).collect())
     }
 
     async fn get<T: DeserializeOwned>(

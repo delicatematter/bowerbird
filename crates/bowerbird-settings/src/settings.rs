@@ -19,7 +19,7 @@ use bowerbird_secrets::{SecretName, Secrets};
 use crate::deserialize_error::message_without_value;
 use crate::field::{
     Field, Own, Shape, UnknownKey, closest, drop_secret_values, drop_unknown, fields_of,
-    own_in_group,
+    own_in_group, text_errors,
 };
 
 /// In the state folder: the one settings file, read at start and rewritten by `settings_save`.
@@ -491,9 +491,11 @@ impl Settings {
             });
             errors
         })?;
-        let invalid: Vec<SettingsError> = section
-            .validate()
-            .into_iter()
+        let mut refused = text_errors(&fields, S::KEY, &tree);
+        if refused.is_empty() {
+            refused = section.validate();
+        }
+        let invalid: Vec<SettingsError> = (refused.into_iter())
             .map(|error| SettingsError::Invalid {
                 origin: self.origin_of(&error.field),
                 key: error.field,
@@ -1074,6 +1076,22 @@ mod tests {
             refused("serve:\n  listen: 0.0.0.0:1\n", &[]),
             format!("file {FILE}: unknown key `serve.listen`, did you mean `server.listen`?")
         );
+    }
+
+    #[test]
+    fn a_text_of_more_than_one_line_refuses_the_start_from_file_and_environment() {
+        let start = |file: &str, env: &[(&str, &str)]| {
+            settings(file, env)
+                .section::<ServerSettings>()
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        };
+        let from_file = start("server:\n  name: \"a\\nb\"\n", &[]).unwrap_err();
+        assert!(from_file.contains("server.name") && from_file.contains(FILE));
+        let long = "a".repeat(1_001);
+        let from_env = start("", &[("BOWERBIRD_SERVER__NAME", &long)]).unwrap_err();
+        assert!(from_env.contains("server.name") && !from_env.contains(&long));
+        assert_eq!(start("", &[("BOWERBIRD_SERVER__NAME", &long[1..])]), Ok(()));
     }
 
     #[test]

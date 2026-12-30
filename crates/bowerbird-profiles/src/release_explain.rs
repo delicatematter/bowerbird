@@ -80,7 +80,7 @@ pub struct ReleaseInput {
     #[serde(default)]
     pub published_at: Option<String>,
     /// The ids its tracker gave; they settle the title match as in a search.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "ExternalIds::asked")]
     pub ids: ExternalIds,
 }
 

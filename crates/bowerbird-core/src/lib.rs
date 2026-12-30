@@ -12,10 +12,10 @@ pub mod event;
 mod event_bus;
 #[cfg(feature = "fake")]
 pub mod fake;
+pub mod free_text;
 mod frequency;
 pub mod id;
 mod incomplete;
-mod invisible;
 pub mod language;
 pub mod library;
 mod longer;
@@ -72,7 +72,6 @@ pub use event::{
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
-pub use invisible::invisible;
 pub use language::{Language, LanguagePoints, Languages, Spoken, language_words, languages_words};
 pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
 pub use longer::Longer;
@@ -97,6 +96,7 @@ pub use seeding_rule::{RemoveWhen, SeedingRule};
 pub use size::{Per, Percent, Rate, Size, SizePer};
 pub use span::{Span, duration_words};
 pub use tag::{Tag, TagOrigin};
+pub use title::invisible;
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use title_flag::TitleFlag;
 pub use token_scope::TokenScope;

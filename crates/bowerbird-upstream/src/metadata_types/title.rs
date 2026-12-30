@@ -1,6 +1,7 @@
 //! A Title's Kind and outside ids, and the name forms a source's answer is read into.
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::metadata_types::language::Language;
 use crate::text_enum;
@@ -22,7 +23,7 @@ impl Kind {
 }
 
 /// Indexers search by these.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct ExternalIds {
     pub tmdb_id: Option<u64>,
@@ -32,7 +33,82 @@ pub struct ExternalIds {
     pub tvdb_id: Option<u64>,
 }
 
+/// [`ExternalIds`] before each is read.
+#[derive(Deserialize)]
+struct GivenIds {
+    tmdb_id: Option<u64>,
+    imdb_id: Option<String>,
+    tvdb_id: Option<u64>,
+}
+
+/// Each id is read to its one stored form or left out, whatever a remote service sent or an
+/// older build stored: a later use can put one in a path. Not `serde(from)`, which would put
+/// [`GivenIds`] in the schema.
+impl<'de> Deserialize<'de> for ExternalIds {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let given = GivenIds::deserialize(deserializer)?;
+        Ok(Self::read(
+            given.tmdb_id,
+            given.imdb_id.as_deref(),
+            given.tvdb_id,
+        ))
+    }
+}
+
+/// The largest number an id holds: ten digits. TMDB, TheTVDB and IMDb have at most eight.
+const MAX_ID: u64 = 9_999_999_999;
+
 impl ExternalIds {
+    /// The ids a remote service gave; one in no form [`number_id`] or [`imdb_id`] reads is
+    /// left out.
+    pub fn read(tmdb_id: Option<u64>, imdb: Option<&str>, tvdb_id: Option<u64>) -> Self {
+        Self {
+            tmdb_id: tmdb_id.and_then(number_id),
+            imdb_id: imdb.and_then(imdb_id),
+            tvdb_id: tvdb_id.and_then(number_id),
+        }
+    }
+
+    /// The ids a caller gave: one [`Self::read`] would leave out is refused, so a typo never
+    /// makes a Title without it.
+    pub fn checked(
+        tmdb_id: Option<u64>,
+        imdb: Option<&str>,
+        tvdb_id: Option<u64>,
+    ) -> Result<Self, String> {
+        let ids = Self::read(tmdb_id, imdb, tvdb_id);
+        let number = |name: &str| format!("{name}: a number from 1 to {MAX_ID}");
+        if ids.tmdb_id != tmdb_id {
+            return Err(number("tmdb_id"));
+        }
+        if ids.tvdb_id != tvdb_id {
+            return Err(number("tvdb_id"));
+        }
+        if ids.imdb_id.is_some() != imdb.is_some() {
+            return Err("imdb_id: an IMDb id, like tt0903747".to_owned());
+        }
+        Ok(ids)
+    }
+
+    /// [`Self::checked`], for `#[serde(deserialize_with)]` on an operation's input.
+    pub fn asked<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let GivenIds {
+            tmdb_id,
+            imdb_id,
+            tvdb_id,
+        } = GivenIds::deserialize(deserializer)?;
+        Self::checked(tmdb_id, imdb_id.as_deref(), tvdb_id).map_err(D::Error::custom)
+    }
+
+    /// [`Self::asked`] where the ids may be left out.
+    pub fn asked_if_any<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Self>, D::Error> {
+        #[derive(Deserialize)]
+        struct Asked(#[serde(deserialize_with = "ExternalIds::asked")] ExternalIds);
+        Ok(Option::<Asked>::deserialize(deserializer)?.map(|Asked(ids)| ids))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.tmdb_id.is_none() && self.imdb_id.is_none() && self.tvdb_id.is_none()
     }
@@ -58,15 +134,64 @@ impl ExternalIds {
     }
 }
 
-/// `tt` and seven or more digits. Indexers drop the prefix or the zero padding; `0` means
-/// unknown.
+/// A TMDB or TheTVDB id; `0` means unknown.
+pub fn number_id(id: u64) -> Option<u64> {
+    (1..=MAX_ID).contains(&id).then_some(id)
+}
+
+/// `tt` and seven or more digits. Read from the forms people and sites write: `tt1160419`,
+/// `1160419`, `imdb:tt1160419` and an IMDb link, in any case. Indexers drop the prefix or the
+/// zero padding; `0` means unknown.
 pub fn imdb_id(raw: &str) -> Option<String> {
-    let digits = raw.trim().trim_start_matches("tt");
+    let lower = raw.trim().to_ascii_lowercase();
+    let id = (lower.strip_prefix("imdb:").map(str::trim_start))
+        .or_else(|| imdb_link(&lower))
+        .unwrap_or(&lower);
+    let digits = id.strip_prefix("tt").unwrap_or(id);
     if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    let number: u64 = digits.parse().ok()?;
-    (number > 0).then(|| format!("tt{number:07}"))
+    let number = number_id(digits.parse().ok()?)?;
+    Some(format!("tt{number:07}"))
+}
+
+/// The id in `https://www.imdb.com/title/tt1160419/?ref_=x`.
+fn imdb_link(lower: &str) -> Option<&str> {
+    let address = (lower.strip_prefix("https://"))
+        .or_else(|| lower.strip_prefix("http://"))
+        .unwrap_or(lower);
+    let host = address.strip_prefix("www.").or(address.strip_prefix("m."));
+    let id = host.unwrap_or(address).strip_prefix("imdb.com/title/")?;
+    id.split(['/', '?', '#']).next()
+}
+
+/// The most characters a name holds.
+pub const MAX_NAME_CHARS: usize = 1_000;
+
+/// Zero-width, text-direction and other format characters.
+pub fn invisible(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+        | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+}
+
+/// A name as a person reads it: one line, with nothing that hides or turns the text around it.
+pub fn clean_name(name: &str) -> String {
+    let shown: String = (name.chars())
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| !invisible(*c))
+        .collect();
+    shown.trim().to_owned()
+}
+
+/// A Title's name as Bowerbird keeps it: [`clean_name`], cut to [`MAX_NAME_CHARS`].
+pub fn title_name(name: &str) -> String {
+    let mut name = clean_name(name);
+    if let Some((end, _)) = name.char_indices().nth(MAX_NAME_CHARS) {
+        name.truncate(end);
+        name.truncate(name.trim_end().len());
+    }
+    name
 }
 
 /// Letters and digits, lowercased, Latin letters folded to ASCII the way release names
@@ -244,7 +369,7 @@ fn ascii_spelling(c: char) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, comparable, release_spelling};
+    use super::{ExternalIds, Kind, comparable, imdb_id, release_spelling, title_name};
 
     #[test]
     fn series_is_refused_naming_show() {
@@ -261,6 +386,54 @@ mod tests {
     fn the_removed_kinds_are_refused() {
         assert!(serde_json::from_str::<Kind>(r#""daily_show""#).is_err());
         assert!("anime".parse::<Kind>().is_err());
+    }
+
+    #[test]
+    fn an_imdb_id_reads_from_its_common_forms_to_one() {
+        for (raw, id) in [
+            ("tt1160419", Some("tt1160419")),
+            ("1160419", Some("tt1160419")),
+            (" TT1160419\n", Some("tt1160419")),
+            ("imdb: tt1160419", Some("tt1160419")),
+            ("42", Some("tt0000042")),
+            ("tt0000000042", Some("tt0000042")),
+            ("9999999999", Some("tt9999999999")),
+            (
+                "https://www.imdb.com/title/tt1160419/?ref_=x",
+                Some("tt1160419"),
+            ),
+            ("m.imdb.com/title/tt1160419#a", Some("tt1160419")),
+            ("10000000000", None),
+            ("99999999999999999999999", None),
+            ("", None),
+            ("tt", None),
+            ("0", None),
+            ("tttt42", None),
+            ("tt-42", None),
+            ("tt４２", None),
+            ("tt42/../x", None),
+            ("https://example.com/title/tt42", None),
+        ] {
+            assert_eq!(imdb_id(raw).as_deref(), id, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn a_stored_or_sent_id_that_is_none_reads_as_absent() {
+        let read = |ids: &str| serde_json::from_str::<ExternalIds>(ids).unwrap();
+        let ids = read(r#"{"tmdb_id": 0, "imdb_id": "../x", "tvdb_id": 7}"#);
+        assert_eq!(ids, ExternalIds::read(None, None, Some(7)));
+        let ids = read(r#"{"tmdb_id": 10000000000, "imdb_id": "42", "more": 1}"#);
+        assert_eq!(ids, ExternalIds::read(None, Some("tt0000042"), None));
+        assert!(read("{}").is_empty());
+    }
+
+    #[test]
+    fn a_long_name_is_cut_on_a_character_and_ends_in_no_space() {
+        assert_eq!(title_name(&"é".repeat(1_001)), "é".repeat(1_000));
+        let spaced = format!("{} b", "a".repeat(999));
+        assert_eq!(title_name(&spaced), "a".repeat(999));
+        assert_eq!(title_name("\u{202e}A\r\nB\u{feff} "), "A  B");
     }
 
     #[test]

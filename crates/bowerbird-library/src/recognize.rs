@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use bowerbird_core::confined;
 use bowerbird_core::plugin::{Container, ContainerReader, Picture, ReadFailure};
+use bowerbird_core::title::{imdb_id, number_id};
 use bowerbird_core::{LibraryPath, Resolution};
 use regex::Regex;
 
@@ -147,11 +148,11 @@ fn nfo_beside(media_path: &Path, video: &Path, in_folder: bool) -> Clues {
 /// from Kodi's `<movie>` XML.
 pub(crate) fn parse_nfo(text: &str) -> Clues {
     let mut clues = Clues::default();
-    clues.ids.imdb_id = IMDB.captures(text).map(|c| c[1].to_owned());
+    clues.ids.imdb_id = IMDB.captures(text).and_then(|c| imdb_id(&c[1]));
     clues.ids.tmdb_id = TMDB.captures(text).and_then(|c| {
         (1..=3)
             .find_map(|group| c.get(group))
-            .and_then(|m| m.as_str().parse().ok())
+            .and_then(|m| number_id(m.as_str().parse().ok()?))
     });
     clues.title = TITLE.captures(text).map(|c| c[1].to_owned());
     clues.year = YEAR.captures(text).and_then(|c| c[1].parse().ok());

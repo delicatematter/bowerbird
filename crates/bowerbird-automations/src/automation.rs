@@ -82,7 +82,7 @@ pub struct Automation {
     pub webhook: Option<Webhook>,
     /// Rhai with `fn run(event)`, which answers a list of actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(example = "fn run(event) { [tag_add(\"family\")] }")]
+    #[schemars(example = "fn run(event) { [tag_add(\"family\")] }", extend("x-code" = true))]
     pub code: Option<String>,
 }
 

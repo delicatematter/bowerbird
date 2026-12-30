@@ -396,10 +396,7 @@ impl SearchResult {
             aliases: aliases(&self.title, self.original_title),
             name: self.title,
             year: self.release_date.as_deref().and_then(year),
-            ids: ExternalIds {
-                tmdb_id: Some(self.id),
-                ..ExternalIds::default()
-            },
+            ids: ExternalIds::read(Some(self.id), None, None),
             poster: non_empty(self.poster_path),
             network: None,
             votes: self.vote_count,
@@ -433,6 +430,7 @@ impl Movie {
             .external_ids
             .and_then(|ids| non_empty(ids.imdb_id))
             .or_else(|| non_empty(self.imdb_id));
+        let ids = ExternalIds::read(Some(self.id), imdb_id.as_deref(), None);
         let alternative = self.alternative_titles.unwrap_or_default();
         let language_names = tagged_names(
             &self.title,
@@ -457,17 +455,7 @@ impl Movie {
             original_name,
             language_names,
             overview: non_empty(self.overview),
-            ..film(
-                self.title,
-                aliases,
-                ExternalIds {
-                    tmdb_id: Some(self.id),
-                    imdb_id,
-                    tvdb_id: None,
-                },
-                dates,
-                non_empty(self.poster_path),
-            )
+            ..film(self.title, aliases, ids, dates, non_empty(self.poster_path))
         };
         if let Some(film) = metadata.parts.first_mut() {
             film.running_minutes = running_minutes;
@@ -485,10 +473,7 @@ impl ShowResult {
             aliases: aliases(&self.name, self.original_name),
             name: self.name,
             year: self.first_air_date.as_deref().and_then(year),
-            ids: ExternalIds {
-                tmdb_id: Some(self.id),
-                ..ExternalIds::default()
-            },
+            ids: ExternalIds::read(Some(self.id), None, None),
             poster: non_empty(self.poster_path),
             network: None,
             votes: self.vote_count,
@@ -556,11 +541,11 @@ impl Show {
             language_names,
             name: self.name,
             year: self.first_air_date.as_deref().and_then(year),
-            ids: ExternalIds {
-                tmdb_id: Some(self.id),
-                tvdb_id: external.as_ref().and_then(|ids| ids.tvdb_id),
-                imdb_id: external.and_then(|ids| non_empty(ids.imdb_id)),
-            },
+            ids: ExternalIds::read(
+                Some(self.id),
+                external.as_ref().and_then(|ids| ids.imdb_id.as_deref()),
+                external.as_ref().and_then(|ids| ids.tvdb_id),
+            ),
             parts,
             poster: non_empty(self.poster_path),
             status,

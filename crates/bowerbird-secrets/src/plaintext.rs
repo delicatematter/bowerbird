@@ -20,6 +20,19 @@ impl Plaintext {
         Self(Zeroizing::new(value))
     }
 
+    /// A value as it is entered: line breaks and trailing spaces are dropped, since a copy
+    /// brings them and no key or password holds one. Any other control character is refused.
+    pub fn entered(value: String) -> Result<Self, NotOneLine> {
+        let mut value = Zeroizing::new(value);
+        value.retain(|c| !matches!(c, '\n' | '\r'));
+        let kept = value.trim_end().len();
+        value.truncate(kept);
+        if value.contains(char::is_control) {
+            return Err(NotOneLine);
+        }
+        Ok(Self(value))
+    }
+
     pub fn expose(&self) -> &str {
         &self.0
     }
@@ -28,6 +41,11 @@ impl Plaintext {
         self.0.is_empty()
     }
 }
+
+/// An entered value holds a control character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a secret holds no control characters")]
+pub struct NotOneLine;
 
 impl fmt::Debug for Plaintext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -39,9 +57,9 @@ impl fmt::Debug for Plaintext {
 impl<'de> Deserialize<'de> for Plaintext {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         // serde's own error would quote a value sent as a number.
-        String::deserialize(deserializer)
-            .map(Self::new)
-            .map_err(|_| D::Error::custom("a secret's value is a string"))
+        let value = String::deserialize(deserializer)
+            .map_err(|_| D::Error::custom("a secret's value is a string"))?;
+        Self::entered(value).map_err(D::Error::custom)
     }
 }
 
@@ -62,6 +80,9 @@ impl JsonSchema for Plaintext {
 
 #[cfg(test)]
 mod tests {
+    use serde::de::IntoDeserializer as _;
+    use serde::de::value::{self, StrDeserializer};
+
     use super::*;
 
     #[test]
@@ -69,5 +90,31 @@ mod tests {
         let value = Plaintext::new("hunter2\r\n".to_owned());
         assert_eq!(value.expose(), "hunter2");
         assert_eq!(format!("{value:?}"), "Plaintext(..)");
+    }
+
+    #[test]
+    fn an_entered_value_loses_line_breaks_and_trailing_spaces_only() {
+        for (entered, kept) in [
+            ("key", Some("key")),
+            ("key \r\n", Some("key")),
+            ("key\n  \n", Some("key")),
+            ("first half\r\nsecond", Some("first halfsecond")),
+            (" pass word", Some(" pass word")),
+            ("\n", Some("")),
+            ("key\0", None),
+            ("a\tb", None),
+            ("\u{1b}key", None),
+        ] {
+            let text: StrDeserializer<'_, value::Error> = entered.into_deserializer();
+            let value = Plaintext::deserialize(text);
+            assert_eq!(
+                value.as_ref().ok().map(Plaintext::expose),
+                kept,
+                "{entered:?}"
+            );
+            if let Err(error) = value {
+                assert!(!error.to_string().contains("key"), "{error}");
+            }
+        }
     }
 }

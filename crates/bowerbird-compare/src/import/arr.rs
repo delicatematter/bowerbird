@@ -14,6 +14,7 @@ use bowerbird_core::{
 use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body, refuses_the_key,
 };
+use bowerbird_secrets::Plaintext;
 use futures::{Stream, StreamExt};
 use reqwest::{Method, StatusCode, Url};
 use schemars::JsonSchema;
@@ -42,13 +43,19 @@ const GRABBED: (u8, &str) = (1, "grabbed");
 const IMPORTED: (u8, &str) = (3, "downloadFolderImported");
 
 /// Never stored.
-#[derive(Clone, Default, Deserialize, JsonSchema)]
+#[derive(Clone, Deserialize, JsonSchema)]
 #[serde(transparent)]
-pub struct ApiKey(String);
+pub struct ApiKey(Plaintext);
+
+impl Default for ApiKey {
+    fn default() -> Self {
+        Self::new(String::new())
+    }
+}
 
 impl ApiKey {
     pub fn new(key: String) -> Self {
-        Self(key)
+        Self(Plaintext::new(key))
     }
 }
 
@@ -173,7 +180,7 @@ impl Arr {
             return Err(refused(error.message));
         }
         let url = Url::parse(given).map_err(|_| refused("not an address".to_owned()))?;
-        if access.api_key.0.trim().is_empty() {
+        if access.api_key.0.expose().trim().is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
                 format!("{}_api_key: required", source.as_str()),
@@ -408,7 +415,7 @@ impl Arr {
         let request = self
             .http
             .request(Method::GET, url.as_str())
-            .header("X-Api-Key", &self.api_key.0);
+            .header("X-Api-Key", self.api_key.0.expose());
         let key = RateLimitKey::Import(self.source.display_name());
         let response = self.http.send_limited(&key, request).await?;
         let status = response.status();
@@ -468,11 +475,7 @@ fn film(movie: Movie, tags: Vec<String>, grabs: &mut Grabs) -> SourceItem {
         kind: Kind::Film,
         name: movie.title,
         year: year(movie.year),
-        ids: ExternalIds {
-            tmdb_id: movie.tmdb_id.filter(|id| *id > 0),
-            imdb_id: imdb(movie.imdb_id),
-            tvdb_id: None,
-        },
+        ids: ExternalIds::read(movie.tmdb_id, movie.imdb_id.as_deref(), None),
         monitored: movie.monitored,
         show: None,
         files,
@@ -562,11 +565,7 @@ fn show(
         kind: Kind::Show,
         name: series.title,
         year: year(series.year),
-        ids: ExternalIds {
-            tmdb_id: series.tmdb_id.filter(|id| *id > 0),
-            imdb_id: imdb(series.imdb_id),
-            tvdb_id: series.tvdb_id.filter(|id| *id > 0),
-        },
+        ids: ExternalIds::read(series.tmdb_id, series.imdb_id.as_deref(), series.tvdb_id),
         monitored: series.monitored,
         show: Some(ShowMonitoring {
             seasons,
@@ -593,11 +592,6 @@ fn year(year: Option<u32>) -> Option<u16> {
 
 fn folder(path: Option<String>) -> Option<PathBuf> {
     path.filter(|path| !path.is_empty()).map(PathBuf::from)
-}
-
-/// They send `""` for none.
-fn imdb(id: Option<String>) -> Option<String> {
-    id.filter(|id| id.starts_with("tt"))
 }
 
 #[derive(Deserialize)]
@@ -813,7 +807,7 @@ mod tests {
         let http = HttpClient::new().unwrap();
         let key = RateLimitKey::Import(source.display_name());
         http.set_rate_limit(&key, Some(crate::import::operations::RATE_LIMIT));
-        let api_key = ApiKey("hand-written".into());
+        let api_key = ApiKey::new("hand-written".into());
         Arr::new(source, ArrAccess { url, api_key }, http).unwrap()
     }
 

@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use bowerbird_core::path_mapping;
 use serde::Deserialize;
 
 /// Of `app/preferences`, only these: it holds passwords too.
@@ -61,7 +62,7 @@ impl Preferences {
             .filter(|path| !path.as_os_str().is_empty());
         match (own, name.rsplit_once('/')) {
             // A Windows folder, which `join` here takes for a relative one.
-            (Some(own), _) if on_windows(own) => own.to_owned(),
+            (Some(own), _) if path_mapping::is_windows(own) => own.to_owned(),
             (Some(own), _) => self.save_path.join(own),
             (None, Some((parent, leaf))) if self.use_subcategories => {
                 self.category_folder(categories, parent).join(leaf)
@@ -69,13 +70,6 @@ impl Preferences {
             (None, _) => self.save_path.join(Path::new(name)),
         }
     }
-}
-
-/// `C:\\…`, `C:/…` or `\\\\server\\…`.
-fn on_windows(path: &Path) -> bool {
-    let path = path.as_os_str().as_encoded_bytes();
-    path.starts_with(b"\\\\")
-        || matches!(path, [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
 }
 
 #[cfg(test)]

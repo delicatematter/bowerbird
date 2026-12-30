@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bowerbird_core::title::imdb_id;
+use bowerbird_core::title::{imdb_id, is_plain_id, number_id};
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{ExternalIds, Kind};
 use bowerbird_http::{
@@ -226,7 +226,7 @@ impl Readers {
                     return Ok(None);
                 };
                 let mut ids = ids_of(&entry.guids);
-                if ids.is_empty() {
+                if ids.is_empty() && is_plain_id(&entry.rating_key) {
                     ids = self.plex_ids(token, &entry.rating_key).await?;
                 }
                 Ok(Some(Entry {
@@ -412,9 +412,9 @@ fn ids_of(guids: &[Guid]) -> ExternalIds {
     let mut ids = ExternalIds::default();
     for guid in guids {
         match guid.id.split_once("://") {
-            Some(("tmdb", id)) => ids.tmdb_id = id.parse().ok(),
+            Some(("tmdb", id)) => ids.tmdb_id = id.parse().ok().and_then(number_id),
             Some(("imdb", id)) => ids.imdb_id = imdb_id(id),
-            Some(("tvdb", id)) => ids.tvdb_id = id.parse().ok(),
+            Some(("tvdb", id)) => ids.tvdb_id = id.parse().ok().and_then(number_id),
             _ => {}
         }
     }
@@ -456,11 +456,7 @@ impl TraktEntry {
             kind,
             name: title.title.unwrap_or_default(),
             year: title.year,
-            ids: ExternalIds {
-                tmdb_id: title.ids.tmdb.filter(|id| *id > 0),
-                imdb_id: title.ids.imdb.as_deref().and_then(imdb_id),
-                tvdb_id: title.ids.tvdb.filter(|id| *id > 0),
-            },
+            ids: ExternalIds::read(title.ids.tmdb, title.ids.imdb.as_deref(), title.ids.tvdb),
         })
     }
 }
@@ -487,11 +483,11 @@ fn entry_at_address(entry: &Map<String, Value>) -> Option<Entry> {
     };
     let tmdb_id = number(&["tmdb_id", "tmdbid", "tmdb"]);
     let own_id = number(&["id"]);
-    let ids = ExternalIds {
-        tmdb_id: tmdb_id.or(own_id),
-        imdb_id: text(&["imdb_id", "imdbid", "imdb"]).and_then(imdb_id),
-        tvdb_id: number(&["tvdb_id", "tvdbid", "tvdb"]),
-    };
+    let ids = ExternalIds::read(
+        tmdb_id.or(own_id),
+        text(&["imdb_id", "imdbid", "imdb"]),
+        number(&["tvdb_id", "tvdbid", "tvdb"]),
+    );
     let kind = match text(&["mediatype", "media_type", "type"]) {
         Some(word) => kind_of(word)?,
         None if own_id.is_some() => Kind::Film,

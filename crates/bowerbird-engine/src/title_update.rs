@@ -42,7 +42,7 @@ pub struct TitleUpdateInput {
     pub plan: bool,
     /// The entry to match it to, by one id from metadata_search or match_attempt_list. Its files
     /// stay on the parts of the same season and number.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "ExternalIds::asked_if_any")]
     pub match_ids: Option<ExternalIds>,
     /// They stay through every refresh, and can change which media path new files go to.
     /// Refused over 40 characters.
@@ -495,13 +495,6 @@ impl Engine {
         let Some(ids) = &input.match_ids else {
             return Ok(None);
         };
-        let ids = ExternalIds {
-            imdb_id: ids
-                .imdb_id
-                .as_deref()
-                .and_then(bowerbird_core::title::imdb_id),
-            ..ids.clone()
-        };
         let id = input.title_id.clone();
         let (title, places) = (self.inner.store)
             .call(move |c| {
@@ -513,7 +506,7 @@ impl Engine {
             })
             .await?;
         let source = self.inner.plugins.metadata_source.as_ref();
-        let metadata = source.lookup(title.kind, &ids).await?;
+        let metadata = source.lookup(title.kind, ids).await?;
         let store = &self.inner.store;
         let metadata =
             bowerbird_metadata::with_tmdb_specials(source, store, &title.id, metadata).await?;

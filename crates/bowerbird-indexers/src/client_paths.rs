@@ -4,20 +4,23 @@
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
+use bowerbird_core::path_mapping::OtherSide;
 use bowerbird_core::plugin::{ClientState, DownloadFile, DownloadFiles, SourcePath};
-use bowerbird_core::{ErrorKind, OperationError, path_mapping};
+use bowerbird_core::{ErrorKind, OperationError, ValidationError, path_mapping};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Why a download folder cannot be used.
 pub const NOT_MAPPED: &str = "No path mapping gives this folder to the download client";
 
+const CLIENT_EXAMPLE: &str = "/downloads";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["path_in_client", "path_in_bowerbird"]))]
 pub struct PathMapping {
     /// A path as the download client shows it, like `/downloads`.
-    #[schemars(example = "/downloads")]
+    #[schemars(example = CLIENT_EXAMPLE)]
     pub path_in_client: PathBuf,
     /// That path as Bowerbird sees it, like `/data/torrents`.
     #[schemars(example = "/data/downloads")]
@@ -44,6 +47,22 @@ fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
             path_mapping::map_prefix(&mapping.path_in_client, &mapping.path_in_bowerbird, path)
         })
         .unwrap_or_else(|| path.to_owned())
+}
+
+/// What is wrong with the `path_mappings` of the client whose settings are `section`.
+pub(crate) fn refused(section: &str, mappings: &[PathMapping]) -> Vec<ValidationError> {
+    let sides = (mappings.iter()).map(|one| {
+        (
+            one.path_in_bowerbird.as_path(),
+            one.path_in_client.as_path(),
+        )
+    });
+    let client = OtherSide {
+        key: "path_in_client",
+        example: CLIENT_EXAMPLE,
+        on_windows: true,
+    };
+    path_mapping::refused(&format!("{section}.path_mappings"), sides, &client)
 }
 
 /// One client's path mappings, with the names its errors use.

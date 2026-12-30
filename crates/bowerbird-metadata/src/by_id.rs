@@ -1,6 +1,7 @@
 //! A search typed as one external id, or a TheTVDB link by slug:
 //! `metadata_search` answers that Title alone, never a search by name.
 
+use bowerbird_core::title::number_id;
 use bowerbird_core::{ExternalIds, Kind};
 
 /// An id read from search text.
@@ -109,7 +110,7 @@ fn number(text: &str) -> Option<u64> {
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    text.parse().ok().filter(|id| *id > 0)
+    text.parse().ok().and_then(number_id)
 }
 
 /// TheTVDB's slugs are lowercase letters, digits and `-`: `1883` and `9-1-1` too.

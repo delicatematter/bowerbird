@@ -259,7 +259,7 @@ pub struct TitleListReleasesInput {
     /// For one not added.
     #[serde(default)]
     pub kind: Option<Kind>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "ExternalIds::asked")]
     pub ids: ExternalIds,
     /// The profile it would be added with.
     #[serde(default)]

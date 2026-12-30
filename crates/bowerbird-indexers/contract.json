@@ -969,7 +969,8 @@
         "type": "array"
       },
       "source": {
-        "type": "string"
+        "type": "string",
+        "x-code": true
       },
       "url": {
         "type": [

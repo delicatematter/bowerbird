@@ -81,6 +81,14 @@ pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
         };
         let segments: Vec<&str> = call.path.split('/').collect();
         match segments.as_slice() {
+            ["", "movie", "700002"] => Answer::Made(
+                axum::Json(json!({
+                    "id": 700002, "title": "a".repeat(1_001),
+                    "original_title": "Velvet\nQuarry", "original_language": "hu",
+                    "imdb_id": "../x",
+                }))
+                .into_response(),
+            ),
             ["", "movie", id] => recorded(format!("movie_{id}.json")),
             ["", "find", id] => recorded(format!("find_{id}.json")),
             // The made-up TheTVDB show 900001, whose special S00E01 is S00E02 here.
