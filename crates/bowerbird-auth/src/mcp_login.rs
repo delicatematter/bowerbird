@@ -386,16 +386,9 @@ fn agent_name(given: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
-        .filter(|c| !c.is_control() && !invisible(*c))
+        .filter(|c| !c.is_control() && !bowerbird_core::invisible(*c))
         .collect();
     display_name_cut(&shown).trim_end().to_owned()
-}
-
-/// Zero-width, text-direction and other format characters.
-fn invisible(c: char) -> bool {
-    matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
-        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
-        | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// A Client ID Metadata Document's address: https with a path, on the public internet. On

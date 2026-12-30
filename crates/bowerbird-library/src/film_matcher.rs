@@ -190,7 +190,7 @@ pub fn is_main_video(path: &Path) -> bool {
     is_video(path) && !is_extra(path)
 }
 
-fn is_video(path: &Path) -> bool {
+pub(crate) fn is_video(path: &Path) -> bool {
     let extension = path.extension().and_then(|e| e.to_str());
     extension.is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }

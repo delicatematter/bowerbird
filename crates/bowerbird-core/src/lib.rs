@@ -14,6 +14,7 @@ pub mod fake;
 mod frequency;
 pub mod id;
 mod incomplete;
+mod invisible;
 pub mod language;
 pub mod library;
 mod longer;
@@ -68,6 +69,7 @@ pub use event::{
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
+pub use invisible::invisible;
 pub use language::{Language, LanguagePoints, Languages, Spoken, language_words, languages_words};
 pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
 pub use longer::Longer;

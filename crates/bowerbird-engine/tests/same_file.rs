@@ -26,14 +26,19 @@ const HELD: u64 = 10_000_000_000;
 const PATH: &str = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
 const QUALITY: &str = r#"{"source":null,"resolution":"1080p","modifier":null}"#;
 
-/// A torrent of videos as long as `videos` and a .nfo.
+/// A torrent of videos as long as `videos` and a .nfo; of an archive alone with none.
 fn torrent(videos: &[u64]) -> TorrentFile {
+    let other = if videos.is_empty() {
+        "film.rar"
+    } else {
+        "film.nfo"
+    };
     let videos: String = (videos.iter().enumerate())
         .map(|(n, video)| format!("d6:lengthi{video}e4:pathl5:{n}.mkvee"))
         .collect();
     TorrentFile(
         format!(
-            "d4:infod5:filesl{videos}d6:lengthi5000e4:pathl8:film.nfoee\
+            "d4:infod5:filesl{videos}d6:lengthi5000e4:pathl8:{other}ee\
              e4:name4:Film12:piece lengthi16384e6:pieces20:{}ee",
             "0".repeat(20)
         )
@@ -212,7 +217,7 @@ async fn the_tuner_judges_a_release_with_a_tracker_id_by_the_list_kept_for_it() 
     let got = rig.call("title_read", input).await;
     assert_eq!(
         got["file_lists"],
-        json!([{"release_id": release_id, "files": [{"path": "Film/film.nfo", "bytes": 5000}]}])
+        json!([{"release_id": release_id, "files": [{"path": "Film/film.rar", "bytes": 5000}]}])
     );
     let ranked = rig
         .call("release_rank", json!({ "title_id": title_id }))

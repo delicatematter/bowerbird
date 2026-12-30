@@ -1920,6 +1920,40 @@ fn a_link_or_name_past_its_limits_is_dropped() {
     );
 }
 
+/// A name is one line of what a person sees; one with nothing to see is dropped.
+#[test]
+fn a_name_loses_its_control_and_invisible_characters() {
+    let indexer = IndexerId::new("x");
+    let hosts = Hosts::new(["tracker.example".to_owned()]);
+    let contract = Contract {
+        indexer_id: &indexer,
+        access: &Access::default(),
+        hosts: &hosts,
+        plain_params: &[],
+        added_dub: None,
+        feed: false,
+        counted: false,
+    };
+    for (given, kept) in [
+        ("Heron.2020.1080p-GROUP", Some("Heron.2020.1080p-GROUP")),
+        ("Heron\n2020\t1080p", Some("Heron 2020 1080p")),
+        ("He\u{200b}ron\u{202e}.2020\u{feff}", Some("Heron.2020")),
+        ("\u{1b}Амели\u{ad} 2001 é", Some("Амели 2001 é")),
+        ("\u{200b}\u{7}", None),
+    ] {
+        let checked = contract.check(vec![Listing {
+            name: Some(given.to_owned()),
+            link: Some("https://tracker.example/1".to_owned()),
+            ..Listing::default()
+        }]);
+        let name = checked
+            .releases
+            .first()
+            .map(|release| release.name.as_str());
+        assert_eq!(name, kept, "{given:?}");
+    }
+}
+
 /// A key under a name the Adapter's `plain_params` lacks is never stored; the drop
 /// shows it as a marker of its name.
 #[test]

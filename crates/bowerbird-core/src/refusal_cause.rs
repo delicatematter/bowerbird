@@ -28,6 +28,8 @@ text_enum! {
         /// No video in it matched the Part, the episode came in numbered pieces, or only
         /// one disc of the film or episode came.
         NoVideo = "no_video",
+        /// Its file list holds a program, or neither a video nor an archive.
+        NotMedia = "not_media",
         /// Its video's name says another episode or show.
         WrongVideo = "wrong_video",
         /// Every audio track of its video states a language, and none is taken.

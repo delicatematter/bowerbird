@@ -128,7 +128,7 @@ Otherwise the job places the rest, and its `processor` step lists what it left a
 | a replacement of another length | samples, unreadable archives, no video at all |
 
 **Over:** a switch for every refusal after download.
-**Because:** nobody wants another episode, a silent film, a language they did not ask for, or extras in a film's place. The sample check picks which file of a download is the film; with it off the largest video still wins, so a switch changes nothing worth having. A download with no readable video has nothing to place either way. There is no check for executables: only videos are placed, so one is never taken.
+**Because:** nobody wants another episode, a silent film, a language they did not ask for, or extras in a film's place. The sample check picks which file of a download is the film; with it off the largest video still wins, so a switch changes nothing worth having. A download with no readable video has nothing to place either way. Programs are refused [by the file list](downloads.md#a-file-list-that-is-no-releases-refuses-it), before the download.
 **Revisit if:** people need one of the always-on checks off.
 
 ### A container Bowerbird does not read is refused by default

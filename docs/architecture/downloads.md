@@ -33,6 +33,12 @@ Three questions settle most cases:
 **Over:** reading the trackers of every download; asking from `download_list` or the live read.
 **Because:** another release would meet the same disk, and a download may go on from other peers after a tracker failed. Asked in the poll, it is one call per stuck download, however many pages are open. A tracker's URL carries the passkey, so only its message is passed on.
 
+### A file list that is no release's refuses it
+**Chose:** a torrent that lists a program, or neither a video nor an archive, is refused as `not_media` (`may_hold_media`). A torrent file is read before the add. For a magnet, the job asks the client for the files each round until it knows them. One still running is removed at once, unless its tracker makes it finish. A complete one follows its tracker's rule like any other.
+**Over:** letting it download, since only videos are placed; the client's own list of excluded names.
+**Because:** a program was downloaded and then shared with others from the user's client. The types are a fixed list of what runs when opened. `.jar` is not on it, since Blu-ray menus hold some, nor `.com`, since a site's text file can end so.
+**Revisit if:** a good release is refused for a file on the list.
+
 ### A media path names its own download folder
 **Chose:** a required `download_folder` on the media path, as Bowerbird sees it. The path mappings turn it into the save path. A folder no mapping covers, or none, holds the download back and refuses no release. The media path is chosen before the add as at placement, by [`media_path_choice::choose`](../../crates/bowerbird-library/src/media_path_choice.rs).
 **Over:** the client's own default folder, which can change or lie inside the library without a save here; a category or a save path per kind.
@@ -153,7 +159,7 @@ A download missing from the answer is gone. The exception is one just added that
 
 | Cause | Result |
 |---|---|
-| **The release.** The client cannot read it, or holds it outside the category. It vanished. It came out under a quarter of its listed size. It held no video for a part, or one named for another episode or show. A processor or `verify` refused the file. It was stuck. | The release is refused and the next is tried. |
+| **The release.** Its file list holds a program or no video. The client cannot read it, or holds it outside the category. It vanished. It came out under a quarter of its listed size. It held no video for a part, or one named for another episode or show. A processor or `verify` refused the file. It was stuck. | The release is refused and the next is tried. |
 | **The title or the disk.** A naming, placer, guard or processor error. | The job ends and nothing is refused. The part is `missing` again, or keeps its file, and waits for a feed or an ask. |
 | **The client.** No answer, a refused login, an add it would not take though it read the file, or a download it stopped on its own error: a full disk, a save path it cannot write, files gone. | The job waits, the client's warning says why, and work goes on once the client does. Nothing is refused. |
 | **Another client is chosen, or it has another address.** The download is still in the one before. | The job removes it there if it is in progress, lets go of it and fetches the same release again. Nothing is refused. With no client set, it waits for one. A plan of the save says what is removed, what stays and what is finished but not placed (`left_behind` of `settings_save`), and the page asks. |

@@ -175,6 +175,8 @@ pub(crate) struct Inner {
     pub(crate) webhooks_queued: bowerbird_core::store::Kept<(), ()>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
+    /// Each running Job's Download whose file list was read and may hold media.
+    lists_read: Mutex<HashMap<JobId, ClientDownloadId>>,
     pub(crate) judged_library: crate::judged_library::KeptLibrary,
     pub(crate) stored_parts: bowerbird_core::store::Kept<(), want::StoredParts>,
     pub(crate) on_disk: bowerbird_core::store::Kept<(), media_file::OnDisk>,
@@ -566,6 +568,8 @@ struct Refusing {
     /// The refused video against the held file, for a cause one of its facts decides.
     /// Boxed: large, and most Refusings have none.
     compared: Option<Box<FileComparison>>,
+    /// Its Download still runs: removed at once, whatever the cause says of a complete one.
+    unfinished: bool,
 }
 
 /// What a season pack's file list does to its Job ([`Engine::file_list`]).
@@ -804,6 +808,7 @@ impl Engine {
                 settled: Default::default(),
                 warned_no_media_path: Default::default(),
                 watches: Mutex::default(),
+                lists_read: Mutex::default(),
                 judged_from: Mutex::default(),
                 stuck: Mutex::default(),
                 given_up: Mutex::default(),
@@ -1894,6 +1899,7 @@ impl Engine {
         let running = self.inner.store.call(|c| job::running(c)).await?;
         let runs = |id: &JobId| running.iter().any(|row| row.job.id == *id);
         self.inner.watches.lock().await.retain(|id, _| runs(id));
+        self.inner.lists_read.lock().await.retain(|id, _| runs(id));
         self.inner.judged_from.lock().await.retain(|id, _| runs(id));
         self.searches().retain(|id, work| {
             if !runs(id) {
@@ -6002,6 +6008,12 @@ impl Engine {
             Ok(FetchedLink::Magnet(_)) => self.kept_file_list(title, release).await?,
             _ => read_now,
         };
+        if let Some(files) = &listed
+            && let Some(refusing) = not_media(held, files)
+        {
+            self.indexer_worked(indexer_id, Worked::Link, now).await;
+            return self.refuse(job, title, held, release, refusing).await;
+        }
         let holds_others = match listed {
             Some(files) => match self
                 .file_list(job, title, held, release, &files, now)
@@ -6318,6 +6330,9 @@ impl Engine {
                             .await;
                     }
                 };
+                if let Some(refusing) = not_media(held, &files) {
+                    return self.refuse(job, title, held, release, refusing).await;
+                }
                 match short_of(release, &files) {
                     Some(reason) => (RefusalCause::Short, reason),
                     None => {
@@ -6383,6 +6398,11 @@ impl Engine {
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => {
                 let must_finish = self.must_finish(release, &status.figures);
                 if must_finish.is_none()
+                    && let Some(refusing) = self.running_not_media(running, held, id).await
+                {
+                    return self.refuse(job, title, held, release, refusing).await;
+                }
+                if must_finish.is_none()
                     && let Some(stuck) = stuck.filter(|stuck| stuck.up)
                     && self.inner.given_up.lock().await.contains_key(id)
                 {
@@ -6410,6 +6430,36 @@ impl Engine {
         };
         self.refuse_all(job, title, held, release, Stage::Fetch, reason)
             .await
+    }
+
+    /// [`not_media`] of a running Download whose torrent file was not read before it was added.
+    /// Asks the client each round until it knows the files.
+    async fn running_not_media(
+        &self,
+        running: &JobRow,
+        held: &[Part],
+        id: &ClientDownloadId,
+    ) -> Option<Refusing> {
+        let job_id = &running.job.id;
+        if running.listed.as_ref() == Some(id)
+            || self.inner.lists_read.lock().await.get(job_id) == Some(id)
+        {
+            return None;
+        }
+        // A client that does not answer is asked again next round.
+        let files = self.files(Stage::Fetch, id).await.ok()??.files;
+        if files.is_empty() {
+            return None;
+        }
+        let refusing = not_media(held, &files);
+        if refusing.is_none() {
+            let mut read = self.inner.lists_read.lock().await;
+            read.insert(job_id.clone(), id.clone());
+        }
+        refusing.map(|refusing| Refusing {
+            unfinished: true,
+            ..refusing
+        })
     }
 
     /// The share its Tracker makes the Download of `release` finish from, once past it.
@@ -7106,7 +7156,10 @@ impl Engine {
         if let Some(id) = &job.client_download_id {
             self.inner.stuck.lock().await.remove(id);
         }
-        let removed = (self.let_go_refused(job, release, cause, Stage::Fetch).await)
+        let complete = seeding::complete_when_refused(cause);
+        let removed = (self
+            .let_go_refused(job, release, complete, Stage::Fetch)
+            .await)
             .unwrap_or_else(|error| left_in_client(Stage::Fetch, job, release, &error));
         let mut steps: Vec<NewStepResult> = removed.step.into_iter().collect();
         let with = format!("with {}: {reason}", best.release.name);
@@ -7198,6 +7251,7 @@ impl Engine {
             placed,
             incomplete,
             compared,
+            unfinished,
         } = refusing;
         let warning = incomplete.map(|(file, why)| {
             let found = why.words();
@@ -7218,7 +7272,8 @@ impl Engine {
         });
         let mut seed_out = None;
         if placed.is_none() {
-            let let_go = match self.let_go_refused(job, release, cause, stage).await {
+            let complete = !unfinished && seeding::complete_when_refused(cause);
+            let let_go = match self.let_go_refused(job, release, complete, stage).await {
                 Ok(let_go) => let_go,
                 Err(error) => left_in_client(stage, job, release, &error),
             };
@@ -7302,7 +7357,7 @@ impl Engine {
         &self,
         job: &Job,
         release: &Release,
-        cause: RefusalCause,
+        complete: bool,
         stage: Stage,
     ) -> Result<LetGo, OperationError> {
         self.inner.watches.lock().await.remove(&job.id);
@@ -7312,7 +7367,6 @@ impl Engine {
                 seed_out: None,
             });
         };
-        let complete = seeding::complete_when_refused(cause);
         self.let_go(&job.id, id, Some(release), complete, stage)
             .await
     }
@@ -7428,14 +7482,14 @@ impl Engine {
         if let Some(id) = &cancel.client_download_id {
             self.inner.stuck.lock().await.remove(id);
         }
-        let removed =
-            match (self.let_go_refused(job, release, RefusalCause::Canceled, Stage::Fetch)).await {
-                Ok(removed) => removed,
-                Err(error) => {
-                    tracing::warn!(%error, "download client unavailable; retrying");
-                    return None;
-                }
-            };
+        // Not complete: removed at once, unless another hold remains.
+        let removed = match (self.let_go_refused(job, release, false, Stage::Fetch)).await {
+            Ok(removed) => removed,
+            Err(error) => {
+                tracing::warn!(%error, "download client unavailable; retrying");
+                return None;
+            }
+        };
         let wanted: Vec<PartId> = held
             .iter()
             .filter(|part| part.state != PartState::Skipped)
@@ -7537,10 +7591,9 @@ impl Engine {
         if let Some(id) = &cancel.client_download_id {
             self.inner.stuck.lock().await.remove(id);
         }
-        // `complete_when_refused(Canceled)` is false: removed at once, unless another hold
-        // remains.
         let cause = RefusalCause::Canceled;
-        let let_go = match self.let_go_refused(job, release, cause, job.stage).await {
+        // Not complete: removed at once, unless another hold remains.
+        let let_go = match self.let_go_refused(job, release, false, job.stage).await {
             Ok(let_go) => let_go,
             Err(error) => {
                 tracing::warn!(%error, "download client unavailable; retrying");
@@ -9123,6 +9176,7 @@ impl Engine {
                         placed: None,
                         incomplete: None,
                         compared: None,
+                        unfinished: false,
                     })
                 } else {
                     Placing::Failed(steps)
@@ -9144,6 +9198,7 @@ impl Engine {
                         placed: Some(placed),
                         incomplete: None,
                         compared: None,
+                        unfinished: false,
                     })
                 } else {
                     Placing::Done(placed)
@@ -12162,6 +12217,7 @@ fn refuse_no_better(
                 placed: Some(narrowed(placed)),
                 incomplete: None,
                 compared: None,
+                unfinished: false,
             })
         }
         Placing::Refuse(mut refusing) => {
@@ -12197,6 +12253,16 @@ fn left_in_client(stage: Stage, job: &Job, release: &Release, error: &OperationE
     }
 }
 
+/// The Refusal of a Download whose `files` cannot be a release's.
+fn not_media(held: &[Part], files: &[DownloadFile]) -> Option<Refusing> {
+    if bowerbird_library::may_hold_media(files.iter().map(|file| file.path.as_path())) {
+        return None;
+    }
+    let cause = RefusalCause::NotMedia;
+    let refused = (cause, cause.as_str().to_owned());
+    Some(refusing(Stage::Fetch, held, refused, Vec::new()))
+}
+
 /// The Release refused for every Part still wanted.
 fn refusing(
     stage: Stage,
@@ -12217,6 +12283,7 @@ fn refusing(
         placed: None,
         incomplete: None,
         compared: None,
+        unfinished: false,
     }
 }
 

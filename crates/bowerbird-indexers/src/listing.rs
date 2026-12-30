@@ -7,7 +7,7 @@ use bowerbird_core::plugin::{DropReason, Dropped};
 use bowerbird_core::title::imdb_id;
 use bowerbird_core::{
     Access, DownloadLink, ExternalIds, InfoHash, Language, MAGNET_PLAIN, Release, SecretMarker,
-    date, mark_unlisted,
+    date, invisible, mark_unlisted,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -371,7 +371,7 @@ impl Contract<'_> {
         let marked = |text: &str| Some(self.access.mark(text));
         let name = listing
             .name
-            .map(|name| name.trim().to_owned())
+            .map(|name| clean_name(&name))
             .filter(|name| !name.is_empty())
             .ok_or_else(|| ListingDrop::new(DropReason::NoName, "name", None))?;
         if name.chars().nth(MAX_NAME_CHARS).is_some() {
@@ -529,4 +529,13 @@ impl Contract<'_> {
 
 fn is_http(url: &str) -> bool {
     Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+}
+
+/// A name as a person reads it: one line, with nothing that hides or turns the text around it.
+fn clean_name(name: &str) -> String {
+    let shown: String = (name.chars())
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| !invisible(*c))
+        .collect();
+    shown.trim().to_owned()
 }

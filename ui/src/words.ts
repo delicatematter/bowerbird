@@ -818,6 +818,7 @@ const REFUSAL_WORDS: Partial<Record<RefusalCause, string>> = {
   wrong_language: "Wrong language",
   below_claim: COMPARISON_WORDS.level_down,
   no_video: "No video",
+  not_media: "Holds a program, or no video",
   canceled: "Canceled",
 };
 

@@ -2162,7 +2162,7 @@ async fn a_download_holding_only_a_program_keeps_the_held_film() {
     assert!(
         steps
             .iter()
-            .any(|s| s.step == "matcher" && s.outcome == StepOutcome::Failed),
+            .any(|s| s.outcome == StepOutcome::Failed && s.reason == "not_media"),
         "{steps:#?}"
     );
     assert_eq!(
