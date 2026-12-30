@@ -2306,7 +2306,8 @@ async fn a_second_copy_a_person_names_is_listed_and_survives_the_upgrade() {
 }
 
 /// A second copy an older build recorded beside the held file: a scan takes it off the film and
-/// lists it, and an upgrade before any scan deletes only the film's first file.
+/// lists it, and an upgrade before any scan deletes only the film's first file and takes its
+/// folder.
 #[tokio::test]
 async fn a_second_copy_recorded_by_an_older_build_is_never_deleted_by_an_upgrade() {
     for (scan_first, by_hand) in [(true, true), (false, true), (false, false)] {
@@ -2320,7 +2321,9 @@ async fn a_second_copy_recorded_by_an_older_build_is_never_deleted_by_an_upgrade
         lib.store
             .call(move |c| {
                 Ok(c.execute(
-                    "UPDATE media_file SET body = json_set(body, '$.by_hand', json(?2))
+                    // Recorded later than the first file: `added_at` alone, in seconds, can tie.
+                    "UPDATE media_file SET body = json_set(body, '$.by_hand', json(?2),
+                         '$.added_at', '2999-01-01T00:00:00Z')
                      WHERE id = ?1",
                     (&second, by_hand.to_string()),
                 )?)

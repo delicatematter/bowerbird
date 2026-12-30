@@ -2861,45 +2861,61 @@ pub fn held_by_media_path(
 }
 
 /// Where the Title's live files in `media_path_id` already are, for the Part's next file: its
-/// own file's folder, else one of the same season's, else the show's folder.
+/// own file's folder, else one of the same season's, else the show's folder. A second copy
+/// ([`second_copies`], which says what `there` is) does not count.
 pub fn existing_folder(
     connection: &Connection,
     part: &Part,
     media_path_id: &MediaPathId,
+    there: impl Fn(&MediaFile) -> bool,
 ) -> Result<Option<ExistingFolder>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT media_file.path, part.id, json_extract(part.body, '$.season') FROM media_file
-         JOIN part ON part.id = media_file.part_id
+        "SELECT media_file.path, part.id, json_extract(part.body, '$.season'), media_file.id
+         FROM media_file JOIN part ON part.id = media_file.part_id
          WHERE part.title_id = ?1 AND media_file.media_path_id = ?2
              AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL
-         ORDER BY json_extract(media_file.body, '$.added_at') DESC",
+         ORDER BY json_extract(media_file.body, '$.added_at') DESC, media_file.id DESC",
     )?;
     let rows = statement.query_map((&part.title_id, media_path_id.as_str()), |row| {
         Ok((
             LibraryPath::new(row.get::<_, String>(0)?),
             row.get::<_, PartId>(1)?,
             row.get::<_, Option<u32>>(2)?,
+            row.get::<_, MediaFileId>(3)?,
         ))
     })?;
     let files = rows.collect::<Result<Vec<_>, _>>()?;
     let parent = |path: &LibraryPath| {
         LibraryPath::new(path.as_str().rsplit_once('/').map_or("", |(dir, _)| dir))
     };
-    if let Some((path, ..)) = files.iter().find(|(_, id, _)| *id == part.id) {
+    // Asked of a matching file only: a long show has a thousand.
+    let newest = |matches: &dyn Fn(&LibraryPath, &PartId, Option<u32>) -> bool| {
+        for (path, part_id, season, id) in &files {
+            if matches(path, part_id, *season)
+                && !second_copies(connection, part_id, &there)?
+                    .iter()
+                    .any(|copy| copy.id == *id)
+            {
+                return Ok::<_, StoreError>(Some(path));
+            }
+        }
+        Ok(None)
+    };
+    if let Some(path) = newest(&|_, id, _| *id == part.id)? {
         return Ok(Some(ExistingFolder::Folder(parent(path))));
     }
     if part.season.is_none() {
         return Ok(None);
     }
-    if let Some((path, ..)) = files.iter().find(|(_, _, season)| *season == part.season) {
+    if let Some(path) = newest(&|_, _, season| season == part.season)? {
         return Ok(Some(ExistingFolder::Folder(parent(path))));
     }
     // A show's files sit one or two levels down: `Show/S01E01.mkv`, `Show/Season 01/...`.
-    Ok(files.iter().find_map(|(path, ..)| {
-        let (show, _) = path.as_str().split_once('/')?;
-        Some(ExistingFolder::Show(LibraryPath::new(show)))
-    }))
+    let below = newest(&|path, _, _| path.as_str().contains('/'))?;
+    Ok(below
+        .and_then(|path| path.as_str().split_once('/'))
+        .map(|(show, _)| ExistingFolder::Show(LibraryPath::new(show))))
 }
 
 /// The other Parts whose live file is this one: the episodes a multi-episode file also holds.
@@ -3291,6 +3307,67 @@ mod tests {
                     .map(|file| file.path)
                     .collect();
                 assert_eq!(copies, [LibraryPath::new("copy.mkv")]);
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// The next file joins the newest file that is no second copy: the Part's own, else its
+    /// season's, else the show's. A copy whose first file went is the Part's own file.
+    #[tokio::test]
+    async fn a_second_copys_folder_is_not_the_titles() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        store
+            .call(|c| {
+                let media = MediaPathId::new("media");
+                let title = |name, kind| {
+                    let title = want::title_for(c, kind, name, None, &ExternalIds::default())?;
+                    Ok::<_, StoreError>(title.unwrap().0)
+                };
+                // The first file's row is the older: `added_at` counts whole seconds.
+                let held = |part: &PartId, first: &str, copy: &str| {
+                    for (path, day) in [(first, "2026-12-01"), (copy, "2026-12-02")] {
+                        let path = LibraryPath::new(path);
+                        let id =
+                            record(c, &NewMediaFile::new(part.clone(), media.clone(), path, 9))?;
+                        c.execute(
+                            "UPDATE media_file
+                             SET body = json_set(body, '$.added_at', ?2 || 'T00:00:00Z')
+                             WHERE id = ?1",
+                            (&id, day),
+                        )?;
+                    }
+                    Ok::<_, StoreError>(())
+                };
+                let folder = |part: &PartId, gone: &str| {
+                    let part = want::part(c, part)?;
+                    let there = |file: &MediaFile| file.path.as_str() != gone;
+                    existing_folder(c, &part, &media, there)
+                };
+                let at = |path| Some(ExistingFolder::Folder(LibraryPath::new(path)));
+
+                let film = want::film_part(c, &title("Dune", Kind::Film)?)?;
+                held(&film, "Dune (2021)/first.mkv", "copy.mkv")?;
+                assert_eq!(folder(&film, "")?, at("Dune (2021)"), "a film");
+                assert_eq!(
+                    folder(&film, "Dune (2021)/first.mkv")?,
+                    at(""),
+                    "first gone"
+                );
+
+                let show = title("Quiet Harbor", Kind::Show)?;
+                let episode = |season, number| {
+                    let at = bowerbird_core::PartNumber { season, number };
+                    want::show_part(c, &show, &FileNumbering::Numbered(at))
+                };
+                held(&episode(1, 1)?, "Quiet Harbor/S1/E01.mkv", "Other/E01.mkv")?;
+                let same = folder(&episode(1, 2)?, "")?;
+                assert_eq!(same, at("Quiet Harbor/S1"), "the season's");
+                let next = folder(&episode(2, 1)?, "")?;
+                let shows = ExistingFolder::Show(LibraryPath::new("Quiet Harbor"));
+                assert_eq!(next, Some(shows), "the show's");
                 Ok(())
             })
             .await
