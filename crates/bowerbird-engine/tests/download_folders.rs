@@ -172,7 +172,7 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
                     .await)
                     .unwrap();
             };
-            *tracker.at_fetch.lock().unwrap() = Some(saved.boxed());
+            (tracker.at_fetch.lock().unwrap()).push_back(saved.boxed());
         }
         // The worker matches one Want a minute.
         let at_minute = now() + 120 * (at as i64 + 1);

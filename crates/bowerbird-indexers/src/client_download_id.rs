@@ -8,8 +8,8 @@
 
 use std::collections::BTreeSet;
 
-use bowerbird_core::plugin::{ClientDownloadId, FetchedLink};
-use bowerbird_core::{InfoHash, TorrentHashes};
+use bowerbird_core::plugin::{ClientDownloadId, FetchedLink, TorrentFile};
+use bowerbird_core::{InfoHash, OperationError, TorrentHashes};
 use url::form_urlencoded;
 
 /// From `xt=urn:btmh:1220…` (v2) before `xt=urn:btih:` (v1, hex or base32), as a hybrid
@@ -86,6 +86,15 @@ pub(crate) fn names_two(magnet: &str) -> bool {
         })
         .collect();
     hashes.len() > 1
+}
+
+/// What `read` makes of a torrent file: hashing one of many MB is CPU work.
+pub(crate) async fn reading<T: Send + 'static>(
+    torrent: &TorrentFile,
+    read: impl FnOnce(&[u8]) -> T + Send + 'static,
+) -> Result<T, OperationError> {
+    let torrent = torrent.clone();
+    bowerbird_core::blocking(move || read(&torrent.0)).await
 }
 
 pub(crate) fn from_torrent(torrent: &[u8]) -> Option<ClientDownloadId> {

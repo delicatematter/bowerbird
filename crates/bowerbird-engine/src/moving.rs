@@ -463,7 +463,7 @@ impl Engine {
         let to_dir = to.path.clone();
         let staging = to_dir.join(move_folder_name(task_id));
         // What a run a restart cut short left; the start's sweep removes it too.
-        if std::fs::symlink_metadata(&staging).is_ok() {
+        if tokio::fs::symlink_metadata(&staging).await.is_ok() {
             self.remove_copy(&to_dir, &staging).await;
         }
         let copy = staging.join(moved.path.as_str());

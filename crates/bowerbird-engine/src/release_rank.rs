@@ -11,7 +11,7 @@ use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     Caller, ErrorKind, Languages, Nudge, OperationError, Profile, Quality, RuledOut, Score,
-    SearchTerms, date,
+    SearchTerms, blocking, date,
 };
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -245,37 +245,42 @@ impl Engine {
         let job_parts = subject.job_parts(&asked);
         let saved = self.inner.plugins.profiles.compiled(&profile_id)?;
         let saved_by = self.ranked_by(&subject.title);
-        let (judged, best) = judge(
-            &subject,
-            &saved,
-            &saved_by,
-            &asked,
-            &job_parts,
-            releases.clone(),
-        );
-        answer.saved_best = best.map(|index| judged[index].release.name.clone());
-        let saved_pick = best.map(|index| judged[index].release.id.clone());
-        let (profile, by) = tried;
         let held_from = self.held_from(&subject, &asked).await?;
-        let (judged, best) = judge(&subject, &profile, &by, &asked, &job_parts, releases);
-        answer.differs = best.map(|index| &judged[index].release.id) != saved_pick.as_ref();
-        for (index, one) in judged.iter().enumerate() {
-            let name = &one.release.name;
-            if (answer.releases.iter()).any(|row| row.name.eq_ignore_ascii_case(name)) {
-                continue;
-            }
-            let held = (held_from.iter()).any(|held| held.eq_ignore_ascii_case(name));
-            (answer.releases).push(ranked_row(
-                one,
-                &profile,
+        let (profile, by) = tried;
+        // CPU work: a search can find thousands.
+        let judging = blocking(move || {
+            let (judged, best) = judge(
                 &subject,
-                best == Some(index),
-                held,
-            ));
-        }
-        // Stable: each side keeps Decide's order.
-        (answer.releases)
-            .sort_by_key(|row| row.cause.is_some_and(|cause| cause != RuledOut::NotUpgrade));
+                &saved,
+                &saved_by,
+                &asked,
+                &job_parts,
+                releases.clone(),
+            );
+            answer.saved_best = best.map(|index| judged[index].release.name.clone());
+            let saved_pick = best.map(|index| judged[index].release.id.clone());
+            let (judged, best) = judge(&subject, &profile, &by, &asked, &job_parts, releases);
+            answer.differs = best.map(|index| &judged[index].release.id) != saved_pick.as_ref();
+            for (index, one) in judged.iter().enumerate() {
+                let name = &one.release.name;
+                if (answer.releases.iter()).any(|row| row.name.eq_ignore_ascii_case(name)) {
+                    continue;
+                }
+                let held = (held_from.iter()).any(|held| held.eq_ignore_ascii_case(name));
+                (answer.releases).push(ranked_row(
+                    one,
+                    &profile,
+                    &subject,
+                    best == Some(index),
+                    held,
+                ));
+            }
+            // Stable: each side keeps Decide's order.
+            (answer.releases)
+                .sort_by_key(|row| row.cause.is_some_and(|cause| cause != RuledOut::NotUpgrade));
+            (answer, subject, asked, (profile, by))
+        });
+        let (mut answer, subject, asked, (profile, by)) = judging.await?;
         // A file a scan found has no Release name: it is still held, a row of its own, placed
         // as Decide ranks, by score, among the rows not ruled out.
         if !answer.releases.iter().any(|row| row.held)

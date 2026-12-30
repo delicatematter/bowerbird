@@ -332,8 +332,11 @@ impl RTorrent {
                 )
             }
             FetchedLink::Torrent(torrent) => {
-                client_download_id::from_torrent(&torrent.0)
-                    .ok_or_else(|| refused("the link is not a torrent file"))?;
+                let ids = client_download_id::reading(torrent, |torrent| {
+                    client_download_id::from_torrent(torrent)
+                        .map(|_| client_download_id::v1_from_torrent(torrent))
+                });
+                let v1 = (ids.await?).ok_or_else(|| refused("the link is not a torrent file"))?;
                 (
                     if stopped {
                         "load.raw"
@@ -341,7 +344,7 @@ impl RTorrent {
                         "load.raw_start"
                     },
                     Param::Data(&torrent.0),
-                    client_download_id::v1_from_torrent(&torrent.0),
+                    v1,
                     "rTorrent cannot read the torrent file",
                 )
             }

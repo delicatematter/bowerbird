@@ -206,7 +206,8 @@ async fn tinker_comets_seasons_at_a_paced_tracker_hold_no_other_titles_choice() 
     let at = paced.iter().position(|(_, name)| name == "Birch Lane");
     assert!(at.is_some_and(|at| at <= 2), "{paced:?}");
     let answered = paced[at.unwrap()].0;
-    assert!(chosen - answered < Duration::from_secs(2), "{paced:?}");
+    // A round chooses it, and the next one adds its link.
+    assert!(chosen - answered < Duration::from_secs(3), "{paced:?}");
     lib.ended().await;
     worker.abort();
     assert_eq!(lib.paced.calls_for("Tinker Comet"), 4);

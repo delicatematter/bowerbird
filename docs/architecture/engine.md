@@ -15,7 +15,7 @@ Three docs cover the work around a job:
 
 A job is one attempt to get a file for one or more parts of a title. A worker runs a round every 30 seconds, or sooner when something wakes it. Each round moves every running job as far as it can go.
 
-Two kinds of work are too slow for a round, so they run beside it: a job's search, and its `process` and `place`. The round that finds one ended writes its result.
+Three kinds of work are too slow for a round, so they run beside it: a job's search, the links and file lists it asks a tracker for, and its `process` and `place`. The round that finds one ended writes its result. Work on the processor that takes more than a few milliseconds, such as hashing a torrent file or parsing a feed's names, runs on a blocking thread.
 
 Between reading a job and writing it, a person or another job may change what the judgment was based on. So the write reads those facts again in its own transaction, and the job judges again if one moved.
 

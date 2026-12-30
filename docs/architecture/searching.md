@@ -107,7 +107,7 @@ The searches are `title.search_missing` tasks, queued in the transaction that st
 - A job asks all its trackers at once, and each tracker's queries in turn (`Asking::ask`).
 - Each call waits in [its tracker's line](trackers.md#one-search-at-a-time-waits-at-a-tracker) (`TrackerLines`).
 - A job that stops drops its search, which gives up its turn.
-- Judging what a feed offered asks no tracker and stays in the round.
+- Judging what a feed offered can ask for a file list, so it goes beside the round too.
 - Choose asks outside the lines, because a person is waiting.
 
 **Over:** the round waiting for each search; trackers asked in turn; one line for all trackers.
@@ -115,6 +115,17 @@ The searches are `title.search_missing` tasks, queued in the transaction that st
 
 A search that a tracker's limits hold back [waits as a task](trackers.md#a-search-held-back-by-limits-waits-as-a-task).
 **Revisit if:** a tracker allows calls so fast that one search at a time leaves its pace unused.
+
+### Links wait per tracker, off the round
+**Chose:** everything that asks a tracker for a release's link does it beside the round (`Beside`), after its turn in that tracker's line for links (`Engine::link_turn`): a job's `fetch`, a cross-seed, a file list. The task wakes the worker, and that round checks the job again and adds what came to the client. The feeds are polled side by side, and judged together once all have answered.
+
+- An add to the client stays in the round, one after another.
+- A link that brought no download is asked for again after the poll interval at the earliest, however often the worker is woken. A try that counts as failed [waits longer](trackers.md#a-release-is-refused-for-its-link-on-its-tracker-alone).
+- Choose reads file lists outside the line, because a person is waiting.
+
+**Over:** one line for searches and links; each feed judged as it answers; storing the link.
+**Because:** a tracker that hangs held every other tracker's downloads. In one line, a paced search would hold back a release already chosen. Judged apart, the first feed to answer would win over a better release on the next. A stored link would hold a passkey, and asking again after a restart costs one call.
+**Revisit if:** one slow feed holds back what the others brought too often.
 
 ### An anime season is searched by name
 **Chose:** a season job of a show tagged `anime` asks by name alone, with no season. Decide and the matcher match its releases and files to parts by absolute number.

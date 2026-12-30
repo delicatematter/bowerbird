@@ -1307,95 +1307,102 @@ impl Engine {
             }
         };
         let held_from = self.held_from(&subject, &asked).await?;
-        // Best is judged for the Want's own Parts: a season list for a one-episode Want
-        // marks no other episode Best. Pickable is judged for every Part asked (4.8).
-        let own = own_parts(&job_parts, &asked, &covered);
-        let best_for = own.as_deref().unwrap_or(&job_parts);
         let by = self.ranked_by(&subject.title);
-        let narrowed = own.as_ref().is_some_and(|own| *own != job_parts);
-        // As Decide judges the Want: a pack holding an episode it leaves out is not Best (4.4).
-        if narrowed {
-            subject.reskip_uncovered(&asked, &covered);
-        }
-        let (judged, best) = judge(&subject, &profile, &by, &asked, best_for, releases.clone());
-        subject.unskip_asked(&asked);
-        let best = best.filter(|_| own.is_some());
-        let whole =
-            narrowed.then(|| judge(&subject, &profile, &by, &asked, &job_parts, releases).0);
-        let mut rows: Vec<ListedRelease> = Vec::new();
-        for (index, one) in judged.iter().enumerate() {
-            if rows
-                .iter()
-                .any(|row| row.name.eq_ignore_ascii_case(&one.release.name))
-            {
-                continue;
+        // CPU work: a list can hold thousands.
+        let judging = blocking(move || {
+            // Best is judged for the Want's own Parts: a season list for a one-episode Want
+            // marks no other episode Best. Pickable is judged for every Part asked (4.8).
+            let own = own_parts(&job_parts, &asked, &covered);
+            let best_for = own.as_deref().unwrap_or(&job_parts);
+            let narrowed = own.as_ref().is_some_and(|own| *own != job_parts);
+            // As Decide judges the Want: a pack holding an episode it leaves out is not Best (4.4).
+            if narrowed {
+                subject.reskip_uncovered(&asked, &covered);
             }
-            let verdict = (whole.iter().flatten())
-                .find(|other| {
-                    other.release.name == one.release.name
-                        && other.release.indexer_id == one.release.indexer_id
-                })
-                .unwrap_or(one);
-            let parts = pick_parts(&subject, verdict, &asked, &job_parts);
-            let pickable = parts
-                .as_ref()
-                .is_ok_and(|parts| not_pickable(verdict, &subject, parts, by_person).is_none());
-            let refusal = (parts.as_ref().ok())
-                .filter(|_| by_person)
-                .and_then(|parts| unread_refusal(verdict, &subject, parts));
-            let parts_out = parts.is_err() || verdict.ruled_out == Some(RuledOut::Parts);
-            let wanted = covered.is_empty()
-                || parts.is_ok_and(|parts| {
-                    (parts.iter()).any(|part| covered.contains(part) || !asked.contains(part))
-                });
-            let replaced = (replaced.as_ref())
-                .is_some_and(|held| held.release_name.eq_ignore_ascii_case(&one.release.name));
-            let pickable = pickable && !replaced;
-            let running =
-                replaced || (!pickable && parts_out && holds_running(&subject, one, &asked));
-            let (ruled_out, reason, rule) = if running {
-                (Some(RUNNING.to_owned()), None, None)
-            } else if let Some(refusal) = refusal {
-                let words = RuledOut::Refused.short(None).to_owned();
-                let reason = format!("refused before: {}", refusal.reason);
-                (Some(words), Some(reason), None)
-            } else if pickable && !wanted && !is_whole_refused(verdict) {
-                (Some("Not wanted".to_owned()), None, None)
-            } else {
-                // Pickable for every Part asked, it still says why the Want passes it over.
-                let shown =
-                    if verdict.ruled_out.is_none() && one.ruled_out == Some(RuledOut::LeftOut) {
+            let (judged, best) = judge(&subject, &profile, &by, &asked, best_for, releases.clone());
+            subject.unskip_asked(&asked);
+            let best = best.filter(|_| own.is_some());
+            let whole =
+                narrowed.then(|| judge(&subject, &profile, &by, &asked, &job_parts, releases).0);
+            let mut rows: Vec<ListedRelease> = Vec::new();
+            for (index, one) in judged.iter().enumerate() {
+                if rows
+                    .iter()
+                    .any(|row| row.name.eq_ignore_ascii_case(&one.release.name))
+                {
+                    continue;
+                }
+                let verdict = (whole.iter().flatten())
+                    .find(|other| {
+                        other.release.name == one.release.name
+                            && other.release.indexer_id == one.release.indexer_id
+                    })
+                    .unwrap_or(one);
+                let parts = pick_parts(&subject, verdict, &asked, &job_parts);
+                let pickable = parts
+                    .as_ref()
+                    .is_ok_and(|parts| not_pickable(verdict, &subject, parts, by_person).is_none());
+                let refusal = (parts.as_ref().ok())
+                    .filter(|_| by_person)
+                    .and_then(|parts| unread_refusal(verdict, &subject, parts));
+                let parts_out = parts.is_err() || verdict.ruled_out == Some(RuledOut::Parts);
+                let wanted = covered.is_empty()
+                    || parts.is_ok_and(|parts| {
+                        (parts.iter()).any(|part| covered.contains(part) || !asked.contains(part))
+                    });
+                let replaced = (replaced.as_ref())
+                    .is_some_and(|held| held.release_name.eq_ignore_ascii_case(&one.release.name));
+                let pickable = pickable && !replaced;
+                let running =
+                    replaced || (!pickable && parts_out && holds_running(&subject, one, &asked));
+                let (ruled_out, reason, rule) = if running {
+                    (Some(RUNNING.to_owned()), None, None)
+                } else if let Some(refusal) = refusal {
+                    let words = RuledOut::Refused.short(None).to_owned();
+                    let reason = format!("refused before: {}", refusal.reason);
+                    (Some(words), Some(reason), None)
+                } else if pickable && !wanted && !is_whole_refused(verdict) {
+                    (Some("Not wanted".to_owned()), None, None)
+                } else {
+                    // Pickable for every Part asked, it still says why the Want passes it over.
+                    let shown = if verdict.ruled_out.is_none()
+                        && one.ruled_out == Some(RuledOut::LeftOut)
+                    {
                         one
                     } else {
                         verdict
                     };
-                let words = ruled_out_words(shown, &subject);
-                let reason = words.is_some().then(|| shown.reason.clone());
-                (words, reason, ruling_rule(shown).map(str::to_owned))
-            };
-            rows.push(ListedRelease {
-                name: one.release.name.clone(),
-                pack: is_pack(&subject, &one.release),
-                indexer_id: one.release.indexer_id.clone(),
-                quality: one.quality,
-                size: one.release.bytes.map(Size::measured),
-                per_hour: (verdict.measured.bytes_per_hour())
-                    .filter(|_| !verdict.measured.running.assumed)
-                    .map(|bytes| profile.per_hour(verdict.level(), bytes)),
-                seeders: one.release.seeders,
-                score: listed_score(verdict),
-                best: best == Some(index),
-                ruled_out,
-                rule,
-                reason,
-                pickable,
-                held: one.held_file()
-                    || (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),
-                compared: verdict.compared.clone(),
-            });
-        }
+                    let words = ruled_out_words(shown, &subject);
+                    let reason = words.is_some().then(|| shown.reason.clone());
+                    (words, reason, ruling_rule(shown).map(str::to_owned))
+                };
+                rows.push(ListedRelease {
+                    name: one.release.name.clone(),
+                    pack: is_pack(&subject, &one.release),
+                    indexer_id: one.release.indexer_id.clone(),
+                    quality: one.quality,
+                    size: one.release.bytes.map(Size::measured),
+                    per_hour: (verdict.measured.bytes_per_hour())
+                        .filter(|_| !verdict.measured.running.assumed)
+                        .map(|bytes| profile.per_hour(verdict.level(), bytes)),
+                    seeders: one.release.seeders,
+                    score: listed_score(verdict),
+                    best: best == Some(index),
+                    ruled_out,
+                    rule,
+                    reason,
+                    pickable,
+                    held: one.held_file()
+                        || (held_from.iter())
+                            .any(|name| name.eq_ignore_ascii_case(&one.release.name)),
+                    compared: verdict.compared.clone(),
+                });
+            }
+            (rows, subject, asked, (profile, by))
+        });
+        let (rows, subject, asked, judged_by) = judging.await?;
         let held_file = if subject.saved {
-            (self.held(&subject.title, asked, (profile, by)).await?).map(|(row, _)| row)
+            (self.held(&subject.title, asked, judged_by).await?).map(|(row, _)| row)
         } else {
             None
         };

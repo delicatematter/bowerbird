@@ -2,6 +2,7 @@
 //! recording a step result for every Step.
 
 mod automated;
+mod beside;
 mod cleaning_up;
 mod cleanup;
 mod cleanup_settings;
@@ -21,6 +22,7 @@ mod job;
 mod judged_library;
 mod last_search;
 mod library_search;
+mod links;
 mod live_progress;
 mod loaded;
 mod match_attempt;

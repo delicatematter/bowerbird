@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bowerbird_core::id::{IndexerId, JobId, ReleaseId};
+use bowerbird_core::id::{IndexerId, JobId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFile, DownloadFiles,
     DownloadState, FetchedLink, RemoveFiles, TorrentFile,
@@ -22,6 +22,7 @@ use bowerbird_core::{
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use crate::beside::Beside;
 use crate::engine::{Engine, RETRY_SECONDS};
 use crate::feed::Worked;
 use crate::job::{
@@ -85,6 +86,9 @@ impl CrossSeedCandidate {
 }
 
 const LONGEST_WAIT: i64 = 86_400;
+
+/// The link of each candidate asked for, beside the round. `None`: its Tracker turns down links.
+pub(crate) type Links = Beside<(JobId, ReleaseId), (), Option<Result<FetchedLink, OperationError>>>;
 
 /// One candidate's files read against its torrent, in a thread of their own. It keeps the torrent
 /// file until the client took it, so waiting costs the Tracker no second call.
@@ -231,6 +235,7 @@ fn offer<'a>(record: &mut JobRecord, releases: impl Iterator<Item = &'a Release>
 /// A placed Job's next candidate, with its own Download.
 struct Next {
     job_id: JobId,
+    title_id: TitleId,
     stage: Stage,
     own: ClientDownloadId,
     candidate: CrossSeedCandidate,
@@ -272,6 +277,7 @@ fn waiting(connection: &Connection) -> Result<Vec<Next>, StoreError> {
         };
         next.extend(candidates.into_iter().map(|candidate| Next {
             job_id: record.id.clone(),
+            title_id: record.title_id.clone(),
             stage: record.stage,
             own: own.clone(),
             candidate,
@@ -443,6 +449,8 @@ fn same_files(listed: &[DownloadFile], own: &DownloadFiles) -> Option<Vec<PieceF
 
 /// What a look at one candidate came to.
 enum Look {
+    /// Its link is asked for.
+    Asking,
     /// Its files are being read.
     Reading(Box<Comparing>),
     /// The client does not answer: every candidate waits.
@@ -462,6 +470,52 @@ fn lacks(download: &ClientDownload) -> Option<u64> {
     let figures = &download.figures;
     let (bytes, done) = figures.bytes.zip(figures.bytes_done)?;
     bytes.checked_sub(done)
+}
+
+/// A candidate's torrent file against the Job's own Download.
+struct Paired {
+    torrent: TorrentFile,
+    own: DownloadFiles,
+    hashes: TorrentHashes,
+    pieces: TorrentPieces,
+    holds_program: bool,
+    same: Option<Vec<PieceFile>>,
+    partly: Result<(Vec<PieceFile>, Partial), Unfit>,
+}
+
+fn paired(
+    torrent: TorrentFile,
+    own: DownloadFiles,
+    to: CrossSeedTo,
+    limits: &SecuritySettings,
+) -> Result<Paired, Look> {
+    let Some(hashes) = TorrentHashes::of(&torrent.0) else {
+        return Err(Look::No(Some("the link is not a torrent file".into())));
+    };
+    let listed = unambiguous_torrent_files(&torrent.0);
+    let (Some(listed), Some(pieces)) = (listed, TorrentPieces::of(&torrent.0)) else {
+        return Err(Look::No(Some("its torrent file cannot be compared".into())));
+    };
+    let holds_program = security_settings::program(&listed).is_some();
+    // The Job's own Download can hold one, taken while the switch was off.
+    if let Some(program) = limits.refused_program(&listed) {
+        let reason = security_settings::program_reason(&program);
+        return Err(Look::Unfit(Unfit::Files(reason)));
+    }
+    let same = same_files(&listed, &own);
+    let partly = match to {
+        CrossSeedTo::Strict => Err(FILES_DIFFER.into()),
+        CrossSeedTo::Partial => partial::pair(listed, &own, &pieces, limits),
+    };
+    Ok(Paired {
+        torrent,
+        own,
+        hashes,
+        pieces,
+        holds_program,
+        same,
+        partly: partly.map_err(Unfit::Files),
+    })
 }
 
 impl Engine {
@@ -706,6 +760,10 @@ impl Engine {
         in_line: bool,
     ) -> Result<(), StoreError> {
         let waiting = self.inner.store.call(|c| waiting(c)).await?;
+        self.inner.cross_seed_links.retain(|(job_id, release_id)| {
+            (waiting.iter())
+                .any(|next| next.job_id == *job_id && next.candidate.release.id == *release_id)
+        });
         let mut held = self.inner.comparing.lock().await;
         let limits = self.inner.security.get();
         let mut went_on = Vec::new();
@@ -727,6 +785,8 @@ impl Engine {
         };
         // The Trackers that did not answer: a call can take 30 seconds, so none is asked twice.
         let mut silent = HashSet::new();
+        // One link at each Tracker, so a silent one is known before the next.
+        let mut asking = HashSet::new();
         for next in &waiting {
             let reading = |held: &[Comparing]| {
                 (held.iter()).any(|comparing| matches!(comparing.held, Held::Reading(_)))
@@ -745,7 +805,14 @@ impl Engine {
                 self.settle_cross_seed(next, behind, None).await?;
                 continue;
             }
-            let (settled, step) = match self.look_at(client, next, now).await {
+            if asking.contains(tracker) {
+                continue;
+            }
+            let (settled, step) = match self.look_at(client, next, now, in_line).await {
+                Look::Asking => {
+                    asking.insert(tracker);
+                    continue;
+                }
                 Look::Reading(comparing) => {
                     if in_line {
                         held.extend(self.compared(client, *comparing, next, now, true).await?);
@@ -784,9 +851,15 @@ impl Engine {
         Ok(())
     }
 
-    /// Fetches the candidate's torrent file and compares its list with the Job's own Download;
-    /// where they are the same, starts reading the files.
-    async fn look_at(&self, client: &dyn DownloadClient, next: &Next, now: i64) -> Look {
+    /// Fetches the candidate's torrent file beside the round and, once it is there, compares its
+    /// list with the Job's own Download; where they are the same, starts reading the files.
+    async fn look_at(
+        &self,
+        client: &dyn DownloadClient,
+        next: &Next,
+        now: i64,
+        in_line: bool,
+    ) -> Look {
         let release = &next.candidate.release;
         let indexer_id = &release.indexer_id;
         let indexer = (self.inner.plugins.indexers)().remove(indexer_id);
@@ -794,7 +867,9 @@ impl Engine {
         let Some((indexer, to)) = indexer.zip(to) else {
             return Look::No(None);
         };
-        if self.turning_down_links(indexer_id).await {
+        let key = (next.job_id.clone(), release.id.clone());
+        let links = &self.inner.cross_seed_links;
+        if !links.has(&key, &()) && self.turning_down_links(indexer_id).await {
             return Look::Skipped;
         }
         // Before the torrent file, which counts toward the Tracker's quota.
@@ -807,8 +882,20 @@ impl Engine {
             Err(error) if error.kind == ErrorKind::NotFound => return Look::No(None),
             Err(error) => return Look::Unfit(Unfit::ClientFailed(error.message)),
         };
-        let torrent = match indexer.fetch_link(release).await {
-            Ok(fetched) => {
+        let asking = {
+            let (engine, title_id, asked) = (self.clone(), next.title_id.clone(), release.clone());
+            async move {
+                let turn = engine.link_turn(Some(&title_id), &asked.indexer_id).await?;
+                let fetched = indexer.fetch_link(&asked).await;
+                drop(turn);
+                engine.inner.wake.notify_one();
+                Some(fetched)
+            }
+        };
+        let torrent = match links.step(key, (), in_line, asking).await {
+            None => return Look::Asking,
+            Some(None) => return Look::Skipped,
+            Some(Some(Ok(fetched))) => {
                 self.indexer_worked(indexer_id, Worked::Link, now).await;
                 match fetched {
                     FetchedLink::Torrent(torrent) => torrent,
@@ -817,31 +904,28 @@ impl Engine {
                     }
                 }
             }
-            Err(error) if error.kind == ErrorKind::Unavailable => {
+            Some(Some(Err(error))) if error.kind == ErrorKind::Unavailable => {
                 return Look::PutOff(error.message);
             }
             // A refusal too: a link days old says nothing of the Tracker's other links.
-            Err(error) => return Look::No(Some(error.message)),
-        };
-        let Some(hashes) = TorrentHashes::of(&torrent.0) else {
-            return Look::No(Some("the link is not a torrent file".into()));
-        };
-        let listed = unambiguous_torrent_files(&torrent.0);
-        let (Some(listed), Some(pieces)) = (listed, TorrentPieces::of(&torrent.0)) else {
-            return Look::No(Some("its torrent file cannot be compared".into()));
+            Some(Some(Err(error))) => return Look::No(Some(error.message)),
         };
         let limits = self.inner.security.get();
-        let holds_program = security_settings::program(&listed).is_some();
-        // The Job's own Download can hold one, taken while the switch was off.
-        if let Some(program) = limits.refused_program(&listed) {
-            return Look::Unfit(Unfit::Files(security_settings::program_reason(&program)));
-        }
-        let same = same_files(&listed, &own);
-        let partly = match to {
-            CrossSeedTo::Strict => Err(FILES_DIFFER.into()),
-            CrossSeedTo::Partial => partial::pair(listed, &own, &pieces, &limits),
+        // Hashing a torrent file and comparing its list is CPU work.
+        let compared = bowerbird_core::blocking(move || paired(torrent, own, to, &limits)).await;
+        let Paired {
+            torrent,
+            own,
+            hashes,
+            pieces,
+            holds_program,
+            same,
+            mut partly,
+        } = match compared {
+            Ok(Ok(paired)) => paired,
+            Ok(Err(look)) => return look,
+            Err(error) => return Look::No(Some(error.message)),
         };
-        let mut partly = partly.map_err(Unfit::Files);
         if partly.is_ok() {
             let refuses = client.refuses_partial().await;
             self.client_said(&refuses).await;

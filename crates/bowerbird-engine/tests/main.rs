@@ -113,6 +113,7 @@ mod shadow_leave;
 mod shadow_read_only;
 mod shadow_restarts;
 mod show_life;
+mod side_by_side;
 mod size_per_hour;
 mod tasks;
 mod title_read;

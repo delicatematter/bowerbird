@@ -183,12 +183,16 @@ impl Engine {
         let indexers = (self.inner.plugins.indexers)();
         let mut polls = Polls::default();
         let mut polled = Vec::new();
-        for (id, indexer) in indexers {
-            if !indexer.has_feed() {
-                continue;
-            }
+        // Side by side: a slow Tracker holds back no other one's poll.
+        let reading = (indexers.into_iter())
+            .filter(|(_, indexer)| indexer.has_feed())
+            .map(|(id, indexer)| async move {
+                let poll = self.poll_feed(&id, indexer, now).await;
+                (id, poll)
+            });
+        for (id, poll) in futures::future::join_all(reading).await {
             polls.feeds += 1;
-            match self.poll_feed(&id, indexer, now).await {
+            match poll {
                 Ok(Poll::Read(feed)) => polled.push(*feed),
                 Ok(Poll::Failed) => polls.failed += 1,
                 Ok(Poll::QuotaSpent(at)) => {
@@ -445,28 +449,41 @@ impl Engine {
     /// Judges each placed Job's left `alternatives` as a Feed's new Releases against what is
     /// now held, then forgets them: one still better starts a Feed's Job (BEHAVIORS.md 3.3,
     /// 4.6). Judged again after a restart that cut this short; a Release joins a Job once.
-    /// One Job's failure leaves its alternatives for the next round, not the others'.
-    pub(crate) async fn judge_left_alternatives(&self, now: i64) -> Result<(), StoreError> {
+    /// One Job's failure leaves its alternatives for the next round, not the others'. Each
+    /// Job's are judged beside the round, as a file list can be read.
+    pub(crate) async fn judge_left_alternatives(
+        &self,
+        now: i64,
+        in_line: bool,
+    ) -> Result<(), StoreError> {
         let left = self.inner.store.call(|c| job::left_alternatives(c)).await?;
+        let judging = &self.inner.left_alternatives;
+        judging.retain(|id| left.iter().any(|(job_id, _)| job_id == id));
         for (job_id, releases) in left {
-            let id = job_id.clone();
-            let judged = match self.judge(releases, now, Rejects::Skip).await {
-                Ok(_) => {
-                    self.inner
-                        .store
-                        .call(move |c| job::forget_alternatives(c, &id))
-                        .await
-                }
-                Err(error) => Err(error),
-            };
-            match judged {
-                Ok(()) => tracing::debug!(%job_id, "judged a placed job's alternatives"),
-                Err(error) => {
-                    tracing::error!(%job_id, %error, "judging a placed job's alternatives");
-                }
-            }
+            let (engine, id) = (self.clone(), job_id.clone());
+            let work = async move { engine.judge_left(id, releases, now).await };
+            judging.step(job_id, (), in_line, work).await;
         }
         Ok(())
+    }
+
+    async fn judge_left(&self, job_id: JobId, releases: Vec<Release>, now: i64) {
+        let id = job_id.clone();
+        let judged = match self.judge(releases, now, Rejects::Skip).await {
+            Ok(_) => {
+                self.inner
+                    .store
+                    .call(move |c| job::forget_alternatives(c, &id))
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        match judged {
+            Ok(()) => tracing::debug!(%job_id, "judged a placed job's alternatives"),
+            Err(error) => {
+                tracing::error!(%job_id, %error, "judging a placed job's alternatives");
+            }
+        }
     }
 
     /// Starts a Job for each Title the Releases bring something to, with the Releases its
@@ -481,16 +498,27 @@ impl Engine {
         if releases.is_empty() {
             return Ok(HashSet::new());
         }
+        let releases: Arc<[Release]> = releases.into();
         if rejects == Rejects::Keep {
             self.refresh_not_listed(&releases, now).await?;
         }
-        let targets = Targets::new(self.targets().await?);
+        let targets = Arc::new(Targets::new(self.targets().await?));
         let indexers = (self.inner.plugins.indexers)();
         let released = releases.len();
         let mut found: HashMap<usize, Vec<Release>> = HashMap::new();
         let mut passed_over: HashMap<TitleId, Vec<FeedReject>> = HashMap::new();
-        for release in releases {
-            for index in targets.named_in(&release) {
+        let named = {
+            let (targets, releases) = (Arc::clone(&targets), Arc::clone(&releases));
+            // Parses every Release: CPU work.
+            tokio::task::spawn_blocking(move || {
+                (releases.iter())
+                    .map(|release| targets.named_in(release))
+                    .collect::<Vec<_>>()
+            })
+            .await?
+        };
+        for (release, named) in releases.iter().zip(named) {
+            for index in named {
                 let title = &targets.targets[index].title;
                 // A Tracker switched off or removed since the poll: its Release is left out, not
                 // passed over, so it counts once the Tracker is on again.
@@ -501,7 +529,7 @@ impl Engine {
                     found.entry(index).or_default().push(release.clone());
                 } else {
                     (passed_over.entry(title.id.clone()).or_default())
-                        .push(FeedReject::passed_over(&title.id, &release, now));
+                        .push(FeedReject::passed_over(&title.id, release, now));
                 }
             }
         }
@@ -514,10 +542,24 @@ impl Engine {
             named = found.len(),
             "judging the feeds' new releases"
         );
-        let mut matched = HashSet::new();
+        // A Title's Targets in turn, and the Titles side by side: one can wait for a link, to
+        // read a file list.
+        let mut by_title: HashMap<&TitleId, Vec<(Target, Vec<Release>)>> = HashMap::new();
         for (index, releases) in found {
-            let target = targets.targets[index].clone();
-            matched.extend(self.offer(target, releases, now, rejects).await?);
+            let target = &targets.targets[index];
+            let of_title = by_title.entry(&target.title.id).or_default();
+            of_title.push((target.clone(), releases));
+        }
+        let offering = (by_title.into_values()).map(|of_title| async move {
+            let mut matched = Vec::new();
+            for (target, releases) in of_title {
+                matched.extend(self.offer(target, releases, now, rejects).await?);
+            }
+            Ok::<_, StoreError>(matched)
+        });
+        let mut matched = HashSet::new();
+        for offered in futures::future::join_all(offering).await {
+            matched.extend(offered?);
         }
         Ok(matched)
     }
@@ -526,7 +568,11 @@ impl Engine {
     /// its Want would take, so the Release is judged against the fresh list. What the
     /// source still lacks is kept as a `not_listed` Feed reject before Decide keeps its own,
     /// which would carry no flag.
-    async fn refresh_not_listed(&self, releases: &[Release], now: i64) -> Result<(), StoreError> {
+    async fn refresh_not_listed(
+        &self,
+        releases: &Arc<[Release]>,
+        now: i64,
+    ) -> Result<(), StoreError> {
         let shows = self.inner.store.call(|c| want::refreshed_shows(c)).await?;
         let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
         for (index, show) in shows.iter().enumerate() {
@@ -535,16 +581,29 @@ impl Engine {
             }
         }
         let indexers = (self.inner.plugins.indexers)();
-        let parser = bowerbird_profiles::parser::for_kind(Kind::Show);
+        let reading = Arc::clone(releases);
+        // Parses every Release: CPU work.
+        let naming = tokio::task::spawn_blocking(move || {
+            let parser = bowerbird_profiles::parser::for_kind(Kind::Show);
+            let mut naming = Vec::new();
+            for (at, release) in reading.iter().enumerate() {
+                let parsed = parser.parse_release(release);
+                let mut shown: Vec<usize> = (parsed.titles.iter())
+                    .flat_map(|name| by_name.get(&comparable(name)).into_iter().flatten())
+                    .copied()
+                    .collect();
+                shown.sort_unstable();
+                shown.dedup();
+                if !shown.is_empty() {
+                    naming.push((at, shown, parsed));
+                }
+            }
+            naming
+        })
+        .await?;
         let mut named: BTreeMap<usize, Vec<(&Release, ParsedRelease)>> = BTreeMap::new();
-        for release in releases {
-            let parsed = parser.parse_release(release);
-            let mut shown: Vec<usize> = (parsed.titles.iter())
-                .flat_map(|name| by_name.get(&comparable(name)).into_iter().flatten())
-                .copied()
-                .collect();
-            shown.sort_unstable();
-            shown.dedup();
+        for (at, shown, parsed) in naming {
+            let release = &releases[at];
             for index in shown {
                 // A Tracker not used for the show: judge() keeps it as Passed over.
                 let used = indexers.get(&release.indexer_id);
@@ -778,6 +837,7 @@ impl Engine {
             &target.parts,
             &target.wanted,
             releases.clone(),
+            Some(&target.title.id),
         )
         .await;
         let parts = target.parts.clone();
