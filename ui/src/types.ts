@@ -2860,6 +2860,8 @@ export type LoggedEvent = {
   /** The user who allowed or made it, as `Caller` displays. */
   by: string;
   name: "token.added";
+  /** What it may do; absent when an older build logged it. */
+  scopes?: TokenScope[];
   /** The token's name: the agent's, or as typed. */
   token: string;
   token_id: TokenId;
@@ -5010,6 +5012,8 @@ export type TasksWaiting = {
   last: string | null;
   /** How many titles they are of. */
   titles: number;
+  /** Those of no title, such as webhooks and scans, the most first. */
+  untitled: UntitledTasks[];
 };
 
 export type TestedResponse = {
@@ -5645,6 +5649,12 @@ export type UnseenFolder = {
   suggested: FolderLooked | null;
   /** Films or shows with a file in it. */
   titles: number;
+};
+
+/** The queued tasks of one kind that are of no title. */
+export type UntitledTasks = {
+  kind: string;
+  tasks: number;
 };
 
 export type User = {
@@ -8661,6 +8671,11 @@ export type TokenSetInput = {
   /** Everything it may do from now on, at least one. */
   scopes: TokenScope[];
   token_id: TokenId;
+  /**
+   * The scopes as you read them: only what differs from these changes, so a change made
+   * since stays.
+   */
+  was?: TokenScope[] | null;
 };
 
 export type TrackerListInput = Record<string, never>;

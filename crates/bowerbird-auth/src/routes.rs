@@ -2079,12 +2079,17 @@ mod tests {
             .map(|event| serde_json::to_value(&event.event).unwrap())
             .collect();
         let event = |name: &str, by: &Value, id: &Value| json!({"name": name, "by": by, "token_id": id, "token": "Test agent", "user": ADA});
+        let added = |id: &Value| {
+            let mut event = event("token.added", &ada, id);
+            event["scopes"] = listed[0]["scopes"].clone();
+            event
+        };
         assert_eq!(
             logged,
             [
-                event("token.added", &ada, &ids[2]),
-                event("token.added", &ada, &ids[1]),
-                event("token.added", &ada, &ids[0]),
+                added(&ids[2]),
+                added(&ids[1]),
+                added(&ids[0]),
                 event("token.removed", &ada, &ids[2]),
             ]
         );
@@ -2423,6 +2428,81 @@ mod tests {
         assert_eq!(changes.as_array().unwrap().len(), 2, "{changes}");
         assert_eq!(changes[1]["added"], json!(["manage"]));
         assert_eq!(changes[1]["removed"], json!(["read", "request"]));
+    }
+
+    /// Two people edit one Token: with `was`, neither save takes back what the other changed.
+    #[tokio::test]
+    async fn a_token_edit_changes_only_what_it_turned() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        login.token().await;
+        let id = login.tokens().await[0]["id"].clone();
+        let set = async |was: Value, scopes: Value| {
+            let input = json!({"token_id": id, "scopes": scopes, "was": was});
+            let reply = login.operation("token_set", &login.session, input).await;
+            (reply.status, reply.json()["scopes"].clone())
+        };
+        let ok = StatusCode::OK;
+        let read = json!(["read"]);
+        login
+            .operation(
+                "token_set",
+                &login.session,
+                json!({"token_id": id, "scopes": read}),
+            )
+            .await;
+        let first = set(read.clone(), json!(["read", "request"])).await;
+        assert_eq!(first, (ok, json!(["read", "request"])));
+        let second = set(read.clone(), json!(["read", "manage"])).await;
+        assert_eq!(second, (ok, json!(["read", "request", "manage"])));
+        let third = set(json!(["read", "request"]), read.clone()).await;
+        assert_eq!(third, (ok, json!(["read", "manage"])));
+        set(json!(["manage"]), json!(["read"])).await;
+        let none = set(read, json!(["request"])).await;
+        assert_eq!(none, (ok, json!(["request"])));
+        let (status, _) = set(json!(["request", "read"]), json!(["read"])).await;
+        assert_eq!(status, StatusCode::CONFLICT, "none would be left");
+    }
+
+    /// Revoked or past its end, it takes no scope, and the refusal names it.
+    #[tokio::test]
+    async fn an_ended_token_is_refused_by_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let input = json!({"name": "Script", "scopes": ["read"], "lifetime": "1h"});
+        let mut ids = Vec::new();
+        for _ in 0..2 {
+            let made = login
+                .operation("token_add", &login.session, input.clone())
+                .await;
+            ids.push(made.json()["token"]["id"].clone());
+        }
+        let revoked = json!({"token_id": ids[0]});
+        login
+            .operation("token_remove", &login.session, revoked)
+            .await;
+        login.clock.fetch_add(3_600, Ordering::Relaxed);
+        for id in ids {
+            for (name, input) in [
+                ("token_set", json!({"token_id": id, "scopes": ["manage"]})),
+                ("token_remove", json!({"token_id": id})),
+            ] {
+                let reply = login.operation(name, &login.session, input).await;
+                assert_eq!(reply.status, StatusCode::CONFLICT, "{name}: {}", reply.body);
+                assert!(reply.body.contains("Script"), "{}", reply.body);
+            }
+        }
+    }
+
+    /// A lifetime past the year 9999 is long, but an end all the same.
+    #[tokio::test]
+    async fn a_token_with_a_lifetime_always_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let input = json!({"name": "Long", "scopes": ["delete"], "lifetime": "99999999d"});
+        let made = login.operation("token_add", &login.session, input).await;
+        assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+        assert!(made.json()["token"]["expires_at"].is_string());
     }
 
     /// One a person made ends as an agent's does, unless it only reads `/metrics`.

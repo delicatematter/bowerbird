@@ -388,7 +388,7 @@ const EVENTS: Record<EventName, Described> = {
   "config.updated": { label: "Settings saved", group: "settings" },
   "secret.saved": { label: "Secret set", group: "settings" },
   "secret.removed": { label: "Secret removed", group: "settings" },
-  "token.added": { label: "Token allowed", group: "settings" },
+  "token.added": { label: "Token added", group: "settings" },
   "token.changed": { label: "Token changed", group: "settings" },
   "token.refused": { label: "Token refused", group: "settings" },
   "token.removed": { label: "Token revoked", group: "settings" },
@@ -1008,7 +1008,12 @@ function describe(event: LoggedEvent, caller: Who) {
     case "token.added":
       return (
         <>
-          {who(event.by)} allowed token <b>{event.token}</b>
+          {who(event.by)} added token <b>{event.token}</b>
+          {event.scopes && event.scopes.length > 0 && (
+            <>
+              : <ScopesTurned scopes={event.scopes} to="on" />
+            </>
+          )}
         </>
       );
     case "token.changed":

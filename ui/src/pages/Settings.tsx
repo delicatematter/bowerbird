@@ -17,7 +17,7 @@ import { ClientConnect, useChosenClient, useClientState } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
 import { NameRules } from "./NameRules";
-import { ConfigItems, Feedback, LetsEncrypt, Matching, MediaPaths, MetadataSources, Security, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, Feedback, LetsEncrypt, Matching, MediaPaths, MetadataSources, Security, Server, SettingValues, useDownloadChecks, useSavedLibrary, type SettingsPage } from "./SettingsBlocks";
 import { useFeedbackSent } from "./FeedbackSent";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
@@ -181,9 +181,22 @@ function Subpage({ title, waits, children }: { title: string; waits: boolean; ch
 
 function StorageSettings() {
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  const waits = anyLoading(useSettings(), useMediaPaths(), useLibraryConfig(), schema);
+  return waits ? (
+    <Subpage title="Storage" waits>
+      {null}
+    </Subpage>
+  ) : (
+    <StorageBlocks />
+  );
+}
+
+/** Mounted once the Library is read, so its download folders are asked about at once. */
+function StorageBlocks() {
+  const folders = useDownloadChecks(useSavedLibrary());
   return (
-    <Subpage title="Storage" waits={anyLoading(useSettings(), useMediaPaths(), useLibraryConfig(), schema)}>
-      <MediaPaths />
+    <Subpage title="Storage" waits={folders.waits}>
+      <MediaPaths folders={folders} />
       <ConfigItems page="storage" />
       <SettingValues page="storage" />
       <NameRules />

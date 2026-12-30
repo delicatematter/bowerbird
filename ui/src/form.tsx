@@ -52,7 +52,8 @@ function Buttons(props: FormProps & { saving: Saving; changed?: boolean; onCance
 }
 
 /**
- * Over the page, in a `Modal`: Cancel, Escape, Back and a click beside it close it, asking first when `dirty`.
+ * Over the page, in a `Modal`: Cancel, Escape, Back and a click beside it close it, asking first when `dirty`; none does
+ * while it saves.
  * `head` replaces the plain heading. While `loading` it shows only a Loading line, so it opens once, whole.
  */
 export function Dialog(
@@ -61,7 +62,12 @@ export function Dialog(
   const saving = useSaving();
   const hold = useFormHold();
   const [asking, setAsking] = useState(false);
-  const close = () => (props.dirty ? setAsking(true) : props.onClose());
+  const close = () => {
+    // As its Cancel is off: closed now, a save on its way would show neither its end nor its refusal.
+    if (props.busy || typeof saving.now === "string") return;
+    if (props.dirty) setAsking(true);
+    else props.onClose();
+  };
   return (
     <Modal
       label={props.label}

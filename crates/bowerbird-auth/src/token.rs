@@ -125,6 +125,7 @@ pub fn add(
             token_id: token.id.clone(),
             token: token.name.clone(),
             user: token.user.to_string(),
+            scopes: token.scopes.iter().copied().collect(),
         },
     )?;
     transaction.commit()?;
@@ -149,16 +150,28 @@ pub fn scopes(connection: &Connection, id: &TokenId) -> Result<BTreeSet<TokenSco
     Ok(listed)
 }
 
-/// Gives the Token exactly `scopes` and logs `token.changed`; `None` when it had them. One
-/// that never ends keeps to `metrics`: with more, a leaked value would work for good.
+/// Gives the Token exactly `scopes` and logs `token.changed`; `None` when it had them. With
+/// `was`, the scopes the edit began with, only what differs from it changes. One that never
+/// ends keeps to `metrics`: with more, a leaked value would work for good.
 pub fn set_scopes(
     connection: &mut Connection,
     id: &TokenId,
     scopes: &BTreeSet<TokenScope>,
+    was: Option<&BTreeSet<TokenScope>>,
     by: &Caller,
+    now: i64,
 ) -> Result<(Token, Option<LoggedEvent>), StoreError> {
     let transaction = connection.transaction()?;
-    let before = get(&transaction, id)?;
+    let before = valid(&transaction, id, now)?;
+    let scopes = &match was {
+        Some(was) => &(&before.scopes | &(scopes - was)) - &(was - scopes),
+        None => scopes.clone(),
+    };
+    if scopes.is_empty() {
+        return Err(StoreError::Conflict(
+            "a token keeps at least one scope".to_owned(),
+        ));
+    }
     let added: Vec<_> = scopes.difference(&before.scopes).copied().collect();
     let removed: Vec<_> = before.scopes.difference(scopes).copied().collect();
     if added.is_empty() && removed.is_empty() {
@@ -211,6 +224,14 @@ fn get(connection: &Connection, id: &TokenId) -> Result<Token, StoreError> {
         .ok_or_else(|| StoreError::NotFound(format!("token {id}")))
 }
 
+/// The Token, refused by its name once it is revoked or expired at `now`.
+fn valid(connection: &Connection, id: &TokenId, now: i64) -> Result<Token, StoreError> {
+    match name(connection, id, now)? {
+        Some((name, true)) => Err(StoreError::Conflict(format!("token {name} has ended"))),
+        _ => get(connection, id),
+    }
+}
+
 /// Marks the Token revoked, so it stops working, and logs `token.removed`, naming `by`. The
 /// row stays, so Activity still names the Token.
 pub fn revoke(
@@ -220,7 +241,7 @@ pub fn revoke(
     now: i64,
 ) -> Result<(Token, LoggedEvent), StoreError> {
     let transaction = connection.transaction()?;
-    let token = get(&transaction, id)?;
+    let token = valid(&transaction, id, now)?;
     let logged = mark_revoked(&transaction, &token, &by.to_string(), now)?;
     transaction.commit()?;
     Ok((token, logged))

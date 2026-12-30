@@ -9,20 +9,18 @@ import { ButtonCopy, ButtonPrimary } from "../button";
 import { Dialog } from "../form";
 import { Modal } from "../modal";
 import { useRefusal } from "../form-hold";
-import { followSession, type LiveMessage } from "../live";
+import { followSession, useNow, type LiveMessage } from "../live";
 import type { Token, TokenAddOutput, TokenListOutput, TokenScope, TokenSetOutput, User, UserListOutput } from "../types";
 import { spanUnit } from "../units";
 import { displayNameProblem, emailProblem, lifetimeProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 import { Help, tipText } from "../help";
 import { NEW_TOKEN_SCOPES, ScopeNeeded, ScopeTicks } from "../scope-ticks";
-import { useSettings } from "../settings";
+import { TOKEN_LIFETIME, useSettings } from "../settings";
 import { at } from "../tree";
 import { SecretBox } from "../secret-box";
 import { SignOut } from "../sign-out";
 import { TableRow } from "../table-row";
 import { SettingValues, SignInMethods } from "./SettingsBlocks";
-
-const TOKEN_LIFETIME = "auth.token_lifetime";
 
 /** When a Token with `metrics` alone ends unless it was given a lifetime. */
 const NEVER = "Never";
@@ -69,13 +67,14 @@ const PASSWORD = "password";
  * A row the page's Save sends by `user_set`, as it sends a setting; `data-own`, not `data-key`: it is no setting.
  * `name` is a plain word: it is no key.
  */
-function OwnRow(props: { id: string; name: string; typed: string; changed: boolean; refusal?: string; children: ReactNode }) {
+function OwnRow(props: { id: string; name: string; tip?: string; typed: string; changed: boolean; refusal?: string; children: ReactNode }) {
   const draft = useDraft();
   const [shown, leave] = useRefusal(props.changed ? props.refusal : undefined, props.typed);
   const refusal = shown ?? draft.ownErrors[props.id];
   return (
     <div className={`field${props.changed ? " changed" : ""}${refusal ? " invalid" : ""}`} data-own={props.id} onBlur={leave}>
       <FieldKey plain name={props.name} htmlFor={props.id}>
+        <Help tip={props.tip} about={props.name} />
         {props.changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">
@@ -142,7 +141,7 @@ function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
           },
     );
   return (
-    <OwnRow id={PASSWORD} name="Password" typed={typed} changed={typed !== ""} refusal={problem}>
+    <OwnRow id={PASSWORD} name="Password" tip="account.password" typed={typed} changed={typed !== ""} refusal={problem}>
       <span className="secret">
         <SecretBox label="Password" stored={user.password} typed={typed} onType={type} />
       </span>
@@ -254,7 +253,7 @@ function Users({ user }: { user: User }) {
                 </td>
                 <td className="row-actions">
                   {person.id !== user.id && (
-                    <BinButton what={`user ${person.email}`} onDelete={() => call<User>("user_remove", { email: person.email })} />
+                    <BinButton what={`user ${person.email}`} text="Also revokes their tokens" onDelete={() => call<User>("user_remove", { email: person.email })} />
                   )}
                 </td>
               </TableRow>
@@ -323,6 +322,8 @@ const useTokens = () => useLoad("token_list", () => call<TokenListOutput>("token
 
 function Tokens() {
   const loaded = useTokens();
+  const now = useNow();
+  const tokens = loaded.status === "ready" ? loaded.value.tokens.filter((token) => !token.expires_at || Date.parse(token.expires_at) > now) : [];
   const action = useAction();
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<TokenAddOutput>();
@@ -357,13 +358,13 @@ function Tokens() {
       {action.error && <ErrorBox error={action.error} />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
-        (loaded.value.tokens.length === 0 ? (
+        (tokens.length === 0 ? (
           <Empty title="No tokens" />
         ) : (
           <table className="stack account-list">
             <thead>
               <TableRow rowStyle="head">
-                <th>Name</th>
+                <th className="token-names">Name</th>
                 <th>Scopes</th>
                 <th>User</th>
                 <th>Added</th>
@@ -372,9 +373,11 @@ function Tokens() {
               </TableRow>
             </thead>
             <tbody>
-              {loaded.value.tokens.map((token) => (
+              {tokens.map((token) => (
                 <TableRow rowStyle="plain" key={token.id} opens={() => setEditing(token)}>
-                  <td>{token.name}</td>
+                  <td>
+                    <span className="token-name">{token.name}</span>
+                  </td>
                   <td data-label="Scopes">
                     <code>{token.scopes.join(", ")}</code>
                   </td>
@@ -423,7 +426,7 @@ function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) 
       onSubmit={() => run(add, onClose)}
       onClose={onClose}
     >
-      <Row id="token-name" label="Name" typed={name} required refusal={displayNameProblem(name)}>
+      <Row id="token-name" label="Name" typed={name} required refusal={usernameProblem(name)}>
         <input id="token-name" autoFocus required autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
       </Row>
       <ScopeTicks scopes={scopes} onChange={setScopes} />
@@ -458,7 +461,7 @@ function EditTokenDialog({ token, onClose }: { token: Token; onClose: () => void
       busy={pending}
       ready={changed && scopes.length > 0}
       actions={<TokenRefusal scopes={scopes} error={error} />}
-      onSubmit={() => run(() => call<TokenSetOutput>("token_set", { token_id: token.id, scopes }), onClose)}
+      onSubmit={() => run(() => call<TokenSetOutput>("token_set", { token_id: token.id, scopes, was: token.scopes }), onClose)}
       onClose={onClose}
     >
       <ScopeTicks

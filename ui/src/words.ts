@@ -751,11 +751,16 @@ const TASK_NOUN: Record<TaskChange["kind"], string> = {
 
 export const cancelTaskWords = (change: Pick<TaskChange, "kind">): string => `Cancel ${TASK_NOUN[change.kind]}`;
 
-/** `Cancel the look-ups and searches of 6 Titles?`; scans are of no Title. */
-export function cancelAllWords({ titles, kinds }: Pick<TasksWaiting, "titles" | "kinds">): string {
-  const nouns = new Set(kinds.map((kind) => TASK_NOUN[kind as TaskChange["kind"]]));
+/** How many of each kind wait that are of no Title: `3 webhooks`, `1 scan`. */
+export const untitledWords = (untitled: TasksWaiting["untitled"]): string[] => untitled.map(({ kind, tasks }) => countOf(tasks, TASK_NOUN[kind as TaskChange["kind"]]));
+
+/** `Cancel the look-ups and searches of 6 titles, 3 webhooks and 1 scan?` */
+export function cancelAllWords({ titles, untitled, kinds }: Pick<TasksWaiting, "titles" | "untitled" | "kinds">): string {
+  const list = new Intl.ListFormat("en-GB");
+  const nouns = new Set(kinds.filter((kind) => !untitled.some((of) => of.kind === kind)).map((kind) => TASK_NOUN[kind as TaskChange["kind"]]));
   const many = [...nouns].map((noun) => (/(ch|sh)$/.test(noun) ? `${noun}es` : `${noun}s`));
-  return `Cancel the ${new Intl.ListFormat("en").format(many)}${titles > 0 ? ` of ${countOf(titles, "title")}` : ""}?`;
+  const ofTitles = titles > 0 ? [`the ${list.format(many)} of ${countOf(titles, "title")}`] : [];
+  return `Cancel ${list.format([...ofTitles, ...untitledWords(untitled)])}?`;
 }
 
 export const hdrLabel = (hdr: Hdr | null | undefined) => (hdr ? HDR_WORDS[hdr] : undefined);
