@@ -153,3 +153,5 @@ transmission:
 tvdb:
   api_key: tvdb.api_key
   pin: tvdb.pin
+webhook:
+  max_retry_duration: 2h

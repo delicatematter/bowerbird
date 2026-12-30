@@ -141,7 +141,7 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
 }
 
 /** Keys and sections a page draws with a block of its own, so the sections leave them out. */
-const APART = ["server", "matching", "security", "naming.rules", "naming.film_file", "naming.episode_file"];
+const APART = ["server", "matching", "security", "webhook", "naming.rules", "naming.film_file", "naming.episode_file"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. The section the page is named for has no heading (rule 56). */
 /** `after`: rows that are no setting, drawn after `only`'s in its group. `under`: what acts on a section, below its fields. */

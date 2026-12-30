@@ -15,7 +15,7 @@ use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::want::{AttemptOutcome, NotSearched, SearchWait};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError,
-    Page, PartState, TokenScope, ToolClass, date, text_enum,
+    Page, PartState, Span, TokenScope, ToolClass, date, text_enum,
 };
 use bowerbird_library::guard::Identity;
 use bowerbird_wants::want;
@@ -226,6 +226,9 @@ pub struct Failures {
     pub faults: u32,
     /// Answers that the source does not know the Title.
     pub not_known: u32,
+    /// Of a `webhook.send` alone: its first try, Unix seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
 }
 
 impl Failures {
@@ -982,6 +985,38 @@ pub(crate) fn wake_put_off(connection: &Connection, id: &TaskId) -> Result<(), S
         [id],
     )?;
     Ok(())
+}
+
+/// The queued Tasks of `kind` whose next try is `retried_for` or more after their first
+/// ([`Failures::since`]). An overdue one is tried at `now`.
+pub(crate) fn past_retrying(
+    connection: &Connection,
+    kinds: &Kinds,
+    kind: &str,
+    now: i64,
+    retried_for: Span,
+) -> Result<Vec<TaskRecord>, StoreError> {
+    let Some(run) = waiting_run_of(connection, kinds, false)? else {
+        return Ok(Vec::new());
+    };
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM task WHERE run = ?1
+             AND json_extract(body, '$.state') = 'queued'
+             AND json_extract(body, '$.change.kind') = ?2
+             AND max(?3, coalesce(unixepoch(json_extract(body, '$.not_before')), 0))
+                 - json_extract(body, '$.failures.since') >= ?4",
+    )?;
+    decoded(statement.query_map(params![run, kind, now, retried_for.as_i64()], pair)?)
+}
+
+/// Ends the open Task as failed, for the reason its last try gave.
+pub(crate) fn give_up(connection: &Connection, id: &TaskId) -> Result<(), StoreError> {
+    let (run, mut task) = read(connection, id)?;
+    let from = task.state;
+    task.state = TaskState::Failed;
+    task.not_before = None;
+    task.ended_at = Some(date::timestamp(date::now_seconds()));
+    set_state(connection, &run, &task, from)
 }
 
 /// The queued and running Tasks of `kind`, in the background or not.

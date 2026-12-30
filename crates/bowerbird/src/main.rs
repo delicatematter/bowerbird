@@ -641,13 +641,14 @@ fn app(
     )?;
     // Only the pages read it.
     settings.section::<appearance::AppearanceSettings>()?;
+    let webhook_settings = settings.section::<webhooks::WebhookSettings>()?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     config.refuse_unknown_keys()?;
     automations::register(&mut registry, &store)?;
     webhooks::make_key(&secrets)?;
     webhooks::register(&mut registry, &secrets)?;
-    let webhooks = webhooks::Webhooks::new(secrets.clone())?;
+    let webhooks = webhooks::Webhooks::new(secrets.clone(), webhook_settings)?;
     bowerbird_settings::register(&mut registry, &saved)?;
     let mut own_secrets = vec![(bowerbird_auth::session_key(), bowerbird_auth::SESSION_USE)];
     own_secrets.extend(lets_encrypt::own_secrets());

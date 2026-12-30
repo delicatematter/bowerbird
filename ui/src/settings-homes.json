@@ -22,7 +22,7 @@
   "connections": { "settings": ["compare"], "config": ["jellyfin_sink", "plex_server", "list"] },
   "warnings": { "settings": [], "config": [] },
   "advanced": {
-    "settings": ["appearance", "matching", "pruning", "security", "server"],
+    "settings": ["appearance", "matching", "pruning", "security", "server", "webhook"],
     "config": []
   }
 }

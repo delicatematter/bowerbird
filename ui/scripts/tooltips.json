@@ -215,6 +215,7 @@
   "settings: transmission.username": "Transmission's user name.",
   "settings: tvdb.api_key": "Your TheTVDB API key, from your TheTVDB account.",
   "settings: tvdb.pin": "Your TheTVDB subscriber PIN, if your key needs one.",
+  "settings: webhook.max_retry_duration": "How long a webhook that is not taken is sent again.",
   "tracker: *": "The keys or passwords this site needs.",
   "tracker: adapter": "The adapter that talks to this site.",
   "tracker: check_new_releases": "Check this site's newest releases regularly.",

@@ -142,7 +142,7 @@ Background tasks have runs of their own, so `newest_run` and all that reads it, 
 **Chose:** `webhook.send` is an ordinary task in the run the pages show. `Engine::send_webhooks_at` keeps up to 8 at work together (`take_apart`), and the task worker takes none. They count toward none of the four places. One quits after 10 seconds. A save that drops a waiting webhook cancels its task in the same transaction.
 **Over:** the background flag; the task worker.
 **Because:** a person's own automation asked for each one. In the four places, a slow receiver would hold up moves and searches, and a long move would hold up a webhook.
-**Given up:** a run ends only once every webhook is taken, so its ended tasks go one by one after 30 days too.
+**Given up:** a run ends only once every webhook is taken or given up, so its ended tasks go one by one after 30 days too.
 
 ### A title not matched yet has one `title.lookup` task
 **Chose:** once a second `Engine::queue_lookups` compares the titles still to match (`want::to_look_up`) with the open `title.lookup` tasks. It queues what is missing and ends what is no longer needed. It is in the background when a scan or an import brought the title, and visible when a person, an agent or a list asked for it. Visible ones start a second apart.

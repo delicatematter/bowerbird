@@ -2689,6 +2689,7 @@ impl Engine {
                 failures = task::Failures {
                     not_known: failures.not_known.saturating_add(1),
                     faults: 0,
+                    ..failures
                 };
                 (
                     pacing::NOT_KNOWN_BACKOFF.wait(failures.not_known),
