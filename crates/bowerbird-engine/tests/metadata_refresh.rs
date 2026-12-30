@@ -810,7 +810,8 @@ async fn a_season_a_background_task_finds_is_searched_by_an_ordinary_job() {
     rig.engine.work_background_at(start).await.unwrap();
     assert_eq!(tracker.searches(), 0, "the look-up searches nothing");
     rig.engine.pace_at(start + 60).await;
-    rig.engine.round_at(start + 60).await.unwrap();
+    // A tick waits for the search; a round leaves it running.
+    rig.engine.tick_at(start + 60).await.unwrap();
     assert_eq!(rig.jobs_made().await, 1, "season 2 is searched");
     assert_ne!(tracker.searches(), 0);
     let ended = ([0, 1, 0], 1, vec![("Paper Lanterns".to_owned(), true)]);

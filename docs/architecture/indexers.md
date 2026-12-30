@@ -191,7 +191,7 @@ An adapter only converts. It turns a question into a site request, and a site re
 **Revisit if:** a category names a group of languages but not which, such as "Nordic".
 
 ### An adapter names the dub its site adds to the original
-**Chose:** a header's `added_dub` names a language. The release keeps it, and so does all that is stored from it. A release that states that language alone also holds the original (`ReleaseLanguage::of`).
+**Chose:** a header's `added_dub` names a language. The release keeps it, and so does a file placed from it. A release that states that language alone also holds the original (`ReleaseLanguage::of`).
 **Over:** taking an unsure language only when nothing else is found; the adapter writing `original` on each listing.
 **Because:** on some sites a file named for the dub alone holds the original audio too, and the name does not say so. The file's audio tracks decide after the download. Only the parser reads the languages in a name, so the adapter cannot tell per listing.
 **Revisit if:** many such downloads are refused as `wrong_language`.

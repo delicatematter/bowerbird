@@ -105,9 +105,6 @@ pub trait SettingsSection:
     fn needs(&self) -> Vec<Need> {
         Vec::new()
     }
-
-    /// Join each relative path onto the state folder (`Path::join` keeps absolute ones).
-    fn resolve_paths(&mut self, _state: &Path) {}
 }
 
 /// A section's value in force: the start's, then each save that applies at once.
@@ -246,7 +243,7 @@ pub struct Settings {
 #[derive(Debug, Clone, Default)]
 struct Sources {
     file: Map<String, Value>,
-    /// The state folder: [`SETTINGS_FILE`] is in it, and relative paths start there.
+    /// The state folder: [`SETTINGS_FILE`] is in it.
     state: PathBuf,
     overrides: Vec<Override>,
     /// Variables with the prefix and no `__`: a setting's name with one `_` is refused.
@@ -265,7 +262,7 @@ impl Sources {
 
 #[derive(Debug)]
 struct Claimed {
-    /// As set, before paths resolve: what a page edits.
+    /// As set: what a page edits.
     configured: Value,
     default: Value,
     schema: Value,
@@ -371,11 +368,6 @@ impl Settings {
         });
     }
 
-    /// The state folder, which relative paths in every section resolve against.
-    pub fn state(&self) -> &Path {
-        &self.sources.state
-    }
-
     /// Claims section `S`: its merged, typed value, and each save's that applies at once.
     /// Call once per section, before [`Settings::finish`].
     pub fn section<S: SettingsSection>(&mut self) -> Result<Live<S>, SettingsError> {
@@ -469,7 +461,7 @@ impl Settings {
             required: true,
         };
         own_in_group(&fields, S::KEY, S::KEY, &mut tree, &names);
-        let mut section: S = serde_path_to_error::deserialize(&tree).map_err(|error| {
+        let section: S = serde_path_to_error::deserialize(&tree).map_err(|error| {
             let mut key = S::KEY.to_owned();
             for segment in error.path().iter() {
                 if !matches!(segment, serde_path_to_error::Segment::Unknown) {
@@ -517,7 +509,6 @@ impl Settings {
         let configured = value(&section)?;
         let default = value(&S::default())?;
         let needs = section.needs();
-        section.resolve_paths(&self.sources.state);
         let section = Arc::new(section);
         self.claimed.insert(
             S::KEY,
@@ -725,7 +716,7 @@ fn get<'a>(tree: &'a Value, path: &[String]) -> Option<&'a Value> {
 pub struct Effective {
     pub origins: BTreeMap<String, Origin>,
     pub schema: Map<String, Value>,
-    /// As set, before paths resolve against the state folder.
+    /// As set.
     pub configured: Map<String, Value>,
     pub defaults: Map<String, Value>,
     /// Dotted key to why no operation may change it or anything under it.
@@ -1120,29 +1111,6 @@ mod tests {
             refused("", &[("BOWERBIRD_STORE__PATH", "x")]),
             "environment BOWERBIRD_STORE__PATH: unknown key `store.path`"
         );
-    }
-
-    #[test]
-    fn relative_paths_resolve_against_the_state_folder() {
-        #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
-        #[serde(default, deny_unknown_fields)]
-        struct ExampleSettings {
-            path: PathBuf,
-            absolute: PathBuf,
-        }
-        impl SettingsSection for ExampleSettings {
-            const KEY: &'static str = "example";
-            fn resolve_paths(&mut self, state: &Path) {
-                self.path = state.join(&self.path);
-                self.absolute = state.join(&self.absolute);
-            }
-        }
-        let mut s = settings("example:\n  path: s.db\n  absolute: /elsewhere/s.db\n", &[]);
-        let example = s.section::<ExampleSettings>().unwrap().get();
-        assert_eq!(example.path, PathBuf::from("/state/s.db"));
-        assert_eq!(example.absolute, PathBuf::from("/elsewhere/s.db"));
-        let effective = s.finish().unwrap();
-        assert_eq!(effective.configured["example"]["path"], json!("s.db"));
     }
 
     #[test]

@@ -49,7 +49,6 @@ impl Default for RTorrentSettings {
     }
 }
 
-// No `resolve_paths`: these are rTorrent's paths, not under Bowerbird's state folder.
 impl SettingsSection for RTorrentSettings {
     const KEY: &'static str = "rtorrent";
 

@@ -43,7 +43,6 @@ impl Default for DelugeSettings {
     }
 }
 
-// No `resolve_paths`: these are Deluge's paths, not under Bowerbird's state folder.
 impl SettingsSection for DelugeSettings {
     const KEY: &'static str = "deluge";
 
