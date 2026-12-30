@@ -22,8 +22,7 @@ impl Kind {
     }
 }
 
-/// Indexers search by these. Each is in its one stored form or absent, whatever a remote
-/// service sent or an older build stored: a later use can put one in a path.
+/// Indexers search by these.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct ExternalIds {
@@ -42,7 +41,9 @@ struct GivenIds {
     tvdb_id: Option<u64>,
 }
 
-/// Not `serde(from)`, which would put [`GivenIds`] in the schema.
+/// Each id is read to its one stored form or left out, whatever a remote service sent or an
+/// older build stored: a later use can put one in a path. Not `serde(from)`, which would put
+/// [`GivenIds`] in the schema.
 impl<'de> Deserialize<'de> for ExternalIds {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let given = GivenIds::deserialize(deserializer)?;
