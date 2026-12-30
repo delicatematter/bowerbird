@@ -31,12 +31,11 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 - [process.md](process.md): unpacking and checking a video before it is placed
 - [placement.md](placement.md): which media path a file goes to, and how it gets there
 - [naming.md](naming.md): the folder and file names Bowerbird writes
-- [file-safety.md](file-safety.md): what keeps a delete or a rename to the right file
+- [file-safety.md](file-safety.md): what keeps a delete or a rename to the right file, and what happens while a disk is not mounted
 
 **The library**
 
 - [library.md](library.md): how a scan reads what is on disk
-- [unmounted-disk.html](../unmounted-disk.html): what happens while a disk is not mounted
 - [matching.md](matching.md): which film or show a title is
 - [metadata.md](metadata.md): dates, episodes and names from TMDB and TheTVDB
 - [relay.md](relay.md): the hosted cache in front of them
