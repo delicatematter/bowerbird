@@ -58,7 +58,7 @@ Put this in `compose.yaml`, in the same place, and run `docker compose up -d`:
 ```yaml
 services:
   bowerbird:
-    image: ghcr.io/delicatematter/bowerbird:latest
+    image: ghcr.io/delicatematter/bowerbird:v0
     # The user and group Bowerbird runs as: the ones that own your media.
     user: "1000:1000"
     # The container can change only the folders below.
@@ -101,12 +101,12 @@ docker run -d --name bowerbird --restart unless-stopped \
   -v "$PWD/cache:/cache" \
   -v "$PWD/key:/key" \
   -v /mnt:/mnt \
-  ghcr.io/delicatematter/bowerbird:latest
+  ghcr.io/delicatematter/bowerbird:v0
 ```
 
-To update, run `docker pull ghcr.io/delicatematter/bowerbird:latest`, `docker stop bowerbird` and `docker rm bowerbird`, then the command above again.
+To update, run `docker pull ghcr.io/delicatematter/bowerbird:v0`, `docker stop bowerbird` and `docker rm bowerbird`, then the command above again.
 
-There is a release a day. Instead of `latest` you can stay on a major version with `v0`, or on a minor one with `v0.19`. A single release, like `v0.19.9`, is kept for 90 days only.
+There is a release a day. With `v0`, an update never brings a new major version. That one can need changes from you, so you move to it yourself, by changing the tag. `latest` moves to it with any update, and `v0.19` stays on one minor version. A single release, like `v0.19.9`, is kept for 90 days only.
 
 </details>
 
