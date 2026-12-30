@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{
     CHECKING, ClientDownload, ClientDownloadId, ClientLeft, DownloadClient, DownloadClientKind,
-    DownloadFiles, DownloadState, FetchedLink, RemoveFiles,
+    DownloadFiles, DownloadState, RemoveFiles,
 };
-use bowerbird_core::{ErrorKind, OperationError, Release, blocking};
+use bowerbird_core::{ErrorKind, OperationError, blocking};
 use bowerbird_library::guard;
 use tokio::time::Instant;
 
@@ -219,14 +219,14 @@ impl Engine {
                 {
                     files = RemoveFiles::Keep;
                 }
-                let deleted = match files {
-                    RemoveFiles::Delete => client.files(id).await.ok(),
-                    RemoveFiles::Keep => None,
-                };
+                let there = client.files(id).await.ok();
                 match client.remove(id, files).await {
                     Ok(()) => {
-                        if let Some(deleted) = deleted {
-                            until_deleted(id, deleted).await;
+                        if let Some(there) = there {
+                            self.left_folder(there.save_path.clone()).await;
+                            if files == RemoveFiles::Delete {
+                                until_deleted(id, there).await;
+                            }
                         }
                         Ok(Left::Removed)
                     }
@@ -240,20 +240,14 @@ impl Engine {
         }
     }
 
-    /// Takes the client's own Download of `fetched` out of it when no Job holds it, such as one
+    /// Takes the client's own Download with one of `ids` out of it when no Job holds it, such as one
     /// that stayed there while another client was chosen. What it says of its files is old: added
     /// again, the client checks them. The files stay, as another client can have them too.
     pub(crate) async fn clear_given_up(
         &self,
-        client: &Arc<dyn DownloadClient>,
-        release: &Release,
-        fetched: &FetchedLink,
+        client: &dyn DownloadClient,
+        ids: Vec<ClientDownloadId>,
     ) -> Result<(), OperationError> {
-        let ids = {
-            let (client, release, fetched) = (Arc::clone(client), release.clone(), fetched.clone());
-            // Hashes a torrent file: CPU work.
-            blocking(move || client.ids_of(&release, &fetched)).await?
-        };
         let there = client.downloads(&ids).await?;
         if there.is_empty() {
             return Ok(());

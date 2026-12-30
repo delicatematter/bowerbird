@@ -104,7 +104,8 @@ pub trait DownloadClient: Send + Sync {
     /// it.
     fn start<'a>(&'a self, id: &'a ClientDownloadId) -> BoxFuture<'a, Result<(), OperationError>>;
 
-    /// Each id the client can know what `fetched` holds by.
+    /// Each id the client can know what `fetched` holds by. The first is the v1 info hash, or the
+    /// v2 one cut to 40 characters without one, and names its folder. None: an add refuses it.
     fn ids_of(&self, release: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId>;
 
     /// Asked before each `add`: why one into `folder` cannot work. Client state `error` is a fault

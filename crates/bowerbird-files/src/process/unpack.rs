@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Component, Path, PathBuf};
@@ -25,6 +26,11 @@ const HEADROOM: u64 = 1 << 30;
 
 /// What any archive may unpack to, however small it is and whatever the limits say.
 const SMALL: u64 = 16 << 20;
+
+/// The most folders a path in an archive may go down. No release needs more than a few, and a
+/// small archive could otherwise make thousands of folders with a few long names. Removing a
+/// folder holds one open file for each level.
+const MAX_DEPTH: usize = 16;
 
 /// The longest file name a filesystem takes, in bytes.
 const MAX_NAME: usize = 255;
@@ -69,8 +75,68 @@ fn wanted(name: &str) -> bool {
         || matches!(archive(path), Some(Archive::Rar | Archive::Zip))
 }
 
-fn is_program(name: &str) -> bool {
-    bowerbird_library::is_program(Path::new(name))
+/// The first program and the first disc image an archive lists, as it names them.
+#[derive(Default)]
+struct Programs {
+    program: Option<String>,
+    disc_image: Option<String>,
+}
+
+impl Programs {
+    fn look_at(&mut self, name: &str) {
+        let path = Path::new(name);
+        if self.program.is_none() && bowerbird_library::is_program(path) {
+            self.program = Some(name.to_owned());
+        }
+        if self.disc_image.is_none() && bowerbird_library::is_disc_image(path) {
+            self.disc_image = Some(name.to_owned());
+        }
+    }
+
+    /// The one that refuses the Release.
+    fn refused(&self, left: &Left) -> Option<&str> {
+        let program = self.program.as_deref().filter(|_| left.refuse_programs);
+        let image = (self.disc_image.as_deref()).filter(|_| left.refuse_disc_images);
+        program.or(image)
+    }
+}
+
+/// The folders an archive lists or its files lie in.
+#[derive(Default)]
+struct Folders {
+    paths: HashSet<String>,
+    /// Those with an entry of their own, which is counted with the files.
+    listed: u64,
+}
+
+impl Folders {
+    /// Counts the folders of `name`, up to one more than `most`: each path takes memory.
+    fn look_at(&mut self, name: &str, is_folder: bool, most: u64) -> Result<(), String> {
+        self.listed += u64::from(is_folder);
+        let mut parts: Vec<&str> = (name.split(['/', '\\']))
+            .filter(|part| !matches!(*part, "" | "."))
+            .collect();
+        if !is_folder {
+            parts.pop();
+        }
+        if parts.len() > MAX_DEPTH {
+            let name = clipped(name);
+            return Err(format!("{name}: more than {MAX_DEPTH} folders deep"));
+        }
+        // Never made, so not counted.
+        if parts.iter().any(|part| part.len() > MAX_NAME) {
+            return Ok(());
+        }
+        let mut path = String::new();
+        for part in parts {
+            path.push_str(part);
+            path.push('/');
+            if self.paths.len() as u64 <= most && !self.paths.contains(&path) {
+                self.paths.insert(path.clone());
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Why nothing was unpacked. All but `HoldsProgram` are a person's to fix, never the Release's.
@@ -110,10 +176,11 @@ struct Left {
     share: Percent,
     entries: Entries,
     refuse_programs: bool,
+    refuse_disc_images: bool,
 }
 
-/// The files that may still be listed, of the most a Download may list: each one takes memory,
-/// and the archives stay open until all are checked.
+/// The files and folders that may still be listed, of the most a Download may list: each one
+/// takes memory, and the archives stay open until all are checked.
 struct Entries {
     left: u64,
     most: u64,
@@ -155,10 +222,19 @@ impl Entries {
         Ok(())
     }
 
+    /// Counts the folders that have no entry of their own.
+    fn take_folders(&mut self, folders: &Folders) -> Result<(), String> {
+        let count = folders.paths.len() as u64;
+        let left = (self.left.checked_sub(count.saturating_sub(folders.listed)))
+            .filter(|_| count <= self.most);
+        self.left = left.ok_or_else(|| self.too_many())?;
+        Ok(())
+    }
+
     /// The same words for every archive past the limit, after its name.
     fn too_many(&self) -> String {
         format!(
-            "lists too many files, more than {} in one download",
+            "lists too many files and folders, more than {} in one download",
             self.most
         )
     }
@@ -176,6 +252,7 @@ fn unpack(
         share: limits.unpacked,
         entries: Entries::new(limits.entries),
         refuse_programs: limits.refuse_programs,
+        refuse_disc_images: limits.refuse_disc_images,
     };
     let outer = unpack_level(dir, archives, &mut left, free)?;
     let written = total(outer.made.iter().map(|file| file.bytes));
@@ -259,11 +336,8 @@ fn unpack_level(
             None => continue,
         };
         // Before what leaves an archive unread: that alone may refuse nothing.
-        if let Ok(Set {
-            program: Some(program),
-            ..
-        }) = &opened
-            && left.refuse_programs
+        if let Ok(set) = &opened
+            && let Some(program) = set.programs.refused(left)
         {
             return Err(Stopped::HoldsProgram {
                 program: clipped(program),
@@ -450,9 +524,8 @@ fn remove<'a>(dir: &Path, paths: impl IntoIterator<Item = &'a PathBuf>) {
 struct Set {
     reader: Reader,
     members: Vec<Member>,
-    /// The first program it lists, as the archive names it.
-    program: Option<String>,
-    /// Why a member's name cannot be written: nothing of the set is then extracted.
+    programs: Programs,
+    /// Why its names cannot be written: nothing of the set is then extracted.
     bad_name: Option<String>,
     /// What reading them decodes, by the headers. A RAR's other members count too: a set is
     /// read in one pass, so they are decoded on the way.
@@ -716,7 +789,8 @@ fn open_rar(path: &Path, entries: &mut Entries) -> Result<Option<Set>, Extract> 
     entries.take(&first)?;
     let volumes = with_later_volumes(path, first, entries)?;
     let mut members = Vec::new();
-    let mut program = None;
+    let mut programs = Programs::default();
+    let mut folders = Folders::default();
     let mut bad_name = None;
     let mut decodes = 0u64;
     let mut kept = Vec::new();
@@ -730,8 +804,12 @@ fn open_rar(path: &Path, entries: &mut Entries) -> Result<Option<Set>, Extract> 
                 .decode(&meta.name)
                 .unwrap_or_else(|_| String::from_utf8_lossy(&meta.name).into_owned()),
         };
-        if program.is_none() && !meta.is_directory && is_program(&name) {
-            program = Some(name.clone());
+        if !meta.is_directory {
+            programs.look_at(&name);
+        }
+        if let Err(why) = folders.look_at(&name, meta.is_directory, entries.most) {
+            bad_name.get_or_insert(why);
+            continue;
         }
         if meta.is_directory || meta.is_redirection || !wanted(&name) {
             continue;
@@ -753,6 +831,9 @@ fn open_rar(path: &Path, entries: &mut Entries) -> Result<Option<Set>, Extract> 
         });
         kept.push((meta.name, meta.unpacked_size));
     }
+    if let Err(why) = entries.take_folders(&folders) {
+        bad_name.get_or_insert(why);
+    }
     Ok(Some(Set {
         reader: Reader::Rar(RarSet {
             volumes,
@@ -761,7 +842,7 @@ fn open_rar(path: &Path, entries: &mut Entries) -> Result<Option<Set>, Extract> 
             at: None,
         }),
         members,
-        program,
+        programs,
         bad_name,
         decodes,
     }))
@@ -882,7 +963,8 @@ fn open_zip(path: &Path, entries: &mut Entries) -> Result<Set, Extract> {
     entries.left = (entries.left.checked_sub(archive.len() as u64))
         .ok_or_else(|| Extract::Unread(entries.too_many()))?;
     let mut members = Vec::new();
-    let mut program = None;
+    let mut programs = Programs::default();
+    let mut folders = Folders::default();
     let mut bad_name = None;
     for index in 0..archive.len() {
         let member = archive.by_index_raw(index).map_err(Extract::zip)?;
@@ -890,8 +972,12 @@ fn open_zip(path: &Path, entries: &mut Entries) -> Result<Set, Extract> {
             .name()
             .map_err(|error| Extract::Unread(error.to_string()))?
             .into_owned();
-        if program.is_none() && !member.is_dir() && is_program(&name) {
-            program = Some(name.clone());
+        if !member.is_dir() {
+            programs.look_at(&name);
+        }
+        if let Err(why) = folders.look_at(&name, member.is_dir(), entries.most) {
+            bad_name.get_or_insert(why);
+            continue;
         }
         if member.is_dir() || !wanted(&name) {
             continue;
@@ -913,11 +999,14 @@ fn open_zip(path: &Path, entries: &mut Entries) -> Result<Set, Extract> {
             encrypted: member.encrypted(),
         });
     }
+    if let Err(why) = entries.take_folders(&folders) {
+        bad_name.get_or_insert(why);
+    }
     Ok(Set {
         reader: Reader::Zip(Box::new(archive)),
         decodes: total(members.iter().map(|member| member.bytes)),
         members,
-        program,
+        programs,
         bad_name,
     })
 }
@@ -1014,6 +1103,7 @@ mod tests {
         entries: 10_000,
         unpacked: Percent::whole(200),
         refuse_programs: true,
+        refuse_disc_images: true,
     };
 
     /// The video member of every RAR fixture.
@@ -1584,6 +1674,7 @@ mod tests {
             share: LIMITS.unpacked,
             entries: Entries::new(LIMITS.entries),
             refuse_programs: true,
+            refuse_disc_images: true,
         };
         let first = unpack_level(&dir.path().join("a"), &files, &mut left, free_bytes).unwrap();
         assert_eq!((first.made.len(), left.bytes), (1, 0), "takes what is left");

@@ -5,7 +5,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// What a release may ask for before it is refused. Fixed, with no key: the 16 MiB any archive may
-/// unpack to, the one level of archives in archives, and which file names are taken.
+/// unpack to, the one level of archives in archives, how deep its folders go, and which file names
+/// are taken.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["refuse_programs", "listed_size_tolerance", "max_archive_entries", "max_unpacked_size", "max_partial_download", "max_partial_piece_size"]))]
@@ -18,7 +19,7 @@ pub struct SecuritySettings {
     /// for a magnet once the download client knows its files, and the next release is tried. One
     /// whose tracker lists no size, or that you picked, is not held to it.
     pub listed_size_tolerance: Percent,
-    /// The most files one download's archives may list.
+    /// The most files and folders one download's archives may list.
     ///
     /// All its RAR and zip archives count together, and a file counts once, however many volumes it
     /// spans. One that would pass the limit is not unpacked, and the release is refused when that
@@ -54,7 +55,8 @@ pub struct RefuseProgramsSettings {
     ///
     /// One whose file list shows it is not downloaded. One found to hold it after the download,
     /// also inside a RAR or zip archive, is removed from the download client at once with its
-    /// files, whatever its tracker's seeding rule says. Off, a program refuses nothing, and it is
+    /// files, whatever its tracker's seeding rule says. A disc image (iso, img) counts as a program
+    /// unless `storage.allow_unchecked_files` is on. Off, a program refuses nothing, and it is
     /// still never placed in the library.
     pub enabled: bool,
 }
@@ -82,17 +84,29 @@ impl Default for SecuritySettings {
 }
 
 impl SecuritySettings {
-    pub(crate) fn unpack(&self) -> UnpackLimits {
+    pub(crate) fn unpack(&self, allow_unchecked_files: bool) -> UnpackLimits {
         UnpackLimits {
             entries: self.max_archive_entries,
             unpacked: self.max_unpacked_size,
             refuse_programs: self.refuse_programs.enabled,
+            refuse_disc_images: self.refuse_programs.enabled && !allow_unchecked_files,
         }
     }
 
     /// The program among `files` that refuses their Release.
-    pub(crate) fn refused_program(&self, files: &[DownloadFile]) -> Option<String> {
-        (self.refuse_programs.enabled).then(|| program(files))?
+    pub(crate) fn refused_program(
+        &self,
+        files: &[DownloadFile],
+        allow_unchecked_files: bool,
+    ) -> Option<String> {
+        if !self.refuse_programs.enabled {
+            return None;
+        }
+        let image = |file: &&DownloadFile| bowerbird_library::is_disc_image(&file.path);
+        program(files).or_else(|| {
+            let image = files.iter().find(image).filter(|_| !allow_unchecked_files);
+            file_name(image?)
+        })
     }
 
     /// Why a Release listed as `listed` is refused when its torrent holds `bytes`, as it is stored.
@@ -109,7 +123,10 @@ impl SecuritySettings {
 
 /// The name of the first program among `files`.
 pub(crate) fn program(files: &[DownloadFile]) -> Option<String> {
-    let file = (files.iter()).find(|file| bowerbird_library::is_program(&file.path))?;
+    file_name((files.iter()).find(|file| bowerbird_library::is_program(&file.path))?)
+}
+
+fn file_name(file: &DownloadFile) -> Option<String> {
     Some(file.path.file_name()?.to_string_lossy().into_owned())
 }
 

@@ -36,7 +36,7 @@ Three questions settle most cases:
 ### A file list that is no release's refuses it
 **Chose:** a torrent that lists a program is refused as `holds_program`, and one with neither a video nor an archive as `not_media` (`Engine::not_media`). A torrent file is read before the add. For a magnet, the job asks the client for the files each round until it knows them. One still running is removed at once, unless its tracker makes it finish.
 **Over:** letting it download, since only videos are placed; the client's own list of excluded names.
-**Because:** a program was downloaded and then shared with others from the user's client. The types are a fixed list of what runs when opened (`is_program`). `.jar` is not on it, since Blu-ray menus hold some, nor `.com`, since a site's text file can end so.
+**Because:** a program was downloaded and then shared with others from the user's client. The types are one fixed list of what runs, installs or mounts something when opened (`PROGRAM_EXTENSIONS`). `.jar` is not on it, since Blu-ray menus hold some, nor `.com`, since a site's text file can end so. The end of a name is trimmed first, since Windows drops dots and spaces there. A disc image can be the film, so it counts only while `storage.allow_unchecked_files` is off.
 **Revisit if:** a good release is refused for a file on the list.
 
 ### A program refuses a torrent and ends its seeding
@@ -61,6 +61,12 @@ Three questions settle most cases:
 **Over:** the client's own default folder, which can change or lie inside the library without a save here; a category or a save path per kind.
 **Because:** files share space only within one filesystem, and each media path can be on its own.
 **Revisit if:** titles often change media path between the add and the placement: the file is then a full copy again.
+
+### Each download has a folder of its own
+**Chose:** the save path is `<download folder>/<info hash>` (`own_folder.rs`). The hash is the first of `DownloadClient::ids_of`: v1, or v2 cut to 40 characters where there is no v1. `.bowerbird-seed` names its folders the same way. A strict cross-seed goes into the folder of the download it shares files with. Nothing records the folder: the client says where a download is saved, so one that an older build saved in the download folder itself is still found.
+**Over:** comparing the names in a new torrent with those of the others; a folder named by the release or the job.
+**Because:** two torrents can name the same file, by accident or on purpose. In one folder the second is written over the first, and a library file that is a hard link to it changes too. The hash is known before the add, also of a magnet, and no two torrents share it.
+**Revisit if:** a client's folder for unfinished downloads matters. It is the client's own setting, and torrents can still meet there.
 
 ### `client_unavailable` comes from the worker's own calls
 **Chose:** a call of the worker that fails as unavailable raises it, and any answer closes it. One marked `error` is closed only by the round's `list`, which sees every download, and not while a job waits to try [a turned-down add](#a-job-fetches-nothing-while-the-client-is-down-or-turning-down-adds) again. A start never closes it, since nothing was asked yet. `download_list` writes nothing.

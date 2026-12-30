@@ -33,7 +33,8 @@ pub(crate) fn v1_from_magnet(magnet: &str) -> Option<ClientDownloadId> {
     v1_of(&topics(magnet)?)
 }
 
-/// Each id a client can know it by, for [`bowerbird_core::plugin::DownloadClient::ids_of`].
+/// Each id a client can know it by, for [`bowerbird_core::plugin::DownloadClient::ids_of`]: v1
+/// first.
 pub(crate) fn all_of(fetched: &FetchedLink) -> Vec<ClientDownloadId> {
     let (best, v1) = match fetched {
         FetchedLink::Magnet(magnet) => (
@@ -42,8 +43,8 @@ pub(crate) fn all_of(fetched: &FetchedLink) -> Vec<ClientDownloadId> {
         ),
         FetchedLink::Torrent(torrent) => (from_torrent(&torrent.0), v1_from_torrent(&torrent.0)),
     };
-    let v1 = v1.filter(|v1| best.as_ref() != Some(v1));
-    best.into_iter().chain(v1).collect()
+    let best = best.filter(|best| v1.as_ref() != Some(best));
+    v1.into_iter().chain(best).collect()
 }
 
 fn topics(magnet: &str) -> Option<Vec<String>> {
@@ -133,6 +134,8 @@ fn base32(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bowerbird_core::FilledLink;
+    use bowerbird_core::plugin::TorrentFile;
 
     const HEX: &str = "000102030405060708090a0b0c0d0e0f10111213";
 
@@ -203,6 +206,38 @@ mod tests {
             (format!("&%78t=urn%3Abt%69h%3a{HYBRID_V1}"), true),
         ] {
             assert_eq!(names_two(&format!("{one}{rest}")), two, "{rest}");
+        }
+    }
+
+    #[test]
+    fn the_v1_hash_comes_first_and_names_the_folder() {
+        let magnet =
+            |topics: &str| FetchedLink::Magnet(FilledLink::received(format!("magnet:?{topics}")));
+        let (v1, v2) = (
+            format!("xt=urn:btih:{HYBRID_V1}"),
+            format!("xt=urn:btmh:1220{HYBRID_V2}"),
+        );
+        let torrent = |bytes: &[u8]| FetchedLink::Torrent(TorrentFile(bytes.to_vec()));
+        let v2_only = b"d4:infod12:meta versioni2e4:name1:aee";
+        let v2_id = from_torrent(v2_only).unwrap();
+        for (case, fetched, ids) in [
+            ("v1", magnet(&v1), vec![HYBRID_V1]),
+            (
+                "hybrid",
+                magnet(&format!("{v2}&{v1}")),
+                vec![HYBRID_V1, HYBRID_ID],
+            ),
+            ("v2", magnet(&v2), vec![HYBRID_ID]),
+            ("no hash", magnet("dn=a"), vec![]),
+            (
+                "hybrid file",
+                torrent(&recorded("hybrid.torrent")),
+                vec![HYBRID_V1, HYBRID_ID],
+            ),
+            ("v2 file", torrent(v2_only), vec![v2_id.as_str()]),
+        ] {
+            let ids: Vec<_> = ids.into_iter().map(ClientDownloadId::new).collect();
+            assert_eq!(all_of(&fetched), ids, "{case}");
         }
     }
 

@@ -29,6 +29,7 @@ mod match_attempt;
 mod matching_settings;
 mod moving;
 mod operations;
+mod own_folder;
 mod pacing;
 mod partial;
 mod pick;

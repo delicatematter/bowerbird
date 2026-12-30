@@ -49,7 +49,7 @@ export const HINTS: Record<string, string> = {
   "matching.refuse_names_in_other_languages": "Refuses a release named only in a language that is not the title's, one of yours or English.",
   "security.refuse_programs.enabled": "Refuses a torrent that holds a program, such as an exe, and deletes a finished download with one at once, without seeding it.",
   "security.listed_size_tolerance": "A torrent larger than its listed size by more than this is refused.",
-  "security.max_archive_entries": "An archive that takes a download's archives past this many files stays packed, and the release is refused only if that archive may hold a wanted video.",
+  "security.max_archive_entries": "An archive that takes a download's archives past this many files and folders stays packed, and the release is refused only if that archive may hold a wanted video.",
   "security.max_unpacked_size": "An archive that would grow past this share of its own size stays packed, but up to 16.8 MB is always allowed.",
   "security.max_partial_download": "Refuses a partial cross-seed with more to download.",
   "security.max_partial_piece_size": "Refuses a partial cross-seed with larger pieces, which leave more of a held video unchecked: 17 MB takes pieces of 16.8 MB, and the next size is 33.6 MB.",

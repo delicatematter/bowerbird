@@ -20,8 +20,9 @@ use crate::plugin::{
     PageToken, Placed, PlacedAs, PlacementMethod, Placer, Processed, Processor, ReadFailure,
     RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, TorrentFile, UnpackLimits,
 };
-use crate::release::Release;
+use crate::release::{InfoHash, Release};
 use crate::title::{ExternalIds, Kind, Title};
+use crate::torrent_hashes::TorrentHashes;
 use crate::want::{NotSearched, SearchWait};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -715,6 +716,21 @@ impl FakeDownloads {
     }
 }
 
+fn hash_of(release: &Release, fetched: &FetchedLink) -> ClientDownloadId {
+    use sha1::{Digest as _, Sha1};
+    let of_file = match fetched {
+        FetchedLink::Torrent(torrent) => TorrentHashes::of(&torrent.0),
+        FetchedLink::Magnet(_) => None,
+    };
+    let hash = match of_file {
+        Some(TorrentHashes::V1(v1) | TorrentHashes::Hybrid { v1, .. }) => Some(v1),
+        Some(TorrentHashes::V2(v2)) => Some(v2),
+        None => release.info_hash.clone(),
+    };
+    let made = || InfoHash::from(<[u8; 20]>::from(Sha1::digest(release.id.as_str())));
+    hash.unwrap_or_else(made).into()
+}
+
 impl DownloadClient for FakeDownloadClient {
     fn kind(&self) -> DownloadClientKind {
         lock(&self.downloads).kind
@@ -730,11 +746,15 @@ impl DownloadClient for FakeDownloadClient {
         future::ready(downloads.takes(folder)).boxed()
     }
 
-    fn ids_of(&self, release: &Release, _: &FetchedLink) -> Vec<ClientDownloadId> {
+    /// The info hash of the torrent file, else the Release's, else one made of its id; then the
+    /// Download that holds it.
+    fn ids_of(&self, release: &Release, fetched: &FetchedLink) -> Vec<ClientDownloadId> {
         let downloads = lock(&self.downloads);
-        (downloads.statuses.keys())
+        let held = (downloads.statuses.keys())
             .filter(|id| (downloads.release_of(id)).is_some_and(|added| same(added, release)))
-            .cloned()
+            .cloned();
+        std::iter::once(hash_of(release, fetched))
+            .chain(held)
             .collect()
     }
 

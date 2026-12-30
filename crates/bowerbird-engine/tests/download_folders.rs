@@ -3,16 +3,16 @@
 
 use crate::common;
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::LibraryId;
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleFacts, TitleMetadata};
 use bowerbird_core::{
-    ErrorKind, ExternalIds, Kind, Library, Mode, OperationError, PartState, Tag, TagOrigin,
-    WarningKind,
+    ErrorKind, ExternalIds, InfoHash, Kind, Library, Mode, OperationError, PartState, Tag,
+    TagOrigin, WarningKind,
 };
 use bowerbird_library::LibraryConfig;
 use common::{Answering, Rig, World, hd, now, release_from};
@@ -53,6 +53,19 @@ pub(crate) fn own_folders() -> World {
     world
 }
 
+/// The download folder each add went into, in the Download's own folder there.
+fn added_to(rig: &Rig) -> Vec<PathBuf> {
+    let own = rig.client.added_to();
+    let different: BTreeSet<_> = own.iter().collect();
+    assert_eq!(different.len(), own.len(), "one folder each: {own:?}");
+    let holder = |own: &PathBuf| {
+        let name = own.file_name().unwrap().to_str().unwrap();
+        assert!(name.parse::<InfoHash>().is_ok(), "{own:?}");
+        own.parent().unwrap().to_owned()
+    };
+    own.iter().map(holder).collect()
+}
+
 /// The folder follows the Media path the file will be placed in, however that is chosen.
 #[tokio::test]
 async fn a_download_is_saved_in_the_folder_of_its_titles_media_path() {
@@ -83,11 +96,7 @@ async fn a_download_is_saved_in_the_folder_of_its_titles_media_path() {
             .unwrap();
         rig.engine.search(want.id.clone()).await.unwrap();
         rig.engine.tick().await.unwrap();
-        assert_eq!(
-            rig.client.added_to().get(at),
-            Some(&rig.path(folder)),
-            "{case}"
-        );
+        assert_eq!(added_to(&rig).get(at), Some(&rig.path(folder)), "{case}");
     }
 }
 
@@ -179,11 +188,7 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
         for _ in 0..3 {
             rig.pace(at_minute).await;
         }
-        assert_eq!(
-            rig.client.added_to().get(at),
-            Some(&rig.path(folder)),
-            "{case}"
-        );
+        assert_eq!(added_to(&rig).get(at), Some(&rig.path(folder)), "{case}");
     }
 }
 
@@ -240,7 +245,7 @@ async fn a_title_with_no_folder_to_download_into_waits_and_the_others_go_on() {
         }
         let case = format!("no folder: {no_folder}");
         assert_eq!(*tracker.fetched.lock().unwrap(), names[1..2], "{case}");
-        assert_eq!(rig.client.added_to(), [rig.path("on-films")], "{case}");
+        assert_eq!(added_to(&rig), [rig.path("on-films")], "{case}");
         assert_eq!(warnings.len(), 15, "{case}");
         warnings.dedup();
         assert_eq!(warnings.len(), 1, "{case}");
@@ -249,7 +254,7 @@ async fn a_title_with_no_folder_to_download_into_waits_and_the_others_go_on() {
         saved.send_replace(fixed);
         rig.engine.tick_at(start + 20 * 60).await.unwrap();
         let added = [rig.path("on-films"), rig.path("on-kids")];
-        assert_eq!(rig.client.added_to(), added, "{case}");
+        assert_eq!(added_to(&rig), added, "{case}");
         let open = rig.open_warnings(WarningKind::ClientUnavailable).await;
         assert_eq!(open.len(), 0, "{case}");
     }
@@ -272,7 +277,7 @@ async fn a_client_down_is_asked_about_one_folder_only() {
     rig.client.set_down(None);
     rig.engine.tick().await.unwrap();
     rig.engine.tick().await.unwrap();
-    assert_eq!(rig.client.added_to(), vec![rig.path("on-films"); 2]);
+    assert_eq!(added_to(&rig), vec![rig.path("on-films"); 2]);
 }
 
 /// The folder check of one says whether it is seen here and what it overlaps.

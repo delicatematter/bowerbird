@@ -251,7 +251,7 @@
   },
   {
     "file": "src/hints.ts",
-    "text": "An archive that takes a download's archives past this many files stays packed, and the release is refused only if that archive may hold a wanted video.",
+    "text": "An archive that takes a download's archives past this many files and folders stays packed, and the release is refused only if that archive may hold a wanted video.",
     "reason": "What happens past the limit: the archive and the release are not refused alike."
   },
   {

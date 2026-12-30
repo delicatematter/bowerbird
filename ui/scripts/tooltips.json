@@ -186,7 +186,7 @@
   "settings: scoring.upscaled": "The name says upscaled.",
   "settings: scoring.wait_for_better": "How long a feed's release waits for better before choosing.",
   "settings: security.listed_size_tolerance": "How much larger than its listed size a torrent may be.",
-  "settings: security.max_archive_entries": "The most files one download's archives may list.",
+  "settings: security.max_archive_entries": "The most files and folders one download's archives may list.",
   "settings: security.max_partial_download": "The most to download for one partial cross-seed.",
   "settings: security.max_partial_piece_size": "The largest pieces a partial cross-seed may have.",
   "settings: security.max_unpacked_size": "The most an archive may unpack to, of its own size.",
