@@ -4522,6 +4522,16 @@ td .download .bar {
   --value-col: 560px;
 }
 
+.settings-form.one-row-a-line {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.key-room {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 .settings-form > :not(.field),
 .field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
   grid-column: 1 / -1;
@@ -4833,7 +4843,7 @@ select {
   white-space: nowrap;
 }
 
-.field-value:has(> .pinned-value):not(:has(> .field-example)) {
+.field-value:has(> .pinned-value):not(:has(> :is(.field-example, .field-error))) {
   flex-wrap: nowrap;
 }
 
@@ -5129,6 +5139,89 @@ table.account-list td[data-label="User"] {
 
 .dialog .actions .preview {
   margin: 0;
+}
+
+.picked-file {
+  display: flex;
+  min-width: min(var(--long-box), 100%);
+  /* Room for Browse beside it; on a phone Browse goes under it. */
+  max-width: calc(100% - 100px);
+}
+
+.file-path {
+  display: flex;
+  min-width: 0;
+}
+
+/* The name gives way only once its folder has. */
+.file-path > :last-child {
+  flex-shrink: 0;
+}
+
+/* `SetupDialog` of tailscale-dialog.tsx: a number, what to do, then each command with its Copy. */
+.dialog.guide-dialog {
+  width: min(56rem, 100%);
+}
+
+.guide-dialog p {
+  margin: 0;
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-7);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps > li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+}
+
+.steps > li > .count {
+  align-self: start;
+  font-variant-numeric: tabular-nums;
+}
+
+.steps > li > :is(.step-words, dl) {
+  grid-column: 2 / -1;
+}
+
+.steps > li > code {
+  grid-column: 2;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.steps .flag {
+  white-space: nowrap;
+}
+
+.steps dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-7);
+  margin: 0;
+}
+
+.steps dt {
+  color: var(--dim);
+}
+
+.steps dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .steps dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .dialog-scroll {

@@ -51,6 +51,14 @@ export function FolderIcon() {
   );
 }
 
+export function FileIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 1.75h5.5l3.5 3.5v9h-9zM9 1.75v3.5h3.5" />
+    </svg>
+  );
+}
+
 /** At the end of a row that opens to its right. */
 export function OpensIcon() {
   return (

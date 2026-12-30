@@ -23,7 +23,7 @@ The folders and the store were made in two parts, both 9e687df6's own code. 4d7c
 - `compare_record`, `compare_read` and `compare_cutoff` hold what the poller kept from the stand-in in `bowerbird-compare`'s tests. The rows of the other `compare_*` tables are made up.
 - Salt Meridian's job has a second try of six hand-written steps. Their `compared` and `decided` hold retired reasons, such as `hdr_loss` and `distance`, which must still read.
 - Tables `automation`, `automation_run`, `webhook`, `cleanup` and `cleanup_deleted` each hold a hand-written row: a made-up automation, when it last ran, a webhook not sent yet, a film marked and kept, and a film cleanup deleted.
-- No build reads `tag_rule_set` any more. The start drops it.
+- No build reads `tag_rule_set` or `lets_encrypt_failure` any more. The start drops them.
 - "Example script" is a hand-written token with two rows in `token_scope`, as `token::add` writes them. The other tokens are from before scopes: they have no row there, no longer work and are not listed. No build reads `metrics_token` any more. The start drops it.
 - The first tracker's id was renamed by hand. Its script is hand-written for a made-up site, in the file and in the event that saved it.
 

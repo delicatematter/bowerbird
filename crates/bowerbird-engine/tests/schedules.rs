@@ -86,10 +86,7 @@ fn harness_over(dir: TempDir, store: Store) -> Harness {
         Arc::new(move |name| {
             matches!(
                 name,
-                ScheduleName::Certificate
-                    | ScheduleName::WatchSync
-                    | ScheduleName::ProwlarrSync
-                    | ScheduleName::ListSync
+                ScheduleName::WatchSync | ScheduleName::ProwlarrSync | ScheduleName::ListSync
             )
             .then(|| feature_on.lock().unwrap().contains(&name))
         }),
@@ -184,8 +181,8 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
             .all(|b| h.runs_of(b.name) == 1),
         "every schedule runs at first start"
     );
-    let certificate = h.runs_of(ScheduleName::Certificate);
-    assert_eq!(certificate, 0, "its feature is off");
+    let watch_sync = h.runs_of(ScheduleName::WatchSync);
+    assert_eq!(watch_sync, 0, "its feature is off");
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     assert_eq!(scan.runs.len(), 1, "first start");
     assert_eq!(scan.runs[0].outcome.as_deref(), Some("done"), "first start");
@@ -615,12 +612,11 @@ async fn run_now_answers_at_once_and_its_end_is_read_later() {
 }
 
 /// A Schedule that follows a feature is on exactly while it is set up, whatever the
-/// store holds, and it runs once a day for the certificate.
+/// store holds, and it runs at its interval.
 #[tokio::test]
-async fn certificate_and_watch_sync_are_on_exactly_while_their_feature_is() {
+async fn a_schedule_that_follows_a_feature_is_on_exactly_while_it_is() {
     let h = harness();
     for name in [
-        ScheduleName::Certificate,
         ScheduleName::WatchSync,
         ScheduleName::ProwlarrSync,
         ScheduleName::ListSync,
@@ -653,21 +649,18 @@ async fn certificate_and_watch_sync_are_on_exactly_while_their_feature_is() {
         h.feature(name, false);
         assert!(!h.schedule(name).await.enabled, "{name} off again");
     }
-    h.feature(ScheduleName::Certificate, true);
-    let certificate = h.schedule(ScheduleName::Certificate).await;
-    assert_eq!(certificate.when, Span::days(1));
-    let next = h.next_run(ScheduleName::Certificate).await.unwrap();
+    h.feature(ScheduleName::ListSync, true);
+    let next = h.next_run(ScheduleName::ListSync).await.unwrap();
     h.schedules.run_due_at(next - 1).await.unwrap();
-    assert_eq!(h.runs_of(ScheduleName::Certificate), 0);
+    assert_eq!(h.runs_of(ScheduleName::ListSync), 0);
     h.schedules.run_due_at(next).await.unwrap();
-    assert_eq!(h.runs_of(ScheduleName::Certificate), 1);
+    assert_eq!(h.runs_of(ScheduleName::ListSync), 1);
 }
 
 #[tokio::test]
 async fn schedule_set_refuses_to_switch_a_followed_schedule_either_way() {
     let h = harness();
     for name in [
-        ScheduleName::Certificate,
         ScheduleName::WatchSync,
         ScheduleName::ProwlarrSync,
         ScheduleName::ListSync,

@@ -388,5 +388,60 @@
     "file": "src/hints.ts",
     "text": "A torrent larger than its listed size by more than this is refused.",
     "reason": "The label names no torrent and no effect: a percent could be read as smaller or larger, and as a warning."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Serves HTTPS with your own certificate files from the save on, without a restart, and leads `http://` addresses to it.",
+    "reason": "What the save does to the address in use, and that nothing restarts: a person could not tell before pressing it."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "The certificate, then its issuers, as PEM, read again every minute.",
+    "reason": "Whether a renewed file needs a restart: a person could not tell."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Its private key, as PEM without a password, read again every minute.",
+    "reason": "Whether a renewed file needs a restart: a person could not tell."
+  },
+  {
+    "file": "src/tailscale-dialog.tsx",
+    "text": "On the x of Tailscale, turn on MagicDNS and HTTPS certificates.",
+    "reason": "A step of Set up with Tailscale: an instruction to carry out on the server (docs/design-language.md, Exceptions)."
+  },
+  {
+    "file": "src/tailscale-dialog.tsx",
+    "text": "On the server, make a folder for the certificate, and mount it in Bowerbird's container.",
+    "reason": "A step of Set up with Tailscale: an instruction to carry out on the server (docs/design-language.md, Exceptions)."
+  },
+  {
+    "file": "src/tailscale-dialog.tsx",
+    "text": "Make a folder for the certificate.",
+    "reason": "A step of Set up with Tailscale: an instruction to carry out on the server (docs/design-language.md, Exceptions)."
+  },
+  {
+    "file": "src/tailscale-dialog.tsx",
+    "text": "Let Bowerbird's user get certificates from Tailscale.",
+    "reason": "A step of Set up with Tailscale: an instruction to carry out on the server (docs/design-language.md, Exceptions)."
+  },
+  {
+    "file": "src/tailscale-dialog.tsx",
+    "text": "Get the certificate as that user.",
+    "reason": "A step of Set up with Tailscale: an instruction to carry out on the server (docs/design-language.md, Exceptions)."
+  },
+  {
+    "file": "src/tailscale-dialog.tsx",
+    "text": "Here and in step 5, replace x with this server's name in Tailscale.",
+    "reason": "A step of Set up with Tailscale: an instruction to carry out on the server (docs/design-language.md, Exceptions)."
+  },
+  {
+    "file": "src/tailscale-dialog.tsx",
+    "text": "Fill in these settings from the top, then save.",
+    "reason": "A step of Set up with Tailscale: an instruction to carry out on the server (docs/design-language.md, Exceptions)."
+  },
+  {
+    "file": "src/tailscale-dialog.tsx",
+    "text": "Run step 4 every day from a timer. It renews the files before their 90 days end, and Bowerbird uses them within a minute, without a restart.",
+    "reason": "A step of Set up with Tailscale: an instruction to carry out on the server (docs/design-language.md, Exceptions)."
   }
 ]

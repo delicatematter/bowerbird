@@ -29,7 +29,7 @@ pub fn register(
     routing: bowerbird_metadata::Routing,
     install: bowerbird_http::InstallId,
     state: &std::path::Path,
-    lets_encrypt: crate::lets_encrypt::LetsEncrypt,
+    custom_certificate: crate::custom_certificate::CustomCertificate,
 ) -> Result<(), RegistryError> {
     registry.register(InstallRotate {
         install: install.clone(),
@@ -44,7 +44,7 @@ pub fn register(
         indexers: Arc::clone(indexers),
         config: config.clone(),
         routing,
-        lets_encrypt,
+        custom_certificate,
     })?;
     Ok(())
 }
@@ -71,8 +71,12 @@ pub struct SystemInfoOutput {
     pub shows_source: MetadataSourceName,
     /// This install's random id, sent to a relay with every call and to nothing else.
     pub install_id: String,
-    /// Let's Encrypt's state, as its settings show it.
-    pub certificate: crate::lets_encrypt::CertificateState,
+    /// The state of `server.custom_certificate`, as Settings shows it.
+    pub certificate: crate::custom_certificate::CertificateState,
+    /// The user and group ids this process runs as: `1000:1000`.
+    pub runs_as: String,
+    /// It runs from Bowerbird's own container image, so a folder on the host needs a mount.
+    pub container: bool,
 }
 
 bowerbird_core::text_enum! {
@@ -180,7 +184,7 @@ pub struct SystemInfo {
     indexers: Arc<Indexers>,
     config: Config,
     routing: bowerbird_metadata::Routing,
-    lets_encrypt: crate::lets_encrypt::LetsEncrypt,
+    custom_certificate: crate::custom_certificate::CustomCertificate,
 }
 
 impl Operation for SystemInfo {
@@ -189,8 +193,9 @@ impl Operation for SystemInfo {
         `started_at`, which changes at every start: after a save that restarts `serve`, retry \
         until it differs. `films_source` and `shows_source` are the metadata sources asked now. \
         `hard_errors` says what keeps it from its work until a person fixes it, each with the \
-        open warnings behind it; the rest is in warning_list. `certificate` is Let's Encrypt's \
-        state.";
+        open warnings behind it; the rest is in warning_list. `certificate` is the state \
+        of `server.custom_certificate`. `runs_as` is its user and group id, and `container` says \
+        whether it runs from the container image.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SystemInfoOutput;
@@ -245,9 +250,17 @@ impl Operation for SystemInfo {
             films_source: self.routing.films(),
             shows_source: self.routing.shows(),
             install_id: self.install.get(),
-            certificate: self.lets_encrypt.state().await?,
+            certificate: self.custom_certificate.state().await?,
+            runs_as: bowerbird_files::owner::runs_as(),
+            container: std::env::current_exe().is_ok_and(|program| from_the_image(&program)),
         })
     }
+}
+
+/// Only the image holds the program at the root (.github/workflows/image.yml); a package installs
+/// it under `/usr/bin`. No container runtime leaves a mark that all of them share.
+fn from_the_image(program: &std::path::Path) -> bool {
+    program == std::path::Path::new("/bowerbird")
 }
 
 impl SystemInfo {

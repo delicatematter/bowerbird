@@ -17,7 +17,7 @@ import { ConfirmDialog } from "./confirm";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
 import { afterPress } from "./press";
-import { refusalsIn, type Refusal } from "./refusals";
+import { mayAnswer, refusalsIn, type Refusal } from "./refusals";
 import { SaveCancel, useSaving, type Before, type Saving, type Submit } from "./save-cancel";
 import { NAME_RULES, nameChanges, type NameRule } from "./naming";
 import { at, withAt } from "./tree";
@@ -192,9 +192,8 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
   }, [done]);
 
   // An error is about the value it was given: a new one, or a reset, drops it.
-  const near = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
   const setSetting = (key: string, value: unknown, original: unknown) => {
-    setErrors((old) => old.filter((error) => error.kind != null || !near(error.field, key)));
+    setErrors((old) => old.filter((error) => error.kind != null || !mayAnswer(key, error.field)));
     setSettings((draft) => draftSetting(draft, key, value, original));
     setRead((draft) => draftRead(draft, key, value, original));
   };

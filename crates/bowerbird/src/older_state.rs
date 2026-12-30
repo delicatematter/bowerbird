@@ -80,29 +80,17 @@ mod tests {
 
     /// What an older build stored under other names, and the file it is in stays as it was.
     #[tokio::test]
-    async fn an_older_trackers_seeding_and_an_email_without_a_switch_read_as_on() {
+    async fn an_older_trackers_seeding_reads_as_on() {
         let dir = tempfile::tempdir().unwrap();
         let folders = Folders::under(dir.path());
         let trackers = folders.state.join("config/trackers");
         std::fs::create_dir_all(&trackers).unwrap();
-        let settings = include_str!("../tests/fixtures/older_settings/settings.yaml");
-        let switch = "  lets_encrypt:\n    enabled: true\n";
-        assert!(settings.contains(switch));
-        std::fs::write(
-            folders.state.join(SETTINGS_FILE),
-            settings.replace(switch, ""),
-        )
-        .unwrap();
         let tracker = include_str!("../tests/fixtures/older_settings/tracker.yaml");
         let file = trackers.join("older.yaml");
         std::fs::write(&file, tracker).unwrap();
         rewrite(&folders).unwrap();
 
         let app = crate::try_app_in(dir.path(), crate::SourceConstants::default()).unwrap();
-        let server = app.saved.view().unwrap().values["server"].clone();
-        let server: crate::ServerSettings = serde_json::from_value(server).unwrap();
-        assert!(server.lets_encrypt_name().is_some(), "Let's Encrypt");
-
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };

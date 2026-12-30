@@ -283,6 +283,23 @@ export function useAction() {
   return { pending, error, run, clear: () => setError(undefined) };
 }
 
+/** Outside https and localhost there is no `navigator.clipboard`: there the browser copies a selection, as for Cmd+C. */
+async function toClipboard(text: string) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const from = document.activeElement;
+  const box = document.createElement("textarea");
+  box.value = text;
+  box.readOnly = true;
+  box.className = "visually-hidden";
+  // Beside the button: outside an open dialog the page is inert, and nothing there can be selected.
+  (from?.parentElement ?? document.body).append(box);
+  box.select();
+  const copied = document.execCommand("copy");
+  box.remove();
+  if (from instanceof HTMLElement) from.focus();
+  if (!copied) throw new Error("not copied");
+}
+
 /** A Copy button's word once the clipboard answered, and the copy: `text` may be read first, as from an operation. */
 export function useCopy(): [string | undefined, (text: () => string | Promise<string>) => void] {
   const [copied, setCopied] = useState<string>();
@@ -293,11 +310,10 @@ export function useCopy(): [string | undefined, (text: () => string | Promise<st
     setCopied(word);
     timer.current = setTimeout(() => setCopied(undefined), 2000);
   };
-  // Outside https and localhost `navigator.clipboard` is missing, so the call itself throws.
   const copy = (text: () => string | Promise<string>) => {
     void Promise.resolve()
       .then(text)
-      .then((read) => navigator.clipboard.writeText(read))
+      .then(toClipboard)
       .then(
         () => say(COPY_WORDS.copied),
         () => say(COPY_WORDS.failed),

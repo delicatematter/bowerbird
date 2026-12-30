@@ -960,11 +960,6 @@ const SECRETS_EXPOSED: &[(&str, usize, &str)] = &[
         "Jellyfin's header",
     ),
     ("crates/bowerbird/src/events/plex.rs", 1, "Plex's header"),
-    (
-        "crates/bowerbird/src/lets_encrypt.rs",
-        2,
-        "the kept certificate and account",
-    ),
     ("crates/bowerbird/src/webhooks.rs", 1, "a webhook's header"),
 ];
 

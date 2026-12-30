@@ -27,7 +27,7 @@ impl Uses {
         for name in self.config.secrets().names() {
             uses.entry(name).or_default();
         }
-        // Unset, an own Secret is not missing: Bowerbird makes it when needed (Let's Encrypt's).
+        // Unset, an own Secret is not missing: Bowerbird makes it when needed.
         let secrets = self.config.secrets();
         for (name, by) in self.own.iter().filter(|(name, _)| secrets.is_set(name)) {
             uses.entry(name.clone())

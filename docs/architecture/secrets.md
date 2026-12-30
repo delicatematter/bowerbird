@@ -73,6 +73,9 @@ Text that Bowerbird did not write, such as a site's answer, can still hold a key
 **Because:** a tracker or metadata source reads its key at every call, so a stored last use would cost a write per call. Since the last start is enough to see what still reads a secret.
 **Revisit if:** people need a last use from before a restart, such as to retire an old secret.
 
+### The HTTPS key is another tool's file
+The one secret that is not sealed here: [https.md](https.md#the-certificate-is-two-files-read-again-every-minute).
+
 ## Names
 
 ### A field holds a name

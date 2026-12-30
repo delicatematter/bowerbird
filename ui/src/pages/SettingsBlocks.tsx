@@ -13,6 +13,7 @@ import { NotFound } from "../not-found";
 import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
 import { downloadsAsked, folderAsked, folderReason, overlapOf } from "../folder-mark";
 import { BrowseFolder } from "../folder-pick";
+import { TailscaleSetup } from "../tailscale-dialog";
 import { afterPress } from "../press";
 import { Link, redirect, useLocation } from "../router";
 import { RULE_KINDS, TAG_MAX_CHARS, addedId, kindSwitched, kindsWord, lacking, lastFor, libraryChanges, libraryWithout, movedPast, needsTag, put, sharedKinds, shares, stepPast, tagEntries, tagsFitting, tagTooLong, tagsOf, tagsText, takes, withEveryKind, withTags, type RuleKind } from "../placement-rules";
@@ -20,7 +21,6 @@ import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, LockedWhy, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, lastKey, same, withEdit } from "../draft";
-import { storedOn, turned } from "../lets-encrypt";
 import { nameExample, nameValues } from "../naming";
 import { inShadow } from "../nav";
 import { DraftDialog, DraftPage } from "../form";
@@ -36,7 +36,7 @@ import { clientIn, isClient } from "../download-client";
 import { LIST, hasKey, keyGiven, readsAnew, withKind } from "../lists";
 import { useListPreview } from "../list-preview";
 import { at, withAt } from "../tree";
-import { configApplied, type LiveMessage } from "../live";
+import { configApplied, useNow, type LiveMessage } from "../live";
 import { FeedbackSent, type useFeedbackSent } from "./FeedbackSent";
 import HOMES from "../settings-homes.json";
 import type {
@@ -61,7 +61,7 @@ import type {
   SystemInfoOutput,
 } from "../types";
 import {
-  CERTIFICATE_WORDS,
+  CERTIFICATE_FAILED,
   FILES_COPIED,
   LACKS,
   SWITCH_TO_ACTIVE,
@@ -342,7 +342,7 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
   );
 }
 
-/** Advanced's Server: `server` but for Let's Encrypt, which has a section of its own. */
+/** Advanced's Server: `server` but for its certificate, which has a section of its own. */
 export function Server() {
   const loaded = useSettings();
   const draft = useDraft();
@@ -355,7 +355,7 @@ export function Server() {
     <SettingsGroup title="Server" data-section="server">
       {/* The metrics' one switch needs no head of its own. */}
       {section.fields.flatMap((field) => (field.key === METRICS ? field.fields : [field])).map((field) =>
-        field.key === LETS_ENCRYPT || field.key === LETS_ENCRYPT_EMAIL ? null : field.key === MODE && !field.pinned && inShadow(at(loaded.value.values, MODE) as Mode) ? (
+        field.key === CUSTOM_CERTIFICATE ? null : field.key === MODE && !field.pinned && inShadow(at(loaded.value.values, MODE) as Mode) ? (
           <LeaveShadow key={field.key} />
         ) : (
           <FieldEditor key={field.key} field={field} access={access} />
@@ -436,61 +436,95 @@ function LeaveShadow() {
   );
 }
 
-const LETS_ENCRYPT = "server.lets_encrypt";
-const LETS_ENCRYPT_ENABLED = "server.lets_encrypt.enabled";
-const LETS_ENCRYPT_EMAIL = "server.lets_encrypt_email";
+const CUSTOM_CERTIFICATE = "server.custom_certificate";
+const CUSTOM_CERTIFICATE_ENABLED = "server.custom_certificate.enabled";
+const CERTIFICATE_PATH = "server.custom_certificate.certificate_path";
+const KEY_PATH = "server.custom_certificate.key_path";
 
-/** What refreshes Let's Encrypt's state: a save, or a `certificate` run ending. */
+/** What refreshes the certificate's state: a save, files that fail or work again, or a renewed certificate. */
 const certificateChanged = (change: LiveMessage) =>
-  change.kind === "event" && (change.event.name === "config.updated" || change.event.name === "schedule.ran");
+  (change.kind === "nudge" && change.nudge.name === "certificate") ||
+  (change.kind === "event" && ["config.updated", "warning.raised", "warning.closed"].includes(change.event.name));
 
 /**
- * Advanced's Let's Encrypt: its switch, which needs the DNS name, then the account's email; while on, the certificate's
- * state, expiry and failure.
+ * Advanced's HTTPS: its switch, which needs the DNS name, then the two files, picked and never typed; while saved on, the
+ * certificate's state.
  */
-export function LetsEncrypt() {
+export function Https() {
   const loaded = useSettings();
   const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), certificateChanged);
   const draft = useDraft();
   if (loaded.status === "loading" || info.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   if (info.status === "failed") return <ErrorBox error={info.error} />;
-  const enabledField = fieldAt(loaded.value.fields, LETS_ENCRYPT_ENABLED);
-  const emailField = fieldAt(loaded.value.fields, LETS_ENCRYPT_EMAIL);
-  if (!enabledField || !emailField) return null;
-  const access = settingsAccess(loaded.value, draft, "advanced");
-  const enabled = access.read(LETS_ENCRYPT_ENABLED);
-  const email = access.read(LETS_ENCRYPT_EMAIL);
-  const wasOn = storedOn(enabled.original, email.original);
-  const on = typeof enabled.value === "boolean" ? enabled.value : wasOn;
-  const lock = on || access.read("server.public_url").value ? undefined : tipText("server.lets_encrypt_needs_name");
-  const { state, expires_at, reason } = info.value.certificate;
-  // One in use shows only when it ends.
-  const stated = state === "requesting" || state === "failed";
-  const own: Access = {
-    ...access,
-    // An empty email is refused before a save.
+  const { fields } = loaded.value;
+  const field = fieldAt(fields, CUSTOM_CERTIFICATE_ENABLED);
+  if (!field) return null;
+  const access: Access = {
+    ...settingsAccess(loaded.value, draft, "advanced"),
+    // A file not picked is refused before a save.
     fresh: true,
-    read: (key) => (key === LETS_ENCRYPT_ENABLED ? { value: on, original: wasOn } : access.read(key)),
-    write: (key, value) =>
-      access.write(key, key === LETS_ENCRYPT_ENABLED ? turned(value === true, { enabled: enabled.original, email: email.original }, email.value) : value),
+    input: ({ field, value, disabled, onChange }) => {
+      if (field.key !== CERTIFICATE_PATH && field.key !== KEY_PATH) return undefined;
+      const file = typeof value === "string" ? value : "";
+      return (
+        <>
+          {/* One width, so the two Browse stand in line. */}
+          <span className="picked-file">{file ? <FilePath path={file} /> : <span className="muted">{NOT_SET}</span>}</span>
+          <BrowseFolder file={field.key === KEY_PATH ? "key" : "certificate"} folder={file} label={field.key} disabled={disabled} onPick={onChange} />
+        </>
+      );
+    },
   };
+  const { value, original } = access.read(CUSTOM_CERTIFICATE_ENABLED);
+  const on = value === true;
+  const address = access.read("server.public_url").value;
+  const secure = typeof address === "string" && URL.canParse(address) && new URL(address).protocol === "https:";
+  const lock = on || secure ? undefined : tipText("server.custom_certificate_needs_name");
+  const { state, expires_at, reason, effect } = info.value.certificate;
+  const saved = on && original === true;
+  // One in use shows only when it ends.
+  const failed = state === "failed";
+  // Ended says it already; the last good one, still in use, does not.
+  const told = reason?.startsWith("ended on ") && !!expires_at && Date.parse(expires_at) <= Date.now();
   return (
-    <SettingsGroup title="Let's Encrypt">
-      <FeatureSwitch field={{ ...enabledField, nullable: false, default: false }} access={own} lock={lock} />
-      {on && <FieldEditor field={{ ...emailField, nullable: false, required: true }} access={own} />}
-      {on && (stated || expires_at) && (
+    <SettingsGroup title="HTTPS" add={<TailscaleSetup info={info.value} publicUrl={access.read("server.public_url").value} />} widest={CERTIFICATE_PATH}>
+      <FeatureSwitch field={field} access={access} lock={lock} />
+      {on &&
+        [CERTIFICATE_PATH, KEY_PATH].map((key) => {
+          const row = fieldAt(fields, key);
+          return row && <FieldEditor key={key} field={{ ...row, nullable: false, required: true }} access={access} />;
+        })}
+      {saved && (failed || expires_at) && (
         <PlainRow name="Certificate" data-key="certificate">
-          {stated && <span className={pillClass(state === "failed" ? "trouble" : undefined)}>{CERTIFICATE_WORDS[state]}</span>}
+          {failed && <span className={pillClass("trouble")}>{CERTIFICATE_FAILED}</span>}
           {expires_at && (
             <span>
-              Ends <When at={expires_at} />
+              <EndWord at={expires_at} /> <When at={expires_at} />
             </span>
           )}
         </PlainRow>
       )}
-      {on && reason && <PlainRow name="Reason">{shownError(reason)}</PlainRow>}
+      {saved && effect && <PlainRow name="Meanwhile">{capitalized(effect)}</PlainRow>}
+      {saved && reason && !told && <PlainRow name="Reason">{capitalized(shownError(reason))}</PlainRow>}
     </SettingsGroup>
+  );
+}
+
+/** Ticks with the `When` beside it. */
+function EndWord({ at }: { at: string }) {
+  const now = useNow();
+  return <>{Date.parse(at) > now ? "Ends" : "Ended"}</>;
+}
+
+/** A path too long for its line is cut in its folder: the file's name tells it from the other. */
+function FilePath({ path }: { path: string }) {
+  const at = path.lastIndexOf("/");
+  return (
+    <span className="file-path" title={path}>
+      <span className="pinned-value">{path.slice(0, at)}</span>
+      <span className="pinned-value">{path.slice(at)}</span>
+    </span>
   );
 }
 

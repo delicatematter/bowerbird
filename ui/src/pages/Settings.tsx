@@ -17,7 +17,7 @@ import { ClientConnect, useChosenClient, useClientState } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
 import { NameRules } from "./NameRules";
-import { ConfigItems, Feedback, LetsEncrypt, Matching, MediaPaths, MetadataSources, Security, Server, SettingValues, useDownloadChecks, useSavedLibrary, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, Feedback, Https, Matching, MediaPaths, MetadataSources, Security, Server, SettingValues, useDownloadChecks, useSavedLibrary, type SettingsPage } from "./SettingsBlocks";
 import { useFeedbackSent } from "./FeedbackSent";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
@@ -237,7 +237,7 @@ function AdvancedSettings() {
     <>
       <Subpage title="Advanced" waits={waits}>
         <Server />
-        <LetsEncrypt />
+        <Https />
         <Matching />
         <Security />
         <Webhooks />

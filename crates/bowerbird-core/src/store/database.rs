@@ -383,8 +383,8 @@ fn connect(path: &Path) -> Result<Connection, StoreError> {
 
 /// Tables an older build made and no file defines any more. Nothing in them is worth keeping:
 /// `tag_rule_set` was a copy of Config files, `metrics_token` marked Tokens from before scopes,
-/// which no longer work.
-const RETIRED: [&str; 2] = ["tag_rule_set", "metrics_token"];
+/// which no longer work, `lets_encrypt_failure` was the last failed ask for a certificate.
+const RETIRED: [&str; 3] = ["tag_rule_set", "metrics_token", "lets_encrypt_failure"];
 
 fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     let mut connection = connect(path)?;

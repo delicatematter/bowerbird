@@ -25,7 +25,7 @@ pub struct ScheduleDefault {
     pub waits_at_launch: bool,
 }
 
-pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 11] = [
+pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 10] = [
     ScheduleDefault {
         name: ScheduleName::NewReleases,
         description: "Reads each tracker's newest releases for what is wanted.",
@@ -95,15 +95,6 @@ pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 11] = [
         enabled: false,
         when: Span::hours(6),
         follows: Some("a Jellyfin or Plex syncs watch data"),
-        fixed: false,
-        waits_at_launch: false,
-    },
-    ScheduleDefault {
-        name: ScheduleName::Certificate,
-        description: "Gets and renews the Let's Encrypt certificate.",
-        enabled: false,
-        when: Span::days(1),
-        follows: Some("Let's Encrypt is configured"),
         fixed: false,
         waits_at_launch: false,
     },

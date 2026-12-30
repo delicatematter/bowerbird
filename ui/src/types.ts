@@ -725,17 +725,19 @@ export type CanceledDownload = {
   seasons: number[];
 };
 
-/** The state Settings > Advanced shows beside the switch. */
+/** The state Settings > Advanced shows under the switch. */
 export type CertificateState = {
+  /** What is served meanwhile; only while `failed`. */
+  effect?: string | null;
   /** RFC 3339, UTC: when the certificate served now expires. */
   expires_at?: string | null;
-  /** Why the last request failed; only while `failed`. */
+  /** Why the files cannot be used; only while `failed`. */
   reason?: string | null;
   state: CertificateWord;
 };
 
-/** Where Let's Encrypt stands. */
-export type CertificateWord = "off" | "requesting" | "active" | "failed";
+/** Where `server.custom_certificate` stands. */
+export type CertificateWord = "off" | "active" | "failed";
 
 export type Change = {
   id: ConfigItemId;
@@ -4196,7 +4198,7 @@ export type Schedule = {
 /** A `schedule_` id. */
 export type ScheduleId = string;
 
-export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "list_sync" | "enumerate" | "missing_search" | "title_refresh";
+export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "prowlarr_sync" | "list_sync" | "enumerate" | "missing_search" | "title_refresh" | "certificate";
 
 /** A schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -6018,7 +6020,7 @@ export type WarningDetail = {
 /** A `warning_` id. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "setting_needed" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
 
 /** A title's plays, as pages read them. */
 export type WatchData = {
@@ -6356,6 +6358,8 @@ export type FeedbackListOutput = {
 export type FolderListOutput = {
   /** Why the folder there cannot be listed, such as no permission; `items` is then empty. */
   error?: string | null;
+  /** With `files`: how many of all the names are folders'. They come first. */
+  folders?: number | null;
   items: string[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
@@ -7036,13 +7040,15 @@ export type SinkListOutput = {
 };
 
 export type SystemInfoOutput = {
-  /** Let's Encrypt's state, as its settings show it. */
+  /** The state of `server.custom_certificate`, as Settings shows it. */
   certificate: CertificateState;
   /**
    * Git commit this binary was built from, or `unknown` when the build was not given
    * `BOWERBIRD_COMMIT`.
    */
   commit: string;
+  /** It runs from Bowerbird's own container image, so a folder on the host needs a mount. */
+  container: boolean;
   /** The metadata source films are asked now. */
   films_source: MetadataSourceName;
   /**
@@ -7054,6 +7060,8 @@ export type SystemInfoOutput = {
   install_id: string;
   /** The mode this process started in; a saved change applies at the restart it causes. */
   mode: Mode;
+  /** The user and group ids this process runs as: `1000:1000`. */
+  runs_as: string;
   /** What the caller may do: a token's scopes. A person's session has all. */
   scopes: TokenScope[];
   /** The metadata source shows are asked now. */
@@ -7869,6 +7877,8 @@ export type FeedbackListInput = {
 };
 
 export type FolderListInput = {
+  /** Name the files in it too, to pick one. */
+  files?: boolean;
   /** The page's size. */
   limit?: number;
   /** The previous page's `next_offset`. */
@@ -8854,6 +8864,8 @@ export type Nudge = {
   title_id: TitleId;
 } | {
   name: "release_list";
+} | {
+  name: "certificate";
 };
 
 /**

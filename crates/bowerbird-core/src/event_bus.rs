@@ -80,6 +80,8 @@ pub enum Nudge {
     TunerSearch { title_id: TitleId },
     /// A tracker answered a list Choose asked for with `progress`, or that list ended.
     ReleaseList,
+    /// A renewed custom certificate is served: `system_info` gives its end.
+    Certificate,
 }
 
 /// Room for a burst; a subscriber that falls further behind gets `Lagged` and should

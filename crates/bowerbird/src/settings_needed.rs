@@ -153,15 +153,18 @@ mod tests {
                 &["auth.oidc.enabled"],
             ),
             (
-                "Let's Encrypt on, no DNS name",
-                "server: {lets_encrypt_email: you@example.com}\n".to_owned(),
+                "Custom certificate on, no DNS name",
+                "server: {custom_certificate: {enabled: true, certificate_path: /c/c.pem, key_path: /c/k.pem}}\n".to_owned(),
                 &["server.public_url"],
             ),
             (
-                "Let's Encrypt on, no email",
-                "server: {public_url: 'https://bowerbird.example.com', lets_encrypt: {enabled: true}}\n"
+                "Custom certificate on, no path",
+                "server: {public_url: 'https://bowerbird.example.com', custom_certificate: {enabled: true}}\n"
                     .to_owned(),
-                &["server.lets_encrypt_email"],
+                &[
+                    "server.custom_certificate.certificate_path",
+                    "server.custom_certificate.key_path",
+                ],
             ),
             (
                 "Prowlarr's key alone",

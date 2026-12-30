@@ -1,5 +1,5 @@
 //! When a DER certificate is valid: the relay warns before its files expire, and Bowerbird
-//! renews its Let's Encrypt certificate from it. A hand reader of one field, so no X.509 crate.
+//! before the custom certificate's do. A hand reader of one field, so no X.509 crate.
 
 /// When a certificate is valid, in Unix seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

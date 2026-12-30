@@ -1136,6 +1136,32 @@ fn about_sign_in(
     Ok(vec![insert(connection, &new, Vec::new())?])
 }
 
+/// Makes `certificate_failed` and `certificate_ending` match the custom certificate: why its files
+/// `failed`, and when the one in use ends once that is soon. Logs in the caller's transaction.
+pub fn certificate(
+    connection: &Connection,
+    failed: Option<&str>,
+    ending: Option<&str>,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut logged = Vec::new();
+    for (kind, reason) in [
+        (WarningKind::CertificateFailed, failed),
+        (WarningKind::CertificateEnding, ending),
+    ] {
+        match reason {
+            None => logged.extend(close_all(connection, &Subject::Settings, kind)?),
+            Some(reason) => logged.extend(raise_or_reword(
+                connection,
+                (Subject::Settings, &[]),
+                kind,
+                (reason, None),
+                format!("server.custom_certificate: {reason}"),
+            )?),
+        }
+    }
+    Ok(logged)
+}
+
 /// Closes the `hardlink_refused` and `metadata_expired` an older build raised, dismissed or not:
 /// nothing raises them now.
 pub(crate) fn close_no_longer_raised(connection: &Connection) -> Result<(), StoreError> {

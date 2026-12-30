@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fromText } from "../src/draft.ts";
-import { refusalShows, refusalsIn, standing, valueRefusal } from "../src/refusals.ts";
+import { mayAnswer, refusalShows, refusalsIn, standing, valueRefusal } from "../src/refusals.ts";
 import { levelRefusals, refusedValue, type Draft } from "../src/tuner.ts";
 import type { Field, SaveFieldError } from "../src/types.ts";
 import { A_NUMBER, REQUIRED } from "../src/words.ts";
@@ -89,6 +89,15 @@ test("an edit clears the server's refusal of that value and no other", () => {
   assert.deepEqual(standing(all, refusedValue, draft, { ...draft, scoring: { target: 100 } }), [wait, points]);
   assert.deepEqual(standing(all, refusedValue, draft, { ...draft, wait: "7h" }), [target, points]);
   assert.deepEqual(standing(all, refusedValue, draft, { ...draft, trackers: { one: { film_points: 5, show_points: 2 } } }), [target, wait]);
+});
+
+test("the address and the certificate's files are judged together: an edit of one lets the others be asked again", () => {
+  const files = "server.custom_certificate";
+  assert.ok(mayAnswer("server.public_url", `${files}.certificate_path`), "it did not cover the old address");
+  assert.ok(mayAnswer(`${files}.certificate_path`, `${files}.key_path`), "the key was not the old certificate's");
+  assert.ok(mayAnswer("server.public_url", `${files}.enabled`));
+  assert.ok(!mayAnswer("server.log_level", `${files}.key_path`));
+  assert.ok(!mayAnswer("server.public_url", "server.log_level"));
 });
 
 test("a level's size and a profile's tolerance that are no number are refused", () => {

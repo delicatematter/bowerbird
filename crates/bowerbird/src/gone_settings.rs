@@ -9,11 +9,13 @@ use bowerbird_settings::{OlderNames, Settings, SettingsError};
 use crate::folders::Folders;
 
 /// Section and key.
-const GONE: [(&str, &str); 4] = [
+const GONE: [(&str, &str); 6] = [
     ("compare", "lock_never_upgraded"),
     ("schedules", "search_every"),
     ("downloads", "replace_not_started_after"),
     ("qbittorrent", "save_path"),
+    ("server", "lets_encrypt"),
+    ("server", "lets_encrypt_email"),
 ];
 
 /// The old dotted key, then the new one, in any section and at any depth.
@@ -64,7 +66,7 @@ mod tests {
         std::fs::create_dir_all(&folders.state).unwrap();
         std::fs::write(
             folders.state.join(SETTINGS_FILE),
-            "compare:\n  lock_never_upgraded: true\nschedules:\n  search_every: 1h\n  ask_if_still_wanted_after: 7d\ndownloads:\n  replace_not_started_after: 2d\n  replace_stalled_after: 5d\nmatching:\n  skip_names_in_other_languages: false\nserver:\n  metrics: false\nqbittorrent:\n  category: tv\n  save_path: /downloads\n",
+            "compare:\n  lock_never_upgraded: true\nschedules:\n  search_every: 1h\n  ask_if_still_wanted_after: 7d\ndownloads:\n  replace_not_started_after: 2d\n  replace_stalled_after: 5d\nmatching:\n  skip_names_in_other_languages: false\nserver:\n  metrics: false\n  lets_encrypt:\n    enabled: true\n  lets_encrypt_email: you@example.com\nqbittorrent:\n  category: tv\n  save_path: /downloads\n",
         )
         .unwrap();
         assert!(run(&folders).unwrap());
@@ -83,6 +85,7 @@ mod tests {
         assert!(!matching.refuse_names_in_other_languages);
         let server = settings.section::<crate::ServerSettings>().unwrap().get();
         assert!(!server.metrics.enabled);
+        assert!(!server.custom_certificate.enabled);
         let qbittorrent = settings.section::<QbittorrentSettings>().unwrap().get();
         assert_eq!(qbittorrent.category, "tv");
         settings.finish().unwrap();

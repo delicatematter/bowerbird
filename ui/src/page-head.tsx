@@ -1,4 +1,6 @@
 import { useRef, type ReactNode } from "react";
+import { FieldKey, RequiredMark } from "./fields";
+import { Help } from "./help";
 import { useKeyColumn } from "./key-column";
 
 const drawn = (node: ReactNode) => node != null && node !== false && node !== "";
@@ -31,15 +33,24 @@ export function ListHead(props: { title?: ReactNode; add?: ReactNode }) {
 export function SettingsGroup({
   title,
   add,
+  widest,
   children,
   ...box
-}: { title?: ReactNode; add?: ReactNode; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+}: { title?: ReactNode; add?: ReactNode; /** For rows that come and go with a choice: the longest key of any, so none moves another. Each row takes a line. */ widest?: string; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
   const rows = useRef<HTMLDivElement>(null);
   useKeyColumn(rows);
   return (
     <>
       {(title || add) && <ListHead title={title} add={add} />}
-      <div ref={rows} className="panel settings-form" {...box}>
+      <div ref={rows} className={widest ? "panel settings-form one-row-a-line" : "panel settings-form"} {...box}>
+        {widest && (
+          <div className="key-room" aria-hidden="true">
+            <FieldKey name={widest}>
+              <Help tip={widest} about={widest} />
+              <RequiredMark when />
+            </FieldKey>
+          </div>
+        )}
         {children}
       </div>
     </>

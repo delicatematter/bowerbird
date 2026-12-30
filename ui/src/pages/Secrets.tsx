@@ -23,7 +23,6 @@ const PART_WORDS: Record<string, string> = {
   ...METADATA_SOURCE_LABEL,
   ...CLIENT_NAMES,
   oidc: choiceWords("oidc"),
-  lets_encrypt: "Let's Encrypt",
   webhook: "Webhooks",
   sonarr: "Sonarr",
   radarr: "Radarr",

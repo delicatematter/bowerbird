@@ -180,7 +180,7 @@ These have nothing to undo, and need no check first:
 | `event_list` | Read | `read` | What happened, and who did it. |
 | `feed_list` | Read | `read` | The state of each tracker's feed. |
 | `feedback_list` | Read | `read` | The reports sent from this Bowerbird. |
-| `folder_list` | Read | `manage` | Folders on the server. |
+| `folder_list` | Read | `manage` | Folders and files on the server. |
 | `import_folder_check` | Read | `manage` | Compares a folder with one an import could not see. |
 | `import_get` | Read | `read` | The state of the import. |
 | `indexer_response` | Read | `read` | A tracker's last responses. Secrets show as markers. |
@@ -345,6 +345,6 @@ A new tracker with its feed on starts one search of everything missing. A stored
 | A config item set to null | The item is deleted, and so are secrets only it named |
 | `server.mode`, `server.public_url`, `auth.oidc` | A restart about 3 seconds later. Call `system_info` until `started_at` changes. |
 
-An agent cannot save `auth.*`, `server.public_url` or `server.lets_encrypt*`. It cannot start the searches a tuning save offers with `search: true`.
+An agent cannot save `auth.*`, `server.public_url` or `server.custom_certificate`. It cannot start the searches a tuning save offers with `search: true`.
 
 Send `was` with the values you read. The save is then refused if someone changed them since.
