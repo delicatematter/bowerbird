@@ -41,11 +41,10 @@ const TOKEN_CHANGES: &str =
 
 /// Settings a Token never changes: all of `auth`, and the address people open with its
 /// certificate. No save changes `server.listen`.
-const PERSONS: [&str; 4] = [
+const PERSONS: [&str; 3] = [
     AuthSettings::KEY,
     "server.public_url",
-    "server.lets_encrypt",
-    "server.lets_encrypt_email",
+    "server.custom_certificate",
 ];
 
 /// The keys at or under `key` whose value a save changes; a block added or dropped is one key.
@@ -622,8 +621,7 @@ mod tests {
             ("auth.password.hourly_tries", json!("1000/h")),
             ("auth.token_lifetime", json!("3650d")),
             ("server.public_url", json!("https://elsewhere.example.org")),
-            ("server.lets_encrypt.enabled", json!(false)),
-            ("server.lets_encrypt_email", json!("eve@example.org")),
+            ("server.custom_certificate.key_path", json!("/eve/key.pem")),
         ] {
             let input = json!({"values": {key: value}});
             assert_eq!(planned(&app, &token, input.clone()).await, [key]);

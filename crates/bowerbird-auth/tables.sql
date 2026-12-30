@@ -29,10 +29,3 @@ CREATE TABLE IF NOT EXISTS token_scope (
     scope TEXT NOT NULL,
     PRIMARY KEY (id, scope)
 ) STRICT, WITHOUT ROWID;
-
--- Let's Encrypt's last failed request, until one succeeds; `body` is its `Failure`.
--- In the store, not memory, so a restart never shortens the back-off.
-CREATE TABLE IF NOT EXISTS lets_encrypt_failure (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    body TEXT NOT NULL CHECK (json_valid(body))
-) STRICT;

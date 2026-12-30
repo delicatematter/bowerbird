@@ -1,5 +1,5 @@
-//! `server.listen`'s connections. With Let's Encrypt on, one that opens with a TLS hello is
-//! TLS and any other plain HTTP, so one port takes both and answers TLS-ALPN-01. Once a
+//! `server.listen`'s connections. With the custom certificate on, one that opens with a TLS hello is
+//! TLS and any other plain HTTP, so one port takes both. Once a
 //! certificate is served, plain HTTP gets only a redirect ([`door`]). Off, every connection goes
 //! straight to HTTP.
 
@@ -21,7 +21,7 @@ use tokio::sync::mpsc;
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::server::TlsStream;
 
-use crate::lets_encrypt::{ACME_TLS, Certificates, provider};
+use crate::custom_certificate::{Certificates, provider};
 
 /// A TLS record's first byte: a handshake. No HTTP request starts with it.
 const HANDSHAKE: u8 = 0x16;
@@ -45,7 +45,7 @@ impl Listener {
             .with_safe_default_protocol_versions()?
             .with_no_client_auth()
             .with_cert_resolver(Arc::clone(&certificates) as _);
-        config.alpn_protocols = vec![b"http/1.1".to_vec(), ACME_TLS.to_vec()];
+        config.alpn_protocols = vec![b"http/1.1".to_vec()];
         Ok(Self {
             tcp,
             certificates,
@@ -98,8 +98,8 @@ pub(crate) fn door(certificates: Arc<Certificates>) -> impl Fn(&Connection, Rout
     }
 }
 
-/// Temporary: a browser keeps a permanent redirect, which would shut it out once Let's Encrypt
-/// is off. To the DNS name, not the request's Host, since the certificate is only for that name.
+/// Temporary: a browser keeps a permanent redirect, which would shut it out once the
+/// certificate is off. To the DNS name, not the request's Host, since the certificate is for that name.
 async fn to_https(
     State(certificates): State<Arc<Certificates>>,
     request: Request,
@@ -126,7 +126,7 @@ async fn accept_failed(error: io::Error) {
     tokio::time::sleep(Duration::from_secs(1)).await;
 }
 
-/// TLS or plain, by the first byte; none for a TLS-ALPN-01 check, whose handshake was all.
+/// TLS or plain, by the first byte; none for a connection that says nothing or fails its handshake.
 async fn told_apart(stream: TcpStream, acceptor: TlsAcceptor) -> Option<Connection> {
     let mut first = [0u8; 1];
     let read = tokio::time::timeout(HELLO_WAIT, stream.peek(&mut first)).await;
@@ -140,7 +140,7 @@ async fn told_apart(stream: TcpStream, acceptor: TlsAcceptor) -> Option<Connecti
         .await
         .ok()?
         .ok()?;
-    (tls.get_ref().1.alpn_protocol() != Some(ACME_TLS)).then(|| Connection::Tls(Box::new(tls)))
+    Some(Connection::Tls(Box::new(tls)))
 }
 
 pub(crate) enum Connection {

@@ -739,8 +739,8 @@ fn started_on(dir: &Path, text: &str) -> anyhow::Result<crate::App> {
 
 /// A settings file with the DNS name if `named`, then `on`: what needs it.
 fn needs_name_file(named: bool, on: &str) -> String {
-    let (lets_encrypt, oidc) = match on.strip_prefix(LETS_ENCRYPT_ON) {
-        Some(oidc) => (LETS_ENCRYPT_ON, oidc),
+    let (certificate, oidc) = match on.strip_prefix(CERTIFICATE_ON) {
+        Some(oidc) => (CERTIFICATE_ON, oidc),
         None => ("", on),
     };
     let name = if named {
@@ -749,12 +749,12 @@ fn needs_name_file(named: bool, on: &str) -> String {
         String::new()
     };
     format!(
-        "server:\n{name}{lets_encrypt}  metrics:\n    enabled: true\nauth:\n  token_lifetime: 90d\n{oidc}"
+        "server:\n{name}{certificate}  metrics:\n    enabled: true\nauth:\n  token_lifetime: 90d\n{oidc}"
     )
 }
 
 const OIDC_ON: &str = "  oidc:\n    issuer: 'https://id.example.com'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n";
-const LETS_ENCRYPT_ON: &str = "  lets_encrypt_email: you@example.com\n";
+const CERTIFICATE_ON: &str = "  custom_certificate:\n    enabled: true\n    certificate_path: /certificates/fullchain.pem\n    key_path: /certificates/privkey.pem\n";
 
 /// The refusal at `server.public_url`, whether it is reset or saved empty; nothing is saved.
 async fn clearing_refused(on: &str) -> String {
@@ -783,12 +783,18 @@ async fn the_dns_name_cannot_be_cleared_while_oidc_is_on() {
 }
 
 #[tokio::test]
-async fn the_dns_name_cannot_be_cleared_while_lets_encrypt_is_on() {
-    let said = clearing_refused(LETS_ENCRYPT_ON).await;
-    assert_eq!(said, "cannot be empty while server.lets_encrypt is on");
-    let said = clearing_refused(&format!("{LETS_ENCRYPT_ON}{OIDC_ON}")).await;
-    // Let's Encrypt says it first; turned off, OIDC does.
-    assert_eq!(said, "cannot be empty while server.lets_encrypt is on");
+async fn the_dns_name_cannot_be_cleared_while_https_is_on() {
+    let said = clearing_refused(CERTIFICATE_ON).await;
+    assert_eq!(
+        said,
+        "cannot be empty while server.custom_certificate is on"
+    );
+    let said = clearing_refused(&format!("{CERTIFICATE_ON}{OIDC_ON}")).await;
+    // HTTPS says it first; turned off, OIDC does.
+    assert_eq!(
+        said,
+        "cannot be empty while server.custom_certificate is on"
+    );
 }
 
 #[tokio::test]
@@ -817,20 +823,21 @@ async fn oidc_cannot_be_turned_on_without_the_dns_name() {
 }
 
 #[tokio::test]
-async fn lets_encrypt_cannot_be_turned_on_without_the_dns_name() {
+async fn https_cannot_be_turned_on_without_the_dns_name() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let turn_on = json!({"values": {"server.lets_encrypt_email": "you@example.com"}});
+    let turn_on = json!({"values": {
+        "server.custom_certificate.enabled": true,
+        "server.custom_certificate.certificate_path": "/certificates/fullchain.pem",
+        "server.custom_certificate.key_path": "/certificates/privkey.pem",
+    }});
     let answer = call(&app, "settings_save", turn_on).await;
     let refused = refusals(&answer);
     assert_eq!(refused.len(), 1, "{answer}");
     assert_eq!(refused[0].0, "server.public_url");
-    assert!(refused[0].1.contains("server.lets_encrypt"), "{answer}");
     let view = call(&app, "settings_get", json!({})).await;
-    assert!(
-        view["values"]["server"]["lets_encrypt_email"].is_null(),
-        "{view}"
-    );
+    let saved = &view["values"]["server"]["custom_certificate"];
+    assert_eq!(saved["enabled"], false, "{view}");
 }
 
 /// Config written by hand, as a save refuses one naming an unset Secret.
@@ -2777,9 +2784,16 @@ async fn a_live_key_saved_restarts_nothing() {
         ("server.metrics.enabled", json!(false)),
         ("appearance.theme", json!("amber_terminal")),
         ("feedback.enabled", json!(false)),
-        // Needs `server.public_url`, a restart key: the file sets it.
-        ("server.lets_encrypt_email", json!("you@example.com")),
-        ("server.lets_encrypt.enabled", json!(true)),
+        // On, it needs both files: custom_certificate/tests.rs.
+        ("server.custom_certificate.enabled", json!(false)),
+        (
+            "server.custom_certificate.certificate_path",
+            json!("/certificates/fullchain.pem"),
+        ),
+        (
+            "server.custom_certificate.key_path",
+            json!("/certificates/privkey.pem"),
+        ),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
     let state = dir.path().join("state");

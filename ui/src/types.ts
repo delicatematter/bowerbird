@@ -725,17 +725,17 @@ export type CanceledDownload = {
   seasons: number[];
 };
 
-/** The state Settings > Advanced shows beside the switch. */
+/** The state Settings > Advanced shows under the switch. */
 export type CertificateState = {
   /** RFC 3339, UTC: when the certificate served now expires. */
   expires_at?: string | null;
-  /** Why the last request failed; only while `failed`. */
+  /** Why the files cannot be used; only while `failed`. */
   reason?: string | null;
   state: CertificateWord;
 };
 
-/** Where Let's Encrypt stands. */
-export type CertificateWord = "off" | "requesting" | "active" | "failed";
+/** Where `server.custom_certificate` stands. */
+export type CertificateWord = "off" | "active" | "failed";
 
 export type Change = {
   id: ConfigItemId;
@@ -4196,7 +4196,7 @@ export type Schedule = {
 /** A `schedule_` id. */
 export type ScheduleId = string;
 
-export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "certificate" | "prowlarr_sync" | "list_sync" | "enumerate" | "missing_search" | "title_refresh";
+export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "prowlarr_sync" | "list_sync" | "enumerate" | "missing_search" | "title_refresh" | "certificate";
 
 /** A schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -6018,7 +6018,7 @@ export type WarningDetail = {
 /** A `warning_` id. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "setting_needed" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
 
 /** A title's plays, as pages read them. */
 export type WatchData = {
@@ -6356,6 +6356,8 @@ export type FeedbackListOutput = {
 export type FolderListOutput = {
   /** Why the folder there cannot be listed, such as no permission; `items` is then empty. */
   error?: string | null;
+  /** With `files`: how many of all the names are folders'. They come first. */
+  folders?: number | null;
   items: string[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
@@ -7036,7 +7038,7 @@ export type SinkListOutput = {
 };
 
 export type SystemInfoOutput = {
-  /** Let's Encrypt's state, as its settings show it. */
+  /** The state of `server.custom_certificate`, as Settings shows it. */
   certificate: CertificateState;
   /**
    * Git commit this binary was built from, or `unknown` when the build was not given
@@ -7869,6 +7871,8 @@ export type FeedbackListInput = {
 };
 
 export type FolderListInput = {
+  /** Name the files in it too, to pick one. */
+  files?: boolean;
   /** The page's size. */
   limit?: number;
   /** The previous page's `next_offset`. */

@@ -1,4 +1,4 @@
-//! `folder_list`: the folders on this server, to pick a Media path's folder from.
+//! `folder_list`: the folders on this server, to pick a Media path's folder or a file from.
 
 use std::fs;
 use std::io;
@@ -19,17 +19,23 @@ use crate::own_folders::OwnFolders;
 const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
 
 /// The system's own folders at the top, which hold no media: a container's runtime adds some to
-/// every image.
+/// every image. A file can be in some of them, such as `/etc`.
 const SYSTEM_FOLDERS: [&str; 13] = [
     "bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "proc", "run", "sbin", "sys",
     "usr",
 ];
+
+/// The kernel's own, which hold no file to pick either.
+const KERNEL_FOLDERS: [&str; 3] = ["dev", "proc", "sys"];
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FolderListInput {
     /// As Bowerbird sees it; `/` is the top.
     pub path: PathBuf,
+    /// Name the files in it too, to pick one.
+    #[serde(default)]
+    pub files: bool,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -43,7 +49,10 @@ pub struct FolderListOutput {
     /// Why the folder there cannot be listed, such as no permission; `items` is then empty.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The names of the folders in it, by name.
+    /// With `files`: how many of all the names are folders'. They come first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folders: Option<usize>,
+    /// The names of the folders in it, by name, then with `files` those of the files.
     #[serde(flatten)]
     pub page: Page<String>,
 }
@@ -56,8 +65,8 @@ impl Operation for FolderList {
     const NAME: &'static str = "folder_list";
     const AS_WRITTEN: bool = true;
     const DESCRIPTION: &'static str = "The folders in a folder on Bowerbird's server, to find \
-        one for a media path. Names no files, none of Bowerbird's own folders, and at `/` none of \
-        the system's.";
+        one for a media path. Names none of Bowerbird's own folders, and at `/` none of the \
+        system's. With `files`, also the files Bowerbird may read; it reads none.";
     const READ_ONLY: bool = true;
     type Input = FolderListInput;
     type Output = FolderListOutput;
@@ -78,13 +87,13 @@ impl Operation for FolderList {
         }
         let (read, until) = (path.clone(), Instant::now() + ANSWERS_WITHIN);
         let own = self.library_config.own_folders().clone();
-        let reading = bowerbird_core::blocking(move || folders_in(&read, &own, until));
-        let folders = match tokio::time::timeout(ANSWERS_WITHIN, reading).await {
+        let reading = bowerbird_core::blocking(move || names_in(&read, input.files, &own, until));
+        let names = match tokio::time::timeout(ANSWERS_WITHIN, reading).await {
             Ok(read) => read?,
             Err(_) => Err(too_slow()),
         };
-        let (folders, error) = match folders {
-            Ok(folders) => (folders, None),
+        let (names, error) = match names {
+            Ok(names) => (names, None),
             Err(error) => match error.kind() {
                 io::ErrorKind::NotFound => {
                     return Err(OperationError::new(ErrorKind::NotFound, "no folder there"));
@@ -96,16 +105,21 @@ impl Operation for FolderList {
                     ));
                 }
                 io::ErrorKind::PermissionDenied => (
-                    Vec::new(),
+                    Names::default(),
                     Some("no permission to read this folder".to_owned()),
                 ),
-                _ => (Vec::new(), Some(error.to_string())),
+                _ => (Names::default(), Some(error.to_string())),
             },
         };
         Ok(FolderListOutput {
             path,
             error,
-            page: Page::of(folders, input.offset, input.limit),
+            folders: input.files.then_some(names.folders.len()),
+            page: Page::of(
+                names.folders.into_iter().chain(names.files).collect(),
+                input.offset,
+                input.limit,
+            ),
         })
     }
 }
@@ -117,11 +131,23 @@ fn too_slow() -> io::Error {
     )
 }
 
-/// The names of the folders in `path`, links to folders too, sorted without regard to capitals, less
-/// Bowerbird's `own` and, at the top, the system's. It gives up at `until`.
-fn folders_in(path: &Path, own: &OwnFolders, until: Instant) -> io::Result<Vec<String>> {
-    let mut folders = Vec::new();
+#[derive(Debug, Default)]
+struct Names {
+    folders: Vec<String>,
+    files: Vec<String>,
+}
+
+/// The names in `path`, a link's by what it leads to, sorted without regard to capitals: folders less
+/// Bowerbird's `own` and, at the top, the system's, and with `files` those Bowerbird may read. It
+/// gives up at `until`.
+fn names_in(path: &Path, files: bool, own: &OwnFolders, until: Instant) -> io::Result<Names> {
+    let mut names = Names::default();
     let top = path.parent().is_none();
+    let hidden: &[&str] = if files {
+        &KERNEL_FOLDERS
+    } else {
+        &SYSTEM_FOLDERS
+    };
     let entries = path.read_dir()?;
     let (at, own) = (fs::canonicalize(path)?, own.resolved_paths());
     for entry in entries {
@@ -130,27 +156,42 @@ fn folders_in(path: &Path, own: &OwnFolders, until: Instant) -> io::Result<Vec<S
         }
         let entry = entry?;
         let kind = entry.file_type()?;
-        // Only a link is looked at itself: its target says if it leads to a folder.
-        if !kind.is_dir() && !(kind.is_symlink() && entry.path().is_dir()) {
-            continue;
-        }
-        let leads_to = if kind.is_symlink() {
-            fs::canonicalize(entry.path()).unwrap_or_else(|_| entry.path())
+        // Only a link is looked at itself: its target says what it leads to.
+        let (kind, leads_to) = if kind.is_symlink() {
+            let (Ok(target), Ok(leads_to)) =
+                (entry.path().metadata(), fs::canonicalize(entry.path()))
+            else {
+                continue;
+            };
+            (target.file_type(), leads_to)
         } else {
-            at.join(entry.file_name())
+            (kind, at.join(entry.file_name()))
         };
-        if own.contains(&leads_to) {
+        // A name that is no text could not be saved in a setting.
+        let Ok(name) = entry.file_name().into_string() else {
             continue;
-        }
-        // A name that is no text could not be saved as a Media path's.
-        if let Ok(name) = entry.file_name().into_string()
-            && !(top && SYSTEM_FOLDERS.contains(&name.as_str()))
+        };
+        if kind.is_dir() {
+            if !own.contains(&leads_to) && !(top && hidden.contains(&name.as_str())) {
+                names.folders.push(name);
+            }
+        } else if files
+            && kind.is_file()
+            && !own.iter().any(|own| leads_to.starts_with(own))
+            && may_read(&leads_to)
         {
-            folders.push(name);
+            names.files.push(name);
         }
     }
-    folders.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
-    Ok(folders)
+    for names in [&mut names.folders, &mut names.files] {
+        names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+    }
+    Ok(names)
+}
+
+/// Asks the system, and opens nothing.
+fn may_read(file: &Path) -> bool {
+    rustix::fs::access(file, rustix::fs::Access::READ_OK).is_ok()
 }
 
 #[cfg(test)]
@@ -206,6 +247,47 @@ mod tests {
             .unwrap();
         assert_eq!(last["items"], json!(["shows"]));
         assert_eq!(last["next_offset"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn with_files_the_files_bowerbird_may_read_come_after_the_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        for folder in ["live", "state/config"] {
+            fs::create_dir_all(at(folder)).unwrap();
+        }
+        for file in ["privkey.pem", "Chain.pem", "locked.pem", "state/own.db"] {
+            fs::write(at(file), "a file").unwrap();
+        }
+        symlink(at("Chain.pem"), at("cert.pem")).unwrap();
+        symlink(at("state/own.db"), at("to-own.db")).unwrap();
+        symlink(at("gone"), at("to-nothing")).unwrap();
+        fs::set_permissions(at("locked.pem"), fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads it all the same.
+        let root = fs::File::open(at("locked.pem")).is_ok();
+        let own = OwnFolders::state(at("state"));
+
+        let input = json!({"path": dir.path(), "files": true});
+        let listed = list_beside(own.clone(), input).await.unwrap();
+
+        let mut names = vec!["live", "cert.pem", "Chain.pem", "locked.pem", "privkey.pem"];
+        names.retain(|name| root || *name != "locked.pem");
+        assert_eq!(listed["items"], json!(names), "{listed}");
+        assert_eq!(listed["folders"], 1, "{listed}");
+        let paged = json!({"path": dir.path(), "files": true, "offset": 1, "limit": 1});
+        let paged = list_beside(own.clone(), paged).await.unwrap();
+        assert_eq!(paged["items"], json!(["cert.pem"]), "{paged}");
+        assert_eq!(paged["folders"], 1, "of all, on every page");
+        let inside = json!({"path": at("state"), "files": true});
+        let inside = list_beside(own, inside).await.unwrap();
+        assert_eq!(inside["items"], json!(["config"]), "none of its own files");
+
+        let top = list(json!({"path": "/", "files": true})).await.unwrap();
+        let top = top["items"].as_array().unwrap();
+        assert!(
+            top.contains(&json!("etc")) && !top.contains(&json!("dev")),
+            "{top:?}"
+        );
     }
 
     /// `/dev` and `/etc` are on every system the tests run on.
@@ -293,7 +375,7 @@ mod tests {
             assert!(listed["error"].is_string(), "{listed}");
         }
 
-        let late = folders_in(dir.path(), &OwnFolders::default(), Instant::now()).unwrap_err();
+        let late = names_in(dir.path(), false, &OwnFolders::default(), Instant::now()).unwrap_err();
         assert_eq!(
             late.kind(),
             io::ErrorKind::TimedOut,

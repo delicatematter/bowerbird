@@ -128,6 +128,10 @@ security:
   refuse_programs:
     enabled: false
 server:
+  custom_certificate:
+    enabled: true
+    certificate_path: /certificates/fullchain.pem
+    key_path: /certificates/privkey.pem
   lets_encrypt:
     enabled: true
   lets_encrypt_email: you@example.com

@@ -35,7 +35,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Chose:** `password_sign_in::joint_check` refuses a token's save of:
 - any `auth` key, or a secret under `auth.`
 - `server.public_url`
-- `server.lets_encrypt.enabled` and `server.lets_encrypt_email`
+- `server.custom_certificate`
 
 **Over:** refusing the OIDC and password keys alone.
 **Because:** `token_lifetime` decides how long an agent stays let in. The address and its certificate decide where people type their password and where the OIDC provider sends them. `server.metrics.enabled`, `server.mode` and `server.log_level` let nobody in, so agents may change them. No save at all changes `server.listen`.
@@ -156,8 +156,8 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Because:** a public provider such as Google vouches for anyone, so Bowerbird has to hold the gate. A public mail domain in the list would open it to everyone.
 **Revisit if:** a private provider's users share no domain and are too many to list.
 
-### OIDC and Let's Encrypt need `server.public_url`
-**Chose:** OIDC cannot be on without `server.public_url`. `joint_check` refuses such a save. A start with it goes on with OIDC off and a `setting_needed` warning ([settings.md](settings.md#a-setting-that-is-only-missing-never-stops-the-start)). Let's Encrypt needs it the same way ([lets-encrypt.md](lets-encrypt.md)). Saving `auth.oidc` or `server.public_url` restarts Bowerbird.
+### OIDC and HTTPS need `server.public_url`
+**Chose:** OIDC cannot be on without `server.public_url`. `joint_check` refuses such a save. A start with it goes on with OIDC off and a `setting_needed` warning ([settings.md](settings.md#a-setting-that-is-only-missing-never-stops-the-start)). HTTPS needs it the same way ([https.md](https.md)). Saving `auth.oidc` or `server.public_url` restarts Bowerbird.
 **Over:** a check at start only; letting only the file set the two keys.
 **Because:** the provider has to be told the redirect address. A check at start only would let a person save a setting that the next start leaves off.
 

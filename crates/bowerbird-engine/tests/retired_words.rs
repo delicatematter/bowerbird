@@ -29,6 +29,7 @@ async fn kept_rows(world: &World) {
         // The start drops these.
         .filter(|line| !line.starts_with("INSERT INTO tag_rule_set "))
         .filter(|line| !line.starts_with("INSERT INTO metrics_token "))
+        .filter(|line| !line.starts_with("INSERT INTO lets_encrypt_failure "))
         .collect();
     let inserts = inserts.join("\n");
     world

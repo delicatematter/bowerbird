@@ -293,7 +293,7 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 - Sign in with a password or through OIDC.
 - Bowerbird checks that a file it places is a video. It does not check the picture, subtitles and fonts inside, which your player opens. Keep Plex, Jellyfin and your other players updated.
 - Secrets are encrypted before they are stored and are never shown again.
-- HTTPS is built in, through Let's Encrypt. It is off until you set it up, and it needs a public DNS name that reaches Bowerbird on port 443.
+- HTTPS is built in. It is off until you give Bowerbird your certificate files, and it follows them when another tool renews them.
 - The metadata relay needs no account. A call carries Bowerbird's version, a random install id and the title being looked up.
 - An agent can send the project a short report about Bowerbird itself. It is told to leave out anything about you and to ask you first. Settings > Metadata shows each one, and turns this off.
 - Images are signed by GitHub and come with a list of what they contain. See [how to verify one](docs/release.md#verify-an-image).

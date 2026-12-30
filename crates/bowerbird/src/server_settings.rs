@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use bowerbird_core::{Mode, ValidationError, url_field};
 use bowerbird_settings::{Need, SettingsSection};
@@ -10,7 +11,7 @@ use crate::observability::LogLevel;
 /// How this process is reached and what it tells about itself.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["public_url", "lets_encrypt", "lets_encrypt_email", "listen", "mode", "log_level", "metrics"]))]
+#[schemars(extend("x-order" = ["public_url", "custom_certificate", "listen", "mode", "log_level", "metrics"]))]
 pub struct ServerSettings {
     /// The address people open Bowerbird at.
     ///
@@ -19,13 +20,8 @@ pub struct ServerSettings {
     /// provider. Only a signed-in person changes it, never a token.
     #[schemars(example = "https://bowerbird.example")]
     pub public_url: Option<String>,
-    /// An HTTPS certificate from Let's Encrypt.
-    pub lets_encrypt: LetsEncryptSettings,
-    /// The email of the Let's Encrypt account.
-    ///
-    /// Only a signed-in person changes it, never a token.
-    #[schemars(example = "you@example.com")]
-    pub lets_encrypt_email: Option<String>,
+    /// HTTPS on `listen`, with a certificate another tool renews.
+    pub custom_certificate: CustomCertificateSettings,
     /// The address and port to serve pages, REST and MCP on.
     #[schemars(example = "127.0.0.1:7979")]
     pub listen: SocketAddr,
@@ -53,25 +49,38 @@ impl Default for MetricsSettings {
     }
 }
 
+/// The one key that is not typed in and sealed (invariant 9), accepted knowingly: it is another
+/// tool's file, renewed there with nobody at the page. Only its path is a setting. Bowerbird never
+/// stores, shows or logs the key.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-pub struct LetsEncryptSettings {
-    /// Get an HTTPS certificate from Let's Encrypt.
+#[schemars(extend("x-order" = ["enabled", "certificate_path", "key_path"]))]
+pub struct CustomCertificateSettings {
+    /// Serve HTTPS with the two files.
     ///
-    /// On, Bowerbird gets one for the DNS name in `public_url`, serves HTTPS with it on `listen`
-    /// and renews it. Let's Encrypt checks the name on port 443, which must reach `listen`. If
-    /// empty, on while `lets_encrypt_email` is set. Only a signed-in person changes it, never a
-    /// token.
-    // Not a plain bool: a build before this key stored the email alone, and that meant on.
-    pub enabled: Option<bool>,
+    /// It needs `public_url` at `https://`, both files, and a certificate that covers the host.
+    /// Plain HTTP is then redirected to HTTPS. Off, `listen` serves plain HTTP. Only a signed-in
+    /// person changes it, never a token.
+    pub enabled: bool,
+    /// The file with the certificate, then its issuers, as PEM.
+    ///
+    /// Read again every minute, so a renewed one needs no restart. Only a signed-in person changes
+    /// it, never a token.
+    #[schemars(example = "/certificates/fullchain.pem")]
+    pub certificate_path: Option<PathBuf>,
+    /// The file with its private key, as PEM without a password.
+    ///
+    /// Read again every minute with the certificate, and never stored, shown or logged. Only a
+    /// signed-in person changes it, never a token.
+    #[schemars(example = "/certificates/privkey.pem")]
+    pub key_path: Option<PathBuf>,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
         Self {
             public_url: None,
-            lets_encrypt: LetsEncryptSettings::default(),
-            lets_encrypt_email: None,
+            custom_certificate: CustomCertificateSettings::default(),
             listen: SocketAddr::from(([127, 0, 0, 1], 7979)),
             mode: Mode::default(),
             log_level: LogLevel::default(),
@@ -89,70 +98,104 @@ impl SettingsSection for ServerSettings {
     const PINNED: &'static [(&'static str, &'static str)] = &[("listen", "could leave no way in")];
 
     fn validate(&self) -> Vec<ValidationError> {
-        (self.public_url.as_deref())
-            .and_then(|url| url_field::check("server.public_url", url, None))
-            .into_iter()
-            .collect()
+        let url = (self.public_url.as_deref())
+            .and_then(|url| url_field::check("server.public_url", url, None));
+        let custom = &self.custom_certificate;
+        let paths = [
+            (
+                "certificate_path",
+                &custom.certificate_path,
+                "fullchain.pem",
+            ),
+            ("key_path", &custom.key_path, "privkey.pem"),
+        ];
+        // An empty one is a need, not a fault.
+        let relative = (paths.into_iter()).filter_map(|(key, path, example)| {
+            let path = path.as_ref()?;
+            (!path.as_os_str().is_empty() && !path.is_absolute()).then(|| {
+                ValidationError::new(
+                    format!("server.custom_certificate.{key}"),
+                    format!("an absolute path, like /certificates/{example}"),
+                )
+            })
+        });
+        url.into_iter().chain(relative).collect()
     }
 
     fn needs(&self) -> Vec<Need> {
-        self.lets_encrypt_need().into_iter().collect()
+        let mut needs: Vec<Need> = self.certificate_need().into_iter().collect();
+        if self.custom_certificate.enabled {
+            let custom = &self.custom_certificate;
+            let paths = [
+                ("certificate_path", &custom.certificate_path),
+                ("key_path", &custom.key_path),
+            ];
+            for (key, path) in paths {
+                if path.as_ref().is_none_or(|path| path.as_os_str().is_empty()) {
+                    let key = format!("server.custom_certificate.{key}");
+                    needs.push(Need::new(key, "required"));
+                }
+            }
+        }
+        needs
     }
+}
+
+/// The two files of `server.custom_certificate`, and the host they are for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CertificateFiles {
+    pub host: String,
+    pub certificate: PathBuf,
+    pub key: PathBuf,
 }
 
 impl ServerSettings {
-    fn lets_encrypt_on(&self) -> bool {
-        let email = self.lets_encrypt_email.as_deref().unwrap_or_default();
-        (self.lets_encrypt.enabled).unwrap_or(!email.is_empty())
-    }
-
-    /// The DNS name Let's Encrypt certifies: `public_url`'s host, while Let's Encrypt is on.
-    pub fn lets_encrypt_name(&self) -> Option<String> {
-        if !self.lets_encrypt_on() || self.lets_encrypt_need().is_some() {
+    /// The custom certificate's files, while it is on and lacks no setting.
+    pub fn certificate_files(&self) -> Option<CertificateFiles> {
+        if !self.custom_certificate.enabled || !self.needs().is_empty() {
             return None;
         }
-        dns_name(self.public_url.as_deref()?)
+        let custom = &self.custom_certificate;
+        Some(CertificateFiles {
+            host: https_host(self.public_url.as_deref()?)?,
+            certificate: custom.certificate_path.clone()?,
+            key: custom.key_path.clone()?,
+        })
     }
 
-    fn lets_encrypt_need(&self) -> Option<Need> {
-        if !self.lets_encrypt_on() {
+    /// What `server.public_url` lacks for the custom certificate.
+    fn certificate_need(&self) -> Option<Need> {
+        if !self.custom_certificate.enabled {
             return None;
         }
-        let Some(url) = self.public_url.as_deref() else {
-            return Some(Need::new(
+        match self.public_url.as_deref() {
+            None => Some(Need::new(
                 "server.public_url",
-                "cannot be empty while server.lets_encrypt is on",
-            ));
-        };
-        if dns_name(url).is_none() {
-            return Some(Need {
+                "cannot be empty while server.custom_certificate is on",
+            )),
+            Some(public_url) if https_host(public_url).is_none() => Some(Need {
                 key: "server.public_url".to_owned(),
                 refusal: ValidationError::new(
-                    "server.lets_encrypt.enabled",
-                    "needs server.public_url at https:// and a DNS name, not an IP address",
+                    "server.custom_certificate.enabled",
+                    "needs server.public_url at https://",
                 ),
-            });
-        }
-        let email = self.lets_encrypt_email.as_deref().unwrap_or_default();
-        match email.split_once('@') {
-            Some((name, domain)) if !name.is_empty() && domain.contains('.') => None,
-            _ => Some(Need::new(
-                "server.lets_encrypt_email",
-                "an email, like you@example.com",
-            )),
+            }),
+            Some(_) => None,
         }
     }
 }
 
-/// A public DNS name Let's Encrypt can check: an https URL's host with a dot, not an IP.
-fn dns_name(url: &str) -> Option<String> {
+/// An https URL's host, as a certificate names it: an IPv6 address without its brackets.
+fn https_host(url: &str) -> Option<String> {
     let url = url::Url::parse(url).ok()?;
-    match url.host()? {
-        url::Host::Domain(name) if url.scheme() == "https" && name.contains('.') => {
-            Some(name.to_owned())
-        }
-        _ => None,
+    if url.scheme() != "https" {
+        return None;
     }
+    Some(match url.host()? {
+        url::Host::Domain(name) => name.to_owned(),
+        url::Host::Ipv4(address) => address.to_string(),
+        url::Host::Ipv6(address) => address.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -160,80 +203,68 @@ mod tests {
     use super::*;
 
     const NAMED: &str = "https://bowerbird.example.com";
-    const EMAIL: &str = "you@example.com";
 
-    fn settings(
-        enabled: Option<bool>,
-        public_url: Option<&str>,
-        email: Option<&str>,
-    ) -> ServerSettings {
-        ServerSettings {
-            public_url: public_url.map(str::to_owned),
-            lets_encrypt: LetsEncryptSettings { enabled },
-            lets_encrypt_email: email.map(str::to_owned),
-            ..ServerSettings::default()
-        }
+    fn refused(settings: &ServerSettings) -> Vec<String> {
+        (settings.needs().into_iter())
+            .map(|need| need.refusal.field)
+            .collect()
     }
 
     #[test]
-    fn lets_encrypt_needs_an_https_dns_name_and_an_email() {
-        let on = Some(true);
-        for (public_url, email, refused) in [
-            (Some(NAMED), Some(EMAIL), None),
-            (None, Some(EMAIL), Some("server.public_url")),
+    fn a_custom_certificate_needs_an_https_address_and_both_paths() {
+        const CERTIFICATE: &str = "server.custom_certificate.certificate_path";
+        const KEY: &str = "server.custom_certificate.key_path";
+        let (chain, key) = (Some("/c/chain.pem"), Some("/c/key.pem"));
+        for (public_url, chain, key, host, fields) in [
             (
-                Some("http://bowerbird.example.com"),
-                Some(EMAIL),
-                Some("server.lets_encrypt.enabled"),
+                Some(NAMED),
+                chain,
+                key,
+                Some("bowerbird.example.com"),
+                &[][..],
             ),
+            (Some("https://nas:8443"), chain, key, Some("nas"), &[]),
             (
                 Some("https://192.0.2.1"),
-                Some(EMAIL),
-                Some("server.lets_encrypt.enabled"),
+                chain,
+                key,
+                Some("192.0.2.1"),
+                &[],
             ),
             (
-                Some("https://localhost"),
-                Some(EMAIL),
-                Some("server.lets_encrypt.enabled"),
-            ),
-            (Some(NAMED), None, Some("server.lets_encrypt_email")),
-            (Some(NAMED), Some(""), Some("server.lets_encrypt_email")),
-            (Some(NAMED), Some("you"), Some("server.lets_encrypt_email")),
-            (
-                Some(NAMED),
-                Some("you@example"),
-                Some("server.lets_encrypt_email"),
+                Some("https://[2001:db8::1]"),
+                chain,
+                key,
+                Some("2001:db8::1"),
+                &[],
             ),
             (
-                Some(NAMED),
-                Some("@example.com"),
-                Some("server.lets_encrypt_email"),
+                Some("http://nas"),
+                chain,
+                key,
+                None,
+                &["server.custom_certificate.enabled"],
             ),
+            (None, chain, key, None, &["server.public_url"]),
+            (Some(NAMED), None, key, None, &[CERTIFICATE]),
+            (Some(NAMED), chain, Some(""), None, &[KEY]),
+            (Some(NAMED), None, None, None, &[CERTIFICATE, KEY]),
         ] {
-            let errors = settings(on, public_url, email).needs();
-            let fields: Vec<&str> = errors
-                .iter()
-                .map(|need| need.refusal.field.as_str())
-                .collect();
-            assert_eq!(fields, Vec::from_iter(refused), "{public_url:?} {email:?}");
-            let off = settings(Some(false), public_url, email).needs();
-            assert!(off.is_empty(), "off: {public_url:?} {email:?}");
-        }
-    }
-
-    /// With no switch stored, an email alone is on: so an older build saved it.
-    #[test]
-    fn the_switch_decides_lets_encrypt_and_without_one_the_email_does() {
-        for (enabled, email, on) in [
-            (None, Some(EMAIL), true),
-            (None, None, false),
-            (None, Some(""), false),
-            (Some(true), Some(EMAIL), true),
-            (Some(false), Some(EMAIL), false),
-        ] {
-            let name = settings(enabled, Some(NAMED), email).lets_encrypt_name();
-            let expected = on.then_some("bowerbird.example.com");
-            assert_eq!(name.as_deref(), expected, "{enabled:?} {email:?}");
+            let mut on = ServerSettings {
+                public_url: public_url.map(str::to_owned),
+                custom_certificate: CustomCertificateSettings {
+                    enabled: true,
+                    certificate_path: chain.map(PathBuf::from),
+                    key_path: key.map(PathBuf::from),
+                },
+                ..ServerSettings::default()
+            };
+            assert_eq!(refused(&on), fields, "{public_url:?} {chain:?} {key:?}");
+            let files = on.certificate_files().map(|files| files.host);
+            assert_eq!(files.as_deref(), host, "{public_url:?} {chain:?} {key:?}");
+            on.custom_certificate.enabled = false;
+            assert!(refused(&on).is_empty(), "off: {public_url:?}");
+            assert_eq!(on.certificate_files(), None, "off: {public_url:?}");
         }
     }
 }

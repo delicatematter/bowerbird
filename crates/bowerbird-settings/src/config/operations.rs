@@ -439,7 +439,7 @@ impl Operation for SettingsSave {
         port needs its secrets given again. A secret nothing names once saved is deleted; one \
         named but not given stays. A changed `naming` is for new files only. Only a person's \
         session changes the keys and secrets of `auth`, `server.public_url`, \
-        `server.lets_encrypt` and `server.lets_encrypt_email`.";
+        `server.custom_certificate`.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 

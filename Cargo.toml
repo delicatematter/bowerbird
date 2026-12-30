@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.26.0"
+version = "0.27.0"
 edition = "2024"
 rust-version = "1.101"
 publish = false
@@ -36,8 +36,6 @@ argon2 = "0.6"
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
 base64 = "0.23"
-# Named only by `instant_acme::HttpClient`'s signature.
-bytes = "1"
 # The relay's gzip answers, and replayed ones in tests.
 flate2 = "1"
 futures = "0.3"
@@ -53,9 +51,6 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "server-graceful", "service"] }
-# Let's Encrypt for `server.lets_encrypt`. No `hyper-rustls`: requests go through our reqwest, so
-# no second TLS client; `aws-lc-rs` as rustls uses it.
-instant-acme = { version = "0.8", default-features = false, features = ["aws-lc-rs"] }
 # Script dates; bowerbird-indexers bundles the zone database (plugins.md).
 jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
@@ -68,10 +63,10 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # Pure Rust. Never enable `unchecked`: it compiles the limits out.
 rhai = { version = "1.27", default-features = false, features = ["std", "sync", "serde"] }
 rmcp = { version = "3.16", default-features = false, features = ["server", "transport-streamable-http-server"] }
-# The Let's Encrypt key, its request and the TLS-ALPN-01 answer; in tests, the relay's certificates.
+# Certificates made in tests.
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions", "hooks", "trace"] }
-# The relay ends TLS itself where no tunnel does, and Bowerbird with Let's Encrypt. aws-lc-rs as reqwest uses it: rustls
+# The relay ends TLS itself where no tunnel does, and Bowerbird with a custom certificate. aws-lc-rs as reqwest uses it: rustls
 # deprecates ring for lacking post-quantum key exchange.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 rustix = { version = "1", features = ["fs", "process", "termios"] }

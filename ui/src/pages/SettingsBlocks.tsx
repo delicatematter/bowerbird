@@ -20,7 +20,6 @@ import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, LockedWhy, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, lastKey, same, withEdit } from "../draft";
-import { storedOn, turned } from "../lets-encrypt";
 import { nameExample, nameValues } from "../naming";
 import { inShadow } from "../nav";
 import { DraftDialog, DraftPage } from "../form";
@@ -61,7 +60,7 @@ import type {
   SystemInfoOutput,
 } from "../types";
 import {
-  CERTIFICATE_WORDS,
+  CERTIFICATE_FAILED,
   FILES_COPIED,
   LACKS,
   SWITCH_TO_ACTIVE,
@@ -342,7 +341,7 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
   );
 }
 
-/** Advanced's Server: `server` but for Let's Encrypt, which has a section of its own. */
+/** Advanced's Server: `server` but for its certificate, which has a section of its own. */
 export function Server() {
   const loaded = useSettings();
   const draft = useDraft();
@@ -355,7 +354,7 @@ export function Server() {
     <SettingsGroup title="Server" data-section="server">
       {/* The metrics' one switch needs no head of its own. */}
       {section.fields.flatMap((field) => (field.key === METRICS ? field.fields : [field])).map((field) =>
-        field.key === LETS_ENCRYPT || field.key === LETS_ENCRYPT_EMAIL ? null : field.key === MODE && !field.pinned && inShadow(at(loaded.value.values, MODE) as Mode) ? (
+        field.key === CUSTOM_CERTIFICATE ? null : field.key === MODE && !field.pinned && inShadow(at(loaded.value.values, MODE) as Mode) ? (
           <LeaveShadow key={field.key} />
         ) : (
           <FieldEditor key={field.key} field={field} access={access} />
@@ -436,52 +435,62 @@ function LeaveShadow() {
   );
 }
 
-const LETS_ENCRYPT = "server.lets_encrypt";
-const LETS_ENCRYPT_ENABLED = "server.lets_encrypt.enabled";
-const LETS_ENCRYPT_EMAIL = "server.lets_encrypt_email";
+const CUSTOM_CERTIFICATE = "server.custom_certificate";
+const CUSTOM_CERTIFICATE_ENABLED = "server.custom_certificate.enabled";
+const CERTIFICATE_PATH = "server.custom_certificate.certificate_path";
+const KEY_PATH = "server.custom_certificate.key_path";
 
-/** What refreshes Let's Encrypt's state: a save, or a `certificate` run ending. */
+/** What refreshes the certificate's state: a save, or files that fail or work again. */
 const certificateChanged = (change: LiveMessage) =>
-  change.kind === "event" && (change.event.name === "config.updated" || change.event.name === "schedule.ran");
+  change.kind === "event" && ["config.updated", "warning.raised", "warning.closed"].includes(change.event.name);
 
 /**
- * Advanced's Let's Encrypt: its switch, which needs the DNS name, then the account's email; while on, the certificate's
- * state, expiry and failure.
+ * Advanced's HTTPS: its switch, which needs the DNS name, then the two files, picked and never typed; while saved on, the
+ * certificate's state.
  */
-export function LetsEncrypt() {
+export function Https() {
   const loaded = useSettings();
   const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), certificateChanged);
   const draft = useDraft();
   if (loaded.status === "loading" || info.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   if (info.status === "failed") return <ErrorBox error={info.error} />;
-  const enabledField = fieldAt(loaded.value.fields, LETS_ENCRYPT_ENABLED);
-  const emailField = fieldAt(loaded.value.fields, LETS_ENCRYPT_EMAIL);
-  if (!enabledField || !emailField) return null;
-  const access = settingsAccess(loaded.value, draft, "advanced");
-  const enabled = access.read(LETS_ENCRYPT_ENABLED);
-  const email = access.read(LETS_ENCRYPT_EMAIL);
-  const wasOn = storedOn(enabled.original, email.original);
-  const on = typeof enabled.value === "boolean" ? enabled.value : wasOn;
-  const lock = on || access.read("server.public_url").value ? undefined : tipText("server.lets_encrypt_needs_name");
-  const { state, expires_at, reason } = info.value.certificate;
-  // One in use shows only when it ends.
-  const stated = state === "requesting" || state === "failed";
-  const own: Access = {
-    ...access,
-    // An empty email is refused before a save.
+  const { fields } = loaded.value;
+  const field = fieldAt(fields, CUSTOM_CERTIFICATE_ENABLED);
+  if (!field) return null;
+  const access: Access = {
+    ...settingsAccess(loaded.value, draft, "advanced"),
+    // A file not picked is refused before a save.
     fresh: true,
-    read: (key) => (key === LETS_ENCRYPT_ENABLED ? { value: on, original: wasOn } : access.read(key)),
-    write: (key, value) =>
-      access.write(key, key === LETS_ENCRYPT_ENABLED ? turned(value === true, { enabled: enabled.original, email: email.original }, email.value) : value),
+    input: ({ field, value, disabled, onChange }) => {
+      if (field.key !== CERTIFICATE_PATH && field.key !== KEY_PATH) return undefined;
+      const file = typeof value === "string" ? value : "";
+      return (
+        <>
+          {file ? <PinnedText name={field.key} text={file} /> : <span className="muted">{NOT_SET}</span>}
+          <BrowseFolder file folder={file} label={field.key} disabled={disabled} onPick={onChange} />
+        </>
+      );
+    },
   };
+  const { value, original } = access.read(CUSTOM_CERTIFICATE_ENABLED);
+  const on = value === true;
+  const lock = on || access.read("server.public_url").value ? undefined : tipText("server.custom_certificate_needs_name");
+  const { state, expires_at, reason } = info.value.certificate;
+  const saved = on && original === true;
+  // One in use shows only when it ends.
+  const failed = state === "failed";
   return (
-    <SettingsGroup title="Let's Encrypt">
-      <FeatureSwitch field={{ ...enabledField, nullable: false, default: false }} access={own} lock={lock} />
-      {on && <FieldEditor field={{ ...emailField, nullable: false, required: true }} access={own} />}
-      {on && (stated || expires_at) && (
+    <SettingsGroup title="HTTPS" widest={CERTIFICATE_PATH}>
+      <FeatureSwitch field={field} access={access} lock={lock} />
+      {on &&
+        [CERTIFICATE_PATH, KEY_PATH].map((key) => {
+          const row = fieldAt(fields, key);
+          return row && <FieldEditor key={key} field={{ ...row, nullable: false, required: true }} access={access} />;
+        })}
+      {saved && (failed || expires_at) && (
         <PlainRow name="Certificate" data-key="certificate">
-          {stated && <span className={pillClass(state === "failed" ? "trouble" : undefined)}>{CERTIFICATE_WORDS[state]}</span>}
+          {failed && <span className={pillClass("trouble")}>{CERTIFICATE_FAILED}</span>}
           {expires_at && (
             <span>
               Ends <When at={expires_at} />
@@ -489,7 +498,7 @@ export function LetsEncrypt() {
           )}
         </PlainRow>
       )}
-      {on && reason && <PlainRow name="Reason">{shownError(reason)}</PlainRow>}
+      {saved && reason && <PlainRow name="Reason">{capitalized(shownError(reason))}</PlainRow>}
     </SettingsGroup>
   );
 }

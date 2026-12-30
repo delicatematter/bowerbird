@@ -19,7 +19,6 @@ A schedule is recurring work with a name, a length of time between runs, and an 
 | `metadata_refresh` | 1h, fixed | queues a lookup of each title whose facts are too old |
 | `pruning` | 1d | deletes old events and finished jobs |
 | `watch_sync` | 6h | reads what was watched; follows its feature |
-| `certificate` | 1d | gets and renews the certificate; follows its feature |
 | `prowlarr_sync` | 1h | makes the trackers match Prowlarr's sites; follows its feature |
 | `list_sync` | 1h | asks for what is new on each list; follows its feature |
 
@@ -48,10 +47,10 @@ Shadow's Compare poller is a loop of its own, outside the engine.
 **Because:** people and agents change them while Bowerbird runs. A default only seeds the store, so saving a new default would change nothing.
 **Revisit if:** people want schedules in Git. Then a config kind, with `schedule_set` writing it.
 
-### `certificate`, `watch_sync`, `prowlarr_sync` and `list_sync` follow their feature
+### `watch_sync`, `prowlarr_sync` and `list_sync` follow their feature
 **Chose:** each is on exactly while its feature is set up (BEHAVIORS.md 3.7). `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. Turning the feature on runs the schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept. Every save of the Prowlarr connection runs `prowlarr_sync`, and it stays on until no tracker is Prowlarr's. Every save of an enabled list runs `list_sync`.
 **Over:** a stored switch a person sets; a schedule that is on with nothing to do.
-**Because:** a switch that can disagree with its feature only misleads. Once a day is enough for a certificate, which renews a third of its lifetime before the end (BEHAVIORS.md 9.44). A failed request backs off by its own rule.
+**Because:** a switch that can disagree with its feature only misleads.
 
 ### `metadata_refresh` is fixed
 **Chose:** it is always on, every hour. `ScheduleDefault::fixed` says so, and `schedule_set` refuses a change to it. Run now starts the same run early.
@@ -105,7 +104,7 @@ Shadow's Compare poller is a loop of its own, outside the engine.
 **Over:** a schedule per tracker.
 **Because:** schedules are fixed and trackers are config. A slow tracker says so in its own rate limit.
 
-The names of two removed schedules, `ScheduleName::MissingSearch` and `TitleRefresh`, stay so that stored rows and events read. `schedule_list` leaves them out.
+The names of three removed schedules, `ScheduleName::MissingSearch`, `TitleRefresh` and `Certificate`, stay so that stored rows and events read. `schedule_list` leaves them out.
 
 ### `enumerate` walks every title in the run itself
 **Chose:** one short transaction for each title, with no task. A restart ends the run, and the next one starts over. Its two triggers are no events, and the last runs of the automations are noted once for the whole pass.

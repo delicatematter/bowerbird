@@ -187,7 +187,7 @@ export const WARNINGS: WarningDetail[] = [
 
 const CHECK = { passes: true, total: 4 };
 
-const ANSWERS: Record<string, (input: { kind?: string; path?: string; draft?: Automation }) => unknown> = {
+const ANSWERS: Record<string, (input: { kind?: string; path?: string; files?: boolean; draft?: Automation }) => unknown> = {
   adapter_contract: (): AdapterContractOutput => ({
     adapter: {
       id: "example",
@@ -244,7 +244,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; draft?: Au
     next_offset: null,
     total: 2,
   }),
-  folder_list: ({ path }): FolderListOutput => ({ path: path ?? "/", items: ["films", "shows"], next_offset: null, total: 2 }),
+  folder_list: ({ path, files }): FolderListOutput => ({ path: path ?? "/", items: files ? ["films", "shows", "fullchain.pem", "privkey.pem"] : ["films", "shows"], folders: files ? 2 : undefined, next_offset: null, total: files ? 4 : 2 }),
   jellyfin_test: (): JellyfinTestOutput => ({ sinks: { den: "ready", attic: "down" } }),
   media_path_list: (): MediaPathListOutput => ({ held: { bytes: 0, files: 0, titles: 0, films: 0, shows: 0 }, media_paths: PATHS.map(mediaPath), tags: ["standup"] }),
   profile_list: () => PROFILES,

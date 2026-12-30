@@ -207,6 +207,14 @@ text_enum! {
         /// key): one per setting, checked at start and after a save. It takes no answer: the
         /// setting filled in, or the feature turned off, closes it.
         SettingNeeded = "setting_needed",
+        /// The custom certificate's files cannot be used (`reason`), so the last good one stays in
+        /// use: one at a time. It takes no answer: files that can be used, or another
+        /// `server.certificate`, close it.
+        CertificateFailed = "certificate_failed",
+        /// The custom certificate has a tenth of its lifetime left (`reason`): one
+        /// at a time. It takes no answer: a renewed one, or another `server.certificate`, closes
+        /// it.
+        CertificateEnding = "certificate_ending",
         /// An Automation's script failed (`message`), so it did nothing: one per Automation,
         /// `reason` its id. It takes no answer: saving or deleting it closes it.
         AutomationFailed = "automation_failed",
@@ -285,6 +293,8 @@ impl WarningKind {
             | Self::PasswordSignIn
             | Self::OidcAllowsNoOne
             | Self::SettingNeeded
+            | Self::CertificateFailed
+            | Self::CertificateEnding
             | Self::AutomationFailed
             | Self::WebhookFailed
             | Self::NoMatch

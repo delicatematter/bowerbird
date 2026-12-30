@@ -20,13 +20,12 @@ pub fn works(
     retention: Retention,
     outlets: Outlets,
     store: Store,
-    certificate: Work,
     prowlarr: Prowlarr,
     lists: Lists,
 ) -> impl Fn(ScheduleName) -> Work {
     move |name| match name {
         ScheduleName::NewReleases => new_releases(engine.clone()),
-        ScheduleName::MissingSearch | ScheduleName::TitleRefresh => {
+        ScheduleName::MissingSearch | ScheduleName::TitleRefresh | ScheduleName::Certificate => {
             work(|_: Run| async { Err("no longer a schedule".to_owned()) })
         }
         ScheduleName::SearchAgain => search_again(engine.clone()),
@@ -35,17 +34,15 @@ pub fn works(
         ScheduleName::MetadataRefresh => metadata_refresh(engine.clone()),
         ScheduleName::Pruning => prune(retention.clone()),
         ScheduleName::WatchSync => watch_sync(outlets.clone(), store.clone()),
-        ScheduleName::Certificate => certificate.clone(),
         ScheduleName::ProwlarrSync => prowlarr_sync(prowlarr.clone()),
         ScheduleName::ListSync => list_sync(lists.clone(), store.clone()),
         ScheduleName::Enumerate => enumerate(engine.clone()),
     }
 }
 
-/// Whether the feature `certificate`, `watch_sync`, `prowlarr_sync` and `list_sync` follow is set
+/// Whether the feature `watch_sync`, `prowlarr_sync` and `list_sync` follow is set
 /// up, read at each look. `through_prowlarr`: a Tracker is still there to remove.
 pub fn follows(
-    lets_encrypt: bowerbird_settings::Live<bowerbird::server_settings::ServerSettings>,
     jellyfin: KindReceiver<bowerbird::events::JellyfinSink>,
     plex: KindReceiver<bowerbird::events::PlexServer>,
     prowlarr: Prowlarr,
@@ -53,7 +50,6 @@ pub fn follows(
     lists: Lists,
 ) -> bowerbird_engine::schedules::Follows {
     std::sync::Arc::new(move |name| match name {
-        ScheduleName::Certificate => Some(lets_encrypt.get().lets_encrypt_name().is_some()),
         ScheduleName::WatchSync => Some(
             jellyfin.borrow().values().any(|sink| sink.sync_watch_data)
                 || plex.borrow().values().any(|server| server.sync_watch_data),
@@ -721,7 +717,7 @@ mod tests {
                 .map(|s| s["enabled"].clone())
         };
         assert_eq!(on("watch_sync"), Some(json!(true)));
-        assert_eq!(on("certificate"), Some(json!(false)));
+        assert_eq!(on("prowlarr_sync"), Some(json!(false)));
         let saved = call(&app.registry, "settings_save", save(false)).await;
         assert_eq!(saved["errors"], json!([]), "{saved}");
         let cleared = loop {

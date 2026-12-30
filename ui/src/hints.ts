@@ -5,8 +5,9 @@ export const HINTS: Record<string, string> = {
   // Settings
   "prowlarr.url": "Each site it has becomes a tracker here.",
   "prowlarr.api_key": "In Prowlarr: Settings → General → API key.",
-  "server.lets_encrypt.enabled": "Gets an HTTPS certificate from Let's Encrypt.",
-  "server.lets_encrypt_email": "The email of your Let's Encrypt account.",
+  "server.custom_certificate.enabled": "Serves HTTPS with your own certificate files.",
+  "server.custom_certificate.certificate_path": "The certificate, then its issuers, as PEM.",
+  "server.custom_certificate.key_path": "The certificate's private key, as PEM without a password.",
   "auth.password.enabled": "Sign in with an email and password.",
   "auth.password.tries": "Password sign-ins a minute, right or wrong, for everyone.",
   "auth.password.hourly_tries": "Password sign-ins an hour, right or wrong, for everyone.",
@@ -85,7 +86,6 @@ export const HINTS: Record<string, string> = {
   "schedules.ask_if_still_wanted_after": "Asks if you still want something not found for this long.",
 
   // Schedules
-  "schedule.certificate": "Renews the certificate. On while Let's Encrypt is on.",
   "schedule.new_releases": "Checks each tracker's newest releases for what you want.",
   "schedule.list_sync": "Adds what is new on each list while one is on.",
   "schedule.library_scan": "Finds files added or removed outside Bowerbird.",
@@ -186,7 +186,7 @@ export const HINTS: Record<string, string> = {
   "auth.oidc_lets_nobody_in": "Lets nobody in until settings allow an email or domain.",
   "account.password": "A new one revokes your tokens, except for metrics.",
   "auth.oidc_needs_name": "Set server.public_url in Advanced first.",
-  "server.lets_encrypt_needs_name": "Set server.public_url first.",
+  "server.custom_certificate_needs_name": "Set server.public_url first.",
   "users": "The people who may sign in.",
   "tokens": "Agents get one by MCP login. Add one here for scripts.",
   "connections.prowlarr": "Its sites are the trackers marked Prowlarr.",

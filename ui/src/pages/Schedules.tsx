@@ -250,7 +250,7 @@ const EVERY_UNIT: Record<ScheduleName, Unit> = {
   title_refresh: spanUnit("d"), // Only in older stores.
   pruning: spanUnit("d"),
   watch_sync: spanUnit("h"),
-  certificate: spanUnit("d"),
+  certificate: spanUnit("d"), // Only in older stores.
   prowlarr_sync: spanUnit("h"),
   list_sync: spanUnit("h"),
 };

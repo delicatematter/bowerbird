@@ -85,7 +85,6 @@ import type {
   Resolution,
   Revision,
   RunCause,
-  CertificateWord,
   SeedingRule,
   Title,
   TitleFile,
@@ -285,11 +284,8 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   list_saved: "List saved",
 };
 
-/** Let's Encrypt's state at its switch, while it is none in use. */
-export const CERTIFICATE_WORDS: Record<Exclude<CertificateWord, "off" | "active">, string> = {
-  requesting: "Requesting",
-  failed: "Failed",
-};
+/** The custom certificate's state while its files cannot be used; one in use shows only when it ends. */
+export const CERTIFICATE_FAILED = "Failed";
 
 /** `new_releases`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
 export const NO_FEED_OUTCOME = "no feed";
@@ -1980,6 +1976,8 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   password_sign_in: "On",
   oidc_allows_no_one: "No one allowed",
   setting_needed: "Needed",
+  certificate_failed: "Failed",
+  certificate_ending: "Ends soon",
   no_match: NO_MATCH_LABEL,
   file_longer: LENGTH_LABEL.longer,
   media_path_full: "Full",
@@ -2045,6 +2043,8 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   password_sign_in: "Warning closed",
   oidc_allows_no_one: "closed",
   setting_needed: "closed",
+  certificate_failed: "no longer failing",
+  certificate_ending: "closed",
   no_match: "matched",
   file_longer: "closed",
   media_path_full: "no longer full",
@@ -2060,7 +2060,8 @@ const NEEDED_WORDS: Record<string, string> = {
   "auth.oidc.issuer": "OIDC issuer",
   "auth.oidc.client_id": "OIDC client ID",
   "server.public_url": "DNS name",
-  "server.lets_encrypt_email": "Let's Encrypt email",
+  "server.custom_certificate.certificate_path": "Certificate file",
+  "server.custom_certificate.key_path": "Certificate key file",
   "prowlarr.url": "Prowlarr address",
   "prowlarr.api_key": "Prowlarr API key",
   "compare.sonarr.url": "Sonarr address",

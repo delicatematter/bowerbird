@@ -3,7 +3,7 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import { Page } from "../App";
 import { DraftProvider, FieldEditor, PlainRow, SaveBar, errorLookup, type Access } from "../fields";
 import { PageHead, SettingsGroup } from "../page-head";
-import { ConfigList, Feedback, LetsEncrypt, Server, MediaPaths, MetadataSources, fieldAt, useDownloadChecks, useSavedLibrary } from "../pages/SettingsBlocks";
+import { ConfigList, Feedback, Https, Server, MediaPaths, MetadataSources, fieldAt, useDownloadChecks, useSavedLibrary } from "../pages/SettingsBlocks";
 import { SettingsLayout, SettingsPane } from "../pages/Settings";
 import { useFeedbackSent } from "../pages/FeedbackSent";
 import { Schedules } from "../pages/Schedules";
@@ -133,10 +133,10 @@ export function SettingsSamples() {
             <MediaPaths folders={folders} />
           </DraftProvider>
         </View>
-        <View name="Server, LetsEncrypt" from="pages/SettingsBlocks.tsx">
+        <View name="Server, Https" from="pages/SettingsBlocks.tsx">
           <DraftProvider onSaved={nothing}>
             <Server />
-            <LetsEncrypt />
+            <Https />
           </DraftProvider>
         </View>
         <View name="Automations" from="pages/Automations.tsx">

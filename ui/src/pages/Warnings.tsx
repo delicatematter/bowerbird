@@ -39,7 +39,7 @@ import { useClientName } from "../settings";
 import { type Names, TrackerName, useNames } from "../tracker-names";
 import { homeOf } from "./SettingsBlocks";
 import { trackerPage, useConfigList } from "./Trackers";
-import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
+import type { Warning, WarningAnswer, WarningDetail, WarningKind, WarningListOutput } from "../types";
 import {
   FILES_COPIED,
   CLIENT_SET_UP,
@@ -332,6 +332,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
     );
   }
   if (warning.kind === "oidc_allows_no_one") return <Link to={`/settings/account?key=${ALLOWED_EMAILS}`}>{OIDC_SIGN_IN}</Link>;
+  if (isCertificates(warning.kind)) return <Link to={settingPage("server.custom_certificate.enabled")}>{CUSTOM_CERTIFICATE}</Link>;
   if (warning.kind === "setting_needed") return <Link to={settingPage(warning.reason ?? "")}>{neededWords(warning)}</Link>;
   if (warning.kind === "files_copied") return <Link to="/settings/storage">{warning.paths.join(", ")}</Link>;
   if (warning.kind === "not_imported") return <Link to={IMPORT_TAB}>{notImportedWords(warning)}</Link>;
@@ -340,6 +341,10 @@ export function WarningSubject({ warning }: { warning: Warning }) {
 
 /** The page `key` is set on, at that setting. */
 const settingPage = (key: string) => `/settings/${homeOf(key) ?? "advanced"}?key=${key}`;
+
+/** Whether a Warning is about the custom certificate's files. */
+const isCertificates = (kind: WarningKind) => kind === "certificate_failed" || kind === "certificate_ending";
+const CUSTOM_CERTIFICATE = "Custom certificate";
 
 /** An `oidc_allows_no_one`'s subject. */
 const OIDC_SIGN_IN = "OIDC sign-in";
@@ -692,6 +697,7 @@ function aboutWords(warning: Warning, names: Names, clientName: string): string 
   if (warning.kind === "history_unreadable") return historySource(warning);
   if (isAutomations(warning.kind)) return failedAutomation(warning.message).name;
   if (warning.kind === "unknown_key") return warning.reason ?? "";
+  if (isCertificates(warning.kind)) return CUSTOM_CERTIFICATE;
   if (warning.kind === "setting_needed") return neededWords(warning);
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;

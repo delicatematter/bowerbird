@@ -46,7 +46,7 @@ Text takes a type style and a tone from [Styles](design-language.md#styles). Its
 | Save button | Every Save, Apply and add button of a form, such as `Add tracker` (rule 57); `useSaving` holds its state, one for all bars of the same save | `SaveButton`, `useSaving` from `save-cancel.tsx` |
 | Secret field | Any password, key or token: empty or dots | `SecretBox` from `secret-box.tsx` |
 | Settings write | Every save of a setting, config item or secret; a refused one throws, and `atFields` or `refusedFields` say what to show at which field | `saveSettings` from `settings-save.ts` |
-| Browse | Beside every field that takes a folder on the server: opens its folders in columns and fills the field with the lit one, which its button names | `BrowseFolder` from `folder-pick.tsx`; `.folder-field` around the input and it, outside a setting row |
+| Browse | Beside every field that takes a folder on the server, or with `file` a file: opens its folders in columns and fills the field with the lit one, which its button names | `BrowseFolder` from `folder-pick.tsx`; `.folder-field` around the input and it, outside a setting row |
 | Tags box | Typing tags anywhere: the known ones offered, Enter asks for the next | `TagsBox` from `tags-box.tsx` |
 | Tag editor | A title's tags where they change, on its page and in the Add dialog: a removed one struck, an added one marked, then the Add tag box | `TagEditor` from `title-head.tsx` |
 | Add tag of an automation | A tag typed, or picked from one list of the known tags and the facts; a fact reads "its genre" wherever it stands | `TagMenu` from `tag-menu.tsx`; `TagFact` from `rule-words.tsx` |

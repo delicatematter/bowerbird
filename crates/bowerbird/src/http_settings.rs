@@ -15,7 +15,7 @@ pub struct HttpSettings {
     /// How long a tracker or another service has to answer.
     ///
     /// The whole answer has to be in by then. It holds for trackers, torrent files, Prowlarr, Radarr, Sonarr, the
-    /// download client, metadata sources, media servers, lists and Let's Encrypt. Webhooks and
+    /// download client, metadata sources, media servers and lists. Webhooks and
     /// opening a connection have 10 seconds, and OIDC and an agent's sign-in 15.
     #[schemars(extend("minimum" = SHORTEST, "maximum" = LONGEST))]
     pub request_timeout: Span,

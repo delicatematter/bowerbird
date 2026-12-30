@@ -1,10 +1,10 @@
-// Browse beside a folder's field: the server's own folders in columns, to pick one instead of typing it.
+// Browse beside a folder's or a file's field: the server's own folders in columns, to pick one instead of typing it.
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonLink, ButtonPrimary, ButtonSecondary } from "./button";
 import { Loading, toOperationError } from "./common";
 import { folderAbove, folderIn, foldersTo, nearestFolder } from "./folder-path";
-import { FolderIcon, OpensIcon } from "./icons";
+import { FileIcon, FolderIcon, OpensIcon } from "./icons";
 import { Modal } from "./modal";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import type { FolderListOutput } from "./types";
@@ -12,7 +12,7 @@ import { capitalized, shownError } from "./words";
 
 const PAGE = 100;
 
-const read = (path: string, offset: number, limit: number) => call<FolderListOutput>("folder_list", { path, offset, limit });
+const read = (path: string, offset: number, limit: number, files = false) => call<FolderListOutput>("folder_list", { path, files, offset, limit });
 
 /** A folder that cannot be read is there all the same: its column says why. */
 const there = (path: string) =>
@@ -21,8 +21,8 @@ const there = (path: string) =>
     (error: unknown) => !["not_found", "invalid_input"].includes(toOperationError(error).kind),
   );
 
-/** `folder` is what the field holds, `label` the field's name. */
-export function BrowseFolder({ folder, label, disabled, onPick }: { folder: string; label: string; disabled?: boolean; onPick: (folder: string) => void }) {
+/** `folder` is what the field holds, `label` the field's name. With `file`, both are a file's. */
+export function BrowseFolder({ folder, label, file, disabled, onPick }: { folder: string; label: string; file?: boolean; disabled?: boolean; onPick: (path: string) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -32,6 +32,7 @@ export function BrowseFolder({ folder, label, disabled, onPick }: { folder: stri
       {open && (
         <FolderPick
           from={folder}
+          file={file}
           onClose={() => setOpen(false)}
           onPick={(picked) => {
             onPick(picked);
@@ -43,16 +44,20 @@ export function BrowseFolder({ folder, label, disabled, onPick }: { folder: stri
   );
 }
 
-function FolderPick({ from, onPick, onClose }: { from: string; onPick: (folder: string) => void; onClose: () => void }) {
+function FolderPick({ from, file = false, onPick, onClose }: { from: string; file?: boolean; onPick: (path: string) => void; onClose: () => void }) {
   /** The lit folder; the top lights none. */
   const [at, setAt] = useState<string>();
+  /** The lit file, in the lit folder. */
+  const [picked, setPicked] = useState<string>();
   const [missing, setMissing] = useState(false);
   const [refused, setRefused] = useState<string>();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let closed = false;
-    void nearestFolder(from, there).then((found) => {
+    const start = file ? (folderAbove(from) ?? from) : from;
+    void nearestFolder(start, there).then((found) => {
       if (closed) return;
+      if (file && from && !found.missing) setPicked(from);
       setAt(found.path);
       setMissing(found.missing);
     });
@@ -65,16 +70,26 @@ function FolderPick({ from, onPick, onClose }: { from: string; onPick: (folder: 
   }, [at]);
   const open = (path: string) => {
     setAt(path);
+    setPicked(undefined);
     setMissing(false);
   };
   const folders = at === undefined ? [] : foldersTo(at);
   const above = at === undefined ? undefined : folderAbove(at);
   const lit = above === undefined ? undefined : at;
+  const chosen = file ? picked : refused === lit ? undefined : lit;
+  const title = file ? "Pick a file" : "Pick a folder";
+  const pickFile = file
+    ? (path: string) => {
+        setAt(folderAbove(path));
+        setPicked(path);
+        setMissing(false);
+      }
+    : undefined;
   return (
-    <Modal label="Pick a folder" className="folder-dialog" busy={at === undefined} onClose={onClose}>
+    <Modal label={title} className="folder-dialog" busy={at === undefined} onClose={onClose}>
       <div className="dialog-head">
-        <h2>Pick a folder</h2>
-        {missing && <p className="tone-attention">No folder {from}</p>}
+        <h2>{title}</h2>
+        {missing && <p className="tone-attention">No folder {file ? folderAbove(from) : from}</p>}
       </div>
       <div className="folder-at">
         <nav className="folder-crumbs" aria-label="Folder">
@@ -91,12 +106,12 @@ function FolderPick({ from, onPick, onClose }: { from: string; onPick: (folder: 
       <div className="folder-columns" ref={box}>
         {at === undefined && <Loading />}
         {folders.map((path, index) => (
-          <FolderColumn key={path} path={path} lit={lit} through={folders[index + 1]} onOpen={open} onRefused={(refused) => setRefused((now) => (refused ? path : now === path ? undefined : now))} />
+          <FolderColumn key={path} path={path} lit={picked ?? lit} through={folders[index + 1]} onOpen={open} onFile={pickFile} onRefused={(refused) => setRefused((now) => (refused ? path : now === path ? undefined : now))} />
         ))}
       </div>
       <div className="actions">
-        <ButtonPrimary disabled={!lit || refused === lit} onClick={() => lit && onPick(lit)}>
-          {lit ? `Use ${lit}` : "Use"}
+        <ButtonPrimary disabled={!chosen} onClick={() => chosen && onPick(chosen)}>
+          {chosen ?? (file ? undefined : lit) ? `Use ${chosen ?? lit}` : "Use"}
         </ButtonPrimary>
         <ButtonSecondary onClick={onClose}>Cancel</ButtonSecondary>
       </div>
@@ -104,13 +119,14 @@ function FolderPick({ from, onPick, onClose }: { from: string; onPick: (folder: 
   );
 }
 
-/** The folders in `path`. `through` is the one of them that is lit, or on the way to it. */
-function FolderColumn(props: { path: string; lit?: string; through?: string; onOpen: (path: string) => void; onRefused: (refused: boolean) => void }) {
-  const { path, lit, through } = props;
+/** The folders in `path`, then with `onFile` its files. `through` is the folder that is lit, or on the way to it. */
+function FolderColumn(props: { path: string; lit?: string; through?: string; onOpen: (path: string) => void; onFile?: (path: string) => void; onRefused: (refused: boolean) => void }) {
+  const { path, lit, through, onFile } = props;
+  const files = onFile !== undefined;
   const box = useRef<HTMLDivElement>(null);
   const list = usePagedList<string, FolderListOutput>({
-    key: `folder_list:${path}`,
-    read: (offset, limit) => read(path, offset, limit),
+    key: files ? `folder_list:files:${path}` : `folder_list:${path}`,
+    read: (offset, limit) => read(path, offset, limit, files),
     rereadOn: () => false,
     idOf: (name) => name,
     page: PAGE,
@@ -118,17 +134,23 @@ function FolderColumn(props: { path: string; lit?: string; through?: string; onO
   const why = list.last?.error ?? (list.items ? undefined : list.error?.message);
   const refused = why !== undefined;
   const drawn = list.items !== undefined;
+  const folders = list.last?.folders ?? Infinity;
   useEffect(() => props.onRefused(refused), [refused]);
   // A folder far down its column is in view when the dialog opens at it.
   useEffect(() => {
-    const row = box.current?.querySelector<HTMLElement>('[aria-expanded="true"]');
+    const row = box.current?.querySelector<HTMLElement>('[aria-expanded="true"], [aria-pressed="true"]');
     if (box.current && row) box.current.scrollTop = row.offsetTop - box.current.clientHeight / 2;
   }, [drawn]);
   return (
     <div className="folder-column" ref={box}>
-      {list.items?.map((name) => {
+      {list.items?.map((name, index) => {
         const own = folderIn(path, name);
-        return (
+        return index >= folders ? (
+          <button type="button" key={name} title={name} className="folder-row" aria-pressed={own === lit} onClick={() => onFile?.(own)}>
+            <FileIcon />
+            <code>{name}</code>
+          </button>
+        ) : (
           <button type="button" key={name} title={name} className="folder-row" aria-pressed={own === lit} aria-expanded={own === through} onClick={() => props.onOpen(own)}>
             <FolderIcon />
             <code>{name}</code>
@@ -137,7 +159,7 @@ function FolderColumn(props: { path: string; lit?: string; through?: string; onO
         );
       })}
       {refused && <p className="tone-error">{capitalized(shownError(why))}</p>}
-      {list.items?.length === 0 && !refused && <p className="tone-info">No folders</p>}
+      {list.items?.length === 0 && !refused && <p className="tone-info">{files ? "No files" : "No folders"}</p>}
       {!drawn && !refused && <Loading />}
       <MoreOnScroll list={list.scroll} root={box} />
     </div>

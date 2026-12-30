@@ -20,6 +20,7 @@ text_enum! {
         TitleRefresh = "title_refresh",
         Pruning = "pruning",
         WatchSync = "watch_sync",
+        /// No Schedule now.
         Certificate = "certificate",
         ProwlarrSync = "prowlarr_sync",
         ListSync = "list_sync",
@@ -36,7 +37,7 @@ text_enum! {
         WatchSyncOn = "watch_sync_on",
         /// A player's `sync_watch_data` turned off: `watch_sync` runs at once and drops its plays.
         WatchSyncOff = "watch_sync_off",
-        /// `server.lets_encrypt` turned on: `certificate` runs at once.
+        /// Only in runs an older build stored: `certificate` ran at once.
         LetsEncryptOn = "lets_encrypt_on",
         /// The Prowlarr connection was saved or removed: `prowlarr_sync` runs at once.
         ProwlarrSaved = "prowlarr_saved",

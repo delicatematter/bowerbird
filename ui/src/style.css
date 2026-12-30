@@ -4522,6 +4522,16 @@ td .download .bar {
   --value-col: 560px;
 }
 
+.settings-form.one-row-a-line {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.key-room {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 .settings-form > :not(.field),
 .field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
   grid-column: 1 / -1;
@@ -4833,7 +4843,7 @@ select {
   white-space: nowrap;
 }
 
-.field-value:has(> .pinned-value):not(:has(> .field-example)) {
+.field-value:has(> .pinned-value):not(:has(> :is(.field-example, .field-error))) {
   flex-wrap: nowrap;
 }
 

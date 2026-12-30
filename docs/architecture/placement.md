@@ -75,7 +75,7 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Revisit if:** writing into a folder a person only typed, during setup, is ever unwelcome.
 
 ### Browse lists any folder the process can read
-**Chose:** `folder_list` names the folders in one folder, a page at a time, anywhere on the server. It names no files, and one read ends after 10 s. It leaves out Bowerbird's own folders (`OwnFolders`) and, at the top, the system's, such as `/proc` (`SYSTEM_FOLDERS`).
+**Chose:** `folder_list` names the folders in one folder, a page at a time, anywhere on the server. One read ends after 10 s. With `files` it also names the files Bowerbird may read, for the [custom certificate](https.md#the-files-are-picked-never-typed), and leaves out only the kernel's folders at the top, since a certificate can be in `/etc`. It leaves out Bowerbird's own folders (`OwnFolders`) and, at the top, the system's, such as `/proc` (`SYSTEM_FOLDERS`).
 **Over:** only some folders, such as those under `/media`; a limit on how many entries are read.
 **Because:** a media path may be anywhere, and a signed-in person or a token may already save any folder as one. A local folder of 50,000 entries took 34 ms, while a network share that is gone may never answer, so the bound is time. No media path may be one of Bowerbird's own folders. The system's hold no media, and a container's runtime adds some to every image. A folder in one of them can still be typed, and Browse then opens there.
 **Revisit if:** accounts get different rights.

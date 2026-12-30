@@ -10,6 +10,7 @@ mod automations;
 mod caller_events;
 mod client_switch;
 mod client_test;
+mod custom_certificate;
 #[cfg(test)]
 mod debug_budget;
 #[cfg(test)]
@@ -35,7 +36,6 @@ mod https;
 #[cfg(test)]
 mod import;
 mod install_id;
-mod lets_encrypt;
 #[cfg(test)]
 mod lists;
 #[cfg(test)]
@@ -158,7 +158,7 @@ struct App {
     save_path_overlap: save_path_overlap::SavePathOverlap,
     password_sign_in: password_sign_in::PasswordSignIn,
     settings_needed: settings_needed::SettingsNeeded,
-    lets_encrypt: lets_encrypt::LetsEncrypt,
+    custom_certificate: custom_certificate::CustomCertificate,
     webhooks: webhooks::Webhooks,
 }
 
@@ -209,10 +209,6 @@ fn app(
             install.clone(),
         ));
     }
-    let acme = match sources.acme.take() {
-        Some(stand_in) => stand_in,
-        None => lets_encrypt::Acme::lets_encrypt(timeout)?,
-    };
     let list_addresses = sources.lists.take().unwrap_or_default();
     let (metadata_source, relay, routing) = metadata_source(
         &mut settings,
@@ -233,8 +229,8 @@ fn app(
     )?;
     registry.register(bowerbird_metadata::RelayAbout { relay })?;
     let auth_settings: Live<bowerbird_auth::AuthSettings> = settings.section()?;
-    let lets_encrypt =
-        lets_encrypt::LetsEncrypt::new(server.clone(), secrets.clone(), store.clone(), acme);
+    let custom_certificate =
+        custom_certificate::CustomCertificate::new(server.clone(), store.clone(), bus.clone());
     let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
     let scoring_settings = settings.section::<bowerbird_engine::ScoringSettings>()?;
@@ -578,7 +574,6 @@ fn app(
     bowerbird_lists::register(&mut registry, &lists)?;
     let through_prowlarr = trackers_saved.clone();
     let follows = schedule_work::follows(
-        server.clone(),
         jellyfin_sinks.clone(),
         plex_servers.clone(),
         prowlarr.clone(),
@@ -602,7 +597,6 @@ fn app(
             retention,
             outlets.clone(),
             store.clone(),
-            lets_encrypt.work(),
             prowlarr.clone(),
             lists.clone(),
         ),
@@ -648,7 +642,7 @@ fn app(
         routing,
         install,
         &folders.state,
-        lets_encrypt.clone(),
+        custom_certificate.clone(),
     )?;
     // Only the pages read it.
     settings.section::<appearance::AppearanceSettings>()?;
@@ -662,7 +656,6 @@ fn app(
     let webhooks = webhooks::Webhooks::new(secrets.clone(), webhook_settings)?;
     bowerbird_settings::register(&mut registry, &saved)?;
     let mut own_secrets = vec![(bowerbird_auth::session_key(), bowerbird_auth::SESSION_USE)];
-    own_secrets.extend(lets_encrypt::own_secrets());
     own_secrets.push(webhooks::own_secret());
     bowerbird_settings::config::register_save(
         &mut registry,
@@ -674,6 +667,7 @@ fn app(
             adapter_save::joint_check(Arc::clone(&saving)),
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
             password_sign_in::joint_check(),
+            custom_certificate::joint_check(),
             naming_save::joint_check(),
             schedule_work::prowlarr_saved(prowlarr, schedules.clone()),
             schedule_work::list_saved(lists, store.clone(), schedules.clone()),
@@ -719,7 +713,7 @@ fn app(
         save_path_overlap,
         password_sign_in,
         settings_needed,
-        lets_encrypt,
+        custom_certificate,
         webhooks,
     })
 }
@@ -789,7 +783,6 @@ fn metadata_source(
         tvdb_url,
         relay_clock,
         project_relay,
-        acme: _,
         lists: _,
     } = sources;
     let tmdb = Arc::new(bowerbird_metadata::tmdb::Tmdb::new(
@@ -880,8 +873,6 @@ struct SourceConstants {
     relay_clock: Option<bowerbird_http::Clock>,
     /// In place of [`bowerbird_metadata::PROJECT_RELAY`]: no test reaches the real relay.
     project_relay: Option<String>,
-    /// In place of Let's Encrypt: no test reaches it.
-    acme: Option<lets_encrypt::Acme>,
     /// In place of Plex's and Trakt's own: no test reaches them.
     lists: Option<bowerbird_lists::Addresses>,
 }
@@ -990,7 +981,7 @@ async fn run() -> anyhow::Result<Exit> {
         save_path_overlap,
         password_sign_in,
         settings_needed,
-        lets_encrypt,
+        custom_certificate,
         webhooks,
     } = tokio::task::spawn_blocking({
         let server = server.clone();
@@ -1029,7 +1020,7 @@ async fn run() -> anyhow::Result<Exit> {
         &serve::Workers {
             engine,
             schedules,
-            lets_encrypt,
+            custom_certificate,
             webhooks,
         },
         server.get().listen,
@@ -1088,12 +1079,6 @@ pub(crate) fn try_app_in(
             trakt: closed(),
         }
     });
-    if sources.acme.is_none() {
-        sources.acme = Some(lets_encrypt::Acme::at(
-            "http://127.0.0.1:9/directory",
-            bowerbird_http::RequestTimeout::default(),
-        )?);
-    }
     logs::install();
     let folders = Folders::under(dir);
     let secrets = Secrets::open(&folders.key, &folders.secrets)?;

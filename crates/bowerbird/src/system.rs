@@ -29,7 +29,7 @@ pub fn register(
     routing: bowerbird_metadata::Routing,
     install: bowerbird_http::InstallId,
     state: &std::path::Path,
-    lets_encrypt: crate::lets_encrypt::LetsEncrypt,
+    custom_certificate: crate::custom_certificate::CustomCertificate,
 ) -> Result<(), RegistryError> {
     registry.register(InstallRotate {
         install: install.clone(),
@@ -44,7 +44,7 @@ pub fn register(
         indexers: Arc::clone(indexers),
         config: config.clone(),
         routing,
-        lets_encrypt,
+        custom_certificate,
     })?;
     Ok(())
 }
@@ -71,8 +71,8 @@ pub struct SystemInfoOutput {
     pub shows_source: MetadataSourceName,
     /// This install's random id, sent to a relay with every call and to nothing else.
     pub install_id: String,
-    /// Let's Encrypt's state, as its settings show it.
-    pub certificate: crate::lets_encrypt::CertificateState,
+    /// The state of `server.custom_certificate`, as Settings shows it.
+    pub certificate: crate::custom_certificate::CertificateState,
 }
 
 bowerbird_core::text_enum! {
@@ -180,7 +180,7 @@ pub struct SystemInfo {
     indexers: Arc<Indexers>,
     config: Config,
     routing: bowerbird_metadata::Routing,
-    lets_encrypt: crate::lets_encrypt::LetsEncrypt,
+    custom_certificate: crate::custom_certificate::CustomCertificate,
 }
 
 impl Operation for SystemInfo {
@@ -189,8 +189,8 @@ impl Operation for SystemInfo {
         `started_at`, which changes at every start: after a save that restarts `serve`, retry \
         until it differs. `films_source` and `shows_source` are the metadata sources asked now. \
         `hard_errors` says what keeps it from its work until a person fixes it, each with the \
-        open warnings behind it; the rest is in warning_list. `certificate` is Let's Encrypt's \
-        state.";
+        open warnings behind it; the rest is in warning_list. `certificate` is the state \
+        of `server.custom_certificate`.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SystemInfoOutput;
@@ -245,7 +245,7 @@ impl Operation for SystemInfo {
             films_source: self.routing.films(),
             shows_source: self.routing.shows(),
             install_id: self.install.get(),
-            certificate: self.lets_encrypt.state().await?,
+            certificate: self.custom_certificate.state().await?,
         })
     }
 }

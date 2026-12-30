@@ -32,7 +32,7 @@ use crate::http_server;
 pub struct Workers {
     pub engine: Engine,
     pub schedules: Schedules,
-    pub(crate) lets_encrypt: crate::lets_encrypt::LetsEncrypt,
+    pub(crate) custom_certificate: crate::custom_certificate::CustomCertificate,
     pub(crate) webhooks: crate::webhooks::Webhooks,
 }
 
@@ -40,11 +40,7 @@ impl Workers {
     pub async fn start(&self) {
         self.engine.start();
         self.schedules.start().await;
-        // After the start, which ends every unfinished run as interrupted.
-        tokio::spawn(crate::lets_encrypt::certificate_when_on(
-            self.lets_encrypt.settings(),
-            self.schedules.clone(),
-        ));
+        tokio::spawn(self.custom_certificate.clone().run());
         tokio::spawn(self.webhooks.clone().run(self.engine.clone()));
     }
 }
@@ -86,7 +82,7 @@ pub async fn serve(
         .with_context(|| format!("binding {listen}"))?;
     // The bound address, so `server.listen` with port 0 says which port it got.
     let listen = tcp.local_addr().unwrap_or(listen);
-    let certificates = workers.lets_encrypt.certificates();
+    let certificates = workers.custom_certificate.certificates();
     let door = crate::https::door(Arc::clone(&certificates));
     let listener = crate::https::Listener::new(tcp, certificates)?;
     outlets.start_sinks().await?;

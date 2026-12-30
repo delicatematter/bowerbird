@@ -49,7 +49,7 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 - [config.md](config.md): the items agents manage as files
 - [secrets.md](secrets.md): how a secret is kept and used
 - [auth.md](auth.md): users, sign-in and tokens
-- [lets-encrypt.md](lets-encrypt.md): Bowerbird's own certificate
+- [https.md](https.md): serving HTTPS with a custom certificate
 - [schedules.md](schedules.md): the timed jobs
 - [observability.md](observability.md): logs and metrics
 

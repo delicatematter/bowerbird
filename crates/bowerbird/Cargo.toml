@@ -27,14 +27,10 @@ bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
 bowerbird-wants.workspace = true
 bowerbird-ui.workspace = true
-bytes.workspace = true
 http.workspace = true
-http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
-instant-acme.workspace = true
 metrics.workspace = true
-rcgen.workspace = true
 reqwest = { workspace = true, features = ["gzip", "http2", "json"] }
 rusqlite.workspace = true
 rustix.workspace = true
@@ -64,6 +60,7 @@ bowerbird-relay.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }
+rcgen.workspace = true
 serde-saphyr.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
