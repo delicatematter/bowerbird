@@ -849,6 +849,26 @@ async fn a_name_differing_only_by_case_keeps_the_new_file() {
     );
 }
 
+/// Two names of one file that differ by more than ASCII case, as `É` and `é` do on a Mac: a
+/// hard link stands in for them. The file under the new name is known as the film's own: one
+/// already placed is not deleted with the old row, and an old one is replaced.
+#[tokio::test]
+async fn an_old_name_that_is_the_new_file_is_known_as_the_same_file() {
+    let old = "Dune (2021)/Düne.mkv";
+    for (held, stays) in [(NEW, true), (OLD, false)] {
+        let lib = films();
+        let (title, _) = lib.dune_at(old).await;
+        let file = lib.write(&format!("films/{old}"), held);
+        std::fs::hard_link(file, lib.path(format!("films/{NEW_PATH}"))).unwrap();
+
+        let (job, steps) = lib.upgrade_dune(&title).await;
+        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+        assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
+        assert_eq!(lib.film_bytes(NEW_PATH), NEW);
+        assert_eq!(lib.exists(old), stays);
+    }
+}
+
 /// A restart between placing the new file and recording it: the file at the destination
 /// is this placement's own, so the run finishes and retires the old one. A stranger's file
 /// there is never replaced. Either way a file is always on disk.

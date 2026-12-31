@@ -229,7 +229,14 @@ pub fn clear(
     excluded.push(file_id.clone());
     let mut shared = false;
     let library = &guard.library;
-    for (other_title, other) in same_file(connection, library, &path, identity, &excluded)? {
+    for (other_title, other) in same_file(
+        connection,
+        library,
+        &path,
+        identity,
+        &excluded,
+        std::slice::from_ref(part_id),
+    )? {
         if other_title != title_id {
             return Ok(Clearance::Refused(format!(
                 "{path} is also {other}, a file of another title"
@@ -398,7 +405,7 @@ pub fn clear_copied(
             "{path} changed since it was copied"
         )));
     }
-    if let Some((_, holder)) = same_file(connection, &guard.library, path, identity, &[])?
+    if let Some((_, holder)) = same_file(connection, &guard.library, path, identity, &[], &[])?
         .into_iter()
         .next()
     {
@@ -436,7 +443,7 @@ pub fn clear_unrecorded(
         return Ok(Clearance::Refused(reason));
     }
     let identity = Identity::from(&metadata);
-    if let Some((_, holder)) = same_file(connection, &guard.library, path, identity, &[])?
+    if let Some((_, holder)) = same_file(connection, &guard.library, path, identity, &[], &[])?
         .into_iter()
         .next()
     {
@@ -526,7 +533,7 @@ pub fn overwrite(
         return Ok(Overwrite::Refused(reason));
     }
     let identity = Identity::from(&metadata);
-    let holders = same_file(connection, &guard.library, path, identity, &[])?;
+    let holders = same_file(connection, &guard.library, path, identity, &[], parts)?;
     for (holder_title, holder) in &holders {
         if holder_title != title_id || !parts.contains(&holder.part_id) {
             return Ok(Overwrite::Refused(format!(
@@ -578,6 +585,7 @@ pub fn still_its_file(
         &guard.library,
         &file.path,
         Identity::from(&metadata),
+        &[],
         &[],
     )?;
     Ok(holders.iter().all(|(holder, _)| holder == title_id))
@@ -781,24 +789,27 @@ fn not_a_file(path: &LibraryPath, metadata: &Metadata) -> Option<String> {
 /// A live row other than `excluded`, of any Media path, whose file is the one at `identity`:
 /// by inode, so another spelling on a case-insensitive filesystem, a Media path inside another
 /// or a symlinked folder still counts. Only rows with the same file name, ignoring ASCII
-/// case, are looked at.
+/// case, are looked at, and every one of `parts`: which other spellings name one file is the
+/// filesystem's to say, as `É` and `é` on a Mac.
 fn same_file(
     connection: &Connection,
     library: &Library,
     path: &LibraryPath,
     identity: Identity,
     excluded: &[MediaFileId],
+    parts: &[PartId],
 ) -> Result<Vec<(TitleId, Holder)>, StoreError> {
     let name = path.as_str().rsplit('/').next().unwrap_or(path.as_str());
     let mut statement = connection.prepare(
         "SELECT media_file.id, media_file.part_id, media_path_id, path, part.title_id
          FROM media_file JOIN part ON part.id = media_file.part_id
-         WHERE lower(substr(path, -length(?1))) = lower(?1)
-             AND (length(path) = length(?1) OR substr(path, -length(?1) - 1, 1) = '/')
+         WHERE (part.id IN (SELECT value FROM json_each(?2))
+             OR lower(substr(path, -length(?1))) = lower(?1)
+             AND (length(path) = length(?1) OR substr(path, -length(?1) - 1, 1) = '/'))
              AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL",
     )?;
-    let rows = statement.query_map([name], |row| {
+    let rows = statement.query_map((name, serde_json::json!(parts).to_string()), |row| {
         Ok((
             row.get::<_, MediaFileId>(0)?,
             row.get::<_, PartId>(1)?,
