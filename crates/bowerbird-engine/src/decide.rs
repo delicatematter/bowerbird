@@ -12,7 +12,7 @@ use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
     PartState, Quality, Release, SearchTerms, Spoken, Title, language_words,
 };
-use bowerbird_core::{Comparison, ComparisonReason, DecidedBy, Fact, Score, words};
+use bowerbird_core::{Comparison, ComparisonReason, DecidedBy, Fact, Facts, Score, words};
 use bowerbird_profiles::{
     ChainDecision, CompiledProfile, Fit, Measured, OnDisk, Provenance, Rank, Running, Scored,
     TrackerOrder, Unmet,
@@ -103,6 +103,28 @@ impl Judged {
             seeders: self.release.seeders,
             release_id: self.release.id.clone(),
         }
+    }
+
+    /// The comparison that decided.
+    pub(crate) fn against(&self) -> Option<&Comparison> {
+        let refused = self.ruled_out == Some(RuledOut::NotUpgrade);
+        (self.compared.iter())
+            .find(|compared| compared.better != refused)
+            .or(self.compared.first())
+    }
+
+    /// Its facts, those of [`Self::against`] when a file was held, so that a row never shows two
+    /// scores (4.54). `None` when it meets no Level.
+    pub(crate) fn facts(&self, profile: &CompiledProfile) -> Option<Facts> {
+        if let Some(compared) = self.against() {
+            return Some(compared.release.clone());
+        }
+        let fit = self.fit.as_ref()?;
+        Some(profile.offered_facts(
+            (&self.quality, fit, self.spoken),
+            Some(self.release.indexer_id.clone()),
+            self.score.clone(),
+        ))
     }
 
     /// The first Rule that rejected it.
@@ -3120,6 +3142,25 @@ mod tests {
         assert_eq!(per_hour.as_deref(), Some("45.1GB/h"));
         let lacked = judged[0].lacked.as_deref().unwrap_or_default();
         assert!(lacked.starts_with("45.1GB/h, max 45GB/h"), "{lacked}");
+    }
+
+    /// Compare sets a choice beside their Release by the facts the Job kept of each.
+    #[test]
+    fn a_judged_step_keeps_the_facts_of_a_release_that_meets_a_level() {
+        let profile = older("4k-bluray");
+        let good = sized("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A", 50);
+        let none = sized("Dune.2021.1080p.WEB-DL-B", 30);
+        let (judged, _) = run_film(&profile, &HashMap::new(), &HashMap::new(), vec![good, none]);
+        for judged in &judged {
+            let step = crate::engine::judged_step(judged, &profile);
+            let Some(crate::job::StepDetail::Judged { facts, unmet, .. }) = step.detail.as_deref()
+            else {
+                panic!("not a judged step");
+            };
+            let level = facts.as_ref().and_then(|facts| facts.level);
+            assert_eq!(level.is_some(), judged.release.name.contains("REMUX"));
+            assert_eq!(level.is_none(), unmet.is_some());
+        }
     }
 
     /// When every Indexer asked failed, the miss names them, not "Nothing found".

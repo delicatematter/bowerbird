@@ -5,8 +5,10 @@ import { bySeason, shownFacts } from "./comparison-season.ts";
 import { TableRow } from "./table-row";
 import type { Comparison, Fact, Facts, FileComparison, FileFact } from "./types";
 import {
+  BOWERBIRD,
   COMPARISON_COLUMN_LABEL,
   comparisonWords,
+  decidedFact,
   differenceCell,
   FACT_LABEL,
   FACTS,
@@ -18,7 +20,9 @@ import {
   overMaxLabel,
   capitalized,
   reasonWords,
+  rivalWords,
   targetLabel,
+  type Rival,
 } from "./words";
 
 /** Each comparison's reason line over its table, open: a show's one per season, only the facts that differ. */
@@ -32,8 +36,7 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
         const differ = differences.some((difference) => difference != null);
         const columns: string[] = [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.new];
         return (
-          <details key={index} className="comparison" open>
-            <summary>{comparisonWords(comparison)}</summary>
+          <Compared key={index} line={comparisonWords(comparison)}>
             <FactTable
               columns={differ ? [...columns, COMPARISON_COLUMN_LABEL.difference] : columns}
               rows={facts.map((fact, at) => {
@@ -52,10 +55,29 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
                 };
               })}
             />
-          </details>
+          </Compared>
         );
       })}
     </div>
+  );
+}
+
+/** A choice beside the release Sonarr or Radarr took: what set it above that one, over the facts that differ. */
+export function ChosenOver({ facts, theirs }: { facts: Facts; theirs: Rival }) {
+  const decided = decidedFact(theirs.decided);
+  const target = sharedTarget(theirs.facts, facts);
+  return (
+    <Compared line={rivalWords(facts, theirs)}>
+      <FactTable
+        columns={[theirs.name, BOWERBIRD]}
+        rows={shownFacts({ decided, held: theirs.facts, release: facts }).map((fact) => ({
+          label: FACT_LABEL[fact],
+          note: fact === "size" ? target : undefined,
+          cells: [theirs.facts, facts].map((side, at) => <Cell key={at} fact={fact} side={side} target={!target} />),
+          decided: decided === fact,
+        }))}
+      />
+    </Compared>
   );
 }
 
@@ -67,8 +89,7 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
   // Beside a held file, only what differs and what decided; the video alone shows every fact.
   const facts = FILE_FACTS.filter((fact) => !held || fact === compared.decided || lines(fact, held) !== lines(fact, compared.new));
   return (
-    <details className="comparison" open>
-      <summary>{capitalized(reasonWords(line))}</summary>
+    <Compared line={capitalized(reasonWords(line))}>
       <FactTable
         columns={held ? [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.new] : [COMPARISON_COLUMN_LABEL.new]}
         rows={facts.map((fact) => ({
@@ -83,6 +104,16 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
           decided: compared.decided === fact,
         }))}
       />
+    </Compared>
+  );
+}
+
+/** A reason's line over its table, open until closed. */
+function Compared({ line, children }: { line: string; children: ReactNode }) {
+  return (
+    <details className="comparison" open>
+      <summary>{line}</summary>
+      {children}
     </details>
   );
 }
@@ -144,10 +175,7 @@ function Cell({ fact, side, target = true }: { fact: Fact; side: Facts; target?:
 /** What is held, where nothing was chosen to hold against it: the held column alone. */
 export function HeldFacts({ held }: { held: Facts }) {
   return (
-    <details className="comparison" open>
-      <summary>
-        {COMPARISON_COLUMN_LABEL.held}: {factCell("level", held)}
-      </summary>
+    <Compared line={`${COMPARISON_COLUMN_LABEL.held}: ${factCell("level", held)}`}>
       <FactTable
         columns={[]}
         rows={FACTS.filter((fact) => fact !== "tracker").map((fact) => ({
@@ -155,6 +183,6 @@ export function HeldFacts({ held }: { held: Facts }) {
           cells: [<Cell key={fact} fact={fact} side={held} />],
         }))}
       />
-    </details>
+    </Compared>
   );
 }

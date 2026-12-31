@@ -8,17 +8,21 @@ import {
   comparedLines,
   emptyOf,
   filterOf,
+  namedBefore,
   namedWords,
   openedJob,
   pairLines,
   readLines,
+  rivalOf,
+  stacked,
   theirHead,
+  theirQuality,
   theirSides,
   theirWhy,
 } from "../src/compare.ts";
 import { inShadow } from "../src/nav.ts";
-import type { BowerbirdLine, BowerbirdNothing, CompareRow, TheirLine } from "../src/types.ts";
-import { GRABBED_FROM_WORDS } from "../src/words.ts";
+import type { BowerbirdLine, BowerbirdNothing, CompareRow, Facts, TheirLine } from "../src/types.ts";
+import { GRABBED_FROM_WORDS, rivalWords } from "../src/words.ts";
 import { numbersIn } from "./numbers-in.ts";
 
 const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): BowerbirdLine => ({
@@ -31,6 +35,9 @@ const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): Bow
   release,
   kind: "missing",
   compared: [],
+  facts: null,
+  why: null,
+  theirs: null,
   bytes: null,
 });
 const theirs = (at: string, event: TheirLine["event"] = "grabbed", source: TheirLine["source"] = "radarr"): TheirLine => ({
@@ -145,6 +152,60 @@ test("a pick and a grab within an hour share a line; later lines stand alone", (
   );
   assert.deepEqual(pairLines([], ROWS.theirNothing.bowerbird.lines).length, 1);
   assert.deepEqual(pairLines(ROWS.bowerbirdNothing.theirs.lines, []).length, 1);
+});
+
+test("a search shares the line of the grab it answers, however late it ran", () => {
+  const searched = { ...ours("2026-12-14T14:00:00Z"), job_id: null };
+  const pairs = pairLines([theirs("2026-12-14T08:00:00Z"), theirs("2026-12-14T11:00:00Z"), theirs("2026-12-14T15:00:00Z")], [searched]);
+  assert.deepEqual(
+    pairs.map((pair) => [pair.bowerbird?.at ?? null, pair.theirs?.at]),
+    [
+      [null, "2026-12-14T08:00:00Z"],
+      ["2026-12-14T14:00:00Z", "2026-12-14T11:00:00Z"],
+      [null, "2026-12-14T15:00:00Z"],
+    ],
+  );
+});
+
+test("their lines that follow each other stand together, and one after a choice of Bowerbird's does not", () => {
+  const [grab, imported, later] = [theirs("2026-12-14T10:00:00Z"), theirs("2026-12-14T12:00:00Z", "imported"), theirs("2026-12-15T10:00:00Z")];
+  const slots = stacked(pairLines([grab, imported, later], [ours("2026-12-14T10:10:00Z"), ours("2026-12-14T18:00:00Z")]));
+  assert.deepEqual(
+    slots.map((slot) => [slot.theirs.map((line) => line.at), slot.bowerbird?.at]),
+    [
+      [[grab.at, imported.at], "2026-12-14T10:10:00Z"],
+      [[], "2026-12-14T18:00:00Z"],
+      [[later.at], undefined],
+    ],
+  );
+});
+
+test("an import names its release only where no grab before it did", () => {
+  const grab = theirs("2026-12-14T10:00:00Z");
+  const imported = { ...theirs("2026-12-14T11:00:00Z", "imported"), release: "Paper Lanterns 2025 2160p WEB-DL-GRP" };
+  assert.equal(namedBefore(imported, [grab, imported]), true);
+  assert.equal(namedBefore({ ...imported, release: "Paper.Lanterns.2025.1080p" }, [grab]), false);
+  assert.equal(namedBefore(imported, [imported]), false);
+  assert.equal(namedBefore(imported, [{ ...grab, at: "2026-12-14T12:00:00Z" }]), false, "a later grab");
+  assert.equal(namedBefore(grab, [grab]), false);
+});
+
+test("their quality reads as Bowerbird writes it; a name it does not know stays", () => {
+  const read = ["WEBDL-2160p", "WEBRip-1080p", "Bluray-1080p", "Bluray-2160p Remux", "Remux-2160p", "HDTV-720p", "DVD", "My own"].map(theirQuality);
+  assert.deepEqual(read, ["WEB-DL 2160p", "WEBRip 1080p", "Blu-ray 1080p", "Blu-ray 2160p remux", "Blu-ray 2160p remux", "TV 720p", "DVD", "My own"]);
+});
+
+test("a choice is set beside their release only where what decided is known", () => {
+  const facts: Facts = { level: 1, resolution: "2160p", source: "web_dl", hdr: "sdr", language: "original", bytes_per_hour: 7_000_000_000, score: { total: 1290, parts: [] } };
+  const their = { ...facts, bytes_per_hour: 16_000_000_000, score: { total: 525, parts: [] } };
+  const line = ours("2026-12-14T10:00:00Z");
+  const beside = (judged: BowerbirdLine["theirs"]) => rivalOf({ ...line, theirs: judged }, theirs("2026-12-14T10:00:00Z"));
+  const rival = beside({ ruled_out: null, decided_by: "score", facts: their });
+  assert.equal(rival?.name, "Radarr");
+  assert.match(rival && rivalWords(facts, rival), /525 → 1290$/);
+  assert.equal(beside({ ruled_out: null, decided_by: null, facts: their }), undefined);
+  assert.equal(beside({ ruled_out: "too few seeders", decided_by: null, facts: their }), undefined);
+  assert.equal(beside(null), undefined);
 });
 
 test("a line whose name gives another episode says which; an agreeing name says nothing", () => {

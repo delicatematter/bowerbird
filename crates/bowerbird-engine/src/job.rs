@@ -11,8 +11,9 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadClientKind, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
-    Comparison, ErrorKind, Event, Kind, Languages, LoggedEvent, Missed, OperationError, PartState,
-    Quality, Release, ReplacedFile, Score, SearchFailure, Title, TitleFlag, Word, date, text_enum,
+    Comparison, ErrorKind, Event, Facts, Kind, Languages, LoggedEvent, Missed, OperationError,
+    PartState, Quality, Release, ReplacedFile, Score, SearchFailure, Title, TitleFlag, Word, date,
+    text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison, Library};
 use bowerbird_library::LibraryConfig;
@@ -631,6 +632,14 @@ pub enum StepDetail {
         /// Against each held file it would replace, parts that share a verdict as one.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         compared: Vec<Comparison>,
+        /// Its facts, held against a file or not; absent when it meets no level, and on a step
+        /// an older build stored.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facts: Option<Facts>,
+        /// Why it meets no level, in the few words of the release list: `Too big for its
+        /// level`; absent when it meets one, and on a step an older build stored.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unmet: Option<String>,
         /// The tracker category it was listed under, as the tracker names it; absent when it
         /// gave none, and on a step stored before categories were kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]

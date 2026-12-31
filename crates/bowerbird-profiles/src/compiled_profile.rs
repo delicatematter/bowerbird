@@ -517,23 +517,11 @@ impl CompiledProfile {
             full_season: false,
             tracker: provenance.offered_tracker,
         });
-        let candidate_facts = Facts {
-            level: Some(candidate.level + 1),
-            resolution: quality.resolution,
-            source: quality.source,
-            upscaled: quality.upscaled,
-            hdr: HdrSeen::of(quality.hdr, false),
-            hdr_from: quality.hdr_from,
-            bytes_per_hour: candidate.bytes_per_hour,
-            bytes_per_hour_up_to: None,
-            language: candidate_in.language,
-            beside_another: !candidate_in.alone,
-            tracker: provenance.offered.clone(),
-            score: Some(score.clone()),
-            incomplete: false,
-            target: self.target(candidate.level),
-            over_max: None,
-        };
+        let candidate_facts = self.offered_facts(
+            (quality, candidate, candidate_in),
+            provenance.offered.clone(),
+            score.clone(),
+        );
         let reason = if candidate_in.points.is_none() {
             ComparisonReason::LanguageUnlisted
         } else if pre_release(on_disk).is_some() {
@@ -557,6 +545,32 @@ impl CompiledProfile {
             ..Comparison::new(reason, held_facts, candidate_facts)
         }
         .with_reason(reason)
+    }
+
+    /// A Release's facts as a comparison shows them, held against a file or not.
+    pub fn offered_facts(
+        &self,
+        (quality, fit, spoken): OfferedFit<'_>,
+        tracker: Option<IndexerId>,
+        score: Score,
+    ) -> Facts {
+        Facts {
+            level: Some(fit.level + 1),
+            resolution: quality.resolution,
+            source: quality.source,
+            upscaled: quality.upscaled,
+            hdr: HdrSeen::of(quality.hdr, false),
+            hdr_from: quality.hdr_from,
+            bytes_per_hour: fit.bytes_per_hour,
+            bytes_per_hour_up_to: None,
+            language: spoken.language,
+            beside_another: !spoken.alone,
+            tracker,
+            score: Some(score),
+            incomplete: false,
+            target: self.target(fit.level),
+            over_max: None,
+        }
     }
 
     /// The first Level's resolution, and whether it is `remux_only`.

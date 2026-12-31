@@ -1200,9 +1200,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The held file's column is headed Your file and comes first. The release's is headed New file. The score row shows the total alone. HDR that Bowerbird has not read yet reads "unread".
   - When the release would replace the held file (2.3) and the two sides differ in a number, a third column, Diff, gives the release less the held file. Otherwise the page shows no Diff. The column covers the score, the size per hour and the levels. The score also shows the upgrade threshold (2.3), as in `+271 · needs +200`.
   - Each size shows the target of its own level. A target that both sides share shows once, under the row's label.
-  - Shows: Episodes with the same reason and the same held facts share one line, and their held sizes read as one range. A page shows one comparison per season. It averages sizes and scores over the episodes, each episode weighing the same. Every other fact, and the reason, is what most episodes have. A file shared with other episodes keeps its own line.
+  - Shows: Episodes with the same reason and the same held facts share one line, and their held sizes read as one range. A page shows one comparison per season. It averages sizes and scores over the episodes, each episode weighing the same, and names them so, like "S09 average". Every other fact, and the reason, is what most episodes have. A file shared with other episodes keeps its own line.
   - A job shows each comparison once, on its Found row.
-  - The chosen release: Activity's chose row shows why the release was chosen, beside its name. The job shows it under Why chosen. For example, "higher level, best of 2 that passed" means the level decided, among two acceptable releases. A release you picked shows its name alone. A canceled download keeps the reason it was chosen for.
+  - The chosen release: Activity's chose row shows why the release was chosen, beside its name. The job shows it under Why chosen. For example, "better level, best of 2 that passed" means the level decided, among two acceptable releases. A release you picked shows its name alone. A canceled download keeps the reason it was chosen for.
   - An incomplete held file is compared too, as `held_incomplete`. Its level reads incomplete, such as "Priority 2, 1080p, incomplete". The release fills it whatever the other facts say.
   - Tests: `each_reason_serves_its_constant_and_the_deciding_fact`; `three_parts_of_a_pack_with_one_verdict_read_as_one_line`, `a_picked_file_reads_picked`; `a_comparison_reads_the_same_on_a_page`; `every_reader_gives_one_verdict_and_reason_for_the_tolerance`; `a_not_seen_grab_carries_bowerbirds_verdict`; `the_release_chosen_event_carries_the_chosen_steps_reason`; `an_incomplete_held_file_is_compared_as_incomplete_and_still_filled`, `an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_missing`; `each_side_reads_against_its_own_levels_target`, `an_incomplete_held_file_has_no_target_and_the_release_keeps_its_own`, `a_comparison_stored_with_one_target_reads_it_as_the_held_sides`; `without_a_target_the_score_and_the_minimum_increase_decide`, `ui/scripts/words.test.ts`
 
@@ -1389,17 +1389,19 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - the quality, when the two names give another source, resolution or remux
   - the HDR, when the two names give another HDR, or only one gives any
   - the tracker, when neither side's name for it contains the other's
-  - the size, when both sides give one and they are not equal
+  - the size, when both sides give one and the two do not read the same on the page
   - the side that chose nothing.
 
-  Episodes that both sides took from one season pack show as one row.
+  Episodes of a show with the same releases on both sides show as one row, following each other or not, like `S09E08, S09E10`.
+
+  Every count is of films and shows. One with any row that reads Differed counts as Differed, and as Matched only when all its rows match.
 
   Compare starts for Radarr and for Sonarr apart, once Bowerbird can judge what that app grabs. That app's import is in, a feed was read, and no scan is left. Until then the app has no row. What it grabbed before that is no row and is in no count, also after a new version. A release Bowerbird chose for that film or episode is still a row, however far back the list reads.
 
   A film or episode whose own first search for what is missing (3.2) has not run yet is no row when they grab it. Its row comes once that search has run. One that needs no such search is a row at once.
 
   For each of their grabs of an episode, agents read which numbers its name gives: `S03E01`, a pack `S03`, `episode 149` or an air date. The page shows them only when the name gives another episode than the row's, as in `Named S03E01`.
-  - Tests: `only_grabs_from_when_their_app_is_compared_are_rows`; `a_grab_is_a_row_once_its_own_first_search_has_run`; `compare_begins_once_the_import_is_in_and_a_feed_is_read`; `each_word_is_counted_newest_first`; `first_says_bowerbird_by_38m_when_its_choice_came_38_minutes_before_the_grab`; `a_season_choice_against_ten_single_grabs_of_the_same_pack_is_one_row`; `bowerbird_nothing_says_why_and_each_cause_is_counted`; `a_grab_for_a_canceled_held_film_reads_not_wanted`; `not_wanted_is_only_where_bowerbird_looks_for_nothing`; `a_grab_of_an_episode_not_yet_listed_under_a_want_taking_later_ones_reads_not_listed`; `not_listed_is_only_where_the_scope_takes_the_episode_once_listed`; `a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_choices`; `a_season_choice_beside_single_episodes_is_a_row_each`; `a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer`; `a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row`; `a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub`; `a_feed_reject_in_the_films_second_own_language_is_not_explained_as_a_dub`; `outcome_and_since_leave_rows_out`; `with_no_connection_stored_every_row_is_bowerbirds_alone`; `named_says_what_numbers_each_name_carries_and_whether_it_is_another_episode`; `named_is_absent_for_a_film`; `a_differed_row_lists_exactly_what_differs`; `an_hdr_choice_beside_their_sdr_grab_differs_by_hdr`; `a_bowerbird_choice_says_what_it_replaces`; `one_jobs_pack_rows_read_one_kind_that_agrees_with_its_comparison`; `a_held_file_with_no_comparison_reads_no_kind`; `a_comparison_covers_the_episodes_its_runs_name`; `an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_missing`; `ui/scripts/compare.test.ts`
+  - Tests: `only_grabs_from_when_their_app_is_compared_are_rows`; `a_grab_is_a_row_once_its_own_first_search_has_run`; `compare_begins_once_the_import_is_in_and_a_feed_is_read`; `each_word_is_counted_newest_first`; `first_says_bowerbird_by_38m_when_its_choice_came_38_minutes_before_the_grab`; `a_season_choice_against_ten_single_grabs_of_the_same_pack_is_one_row`; `one_pack_over_episodes_apart_is_one_row_and_a_show_counts_once`; `bowerbird_nothing_says_why_and_each_cause_is_counted`; `a_grab_for_a_canceled_held_film_reads_not_wanted`; `not_wanted_is_only_where_bowerbird_looks_for_nothing`; `a_grab_of_an_episode_not_yet_listed_under_a_want_taking_later_ones_reads_not_listed`; `not_listed_is_only_where_the_scope_takes_the_episode_once_listed`; `a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_choices`; `a_season_choice_beside_single_episodes_is_a_row_each`; `a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer`; `a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row`; `a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub`; `a_feed_reject_in_the_films_second_own_language_is_not_explained_as_a_dub`; `outcome_and_since_leave_rows_out`; `with_no_connection_stored_every_row_is_bowerbirds_alone`; `named_says_what_numbers_each_name_carries_and_whether_it_is_another_episode`; `named_is_absent_for_a_film`; `a_differed_row_lists_exactly_what_differs`; `an_hdr_choice_beside_their_sdr_grab_differs_by_hdr`; `a_bowerbird_choice_says_what_it_replaces`; `one_jobs_pack_rows_read_one_kind_that_agrees_with_its_comparison`; `a_held_file_with_no_comparison_reads_no_kind`; `a_comparison_covers_the_episodes_its_runs_name`; `an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_missing`; `ui/scripts/compare.test.ts`
 - **5.13** Switch to active is the page that leaves shadow in the web UI. Compare and Settings > Advanced open it, and so does setup's last step once it has ended setup. The one other way is Skip on setup's Import step (8.12), before a Radarr or Sonarr was given. In active its address opens the library.
 
   The page lists every film and show with files that do not meet its profile. A file does not meet it when a release of the best level's quality and size would replace it (2.1), with language and tracker left out. No tracker is asked. A locked film or show is not listed.
@@ -1488,7 +1490,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A grab of theirs gives its quality and indexer, and what found it: Feed, Search, Pick or Push. It gives its score when that is not 0.
 
   Where only Bowerbird chose, their side says why they chose nothing:
-  - Cutoff met or Cutoff not met: whether their file meets their quality cutoff.
+  - Cutoff met or Cutoff not met: whether their file meets their quality cutoff. With it not met they still look, so the page reads Nothing yet.
   - No file: they hold none.
   - Not read: Bowerbird has not finished its first full read of their files, or cannot match their file by its ids.
   - Not connected: no Sonarr is stored for shows, or no Radarr for films.
@@ -1503,27 +1505,33 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The search asks each tracker used for that film or show once, within its limits, as Choose does. It judges against the file held at their grab.
 
-  The release Best would take becomes Bowerbird's line and reads Would take. The row then reads Matched or Differed. If Bowerbird itself chose that release, its own choice shows instead.
+  The release Best would take becomes Bowerbird's line and reads Would take. It shows what a choice of Bowerbird's own shows (5.29): its level, tracker, size and why it was chosen. Its time is the search's, and it sits beside the grab it answers. A search kept by an older version has only the name. The row then reads Matched or Differed. If Bowerbird itself chose that release, its own choice shows instead.
 
   When the search would take nothing, Bowerbird's side stays empty and says why:
   - Ruled out, with the reason, when a tracker listed their release.
   - Not seen, when every tracker answered and none listed it.
   - Otherwise the row keeps the reason it had, because a tracker did not answer.
-  - Tests: `a_film_added_and_grabbed_there_reads_both_choices_after_one_poll`; `a_grab_from_before_compare_began_costs_no_tracker_call`; `a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call`; `a_search_that_lists_their_release_judges_it`; `a_list_held_at_a_time_before_the_file_judges_as_none_was_held`; `every_kept_compare_search_decodes`; `a_search_that_takes_nothing_says_why`; `a_search_no_tracker_answered_does_not_read_not_seen`; `a_film_added_and_grabbed_there_reads_both_choices_after_one_poll`
+  - Tests: `a_film_added_and_grabbed_there_reads_both_choices_after_one_poll`; `a_grab_from_before_compare_began_costs_no_tracker_call`; `a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call`; `a_search_that_lists_their_release_judges_it`; `a_search_that_takes_another_says_why_not_theirs`; `a_list_held_at_a_time_before_the_file_judges_as_none_was_held`; `every_kept_compare_search_decodes`; `a_search_that_takes_nothing_says_why`; `a_search_no_tracker_answered_does_not_read_not_seen`; `a_film_added_and_grabbed_there_reads_both_choices_after_one_poll`
 - **5.29** In shadow, the web UI's header reads Shadow beside the name and shows Compare in place of Activity. Shadow there is a link to Compare, except during setup, which shuts the other pages. In active there is no Compare page.
 
   Compare has a row per film or episode, with three columns: the film or show, their side, and Bowerbird's side. On a narrow screen the three stack in that order. Each side says what it chose and why, or that it chose nothing and why, with no click. A choice and a grab within an hour of each other sit on one line.
 
   Bowerbird's choice shows its level, its size and its comparison with the held file (4.54). Where Bowerbird chose nothing, its side shows the file held at their grab. On a Differed row only the parts that differ are marked, on the latest choice of each side (5.12).
 
-  Where both sides chose, the row says which side chose first and by how much, like Bowerbird 38 mins. When Bowerbird has a job behind its choice, or behind its reason for choosing nothing, the row opens to that job's steps.
+  A choice that replaces no file says why it was chosen, with its size per hour and the target. Where Bowerbird judged their release too, in the same job or search, and it passed, the choice says what set it above theirs, like "Higher score: 525 → 1290", over a table of the two side by side. Where their release was ruled out, the row says why.
+
+  An import of theirs names its release only when no grab before it did.
+
+  All shows every row, and Differed the rows that differ. Matched shows the films and shows whose rows all match.
+
+  Where both sides chose, the row says which side chose first and by how much, like "Bowerbird first by 38 mins". When Bowerbird has a job behind its choice, or behind its reason for choosing nothing, the row opens to that job's steps.
 
   You can filter the rows by All, Matched or Differed, each with its count. There is no other filter. The rows go back a week.
 
   With neither Sonarr nor Radarr connected and no row to show, the page says so and links to Settings > Connections.
 
   The page follows new choices as they come and reads again after each poll of Sonarr and Radarr. For each of the two that is stored, it says when its history was last read, like `Sonarr read 4 mins ago`. One not read for over two polls reads Late, on an open page too. A poll that fails keeps the times of the last one that answered.
-  - Tests: `ui/scripts/compare.test.ts`; `every_poll_nudges_whether_it_keeps_records_keeps_none_or_fails`; `compare_list_serves_how_far_each_source_is_read_and_which_is_late`; `a_source_that_never_answered_is_late_from_its_first_poll`
+  - Tests: `ui/scripts/compare.test.ts`; `a_filled_film_says_what_set_it_above_their_release`; `every_poll_nudges_whether_it_keeps_records_keeps_none_or_fails`; `compare_list_serves_how_far_each_source_is_read_and_which_is_late`; `a_source_that_never_answered_is_late_from_its_first_poll`
   - Waits on #14: a local run, by hand
 - **5.30** The header has a Downloads entry. Its page lists the downloads in the download client under Bowerbird's category. Its head names the client, and the name links to the client's settings.
 
