@@ -91,10 +91,9 @@ fn free_of(blocks: u64, available: u64, block_bytes: u64) -> Option<u64> {
 /// those that worked, sharing first: `block_share` only on ZFS, since `copy_file_range`
 /// succeeds everywhere and on ext4 is a plain copy in the kernel; `reflink` wherever
 /// `FICLONE` worked, because it shares or fails.
-/// A Media path mounted read-only is found without writing where `statvfs` says so, else by
-/// the one write that fails, as is one this process may not write; either way it is
-/// `read_only`, not an error. Files a crashed
-/// probe left are removed first: only names [`is_probe_file`] gives.
+/// A Media path that is mounted read-only, or that this process may not write, is found by the
+/// first write, which fails: it is `read_only`, not an error. Files a crashed probe left are
+/// removed first: only names [`is_probe_file`] gives.
 pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
     probe_with(dir, rename_noreplace)
 }
@@ -112,10 +111,6 @@ fn probe_with(
         denied: None,
         cannot_move: None,
     };
-    let flags = rustix::fs::statvfs(dir).map_err(io::Error::from)?.f_flag;
-    if flags.contains(rustix::fs::StatVfsMountFlags::RDONLY) {
-        return Ok(read_only());
-    }
     remove_leftovers(dir)?;
     // A few blocks, so a filesystem that clones only whole blocks has some.
     let source = match trial_file(dir, &[0x42; 64 * 1024]) {
@@ -250,49 +245,12 @@ fn is_probe_file(name: &OsStr) -> bool {
     digits(numbers.next()) && digits(numbers.next()) && numbers.next().is_none()
 }
 
-/// Whether `error` means "not possible here, try the next method" rather than a real
-/// failure the next method would hit too.
+/// Whether the next method is tried after `error`: each filesystem refuses one in its own way,
+/// and what no method can do, the copy says. A full disk stops at once: no other method needs
+/// less.
 fn falls_back(method: PlacementMethod, error: &io::Error) -> bool {
-    use io::ErrorKind as K;
-    let unsupported = error.kind() == K::Unsupported || is_unsupported_errno(error);
-    match method {
-        // Tried on every filesystem, and each refuses in its own way. What the copy would hit
-        // too, it hits.
-        PlacementMethod::Reflink => !matches!(error.kind(), K::StorageFull | K::QuotaExceeded),
-        // EINVAL: a filesystem without copy_file_range support on older kernels, or one
-        // that cannot clone these blocks.
-        PlacementMethod::BlockShare => {
-            unsupported || matches!(error.kind(), K::CrossesDevices | K::InvalidInput)
-        }
-        // EPERM: no hardlinks on this filesystem, or fs.protected_hardlinks. std maps
-        // EACCES to PermissionDenied too; copy then hits it again and stops.
-        PlacementMethod::Hardlink => {
-            unsupported
-                || matches!(
-                    error.kind(),
-                    K::CrossesDevices | K::PermissionDenied | K::TooManyLinks
-                )
-        }
-        // EXDEV: the Unpack folder and the destination are on two filesystems.
-        PlacementMethod::Move => error.kind() == K::CrossesDevices,
-        PlacementMethod::Copy => false,
-    }
-}
-
-// std maps ENOSYS to `Unsupported` but leaves EOPNOTSUPP uncategorized, and ENOTTY, which
-// FICLONE returns on a filesystem without the ioctl.
-#[cfg(target_os = "linux")]
-fn is_unsupported_errno(error: &io::Error) -> bool {
-    use rustix::io::Errno;
-    matches!(
-        Errno::from_io_error(error),
-        Some(Errno::OPNOTSUPP | Errno::NOTTY)
-    )
-}
-
-#[cfg(not(target_os = "linux"))]
-fn is_unsupported_errno(_: &io::Error) -> bool {
-    false
+    use io::ErrorKind::{QuotaExceeded, StorageFull};
+    method != PlacementMethod::Copy && !matches!(error.kind(), StorageFull | QuotaExceeded)
 }
 
 /// One file to put at a destination, by the first of `methods` that works, replacing only a
@@ -562,24 +520,26 @@ fn one_pool(zfs_pool: impl Fn(&Path) -> Option<String>, source: &Path, directory
 
 /// Gives `temp` the name `destination`, never replacing a file there: a rename that refuses
 /// to replace, else a hard link, which never replaces either, else [`claim`]: macOS has
-/// neither of the first two on exFAT. `AlreadyExists` when the name is taken, unless by
-/// `temp`'s own file.
+/// neither of the first two on exFAT. The next is tried whatever the error, as each filesystem
+/// refuses in its own way. `AlreadyExists` when the name is taken, unless by `temp`'s own file.
 fn publish(
     temp: &Path,
     destination: &Path,
     rename: impl Fn(&Path, &Path) -> io::Result<()>,
     link: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    match rename(temp, destination) {
-        Err(error) if no_safe_rename(&error) => {}
-        done => return done.or_else(|error| already_there(temp, destination, error)),
-    }
-    match link(temp, destination) {
-        Err(error) if no_safe_rename(&error) || falls_back(PlacementMethod::Hardlink, &error) => {
+    use io::ErrorKind::AlreadyExists;
+    let linked = rename(temp, destination).or_else(|error| match error.kind() {
+        AlreadyExists => Err(error),
+        _ => link(temp, destination),
+    });
+    match linked {
+        Err(error) if error.kind() == AlreadyExists => already_there(temp, destination, error),
+        Err(_) => {
             claim(destination)?;
             take_claimed(temp, destination)
         }
-        done => done.or_else(|error| already_there(temp, destination, error)),
+        Ok(()) => Ok(()),
     }
 }
 
@@ -658,20 +618,14 @@ pub(super) fn write_temp(method: PlacementMethod, source: &Path, temp: &Path) ->
     let metadata = input.metadata()?;
     let output = OpenOptions::new().write(true).create_new(true).open(temp)?;
     fill(&input, &output, metadata.len())?;
-    kept_mode(output.set_permissions(metadata.permissions()))?;
+    // The file is whole without it. An SMB, exFAT or FAT mount can refuse a mode, each in its
+    // own way, and then the one it gives stands.
+    if let Err(error) = output.set_permissions(metadata.permissions()) {
+        tracing::debug!(path = %temp.display(), %error, "setting a placed file's mode");
+    }
     // Data on disk before the rename publishes the name; otherwise a crash can leave the
     // destination name pointing at a hole.
     output.sync_all()
-}
-
-/// Only its owner may change a file's mode, and an SMB, exFAT or FAT mount can give every file
-/// another owner than the process that wrote it. The mode the mount gives it stands then.
-fn kept_mode(set: io::Result<()>) -> io::Result<()> {
-    use rustix::io::Errno;
-    set.or_else(|error| match Errno::from_io_error(&error) {
-        Some(Errno::PERM) => Ok(()),
-        _ => Err(error),
-    })
 }
 
 /// ZFS answers `FICLONE` with `EAGAIN` for a file whose data is not on disk yet, which takes it
@@ -740,13 +694,13 @@ fn plain_copy(input: &File, output: &File, len: u64) -> io::Result<()> {
             Ok(data) => data,
             // ENXIO: no data from `at` on, the rest is a hole.
             Err(Errno::NXIO) => break,
-            Err(Errno::INVAL | Errno::NOTSUP) => {
+            // A file that cannot be read fails in the copy.
+            Err(_) => {
                 copy_range(input, output, &mut buffer, at, len)?;
                 break;
             }
-            Err(error) => return Err(error.into()),
         };
-        let hole = seek(input, SeekFrom::Hole(data))?.min(len);
+        let hole = seek(input, SeekFrom::Hole(data)).map_or(len, |hole| hole.min(len));
         copy_range(input, output, &mut buffer, data, hole)?;
         at = hole;
     }
@@ -1030,14 +984,43 @@ mod tests {
         assert!(dir.library().is_empty(), "{:?}", dir.library());
     }
 
+    /// No list of errors a filesystem may refuse with: a file a plain copy can place is placed.
     #[test]
-    fn copy_failure_never_falls_back() {
-        let unsupported = os_error(io::ErrorKind::Unsupported);
-        assert!(
-            falls_back(PlacementMethod::BlockShare, &unsupported),
-            "share"
-        );
-        assert!(!falls_back(PlacementMethod::Copy, &unsupported), "copy");
+    fn whatever_a_method_is_refused_with_the_next_is_tried() {
+        use rustix::io::Errno;
+        for errno in [
+            Errno::IO,
+            Errno::INVAL,
+            Errno::ACCESS,
+            Errno::NOSYS,
+            Errno::OPNOTSUPP,
+            Errno::BUSY,
+        ] {
+            let dir = Dir::new();
+            let methods = [&[PlacementMethod::Move][..], &PlacementMethod::ORDER].concat();
+            let placed = dir.placement(&methods).place_with(
+                |method, source, temp| match method {
+                    PlacementMethod::Copy => write_temp(method, source, temp),
+                    _ => Err(errno.into()),
+                },
+                |_, _| Err(errno.into()),
+                None,
+            );
+            assert_eq!(placed.unwrap().method, PlacementMethod::Copy, "{errno}");
+            assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"film");
+            assert_eq!(dir.library(), ["film.mkv"], "{errno}: no placing file left");
+        }
+    }
+
+    /// The disk's own answer, not that no method works.
+    #[test]
+    fn a_failed_copy_says_what_the_disk_said() {
+        let dir = Dir::new();
+        let result = dir
+            .placement(&PlacementMethod::ORDER)
+            .place_by(|_, _, _| Err(os_error(io::ErrorKind::ReadOnlyFilesystem)));
+        let error = OperationError::from(result.unwrap_err());
+        assert_eq!(error.disk_fault, Some(DiskFault::ReadOnly), "{error}");
     }
 
     #[test]
@@ -1196,21 +1179,21 @@ mod tests {
             io::ErrorKind::Unsupported.into(),
             io::ErrorKind::PermissionDenied.into(),
             io::Error::from(rustix::io::Errno::NOTSUP),
+            io::Error::from(rustix::io::Errno::IO),
         ] {
-            let unsupported = |_: &Path, _: &Path| Err(io::ErrorKind::Unsupported.into());
             let code = refusal.raw_os_error();
-            let no_links = |_: &Path, _: &Path| {
+            let refused = |_: &Path, _: &Path| {
                 Err(code.map_or_else(|| refusal.kind().into(), io::Error::from_raw_os_error))
             };
             fs::write(&temp, b"new").unwrap();
-            publish(&temp, &film, unsupported, no_links).unwrap();
+            publish(&temp, &film, refused, refused).unwrap();
             assert_eq!(fs::read(&film).unwrap(), b"new", "{refusal}");
             assert_eq!(dir.library(), ["film.mkv"], "{refusal}");
 
             fs::write(&temp, b"new").unwrap();
             fs::write(&film, b"a person's").unwrap();
             for result in [
-                publish(&temp, &film, unsupported, no_links),
+                publish(&temp, &film, refused, refused),
                 take_claimed(&temp, &film),
             ] {
                 assert_eq!(result.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
@@ -1438,21 +1421,6 @@ mod tests {
         // The temp folder's filesystem has it.
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(probe(dir.path()).unwrap().cannot_move, None);
-    }
-
-    /// The answer of a mount whose files belong to another user, as no test can own one's file.
-    #[test]
-    fn only_a_mode_that_is_not_ours_to_change_is_left() {
-        use rustix::io::Errno;
-        for (errno, goes_on) in [
-            (Errno::PERM, true),
-            (Errno::ACCESS, false),
-            (Errno::IO, false),
-            (Errno::ROFS, false),
-            (Errno::NOSPC, false),
-        ] {
-            assert_eq!(kept_mode(Err(errno.into())).is_ok(), goes_on, "{errno}");
-        }
     }
 
     #[test]

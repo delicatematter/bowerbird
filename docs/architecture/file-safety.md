@@ -166,7 +166,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Probe:** `placement::probe`
 - **Starts from:** `serve` in active at startup, on a library config change, and every ten minutes while a media path fails or is read-only. Never in shadow.
 - **Can touch:** `.bowerbird-probe-<process start>-<n>` in the media path.
-- **Held by:** created with `create_new`, removed through `confined`. A crash's leftovers are removed only by that exact shape, and never one of this process's own. Nothing is written on a read-only mount.
+- **Held by:** created with `create_new`, removed through `confined`. A crash's leftovers are removed only by that exact shape, and never one of this process's own. On a read-only mount the first write fails.
 
 **A placing file:** `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>`, and `Engine::remove_placing_leftovers`
 - **Starts from:** each placement, which first removes one the same job left there. Also the job worker's start, before it places anything, for what a crash left.
@@ -239,11 +239,11 @@ A media path that is not loaded is a mistake, never a deletion. Until it is back
 **Because:** a crash after the commit leaves the old file on disk with its row replaced, so at least one file is always there. The next scan adopts it as a new file beside the upgrade's, as it does a file the guard keeps because another row of the title shares it. A crash before the commit runs `place` again, which finds its own file at the destination.
 **Revisit if:** old files are seen left behind in practice.
 
-### The same file is found by inode, among rows of the same name
-**Chose:** before deleting, every live row whose file name matches, ignoring ASCII case, is stat'ed. One with the same inode of another title refuses the delete; one of the same title keeps the file.
+### The same file is found by inode, among rows of the same name or part
+**Chose:** before deleting, every live row whose file name matches, ignoring ASCII case, is stat'ed, and every live row of the same part. One with the same inode of another title refuses the delete; one of the same title keeps the file.
 **Over:** comparing paths; stat'ing every row.
-**Because:** a path misses a media path inside another, a symlinked folder, and a case-insensitive filesystem, where the old row's name can be the new file. Every row would cost a stat per media file per upgrade. A hardlink under another name is missed, which is harmless: deleting one link keeps the data.
-**Revisit if:** non-ASCII names differing only by case turn up.
+**Because:** a path misses a media path inside another, a symlinked folder, and a case-insensitive filesystem, where the old row's name can be the new file. Every row would cost a stat per media file per upgrade. Which spellings are one file is the filesystem's to say: a Mac disk takes `É` and `é` for one name, so a part's rows are compared by inode alone. A hardlink of another part's file under another name is missed, which is harmless: deleting one link keeps the data.
+**Revisit if:** two parts are seen to hold one file under names that differ by more than ASCII case.
 
 ### A refusal keeps both files
 **Chose:** the refused row stays live beside the new one, and a `guard` step says why.
@@ -274,7 +274,7 @@ A media path that is not loaded is a mistake, never a deletion. Until it is back
 ## Placing without losing a file
 
 ### Placing never replaces, except the old file under the same name, in one rename
-**Chose:** a rename that fails on an existing name (`RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link then an unlink. Where the filesystem has neither, as exFAT on macOS, an empty file takes the name first, which fails on an existing one, and the new file is renamed over it while it is still empty. An upgrade under the old file's name writes and syncs the placing file. Then the guard checks the old file's inode and renames the new one over it.
+**Chose:** a rename that fails on an existing name (`RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link then an unlink. Where neither works, as on exFAT on macOS, an empty file takes the name first, which fails on an existing one, and the new file is renamed over it while it is still empty. An upgrade under the old file's name writes and syncs the placing file. Then the guard checks the old file's inode and renames the new one over it.
 **Over:** deleting the old file, then naming the new one; renaming the old one aside first.
 **Because:** a rename replaces in one step, so the name holds the old file or the whole new one. A failed copy, sync or rename, or a crash at any point, keeps the old file. Deleting first lost both files when the rename after it failed. A file a person put there after the check is a different inode and is kept. Between the inode check and the rename a person's file could still be replaced; `guard::delete` has the same short gap, and so has the empty file. A crash between making it and the rename leaves it there: it is kept, and the next placement says the name is taken.
 **Revisit if:** that gap matters: an exchange rename (`RENAME_EXCHANGE`, macOS `RENAME_SWAP`), then a check of what came out, closes it.

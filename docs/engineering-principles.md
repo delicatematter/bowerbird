@@ -99,3 +99,10 @@ A doc records why a decision was made, and never repeats what the code shows.
 
 - **Means:** An architecture note names what was chosen, what was turned down, and the reason. A decision that is reversed rewrites its note in the same pull request. A change in behavior edits `BEHAVIORS.md` in the same pull request as the code.
 - **Not:** A comment that restates the code. A plan for something not built. A history of old decisions.
+
+## E15. Ask the filesystem, do not predict it
+
+Bowerbird tries a file operation and goes by what the system answers.
+
+- **Means:** Each way of placing a file is tried until one works. An unpack writes until the disk says it is full, removes what it wrote and gives that reason. A check comes first only where trying could lose data or break a limit, as in the guard and the limits on archives.
+- **Not:** A list of the errors a filesystem is expected to give. A guess from a disk's type, name or free space. A failure with no reason.

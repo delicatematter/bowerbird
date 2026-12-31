@@ -60,9 +60,9 @@ The media path is chosen first, before any download, so a title that cannot be p
 ### The method is found by trying, for each file
 **Chose:** one order everywhere, `PlacementMethod::ORDER`: `hardlink`, `reflink` (`FICLONE`), `block_share` (`copy_file_range`), `copy`. The first that works places the file, and `fell_back` keeps why each before it did not.
 - A Move to across filesystems uses `PlacementMethod::APART`, the same without `hardlink`. On one filesystem and mount the file is renamed, so a copy is made only where a link cannot reach, and the old name is deleted once the copy is checked.
-- `reflink` goes on to the next method on any error but a full disk, since each filesystem refuses in its own way. ZFS answers `EAGAIN` for data not on disk yet, so that one is tried three times, two seconds apart. A `copy` never goes on.
-- A copy, clone or block share takes the source's mode. `EPERM` from that is let pass (`kept_mode`): a mount that gives every file another owner takes the bytes and refuses the mode, and no other method would do better.
-- `serve` still writes a 64 KiB file in each media path at startup, after its path changes, and every ten minutes while it fails or is read-only. That is only to find a read-only mount: `statvfs` first, else the write that fails.
+- Every method but `copy` goes on to the next on any error but a full disk, since each filesystem refuses in its own way. ZFS answers a `reflink` of data not on disk yet with `EAGAIN`, so that one is tried three times, two seconds apart. A `copy` never goes on.
+- A copy, clone or block share takes the source's mode. An error from that is let pass: some mounts take the bytes and refuse the mode, and no other method would do better.
+- `serve` still writes a 64 KiB file in each media path at startup, after its path changes, and every ten minutes while it fails or is read-only. That is only to find a read-only mount, by the write that fails.
 
 **Over:** a filesystem saved for each media path, found by a probe or picked by hand.
 **Because:** a refused method costs one system call, and the saved filesystem was wrong as soon as the disk under the path changed, or was never saved.
@@ -127,7 +127,7 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Over:** the free space alone, which two downloads that start together both count; storing what each download set aside; a schedule of its own; a retry at every round.
 **Because:** a download that cannot be placed fills the disk further. The free space is read off the worker's round, since a hung mount would hold it, and `fetch` gives up on that read after 2 s and starts. A kept download waits for more than its file's size and more than was free when it did not fit, so a quota the free space does not show starts no job at every look.
 - What a running download still takes is worked out at each check from its last stored progress and its title's media path now: the bytes left in the download folder, and its size again where it is copied, until its job ends. During a copy the bytes written so far count twice, so a release may wait one look longer.
-- Room to unpack an archive is known only once it is downloaded, so it is checked then.
+- What an archive unpacks to is known only once it is downloaded, so a full disk stops the unpack then.
 
 **Revisit if:** a client that sets aside a download's whole size at the start keeps releases waiting.
 

@@ -40,8 +40,8 @@ pub struct UnpackLimits {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Processed {
-    /// The Media path has no room: `needs` bytes have to be free. Nobody's fault, so the
-    /// Download is kept and tried again once they are.
+    /// The Media path's disk was full before all `needs` bytes were written. Nobody's fault,
+    /// so the Download is kept and tried again once they are free.
     NoRoom { needs: u64 },
     Done {
         /// The files it made, below the Unpack folder.

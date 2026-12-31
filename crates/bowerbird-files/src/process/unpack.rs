@@ -21,9 +21,6 @@ use zip::read::ArchiveOffset;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Unpack;
 
-/// The most spare left beside what is written, so the Media path's filesystem never fills.
-const HEADROOM: u64 = 1 << 30;
-
 /// What any archive may unpack to, however small it is and whatever the limits say.
 const SMALL: u64 = 16 << 20;
 
@@ -50,7 +47,7 @@ impl Processor for Unpack {
         let archives = taken.to_vec();
         async move {
             let unpacked =
-                tokio::task::spawn_blocking(move || unpack(&dir, &archives, limits, free_bytes))
+                tokio::task::spawn_blocking(move || unpack(&dir, &archives, limits, create))
                     .await
                     .map_err(|error| {
                         OperationError::new(ErrorKind::Internal, format!("unpacking: {error}"))
@@ -146,7 +143,7 @@ enum Stopped {
         archive: String,
         program: String,
     },
-    /// The disk needs this much free, the spare and what the run wrote before included.
+    /// The disk was full. The whole run writes this much.
     NoRoom {
         needs: u64,
     },
@@ -159,8 +156,12 @@ impl From<OperationError> for Stopped {
     }
 }
 
-/// How the free space of a folder's disk is read.
-type FreeBytes = fn(&Path) -> Result<u64, OperationError>;
+/// Makes the file a member is written to; `AlreadyExists` when one is there.
+type Create = fn(&Path) -> io::Result<Box<dyn io::Write>>;
+
+fn create(path: &Path) -> io::Result<Box<dyn io::Write>> {
+    Ok(Box::new(BufWriter::new(File::create_new(path)?)))
+}
 
 /// What a run wrote, and the archives it left unread.
 #[derive(Debug)]
@@ -244,7 +245,7 @@ fn unpack(
     dir: &Path,
     archives: &[DownloadFile],
     limits: UnpackLimits,
-    free: FreeBytes,
+    create: Create,
 ) -> Result<Unpacked, Stopped> {
     let packed = total(archives.iter().map(|file| file.bytes));
     let mut left = Left {
@@ -254,7 +255,7 @@ fn unpack(
         refuse_programs: limits.refuse_programs,
         refuse_disc_images: limits.refuse_disc_images,
     };
-    let outer = unpack_level(dir, archives, &mut left, free)?;
+    let outer = unpack_level(dir, archives, &mut left, create)?;
     let written = total(outer.made.iter().map(|file| file.bytes));
     let (nested, mut videos): (Vec<DownloadFile>, Vec<DownloadFile>) = outer
         .made
@@ -267,7 +268,7 @@ fn unpack(
             unread,
         });
     }
-    let inner = unpack_level(dir, &nested, &mut left, free).map_err(|stopped| match stopped {
+    let inner = unpack_level(dir, &nested, &mut left, create).map_err(|stopped| match stopped {
         Stopped::NoRoom { needs } => Stopped::NoRoom {
             needs: needs.saturating_add(written),
         },
@@ -288,16 +289,15 @@ fn unpack(
     })
 }
 
-/// Opens every set first, so nothing is written unless the Media path has room for all
-/// of them. A set that cannot be opened or extracted is left unread and nothing of it is
-/// kept: whether the Release needs it is the engine's call, after matching. An `Err` is a
+/// Opens every set first, so nothing is written when one lists a program. A set that cannot
+/// be opened or extracted is left unread and nothing of it is kept: whether the Release needs it is the engine's call, after matching. An `Err` is a
 /// program one of them lists, or a person's to fix: an archive Bowerbird cannot read, or the
 /// Unpack folder's I/O or space.
 fn unpack_level(
     dir: &Path,
     archives: &[DownloadFile],
     left: &mut Left,
-    free: FreeBytes,
+    create: Create,
 ) -> Result<Unpacked, Stopped> {
     let mut sets = Vec::new();
     let mut unread = Vec::new();
@@ -383,7 +383,7 @@ fn unpack_level(
             with_first.push(key);
         }
     }
-    let needed = total(
+    let needs = total(
         sets.iter()
             .flat_map(|(_, _, _, set)| &set.members)
             .map(|member| member.bytes),
@@ -394,22 +394,18 @@ fn unpack_level(
             unread,
         });
     }
-    let needs = room_to_write(needed);
     let stopped = |doing, path: &Path, error: io::Error| match DiskFault::from(&error) {
         DiskFault::Full => Stopped::NoRoom { needs },
         _ => unavailable(doing, path, &error).into(),
     };
     std::fs::create_dir_all(dir).map_err(|error| stopped("creating", dir, error))?;
-    if free(dir)? < needs {
-        return Err(Stopped::NoRoom { needs });
-    }
     let mut made = Vec::new();
     'sets: for (path, name, bytes, mut set) in sets {
         let mut written: Vec<DownloadFile> = Vec::new();
         for member in std::mem::take(&mut set.members) {
             let target = dir.join(&member.path);
             let parent = target.parent().unwrap_or(dir);
-            let created = std::fs::create_dir_all(parent).and_then(|()| File::create_new(&target));
+            let created = std::fs::create_dir_all(parent).and_then(|()| create(&target));
             let failed = match created {
                 // Another set's file: never overwritten, and never removed with this set.
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
@@ -419,11 +415,12 @@ fn unpack_level(
                     Some(("its name cannot be created".to_owned(), None))
                 }
                 Err(error) => return Err(stopped("creating", &target, error)),
-                Ok(out) => {
-                    let mut out = BufWriter::new(out);
+                Ok(mut out) => {
                     match set.reader.extract(member.index, &mut out) {
                         Ok(()) => {
+                            // Synced, as a disk can say only then that it is full.
                             out.flush()
+                                .and_then(|()| File::open(&target)?.sync_all())
                                 .map_err(|error| stopped("writing", &target, error))?;
                             None
                         }
@@ -473,12 +470,6 @@ fn most_unpacked(archive_bytes: u64, share: Percent) -> u64 {
     // The cast stops at `u64::MAX`.
     let most = archive_bytes as f64 * share.value() / 100.0;
     (most as u64).max(SMALL)
-}
-
-/// What has to be free to write `needed`: as much again is left spare, up to [`HEADROOM`], so
-/// a few KB of nested subtitles never ask for a GiB.
-fn room_to_write(needed: u64) -> u64 {
-    needed.saturating_add(needed.min(HEADROOM))
 }
 
 /// Which set a volume belongs to: its folder and its name without the volume part, so
@@ -606,7 +597,7 @@ impl Reader {
     }
 }
 
-/// Writes a member of exactly its declared size: the space check trusts that size, so nothing
+/// Writes a member of exactly its declared size: the limits are held to that size, so nothing
 /// is written past it.
 struct Declared<'a> {
     left: u64,
@@ -1063,12 +1054,6 @@ fn rar_reason(error: &rars::Error) -> String {
     }
 }
 
-fn free_bytes(dir: &Path) -> Result<u64, OperationError> {
-    bowerbird_library::gauges::space(dir)
-        .map(|space| space.free)
-        .map_err(|error| unavailable("checking free space in", dir, &error))
-}
-
 fn cannot_read_at(path: &Path, error: &io::Error) -> OperationError {
     OperationError::new(
         ErrorKind::Unavailable,
@@ -1185,7 +1170,7 @@ mod tests {
         let seeding = tempfile::tempdir().unwrap();
         let unpacked_into = tempfile::tempdir().unwrap();
         let files = lay_out(seeding.path(), &download);
-        let unpacked = unpack(unpacked_into.path(), &files, LIMITS, free_bytes).unwrap();
+        let unpacked = unpack(unpacked_into.path(), &files, LIMITS, create).unwrap();
         let mut made: Vec<String> = unpacked
             .made
             .iter()
@@ -1423,40 +1408,50 @@ mod tests {
             ],
         );
         let into = files[0].path.join("unpack");
-        let unpacked = unpack(&into, &files, LIMITS, free_bytes).unwrap();
+        let unpacked = unpack(&into, &files, LIMITS, create).unwrap();
         assert!(unpacked.made.is_empty());
         assert_eq!(unpacked.unread.len(), 1);
     }
 
-    #[test]
-    fn room_is_what_is_written_and_as_much_again_up_to_a_gib() {
-        const KB: u64 = 1 << 10;
-        for (needed, room) in [
-            (4 * KB, 8 * KB),
-            (HEADROOM, 2 * HEADROOM),
-            (4 * HEADROOM, 5 * HEADROOM),
-        ] {
-            assert_eq!(room_to_write(needed), room, "{needed} needed");
+    /// A file on a disk that takes 1,000 bytes more for it.
+    fn create_on_a_full_disk(path: &Path) -> io::Result<Box<dyn io::Write>> {
+        struct Full(File, usize);
+        impl io::Write for Full {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.1 = (self.1.checked_sub(bytes.len())).ok_or(io::ErrorKind::StorageFull)?;
+                self.0.write(bytes)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                self.0.flush()
+            }
         }
+        Ok(Box::new(Full(File::create_new(path)?, 1000)))
     }
 
-    /// The room an archive in an archive asks for has the outer one's files in it, which are
-    /// removed before the next try.
+    /// The disk says it is full, never a number read before. The room an archive in an archive
+    /// asks for has the outer one's files in it, which are removed before the next try.
     #[test]
     fn no_room_says_what_the_whole_run_needs() {
         let seeding = tempfile::tempdir().unwrap();
-        let inner = zip_of(&[("film.mkv", &[0; 1000])]);
+        let zip = |bytes: usize| zip_of(&[("film.mkv", &vec![0; bytes])]);
+        let (fits, inner) = (zip(1000), zip(1001));
         let outer = zip_of(&[("film.zip", &inner)]);
         let held = inner.len() as u64;
-        for (name, bytes, free, needs) in [
-            ("flat.zip", &inner, (|_| Ok(1999)) as FreeBytes, 2000),
-            ("nested.zip", &outer, |_| Ok(1999), held + 2000),
+        for (name, bytes, needs) in [
+            ("fits.zip", &fits, None),
+            ("flat.zip", &inner, Some(1001)),
+            ("nested.zip", &outer, Some(held + 1001)),
         ] {
             let files = lay_out(seeding.path(), &vec![(name.to_owned(), bytes.clone())]);
             let into = tempfile::tempdir().unwrap();
-            match unpack(&into.path().join("unpack"), &files, LIMITS, free) {
-                Err(Stopped::NoRoom { needs: said }) => assert_eq!(said, needs, "{name}"),
-                other => panic!("{name}: {other:?}"),
+            let into = into.path().join("unpack");
+            match (unpack(&into, &files, LIMITS, create_on_a_full_disk), needs) {
+                (Err(Stopped::NoRoom { needs: said }), Some(needs)) => {
+                    assert_eq!(said, needs, "{name}");
+                }
+                (Ok(unpacked), None) => assert_eq!(unpacked.made.len(), 1, "{name}"),
+                (other, _) => panic!("{name}: {other:?}"),
             }
         }
     }
@@ -1490,7 +1485,7 @@ mod tests {
                 continue;
             }
             let Err(Stopped::Failed(error)) =
-                unpack(into.path(), std::slice::from_ref(file), LIMITS, free_bytes)
+                unpack(into.path(), std::slice::from_ref(file), LIMITS, create)
             else {
                 panic!("{} was unpacked", file.path.display());
             };
@@ -1514,7 +1509,7 @@ mod tests {
             seeding.path(),
             &vec![("cut.zip".to_owned(), zip[..zip.len() / 2].to_vec())],
         );
-        let Ok(unpacked) = unpack(into.path(), &cut_short, LIMITS, free_bytes) else {
+        let Ok(unpacked) = unpack(into.path(), &cut_short, LIMITS, create) else {
             panic!("a zip cut short is the release's");
         };
         assert_eq!(unpacked.unread.len(), 1, "a zip cut short is left unread");
@@ -1676,9 +1671,9 @@ mod tests {
             refuse_programs: true,
             refuse_disc_images: true,
         };
-        let first = unpack_level(&dir.path().join("a"), &files, &mut left, free_bytes).unwrap();
+        let first = unpack_level(&dir.path().join("a"), &files, &mut left, create).unwrap();
         assert_eq!((first.made.len(), left.bytes), (1, 0), "takes what is left");
-        let second = unpack_level(&dir.path().join("b"), &files, &mut left, free_bytes).unwrap();
+        let second = unpack_level(&dir.path().join("b"), &files, &mut left, create).unwrap();
         assert_eq!(
             (second.made.len(), second.unread.len()),
             (0, 1),
@@ -1931,7 +1926,7 @@ mod tests {
             let seeding = tempfile::tempdir().unwrap();
             let into = tempfile::tempdir().unwrap();
             let files = lay_out(seeding.path(), &download);
-            let unpacked = unpack(into.path(), &files, LIMITS, free_bytes).unwrap();
+            let unpacked = unpack(into.path(), &files, LIMITS, create).unwrap();
             let reasons: Vec<_> = unpacked.unread.iter().map(|u| &u.reason).collect();
             assert!(reasons.is_empty(), "{format}: {reasons:?}");
             let placed = into.path().join(video);

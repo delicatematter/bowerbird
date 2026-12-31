@@ -10,7 +10,7 @@ fn unpacked(name: &str, bytes: Vec<u8>, check: impl FnOnce(&Path, &Unpacked)) {
     let into = dir.path().join("media/unpack");
     std::fs::create_dir_all(&into).unwrap();
     let files = lay_out(&dir.path().join("seed"), &vec![(name.to_owned(), bytes)]);
-    let out = unpack(&into, &files, LIMITS, free_bytes).unwrap();
+    let out = unpack(&into, &files, LIMITS, create).unwrap();
     let root = std::fs::canonicalize(&into).unwrap();
     for made in &out.made {
         let plain = std::fs::symlink_metadata(&made.path).unwrap().is_file();
@@ -77,7 +77,7 @@ fn an_archive_unpacks_to_its_share_at_most() {
         let zip = zip_declaring(&[("Film.2021.mkv", claims)]);
         let mut files = lay_out(dir.path(), &vec![("film.zip".to_owned(), zip)]);
         files[0].bytes = archive;
-        let out = unpack(&dir.path().join("into"), &files, limits, free_bytes).unwrap();
+        let out = unpack(&dir.path().join("into"), &files, limits, create).unwrap();
         let reason = &out.unread[0].reason;
         assert_eq!(
             reason.contains("says it holds"),
@@ -210,7 +210,7 @@ fn all_archives_share_one_limit_of_entries() {
             refuse_programs: true,
             refuse_disc_images: true,
         };
-        let out = unpack_level(&dir.path().join("into"), &files, &mut left, free_bytes).unwrap();
+        let out = unpack_level(&dir.path().join("into"), &files, &mut left, create).unwrap();
         let words = left.entries.too_many();
         let too_many = out.unread.iter().filter(|u| u.reason.ends_with(&words));
         assert_eq!(too_many.count(), unread, "{label}: {:?}", out.unread);
@@ -228,7 +228,7 @@ fn a_disc_image_in_an_archive_is_a_program_or_a_film_by_the_limits() {
             refuse_disc_images,
             ..LIMITS
         };
-        let out = unpack(&dir.path().join("into"), &files, limits, free_bytes);
+        let out = unpack(&dir.path().join("into"), &files, limits, create);
         let refused = matches!(&out, Err(Stopped::HoldsProgram { program, .. }) if program == "Film.2021.iso");
         assert_eq!(
             (refused, out.is_ok()),
@@ -307,7 +307,7 @@ fn an_archive_makes_few_folders_and_none_deep() {
             let into = dir.path().join("into");
             let files = lay_out(&dir.path().join("seed"), &vec![(name.to_owned(), archive)]);
             let limits = UnpackLimits { entries, ..LIMITS };
-            let out = unpack(&into, &files, limits, free_bytes).unwrap();
+            let out = unpack(&into, &files, limits, create).unwrap();
             let Some(why) = unread else {
                 assert_eq!(out.unread, [], "{case}, {name}");
                 continue;
@@ -528,7 +528,7 @@ fn a_program_in_an_archive_is_never_written() {
                 refuse_disc_images: refuse_programs,
                 ..LIMITS
             };
-            match (unpack(&into, &files, limits, free_bytes), names) {
+            match (unpack(&into, &files, limits, create), names) {
                 (Err(Stopped::HoldsProgram { archive, program }), Some(names))
                     if refuse_programs =>
                 {
