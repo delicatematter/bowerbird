@@ -2,13 +2,13 @@
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonLink, ButtonPrimary, ButtonSecondary } from "./button";
-import { Loading, toOperationError } from "./common";
+import { Loading, Retry, toOperationError } from "./common";
 import { folderAbove, folderIn, foldersTo, nearestFolder } from "./folder-path";
 import { FileIcon, FolderIcon, OpensIcon } from "./icons";
 import { Modal } from "./modal";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import type { FolderListOutput } from "./types";
-import { capitalized, shownError } from "./words";
+import { LOADING_FAILED, capitalized, dotJoined, shownError } from "./words";
 
 const PAGE = 100;
 
@@ -131,8 +131,10 @@ function FolderColumn(props: { path: string; lit?: string; through?: string; onO
     idOf: (name) => name,
     page: PAGE,
   });
-  const why = list.last?.error ?? (list.items ? undefined : list.error?.message);
-  const refused = why !== undefined;
+  const why = list.last?.error;
+  const failed = list.items ? undefined : list.error;
+  const refused = why != null || failed !== undefined;
+  const unread = failed ?? list.scroll.error;
   const drawn = list.items !== undefined;
   const folders = list.last?.folders ?? Infinity;
   useEffect(() => props.onRefused(refused), [refused]);
@@ -158,10 +160,12 @@ function FolderColumn(props: { path: string; lit?: string; through?: string; onO
           </button>
         );
       })}
-      {refused && <p className="tone-error">{capitalized(shownError(why))}</p>}
+      {why != null && <p className="tone-error">{capitalized(shownError(why))}</p>}
       {list.items?.length === 0 && !refused && <p className="tone-info">{files ? "No files" : "No folders"}</p>}
       {!drawn && !refused && <Loading />}
-      <MoreOnScroll list={list.scroll} root={box} />
+      {unread && <p className="tone-error">{dotJoined([LOADING_FAILED, capitalized(shownError(unread.message))])}</p>}
+      {failed && <div className="more-on-scroll"><Retry read={failed} /></div>}
+      <MoreOnScroll list={list.scroll} root={box} plain />
     </div>
   );
 }

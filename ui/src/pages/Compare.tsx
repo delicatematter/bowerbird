@@ -36,7 +36,7 @@ import { JobStory } from "../job-story";
 import { Link, navigate, redirect, useLocation } from "../router";
 import { GridRow } from "../table-row";
 import { openTasks, TASKS_PATH, useTaskRun } from "../task-bar";
-import { TrackerName } from "../tracker-names";
+import { TrackerName, useNames } from "../tracker-names";
 import type { BowerbirdLine, CompareListOutput, CompareRow, Facts, JobGetOutput, TheirLine } from "../types";
 import {
   BOWERBIRD,
@@ -134,6 +134,7 @@ function Listed(props: {
 }) {
   const { list, rows, scroll, filter, onFilter } = props;
   const { counts } = list;
+  const { tracker } = useNames();
   const theirs = theirHead(list.connected);
   const outcomes = [
     { outcome: null, label: "All", count: counts.matched + counts.differed },
@@ -158,7 +159,7 @@ function Listed(props: {
           <GridRow grid="compare-row" rowStyle="head">
             <span className="compare-title">Title</span>
             <span>
-              Result <Help tip="compare.result" about="Result" />
+              Result <Help tip="compare.result" fill={{ films: String(list.upgrade_threshold.films), shows: String(list.upgrade_threshold.shows) }} about="Result" />
             </span>
             <span>{theirs}</span>
             <span>{BOWERBIRD}</span>
@@ -168,7 +169,7 @@ function Listed(props: {
             <span>Why</span>
           </GridRow>
           {rows.map((row) => (
-            <Row key={rowKey(row)} row={row} />
+            <Row key={rowKey(row)} row={row} tracker={tracker} />
           ))}
         </div>
       )}
@@ -189,7 +190,7 @@ function Nothing({ empty, clear }: { empty: ReturnType<typeof emptyOf>; clear: (
   );
 }
 
-function Row({ row }: { row: CompareRow }) {
+function Row({ row, tracker }: { row: CompareRow; tracker: (id: string) => string }) {
   const alarming = unexpected(row);
   // A row starts open where Bowerbird did worse. A later answer opens and closes none, so nothing moves while a person reads.
   const [open, setOpen] = useState(alarming);
@@ -199,6 +200,7 @@ function Row({ row }: { row: CompareRow }) {
     setByHand(true);
   };
   const { theirs, bowerbird, diff } = sidesOf(row);
+  const why = whyOf(row, tracker);
   const name = (
     <>
       {row.name != null ? withoutYear(row.name, row.year) : row.theirs.lines[0]?.release}
@@ -215,7 +217,7 @@ function Row({ row }: { row: CompareRow }) {
         {row.title_id ? <Link to={`/titles/${row.title_id}`}>{name}</Link> : <span>{name}</span>}
       </div>
       <div className="compare-result">
-        <span className={row.outcome === "matched" ? "muted" : pillClass(alarming ? "trouble" : undefined)}>{COMPARE_OUTCOME_WORDS[row.outcome]}</span>
+        <span className={row.outcome === "matched" ? "muted" : pillClass(alarming ? "trouble" : "difference")}>{COMPARE_OUTCOME_WORDS[row.outcome]}</span>
       </div>
       <Score label={appOf(row)} side={theirs} row={row} />
       <Score label={BOWERBIRD} side={bowerbird} row={row} />
@@ -223,8 +225,8 @@ function Row({ row }: { row: CompareRow }) {
         <span className="side-label">{COMPARISON_COLUMN_LABEL.difference}</span>
         {diff != null && signed(diff)}
       </div>
-      <div className={alarming ? "compare-why" : "compare-why muted"}>{whyOf(row)}</div>
-      {open && <Opened row={row} steps={byHand} />}
+      <div className={alarming ? "compare-why" : "compare-why muted"}>{why}</div>
+      {open && <Opened row={row} why={why} steps={byHand} />}
     </GridRow>
   );
 }
@@ -241,7 +243,7 @@ function Score({ label, side, row }: { label: string; side: Side; row: CompareRo
 }
 
 /** What each side took, a line each, and the file held; then the Job's steps, folded in a row that opened by itself. */
-function Opened({ row, steps }: { row: CompareRow; steps: boolean }) {
+function Opened({ row, why, steps }: { row: CompareRow; why: string; steps: boolean }) {
   const app = appOf(row);
   const { theirs, bowerbird, your_file: held } = row;
   const grab = latestGrab(row);
@@ -252,7 +254,7 @@ function Opened({ row, steps }: { row: CompareRow; steps: boolean }) {
       <dl className="compare-lines">
         {theirLines(theirs.lines).map(({ line, imported }, index) => (
           <Line key={index} label={app}>
-            <Theirs line={line} imported={imported} facts={line === grab ? theirs.facts : null} why={whyOf(row)} />
+            <Theirs line={line} imported={imported} facts={line === grab ? theirs.facts : null} why={why} />
           </Line>
         ))}
         {theirs.nothing && <Line label={app}>{THEIR_NOTHING_WORDS[theirs.nothing](app)}</Line>}

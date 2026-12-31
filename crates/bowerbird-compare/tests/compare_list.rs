@@ -14,7 +14,7 @@ use bowerbird_core::store::feed_reject::{self, FeedReject};
 use bowerbird_core::want::Announced;
 use bowerbird_core::{
     Access, CallContext, Caller, DownloadLink, Event, EventBus, ExternalIds, Kind, LibraryPath,
-    Part, Quality, Registry, Release, Resolution, Scope, Title, date,
+    Part, Quality, Registry, Release, Resolution, Scope, SearchFailure, SearchTerms, Title, date,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_library::media_file::{self, Header, NewMediaFile};
@@ -432,6 +432,7 @@ impl World {
             seen: Some(true),
             their_ruled_out: None,
             their_facts: None,
+            terms: Vec::new(),
         };
         self.with(move |c| {
             c.execute(
@@ -453,6 +454,12 @@ impl World {
             seen: None,
             their_ruled_out: None,
             their_facts: None,
+            terms: vec![SearchTerms {
+                indexer_id: IndexerId::new("tin-harbour"),
+                terms: None,
+                releases: 0,
+                failed: Some(SearchFailure::Unanswered),
+            }],
         };
         self.with(move |c| {
             c.execute(
@@ -879,7 +886,7 @@ async fn bowerbird_nothing_says_why_and_each_cause_is_counted() {
             &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": held},
                 "judged_at": "2026-12-10T08:00:00Z",
                 "reason": null, "beaten_by": "Amber.Coast.2024.1080p-BEST"}),
-            &json!({"cause": "not_seen", "verdict": {"verdict": "size_unknown"}}),
+            &json!({"cause": "not_seen", "verdict": {"verdict": "size_unknown"}, "failed": []}),
             &json!({"cause": "choosing", "job_id": choosing}),
             &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": beaten},
                 "judged_at": "2026-12-10T08:00:00Z",
@@ -1777,6 +1784,56 @@ async fn a_grab_whose_search_still_runs_reads_choosing() {
     assert_eq!(after[1..], theirs);
 }
 
+/// A Release not seen names the Trackers that failed in the last search: the newest Job's, else
+/// Compare's own for the grab.
+#[tokio::test]
+async fn a_grab_not_seen_names_the_trackers_that_failed_in_the_last_search() {
+    let world = World::new(true).await;
+    let (_, part) = world.film("Amber Coast", 1).await;
+    world
+        .grab(1.0, film(1), "Amber.Coast.2024.1080p.WEB-DL-GRP")
+        .await;
+    let searched = |tracker: &str, outcome: &str, failed: Option<&str>| {
+        json!({"stage": "search", "step": format!("indexer {tracker}"), "outcome": outcome,
+            "reason": "", "happened_at": "2026-12-10T08:00:00Z",
+            "detail": {"name": "searched", "indexer_ids": [tracker], "releases": 0,
+                "feed": false, "failed": failed}})
+    };
+    let jobs = [
+        ("an older one", vec![searched("fern", "failed", None)]),
+        (
+            "the newest",
+            vec![
+                searched("moth-lane", "failed", Some("refused")),
+                searched("tin-harbour", "ok", None),
+            ],
+        ),
+    ];
+    let other = "Amber.Coast.2024.720p-OTHER";
+    let failed = async || {
+        let list = world.list(json!({})).await;
+        list["items"][0]["bowerbird"]["nothing"]["failed"].clone()
+    };
+    let refused = json!([{"indexer_id": "moth-lane", "failed": "refused"}]);
+    let wants = [
+        json!([{"indexer_id": "fern", "failed": "failed"}]),
+        refused.clone(),
+    ];
+    for ((case, steps), want) in jobs.into_iter().zip(wants) {
+        let job = world.judged(&part, other, "rejected", Judged::ENDED).await;
+        for step in steps {
+            world.step(&job, step).await;
+        }
+        assert_eq!(failed().await, want, "{case}");
+    }
+    // A Job that asked no Tracker, as a Feed's, is no search.
+    world.judged(&part, other, "rejected", Judged::ENDED).await;
+    assert_eq!(failed().await, refused, "a feed's job after it");
+    world.all_searched().await;
+    let own = json!([{"indexer_id": "tin-harbour", "failed": "unanswered"}]);
+    assert_eq!(failed().await, own, "compare's own search");
+}
+
 /// A choice an older build kept no facts of, and a grab no Job judged, are both scored now. Their
 /// pack is measured over all its episodes, though each stands beside one of ours.
 #[tokio::test]
@@ -2048,6 +2105,25 @@ async fn a_kept_search_follows_bowerbirds_own_job_for_its_release() {
     };
     assert!(lines("The Long Way to Lantern Bay").is_empty(), "{list}");
     assert_eq!(lines("Quiet Harbor"), [alone], "{list}");
+}
+
+/// An older build kept a search's choice by its name alone: with no size it meets no Level.
+#[tokio::test]
+async fn a_choice_with_no_score_says_why() {
+    let world = World::new(true).await;
+    world.film("Quiet Harbor", 52).await;
+    world
+        .grab(3.0, film(52), "Quiet.Harbor.2024.1080p.WEB-DL-THEM")
+        .await;
+    let alone = "Quiet.Harbor.2024.1080p.WEB-DL-OURS";
+    world.searched(ImportSource::Radarr, 3.0, Some(alone)).await;
+
+    let since = date::timestamp(world.ago(24.0));
+    let list = world.list(json!({"since": since})).await;
+    let ours = &list["items"][0]["bowerbird"];
+    assert_eq!(ours["facts"], json!(null), "{list}");
+    let why = ours["not_scored"].as_str().unwrap_or_default();
+    assert!(why.contains("unknown size"), "{list}");
 }
 
 /// A row only Bowerbird chose on says whether it fills a missing Part or replaces a
@@ -2613,7 +2689,7 @@ async fn a_not_seen_row_with_no_profile_has_a_null_verdict() {
 
     assert_eq!(
         list["items"][0]["bowerbird"]["nothing"],
-        json!({"cause": "not_seen", "verdict": null}),
+        json!({"cause": "not_seen", "verdict": null, "failed": []}),
         "{list}"
     );
 }

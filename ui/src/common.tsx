@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
 import { type LiveMessage, configApplied, emit, liveDownload, onChange, useNow } from "./live";
 import { Progress } from "./progress";
-import { Link } from "./router";
+import { InDialog, Link } from "./router";
 import { useClientName } from "./settings";
 import { STATES, type Said, type State } from "./states";
 import type {
@@ -19,7 +19,9 @@ import type {
   WantState,
 } from "./types";
 import {
+  LOADING_FAILED,
   capitalized,
+  dotJoined,
   kindWord,
   wantLine,
   wantStateTip,
@@ -41,9 +43,12 @@ import {
 } from "./words";
 import { Help } from "./help";
 
+/** A failed read's error, and what its Retry in `ErrorBox` does. `retrying`: it reads again, and the box stays until it is done. */
+export type FailedRead = OperationError & { retry: () => void; retrying?: boolean };
+
 export type Loaded<T> =
   | { status: "loading" }
-  | { status: "failed"; error: OperationError }
+  | { status: "failed"; error: FailedRead }
   | { status: "ready"; value: T };
 
 export function toOperationError(error: unknown): OperationError {
@@ -200,12 +205,12 @@ export function useLoad<T>(
   useEffect(() => {
     let current = true;
     let inFlight = false;
-    let again = false;
+    let queued = false;
     const self = {};
     let reloadAt = 0;
-    const run = (quiet: boolean, since = Date.now()) => {
+    const run = (since = Date.now()) => {
       if (inFlight) {
-        again = true;
+        queued = true;
         return;
       }
       inFlight = true;
@@ -218,19 +223,26 @@ export function useLoad<T>(
             setState({ key, loaded: { status: "ready", value } });
           },
           (error: unknown) => {
-            if (current && !quiet) setState({ key, loaded: { status: "failed", error: toOperationError(error) } });
+            // A failed re-read keeps the value shown.
+            if (!current || latest.current.value !== undefined) return;
+            const failed: FailedRead = { ...toOperationError(error), retry: () => retry(failed) };
+            setState({ key, loaded: { status: "failed", error: failed } });
           },
         )
         .finally(() => {
           inFlight = false;
-          if (current && again) {
-            again = false;
-            run(true);
+          if (current && queued) {
+            queued = false;
+            run();
           } else if (began >= reloadAt) reread(self);
         });
     };
-    const later = rereader((since) => run(true, since));
-    if (!answeredLately(key)) run(cache.has(key), changed);
+    const retry = (failed: FailedRead) => {
+      setState({ key, loaded: { status: "failed", error: { ...failed, retrying: true } } });
+      run();
+    };
+    const later = rereader(run);
+    if (!answeredLately(key)) run(changed);
     // Another's read can land between this one's first draw and its effect: drawn as loading, it would stay so.
     else setState((shown) => (shown.key === key && shown.loaded.status === "ready" ? shown : { key, loaded: cached() }));
     const off = onChange((change) => {
@@ -486,16 +498,60 @@ export function usePlayer(): "none" | "off" | "syncs" | undefined {
 /** Only while watch data syncs do the Library's Never watched filter and Last watched sort exist. */
 export const useWatchSync = (): boolean => usePlayer() === "syncs";
 
-/**
- * An operation's refusal, its whole message as text, never behind a `?` (design language rule 30). Its `hint`
- * is for agents. `children`: lines of `.error-message`, where the refusal is not one OperationError.
- */
-/** `error` with `children`: its words, then what can be done about it. */
-export function ErrorBox(props: { error: OperationError; children?: ReactNode } | { children: ReactNode }) {
+export const Retry = ({ read }: { read: Pick<FailedRead, "retry" | "retrying"> }) =>
+  read.retrying ? (
+    <Spinner label="Loading" />
+  ) : (
+    <button type="button" onClick={read.retry}>
+      Retry
+    </button>
+  );
+
+// The failed reads drawn: on the page or in a dialog, those with one message share the first one's box, and its Retry reads them all.
+type Drawn = { id: string; error: FailedRead; inDialog: boolean };
+let failures: Drawn[] = [];
+const failuresShown = new Set<() => void>();
+const setFailures = (next: Drawn[]) => {
+  failures = next;
+  for (const show of failuresShown) show();
+};
+const onFailures = (show: () => void) => {
+  failuresShown.add(show);
+  return () => failuresShown.delete(show);
+};
+
+function FailedReadBox({ error }: { error: FailedRead }) {
+  const id = useId();
+  const inDialog = useContext(InDialog);
+  const same = useSyncExternalStore(onFailures, () => failures).filter((one) => one.inDialog === inDialog && one.error.message === error.message);
+  // Its place is kept while it reads again, so the box does not move to another.
+  useLayoutEffect(() => {
+    const own = { id, error, inDialog };
+    setFailures(failures.some((one) => one.id === id) ? failures.map((one) => (one.id === id ? own : one)) : [...failures, own]);
+  }, [id, error, inDialog]);
+  useLayoutEffect(() => () => setFailures(failures.filter((one) => one.id !== id)), [id]);
+  if (same.length > 0 && same[0].id !== id) return null;
+  const retry = () => {
+    for (const one of same) one.error.retry();
+  };
   return (
     <div className="error-box" role="alert">
-      {"error" in props && <p>{withCode(capitalized(shownError(props.error.message)))}</p>}
-      {props.children}
+      <p>{withCode(dotJoined([LOADING_FAILED, capitalized(shownError(error.message))]))}</p>
+      <Retry read={{ retry, retrying: same.some((one) => one.error.retrying) }} />
+    </div>
+  );
+}
+
+/**
+ * An operation's refusal, its whole message as text, never behind a `?` (design language rule 30). Its `hint`
+ * is for agents. A failed read says so first, and can be tried again. `children`: lines of `.error-message`, where the
+ * refusal is not one OperationError.
+ */
+export function ErrorBox(props: { error: OperationError | FailedRead } | { children: ReactNode }) {
+  if ("error" in props && "retry" in props.error) return <FailedReadBox error={props.error} />;
+  return (
+    <div className="error-box" role="alert">
+      {"error" in props ? <p>{withCode(capitalized(shownError(props.error.message)))}</p> : props.children}
     </div>
   );
 }

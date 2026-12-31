@@ -23,7 +23,7 @@ export async function session(): Promise<Checked> {
   });
   const sent = sessionValue();
   const response = await ask("/auth/session", { headers: authorization() });
-  if (!response.ok) throw new ApiError({ kind: "unavailable", message: response.statusText });
+  if (!response.ok) await refused(response);
   const state = (await response.json()) as SessionState;
   signedInBy(state.proxy);
   // Another tab may have signed in while this was in flight.

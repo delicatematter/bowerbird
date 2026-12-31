@@ -1479,6 +1479,18 @@ tr.current .kind-mark,
   margin: 0;
 }
 
+.error-box:has(> :is(button, .spinner)) {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+/* As high as the Retry it stands for. */
+:is(.error-box, .more-on-scroll) > .spinner {
+  margin-block: calc((var(--control) - 18px) / 2);
+}
+
 /* One place on every form, under its input, which keeps its width. */
 .field-error {
   color: var(--error);
@@ -1559,6 +1571,11 @@ td .field-error {
   margin: 0;
 }
 
+.more-on-scroll .error-box {
+  flex: 1;
+  margin: 0;
+}
+
 /* A set scrollbar color keeps the bar drawn, so the box shows it scrolls. */
 .scroll-box {
   max-height: 60vh;
@@ -1586,6 +1603,10 @@ td .field-error {
 
 .pill-trouble {
   color: var(--error);
+}
+
+.pill-difference {
+  color: var(--attention);
 }
 
 .pill-off {
@@ -5708,6 +5729,16 @@ li.skipped .setup-step-word {
 .folder-columns p {
   margin: 0;
   padding: var(--space-6);
+}
+
+.folder-column > .more-on-scroll {
+  justify-content: flex-start;
+  margin: 0;
+  padding: 0 var(--space-6);
+}
+
+.folder-column > .more-on-scroll:has(> :is(button, .spinner)) {
+  padding-bottom: var(--space-6);
 }
 
 .folder-row {

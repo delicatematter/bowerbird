@@ -125,7 +125,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Why | An error or a reason under the state it belongs to, whole | `Why` from `common.tsx`; `whyWords` for the words alone |
 | Script source | An adapter's or an automation's Rhai, with line numbers, the edited mark and lines marked red | `SourceEditor` from `source-editor.tsx` |
 | Library title search | A box that finds one title of the library and hands it over | `LibraryTitleSearch` from `library-title-search.tsx` |
-| Error box | A refusal, its whole message as text; `children` for lines that are not one error | `ErrorBox` from `common.tsx` |
+| Error box | A refusal, its whole message as text, or a failed read with its Retry; `children` for lines that are not one error | `ErrorBox` from `common.tsx` |
 | State word | One capitalized state word | `StatePill`, `WantPill` from `common.tsx`; every state with its word and color in `states.ts` |
 | Loading | Where a fetched result will be | `Loading` from `common.tsx` |
 | Spinner | Something running where no word fits: a turning film reel, the only spinner | `Spinner` from `common.tsx` |

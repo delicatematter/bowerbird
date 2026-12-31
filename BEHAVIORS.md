@@ -1519,15 +1519,17 @@ A pull request that changes a behavior edits its statement here. Under each stat
   When the search would take nothing, the row says why:
   - Ruled out, with the reason, when a tracker listed their release.
   - Not seen, when every tracker answered and none listed it.
-  - Otherwise the row keeps the reason it had, because a tracker did not answer.
+  - Otherwise the row keeps the reason it had, because a tracker did not answer. When that reason is Not seen, it names the tracker (5.29).
   - Tests: `a_film_added_and_grabbed_there_reads_both_choices_after_one_poll`; `a_grab_from_before_compare_began_costs_no_tracker_call`; `a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call`; `a_search_that_lists_their_release_judges_it`; `a_search_that_takes_another_says_why_not_theirs`; `a_list_held_at_a_time_before_the_file_judges_as_none_was_held`; `every_kept_compare_search_decodes`; `a_search_that_takes_nothing_says_why`; `a_search_no_tracker_answered_does_not_read_not_seen`; `a_film_added_and_grabbed_there_reads_both_choices_after_one_poll`
 - **5.29** In shadow, the web UI's header reads Shadow beside the name and shows Compare in place of Activity. Shadow there is a link to Compare, except during setup, which shuts the other pages. In active there is no Compare page.
 
   Compare has one line per film or episode: Matched or Differed, the score of each side, Diff, and why. Diff is Bowerbird's score less theirs. A side that took nothing shows the score of the file you hold, marked "your file", or Nothing. On a narrow screen the scores stand under the title.
 
-  Why gives one reason. For two scores apart it is what sets them furthest apart, like "Size closer to target 9 GB/h". For their release ruled out it is the reason for that. For a side that took nothing it is why. Matched rows where both sides chose give none.
+  Why gives one reason. For two scores apart it is what sets them furthest apart, like "Size closer to target 9 GB/h". For their release ruled out it is the reason for that. For a side marked Not scored it is why it has no score, like "Size unknown": a choice kept by an older version has only a name. For a side that took nothing it is why. Matched rows where both sides chose give none.
 
-  A row where Bowerbird did worse is red and starts open:
+  When Bowerbird never saw their release and a tracker failed in its last search, Why names that tracker and what went wrong, like "Never saw Radarr's release · Moth Lane: Unauthorized". When their tracker is one of Bowerbird's, only that one is named. Otherwise one that failed is named, and of several their number is given, like "2 trackers failed".
+
+  Differed has the color of a difference. Matched is gray. A row where Bowerbird did worse is red and starts open:
   - it reads Differed and its score is lower than theirs
   - it took nothing, and you hold no file or it ruled their release out.
 
@@ -1544,7 +1546,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   With neither Sonarr nor Radarr connected and no row to show, the page says so and links to Settings > Connections.
 
   The page follows new choices as they come and reads again after each poll of Sonarr and Radarr. For each of the two that is stored, it says when its history was last read, like `Sonarr 4 mins ago`. One not read for over two polls reads late, on an open page too. A poll that fails keeps the times of the last one that answered.
-  - Tests: `ui/scripts/compare.test.ts`; `every_poll_nudges_whether_it_keeps_records_keeps_none_or_fails`; `compare_list_serves_how_far_each_source_is_read_and_which_is_late`; `a_source_that_never_answered_is_late_from_its_first_poll`
+  - Tests: `ui/scripts/compare.test.ts`; `a_choice_with_no_score_says_why`; `a_grab_not_seen_names_the_trackers_that_failed_in_the_last_search`; `a_tracker_failed_when_each_of_its_searches_did_and_theirs_speaks_alone`; `every_poll_nudges_whether_it_keeps_records_keeps_none_or_fails`; `compare_list_serves_how_far_each_source_is_read_and_which_is_late`; `a_source_that_never_answered_is_late_from_its_first_poll`
   - Waits on #14: a local run, by hand
 - **5.30** The header has a Downloads entry. Its page lists the downloads in the download client under Bowerbird's category. Its head names the client, and the name links to the client's settings.
 
@@ -2004,7 +2006,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A feed whose tracker has spent its daily quota has not failed. It reads Quota spent, with the time of the reset. Searches leave feeds their share of the quota (3.39).
   - A `new_releases` run reads Failed only when it read no feed and at least one feed failed.
   - Tests: `every_reader_gives_one_search_outcome`; `a_jobs_outcome_is_one_word`, `the_last_attempt_reads_the_newest_job_not_canceled_or_the_match_try`; `ui/scripts/words.test.ts`; `the_closest_release_says_a_held_file_came_from_it`; `the_closest_release_is_held_only_when_a_held_file_came_from_it`; `a_feed_with_its_quota_spent_waits_and_one_that_is_down_failed`, `a_feed_poll_fails_only_for_a_feed_that_failed`; `a_tracker_unanswered_for_an_hour_raises_one_warning_its_first_answer_closes`
-- **7.17** A page that reads while Bowerbird restarts waits instead of showing an error. A read may get no answer, or a 502, 503, 504 or bare 404 from a proxy. The page then keeps loading and tries again, up to three times over 12 seconds. After the last try the error shows. An error Bowerbird itself answers shows at once. A write is never tried again.
+- **7.17** A page that reads while Bowerbird restarts waits instead of showing an error. A read may get no answer, or a 502, 503, 504 or bare 404 from a proxy. The page then keeps loading and tries again, up to three times over 12 seconds. After the last try the error shows, with Retry. An error Bowerbird itself answers shows at once, with Retry too. Several reads that failed with the same error show it once, and Retry reads them all again. When the next page of a list fails, that stands at the list's end. A write is never tried again.
   - Tests: `ui/scripts/api-retry.test.ts`
 
 ## 8. Your existing library

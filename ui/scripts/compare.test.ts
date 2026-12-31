@@ -17,11 +17,11 @@ import {
   theirQuality,
   theirWhy,
   unexpected,
-  whyOf,
+  whyOf as whyIn,
 } from "../src/compare.ts";
 import { inShadow } from "../src/nav.ts";
 import type { BowerbirdLine, BowerbirdNothing, CompareRow, Facts, Point, TheirLine } from "../src/types.ts";
-import { COMPARE_WHY, GRABBED_FROM_WORDS, NOTHING, NOTHING_YET, NOT_SCORED, chosenWords, gapWords, ruledOutWords } from "../src/words.ts";
+import { COMPARE_WHY, GRABBED_FROM_WORDS, NOTHING, NOTHING_YET, NOT_SCORED, SEARCH_FAILURE_WORDS, chosenWords, gapWords, ruledOutWords } from "../src/words.ts";
 import { numbersIn } from "./numbers-in.ts";
 
 const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): BowerbirdLine => ({
@@ -58,8 +58,8 @@ const row = (outcome: CompareRow["outcome"], more: Partial<CompareRow> = {}): Co
   name: "Paper Lanterns",
   outcome,
   parts: null,
-  theirs: { lines: [], facts: null, nothing: null },
-  bowerbird: { lines: [], facts: null, nothing: null },
+  theirs: { lines: [], facts: null, not_scored: null, nothing: null },
+  bowerbird: { lines: [], facts: null, not_scored: null, nothing: null },
   title_id: "title_01",
   your_file: null,
   year: 2025,
@@ -69,8 +69,8 @@ const row = (outcome: CompareRow["outcome"], more: Partial<CompareRow> = {}): Co
 /** One made-up row of each kind, as compare_list answers them. */
 const ROWS = {
   matched: row("matched", {
-    bowerbird: { lines: [ours("2026-12-14T10:02:00Z")], facts: null, nothing: null },
-    theirs: { lines: [theirs("2026-12-14T10:40:00Z"), theirs("2026-12-14T11:05:00Z", "imported")], facts: null, nothing: null },
+    bowerbird: { lines: [ours("2026-12-14T10:02:00Z")], facts: null, not_scored: null, nothing: null },
+    theirs: { lines: [theirs("2026-12-14T10:40:00Z"), theirs("2026-12-14T11:05:00Z", "imported")], facts: null, not_scored: null, nothing: null },
   }),
   release: row("differed", {
     name: "Quiet Harbor",
@@ -79,13 +79,14 @@ const ROWS = {
       lines: [ours("2026-12-13T22:14:00Z", "Quiet.Harbor.S02.1080p-GRP"), ours("2026-12-14T06:30:00Z", "Quiet.Harbor.S02.2160p-GRP")],
       nothing: null,
     },
-    theirs: { lines: [theirs("2026-12-13T21:50:00Z", "grabbed", "sonarr")], facts: null, nothing: null },
+    theirs: { lines: [theirs("2026-12-13T21:50:00Z", "grabbed", "sonarr")], facts: null, not_scored: null, nothing: null },
   }),
   bowerbirdNothing: row("differed", {
-    theirs: { lines: [theirs("2026-12-12T03:10:00Z")], facts: null, nothing: null },
+    theirs: { lines: [theirs("2026-12-12T03:10:00Z")], facts: null, not_scored: null, nothing: null },
     bowerbird: {
       lines: [],
       facts: null,
+      not_scored: null,
       nothing: {
         cause: "ruled_out",
         by: { kind: "job", job_id: "job_07" },
@@ -96,8 +97,8 @@ const ROWS = {
     },
   }),
   theirNothing: row("differed", {
-    bowerbird: { lines: [ours("2026-12-11T19:00:00Z")], facts: null, nothing: null },
-    theirs: { lines: [], facts: null, nothing: "met" },
+    bowerbird: { lines: [ours("2026-12-11T19:00:00Z")], facts: null, not_scored: null, nothing: null },
+    theirs: { lines: [], facts: null, not_scored: null, nothing: "met" },
   }),
 };
 
@@ -175,11 +176,11 @@ test("opening a row shows the job behind Bowerbird's nothing, else behind its la
   assert.equal(openedJob(ROWS.bowerbirdNothing), "job_07");
   assert.equal(openedJob(ROWS.release), "job_06");
   assert.equal(openedJob(ROWS.theirNothing), "job_19");
-  const same = { lines: [], facts: null, nothing: { cause: "same_as_their_file", job_id: "job_23" } } as const;
+  const same = { lines: [], facts: null, not_scored: null, nothing: { cause: "same_as_their_file", job_id: "job_23" } } as const;
   assert.equal(openedJob(row("matched", { bowerbird: same, theirs: ROWS.bowerbirdNothing.theirs })), "job_23");
-  const searching = { lines: [], facts: null, nothing: { cause: "choosing", job_id: null } } as const;
+  const searching = { lines: [], facts: null, not_scored: null, nothing: { cause: "choosing", job_id: null } } as const;
   assert.equal(openedJob(row("differed", { bowerbird: searching })), undefined, "Compare's own search is no job");
-  const unseen = { lines: [], facts: null, nothing: { cause: "not_seen", verdict: null } } as const;
+  const unseen = { lines: [], facts: null, not_scored: null, nothing: { cause: "not_seen", failed: [], verdict: null } } satisfies CompareRow["bowerbird"];
   assert.equal(openedJob(row("differed", { bowerbird: unseen, theirs: ROWS.bowerbirdNothing.theirs })), undefined);
   const feed: BowerbirdNothing = {
     cause: "ruled_out",
@@ -188,14 +189,14 @@ test("opening a row shows the job behind Bowerbird's nothing, else behind its la
     reason: null,
     beaten_by: null,
   };
-  const ruled = { lines: [], facts: null, nothing: feed };
+  const ruled = { lines: [], facts: null, not_scored: null, nothing: feed };
   assert.equal(openedJob(row("differed", { bowerbird: ruled, theirs: ROWS.bowerbirdNothing.theirs })), undefined);
   const searched: BowerbirdLine = { ...ours("2026-12-14T10:40:00Z"), job_id: null };
-  const alone = { lines: [searched], facts: null, nothing: null };
+  const alone = { lines: [searched], facts: null, not_scored: null, nothing: null };
   assert.equal(openedJob(row("differed", { bowerbird: alone, theirs: ROWS.bowerbirdNothing.theirs })), undefined);
-  const both = { lines: [ours("2026-12-14T06:00:00Z"), searched], facts: null, nothing: null };
+  const both = { lines: [ours("2026-12-14T06:00:00Z"), searched], facts: null, not_scored: null, nothing: null };
   assert.equal(openedJob(row("differed", { bowerbird: both })), "job_06");
-  const beside = { lines: [ours("2026-12-14T06:00:00Z")], facts: null, nothing: ROWS.bowerbirdNothing.bowerbird.nothing };
+  const beside = { lines: [ours("2026-12-14T06:00:00Z")], facts: null, not_scored: null, nothing: ROWS.bowerbirdNothing.bowerbird.nothing };
   assert.equal(openedJob(row("differed", { bowerbird: beside })), "job_06", "its choice's, though an earlier job ruled theirs out");
 });
 
@@ -206,6 +207,8 @@ test("their why is what found the grab, and a score when not 0", () => {
   assert.deepEqual(theirWhy({ ...line, grabbed_from: "feed", score: 0 }), [GRABBED_FROM_WORDS.feed]);
   assert.deepEqual(theirWhy(line), []);
 });
+
+const whyOf = (row: CompareRow) => whyIn(row, (id) => `Tracker ${id}`);
 
 /** A side's facts with these points. */
 const scored = (points: Partial<Record<Point, number>>, more: Partial<Facts> = {}): Facts => {
@@ -229,13 +232,13 @@ const choice = ours("2026-12-14T10:05:00Z", "Paper.Lanterns.2025.2160p.WEB-DL-OT
 /** A Differed row with what each side took and the file held, each by its score. */
 const against = (sides: { theirs?: Facts; ours?: Facts; file?: Facts; nothing?: BowerbirdNothing; outcome?: CompareRow["outcome"] }): CompareRow =>
   row(sides.outcome ?? "differed", {
-    theirs: { lines: sides.theirs ? [grab] : [], facts: sides.theirs ?? null, nothing: sides.theirs ? null : "met" },
-    bowerbird: { lines: sides.ours ? [choice] : [], facts: sides.ours ?? null, nothing: sides.nothing ?? null },
+    theirs: { lines: sides.theirs ? [grab] : [], facts: sides.theirs ?? null, not_scored: null, nothing: sides.theirs ? null : "met" },
+    bowerbird: { lines: sides.ours ? [choice] : [], facts: sides.ours ?? null, not_scored: null, nothing: sides.nothing ?? null },
     your_file: sides.file ?? null,
   });
 const low = scored({ level: 5000 });
 const high = scored({ level: 5000, on_target: 600 }, { target: { rate: "9GB/h", tolerance: "20%" } });
-const unseen: BowerbirdNothing = { cause: "not_seen", verdict: null };
+const unseen: BowerbirdNothing = { cause: "not_seen", failed: [], verdict: null };
 const ruledOut: BowerbirdNothing = { cause: "ruled_out", by: { kind: "search" }, judged_at: grab.at, reason: "year 2018, not 2019", beaten_by: null };
 
 test("a side that took nothing shows its file's score, and Diff is Bowerbird's less theirs", () => {
@@ -247,7 +250,7 @@ test("a side that took nothing shows its file's score, and Diff is Bowerbird's l
   const choosing = sidesOf(against({ theirs: high, nothing: { cause: "choosing", job_id: "job_1" } }));
   assert.equal(choosing.bowerbird.words, NOTHING_YET);
   // A release that meets no level has no score, whatever file is held.
-  const below = sidesOf({ ...against({ theirs: high, ours: low, file: low }), theirs: { lines: [grab], facts: null, nothing: null } });
+  const below = sidesOf({ ...against({ theirs: high, ours: low, file: low }), theirs: { lines: [grab], facts: null, not_scored: null, nothing: null } });
   assert.deepEqual([below.theirs.words, below.theirs.kept, below.diff], [NOT_SCORED, false, undefined]);
 });
 
@@ -289,9 +292,20 @@ test("a row says why the outcome is what it is", () => {
   assert.equal(whyOf(against({ ours: high, theirs: low, outcome: "matched" })), "", "a match needs no reason");
   assert.match(whyOf(against({ ours: high, theirs: low, nothing: ruledOut })), /2018.*2019/, "ruled out, though Bowerbird scores higher");
   assert.equal(whyOf(against({ ours: low, theirs: high, nothing: unseen })), COMPARE_WHY.neverSaw("Radarr"));
+  const down: BowerbirdNothing = { ...unseen, failed: [{ indexer_id: "moth", failed: "refused" }] };
+  for (const sides of [{ ours: low, theirs: high }, { theirs: high }])
+    assert.match(whyOf(against({ ...sides, nothing: down })), new RegExp(`^${COMPARE_WHY.neverSaw("Radarr")}.*Tracker moth: ${SEARCH_FAILURE_WORDS.refused}$`), "the tracker that failed");
+  const unscored = (ours: string | null, more: Partial<CompareRow> = {}) => {
+    const whole = against({ ours: low, theirs: high });
+    return whyOf({ ...whole, ...more, bowerbird: { ...whole.bowerbird, facts: null, not_scored: ours } });
+  };
+  assert.equal(unscored("turned down: meets no level of hd: 1080p of unknown size, and 1080p has a size range"), COMPARE_WHY.sizeUnknown, "a choice kept by its name");
+  assert.equal(unscored(null), COMPARE_WHY.noProfile);
+  const both: BowerbirdNothing = { ...unseen, failed: [...down.failed, { indexer_id: "fern", failed: "unanswered" }] };
+  assert.match(whyOf(against({ theirs: high, nothing: both })), /\b2\b/, "of several, how many");
   assert.equal(whyOf(against({ ours: high, theirs: low, nothing: unseen })), gapWords("on_target", true, true, high.target), "not the reason where Bowerbird did better");
   assert.equal(whyOf(against({ theirs: low, file: high, nothing: { cause: "same_as_their_file", job_id: "job_1" } })), COMPARE_WHY.notBetter);
-  const upgrade: BowerbirdNothing = { cause: "not_seen", verdict: { verdict: "turned_down", by: "upgrade", level: null, reason: "score_short" } };
+  const upgrade: BowerbirdNothing = { cause: "not_seen", failed: [], verdict: { verdict: "turned_down", by: "upgrade", level: null, reason: "score_short" } };
   assert.equal(whyOf(against({ theirs: low, file: high, nothing: upgrade })), COMPARE_WHY.notBetter, "unseen, and no better than the file");
   assert.equal(whyOf(against({ theirs: low, nothing: { cause: "not_wanted" } })), COMPARE_WHY.notWanted);
   assert.equal(whyOf({ ...against({ theirs: low, nothing: { cause: "not_wanted" } }), title_id: null }), COMPARE_WHY.notInBowerbird);

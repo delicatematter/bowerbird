@@ -593,6 +593,8 @@ export type BowerbirdCell = {
   facts: Facts | null;
   /** Its shadow choices, oldest first. */
   lines: BowerbirdLine[];
+  /** Why that choice has no score, as for theirs. One kept by its name alone has no size. */
+  not_scored: string | null;
   /**
    * Why it did not choose their latest release; absent when it did, when they grabbed
    * nothing, and when it judged theirs beside its choice and ranked it lower.
@@ -678,6 +680,11 @@ export type BowerbirdNothing = {
   job_id: JobId;
 } | {
   cause: "not_seen";
+  /**
+   * Trackers that failed in the last search for it: the one that lists their release
+   * alone, when it is one of Bowerbird's.
+   */
+  failed: FailedTracker[];
   /** Absent with no grab of theirs, or no profile to judge by. */
   verdict: CompareVerdict | null;
 };
@@ -1404,6 +1411,12 @@ export type FailedLink = {
    * forgotten.
    */
   lasting?: boolean;
+};
+
+/** A tracker whose every search failed, and why. */
+export type FailedTracker = {
+  failed: SearchFailure;
+  indexer_id: IndexerId;
 };
 
 /** A method skipped because the filesystem could not do it. */
@@ -5080,6 +5093,8 @@ export type TheirCell = {
   facts: Facts | null;
   /** Their records, oldest first. */
   lines: TheirLine[];
+  /** Why that grab has no score, as `ruled_out` says it; absent with one, and with no profile. */
+  not_scored: string | null;
   /** Why they chose nothing; only when Bowerbird chose and they grabbed nothing. */
   nothing: TheirNothing | null;
 };
@@ -5716,6 +5731,11 @@ export type UntitledTasks = {
   tasks: number;
 };
 
+export type UpgradeThreshold = {
+  films: number;
+  shows: number;
+};
+
 export type User = {
   /** RFC 3339, UTC. */
   added_at: string;
@@ -6328,6 +6348,8 @@ export type CompareListOutput = {
   reads: CompareReads;
   /** Across every page. */
   total: number;
+  /** Points apart from which two scores differ. */
+  upgrade_threshold: UpgradeThreshold;
   /** Warnings not dismissed now. */
   warnings: number;
 };

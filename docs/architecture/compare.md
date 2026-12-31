@@ -94,7 +94,7 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 ### A search that takes nothing is why Bowerbird chose nothing
 **Chose:** the search's answer becomes the cause (BEHAVIORS.md 5.25). When it lacks their release and was refused or a tracker failed, the row keeps its other cause and `seen` is null.
 **Over:** matching their indexer's name to one of Bowerbird's trackers.
-**Because:** whether the search listed their name is what Bowerbird can measure. It keeps a release only they could see from reading as a fault of the choice. A tracker that did not answer may carry it, so only a full answer says Not seen.
+**Because:** whether the search listed their name is what Bowerbird can measure. It keeps a release only they could see from reading as a fault of the choice. A tracker that did not answer may carry it, so only a full answer says Not seen. The tracker that failed is named beside the reason, matched by name to their indexer where one fits. The name only picks what to show, never the cause.
 
 ## Joining the two sides
 

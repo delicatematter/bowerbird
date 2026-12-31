@@ -340,6 +340,6 @@ export const HINTS: Record<string, string> = {
   "preview.replacements": "From each title's last search.",
   "preview.ruled_out": "Running downloads the new levels turn down.",
   // Compare
-  "compare.result": "Matched when the scores are closer than the upgrade threshold, red when Bowerbird did worse.",
+  "compare.result": "Matched when the scores are closer than the upgrade threshold, {films} for films and {shows} for shows, red when Bowerbird did worse.",
   "compare.difference": "Bowerbird's score less theirs, both without points for a full season, or for trackers when one is unknown; a release that fits no level has no score.",
 };
