@@ -26,15 +26,16 @@ const HELD: u64 = 10_000_000_000;
 const PATH: &str = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
 const QUALITY: &str = r#"{"source":null,"resolution":"1080p","modifier":null}"#;
 
-/// A torrent of videos as long as `videos` and a .nfo; of an archive alone with none.
+/// A torrent of episodes 1 on, as long as `videos`, and a .nfo; of an archive alone with none.
 fn torrent(videos: &[u64]) -> TorrentFile {
     let other = if videos.is_empty() {
         "film.rar"
     } else {
         "film.nfo"
     };
-    let videos: String = (videos.iter().enumerate())
-        .map(|(n, video)| format!("d6:lengthi{video}e4:pathl5:{n}.mkvee"))
+    let videos: String = (1..)
+        .zip(videos)
+        .map(|(n, video)| format!("d6:lengthi{video}e4:pathl10:S01E{n:02}.mkvee"))
         .collect();
     TorrentFile(
         format!(
