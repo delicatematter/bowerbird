@@ -378,6 +378,18 @@ fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
+/// Waits until the disk has confirmed `file` and the name of every folder down to it from
+/// `root`, its Media path's folder. Until then a power cut can undo the rename that put it there,
+/// and its old file may not go. An error when the file is not there or the disk does not confirm.
+/// Blocks for as long as the disk writes: call it outside the store.
+pub fn confirm(root: &Path, file: &Path) -> io::Result<()> {
+    let (root, file) = (fs::canonicalize(root)?, fs::canonicalize(file)?);
+    for at in file.ancestors().take_while(|at| at.starts_with(&root)) {
+        fs::File::open(at)?.sync_all()?;
+    }
+    Ok(())
+}
+
 /// After a move has recorded a copied file in its new place: whether the old file at `path`
 /// may be deleted. Only while it is still the file copied (`identity`), a regular file inside
 /// its Media path, and the file of no live row.
@@ -990,6 +1002,26 @@ mod tests {
             let other = films.join(season).join("other.mkv");
             assert_eq!(other.exists(), arrives, "{case}");
             assert_eq!(fs::read(&file).unwrap(), b"film", "{case}");
+        }
+    }
+
+    /// A folder that cannot be opened stands in for one the disk does not confirm.
+    #[test]
+    fn a_moved_file_is_confirmed_with_every_folder_down_to_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, films, _) = setup();
+        let season = films.join("Dune/Season 1");
+        fs::create_dir_all(&season).unwrap();
+        let file = season.join("dune.mkv");
+        assert!(confirm(&films, &file).is_err(), "no file there");
+        fs::write(&file, b"film").unwrap();
+        confirm(&films, &file).unwrap();
+        for at in [&file, &season, &films.join("Dune"), &films] {
+            let before = fs::metadata(at).unwrap().permissions();
+            fs::set_permissions(at, fs::Permissions::from_mode(0o300)).unwrap();
+            let confirmed = confirm(&films, &file);
+            fs::set_permissions(at, before).unwrap();
+            assert!(confirmed.is_err(), "{}", at.display());
         }
     }
 

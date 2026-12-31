@@ -367,7 +367,8 @@ impl Engine {
             copied: file.method == MoveMethod::Copy,
             folders: (from_dir, to_dir),
         };
-        let logged = match found {
+        let mut logged = match found {
+            Found::Placed if moved.copied => None,
             Found::Placed => {
                 let moved = moved.clone();
                 self.with_guard(move |c, _| record(c, &moved)).await?
@@ -383,16 +384,23 @@ impl Engine {
                     Renamed::Done(logged) => logged.map(|logged| *logged),
                     Renamed::OtherDisk => {
                         moved.copied = true;
-                        self.copy_into_place(&moved, &source).await?
+                        self.copy_into_place(&moved, &source).await?;
+                        None
                     }
                 }
             }
         };
-        let kept = if moved.copied {
-            self.delete_old(&moved, file.identity).await?
-        } else {
-            None
-        };
+        let mut kept = None;
+        if moved.copied {
+            // Before the record: a power cut until here leaves the file recorded where it is.
+            let unconfirmed = self.unconfirmed(&moved).await;
+            let recorded = moved.clone();
+            logged = self.with_guard(move |c, _| record(c, &recorded)).await?;
+            kept = match unconfirmed {
+                None => self.delete_old(&moved, file.identity).await?,
+                why => why,
+            };
+        }
         self.remove_emptied_folders(&moved).await;
         if let Some(logged) = logged {
             self.inner.bus.publish(logged);
@@ -422,11 +430,7 @@ impl Engine {
     }
 
     /// Copies the file, then renames the copy into place.
-    async fn copy_into_place(
-        &self,
-        moved: &Moved,
-        source: &Path,
-    ) -> Result<Option<LoggedEvent>, String> {
+    async fn copy_into_place(&self, moved: &Moved, source: &Path) -> Result<(), String> {
         let staged = self.copy(&moved.task_id, moved, source).await?;
         let identity =
             Identity::of(&staged).map_err(|error| format!("{}: {error}", staged.display()))?;
@@ -435,7 +439,7 @@ impl Engine {
         self.remove_copy(to_dir, &to_dir.join(move_folder_name(&moved.task_id)))
             .await;
         match renamed? {
-            Renamed::Done(logged) => Ok(logged.map(|logged| *logged)),
+            Renamed::Done(_) => Ok(()),
             Renamed::OtherDisk => Err(format!(
                 "renaming {}: its folder at the destination is on another disk",
                 moved.path
@@ -444,7 +448,8 @@ impl Engine {
     }
 
     /// Stores what is about to be renamed into place, renames it and records the file there,
-    /// in one store call: no scan commits between the rename and its record. A file on another
+    /// in one store call: no scan commits between the rename and its record. A copy is recorded
+    /// later: its old file is still there for a scan to find. A file on another
     /// disk after all is left as it is, and its Task copies it, after a restart too.
     async fn rename_into_place(
         &self,
@@ -469,6 +474,9 @@ impl Engine {
                     io::ErrorKind::Unsupported => NO_SAFE_MOVE.to_owned(),
                     _ => format!("renaming {}: {error}", moved.path),
                 }));
+            }
+            if moved.copied {
+                return Ok(Ok(Renamed::Done(None)));
             }
             record(c, &moved).map(|logged| Ok(Renamed::Done(logged.map(Box::new))))
         })
@@ -545,8 +553,24 @@ impl Engine {
         }
     }
 
-    /// After the copy is recorded: deletes the old file if the Guard clears it. What stays is
-    /// said, never an error.
+    /// Why the old file of a copy in its place may not go yet: the disk did not confirm the new
+    /// one. None once it has.
+    async fn unconfirmed(&self, moved: &Moved) -> Option<String> {
+        let (from, to) = &moved.folders;
+        let old = from.join(moved.path.as_str());
+        let (root, new) = (to.clone(), to.join(moved.path.as_str()));
+        let error = tokio::task::spawn_blocking(move || guard::confirm(&root, &new))
+            .await
+            .unwrap_or_else(|_| Err(io::Error::other("the check panicked")))
+            .err()?;
+        Some(format!(
+            "{}: not deleted, as the disk did not confirm the new file: {error}",
+            old.display()
+        ))
+    }
+
+    /// After the copy is confirmed and recorded: deletes the old file if the Guard clears it.
+    /// What stays is said, never an error.
     async fn delete_old(
         &self,
         moved: &Moved,
@@ -1500,15 +1524,14 @@ pub(crate) mod testing {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use bowerbird_core::fake::{
-        FakeContainerReader, FakeDownloadClient, FakeMetadataSource, FakePlacer,
-    };
+    use bowerbird_core::fake::{FakeContainerReader, FakeDownloadClient, FakeMetadataSource};
     use bowerbird_core::id::{LibraryId, ProfileId};
     use bowerbird_core::plugin::DownloadClient;
     use bowerbird_core::store::Store;
     use bowerbird_core::{
         EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, Revision, Scope,
     };
+    use bowerbird_files::placer::FilePlacer;
     use bowerbird_library::{LibraryConfig, NewMediaFile};
     use bowerbird_profiles::Profiles;
     use bowerbird_settings::Live;
@@ -1564,7 +1587,7 @@ pub(crate) mod testing {
             former_client: Arc::new(|_, _| None),
             processor: None,
             container_reader: Arc::new(FakeContainerReader),
-            placer: Arc::new(FakePlacer::default()),
+            placer: Arc::new(FilePlacer),
             seeding_rules: Arc::new(|_| bowerbird_core::SeedingRule::UNMANAGED),
             cross_seeding: Arc::new(|_| None),
             hit_and_run_threshold: Arc::new(|_| None),
@@ -1767,6 +1790,32 @@ mod tests {
         .unwrap();
         crashed.placing(&format!("archive/{FILM}")).await;
 
+        let (state, files) = crashed.started().await;
+        assert_eq!(state, "done");
+        assert_eq!(files, [format!("archive:{FILM}")]);
+        assert!(!crashed.path(&format!("films/{FOLDER}")).exists());
+        assert_eq!(
+            std::fs::read(crashed.path(&format!("archive/{FILM}"))).unwrap(),
+            b"the film"
+        );
+    }
+
+    /// The power went before the disk confirmed the copy's new name, so the copy is back in its
+    /// move's folder. `archive` holds nothing else, and nothing is recorded there yet.
+    #[tokio::test]
+    async fn a_start_after_the_rename_of_a_copy_was_lost_copies_it_again() {
+        let crashed = crashed(MoveMethod::Copy).await;
+        let staging = format!("archive/{}", move_folder_name(&crashed.task.id));
+        std::fs::create_dir_all(crashed.path(&format!("{staging}/{FOLDER}"))).unwrap();
+        std::fs::copy(
+            crashed.path(&format!("films/{FILM}")),
+            crashed.path(&format!("{staging}/{FILM}")),
+        )
+        .unwrap();
+        crashed.placing(&format!("{staging}/{FILM}")).await;
+
+        crashed.engine.remove_unpack_folders(None).await;
+        assert!(!crashed.path(&staging).exists());
         let (state, files) = crashed.started().await;
         assert_eq!(state, "done");
         assert_eq!(files, [format!("archive:{FILM}")]);

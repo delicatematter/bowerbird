@@ -595,6 +595,35 @@ async fn a_copy_cut_short_by_a_restart_deletes_nothing_and_the_title_stays() {
     assert_eq!(lib.files().await, [format!("films:{FILM}")]);
 }
 
+/// Until the disk confirms the new file, a power cut can take its name back, and the next start
+/// removes the folder it was copied in. A folder that cannot be opened stands in for a disk that
+/// does not confirm.
+#[tokio::test]
+async fn a_copy_the_disk_does_not_confirm_keeps_the_old_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let lib = lib(Arc::new(Across::default())).await;
+    let plan = lib.plan("archive").await;
+    let input = json!({"title_id": lib.title, "media_path_id": "archive", "files": plan["files"]});
+    lib.call("title_move", input).await;
+    let folder = lib.path(format!("archive/{FOLDER}"));
+    std::fs::create_dir(&folder).unwrap();
+    let mode = |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o300);
+    lib.engine.run_tasks().await;
+    mode(0o755);
+
+    for (path, bytes) in [(FILM, VIDEO), (SUBTITLE, TEXT)] {
+        assert_eq!(read(&lib.path(format!("films/{path}"))), bytes, "kept");
+        assert_eq!(read(&lib.path(format!("archive/{path}"))), bytes, "copied");
+    }
+    let tasks = lib.tasks().await;
+    assert!(
+        (tasks.iter()).all(|(state, reason)| state == "done" && reason.contains("films/")),
+        "each names the file it kept: {tasks:?}"
+    );
+    assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+}
+
 /// Each refusal, with its one word; an apply refused moves nothing.
 #[tokio::test]
 async fn a_move_that_cannot_be_made_is_refused_with_its_cause_and_changes_no_file() {
