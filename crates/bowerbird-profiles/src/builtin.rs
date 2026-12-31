@@ -50,7 +50,7 @@ pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
 /// could be either, and is taken for neither. A pick names the Title, so it
 /// overrules this Rule. A Title with no year contests no
 /// Release that names one: it would block every Release of its same-named Titles while it
-/// needs a match.
+/// needs a match. Nor does one by the year of its premiere against a Title of that year.
 pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
     let title = candidate.title;
     let (languages, checks) = (candidate.languages, candidate.names);
@@ -61,12 +61,19 @@ pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
         return Decision::accept("not this name");
     }
     let named_year = candidate.parsed.year.is_some();
+    let premiere = |of: &Title| {
+        candidate
+            .parsed
+            .year
+            .is_some_and(|year| of.premiered_in(year))
+    };
     let also = (candidate.same_named.iter())
         .filter(
             |other| match compare_ids(&candidate.release.ids, &other.ids) {
                 Some(agreed) => agreed.is_ok(),
                 None => {
                     !(named_year && other.year.is_none())
+                        && (premiere(title) || !premiere(other))
                         && fits(candidate.parsed, other, &languages.for_title(other), checks)
                             .is_ok()
                 }
@@ -120,6 +127,10 @@ fn fits(
         && parsed.year.is_none()
     {
         return Err(ALIAS_WITHOUT_YEAR.to_owned());
+    }
+    // The source was asked about its own name alone, so an Alias never takes that year.
+    if !by_alias && parsed.year.is_some_and(|named| title.premiered_in(named)) {
+        return Ok(format!("title {found:?} and year of its premiere"));
     }
     match (parsed.year, title.year) {
         (Some(named), Some(year)) if !title.has_year(named) => {
@@ -670,6 +681,118 @@ mod tests {
                 ambiguous
             }
             _ => named,
+        }
+    }
+
+    /// A premiere's year is the film's under its own name alone, and never against a film of
+    /// that name whose own year it is. Remakes stay apart by year.
+    #[test]
+    fn a_film_takes_the_year_of_its_premiere_and_never_a_neighbors() {
+        use Verdict::{Accept, Reject};
+        let film = |year, premiere_year| Title {
+            premiere_year,
+            ..title(
+                Kind::Film,
+                "Lantern Bay",
+                year,
+                &["Harbor Lamp"],
+                ExternalIds::default(),
+            )
+        };
+        let festival = film(2026, Some(2025));
+        let plain = film(2026, None);
+        let neighbor = film(2025, None);
+        let both_premiered = film(2027, Some(2025));
+        let remade = film(2003, Some(2002));
+        let first = film(1969, None);
+        let named = |name: &str, year: u16| format!("{name}.{year}.1080p.WEB-DL.H.264-GRP");
+        let own = |year| named("Lantern.Bay", year);
+        let cases: &[(&str, &Title, &[&Title], String, Verdict)] = &[
+            ("its premiere", &festival, &[], own(2025), Accept),
+            ("its own year", &festival, &[], own(2026), Accept),
+            ("a year before both", &festival, &[], own(2024), Reject),
+            ("a year after both", &festival, &[], own(2027), Reject),
+            ("no known premiere", &plain, &[], own(2025), Reject),
+            (
+                "an alias",
+                &festival,
+                &[],
+                named("Harbor.Lamp", 2025),
+                Reject,
+            ),
+            (
+                "an alias, own year",
+                &festival,
+                &[],
+                named("Harbor.Lamp", 2026),
+                Accept,
+            ),
+            (
+                "another name",
+                &festival,
+                &[],
+                named("Lantern.Bay.Two", 2025),
+                Reject,
+            ),
+            (
+                "beside its neighbor",
+                &festival,
+                &[&neighbor],
+                own(2025),
+                Reject,
+            ),
+            (
+                "the neighbor's own",
+                &neighbor,
+                &[&festival],
+                own(2025),
+                Accept,
+            ),
+            (
+                "own year beside it",
+                &festival,
+                &[&neighbor],
+                own(2026),
+                Accept,
+            ),
+            (
+                "the neighbor's, a year on",
+                &neighbor,
+                &[&festival],
+                own(2026),
+                Reject,
+            ),
+            (
+                "one premiere year for two",
+                &festival,
+                &[&both_premiered],
+                own(2025),
+                Reject,
+            ),
+            ("the first film's", &remade, &[&first], own(1969), Reject),
+            ("the remake's", &first, &[&remade], own(2003), Reject),
+            (
+                "the remake's premiere",
+                &first,
+                &[&remade],
+                own(2002),
+                Reject,
+            ),
+        ];
+        for (case, wanted, others, name, expected) in cases {
+            let release = release(name, GIB, ExternalIds::default());
+            let parsed = crate::parser::for_kind(Kind::Film).parse(name);
+            let same_named: Vec<Title> = others.iter().map(|other| (*other).clone()).collect();
+            let decision = matched(&Candidate {
+                release: &release,
+                parsed: &parsed,
+                title: wanted,
+                same_named: &same_named,
+                languages: &Languages::default(),
+                allow_unchecked_files: false,
+                names: NameChecks::default(),
+            });
+            assert_eq!(decision.verdict, *expected, "{case}: {}", decision.reason);
         }
     }
 

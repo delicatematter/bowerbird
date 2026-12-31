@@ -6,7 +6,7 @@ use bowerbird_wants::want;
 /// `metadata` with TMDB's list beside it when the Title holds a special `metadata` has no
 /// number for, so the match or refresh that takes it can tell which episode that file is.
 /// With no answer from TMDB it comes back as it was, and the Warning names the file.
-pub async fn with_tmdb_specials(
+pub(crate) async fn with_tmdb_specials(
     source: &dyn MetadataSource,
     store: &Store,
     title_id: &TitleId,

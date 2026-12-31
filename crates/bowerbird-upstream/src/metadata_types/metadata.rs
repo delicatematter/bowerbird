@@ -206,6 +206,10 @@ pub struct TitleFacts {
     pub votes: Option<u64>,
     /// How many languages the source names it in. Search reads it where `votes` is absent.
     pub name_languages: Option<u32>,
+    /// A film's, when its first festival screening was in an earlier year than its own: some
+    /// releases are named by it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub premiere_year: Option<u16>,
 }
 
 impl TitleFacts {

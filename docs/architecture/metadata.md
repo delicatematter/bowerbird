@@ -202,10 +202,16 @@ Query parameters go to the relay sorted by name, because its edge caches by the 
 A part is searched only once it is out. The first day (`part::out_day`) of each film and episode is in BEHAVIORS.md 6.1.
 
 ### A film's dates are the earliest in any country
-**Chose:** cinema is TMDB's earliest theatrical date (types 3 and 2), else its primary release date. Digital is the earliest type 4, physical the earliest type 5. Premieres (1) and TV (6) do not count.
+**Chose:** cinema is TMDB's earliest theatrical date (types 3 and 2), else its primary release date. Digital is the earliest type 4, physical the earliest type 5. Premieres (1) give no date, only the [year of the premiere](#the-year-of-a-premiere-counts-when-no-other-film-of-the-name-has-it). TV (6) does not count.
 **Over:** the dates of one chosen region.
 **Because:** trackers are global: a digital release in one country puts WEB releases everywhere. A premiere is a festival screening and produces no release.
 **Revisit if:** profiles need to wait for a local release, such as one with dubbed audio.
+
+### The year of a premiere counts when no other film of the name has it
+**Chose:** `premiere_year` is the year of TMDB's earliest premiere (type 1), when it is before the film's own. `bowerbird_metadata::completed` keeps it only if a search for the film's name in that year finds the film and no other of its name. TMDB's `year` finds a film by any of its dates, so the search also shows another film that only premiered that year.
+**Over:** taking any release one year off; taking every premiere year; a check at each release.
+**Because:** some releases are named by the festival year. Of the 55,521 films with 1,000 votes or more at IMDb, 1,275 (2.3%) share their name with another film of the year before, so a year alone is no proof. The check costs one more search per match or refresh, for these films only.
+**Revisit if:** TMDB's search stops finding films by their premiere.
 
 ### A film is out at its earliest date
 **Chose:** the first of its cinema, digital and physical dates.

@@ -4,8 +4,8 @@ use bowerbird_core::store::{Store, StoreError};
 use bowerbird_library::{FilesName, files_name, media_file};
 use bowerbird_wants::want;
 
+use crate::completed::completed;
 use crate::pick::{Matched, NoMatch, find_adopted, with_namesakes};
-use crate::specials::with_tmdb_specials;
 
 /// The one way an adopted Title is matched without a picked id, so the worker and
 /// `title_refresh` cannot disagree: [`find_adopted`] fed the episodes and files' name the
@@ -54,7 +54,7 @@ pub async fn find_for_adopted(
         return Ok(found);
     };
     Ok(Ok(Matched {
-        metadata: with_tmdb_specials(source, store, &title.id, metadata).await?,
+        metadata: completed(source, store, &title.id, metadata).await?,
         namesakes,
     }))
 }

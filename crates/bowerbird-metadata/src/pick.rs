@@ -136,7 +136,8 @@ pub(crate) fn fit(kind: Kind, name: &str, year: Option<u16>, found: &[TitleMetad
     }
 }
 
-fn agrees(name: &str, result: &TitleMetadata) -> bool {
+/// `name` as [`comparable`] writes it.
+pub(crate) fn agrees(name: &str, result: &TitleMetadata) -> bool {
     names(result).any(|other| comparable(other) == name)
 }
 

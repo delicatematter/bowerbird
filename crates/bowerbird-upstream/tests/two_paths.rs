@@ -196,6 +196,7 @@ fn every_field_set() -> TitleMetadata {
             rating: Rating::out_of_ten(7.8, 1),
             votes: Some(1_234),
             name_languages: Some(7),
+            premiere_year: Some(2030),
         },
         orders: vec![EpisodeOrder {
             order: EpisodeOrderName::AlternateDvd,
