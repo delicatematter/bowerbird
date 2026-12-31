@@ -9510,6 +9510,7 @@ impl Engine {
         if !halved.is_empty() {
             media_files.retain(|file| !halved.contains(&file.part_id));
         }
+        let unconfirmed = unconfirmed(&media_path.path, &media_files).await;
         let no_better_ids: Vec<PartId> = (no_better_parts.iter())
             .flat_map(|(ids, _)| ids.iter().cloned())
             .collect();
@@ -9522,6 +9523,7 @@ impl Engine {
             Placing::Done(Transition {
                 media_files,
                 placed_in: Some(media_path.path),
+                unconfirmed,
                 ..ended(
                     Stage::Place,
                     JobState::Succeeded,
@@ -9586,6 +9588,7 @@ impl Engine {
                 let placed = Transition {
                     media_files,
                     placed_in: Some(media_path.path),
+                    unconfirmed,
                     ..ended(Stage::Place, JobState::Failed, PartState::Missing, steps)
                 };
                 if unmatched {
@@ -10377,6 +10380,23 @@ fn paths_of(files: &[MediaFile]) -> Vec<LibraryPath> {
 async fn still_loaded(guard: &Guard, media_path_id: &MediaPathId) -> bool {
     let (guard, id) = (guard.clone(), media_path_id.clone());
     (tokio::task::spawn_blocking(move || guard.still_loaded(&id)).await).unwrap_or(false)
+}
+
+/// The Parts of `placed` with a file the disk did not confirm, each with why. One placed before
+/// a restart is asked about too.
+async fn unconfirmed(media_path: &Path, placed: &[NewMediaFile]) -> BTreeMap<PartId, String> {
+    let mut unconfirmed = BTreeMap::new();
+    for file in placed {
+        let (root, new) = (media_path.to_owned(), media_path.join(file.path.as_str()));
+        let confirmed = tokio::task::spawn_blocking(move || guard::confirm(&root, &new))
+            .await
+            .unwrap_or_else(|error| Err(io::Error::other(error)));
+        if let Err(error) = confirmed {
+            let why = format!("the disk did not confirm the new file: {error}");
+            unconfirmed.insert(file.part_id.clone(), why);
+        }
+    }
+    unconfirmed
 }
 
 /// What [`clear_files`] lets go.
@@ -12476,6 +12496,7 @@ pub(crate) fn ended(
         media_files: Vec::new(),
         retire: false,
         placed_in: None,
+        unconfirmed: BTreeMap::new(),
         refused: None,
         let_go: false,
         collect: None,

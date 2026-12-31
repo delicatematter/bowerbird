@@ -26,10 +26,10 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 ### Placing and replacing
 
-**Retire on upgrade:** `job::apply` → `guard::clear`, then `guard::delete` after the commit
+**Retire on upgrade:** `guard::confirm`, then `job::apply` → `guard::clear`, then `guard::delete` after the commit
 - **Starts from:** Place of a job whose title has a profile.
 - **Can touch:** the file the part held first, with its pieces, and what Bowerbird placed for it. Never a second copy an older build recorded, a video listed beside a held one, nor old pieces put back beside new ones.
-- **Held by:** the guard, in `apply`'s transaction, before the row is marked. `delete` checks the inode and folder again.
+- **Held by:** the disk has confirmed the part's new files and each folder down to them ([why](#an-old-file-goes-only-once-the-disk-confirmed-the-new-one)). Then the guard, in `apply`'s transaction, before the row is marked. `delete` checks the inode and folder again.
 
 **Place under a free name:** `Placer::place` gives its placing file the destination's name
 - **Starts from:** Place of every job, where nothing is retired.
@@ -39,12 +39,12 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Replace under the same name:** `guard::overwrite` → `Overwrite::Retire`, then `guard::replace` in the placer's `retire`
 - **Starts from:** Place of a job whose new file takes the name of the parts' own file.
 - **Can touch:** that file.
-- **Held by:** the guard, as `overwrite` above. Then `replace` checks the inode and folder again and renames the whole new file over it.
+- **Held by:** the guard, as `overwrite` above. Then `replace` waits until the disk has confirmed the new file, checks the inode and folder again and renames the whole new file over it.
 
 **Replace a film's pieces under their names:** `Engine::replace_pieces` → `guard::replace_all`
 - **Starts from:** Place of a job whose new pieces take the old pieces' names.
 - **Can touch:** those pieces.
-- **Held by:** the pieces are replaced [all or none](#a-films-pieces-replace-the-old-pieces-all-or-none). Before any is renamed over, the media path is checked loaded once more, and every old piece as `replace` does.
+- **Held by:** the pieces are replaced [all or none](#a-films-pieces-replace-the-old-pieces-all-or-none). Before any is renamed over, the media path is checked loaded once more, the disk confirms every new piece, and every old piece is checked as `replace` does.
 
 ### Removing what a person asks to remove
 
@@ -149,7 +149,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Delete a moved file's old copy:** `guard::confirm`, `guard::clear_copied`, `guard::delete`
 - **Starts from:** the end of a copying file task, or that task run again after a restart.
 - **Can touch:** the old file.
-- **Held by:** the disk has confirmed the new file and each folder down to it ([why](#a-moved-files-old-copy-goes-only-once-the-disk-confirmed-the-new-one)). The old file still has the identity recorded when it was queued, and no live row holds it.
+- **Held by:** the disk has confirmed the new file and each folder down to it ([why](#an-old-file-goes-only-once-the-disk-confirmed-the-new-one)). The old file still has the identity recorded when it was queued, and no live row holds it.
 
 **Remove the folders a failed move made:** `guard::move_file`
 - **Starts from:** a rename into place that fails, or a folder for it that cannot be made.
@@ -239,11 +239,15 @@ A media path that is not loaded is a mistake, never a deletion. Until it is back
 **Because:** a crash after the commit leaves the old file on disk with its row replaced, so at least one file is always there. The next scan adopts it as a new file beside the upgrade's, as it does a file the guard keeps because another row of the title shares it. A crash before the commit runs `place` again, which finds its own file at the destination.
 **Revisit if:** old files are seen left behind in practice.
 
-### A moved file's old copy goes only once the disk confirmed the new one
-**Chose:** after a copy is renamed out of its move folder, `guard::confirm` syncs the file and every folder from it up to the media path. Only then is the file recorded in its new place, and the old one deleted. An error keeps the old file, and the task names it. A task run again after a restart confirms too.
-**Over:** syncing without looking at the answer, as a placement does; a start that looks for a last copy in a move folder before it removes the folder.
-**Because:** two disks write at their own times. After a power cut the delete could be on one disk and the rename not on the other. The only copy was then in the move folder, which the start removes. A placement still has the download.
-**Revisit if:** a disk that never confirms a folder is seen: each move to it keeps the old file.
+### An old file goes only once the disk confirmed the new one
+**Chose:** for a move, after a copy is renamed out of its move folder, `guard::confirm` syncs the file and every folder from it up to the media path. Only then is the file recorded in its new place, and the old one deleted. An error keeps the old file, and the task names it. A task run again after a restart confirms too.
+
+An upgrade does the same with each file it placed, or found placed before a restart. A part with an unconfirmed file [keeps both files](#a-refusal-keeps-both-files). Where the new file takes the old one's name, `guard::replace` syncs it before the rename, as a hard link of a download may not be written yet. The folder needs no sync there: until it is written, the name holds the old file.
+
+Where a sync is refused as unsupported, a plain `fsync` is asked instead. A Mac's SMB mount refuses the full sync of every folder. Linux SMB and NFS mounts, and a Mac's NFS mount, answer it.
+**Over:** syncing without looking at the answer; a start that looks for a last copy in a move folder before it removes the folder.
+**Because:** two disks write at their own times. After a power cut the delete could be on one disk and the rename not on the other. The only copy was then in the move folder, which the start removes. An upgrade's download is most often still there, but its client may have removed it, and the library would have lost the film all the same.
+**Revisit if:** a disk that never confirms a folder is seen: each move or upgrade on it keeps the old file.
 
 ### The same file is found by inode, among rows of the same name or part
 **Chose:** before deleting, every live row whose file name matches, ignoring ASCII case, is stat'ed, and every live row of the same part. One with the same inode of another title refuses the delete; one of the same title keeps the file.
@@ -280,7 +284,7 @@ A media path that is not loaded is a mistake, never a deletion. Until it is back
 ## Placing without losing a file
 
 ### Placing never replaces, except the old file under the same name, in one rename
-**Chose:** a rename that fails on an existing name (`RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link then an unlink. Where neither works, as on exFAT on macOS, an empty file takes the name first, which fails on an existing one, and the new file is renamed over it while it is still empty. An upgrade under the old file's name writes and syncs the placing file. Then the guard checks the old file's inode and renames the new one over it.
+**Chose:** a rename that fails on an existing name (`RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link then an unlink. Where neither works, as on exFAT on macOS, an empty file takes the name first, which fails on an existing one, and the new file is renamed over it while it is still empty. An upgrade under the old file's name writes the placing file, and the guard syncs it, checks the old file's inode and renames the new one over it.
 **Over:** deleting the old file, then naming the new one; renaming the old one aside first.
 **Because:** a rename replaces in one step, so the name holds the old file or the whole new one. A failed copy, sync or rename, or a crash at any point, keeps the old file. Deleting first lost both files when the rename after it failed. A file a person put there after the check is a different inode and is kept. Between the inode check and the rename a person's file could still be replaced; `guard::delete` has the same short gap, and so has the empty file. A crash between making it and the rename leaves it there: it is kept, and the next placement says the name is taken.
 **Revisit if:** that gap matters: an exchange rename (`RENAME_EXCHANGE`, macOS `RENAME_SWAP`), then a check of what came out, closes it.

@@ -1954,7 +1954,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The film or show page lists every release given up on, and why (7.11).
   - Tests: `ten_refusals_in_a_row_and_the_eleventh_is_taken`; `a_part_an_old_build_stopped_after_refusals_goes_back_to_work`; `a_film_it_could_not_place_waits_for_an_ask`; `a_download_bowerbird_cannot_see_refuses_nothing_and_is_placed_once_it_can`; `a_damaged_file_bowerbird_can_read_still_refuses_its_release`; `an_archive_bowerbird_cannot_read_is_not_refused`; `blame_table`
 - **7.2** A failed upgrade never costs you the file you already have.
-  - Tests: `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `a_failed_upgrade_under_the_same_name_keeps_the_held_file`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_keeps_it`
+
+  The old file is deleted or replaced only once the disk has confirmed the new one:
+  - When the new file has another name, the disk confirms it under that name first. When it does not, both files stay, and a step of the download names the old one.
+  - When the new file takes the old one's name, the disk confirms the new file before it replaces the old one. When it does not, the upgrade fails and the old file stays.
+  - Tests: `an_upgrade_the_disk_does_not_confirm_keeps_the_old_file`; `a_new_file_the_disk_does_not_confirm_replaces_nothing`; `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `a_failed_upgrade_under_the_same_name_keeps_the_held_file`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_keeps_it`
 - **7.3** A request for which nothing acceptable is ever found stays open, and Bowerbird takes a release that fits when a feed brings one (3.2). The request says why its last search took nothing:
   - how many releases there were, and why they were turned down
   - the best of them, and what it lacked

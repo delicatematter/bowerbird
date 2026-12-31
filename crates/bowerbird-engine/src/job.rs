@@ -1,6 +1,6 @@
 //! Jobs and their step results, stored as records (`JobRecord`, `StepRecord`).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -936,6 +936,8 @@ pub(crate) struct Transition {
     /// The Media path's folder `media_files` were placed in. One saved since holds none of
     /// them, so nothing there is deleted for them.
     pub placed_in: Option<PathBuf>,
+    /// The Parts with a new file the disk did not confirm, each with why: their old files stay.
+    pub unconfirmed: BTreeMap<PartId, String>,
     /// Recorded with the rest; also forgets the Job's Download, so the next Fetch adds
     /// another.
     pub refused: Option<NewRefusal>,
@@ -1746,6 +1748,12 @@ fn apply_transition(
                 None => {
                     Clearance::Refused(format!("{}: its media path changed meanwhile", old.path))
                 }
+            };
+            let clearance = match (clearance, transition.unconfirmed.get(&file.part_id)) {
+                (Clearance::Delete(_), Some(why)) => {
+                    Clearance::Refused(format!("{}: {why}", old.path))
+                }
+                (clearance, _) => clearance,
             };
             match clearance {
                 Clearance::Delete(cleared) => retired.push(cleared),
@@ -3676,6 +3684,7 @@ mod tests {
             media_files: Vec::new(),
             retire: false,
             placed_in: None,
+            unconfirmed: BTreeMap::new(),
             refused: None,
             let_go: false,
             collect: None,

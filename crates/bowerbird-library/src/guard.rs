@@ -269,8 +269,10 @@ pub fn delete(cleared: &Cleared) -> io::Result<bool> {
 
 /// Renames `with` over a cleared file, if it is still the one cleared and still inside its
 /// Media path: one rename, so the path holds the old file or the new one, never neither.
-/// `Ok(false)`, renaming nothing, when the cleared file is already gone.
+/// `Ok(false)`, renaming nothing, when the cleared file is already gone. The disk confirms `with`
+/// first: a hard link of a download may not be written yet, and a power cut would leave neither.
 pub fn replace(cleared: &Cleared, with: &Path) -> io::Result<bool> {
+    sync(with)?;
     if !still_there(cleared)? {
         return Ok(false);
     }
@@ -278,10 +280,13 @@ pub fn replace(cleared: &Cleared, with: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
-/// [`replace`] for a film's pieces: each `(cleared, with)` once every cleared file is
-/// checked still there, so a changed or missing one renames nothing. A missing one
+/// [`replace`] for a film's pieces: each `(cleared, with)` once the disk has confirmed every
+/// `with` and every cleared file is checked still there, so a changed or missing one renames nothing. A missing one
 /// is an `AlreadyExists` error too: a set with a piece gone is not the set checked.
 pub fn replace_all(pieces: &[(Cleared, PathBuf)]) -> io::Result<()> {
+    for (_, with) in pieces {
+        sync(with)?;
+    }
     for (cleared, _) in pieces {
         if !still_there(cleared)? {
             return Err(io::Error::new(
@@ -385,9 +390,19 @@ fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
 pub fn confirm(root: &Path, file: &Path) -> io::Result<()> {
     let (root, file) = (fs::canonicalize(root)?, fs::canonicalize(file)?);
     for at in file.ancestors().take_while(|at| at.starts_with(&root)) {
-        fs::File::open(at)?.sync_all()?;
+        sync(at)?;
     }
     Ok(())
+}
+
+/// Waits until the disk has written the file or folder. A Mac's full sync, which `sync_all` asks
+/// for, is refused by an SMB mount for every folder, and there a plain one is the most it gives.
+fn sync(at: &Path) -> io::Result<()> {
+    let file = File::open(at)?;
+    match file.sync_all() {
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => Ok(rustix::fs::fsync(&file)?),
+        synced => synced,
+    }
 }
 
 /// After a move has recorded a copied file in its new place: whether the old file at `path`
@@ -1023,6 +1038,38 @@ mod tests {
             fs::set_permissions(at, before).unwrap();
             assert!(confirmed.is_err(), "{}", at.display());
         }
+    }
+
+    /// A new file that cannot be opened stands in for one the disk does not confirm.
+    #[test]
+    fn a_new_file_the_disk_does_not_confirm_replaces_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, films, _) = setup();
+        let piece = |n: u8| {
+            let (path, with) = (films.join(format!("cd{n}")), films.join(format!("new{n}")));
+            fs::write(&path, b"old").unwrap();
+            fs::write(&with, b"new").unwrap();
+            let cleared = Cleared {
+                identity: Identity::of(&path).unwrap(),
+                path: fs::canonicalize(&path).unwrap(),
+                media_path: fs::canonicalize(&films).unwrap(),
+                media_path_id: MediaPathId::new("films"),
+                looks: Looks::default(),
+            };
+            (cleared, with)
+        };
+        let pieces = [piece(1), piece(2)];
+        let (cleared, with) = &pieces[1];
+        let bytes = || [1, 2].map(|n| fs::read(films.join(format!("cd{n}"))).unwrap());
+
+        fs::set_permissions(with, fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(replace(cleared, with).is_err());
+        assert!(replace_all(&pieces).is_err());
+        assert_eq!(bytes(), [b"old", b"old"]);
+
+        fs::set_permissions(with, fs::Permissions::from_mode(0o600)).unwrap();
+        replace_all(&pieces).unwrap();
+        assert_eq!(bytes(), [b"new", b"new"]);
     }
 
     #[test]

@@ -292,6 +292,42 @@ async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
     assert_eq!(read(&lib.path("downloads/dune.mkv")), NEW, "the download");
 }
 
+/// Until the disk confirms the new file, a power cut can take its name back, so the old file
+/// stays and its row too. A folder that cannot be opened stands in for a disk that does not
+/// confirm. A file placed before a restart is asked about as well.
+#[tokio::test]
+async fn an_upgrade_the_disk_does_not_confirm_keeps_the_old_file() {
+    use std::os::unix::fs::PermissionsExt;
+    for placed_before in [false, true] {
+        let case = format!("placed before a restart: {placed_before}");
+        let lib = films();
+        let (title, part) = lib.dune_at(OLD_PATH).await;
+        if placed_before {
+            lib.write(&format!("films/{NEW_PATH}"), NEW);
+        }
+        let folder = lib.path("films/Dune (2021)");
+        let mode =
+            |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+        mode(0o300);
+        let (job, steps) = lib.upgrade_dune(&title).await;
+        mode(0o755);
+
+        assert_eq!(job.state, JobState::Succeeded, "{case}: {steps:#?}");
+        assert_eq!(lib.film_bytes(OLD_PATH), OLD, "{case}");
+        assert_eq!(lib.film_bytes(NEW_PATH), NEW, "{case}");
+        let said = guard_step(&steps).unwrap_or_default();
+        assert!(
+            said.contains(OLD_PATH),
+            "{case}: names the file: {steps:#?}"
+        );
+        let mut live = lib.live().await;
+        live.sort();
+        let both = [NEW_PATH, OLD_PATH].map(|path| format!("films:{path}"));
+        assert_eq!(live, both, "{case}");
+        assert_eq!(lib.state(&part).await, PartState::Available, "{case}");
+    }
+}
+
 /// A placed file's source is its Release's. Renamed to a bare name outside Bowerbird, it keeps
 /// it through scans, a second read of its headers and a refresh of its Title.
 #[tokio::test]
