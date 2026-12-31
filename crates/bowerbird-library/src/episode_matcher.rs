@@ -42,7 +42,7 @@ pub fn file_numbers(files: &[DownloadFile]) -> Vec<PartNumber> {
         .filter(|file| is_main_video(&file.path))
         .flat_map(|file| {
             let name = file.path.file_name().unwrap_or_default().to_string_lossy();
-            let parsed = ShowParser.parse(&name);
+            let parsed = ShowParser.parse_file(&name);
             let season = match parsed.seasons.as_slice() {
                 [season] => Some(*season),
                 _ => None,
@@ -52,6 +52,16 @@ pub fn file_numbers(files: &[DownloadFile]) -> Vec<PartNumber> {
             });
             numbers.into_iter().flatten().collect::<Vec<_>>()
         })
+        .collect()
+}
+
+/// The names of the videos of `files` that give no episode.
+pub fn names_no_episode(title: &Title, files: &[DownloadFile]) -> Vec<String> {
+    (files.iter())
+        .filter(|file| is_main_video(&file.path))
+        .map(|file| file.path.file_name().unwrap_or_default().to_string_lossy())
+        .filter(|name| identify(title.numbering(), None, &ShowParser.parse_file(name)).is_err())
+        .map(String::from)
         .collect()
 }
 
@@ -70,7 +80,7 @@ pub(crate) fn names_another(
     read_as: &[(PartId, PartNumber)],
     overruled: Overruled,
 ) -> Option<String> {
-    let parsed = ShowParser.parse(file_name);
+    let parsed = ShowParser.parse_file(file_name);
     let labels = |all: &[FileNumbering]| all.iter().map(label).collect::<Vec<_>>().join(", ");
     let Ok(named) = identify(title.numbering(), None, &parsed) else {
         let special = (parts.iter().filter_map(|part| part.season))
@@ -204,7 +214,7 @@ pub(crate) fn match_files(
         .iter()
         .map(|file| {
             let name = file.path.file_name().unwrap_or_default().to_string_lossy();
-            (*file, ShowParser.parse(&name))
+            (*file, ShowParser.parse_file(&name))
         })
         .collect();
     let mut matches = Vec::new();
@@ -311,6 +321,21 @@ mod tests {
             [(2, "/dl/S01/Severance.S01E02.1080p.mkv".to_owned())]
         );
         assert_eq!(matched(&[part(3, 2, 1)], &two), [], "no file holds S02E01");
+        let unmarked = [
+            file("/dl/S01/severance.01e01.avi", 100),
+            file("/dl/S01/severance.02e02.avi", 90),
+        ];
+        assert_eq!(
+            matched(&[part(1, 1, 1), part(2, 1, 2)], &unmarked),
+            [(1, "/dl/S01/severance.01e01.avi".to_owned())],
+            "a file of another season is not S01E02"
+        );
+        let numbers = file_numbers(&unmarked).into_iter();
+        assert_eq!(
+            numbers.map(|at| (at.season, at.number)).collect::<Vec<_>>(),
+            [(1, 1), (2, 2)],
+            "a pack's file list"
+        );
     }
 
     /// An episode in numbered pieces comes back as its pieces, for Place to refuse.
@@ -416,7 +441,7 @@ mod tests {
             ..part(2, 1, 1)
         };
         let release = "Severance.S01E03.1080p.WEB-DL-X";
-        let cases: [(&str, &Part, &str, Option<&str>); 12] = [
+        let cases: [(&str, &Part, &str, Option<&str>); 13] = [
             ("the episode", &wanted, "Severance.S01E03.1080p.mkv", None),
             ("only the show", &wanted, "severance.mkv", None),
             ("no name at all", &wanted, "a1b2c3.mkv", None),
@@ -425,6 +450,12 @@ mod tests {
                 "another episode",
                 &wanted,
                 "Severance.S01E04.1080p.mkv",
+                Some("names S01E04, not S01E03"),
+            ),
+            (
+                "another episode, its season without the S",
+                &wanted,
+                "severance.01e04.avi",
                 Some("names S01E04, not S01E03"),
             ),
             (

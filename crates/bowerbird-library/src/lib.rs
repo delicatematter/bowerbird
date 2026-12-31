@@ -41,7 +41,7 @@ mod unmatched;
 pub use absent::{Absent, Looks, STANDS, STANDS_TO_START, absent};
 pub use archive::{Archive, archive};
 pub use bowerbird_wants::want::TitleSummary;
-pub use episode_matcher::file_numbers;
+pub use episode_matcher::{file_numbers, names_no_episode};
 pub use files_name::{FilesName, files_name};
 pub use film_matcher::{Identified, Unmatchable, is_main_video, is_sample};
 pub use found::{FoundOnDisk, StoredFound};

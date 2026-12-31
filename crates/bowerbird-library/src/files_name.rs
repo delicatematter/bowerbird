@@ -28,9 +28,9 @@ pub fn files_name<'a>(kind: Kind, paths: impl IntoIterator<Item = &'a str>) -> F
         .filter_map(|path| Path::new(path).file_name()?.to_str())
         .map(|file| {
             if kind.is_show() {
-                ShowParser.parse(file)
+                ShowParser.parse_file(file)
             } else {
-                FilmParser.parse(file)
+                FilmParser.parse_file(file)
             }
         })
         .collect();
