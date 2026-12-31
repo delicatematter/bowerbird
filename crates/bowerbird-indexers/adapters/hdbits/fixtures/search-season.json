@@ -1,0 +1,36 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"status\": 0, \"data\": [{\"id\": 9012, \"hash\": \"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\", \"leechers\": 1, \"seeders\": 24, \"name\": \"The Glass Orchard S02 1080p WEB-DL DD+ 5.1 H.264-NOONE\", \"times_completed\": 31, \"size\": 9663676416, \"utadded\": 1797123600, \"added\": \"2026-12-13T01:00:00+0000\", \"comments\": 0, \"numfiles\": 8, \"filename\": \"The.Glass.Orchard.S02.1080p.WEB-DL.DDP5.1.H.264-NOONE.torrent\", \"freeleech\": \"no\", \"type_category\": 2, \"type_codec\": 1, \"type_medium\": 6, \"type_origin\": 0, \"tvdb\": {\"id\": 900101, \"season\": 2, \"episode\": 0}}]}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://hdbits.org/api/torrents"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 9663676416,
+        "category": "2",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": 900101
+        },
+        "info_hash": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "info_url": "https://hdbits.org/details.php?id=9012",
+        "language": null,
+        "leechers": 1,
+        "link": "https://hdbits.org/download.php?id=9012&passkey=⟦access:passkey:pct⟧",
+        "name": "The.Glass.Orchard.S02.1080p.WEB-DL.DDP5.1.H.264-NOONE",
+        "published_at": "2026-12-13T01:00:00Z",
+        "seeders": 24,
+        "site_id": 9012
+      }
+    ],
+    "next": null
+  }
+}

@@ -127,10 +127,15 @@ macro_rules! shipped_fixtures {
 type FixtureFiles = &'static [(&'static str, &'static [(&'static str, &'static str)])];
 
 const SHIPPED_FIXTURES: FixtureFiles = shipped_fixtures! {
+    "animebytes": [
+        "call-limit", "feed", "feed-last-page", "reshaped", "search", "search-nothing", "wrong-key",
+        "wrong-key-error",
+    ],
     "arcadia": [
         "feed", "feed-last-page", "rate-limit", "reshaped", "search", "search-no-names",
         "search-nothing", "wrong-key",
     ],
+    "bhd": ["call-limit", "feed", "last-page", "refused", "reshaped", "search-nothing", "wrong-key"],
     "btn": [
         "call-limit", "feed", "reshaped", "search-nothing", "search-season-episodes",
         "search-season-packs", "wrong-key",
@@ -148,7 +153,10 @@ const SHIPPED_FIXTURES: FixtureFiles = shipped_fixtures! {
         "login-redirect", "login-sent-back", "login-signed-in", "login-wrong-password",
         "search-nothing",
     ],
+    "hdbits": ["call-limit", "feed", "refused", "reshaped", "search-nothing", "search-season", "wrong-key"],
+    "nebulance": ["call-limit", "feed", "refused", "reshaped", "search-nothing", "wrong-key"],
     "nexusphp": ["feed", "refused", "search-nothing", "wrong-key"],
+    "ptp": ["call-limit", "feed", "reshaped", "search-nothing", "sent-to-sign-in", "web-page", "wrong-key"],
     "rss": [
         "feed", "feed-described", "feed-empty", "feed-no-size", "feed-short-lived-links", "feed-torrent-tags", "links-to-pages", "sign-in-page", "wrong-key", "wrong-key-item", "wrong-key-links",
     ],

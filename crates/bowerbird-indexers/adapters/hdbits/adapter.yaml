@@ -1,0 +1,132 @@
+# HDBits' own API, for films and shows. Read from public descriptions of it, not yet from the site.
+#
+#   POST <url>api/torrents  {"username": "", "passkey": "", "limit": 100, "page": 0,
+#                            "category": [1, 2, 3], filter}
+#   filter: imdb: {id: 42}; tvdb: {id: 7, season: 2, episode: 5}, with search for a text in the
+#     name; or search alone. Category 1 is films, 2 is shows, 3 is documentaries.
+#   -> {"status": 0, "data": [{"id": 1, "name": "", "filename": "X.torrent", "utadded": 1, ...}]}
+#      or {"status": 5, "message": "why"}: 4 is no user name or passkey, 5 is a wrong one
+#   The call limit answers HTTP 403.
+#   The torrent file is at <url>download.php?id=1&passkey=<passkey>.
+name: HDBits
+url: https://hdbits.org/
+variables:
+  - {name: username, label: User Name, secret: true, help: "The name you sign in to the site with."}
+  - {name: passkey, label: Passkey, secret: true, help: "On the site, in your profile."}
+plain_params: [id]
+search: [film, show]
+source: |
+  fn feed_request(feed) {
+      torrents(feed, #{ category: [1, 2, 3] }, ())
+  }
+
+  fn search_request(query) {
+      let filter = #{ category: [if query.kind == "film" { 1 } else { 2 }, 3] };
+      let tag = episode_tag(query);
+      if query.kind == "film" && query.ids.imdb_id != () {
+          filter.imdb = #{ id: number(query.ids.imdb_id.sub_string(2)) };
+          return torrents(query, filter, "imdb=" + filter.imdb.id);
+      }
+      if query.kind == "show" && query.ids.tvdb_id != () {
+          filter.tvdb = #{ id: query.ids.tvdb_id };
+          let terms = "tvdb=" + query.ids.tvdb_id;
+          if query.air_date != () || query.absolute != () {
+              filter.search = tag;
+          } else {
+              if query.season != () {
+                  filter.tvdb.season = query.season;
+              }
+              if query.number != () {
+                  filter.tvdb.episode = query.number;
+              }
+          }
+          return torrents(query, filter, if tag == () { terms } else { terms + " " + tag });
+      }
+      filter.search = query.name;
+      if tag != () {
+          filter.search += " " + tag;
+      } else if query.kind == "film" && query.year != () {
+          filter.search += " " + query.year;
+      }
+      torrents(query, filter, filter.search)
+  }
+
+  fn torrents(input, filter, terms) {
+      let page = input.next ?? 0;
+      filter.username = access("username");
+      filter.passkey = access("passkey");
+      filter.limit = 100;
+      filter.page = page;
+      #{
+          method: "POST",
+          url: url(input.url, "api/torrents"),
+          json: filter,
+          state: page,
+          terms: terms,
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 {
+          throw signed_out("the user name or passkey was refused");
+      }
+      if response.status == 403 {
+          throw call_limit("HTTP 403");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      if regex_match(response.headers["content-type"] ?? "", "text/html") {
+          throw site_said("a web page in place of an answer");
+      }
+      let page = response.json();
+      if type_of(page) != "map" || page.status == () {
+          throw changed("no status");
+      }
+      if page.status != 0 {
+          let why = "status " + page.status + ": " + (page.message ?? "it gave no reason");
+          if page.status == 4 || page.status == 5 {
+              throw signed_out(why);
+          }
+          throw site_said(why);
+      }
+      if type_of(page.data) != "array" {
+          throw changed("no data list");
+      }
+      let base = response.url.split("api/torrents")[0];
+      let listings = page.data.map(|row| #{
+          name: release_name(row),
+          link: url(base, "download.php", #{ id: row.id, passkey: access("passkey") }),
+          info_url: url(base, "details.php", #{ id: row.id }),
+          site_id: row.id,
+          info_hash: if row.hash == "" { () } else { row.hash },
+          bytes: number(row.size),
+          seeders: number(row.seeders),
+          leechers: number(row.leechers),
+          published_at: from_unix(row.utadded),
+          category: "" + row.type_category,
+          ids: #{ imdb_id: imdb(row.imdb), tvdb_id: if type_of(row.tvdb) == "map" { number(row.tvdb.id) } },
+      });
+      listings.sort(|a, b| if a.published_at > b.published_at { -1 } else if a.published_at < b.published_at { 1 } else { 0 });
+      #{ listings: listings, next: if page.data.len() >= 100 { response.state + 1 } }
+  }
+
+  // The torrent file has the Release's own name, and `name` is the site's title for it. A full
+  // disc, medium 1, has its Release name in `name`.
+  fn release_name(row) {
+      let file = regex_captures("" + (row.filename ?? ""), "(?i)^(.+)[.]torrent$");
+      if file == () || row.type_medium == 1 { row.name } else { file[1] }
+  }
+
+  // The site keeps an IMDb id as a number: 111 is tt0000111.
+  fn imdb(film) {
+      let id = if type_of(film) == "map" { number(film.id) };
+      if id == () || id == 0 {
+          return ();
+      }
+      let digits = "" + id;
+      while digits.len() < 7 {
+          digits = "0" + digits;
+      }
+      "tt" + digits
+  }

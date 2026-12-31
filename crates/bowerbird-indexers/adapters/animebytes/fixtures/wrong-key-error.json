@@ -1,0 +1,19 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"error\": \"Invalid passkey\"}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": {
+      "feed": true,
+      "older": [],
+      "page": 1
+    },
+    "status": 200,
+    "url": "https://animebytes.tv/scrape.php?anime%5Btv_series%5D=1&hentai=0&limit=25&page=1&searchstr=&sort=grouptime&torrent_pass=⟦access:passkey:pct⟧&type=anime&username=⟦access:username:pct⟧&way=desc"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

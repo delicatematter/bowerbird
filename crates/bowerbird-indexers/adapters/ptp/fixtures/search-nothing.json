@@ -1,0 +1,17 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"TotalResults\": \"0\", \"Movies\": []}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 1,
+    "status": 200,
+    "url": "https://passthepopcorn.me/torrents.php?action=advanced&json=noredirect&grouping=0&order_by=timeadded&order_way=desc&page=1&searchstr=tt0000042"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [],
+    "next": null
+  }
+}

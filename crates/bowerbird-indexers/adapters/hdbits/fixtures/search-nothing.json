@@ -1,0 +1,17 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"status\": 0, \"data\": []}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://hdbits.org/api/torrents"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [],
+    "next": null
+  }
+}

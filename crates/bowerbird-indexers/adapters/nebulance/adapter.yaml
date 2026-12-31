@@ -1,0 +1,89 @@
+# Nebulance's own API, for shows alone. Read from public descriptions of it, not yet from the site.
+#
+#   GET <url>api.php?action=search&api_key=<api_key>&age=>0&per_page=100&page=1, with release=words
+#   -> {"items": [{"rls_name": "", "group_name": "", "group_id": 1, "torrent_id": 1,
+#       "cat": "Episode", "size": 1, "seed": 1, "leech": 1, "rls_utc": "2026-12-13 01:00:00",
+#       "download": "https://..."}]}, or {"error": {"message": "why"}}
+name: Nebulance
+url: https://nebulance.io/
+variables:
+  - {name: api_key, label: API Key, secret: true, help: "On the site, in your profile's settings. It needs the right to list torrents."}
+link_access: [authkey, torrent_pass]
+plain_params: [action, id, torrentid]
+search: [show]
+source: |
+  fn feed_request(feed) {
+      torrents(feed, ())
+  }
+
+  fn search_request(query) {
+      let tag = episode_tag(query);
+      torrents(query, if tag == () { query.name } else { query.name + " " + tag })
+  }
+
+  fn torrents(input, words) {
+      #{
+          url: url(input.url, "api.php", #{
+              action: "search",
+              api_key: access("api_key"),
+              // Leaves nothing out.
+              age: ">0",
+              release: words,
+              per_page: 100,
+              page: input.next,
+          }),
+          headers: #{ Accept: "application/json" },
+          state: input.next ?? 0,
+          terms: words,
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 || response.status == 403 {
+          throw signed_out("the key was refused");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      if regex_match(response.headers["content-type"] ?? "", "text/html") {
+          throw site_said("a web page in place of an answer");
+      }
+      let page = response.json();
+      if type_of(page) != "map" {
+          throw changed("not an answer of the API");
+      }
+      if page.error != () {
+          let why = "" + if type_of(page.error) == "map" { page.error.message } else { page.error };
+          if regex_match(why, "(?i)\\bapi[ _]?key\\b|unauthori[sz]ed|permission") {
+              throw signed_out(why);
+          }
+          throw site_said(why);
+      }
+      if type_of(page.items) != "array" {
+          throw changed("no items list");
+      }
+      let base = response.url.split("api.php")[0];
+      let listings = page.items.map(|row| {
+          let id = row.torrent_id ?? row.id;
+          #{
+              name: row.rls_name,
+              link: address(base, row.download),
+              info_url: if row.group_id != () { url(base, "torrents.php", #{ id: row.group_id, torrentid: id }) },
+              site_id: id,
+              bytes: number(row.size),
+              seeders: number(row.seed),
+              leechers: number(row.leech),
+              published_at: date("" + (row.rls_utc ?? ""), "%Y-%m-%d %H:%M:%S"),
+              category: row.cat,
+          }
+      });
+      listings.sort(|a, b| if a.published_at > b.published_at { -1 } else if a.published_at < b.published_at { 1 } else { 0 });
+      // One description counts pages from 0 and another from 1. Asking for 1 after the first page
+      // skips none either way: at worst the first page comes twice.
+      #{ listings: listings, next: if page.items.len() >= 100 { response.state + 1 } }
+  }
+
+  // The link may come whole or as a path on the site.
+  fn address(base, link) {
+      if link == () || regex_match(link, "^https?://") { link } else { url(base, link) }
+  }

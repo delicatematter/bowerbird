@@ -8,7 +8,7 @@
 //! For a new site: call `indexer_response`, save `function` and `response` as a case, put
 //! it through the Fixture scrubber (`examples/scrub.rs` in `bowerbird-http`), make up its
 //! titles, names, ids and info hashes in the same shape, run
-//! `BOWERBIRD_WRITE_FIXTURES=1 cargo test -p bowerbird-indexers --test fixtures`, and read
+//! `BOWERBIRD_WRITE_FIXTURES=1 cargo test -p bowerbird-indexers --test main fixtures`, and read
 //! the `yields` it wrote.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 #![allow(
@@ -329,11 +329,11 @@ fn btn_asks_by_the_names_the_site_gives_episodes_and_seasons() {
 /// A page lists each title with its old torrents too. One older than the page reaches comes with
 /// the page it belongs to, so no poll stops at it early and none is lost.
 #[test]
-fn an_arcadia_feed_keeps_an_old_torrent_for_its_own_page() {
+fn a_grouped_feed_keeps_an_old_torrent_for_its_own_page() {
     let host = host();
-    let adapter = &shipped()[&AdapterId::new("arcadia")];
-    let read = |case: &str| -> (Value, Value) {
-        let path = folder("arcadia").join(format!("{case}.json"));
+    let read = |id: &str, case: &str| -> (Value, Value) {
+        let adapter = &shipped()[&AdapterId::new(id)];
+        let path = folder(id).join(format!("{case}.json"));
         let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let got = yields(&host, adapter, &fixture);
         (fixture["response"]["state"]["older"].clone(), got)
@@ -344,13 +344,19 @@ fn an_arcadia_feed_keeps_an_old_torrent_for_its_own_page() {
             .map(|one| one["site_id"].as_i64().unwrap())
             .collect()
     };
-    let (_, first) = read("feed");
+    let (_, first) = read("arcadia", "feed");
     assert_eq!(ids(&first["listings"]), [402]);
     assert_eq!(ids(&first["next"]["older"]), [401, 310]);
-    let (older, last) = read("feed-last-page");
+    let (older, last) = read("arcadia", "feed-last-page");
     assert_eq!(older, first["next"]["older"]);
     assert_eq!(ids(&last["listings"]), [401, 390, 310, 120]);
     assert_eq!(last["next"], Value::Null);
+    let (_, first) = read("animebytes", "feed");
+    assert_eq!(ids(&first["listings"]), [4006, 4005]);
+    assert_eq!(ids(&first["next"]["older"]), [4001]);
+    let (older, last) = read("animebytes", "feed-last-page");
+    assert_eq!(older, first["next"]["older"]);
+    assert_eq!(ids(&last["listings"]), [4004, 4001, 3003]);
 }
 
 /// A site answers a path it does not serve with its own web page, so a wrong `url` reads so.
@@ -363,4 +369,165 @@ fn an_arcadia_web_page_reads_as_not_json() {
     let got = yields(&host(), adapter, &fixture);
     let message = got["error"]["message"].as_str().unwrap();
     assert!(message.contains("not JSON"), "{message}");
+}
+
+/// The Site request's `json`, its keys left out.
+fn body(request: &Value, keys: &[&str]) -> Value {
+    let mut body = request["json"].clone();
+    let fields = body.as_object_mut().unwrap();
+    for key in keys {
+        let marker = json!(format!("⟦access:{key}⟧"));
+        assert_eq!(fields.remove(*key), Some(marker), "{key}");
+    }
+    body
+}
+
+fn on(air_date: &str) -> Value {
+    json!({
+        "kind": "show", "name": "Junbip", "ids": { "tvdb_id": 900010 }, "air_date": air_date,
+    })
+}
+
+#[test]
+fn bhd_asks_for_a_film_by_id_and_a_show_by_name() {
+    let ask = |query| asked("bhd", "search_request", query, json!({})).1;
+    let sorted = |mut filter: Value| {
+        let rest = json!({ "action": "search", "sort": "created_at", "order": "desc", "page": 1 });
+        (filter.as_object_mut().unwrap()).extend(rest.as_object().unwrap().clone());
+        filter
+    };
+    let request = ask(film());
+    assert_eq!(
+        request["url"],
+        "https://tracker.example/api/torrents/⟦access:api_key⟧"
+    );
+    assert_eq!(request["json"], sorted(json!({ "imdb_id": "tt0000003" })));
+    let mut unknown = film();
+    unknown["ids"] = json!({});
+    assert_eq!(
+        ask(unknown)["json"],
+        sorted(json!({ "search": "Junbip 2021" }))
+    );
+    assert_eq!(
+        ask(episode())["json"],
+        sorted(json!({ "search": "Junbip S01E07" }))
+    );
+}
+
+#[test]
+fn ptp_asks_for_a_film_by_id_or_by_name_and_year() {
+    let ask = |query| asked("ptp", "search_request", query, json!({}));
+    let asks = |words: &str| {
+        format!(
+            "/torrents.php action=advanced grouping=0 json=noredirect order_by=timeadded \
+             order_way=desc page=1 searchstr={words}"
+        )
+    };
+    let (url, request) = ask(film());
+    assert_eq!(url, asks("tt0000003"));
+    assert_eq!(request["headers"]["ApiUser"], "⟦access:api_user⟧");
+    assert_eq!(request["headers"]["ApiKey"], "⟦access:api_key⟧");
+    let mut unknown = film();
+    unknown["ids"] = json!({});
+    assert_eq!(ask(unknown).0, asks("Junbip year=2021"));
+}
+
+#[test]
+fn hdbits_asks_by_id_with_the_season_and_episode() {
+    let ask = |query| {
+        let (_, request) = asked("hdbits", "search_request", query, json!({}));
+        let mut body = body(&request, &["username", "passkey"]);
+        let fields = body.as_object_mut().unwrap();
+        assert_eq!(fields.remove("limit"), Some(json!(100)));
+        assert_eq!(fields.remove("page"), Some(json!(0)));
+        body
+    };
+    assert_eq!(
+        ask(film()),
+        json!({ "category": [1, 3], "imdb": { "id": 3 } })
+    );
+    assert_eq!(
+        ask(episode()),
+        json!({ "category": [2, 3], "tvdb": { "id": 900010, "season": 1, "episode": 7 } })
+    );
+    assert_eq!(
+        ask(on("2026-12-11")),
+        json!({ "category": [2, 3], "tvdb": { "id": 900010 }, "search": "2026 12 11" })
+    );
+    let mut unknown = episode();
+    unknown["ids"] = json!({});
+    assert_eq!(
+        ask(unknown),
+        json!({ "category": [2, 3], "search": "Junbip S01E07" })
+    );
+}
+
+#[test]
+fn nebulance_asks_by_the_shows_name_and_tag() {
+    let ask = |function, input| asked("nebulance", function, input, json!({})).0;
+    let first = "/api.php action=search age=>0 api_key=⟦access:api_key:pct⟧";
+    assert_eq!(
+        ask("search_request", episode()),
+        format!("{first} per_page=100 release=Junbip S01E07")
+    );
+    // The page after the first is 1, whether the site counts from 0 or from 1.
+    assert_eq!(
+        ask("feed_request", json!({ "next": 1 })),
+        format!("{first} page=1 per_page=100")
+    );
+}
+
+#[test]
+fn animebytes_asks_by_title_alone() {
+    let (url, request) = asked("animebytes", "search_request", episode(), json!({}));
+    let kinds = [
+        "bd_special",
+        "dvd_special",
+        "ona",
+        "ova",
+        "tv_series",
+        "tv_special",
+    ]
+    .map(|kind| format!("anime[{kind}]=1 "))
+    .concat();
+    assert_eq!(
+        url,
+        format!(
+            "/scrape.php {kinds}hentai=0 limit=25 page=1 search_type=title searchstr=Junbip \
+             sort=grouptime torrent_pass=⟦access:passkey:pct⟧ type=anime \
+             username=⟦access:username:pct⟧ way=desc"
+        )
+    );
+    assert_eq!(request["terms"], "Junbip");
+    let (url, _) = asked("animebytes", "search_request", film(), json!({}));
+    assert!(
+        url.starts_with("/scrape.php anime[movie]=1 hentai"),
+        "{url}"
+    );
+}
+
+/// These sites give no count of pages, so a full page is what says there is another.
+#[test]
+fn a_full_page_asks_for_the_next() {
+    for (id, list, full) in [
+        ("hdbits", "data", 100),
+        ("nebulance", "items", 100),
+        ("ptp", "Movies", 50),
+    ] {
+        let adapter = &shipped()[&AdapterId::new(id)];
+        let text = std::fs::read_to_string(folder(id).join("feed.json")).unwrap();
+        let mut fixture: Value = serde_json::from_str(&text).unwrap();
+        let page = fixture["response"]["state"].as_i64().unwrap();
+        let mut answer: Value =
+            serde_json::from_str(fixture["response"]["body"].as_str().unwrap()).unwrap();
+        for (rows, next) in [(full, json!(page + 1)), (full - 1, Value::Null)] {
+            answer[list] = json!(vec![answer[list][0].clone(); rows]);
+            fixture["response"]["body"] = json!(answer.to_string());
+            assert_eq!(
+                yields(&host(), adapter, &fixture)["next"],
+                next,
+                "{id}: {rows}"
+            );
+        }
+    }
 }

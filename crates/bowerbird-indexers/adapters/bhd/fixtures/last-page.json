@@ -1,0 +1,36 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"status_code\": 1, \"page\": 2, \"results\": [{\"id\": 6900, \"name\": \"The Glass Orchard S02E05 1080p WEB-DL DD+5.1 H.264-NOONE\", \"folder_name\": \"The.Glass.Orchard.S02E05.1080p.WEB-DL.DD+5.1.H.264-NOONE\", \"info_hash\": \"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\", \"size\": 9663676416, \"uploaded_by\": \"Anonymous\", \"category\": \"TV\", \"type\": \"1080p\", \"seeders\": 24, \"leechers\": 1, \"times_completed\": 31, \"imdb_id\": \"tt0000043\", \"tmdb_id\": \"900002\", \"bhd_rating\": 0, \"tv_pack\": 0, \"freeleech\": 0, \"bumped_at\": \"2026-12-13 02:00:00\", \"created_at\": \"2026-12-13 01:00:00\", \"url\": \"https://beyond-hd.me/torrents/made-up.6900\", \"download_url\": null}], \"total_pages\": 2, \"total_results\": 101, \"success\": true}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 2,
+    "status": 200,
+    "url": "https://beyond-hd.me/api/torrents/⟦access:api_key⟧"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 9663676416,
+        "category": "TV",
+        "ids": {
+          "imdb_id": "tt0000043",
+          "tmdb_id": 900002,
+          "tvdb_id": null
+        },
+        "info_hash": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "info_url": "https://beyond-hd.me/torrents/made-up.6900",
+        "language": null,
+        "leechers": 1,
+        "link": "https://beyond-hd.me/torrent/download/auto.6900.⟦access:rss_key⟧",
+        "name": "The Glass Orchard S02E05 1080p WEB-DL DD+5.1 H.264-NOONE",
+        "published_at": "2026-12-13T01:00:00Z",
+        "seeders": 24,
+        "site_id": 6900
+      }
+    ],
+    "next": null
+  }
+}

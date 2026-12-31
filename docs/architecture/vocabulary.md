@@ -409,7 +409,7 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Search failure | `SearchFailure`, `engine::search_failure`, `SEARCH_FAILURE_WORDS` (ui) | `failed`, `refused`, `unanswered`, `rate_limited`, `quota_spent`, `unreadable` | Why one search of a tracker failed. |
 | Search terms | `SearchTerms`, `IndexerProtocol::search_terms`, `SiteRequest::terms`, `engine::asked_terms`, `release_spelling` | `terms` | The words or filter a search sends a tracker, served with the releases it brought or its search failure. |
 | Page token | `PageToken`, `FeedPage` | `next` | Where the next feed page starts, as the site said. |
-| Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `changed`, `challenge` | What an adapter throws to say why a page or sign-in failed. |
+| Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `call_limit`, `changed`, `challenge` | What an adapter throws to say why a page or sign-in failed. |
 | Challenge | `bowerbird_http::is_challenge`, `HttpError::Challenge` | `challenge` | A second factor, CAPTCHA or browser check a site puts in front. Bowerbird never answers one. |
 | Parser | `Parser` | `parser` | Reads a release name into fields: `FilmParser`, `ShowParser`. [parser.md](parser.md). |
 | Rule | `RULE_CHAIN` entries | `rule` | Accepts or rejects a release, whatever its profile. |

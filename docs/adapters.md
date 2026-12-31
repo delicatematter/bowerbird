@@ -17,7 +17,7 @@ Call `adapter_contract`. It gives the functions an adapter defines, what each ge
 
 First look in `adapter_list` for one that fits the site: an adapter serves any number of trackers. `adapter_contract` with `{"adapter": "<id>"}` gives that adapter alone: its config item (`item`), its fixtures, its check and the trackers that use it. Step 2 has a whole adapter for a JSON API. To learn from another, read `unit3d` for a larger JSON API, or `torznab` for XML. Add `"text": true` to get either answer as one Markdown document, with the comments of a shipped adapter.
 
-Setup adds six general adapters and one for BTN. [ADD_TRACKER.md](../ADD_TRACKER.md#step-1-does-an-adapter-already-fit) says which site each fits and what it needs.
+Setup adds six general adapters, and one each for AnimeBytes, BHD, BTN, HDBits, Nebulance and PTP. [ADD_TRACKER.md](../ADD_TRACKER.md#step-1-does-an-adapter-already-fit) says which site each fits and what it needs.
 
 ## 2. Write the adapter
 

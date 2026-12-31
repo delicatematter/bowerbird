@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "",
+    "headers": {
+      "content-type": "text/html; charset=UTF-8"
+    },
+    "state": 0,
+    "status": 403,
+    "url": "https://hdbits.org/api/torrents"
+  },
+  "yields": {
+    "failure": "call_limit"
+  }
+}

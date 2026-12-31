@@ -152,7 +152,7 @@ It also closes when a save changes what the tracker calls its site with: its add
 **Revisit if:** a site answers 403 for one release that it holds back, not for a bad key.
 
 ### A 4xx page is an answer
-**Chose:** when `parse` throws nothing typed, or only `site_said`, the page's 4xx decides, as in the table. A 401 or 403 reads as `signed_out`: a form session signs in again once, and a key tracker reads Unauthorized. The adapter's own `signed_out`, `challenge` and `changed` still win. A sign-in step on a page that is not 2xx reads the same way, and there a 401 or 403 is held.
+**Chose:** when `parse` throws nothing typed, or only `site_said`, the page's 4xx decides, as in the table. A 401 or 403 reads as `signed_out`: a form session signs in again once, and a key tracker reads Unauthorized. The adapter's own `signed_out`, `call_limit`, `challenge` and `changed` still win. `call_limit` is for a site that answers its call limit with a 403: the tracker waits as after a 429. A sign-in step on a page that is not 2xx reads the same way, and there a 401 or 403 is held.
 **Over:** trusting `site_said` on any status; asking each adapter to sort 4xx itself.
 **Because:** the shipped adapters throw `site_said` on any status but 200. So a 404 after a site moved read as an outage, which nobody but a person can fix. 408 and 429 are the site asking for patience.
 **Revisit if:** a site answers a 4xx for an outage, such as 404 during maintenance.

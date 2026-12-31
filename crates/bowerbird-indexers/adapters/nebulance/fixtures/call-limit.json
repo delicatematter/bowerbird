@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "",
+    "headers": {
+      "content-type": "text/html; charset=UTF-8"
+    },
+    "state": 0,
+    "status": 429,
+    "url": "https://nebulance.io/api.php?action=search&age=%3E0&api_key=⟦access:api_key:pct⟧&per_page=100"
+  },
+  "yields": {
+    "failure": "site_said"
+  }
+}

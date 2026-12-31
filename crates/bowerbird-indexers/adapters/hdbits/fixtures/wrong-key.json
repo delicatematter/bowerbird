@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"status\": 5, \"message\": \"Auth failed\"}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://hdbits.org/api/torrents"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

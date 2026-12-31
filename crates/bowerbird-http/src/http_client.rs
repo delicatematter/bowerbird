@@ -782,7 +782,7 @@ impl HttpClient {
     }
 
     /// Leaves `key` alone for `wait`, or the default pause.
-    pub(crate) async fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
+    pub async fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
         let paused = self.rate_limiter.pause(key, wait).await;
         tracing::warn!(%paused, "a service asked Bowerbird to slow down");
         paused

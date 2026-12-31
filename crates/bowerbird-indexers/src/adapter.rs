@@ -383,7 +383,12 @@ pub fn validate_adapter(
 /// Starting content, each `adapters/<id>/adapter.yaml`. A start places each once as a Config
 /// item, and from then on it is one like any other.
 pub const SHIPPED: &[(&str, &str)] = &[
+    (
+        "animebytes",
+        include_str!("../adapters/animebytes/adapter.yaml"),
+    ),
     ("arcadia", include_str!("../adapters/arcadia/adapter.yaml")),
+    ("bhd", include_str!("../adapters/bhd/adapter.yaml")),
     ("btn", include_str!("../adapters/btn/adapter.yaml")),
     // Made-up sites, in no shipped build: they hold what every shipped one is held to.
     #[cfg(any(test, feature = "testing"))]
@@ -401,10 +406,16 @@ pub const SHIPPED: &[(&str, &str)] = &[
         "example-token",
         include_str!("../adapters/example-token/adapter.yaml"),
     ),
+    ("hdbits", include_str!("../adapters/hdbits/adapter.yaml")),
+    (
+        "nebulance",
+        include_str!("../adapters/nebulance/adapter.yaml"),
+    ),
     (
         "nexusphp",
         include_str!("../adapters/nexusphp/adapter.yaml"),
     ),
+    ("ptp", include_str!("../adapters/ptp/adapter.yaml")),
     ("rss", include_str!("../adapters/rss/adapter.yaml")),
     (
         "rss-search",

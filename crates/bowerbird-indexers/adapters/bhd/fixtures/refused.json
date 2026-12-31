@@ -1,0 +1,15 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"status_code\": 0, \"success\": false, \"status_message\": \"The search is too short.\"}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 1,
+    "status": 200,
+    "url": "https://beyond-hd.me/api/torrents/⟦access:api_key⟧"
+  },
+  "yields": {
+    "failure": "site_said"
+  }
+}

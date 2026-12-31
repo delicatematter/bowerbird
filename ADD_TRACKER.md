@@ -59,7 +59,7 @@ A tool that fails answers `kind`, `message` and often `hint`. Read the hint firs
 
 ## Step 1. Does an adapter already fit?
 
-Call `adapter_list`. Look at each adapter's `name`, `url` and `variables`. A fresh Bowerbird has six general ones, Torznab, UNIT3D, NexusPHP, Arcadia, RSS Feed and RSS Feed with Search, and each serves every site of its kind. It also has [BTN](#btn). If one for this very site is there, use it and go to [step 4](#step-4-save-it).
+Call `adapter_list`. Look at each adapter's `name`, `url` and `variables`. A fresh Bowerbird has six general ones, Torznab, UNIT3D, NexusPHP, Arcadia, RSS Feed and RSS Feed with Search, and each serves every site of its kind. It also has one each for [AnimeBytes](#animebytes), [BHD](#bhd), [BTN](#btn), [HDBits](#hdbits), [Nebulance](#nebulance) and [PTP](#ptp). If one for this very site is there, use it and go to [step 4](#step-4-save-it).
 
 ### Recognize the kind
 
@@ -111,9 +111,31 @@ UNIT3D and NexusPHP number their categories per site. If a test finds films but 
 
 `"adapter": "arcadia"`, with `api_key` in the same way. The person makes the key in their user settings on the site, with the Torrents scope. `url` is the site's address, without `/api`.
 
+#### AnimeBytes
+
+`"adapter": "animebytes"`, with `username` and `passkey` in the same way: both are secrets. `url` is `https://animebytes.tv/`.
+
+#### BHD
+
+`"adapter": "bhd"`, with `api_key` and `rss_key` in the same way. Both are in the profile's security settings on the site. `url` is `https://beyond-hd.me/`.
+
 #### BTN
 
 `"adapter": "btn"`, with `api_key` in the same way. `url` is `https://api.broadcasthe.net/`. It has shows only, so a `query` for a film is refused.
+
+#### HDBits
+
+`"adapter": "hdbits"`, with `username` and `passkey` in the same way: both are secrets. `url` is `https://hdbits.org/`.
+
+#### Nebulance
+
+`"adapter": "nebulance"`, with `api_key` in the same way. `url` is `https://nebulance.io/`. It has shows only, so a `query` for a film is refused.
+
+#### PTP
+
+`"adapter": "ptp"`, with `api_user` and `api_key` in the same way. Both are in the profile's security settings on the site. `url` is `https://passthepopcorn.me/`. It has films only, so a `query` for a show is refused.
+
+The adapters for AnimeBytes, BHD, HDBits, Nebulance and PTP are written from what is public about each site's API, and have not run against the site yet. If a test fails or gives odd names, sizes or dates, read `indexer_response`, fix the adapter, and please [report it](CONTRIBUTING.md).
 
 #### RSS Feed
 
@@ -421,15 +443,15 @@ All text between must match exactly. `GMT` and `UTC` are plain text: write them 
 
 ### When the site says no
 
-`parse` and `login` throw `signed_out`, `site_said`, `changed` or `challenge`. The right one decides what Bowerbird does next, so choose with care: the contract's `failures` says when to throw each. Give the site's own short words as the message, never a whole page.
+`parse` and `login` throw `signed_out`, `site_said`, `call_limit`, `changed` or `challenge`. The right one decides what Bowerbird does next, so choose with care: the contract's `failures` says when to throw each. Give the site's own short words as the message, never a whole page.
 
 The usual start of `parse`:
 
 1. A redirect (300 to 399) to the sign-in page: `signed_out`.
-2. Status 401 or 403: `signed_out`.
+2. Status 401 or 403: `signed_out`. If the site answers 403 past its call limit: `call_limit`.
 3. Any other status but 200: `site_said("HTTP " + response.status)`. On a 404 Bowerbird itself treats it as `changed`. On a 429 or 503 it waits as long as the site asks.
 4. A 200 page for strangers: `signed_out`.
-5. An error inside a 200 page: read its text, then `signed_out` or `site_said`.
+5. An error inside a 200 page: read its text, then `signed_out`, `call_limit` or `site_said`.
 6. No list, and no "nothing found" notice either: `changed`.
 
 A search that finds nothing is **not** a failure. Return an empty `listings`. Never return an empty list for a page you do not recognize: the tracker would then look healthy and find nothing for months.

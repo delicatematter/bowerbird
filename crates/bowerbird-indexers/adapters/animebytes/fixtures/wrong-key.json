@@ -1,0 +1,19 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "",
+    "headers": {
+      "content-type": "text/html; charset=UTF-8"
+    },
+    "state": {
+      "feed": true,
+      "older": [],
+      "page": 1
+    },
+    "status": 403,
+    "url": "https://animebytes.tv/scrape.php?anime%5Btv_series%5D=1&hentai=0&limit=25&page=1&searchstr=&sort=grouptime&torrent_pass=⟦access:passkey:pct⟧&type=anime&username=⟦access:username:pct⟧&way=desc"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

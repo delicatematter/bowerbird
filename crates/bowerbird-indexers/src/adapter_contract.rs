@@ -483,12 +483,17 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "animebytes",
                 "arcadia",
+                "bhd",
                 "btn",
                 "example-form",
                 "example-key",
                 "example-token",
+                "hdbits",
+                "nebulance",
                 "nexusphp",
+                "ptp",
                 "rss",
                 "rss-search",
                 "torznab",
