@@ -239,6 +239,7 @@
   "tracker: name": "The site's name.",
   "tracker: pages_per_search": "The most pages of results to read per search.",
   "tracker: prowlarr": "The site's number in Prowlarr, if it is reached through one.",
+  "tracker: prowlarr_feed": "The name in Prowlarr of the RSS feed this tracker reads.",
   "tracker: proxy": "An HTTP proxy every call to this site goes through.",
   "tracker: rate_limit": "How often to call this site.",
   "tracker: rate_limit.at_once": "How many calls may go at once after a quiet spell.",

@@ -147,6 +147,7 @@ async fn the_api_key_reaches_the_site_and_nothing_else() {
         &EventBus::default(),
         10,
         Arc::new(|_| Box::pin(async {})),
+        bowerbird_settings::config::no_source(),
     )
     .unwrap();
     let call = |name: &'static str, input: Value| {

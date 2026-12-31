@@ -29,7 +29,7 @@ export function ProwlarrFields() {
 }
 
 /** Takes the connection off, and with it its Trackers. */
-export function ProwlarrBin() {
+export function ProwlarrBin({ onDeleted }: { onDeleted?: () => void }) {
   const saved = useConfigList("tracker");
   const names = useNames();
   const goes = saved.status === "ready" ? (saved.value.kinds[0]?.items ?? []).filter(({ item }) => throughProwlarr(item)).map(({ id }) => names.tracker(id)) : undefined;
@@ -40,6 +40,7 @@ export function ProwlarrBin() {
       what={`${PROWLARR} connection`}
       onDelete={async () => {
         await saveSettings(PROWLARR_REMOVED);
+        onDeleted?.();
         announceChange();
       }}
       text={words && `Also deletes ${words}`}

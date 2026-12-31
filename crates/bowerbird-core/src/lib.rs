@@ -16,6 +16,7 @@ pub mod free_text;
 mod frequency;
 pub mod id;
 mod incomplete;
+pub mod known_site;
 pub mod language;
 pub mod library;
 mod longer;

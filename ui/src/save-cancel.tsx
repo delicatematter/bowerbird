@@ -5,7 +5,7 @@ import { cancelOff } from "./cancel-off";
 import { useHeld } from "./form-hold";
 import { Help } from "./help";
 import type { Off } from "./want-actions";
-import { ADDED_LABEL, ADDING_LABEL, CHECKING_LABEL, DOING_LABEL, DONE_LABEL, NOT_ADDED_LABEL, NOT_DONE_LABEL } from "./words";
+import { ADDED_LABEL, ADDING_LABEL, CHECKING_LABEL, DOING_LABEL, DONE_LABEL, NOT_ADDED_LABEL, NOT_DONE_LABEL, capitalized } from "./words";
 
 /** How long the check of a save that worked stands. */
 const CHECK_MS = 2000;
@@ -69,6 +69,8 @@ export function SaveButton(props: {
   /** It cannot save the change made: its tooltip says why. */
   off?: Off;
   before?: Before;
+  /** What refused the save, where no box says it. */
+  why?: string;
   onSave?: () => Promise<boolean>;
 }) {
   const { submit = "Save", saving, onSave } = props;
@@ -84,7 +86,7 @@ export function SaveButton(props: {
   );
   return (
     <span className="save-asked">
-      {now && typeof now === "object" && (now.ok || !props.idle) && <AskedMark asked={now.ok ? now : { ok: false, reason: isAdd(submit) ? NOT_ADDED_LABEL : NOT_DONE_LABEL[submit] }} done={isAdd(submit) ? ADDED_LABEL : DONE_LABEL[submit]} />}
+      {now && typeof now === "object" && (now.ok || !props.idle) && <AskedMark asked={now.ok ? now : { ok: false, reason: `${isAdd(submit) ? NOT_ADDED_LABEL : NOT_DONE_LABEL[submit]}${props.why ? `. ${capitalized(props.why)}` : ""}` }} done={isAdd(submit) ? ADDED_LABEL : DONE_LABEL[submit]} />}
       {props.off && !props.idle && !doing ? (
         <Help {...props.off} about="" head={<span className="saving-button">{words}</span>} off />
       ) : (
@@ -112,6 +114,8 @@ export function SaveCancel(props: {
   idle?: boolean;
   off?: Off;
   before?: Before;
+  /** What refused the save, where no box says it. */
+  why?: string;
   onSave?: () => Promise<boolean>;
   onCancel: () => void;
   className?: string;
@@ -121,7 +125,7 @@ export function SaveCancel(props: {
   const saving = props.saving ?? own;
   return (
     <div className={`save-cancel${props.className ? ` ${props.className}` : ""}`}>
-      <SaveButton submit={props.submit} saving={saving} disabled={props.disabled} idle={props.idle} off={props.off} before={props.before} onSave={props.onSave} />
+      <SaveButton submit={props.submit} saving={saving} disabled={props.disabled} idle={props.idle} off={props.off} before={props.before} why={props.why} onSave={props.onSave} />
       <button type="button" disabled={cancelOff(!!props.idle, typeof saving.now === "string" ? saving.now : "rest")} onClick={props.onCancel}>
         Cancel
       </button>

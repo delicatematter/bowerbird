@@ -120,6 +120,12 @@ A token also gives a tracker's secrets again when its save lets the tracker reac
 **Not covered:** a person's own save sends the keys to the hosts it adds. Its answer and Activity name them.
 **Revisit if:** agents often stop here for a host the site plainly owns.
 
+### A key can come from Prowlarr
+**Chose:** a value in the `secrets` of `settings_save` and `indexer_test` is the text typed, or `{"prowlarr": 4}`: the key the connected Prowlarr has for its site 4. The server reads it there and treats it as typed from then on. One read serves all keys of a site. A Prowlarr that does not answer refuses the whole call, and no field, because nothing typed is wrong. A Prowlarr not saved yet is given with its `url` and `api_key`.
+**Over:** the key in the answer of `prowlarr_test` or `tracker_list` for the page to send back, which would show it.
+**Because:** a page, a log and an answer hold only the site's number and which keys Prowlarr gives.
+**Not for a token**, unless it gives that Prowlarr's `url` and `api_key`: it could otherwise have a key it never saw sent to an address of its choice.
+
 ### Credentials follow no redirect to another place
 **Chose:** the shared HTTP client follows a redirect only to the same scheme, host and port, or from http to https on the default ports. Any other fails and names where it led. Metadata calls follow the same rule.
 **Over:** reqwest's default policy; a second client for requests without a secret.

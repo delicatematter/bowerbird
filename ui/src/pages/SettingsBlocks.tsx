@@ -20,7 +20,7 @@ import { RULE_KINDS, TAG_MAX_CHARS, addedId, kindSwitched, kindsWord, lacking, l
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, LockedWhy, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
-import { defaults, lastKey, same, withEdit } from "../draft";
+import { defaults, lastKey, same, typedSecrets, withEdit } from "../draft";
 import { nameExample, nameValues } from "../naming";
 import { inShadow } from "../nav";
 import { DraftDialog, DraftPage } from "../form";
@@ -938,7 +938,7 @@ function ConfigRow(props: { kind: string; file: Item; off?: boolean; onEdit: () 
 }
 
 /** Delete for a Config item on disk, in its row; its own page has `RemovePageItem`. */
-export function RemoveItem({ kind, id, name, onDeleted }: { kind: string; id: string; name?: string; onDeleted?: () => void }) {
+export function RemoveItem({ kind, id, name, text, onDeleted }: { kind: string; id: string; name?: string; /** What else goes. */ text?: ReactNode; onDeleted?: () => void }) {
   return (
     <BinButton
       what={`${configKindOne(kind) ?? kind} ${name ?? id}`}
@@ -946,6 +946,7 @@ export function RemoveItem({ kind, id, name, onDeleted }: { kind: string; id: st
         await saveSettings({ config: [{ kind, id, item: null }] });
         onDeleted?.();
       }}
+      text={text}
     />
   );
 }
@@ -1031,7 +1032,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   };
   const failed = list.status === "failed" ? list.error : schema.status === "failed" ? schema.error : undefined;
   // An early return: every hook must stay above it.
-  if (back && !adding && list.status === "ready" && !file) return <NotFound />;
+  if (back && !adding && list.status === "ready" && !file && !draft.items[`${kind}/${id}`]) return <NotFound />;
   const body = failed ? (
     <ErrorBox error={failed} />
   ) : !fields || list.status !== "ready" ? (
@@ -1075,7 +1076,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
           ? async (shown) => {
               if (!(await draft.check())) return "refused";
               shown();
-              return preview.ask({ list_id: id, list: list_item as List, secrets: draft.secrets }, submit);
+              return preview.ask({ list_id: id, list: list_item as List, secrets: typedSecrets(draft.secrets) }, submit);
             }
           : undefined
       }

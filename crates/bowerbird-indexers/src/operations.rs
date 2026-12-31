@@ -11,7 +11,8 @@ use bowerbird_core::{
 };
 use bowerbird_core::{ConfigKind, SeedingRule};
 use bowerbird_http::{RateLimit, RateLimitKey};
-use bowerbird_secrets::{Plaintext, SecretName};
+use bowerbird_secrets::SecretName;
+use bowerbird_settings::config::{GivenSecret, NO_KEY_THERE, SecretSource, read_given};
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,7 @@ use crate::adapter::{Adapter, SignIn, shipped};
 use crate::adapter_check::{AdapterCheck, ListedCheck};
 use crate::adapter_contract::{AdapterContract, ShippedAdapter, shipped_adapters};
 use crate::adapter_fixture::{AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove};
+use crate::direct_site::{self, DirectSite};
 use crate::indexers::Indexers;
 use crate::listing::{Checked, ListingReport};
 use crate::prowlarr::{self, SiteNotUsed};
@@ -40,6 +42,7 @@ pub fn register(
     bus: &EventBus,
     feed_pages: u32,
     worked: TrackerWorkedOf,
+    source: SecretSource,
 ) -> Result<(), RegistryError> {
     registry.register(AdapterContract {
         indexers: Arc::clone(indexers),
@@ -51,6 +54,7 @@ pub fn register(
     registry.register(IndexerTest {
         indexers: Arc::clone(indexers),
         worked,
+        source,
     })?;
     registry.register(IndexerResponse {
         indexers: Arc::clone(indexers),
@@ -80,7 +84,7 @@ pub fn register(
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TrackerListOutput {
     pub trackers: Vec<ListedTracker>,
-    /// The sites switched on in the connected Prowlarr that cannot be trackers, and why.
+    /// The sites switched on in the connected Prowlarr that are no trackers, and why.
     pub left_out: Vec<SiteNotUsed>,
 }
 
@@ -149,6 +153,10 @@ pub struct ListedTracker {
     pub refused_until: Option<String>,
     /// The rule Bowerbird follows: its own, else unmanaged.
     pub remove_seeded: SeedingRule,
+    /// Only for one reached through Prowlarr that an adapter can read without it. To do so, save
+    /// the tracker with these, its keys and no `prowlarr`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direct: Option<DirectSite>,
 }
 
 /// A daily quota as it stands today.
@@ -183,8 +191,13 @@ impl Operation for TrackerList {
 
     async fn call(&self, _: CallContext, _: NoInput) -> Result<TrackerListOutput, OperationError> {
         let http = self.indexers.http();
+        let store = self.indexers.store();
+        let items = self.indexers.items();
+        let mut direct = direct_site::kept(store).await?;
+        let name = |id: &IndexerId, item: &Tracker| self.indexers.name(id, item);
+        let left_out = prowlarr::left_out(store, &direct, &items, name).await?;
         let mut trackers = Vec::new();
-        for (id, item) in self.indexers.items().iter() {
+        for (id, item) in items.iter() {
             let key = RateLimitKey::Indexer(id.clone());
             let kept_for_feed = if item.check_new_releases {
                 http.kept_for_feed(&key).await
@@ -212,11 +225,13 @@ impl Operation for TrackerList {
                 standing: Standing::from(&detail),
                 sign_in_hold,
                 remove_seeded: item.seeding_rule(),
+                direct: (item.prowlarr)
+                    .and_then(|site| direct.remove(&site))
+                    // With a tracker of its own beside this one, the site has nothing to move.
+                    .filter(|site| site.tracker.as_str() == id.as_str())
+                    .map(|site| site.direct),
             });
         }
-        let left_out = (self.indexers.store())
-            .call(|connection| prowlarr::left_out(connection))
-            .await?;
         Ok(TrackerListOutput { trackers, left_out })
     }
 }
@@ -304,9 +319,9 @@ pub struct IndexerTestInput {
     /// Unsaved, for `indexer_id`.
     #[serde(default)]
     pub tracker: Option<Tracker>,
-    /// Values for this call alone, by the secret's name in `tracker`; never saved.
+    /// For this call alone, by the secret's name in `tracker`.
     #[serde(default)]
-    pub secrets: BTreeMap<SecretName, Plaintext>,
+    pub secrets: BTreeMap<SecretName, GivenSecret>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -326,6 +341,7 @@ pub struct IndexerTestOutput {
 pub struct IndexerTest {
     indexers: Arc<Indexers>,
     worked: TrackerWorkedOf,
+    source: SecretSource,
 }
 
 impl Operation for IndexerTest {
@@ -347,7 +363,7 @@ impl Operation for IndexerTest {
 
     async fn call(
         &self,
-        _context: CallContext,
+        context: CallContext,
         input: IndexerTestInput,
     ) -> Result<IndexerTestOutput, OperationError> {
         let IndexerTestInput {
@@ -371,6 +387,18 @@ impl Operation for IndexerTest {
                 "a live call takes one of query (a search), feed: true (the first feed page) and look (a page to read)",
             ));
         }
+        let refused = |errors| IndexerTestOutput {
+            releases: Vec::new(),
+            dropped: Dropped::new(),
+            listings: Vec::new(),
+            errors,
+        };
+        let (secrets, without) = read_given(&self.source, &context.caller, secrets).await?;
+        if !without.is_empty() {
+            let errors = (without.iter())
+                .map(|name| ValidationError::new(format!("secrets.{name}"), NO_KEY_THERE));
+            return Ok(refused(errors.collect()));
+        }
         if look.is_some()
             && adapter.is_none()
             && let Some(tracker) = &unsaved
@@ -385,14 +413,7 @@ impl Operation for IndexerTest {
         let built = if is_unsaved || !secrets.is_empty() {
             match (self.indexers).unsaved(&indexer_id, unsaved, adapter, secrets)? {
                 Ok(built) => built,
-                Err(errors) => {
-                    return Ok(IndexerTestOutput {
-                        releases: Vec::new(),
-                        dropped: Dropped::new(),
-                        listings: Vec::new(),
-                        errors,
-                    });
-                }
+                Err(errors) => return Ok(refused(errors)),
             }
         } else {
             let saved = self.indexers.get(&indexer_id).ok_or_else(|| {

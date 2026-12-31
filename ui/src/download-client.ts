@@ -1,7 +1,7 @@
 // Which download client is chosen. Kept apart from the pages so node --test can import it.
 import { at } from "./tree.ts";
 import type { SettingsDraft } from "./draft.ts";
-import type { ClientLeft, DownloadClientKind } from "./types";
+import type { ClientLeft, DownloadClientKind, GivenSecret } from "./types";
 import type { Confirm } from "./confirm";
 
 export const CLIENT_KEY = "downloads.client";
@@ -21,7 +21,7 @@ export function clientIn(values: unknown, edits: Record<string, unknown> = {}): 
 export const isClientKey = (key: string) => key === CLIENT_KEY || isClient(key.split(".")[0] ?? "");
 
 /** The edits without what was typed for a client that is not the one picked. `saved`: the settings as saved. */
-export const pickedOnly = (saved: unknown) => (settings: SettingsDraft, secrets: Record<string, string>) => {
+export const pickedOnly = (saved: unknown) => (settings: SettingsDraft, secrets: Record<string, GivenSecret>) => {
   const picked = clientIn(saved, settings);
   const others = Object.keys(CLIENT_NAMES).filter((kind) => kind !== picked);
   const secretsOf = (kind: string) => ["password", "api_key"].map((name) => `${kind}.${name}`).map((key) => settings[key] ?? at(saved, key) ?? key);

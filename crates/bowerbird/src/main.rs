@@ -490,13 +490,6 @@ fn app(
             &profiles,
         )
     });
-    bowerbird_indexers::register(
-        &mut registry,
-        &tested,
-        &bus,
-        feed_pages,
-        engine.tracker_worked_of(),
-    )?;
     let served = engine.served();
     bowerbird_metadata::register(
         &mut registry,
@@ -559,6 +552,14 @@ fn app(
         store.clone(),
     );
     bowerbird_indexers::prowlarr::register(&mut registry, &prowlarr)?;
+    bowerbird_indexers::register(
+        &mut registry,
+        &tested,
+        &bus,
+        feed_pages,
+        engine.tracker_worked_of(),
+        prowlarr.secret_source(),
+    )?;
     let list_readers = bowerbird_lists::Readers::new(http.clone(), list_addresses);
     importer.bring_lists(&config, &secrets, &list_readers, &compare_saved);
     importer.name_trackers(Arc::clone(&indexers));
@@ -673,11 +674,12 @@ fn app(
             password_sign_in::joint_check(auth.clone()),
             custom_certificate::joint_check(),
             naming_save::joint_check(),
-            schedule_work::prowlarr_saved(prowlarr, schedules.clone()),
+            schedule_work::prowlarr_saved(prowlarr.clone(), schedules.clone()),
             schedule_work::list_saved(lists, store.clone(), schedules.clone()),
             client_test::joint_check(http.clone(), secrets.clone()),
             client_switch::joint_check(engine.clone(), http.clone(), secrets.clone()),
         ],
+        prowlarr.secret_source(),
     )?;
     let config_pointers = config.config_schema_pointers();
     let save_path_overlap = save_path_overlap::SavePathOverlap {

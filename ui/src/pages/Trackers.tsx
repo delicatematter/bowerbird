@@ -13,7 +13,7 @@ import { Named, namesOf, useAdapterList, useTrackerList, type Names } from "../t
 import { type Tone } from "../states";
 import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedTracker } from "../types";
 import {
-  SITE_LEFT_OUT,
+  siteLeftOut,
   NOT_YET,
   holdWords,
   seedingWords,
@@ -37,6 +37,13 @@ export const NEW_TRACKER = "new";
 export const ADAPTERS_LIST = "/settings/trackers#adapters";
 
 export const trackerPage = (id?: string) => `${TRACKERS}/${encodeURIComponent(id ?? NEW_TRACKER)}`;
+
+const DIRECT = "direct";
+/** A Tracker's page, opened with its site filled in to be read without Prowlarr. */
+const directPage = (id: string) => `${trackerPage(id)}?${DIRECT}`;
+export const opensDirect = (query: URLSearchParams) => query.has(DIRECT);
+/** The button that has Bowerbird read a site itself. */
+export const MOVE_HERE = "Move to Bowerbird";
 
 /** A Tracker item's `enabled`: absent is on. */
 export const switchedOn = (item: unknown) => at(item, "enabled") !== false;
@@ -69,6 +76,10 @@ export function Trackers() {
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => feeds.value.feeds.find((f) => f.indexer_id === id);
+  const movesHere = (id: string) => {
+    const direct = listedOf(id)?.direct;
+    return adapterList.value.adapters.some((adapter) => adapter.id === direct?.adapter);
+  };
   return (
     <section>
       <TrackersHead />
@@ -80,7 +91,7 @@ export function Trackers() {
             <TableRow rowStyle="head">
               <th>Name</th>
               <th>State</th>
-              <th>Adapter</th>
+              {saved.some(({ id }) => movesHere(id)) ? <Th tip="tracker.move">Adapter</Th> : <th>Adapter</th>}
               <Th tip="column.seeding">Seeding</Th>
               <Th tip="column.feed">Feed</Th>
               <th>Enabled</th>
@@ -88,13 +99,13 @@ export function Trackers() {
           </thead>
           <tbody>
             {saved.map((file) => (
-              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} names={names} />
+              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} names={names} movesHere={movesHere(file.id)} />
             ))}
-            {left_out.map(({ name, left_out }) => (
+            {left_out.map(({ name, left_out, tracker }) => (
               <TableRow rowStyle="off" key={`${left_out} ${name}`}>
                 <td className="row-name">{name}</td>
                 <td data-label="State">
-                  <span className="tag type-small tone-bad">{SITE_LEFT_OUT[left_out]}</span>
+                  <span className="tag type-small tone-bad">{siteLeftOut(left_out, tracker)}</span>
                 </td>
                 <td data-label="Adapter">{PROWLARR}</td>
                 <td />
@@ -109,8 +120,9 @@ export function Trackers() {
   );
 }
 
-function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; names: Names }) {
-  const { file, listed, feed, names } = props;
+/** `movesHere`: an Adapter here reads its site without Prowlarr. */
+function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; names: Names; movesHere: boolean }) {
+  const { file, listed, feed, names, movesHere } = props;
   const to = trackerPage(file.id);
   const feedOn = at(file.item, "check_new_releases") !== false;
   // Not running, its switch is faded: on in its file, but nothing to call.
@@ -126,7 +138,14 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
         <StateWord file={file} listed={listed} feed={feed} held />
       </td>
       <td data-label="Adapter">
-        <AdapterOf item={file.item} names={names} />
+        <span className="adapter-pick">
+          <AdapterOf item={file.item} names={names} />
+          {movesHere && (
+            <ButtonSecondary label={`${MOVE_HERE}: ${names.tracker(file.id)}`} onClick={() => navigate(directPage(file.id))}>
+              {MOVE_HERE}
+            </ButtonSecondary>
+          )}
+        </span>
       </td>
       <td data-label="Seeding">{listed && seedingWords(listed.remove_seeded)}</td>
       {/* Its last poll, not on or off: beside the Enabled tick, a plain "on" read as a second one. */}

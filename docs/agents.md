@@ -341,7 +341,7 @@ A new tracker with its feed on starts one search of everything missing. A stored
 | A list that is on | It is read at once. Each film and show that is new on it becomes wanted. Call `list_preview` first. |
 | An automation | It runs from then on when its trigger fires. No title changes at the save. Call `automation_check` first. |
 | A media path taken out of the library item | Its files stay on disk and in the library, but are no longer scanned |
-| The Prowlarr connection deleted | Its trackers and their keys are deleted |
+| The Prowlarr connection deleted | The trackers that come through it and their keys are deleted |
 | A config item set to null | The item is deleted, and so are secrets only it named |
 | `server.mode`, `server.public_url`, `auth.provider` and each provider's settings | A restart about 3 seconds later. Call `system_info` until `started_at` changes. |
 

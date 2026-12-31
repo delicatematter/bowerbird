@@ -579,7 +579,8 @@ async fn a_restart_keeps_what_an_import_waits_for() {
         "client": {"kind": "qbittorrent", "url": "http://qbittorrent:8080", "username": "someone", "from": ["radarr"]},
         "prowlarr": null,
         "trackers": [{"name": "Quay", "url": "https://quay.example", "path": "api",
-            "has_key": true, "from": ["radarr"]}],
+            "has_key": true, "here": false, "from": ["radarr"]}],
+        "direct": [],
         "left_out": [{"name": "Harbor", "left_out": "kind", "from": ["radarr"]}],
     });
     assert_eq!(waits["offers"], offers);

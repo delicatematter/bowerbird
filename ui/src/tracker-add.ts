@@ -1,6 +1,6 @@
 // Imports only what `node --test` resolves without a bundler.
 import SECTIONS from "./tracker-sections.json" with { type: "json" };
-import type { Field, ListedAdapter, Variable } from "./types";
+import type { DirectSite, Field, GivenSecret, InProwlarr, ListedAdapter, Variable } from "./types";
 
 type Values = Record<string, unknown>;
 
@@ -57,6 +57,9 @@ const isKeyless = (variable: Variable) => variable.secret && !!variable.optional
 export const variableValue = (key: string, value: unknown, variables: Variable[]) =>
   (value === "" || value === null) && (key.startsWith(PLAIN) || variables.some((variable) => variable.optional && variable.name === key && !(value === "" && isKeyless(variable)))) ? undefined : value;
 
+/** The Secrets a new Tracker is asked for. */
+export const askedKeys = (variables: Variable[]) => variables.filter((variable) => variable.secret && (!variable.optional || isKeyless(variable)));
+
 const needed = (variables: Variable[]) => variables.filter((variable) => variable.secret && !variable.optional);
 
 /** A named Adapter as a new Tracker: its address if it has one, and each Secret it needs to fill in. */
@@ -87,6 +90,25 @@ export function switchedAdapter(item: unknown, adapter: ListedAdapter, saved?: u
   };
 }
 
+/**
+ * `held` as a Tracker that reads its site without Prowlarr: `adapter`, at its own address if it has one, and what is known of the site, each key left to
+ * type, and the rest as it was. A feed keeps its name in Prowlarr, as a site can have many.
+ */
+export function directTracker(held: unknown, adapter: ListedAdapter, { url, variables }: DirectSite): unknown {
+  const own = Object.entries(valuesOf(held)).filter(([key]) => OWN_KEYS.includes(key) && key !== "prowlarr" && key !== "variables");
+  const asked = adapter.variables.filter(isKeyless).map(({ name }) => [name, ""]);
+  const feed = adapter.id === "rss" && { prowlarr_feed: valuesOf(held).name };
+  return { ...Object.fromEntries(own), ...(newTracker(adapter) as object), ...Object.fromEntries(asked), url: adapter.url ?? url, ...(variables && { variables }), ...feed };
+}
+
+/** `directTracker` as the Tracker `id`, with each key Prowlarr has for its site, `from`, taken from there. */
+export function directDraft(id: string, held: unknown, adapter: ListedAdapter, direct: DirectSite, from: InProwlarr | undefined): { item: unknown; secrets: Record<string, GivenSecret> } {
+  const item = directTracker(held, adapter, direct) as object;
+  if (!from) return { item, secrets: {} };
+  const taken = adapter.variables.filter(({ name, secret }) => secret && direct.keys?.includes(name)).map(({ name }) => [name, `${under(id)}${name}`]);
+  return { item: { ...item, ...Object.fromEntries(taken) }, secrets: Object.fromEntries(taken.map(([, name]) => [name, from])) };
+}
+
 /** The Trackers `names` holds a Secret for. A removed one leaves its own, which a new site must not be sent. */
 export const idsWithSecrets = (names: string[]) => names.flatMap((name) => /^tracker\.([^.]+)\./.exec(name)?.[1] ?? []);
 
@@ -107,7 +129,7 @@ export function newTrackerId(name: unknown, adapter: string, taken: string[]): s
 }
 
 /** Of the typed `secrets`, those `item` names: `indexer_test` refuses any other. */
-export const secretsOf = (item: unknown, secrets: Record<string, string>) => {
+export const secretsOf = (item: unknown, secrets: Record<string, GivenSecret>) => {
   const named = Object.values(valuesOf(item));
   return Object.fromEntries(Object.entries(secrets).filter(([name]) => named.includes(name)));
 };
@@ -119,7 +141,7 @@ export const renamedTracker = (item: unknown, from: string, to: string): unknown
   Object.fromEntries(Object.entries(valuesOf(item)).map(([key, value]) => [key, value === `${under(from)}${key}` ? `${under(to)}${key}` : value]));
 
 /** The typed Secrets of the Tracker `from`: each name, its name under `to`, and its value. */
-export const renamedSecrets = (secrets: Record<string, string>, from: string, to: string) =>
+export const renamedSecrets = (secrets: Record<string, GivenSecret>, from: string, to: string) =>
   Object.entries(secrets)
     .filter(([name]) => name.startsWith(under(from)))
     .map(([name, value]) => ({ from: name, to: under(to) + name.slice(under(from).length), value }));

@@ -33,3 +33,10 @@ CREATE TABLE IF NOT EXISTS prowlarr_left_out (
     site TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
+
+-- Each site of the connected Prowlarr that a shipped Adapter reads without it and that has a
+-- Tracker, by its number there. `body` is its `KeptSite`.
+CREATE TABLE IF NOT EXISTS prowlarr_direct_site (
+    site TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;

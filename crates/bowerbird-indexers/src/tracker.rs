@@ -102,6 +102,13 @@ pub struct Tracker {
     /// `api_key` as Prowlarr has them. Once Prowlarr has no such site, the tracker goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prowlarr: Option<u32>,
+    /// The name in Prowlarr of the RSS feed this tracker reads.
+    ///
+    /// Bowerbird sets it, so Prowlarr does not bring the same feed in again once this tracker has
+    /// another name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(example = "Example Films")]
+    pub prowlarr_feed: Option<String>,
     /// Every other key: the secret of each secret variable of its adapter.
     #[serde(flatten)]
     pub access: BTreeMap<String, SecretName>,
@@ -156,7 +163,7 @@ fn strict() -> CrossSeedMatch {
 }
 
 /// The keys no Adapter may name a variable.
-pub(crate) const OWN_KEYS: [&str; 16] = [
+pub(crate) const OWN_KEYS: [&str; 17] = [
     "enabled",
     "url",
     "proxy",
@@ -173,6 +180,7 @@ pub(crate) const OWN_KEYS: [&str; 16] = [
     "film_points",
     "show_points",
     "prowlarr",
+    "prowlarr_feed",
 ];
 
 impl Tracker {

@@ -95,7 +95,7 @@ A site with none of these signs most likely runs its own software. If it has an 
 }
 ```
 
-`url` is the Torznab address up to its last part, and `path` is that last part. For a person's Prowlarr, set `prowlarr.url` and `prowlarr.api_key` instead, with Prowlarr's redirect option off. All its sites then become trackers. For Jackett it is `<address>/api/v2.0/indexers/<name>/results/torznab/`. If the site wants the key in a header, name the header in `key_header`.
+`url` is the Torznab address up to its last part, and `path` is that last part. For a person's Prowlarr, set `prowlarr.url` and `prowlarr.api_key` instead, with Prowlarr's redirect option off. All its sites then become trackers. One with `direct` in `tracker_list` can be read without Prowlarr: save it with its `adapter`, `url` and `variables`, its keys and no `prowlarr`. Its `keys` are for a person on the page: give each value yourself. For Jackett it is `<address>/api/v2.0/indexers/<name>/results/torznab/`. If the site wants the key in a header, name the header in `key_header`.
 
 #### UNIT3D
 

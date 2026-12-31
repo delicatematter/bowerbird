@@ -130,6 +130,7 @@ export const HINTS: Record<string, string> = {
   "tracker.search_for.tags": "Tags come from metadata, your Sonarr or Radarr import, or you. They are checked before each search: a film or show needs all of these.",
 
   "tracker.prowlarr": "Its name, address and key follow Prowlarr.",
+  "tracker.move": "Once saved, Bowerbird asks the site itself, not Prowlarr.",
   "tracker.prowlarr.remove_seeded": "Prowlarr does not say how long this site asks you to seed.",
 
   // An Adapter
@@ -161,6 +162,7 @@ export const HINTS: Record<string, string> = {
   "import.list_folder": "An automation on the list places its titles.",
   "import.locked": "Not monitored there: the file is never upgraded.",
   "setup.skip": "Goes on with only what is saved.",
+  "setup.form_used": "First connect or cancel the tracker in the form below.",
   "setup.trackers": "The sites Bowerbird finds releases on.",
   "import.leave_out": "The import goes on without these files.",
   "setup.unseen": "Radarr and Sonarr keep these at another path than here.",

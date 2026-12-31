@@ -8,8 +8,9 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use bowerbird_core::words::UNAUTHORIZED;
-use bowerbird_core::{CallContext, Caller, id::UserId};
+use bowerbird_core::{CallContext, Caller, id::TokenId, id::UserId};
 use bowerbird_http::testing::{Answer, Call, replay};
+use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use serde_json::{Value, json};
 
 use crate::App;
@@ -295,6 +296,7 @@ async fn trackers_follow_the_prowlarr_connected() {
         let run = sync(&app).await;
         assert_eq!(run["failed"], true, "{run}");
         assert!(run["outcome"].as_str().unwrap().contains(said), "{run}");
+        assert_eq!(test().await["prowlarr"], "down", "{said}");
         assert_eq!(trackers(&app).await, ["Harbor", "Lantern"]);
     }
     prowlarr.lock().unwrap().broken = None;
@@ -317,6 +319,10 @@ async fn trackers_follow_the_prowlarr_connected() {
     let mut news = indexer(4, "News");
     news["protocol"] = json!("usenet");
     prowlarr.lock().unwrap().indexers = json!([indexer(2, "Lantern"), indexer(3, "Quay"), news]);
+    // Setup names each site before it comes in, and why one does not.
+    let other = |name: &str, why: Value| json!({"name": name, "url": null, "left_out": why});
+    let others = json!([other("Quay", Value::Null), other("News", json!("usenet"))]);
+    assert_eq!(test().await["others"], others);
     let run = sync(&app).await;
     assert_eq!(run["outcome"], "2 trackers, 1 added, 1 removed", "{run}");
     assert_eq!(trackers(&app).await, ["Lantern", "Quay"]);
@@ -356,4 +362,437 @@ async fn trackers_follow_the_prowlarr_connected() {
     assert_eq!(left_out().await, json!([]));
     assert_eq!(trackers(&app).await, Vec::<String>::new());
     assert_eq!(secrets().await, Vec::<String>::new());
+}
+
+/// Off Prowlarr site by site: the Tracker is offered its own Adapter, keeps its id and what the
+/// person set, takes the key Prowlarr has, and stays when Prowlarr goes.
+#[tokio::test]
+async fn a_tracker_imported_from_prowlarr_reads_its_site_without_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, prowlarr) = stand_in(dir.path()).await;
+    let app = crate::app_offline(dir.path());
+    let mut harbor = indexer(1, "Harbor");
+    harbor["implementation"] = json!("Cardigann");
+    harbor["indexerUrls"] = json!(["https://harbor.example/"]);
+    harbor["fields"] = json!([{"name": "apikey", "value": "made-up-site-key"}]);
+    harbor["capabilities"]["categories"] = json!([{"id": 2000}, {"id": 5000},
+        {"id": 100_001, "name": "Movie"}, {"id": 100_002, "name": "TV Show"}, {"id": 100_006, "name": "Anime"}]);
+    prowlarr.lock().unwrap().indexers = json!([harbor, indexer(2, "Lantern")]);
+    let direct = json!({"adapter": "unit3d", "url": "https://harbor.example/",
+        "variables": {"film_categories": "1", "show_categories": "2,6"}, "keys": ["api_key"]});
+
+    let typed = json!({"url": url, "api_key": KEY});
+    let tested = call(&app, "prowlarr_test", typed).await;
+    let named = json!([{"prowlarr": 1, "name": "Harbor", "search_for": [], "direct": direct}]);
+    assert_eq!(tested["direct"], named);
+    assert!(!tested.to_string().contains("made-up-site-key"));
+
+    save(&app, connection(&url, KEY)).await;
+    synced(&app).await;
+    let listed = call(&app, "tracker_list", json!({})).await;
+    let offered = |id: &str| {
+        let trackers = listed["trackers"].as_array().unwrap();
+        trackers.iter().find(|t| t["id"] == id).unwrap()["direct"].clone()
+    };
+    assert_eq!(offered("harbor"), direct);
+    assert_eq!(offered("lantern"), Value::Null);
+
+    let items = call(&app, "config_list", json!({"kind": "tracker"})).await;
+    let items = items["kinds"][0]["items"].as_array().unwrap();
+    let was = items.iter().find(|i| i["id"] == "harbor").unwrap()["item"].clone();
+    let mut item = was.clone();
+    item.as_object_mut().unwrap().remove("prowlarr");
+    for key in ["adapter", "url", "variables"] {
+        item[key] = direct[key].clone();
+    }
+    item["film_points"] = json!(7);
+    item["rss_key"] = json!("tracker.harbor.rss_key");
+    let import = |key: Value| {
+        json!({
+            "config": [{"kind": "tracker", "id": "harbor", "item": item, "was": was}],
+            "secrets": {"tracker.harbor.api_key": key, "tracker.harbor.rss_key": "made-up-rss-key"},
+        })
+    };
+    let user = UserId::generate();
+    let person = Caller::User(user.clone());
+    let agent = Caller::Token {
+        user,
+        token: TokenId::generate(),
+        scopes: bowerbird_core::TokenScope::ALL.iter().copied().collect(),
+    };
+    for (case, caller, key, said) in [
+        ("a token", &agent, json!({"prowlarr": 1}), "only a person"),
+        (
+            "the stored key elsewhere",
+            &person,
+            json!({"prowlarr": 1, "url": url}),
+            "together",
+        ),
+        (
+            "another Prowlarr",
+            &person,
+            json!({"prowlarr": 1, "url": url, "api_key": "other"}),
+            "Prowlarr: Unauthorized",
+        ),
+    ] {
+        let context = CallContext {
+            caller: caller.clone(),
+        };
+        let refused = app
+            .registry
+            .call(context, "settings_save", import(key))
+            .await;
+        let message = refused.unwrap_err().message;
+        assert!(message.contains(said), "{case}: {message}");
+    }
+    // Without its name, the reason would read as the site's.
+    prowlarr.lock().unwrap().broken = Some(StatusCode::BAD_GATEWAY);
+    let context = CallContext {
+        caller: person.clone(),
+    };
+    let down = import(json!({"prowlarr": 1}));
+    let refused = app.registry.call(context, "settings_save", down).await;
+    let message = refused.unwrap_err().message;
+    assert!(message.starts_with("Prowlarr: "), "{message}");
+    prowlarr.lock().unwrap().broken = None;
+    let without = call(&app, "settings_save", import(json!({"prowlarr": 2}))).await;
+    let errors = without["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 1, "{without}");
+    assert_eq!(
+        (&errors[0]["id"], &errors[0]["field"]),
+        (&json!("harbor"), &json!("api_key"))
+    );
+    let saved = call(&app, "settings_save", import(json!({"prowlarr": 1}))).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    assert!(!saved.to_string().contains("made-up-site-key"), "{saved}");
+    let name = SecretName::try_new("tracker.harbor.api_key").unwrap();
+    let folders = crate::Folders::under(dir.path());
+    let secrets = Secrets::open(&folders.key, &folders.secrets).unwrap();
+    let sealed = secrets.peek(&name).unwrap();
+    assert!(sealed == Plaintext::new("made-up-site-key".to_owned()));
+    assert_eq!(sync(&app).await["outcome"], "1 tracker");
+    let held = async || {
+        let items = call(&app, "config_list", json!({"kind": "tracker"})).await;
+        let items = items["kinds"][0]["items"].as_array().unwrap().clone();
+        items
+            .into_iter()
+            .map(|i| (i["id"].clone(), i["item"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let after = held().await;
+    assert_eq!(after.len(), 2, "{after:?}");
+    assert!(
+        after.contains(&(json!("harbor"), item.clone())),
+        "{after:?}"
+    );
+
+    let gone = json!({"values": {"prowlarr.url": null, "prowlarr.api_key": null}});
+    save(&app, gone).await;
+    synced(&app).await;
+    assert_eq!(held().await, [(json!("harbor"), item)]);
+}
+
+/// A site of a Prowlarr whose sites share hosts: how it is read there, its address, and its name.
+const SHARED: [(&str, &str, &str); 8] = [
+    ("Cardigann", "https://harbor.example/", "Harbor"),
+    ("Cardigann", "https://cedar.harbor.example/", "Cedar"),
+    ("Cardigann", "https://lantern.example/", "Lantern"),
+    (
+        "TorrentRssIndexer",
+        "https://harbor.example/rss?films",
+        "Films feed",
+    ),
+    (
+        "TorrentRssIndexer",
+        "https://harbor.example/rss?shows",
+        "Shows feed",
+    ),
+    ("Torznab", "http://quay.example:9117/skiff", "Skiff"),
+    ("Torznab", "http://quay.example:9117/heron", "Heron"),
+    ("Cardigann", "https://nexusphp.example/", "Buoy"),
+];
+
+fn shared() -> Value {
+    let of = |((implementation, url, name), number): (&(&str, &str, &str), u32)| {
+        let mut one = indexer(number, name);
+        one["implementation"] = json!(implementation);
+        one["fields"] = json!([{"name": "baseUrl", "value": url}]);
+        one
+    };
+    SHARED.iter().zip(1..).map(of).collect()
+}
+
+/// A Tracker `id` on `adapter`, with its Secrets, as the page saves it.
+fn own(id: &str, adapter: &str, name: &str, url: &str) -> (String, Value, Value) {
+    let (mut item, mut secrets) = (
+        json!({"adapter": adapter, "name": name, "url": url}),
+        json!({}),
+    );
+    let keys: &[&str] = match adapter {
+        "unit3d" => &["api_key", "rss_key"],
+        "nexusphp" => &["api_key", "passkey"],
+        "rss" => &["feed", "key"],
+        _ => &["api_key"],
+    };
+    for key in keys {
+        let secret = format!("tracker.{id}.{key}");
+        item[key] = json!(secret);
+        secrets[secret] = json!("made-up");
+    }
+    (id.to_owned(), item, secrets)
+}
+
+/// What setup lists is what the next reading adds, and one move ends with the same Trackers in
+/// setup and in Settings, through each later step.
+#[tokio::test]
+async fn what_is_listed_from_prowlarr_is_what_comes_in() {
+    const BESIDE: &str = "a site at another address of it";
+    type Tracker = (String, Value, Value);
+    let feed = |id: &str, name: &str, of: Option<&str>, address: &str| -> Tracker {
+        let mut own = own(id, "rss", name, "https://harbor.example/");
+        if let Some(of) = of {
+            own.1["prowlarr_feed"] = json!(of);
+        }
+        own.2[format!("tracker.{id}.feed")] = json!(address);
+        own
+    };
+    let harbor = || own("harbor", "unit3d", "Harbor", "https://harbor.example/");
+    let skiff = |url: &str| own("skiff", "torznab", "Skiff", url);
+    // `moved`: the Trackers are moves, which Settings can do too, and not from Radarr or Sonarr.
+    let rows: Vec<(&str, bool, Vec<Tracker>, &[&str])> = vec![
+        ("nothing", true, vec![], &[]),
+        (
+            "a site with feeds and a site under it",
+            true,
+            vec![harbor()],
+            &["Harbor"],
+        ),
+        (
+            "the site under it",
+            true,
+            vec![own(
+                "cedar",
+                "unit3d",
+                "Cedar",
+                "https://cedar.harbor.example/",
+            )],
+            &["Cedar"],
+        ),
+        (
+            "both",
+            true,
+            vec![
+                harbor(),
+                own("cedar", "unit3d", "Cedar", "https://cedar.harbor.example/"),
+            ],
+            &["Cedar", "Harbor"],
+        ),
+        (
+            BESIDE,
+            true,
+            vec![own(
+                "harbor",
+                "unit3d",
+                "Mine",
+                "https://api.harbor.example/",
+            )],
+            &["Harbor"],
+        ),
+        (
+            "a feed, renamed and at another address",
+            true,
+            vec![feed("films-feed", "Mine", Some("Films feed"), "new?films")],
+            &["Films feed"],
+        ),
+        (
+            "a feed named as the other",
+            true,
+            vec![feed(
+                "films-feed",
+                "Shows feed",
+                Some("Films feed"),
+                "new?films",
+            )],
+            &["Films feed"],
+        ),
+        (
+            "a site and its feed",
+            true,
+            vec![
+                harbor(),
+                feed("shows-feed", "Shows feed", Some("Shows feed"), "rss?shows"),
+            ],
+            &["Harbor", "Shows feed"],
+        ),
+        (
+            "one Torznab site of a server",
+            true,
+            vec![skiff("http://quay.example:9117/skiff/")],
+            &["Skiff"],
+        ),
+        (
+            "a Torznab site at another server",
+            true,
+            vec![skiff("http://quay.example:9118/skiff/")],
+            &[],
+        ),
+        (
+            "Radarr's, at the site under it alone",
+            false,
+            vec![own(
+                "mine",
+                "unit3d",
+                "Mine",
+                "https://cedar.harbor.example/",
+            )],
+            &["Cedar"],
+        ),
+        (
+            "Sonarr's feed, at its address",
+            false,
+            vec![feed("mine", "Mine", None, "rss?films")],
+            &["Films feed"],
+        ),
+        (
+            "Sonarr's feed, at another",
+            false,
+            vec![feed("mine", "Mine", None, "rss?new")],
+            &[],
+        ),
+        (
+            "Radarr's Torznab site",
+            false,
+            vec![own(
+                "mine",
+                "torznab",
+                "Mine",
+                "http://quay.example:9117/heron",
+            )],
+            &["Heron"],
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let (url, prowlarr) = stand_in(dir.path()).await;
+    prowlarr.lock().unwrap().indexers = shared();
+    let input = |own: &[Tracker], was: &dyn Fn(&str) -> Value| {
+        let config = own.iter().map(
+            |(id, item, _)| json!({"kind": "tracker", "id": id, "item": item, "was": was(id)}),
+        );
+        let secrets = own
+            .iter()
+            .flat_map(|(.., secrets)| secrets.as_object().unwrap());
+        let secrets: serde_json::Map<_, _> = secrets.map(|(k, v)| (k.clone(), v.clone())).collect();
+        json!({"config": config.collect::<Vec<_>>(), "secrets": secrets})
+    };
+    let items = async |app: &App| {
+        let listed = call(app, "config_list", json!({"kind": "tracker"})).await;
+        listed["kinds"][0]["items"].as_array().unwrap().clone()
+    };
+    // By name, those through Prowlarr.
+    let through = async |app: &App| {
+        let through = |one: &Value| {
+            let item = &one["item"];
+            (item["prowlarr"].is_u64()).then(|| item["name"].as_str().unwrap().to_owned())
+        };
+        let mut names: Vec<_> = items(app).await.iter().filter_map(through).collect();
+        names.sort();
+        names
+    };
+    let gone = || json!({"values": {"prowlarr.url": null, "prowlarr.api_key": null}});
+    for (case, moved, own, read) in rows {
+        let folder = tempfile::tempdir().unwrap();
+        let app = crate::app_offline(folder.path());
+        let mut expected: Vec<&str> = (SHARED.iter().map(|(.., name)| *name))
+            .filter(|name| !read.contains(name))
+            .collect();
+        expected.sort_unstable();
+        let all: Vec<&str> = {
+            let mut all: Vec<&str> = SHARED.iter().map(|(.., name)| *name).collect();
+            all.sort_unstable();
+            all
+        };
+        let lines = |left_out: Vec<Value>| -> Vec<Value> {
+            let line = |s: &Value| json!([s["name"], s["left_out"], s["tracker"]]);
+            left_out.iter().map(line).collect()
+        };
+        let said = if case == BESIDE {
+            vec![json!(["Harbor", "tracker", "Mine"])]
+        } else {
+            Vec::new()
+        };
+        // `unsaved` as the page gives them.
+        let listed = async |unsaved: bool| {
+            let mut test = json!({"url": url, "api_key": KEY});
+            if unsaved {
+                test["trackers"] = own.iter().map(|(_, item, _)| item.clone()).collect();
+                test["secrets"] = input(&own, &|_| Value::Null)["secrets"].clone();
+            }
+            let answer = call(&app, "prowlarr_test", test).await;
+            let of = |key: &str| answer[key].as_array().unwrap().clone();
+            let (left_out, others): (Vec<_>, _) =
+                (of("others").into_iter()).partition(|s| !s["left_out"].is_null());
+            assert_eq!(lines(left_out), said, "{case}: left out");
+            let sites = of("direct").into_iter().chain(others);
+            let mut names: Vec<_> = sites
+                .map(|s| s["name"].as_str().unwrap().to_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(listed(true).await, expected, "{case}: listed before Next");
+        let mut next = input(&own, &|_| Value::Null);
+        next["values"] = connection(&url, KEY)["values"].clone();
+        next["secrets"]["prowlarr.api_key"] = json!(KEY);
+        save(&app, next).await;
+        synced(&app).await;
+        assert_eq!(through(&app).await, expected, "{case}: after Next");
+        let left_out = call(&app, "tracker_list", json!({})).await["left_out"].clone();
+        let left_out = lines(left_out.as_array().unwrap().clone());
+        assert_eq!(left_out, said, "{case}: left out after Next");
+        assert_eq!(
+            listed(false).await,
+            Vec::<String>::new(),
+            "{case}: nothing more comes"
+        );
+        let count = own.len() + expected.len();
+        sync(&app).await;
+        assert_eq!(through(&app).await, expected, "{case}: read again");
+        assert_eq!(items(&app).await.len(), count, "{case}: read again");
+
+        save(&app, gone()).await;
+        synced(&app).await;
+        assert_eq!(items(&app).await.len(), own.len(), "{case}: disconnected");
+        assert_eq!(listed(false).await, expected, "{case}: listed once saved");
+        save(&app, connection(&url, KEY)).await;
+        synced(&app).await;
+        assert_eq!(through(&app).await, expected, "{case}: connected again");
+
+        for one in items(&app).await {
+            if one["item"]["prowlarr"].is_null() {
+                let (id, was) = (&one["id"], &one["item"]);
+                let remove =
+                    json!({"config": [{"kind": "tracker", "id": id, "item": null, "was": was}]});
+                save(&app, remove).await;
+            }
+        }
+        sync(&app).await;
+        assert_eq!(through(&app).await, all, "{case}: the trackers deleted");
+        if !moved {
+            continue;
+        }
+
+        // Settings now, with every site here through Prowlarr, each under its own id again.
+        save(&app, gone()).await;
+        synced(&app).await;
+        save(&app, connection(&url, KEY)).await;
+        synced(&app).await;
+        let before = items(&app).await;
+        let was = |id: &str| before.iter().find(|one| one["id"] == id).unwrap()["item"].clone();
+        save(&app, input(&own, &was)).await;
+        for step in ["moved in Settings", "that read again"] {
+            sync(&app).await;
+            assert_eq!(through(&app).await, expected, "{case}: {step}");
+            assert_eq!(items(&app).await.len(), count, "{case}: {step}");
+        }
+    }
 }
