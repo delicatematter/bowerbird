@@ -37,28 +37,25 @@ if [ "$mode" = publish ]; then
   for file in "$folder"/assets/*; do
     call -H "Content-Type: application/octet-stream" --data-binary @"$file" "$upload?name=$(basename "$file")" >/dev/null
   done
-  for name in "$tag" "$minor" "${minor%.*}" latest; do crane tag "$image@$digest" "$name"; done
-  id=$draft
-  if [ -n "$tag_key" ]; then
-    printf '%s\n' "$tag_key" | .github/push-tag.sh "$tag" "$commit"
-    # Nobody can delete the tag, so the draft stays too.
-    draft=
-    echo "Pushed $tag. If the next step fails, publish its draft release by hand."
-  fi
+  # ghcr.io can answer MANIFEST_UNKNOWN for an image it has, and for a tag it just took: retry.
+  move_tag() { crane tag "$image@$digest" "$1" && [ "$(crane digest "$image:$1")" = "$digest" ]; }
+  for name in "$tag" "$minor" "${minor%.*}" latest; do
+    for i in $(seq 10); do move_tag "$name" && break; [ "$i" -lt 10 ] || fail "$image:$name did not move to $digest"; sleep 3; done
+  done
+  # Does nothing if a run that failed after this pushed the tag already.
+  [ -z "$tag_key" ] || printf '%s\n' "$tag_key" | .github/push-tag.sh "$tag" "$commit"
+  # Not deleted from here on: it can be published although the answer got lost.
+  id=$draft draft=
   call --retry 5 --retry-all-errors -X PATCH "$api/releases/$id" -d '{"draft": false, "make_latest": "true"}' | jq -r .html_url
-  draft=
   # The dnf source is on the site.
   call "$api/actions/workflows/pages.yml/dispatches" -d '{"ref": "main"}'
   exit 0
 fi
 
-previous=$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1)
-range=origin/main
-if [ -n "$previous" ]; then
-  git merge-base --is-ancestor "$previous" origin/main || fail "$previous is not on main"
-  range="$previous..origin/main"
-fi
-echo "Previous release: ${previous:-none}"
+# Not the newest tag: a run that failed after pushing its tag released nothing.
+previous=$(call "$api/releases/latest" | jq -er .tag_name)
+git merge-base --is-ancestor "$previous" origin/main || fail "$previous is not on main"
+echo "Previous release: $previous"
 
 # The digest from here on: :main may move meanwhile.
 digest=$(crane digest "$image:main")
@@ -66,7 +63,7 @@ crane config --platform linux/amd64 "$image@$digest" >"$work/config"
 label() { jq -r --arg name "org.opencontainers.image.$1" '.config.Labels[$name] // empty' "$work/config"; }
 commit=$(label revision)
 version=$(label version)
-if ! git rev-list --first-parent "$range" | grep -xF -- "$commit" >/dev/null; then
+if ! git rev-list --first-parent "$previous..origin/main" | grep -xF -- "$commit" >/dev/null; then
   echo "Nothing to release: :main is at $commit, which is not a commit since then"
   exit 0
 fi
@@ -85,12 +82,8 @@ for arch in amd64 arm64; do
   .github/packages.sh "$version" "$arch" "$work/$arch" "$folder/assets"
 done
 
-if [ -n "$previous" ]; then
-  # A squash merge's subject is its pull request's title and number.
-  git log --first-parent --format='- %s' "$previous..$commit" >"$folder/notes"
-else
-  echo "First release" >"$folder/notes"
-fi
+# A squash merge's subject is its pull request's title and number.
+git log --first-parent --format='- %s' "$previous..$commit" >"$folder/notes"
 jq -n --arg tag "$tag" --arg commit "$commit" --arg digest "$digest" '$ARGS.named' >"$folder/release.json"
 echo "tag=$tag" >>"$GITHUB_OUTPUT"
 

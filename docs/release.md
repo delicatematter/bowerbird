@@ -13,12 +13,14 @@ Nobody writes the full version anywhere. `Cargo.toml` holds `X.Y.0`, and CI coun
 
 `release.yml` cuts a release each day at about 07:00 UTC. Its schedule says 23:43, because GitHub starts our daily schedules 5 to 8 hours late. You can also run it by hand: that is a dry run unless you turn `dry_run` off. `.github/release.sh` does the work:
 
-1. It takes the image `main` names, the newest that passed its checks. If its commit is not newer than the last `v` tag, it does nothing.
+1. It takes the image `main` names, the newest that passed its checks. If its commit is not newer than the last published release, it does nothing.
 2. It takes the version that image is stamped with. So release numbers can skip: `v0.4.3`, then `v0.4.15`.
 3. It checks GitHub's record that `image.yml` built that image from that commit on `main`.
 4. It takes the `bowerbird` binary and its `THIRD-PARTY-NOTICES` out of the image, for linux amd64 and arm64. It packs each as an archive, a deb and an rpm. A second job signs them ([Packages](#packages)). No file has the version in its name, so `releases/latest/download/<name>` is always the newest.
 5. It makes the release `v<version>`, with `SHA256SUMS` and the titles of the pull requests merged since the last one.
 6. It gives that same image, by digest, its release tags.
+
+If a run fails partway, the next one, daily or by hand, does all the steps again. It releases what `main` names by then, so a version can keep its tag and never get a release.
 
 A dry run on `main` signs too, and publishes nothing. On another branch it stops before the signing.
 
