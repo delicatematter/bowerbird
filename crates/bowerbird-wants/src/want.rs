@@ -4027,6 +4027,19 @@ pub fn set_imported(connection: &Connection, id: &WantId) -> Result<(), StoreErr
     write_want(connection, &want)
 }
 
+/// The new Want of an import counts as one a person asked for: what is missing is searched at
+/// once, after its match when it is not matched yet.
+pub fn ask_imported(connection: &Connection, id: &WantId) -> Result<(), StoreError> {
+    let want = read_want(connection, id)?;
+    if !want.matched(&read_title(connection, &want.title_id)?) {
+        return ask_look_up(connection, id);
+    }
+    for part_id in missing_of(connection, &want.title_id)? {
+        set_asked(connection, &part_id, true)?;
+    }
+    Ok(())
+}
+
 /// [`set_imported`] for a Want made from files found on disk: another folder of the show then
 /// widens it ([`widen_from_disk`]).
 pub fn set_from_disk(connection: &Connection, id: &WantId) -> Result<(), StoreError> {
@@ -8160,7 +8173,7 @@ pub(crate) struct PartRecord {
     #[serde(default)]
     pub dropped: bool,
     /// An ask moved it into its Want's Scope, `missing`, the match of a Want asked for found it
-    /// missing, or its Title's match changed, and no search Job has started for it since:
+    /// missing, Shadow took its Title over ([`ask_imported`]), or its Title's match changed, and no search Job has started for it since:
     /// searched at once, whatever its earlier Jobs ([`asked`]). A Part the worker cannot place
     /// yet keeps the mark, spending no search meanwhile.
     #[serde(default)]
@@ -8292,7 +8305,8 @@ pub(crate) struct WantRecord {
     /// cancel, no longer counts ([`look_ups_queued`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub look_up_asked: bool,
-    /// An import made it, and a person or an agent asked for it by itself before the match. Its
+    /// An import made it, and before the match a person or an agent asked for it by itself, or
+    /// Shadow took it over after setup ([`ask_imported`]). Its
     /// look-up is then no background Task, and what the match finds missing is asked for.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub import_asked: bool,

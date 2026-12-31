@@ -20,7 +20,7 @@ A run lists each source's films and shows, then takes them one at a time through
 ### Each shadow poll imports what was added since
 **Chose:** between hourly runs, each Compare poll lists each source's films or shows and runs the import over those `added` at or after the last import began, less a minute. Nothing added starts no run.
 **Over:** the hourly run alone; taking a film from their grab's history record.
-**Because:** they search the moment something is added and grab within a minute, while the hourly run brought it after their file was in. An addition they have not grabbed still gets its want, so a feed's release for it is taken as early. An import starts no search ([searching.md](searching.md#what-an-import-or-a-scan-finds-missing-starts-no-search)). The list is one call per source, as the full run makes. The cost: `import_get` shows the small run as the last.
+**Because:** they search the moment something is added and grab within a minute, while the hourly run brought it after their file was in. An addition they have not grabbed gets its want, and is searched at once ([searching.md](searching.md#what-shadow-takes-over-after-setup-is-searched-at-once)). The list is one call per source, as the full run makes. The cost: `import_get` shows the small run as the last.
 **Revisit if:** a large source's list is slow to answer every 15 minutes.
 
 ### Setup imports the titles first, and their files once the media paths are saved

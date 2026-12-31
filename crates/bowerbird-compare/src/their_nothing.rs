@@ -139,20 +139,25 @@ fn parts(cutoff: &FileCutoff) -> Vec<ComparedPart> {
     }
 }
 
+/// Whether an import has read all `source` holds.
+pub(crate) fn read_whole(
+    connection: &Connection,
+    source: ImportSource,
+) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM compare_cutoff_read WHERE source = ?1)",
+        [source.as_str()],
+        |row| row.get(0),
+    )?)
+}
+
 /// Their word for `part`, from the source that holds its Kind: not read before that
 /// source's first whole read, when a missing row means only that nothing was read.
 pub(crate) fn of(connection: &Connection, part: &ComparedPart) -> Result<TheirNothing, StoreError> {
-    let source = source_of(part).as_str();
-    let read = connection
-        .query_row(
-            "SELECT 1 FROM compare_cutoff_read WHERE source = ?1",
-            [source],
-            |_| Ok(()),
-        )
-        .optional()?;
-    if read.is_none() {
+    if !read_whole(connection, source_of(part))? {
         return Ok(TheirNothing::NotRead);
     }
+    let source = source_of(part).as_str();
     let met: Option<bool> = connection
         .query_row(
             "SELECT met FROM compare_cutoff WHERE source = ?1 AND part = ?2",

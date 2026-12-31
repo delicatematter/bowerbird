@@ -336,81 +336,90 @@ async fn an_ask_changes_the_profile_only_when_it_names_another_and_keeps_locked(
 }
 
 /// An Import whose source holds season 1 but monitors only season 2 asks for
-/// season 2 alone, and the held three still read in the Library. The Import searches nothing; the
-/// missing episode is searched for once asked.
+/// season 2 alone, and the held three still read in the Library. The Import searches nothing:
+/// the missing episode is searched for once asked, or at once when Shadow takes the show over.
 #[tokio::test(start_paused = true)]
 async fn an_import_asking_one_season_leaves_the_held_ones_in_the_library() {
-    let (h, title_id) = Harness::new().await;
-    let season = |number, episodes: std::ops::RangeInclusive<u32>| SeasonMonitoring {
-        number,
-        monitored: number == 2,
-        episodes: episodes
-            .map(|episode| EpisodeMonitoring {
-                number: episode,
-                monitored: number == 2,
-                has_file: number == 1,
+    // Whether Shadow takes it over, and whether new episodes are asked for too: a new Want then
+    // takes the match of the scan's show, and else waits for one of its own.
+    for (taken_over, follow) in [(false, false), (true, false), (true, true)] {
+        let (h, title_id) = Harness::new().await;
+        let season = |number, episodes: std::ops::RangeInclusive<u32>| SeasonMonitoring {
+            number,
+            monitored: number == 2,
+            episodes: episodes
+                .map(|episode| EpisodeMonitoring {
+                    number: episode,
+                    monitored: number == 2,
+                    has_file: number == 1,
+                })
+                .collect(),
+        };
+        let item = SourceItem {
+            kind: Kind::Show,
+            name: "Ember Cove".into(),
+            year: Some(2024),
+            ids: ExternalIds {
+                tmdb_id: Some(TMDB),
+                ..ExternalIds::default()
+            },
+            monitored: true,
+            show: Some(ShowMonitoring {
+                seasons: vec![season(1, 1..=3), season(2, 4..=4)],
+                follow,
+                ended: false,
+            }),
+            files: Vec::new(),
+            tags: Vec::new(),
+            root_folder: None,
+            folder: None,
+            media_path_id: None,
+            quality_profile: None,
+        };
+        let found: Vec<FoundFile> = (1..=3)
+            .map(|number| FoundFile {
+                media_path_id: MediaPathId::new("films"),
+                path: LibraryPath::new(format!(
+                    "Ember Cove (2024)/Season 01/Ember.Cove.S01E0{number}.1080p.WEB-DL-GRP.mkv"
+                )),
+                bytes: 5,
+                episodes: vec![PartNumber { season: 1, number }],
+                read: Some(bowerbird_library::FileRead::unread()),
+                imported_at: None,
+                told: Default::default(),
+                tracker: None,
             })
-            .collect(),
-    };
-    let item = SourceItem {
-        kind: Kind::Show,
-        name: "Ember Cove".into(),
-        year: Some(2024),
-        ids: ExternalIds {
-            tmdb_id: Some(TMDB),
-            ..ExternalIds::default()
-        },
-        monitored: true,
-        show: Some(ShowMonitoring {
-            seasons: vec![season(1, 1..=3), season(2, 4..=4)],
-            follow: false,
-            ended: false,
-        }),
-        files: Vec::new(),
-        tags: Vec::new(),
-        root_folder: None,
-        folder: None,
-        media_path_id: None,
-        quality_profile: None,
-    };
-    let found: Vec<FoundFile> = (1..=3)
-        .map(|number| FoundFile {
-            media_path_id: MediaPathId::new("films"),
-            path: LibraryPath::new(format!(
-                "Ember Cove (2024)/Season 01/Ember.Cove.S01E0{number}.1080p.WEB-DL-GRP.mkv"
-            )),
-            bytes: 5,
-            episodes: vec![PartNumber { season: 1, number }],
-            read: Some(bowerbird_library::FileRead::unread()),
-            imported_at: None,
-            told: Default::default(),
-            tracker: None,
-        })
-        .collect();
-    let brought = h
-        .store
-        .call(move |connection| {
-            let transaction = connection.transaction()?;
-            let profile_id = ProfileId::new("two");
-            let brought =
-                import_item(&transaction, &item, &found, &[], &profile_id, Some("local"))?;
-            transaction.commit()?;
-            Ok(brought)
-        })
-        .await
-        .unwrap();
-    assert_eq!(brought.counts.wants_added, 1, "{brought:?}");
-    h.run_a_day(now()).await;
-    h.run_a_day(now() + DAY).await;
-    assert_eq!(h.tracker.searches(), 0, "the import starts none");
-    h.call("title_search", json!({ "title_id": title_id }))
-        .await;
-    h.run_a_day(now() + 2 * DAY).await;
+            .collect();
+        let brought = h
+            .store
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                let profile_id = ProfileId::new("two");
+                let brought =
+                    import_item(&transaction, &item, &found, &[], &profile_id, Some("local"))?;
+                if taken_over {
+                    want::ask_imported(&transaction, brought.want_added.as_ref().unwrap())?;
+                }
+                transaction.commit()?;
+                Ok(brought)
+            })
+            .await
+            .unwrap();
+        assert_eq!(brought.counts.wants_added, 1, "{brought:?}");
+        h.run_a_day(now()).await;
+        if !taken_over {
+            h.run_a_day(now() + DAY).await;
+            assert_eq!(h.tracker.searches(), 0, "the import starts none");
+            h.call("title_search", json!({ "title_id": title_id }))
+                .await;
+            h.run_a_day(now() + 2 * DAY).await;
+        }
 
-    let title = h.title(&title_id).await;
-    assert_eq!(title["want"]["progress"]["parts"], 1, "{title:#}");
-    assert_eq!(h.library(&title_id).await, held("missing"));
-    only_episode_4(&h.tracker.queries());
+        let title = h.title(&title_id).await;
+        assert_eq!(title["want"]["progress"]["parts"], 1, "{title:#}");
+        assert_eq!(h.library(&title_id).await, held("missing"));
+        only_episode_4(&h.tracker.queries());
+    }
 }
 
 /// A show asked for its new episodes only, then found on disk by a scan: its files are in the
