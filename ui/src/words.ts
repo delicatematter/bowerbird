@@ -6,6 +6,7 @@ import type {
   LimitUsed,
   Counts,
   SourceList,
+  IndexerLeftOut,
   NameLeftOut,
   RuleLeftOut,
   SourceNameKind,
@@ -199,6 +200,13 @@ export const listLeftOut = ({ left_out, their_kind }: Pick<SourceList, "left_out
 /** What to do about a list left out; undefined where there is nothing. */
 export const listAdvice = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string | undefined =>
   left_out === "kind" && /imdb/i.test(their_kind) ? "Add it on mdblist.com, then as a Custom address" : undefined;
+
+/** Why one of Radarr's or Sonarr's indexers is not brought in. */
+export const INDEXER_LEFT_OUT: Record<IndexerLeftOut, string> = {
+  usenet: "Not imported: Usenet",
+  kind: "Not imported: not a Torznab site",
+  address: "Not imported: no address a tracker can use",
+};
 
 /** Radarr's and Sonarr's names for folders and files. */
 export const SOURCE_NAME: Record<SourceNameKind, string> = {

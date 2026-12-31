@@ -267,7 +267,7 @@ fn answer(films: &[Film], shows: &[Film], call: &Call) -> Answer {
                 {"name": "baseUrl", "value": "https://quay.example"},
                 {"name": "apiKey", "value": MASK},
             ],
-        }]),
+        }, {"name": "Harbor", "implementation": "Harbor", "protocol": "torrent", "enableRss": true}]),
         _ => json!([]),
     };
     Answer::Made(Json(body).into_response())
@@ -580,6 +580,7 @@ async fn a_restart_keeps_what_an_import_waits_for() {
         "prowlarr": null,
         "trackers": [{"name": "Quay", "url": "https://quay.example", "path": "api",
             "has_key": true, "from": ["radarr"]}],
+        "left_out": [{"name": "Harbor", "left_out": "kind", "from": ["radarr"]}],
     });
     assert_eq!(waits["offers"], offers);
     let state = world.restart().await;

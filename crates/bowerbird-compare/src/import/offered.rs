@@ -8,7 +8,7 @@ use std::net::Ipv6Addr;
 
 use bowerbird_core::plugin::DownloadClientKind;
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::url_field;
+use bowerbird_core::{text_enum, url_field};
 use reqwest::Url;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -28,6 +28,7 @@ const LONGEST_NAME: usize = 100;
 pub(crate) struct Listed {
     name: Option<String>,
     implementation: Option<String>,
+    protocol: Option<String>,
     /// A download client's switch; an indexer has the three below.
     enable: bool,
     enable_rss: bool,
@@ -108,17 +109,28 @@ impl Listed {
         })
     }
 
-    fn tracker(&self) -> Option<Site> {
+    fn short_name(&self) -> String {
+        let name = self.name.as_deref().unwrap_or_default();
+        let words: Vec<&str> = name.split_whitespace().collect();
+        words.join(" ").chars().take(LONGEST_NAME).collect()
+    }
+
+    fn tracker(&self) -> Result<Site, IndexerLeftOut> {
+        if self.protocol.as_deref() == Some("usenet") {
+            return Err(IndexerLeftOut::Usenet);
+        }
+        if !self.is("Torznab") {
+            return Err(IndexerLeftOut::Kind);
+        }
         let path = self.text("apiPath").unwrap_or("/api").trim_matches('/');
         // A key could stand there.
         if path.contains(['?', '#']) {
-            return None;
+            return Err(IndexerLeftOut::Address);
         }
-        let name = self.name.as_deref().unwrap_or_default();
-        let words: Vec<&str> = name.split_whitespace().collect();
-        Some(Site {
-            name: words.join(" ").chars().take(LONGEST_NAME).collect(),
-            url: address(self.text("baseUrl")?)?,
+        let url = self.text("baseUrl").and_then(address);
+        Ok(Site {
+            name: self.short_name(),
+            url: url.ok_or(IndexerLeftOut::Address)?,
             path: path.to_owned(),
             has_key: (self.value("apiKey").and_then(Value::as_str))
                 .is_some_and(|key| !key.is_empty()),
@@ -174,22 +186,54 @@ impl Site {
     }
 }
 
+text_enum! {
+    /// Why an indexer is not offered.
+    pub enum IndexerLeftOut ("reason an indexer is left out") {
+        /// Bowerbird reads torrent sites alone.
+        Usenet = "usenet",
+        /// It is not a Torznab indexer.
+        Kind = "kind",
+        /// Its address is none a tracker may have.
+        Address = "address",
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct LeftOut {
+    name: String,
+    why: IndexerLeftOut,
+}
+
 /// What one source uses, as stored.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Offered {
     client: Option<Client>,
     trackers: Vec<Site>,
+    #[serde(default)]
+    left_out: Vec<LeftOut>,
 }
 
 impl Offered {
-    /// The first client Bowerbird can use, and each Torznab indexer. What is switched off there is left out.
+    /// The first client Bowerbird can use, each Torznab indexer, and why each other one is left out. What is
+    /// switched off there is in none of them.
     pub fn of(clients: &[Listed], indexers: &[Listed]) -> Self {
         let mut clients: Vec<&Listed> = clients.iter().filter(|one| one.on()).collect();
         clients.sort_by_key(|one| one.priority);
-        let indexers = indexers.iter().filter(|one| one.is("Torznab") && one.on());
+        let mut trackers = Vec::new();
+        let mut left_out = Vec::new();
+        for one in indexers.iter().filter(|one| one.on()) {
+            match one.tracker() {
+                Ok(site) => trackers.push(site),
+                Err(why) => left_out.push(LeftOut {
+                    name: one.short_name(),
+                    why,
+                }),
+            }
+        }
         Self {
             client: clients.into_iter().find_map(Listed::client),
-            trackers: indexers.filter_map(Listed::tracker).collect(),
+            trackers,
+            left_out,
         }
     }
 
@@ -227,6 +271,8 @@ pub struct ImportOffers {
     pub prowlarr: Option<ProwlarrOffer>,
     /// Their other Torznab indexers.
     pub trackers: Vec<TrackerOffer>,
+    /// Those of their indexers that are on and cannot come in.
+    pub left_out: Vec<IndexerNotOffered>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -254,6 +300,13 @@ pub struct TrackerOffer {
     pub path: String,
     /// The source has a key for it, which it never gives.
     pub has_key: bool,
+    pub from: BTreeSet<ImportSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct IndexerNotOffered {
+    pub name: String,
+    pub left_out: IndexerLeftOut,
     pub from: BTreeSet<ImportSource>,
 }
 
@@ -312,10 +365,21 @@ impl ImportOffers {
                 });
             }
         }
+        let mut left_out: Vec<IndexerNotOffered> = Vec::new();
+        for one in both.iter().flat_map(|(_, offered)| &offered.left_out) {
+            if !(left_out.iter()).any(|has| has.name == one.name && has.left_out == one.why) {
+                left_out.push(IndexerNotOffered {
+                    name: one.name.clone(),
+                    left_out: one.why,
+                    from: from(&|offered| offered.left_out.contains(one)),
+                });
+            }
+        }
         Self {
             client,
             prowlarr,
             trackers,
+            left_out,
         }
     }
 }
@@ -590,6 +654,46 @@ mod tests {
             let trackers: Vec<&str> = found.trackers.iter().map(|t| t.url.as_str()).collect();
             assert_eq!((prowlarr, trackers.as_slice()), (url, others), "{name}");
         }
+    }
+
+    #[test]
+    fn an_indexer_that_cannot_come_in_says_why() {
+        let plain = || indexer("Quay", "https://quay.example", MASK);
+        let named = |name: &str| with(plain(), "name", json!(name));
+        let own = with(named("Harbor"), "implementation", json!("Harbor"));
+        let news = with(named("News"), "implementation", json!("Newznab"));
+        let news = with(news, "protocol", json!("usenet"));
+        let keyed = indexer("Keyed", "https://keyed.example/?passkey=made-up", MASK);
+        let key_in_path = with_field(named("Path"), "apiPath", json!("/api?passkey=made-up"));
+        let nowhere = with_field(named("Nowhere"), "baseUrl", Value::Null);
+        let off = [
+            "enableRss",
+            "enableAutomaticSearch",
+            "enableInteractiveSearch",
+        ]
+        .into_iter()
+        .fold(own.clone(), |entry, key| with(entry, key, json!(false)));
+        let off = with(off, "name", json!("Off"));
+        let radarr = json!([plain(), own, news, keyed, off]);
+        let sonarr = json!([own, key_in_path, nowhere]);
+        let radarr = uses(json!([]), radarr);
+        let stored = serde_json::to_string(&radarr).unwrap();
+        assert!(!stored.contains("passkey"), "{stored}");
+        let found = ImportOffers::of(&radarr, &uses(json!([]), sonarr)).left_out;
+        let found: Vec<_> = (found.into_iter())
+            .map(|one| (one.name, one.left_out, one.from.into_iter().collect()))
+            .collect();
+        let row = |name: &str, why, from: &[ImportSource]| (name.to_owned(), why, from.to_vec());
+        assert_eq!(
+            found,
+            [
+                row("Harbor", IndexerLeftOut::Kind, &[Radarr, Sonarr]),
+                row("News", IndexerLeftOut::Usenet, &[Radarr]),
+                row("Keyed", IndexerLeftOut::Address, &[Radarr]),
+                row("Path", IndexerLeftOut::Address, &[Sonarr]),
+                row("Nowhere", IndexerLeftOut::Address, &[Sonarr]),
+            ]
+        );
     }
 
     /// An older Radarr or Sonarr may send the real one.

@@ -541,6 +541,7 @@ What Radarr and Sonarr hold, brought over once, or every hour in shadow. Crate `
 | Root folder | `SourceItem::root_folder`, `RootFolders`, `RootFolderFound` | `root_folders`, `radarr_root_folders`, `sonarr_root_folders` | The folder an import source keeps a film or show under, as that source sees it. Not a media path. |
 | Unseen folder | `UnseenFolder`, `unseen::Looked`, `FolderLooked`, `FolderAnswer` | `unseen`, `suggested`, `import_folder_check`, `import_rescan`, `import_unseen_folder`, `import_waiting` | In setup, an import source's folder none of whose files are found here. |
 | Import offer | `ImportOffers`, `Offered`, `offerRows` | `offers`, `import_offered` | The download client, Prowlarr or Torznab indexer an import source uses, offered in setup for a person to save, without its password or key. |
+| Indexer not offered | `IndexerNotOffered`, `IndexerLeftOut` | `left_out`, `usenet`, `kind`, `address` | An indexer an import source uses that cannot become a tracker, and why. |
 | Source profile | `SourceProfile`, `ProfileMapped`, `SourceItem::quality_profile` | `profiles`, `radarr_profiles`, `sonarr_profiles`, `import_profile` | An import source's quality profile, and the profile its items take. |
 | Outside every media path | `MediaPaths::locate` | `outside`, `files_outside` | A file an import source holds under no media path. It is counted, never adopted. |
 

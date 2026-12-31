@@ -28,7 +28,7 @@ import { trackersFailing } from "../tracker-confirm";
 import { at } from "../tree";
 import { Named, useAdapterList, useNames, useTrackerList } from "../tracker-names";
 import type { ConfigListOutput, FeedListOutput, ImportOffers, ProwlarrTestOutput, SaveFieldError, ScheduleListOutput, SettingsSaveInput, TrackerListOutput } from "../types";
-import { trackerTroubleWord, KEY_AGAIN, NO_API_KEY, REQUIRED, trackerOn, trackerState } from "../words";
+import { trackerTroubleWord, INDEXER_LEFT_OUT, KEY_AGAIN, NO_API_KEY, REQUIRED, trackerOn, trackerState } from "../words";
 import { importRunChanged, loadImport } from "./ImportStep";
 import { RemoveItem, useSettings } from "./SettingsBlocks";
 import { NewSite, trackerAsked } from "./TrackerPage";
@@ -176,7 +176,7 @@ export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: 
 const REMOVED = "bowerbird.setup.dismissed_offers";
 const removedOffers = (): string[] => JSON.parse(sessionStorage.getItem(REMOVED) ?? "[]") as string[];
 
-const FOUND_COLUMNS: Columns = { name: "found-trackers", widths: ["120px", "96px", null, "200px", "150px", "380px"], narrow: ["96px", "84px", null, "150px", "90px", "250px"] };
+const FOUND_COLUMNS: Columns = { name: "found-trackers", widths: ["120px", "96px", null, "200px", "170px", "360px"], narrow: ["96px", "84px", null, "150px", "90px", "250px"] };
 const SAVED_COLUMNS: Columns = { name: "saved-trackers", widths: ["200px", null, "560px"], narrow: ["150px", null, "400px"] };
 
 type Listing = {
@@ -242,7 +242,7 @@ function useFound(offers: ImportOffers | null | undefined, saved: ConfigListOutp
     return one;
   };
   const keyLabel = torznab?.variables.find((one) => one.name === "api_key")?.label ?? "";
-  return { rows: all, ids: Object.values(ids.current), adapter: torznab?.name, typed, lineOf, edited, waits, keyLabel, refused, type, drop, check, guard };
+  return { rows: all, leftOut: (ready && offers?.left_out) || [], ids: Object.values(ids.current), adapter: torznab?.name, typed, lineOf, edited, waits, keyLabel, refused, type, drop, check, guard };
 }
 
 type Found = ReturnType<typeof useFound>;
@@ -271,6 +271,18 @@ function FoundTrackers({ found, ...asking }: { found: Found } & Asking) {
         <tbody>
           {found.rows.map((row) => (
             <FoundLine key={row.key} row={row} found={found} {...asking} />
+          ))}
+          {found.leftOut.map(({ name, left_out, from }) => (
+            <TableRow rowStyle="off" key={`${left_out} ${name}`}>
+              <td className="row-name">{name}</td>
+              <td />
+              <td>
+                <span className="tag type-small tone-bad">{INDEXER_LEFT_OUT[left_out]}</span>
+              </td>
+              <td />
+              <td data-label="From">{sourcesWords(from)}</td>
+              <td />
+            </TableRow>
           ))}
         </tbody>
       </ColumnTable>
@@ -456,7 +468,7 @@ function Trackers({ onTyped, onGiven, offers, loading, answers, ask, forget, lis
       )}
       {loading && <Loading />}
       {found.guard}
-      {found.rows.length > 0 && <FoundTrackers found={found} answers={answers} ask={ask} forget={forget} />}
+      {found.rows.length + found.leftOut.length > 0 && <FoundTrackers found={found} answers={answers} ask={ask} forget={forget} />}
       <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>
         <HintScope value="tracker.">
           <div className="panel settings-form">
