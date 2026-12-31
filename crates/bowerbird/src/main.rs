@@ -553,6 +553,7 @@ fn app(
         http.clone(),
         secrets.clone(),
         config.clone(),
+        store.clone(),
     );
     bowerbird_indexers::prowlarr::register(&mut registry, &prowlarr)?;
     let list_readers = bowerbird_lists::Readers::new(http.clone(), list_addresses);

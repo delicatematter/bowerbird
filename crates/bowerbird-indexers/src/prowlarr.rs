@@ -5,10 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::ConfigItemId;
+use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Kind, Operation, OperationError, Reached, Registry,
-    RegistryError, ToolClass, ValidationError, url_field,
+    RegistryError, ToolClass, ValidationError, text_enum, url_field,
 };
 use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimit, RateLimitKey, read_body, refuses_the_key,
@@ -17,6 +18,7 @@ use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use bowerbird_settings::config::{Change, Config};
 use bowerbird_settings::{Live, Need, SettingsSection};
 use reqwest::Method;
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -95,6 +97,7 @@ pub struct Prowlarr {
     http: HttpClient,
     secrets: Secrets,
     config: Config,
+    store: Store,
     /// One refresh at a time, so the later one has the last word.
     refreshing: Arc<tokio::sync::Mutex<()>>,
 }
@@ -105,6 +108,7 @@ impl Prowlarr {
         http: HttpClient,
         secrets: Secrets,
         config: Config,
+        store: Store,
     ) -> Self {
         http.set_rate_limit(&LIMIT_KEY, Some(RATE_LIMIT));
         Self {
@@ -112,6 +116,7 @@ impl Prowlarr {
             http,
             secrets,
             config,
+            store,
             refreshing: Arc::default(),
         }
     }
@@ -153,6 +158,7 @@ impl Prowlarr {
         let Plan {
             changes,
             ids,
+            left_out,
             refreshed,
         } = plan(url, &listed, &held);
         let secrets = ids.iter().filter_map(|id| {
@@ -160,6 +166,9 @@ impl Prowlarr {
             Some((name, key.clone()?))
         });
         self.config.save_own(changes, secrets.collect(), by).await?;
+        (self.store)
+            .call(move |connection| keep_left_out(connection, &left_out))
+            .await?;
         Ok(refreshed)
     }
 
@@ -212,6 +221,51 @@ impl Prowlarr {
         // Not serde's words: they may quote the answer.
         serde_json::from_slice(&body).map_err(|_| Failed::Unreadable)
     }
+}
+
+text_enum! {
+    /// Why a site switched on in Prowlarr is no tracker here.
+    pub enum SiteLeftOut ("reason a site is left out") {
+        /// Bowerbird reads torrent sites alone.
+        Usenet = "usenet",
+        /// Its categories have neither films nor shows.
+        Categories = "categories",
+    }
+}
+
+/// A site switched on in Prowlarr that is no tracker here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SiteNotUsed {
+    pub name: String,
+    pub left_out: SiteLeftOut,
+}
+
+const LEFT_OUT: &str = "prowlarr_left_out";
+
+/// `sites`, by their number in Prowlarr, in place of those of the last refresh.
+fn keep_left_out(
+    connection: &mut Connection,
+    sites: &BTreeMap<u32, SiteNotUsed>,
+) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    transaction.execute(&format!("DELETE FROM {LEFT_OUT}"), [])?;
+    for (number, site) in sites {
+        record::put(&transaction, LEFT_OUT, "site", &number.to_string(), site)?;
+    }
+    Ok(transaction.commit()?)
+}
+
+/// Those the last refresh that got a full list left out, by name.
+pub(crate) fn left_out(connection: &Connection) -> Result<Vec<SiteNotUsed>, StoreError> {
+    let mut statement = connection.prepare(&format!("SELECT site, body FROM {LEFT_OUT}"))?;
+    let mut rows = statement.query([])?;
+    let mut sites: Vec<SiteNotUsed> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (site, body): (String, String) = (row.get(0)?, row.get(1)?);
+        sites.extend(record::decode_listed(LEFT_OUT, &site, &body));
+    }
+    sites.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(sites)
 }
 
 enum Failed {
@@ -303,8 +357,14 @@ impl Listed {
             .collect()
     }
 
-    fn usable(&self) -> bool {
-        self.enable && self.protocol == "torrent" && !self.kinds().is_empty()
+    fn left_out(&self) -> Option<SiteLeftOut> {
+        if self.protocol != "torrent" {
+            Some(SiteLeftOut::Usenet)
+        } else if self.kinds().is_empty() {
+            Some(SiteLeftOut::Categories)
+        } else {
+            None
+        }
     }
 
     /// The Torznab Adapter's values for it.
@@ -339,6 +399,8 @@ struct Plan {
     changes: Vec<Change>,
     /// Those reached through Prowlarr after it.
     ids: Vec<ConfigItemId>,
+    /// By its number; none that is switched off there.
+    left_out: BTreeMap<u32, SiteNotUsed>,
     refreshed: Refreshed,
 }
 
@@ -349,7 +411,23 @@ fn plan(url: &str, listed: &[Listed], held: &Held) -> Plan {
     let mut changes = Vec::new();
     let mut ids = Vec::new();
     let mut refreshed = Refreshed::default();
-    let usable: Vec<&Listed> = listed.iter().filter(|indexer| indexer.usable()).collect();
+    let mut left_out = BTreeMap::new();
+    let mut usable: Vec<&Listed> = Vec::new();
+    for indexer in listed.iter().filter(|indexer| indexer.enable) {
+        match indexer.left_out() {
+            None => usable.push(indexer),
+            Some(why) => {
+                let name = indexer.name();
+                left_out.insert(
+                    indexer.id,
+                    SiteNotUsed {
+                        name,
+                        left_out: why,
+                    },
+                );
+            }
+        }
+    }
     let mut found = matched(url, &usable, held);
     let mut taken: BTreeSet<String> = held.keys().map(ToString::to_string).collect();
     for indexer in usable {
@@ -380,6 +458,7 @@ fn plan(url: &str, listed: &[Listed], held: &Held) -> Plan {
     Plan {
         changes,
         ids,
+        left_out,
         refreshed,
     }
 }
@@ -637,29 +716,58 @@ mod tests {
     }
 
     #[test]
-    fn only_an_enabled_torrent_indexer_with_films_or_shows_is_used() {
+    fn an_enabled_indexer_with_no_torrents_or_no_films_and_shows_says_why_it_is_left_out() {
         let base = || indexer(1, "Harbor");
         let categories = |list: Value| with(base(), "capabilities", json!({"categories": list}));
         let films = json!([{"kind": "film"}]);
         let shows = json!([{"kind": "show"}]);
-        for (case, indexer, search_for) in [
-            ("both", base(), Some(Value::Null)),
-            ("disabled", with(base(), "enable", json!(false)), None),
-            ("usenet", with(base(), "protocol", json!("usenet")), None),
-            ("films", categories(json!([{"id": 2000}])), Some(films)),
+        let usenet = with(base(), "protocol", json!("usenet"));
+        for (case, indexer, search_for, why) in [
+            ("both", base(), Some(Value::Null), None),
+            ("disabled", with(base(), "enable", json!(false)), None, None),
+            (
+                "disabled usenet",
+                with(usenet.clone(), "enable", json!(false)),
+                None,
+                None,
+            ),
+            ("usenet", usenet, None, Some(SiteLeftOut::Usenet)),
+            (
+                "films",
+                categories(json!([{"id": 2000}])),
+                Some(films),
+                None,
+            ),
             (
                 "shows, by a category inside",
                 categories(json!([{"id": 100_001, "subCategories": [{"id": 5070}]}])),
                 Some(shows),
+                None,
             ),
-            ("music", categories(json!([{"id": 3000}])), None),
-            ("says none", categories(json!([])), Some(Value::Null)),
+            (
+                "music",
+                categories(json!([{"id": 3000}])),
+                None,
+                Some(SiteLeftOut::Categories),
+            ),
+            ("says none", categories(json!([])), Some(Value::Null), None),
             (
                 "says nothing",
                 with(base(), "capabilities", Value::Null),
                 Some(Value::Null),
+                None,
             ),
         ] {
+            let left = plan(AT, &indexers(json!([indexer])), &Held::new()).left_out;
+            let left: Vec<_> = left
+                .into_values()
+                .map(|one| (one.name, one.left_out))
+                .collect();
+            let said: Vec<_> = why
+                .into_iter()
+                .map(|why| ("Harbor".to_owned(), why))
+                .collect();
+            assert_eq!(left, said, "{case}");
             let held = follow(AT, json!([indexer]), Held::new());
             let found = held.values().flatten().next();
             assert_eq!(

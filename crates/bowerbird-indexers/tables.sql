@@ -26,3 +26,10 @@ CREATE TABLE IF NOT EXISTS adapter_fixture (
     body TEXT NOT NULL CHECK (json_valid(body)),
     PRIMARY KEY (adapter_id, name)
 ) STRICT;
+
+-- Each site switched on in the connected Prowlarr that is no Tracker here, by its number there.
+-- `body` is its `SiteNotUsed`.
+CREATE TABLE IF NOT EXISTS prowlarr_left_out (
+    site TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;

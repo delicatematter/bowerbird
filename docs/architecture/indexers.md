@@ -49,6 +49,7 @@ An adapter only converts. It turns a question into a site request, and a site re
 - Each address is built from the one the person typed, never read from Prowlarr's answer. Each tracker holds a copy of the key as its own secret.
 - A tracker keeps its id by its number. When the address changed too, the name must match as well: numbers of another Prowlarr are other sites.
 - A list that did not arrive whole changes nothing.
+- Each refresh keeps the sites that are on and cannot be trackers, with the reason (`prowlarr_left_out`), for `tracker_list`. They are stored because the next refresh after a restart can be an hour away.
 
 **Over:** one tracker for all of Prowlarr; a kind of tracker of its own, held in memory; trackers that name `prowlarr.api_key`.
 **Because:** as ordinary items they get priorities, limits, feeds, tests and history from code that exists, and nothing else has to know Prowlarr. One tracker for all would mix sites whose seeding rules and points differ. A config item may name only its own secrets ([secrets.md](secrets.md#a-field-names-only-a-secret-of-its-own)), and an exception would open that rule.

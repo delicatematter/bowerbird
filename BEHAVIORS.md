@@ -986,12 +986,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Prowlarr does not give a site's seeding rules, so it starts unmanaged (5.8).
   - Its delete button is disabled. Switch it off here, or remove it in Prowlarr.
 
+  A site switched on in Prowlarr that is for Usenet, or that has neither films nor shows, stands under the trackers with its name and that reason, on Settings > Trackers and on setup's Trackers step. It has no page and no switch. `tracker_list` gives the same names and reasons. A site switched off in Prowlarr is not listed.
+
   Bowerbird reads the list from Prowlarr every hour, when you save the connection, and when you press Run now on the schedule. A site added or switched on there appears here. One removed or switched off there goes, with the settings you gave its tracker, and its history stays. When Prowlarr does not answer, refuses the key or sends something unreadable, nothing changes and the run reads Failed. The same holds while the connection lacks its address or its key (9.12).
 
   A site keeps its tracker when it is renamed in Prowlarr, when it is removed and added again under the same name between two readings, and when Prowlarr moves to another address. A Torznab tracker you had already set up on a site's address in Prowlarr becomes that site's tracker.
 
   Deleting the connection deletes its trackers and their keys.
-  - Tests: `trackers_follow_the_prowlarr_connected`, `half_a_connection_removes_no_tracker`; `each_indexer_becomes_a_tracker_that_loads`, `only_an_enabled_torrent_indexer_with_films_or_shows_is_used`, `it_is_searched_by_what_it_can_be_searched_by`, `a_refresh_keeps_what_the_person_set`, `one_gone_from_prowlarr_goes_and_no_other_tracker_does`, `an_id_stays_with_its_site`, `a_tracker_already_on_the_indexers_address_becomes_it`; `a_schedule_that_follows_a_feature_is_on_exactly_while_it_is`; `ui/scripts/prowlarr.test.ts`
+  - Tests: `trackers_follow_the_prowlarr_connected`, `half_a_connection_removes_no_tracker`; `each_indexer_becomes_a_tracker_that_loads`, `an_enabled_indexer_with_no_torrents_or_no_films_and_shows_says_why_it_is_left_out`, `it_is_searched_by_what_it_can_be_searched_by`, `a_refresh_keeps_what_the_person_set`, `one_gone_from_prowlarr_goes_and_no_other_tracker_does`, `an_id_stays_with_its_site`, `a_tracker_already_on_the_indexers_address_becomes_it`; `a_schedule_that_follows_a_feature_is_on_exactly_while_it_is`; `ui/scripts/prowlarr.test.ts`
 
 ## 4. Choosing a release
 
