@@ -708,7 +708,7 @@ pub enum StepDetail {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
     },
-    /// On a `placer` step the disk failed: the system's own words, behind the reason.
+    /// On a `placer` or `processor` step the disk failed: the system's own words, behind the reason.
     NotPlaced { error: String },
     /// On a [`CROSS_SEED_STEP`]: the other tracker.
     CrossSeeded { indexer_id: IndexerId },

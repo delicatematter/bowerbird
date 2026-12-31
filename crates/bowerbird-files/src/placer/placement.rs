@@ -103,29 +103,11 @@ fn probe_with(
     rename: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<StorageProbe> {
     let filesystem = crate::placer::filesystem::filesystem(dir);
-    let read_only = || StorageProbe {
-        filesystem: filesystem.clone(),
-        methods: Vec::new(),
-        fell_back: Vec::new(),
-        read_only: true,
-        denied: None,
-        cannot_move: None,
-    };
     remove_leftovers(dir)?;
     // A few blocks, so a filesystem that clones only whole blocks has some.
     let source = match trial_file(dir, &[0x42; 64 * 1024]) {
         Ok(source) => source,
-        // Not writable by this process is read-only to Bowerbird, mounted so or not.
-        Err(error) if error.kind() == io::ErrorKind::ReadOnlyFilesystem => {
-            return Ok(read_only());
-        }
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-            return Ok(StorageProbe {
-                denied: Some(crate::owner::denied(dir)),
-                ..read_only()
-            });
-        }
-        Err(error) => return Err(error),
+        Err(error) => return unwritten(dir, filesystem, error),
     };
     let mut worked = Vec::new();
     let mut fell_back = Vec::new();
@@ -171,6 +153,24 @@ fn probe_with(
         read_only: false,
         denied: None,
         cannot_move,
+    })
+}
+
+/// What `error`, the answer to the probe's first write, says of `dir`. Not writable by this
+/// process is read-only to Bowerbird, mounted so or not.
+fn unwritten(dir: &Path, filesystem: String, error: io::Error) -> io::Result<StorageProbe> {
+    let denied = match error.kind() {
+        io::ErrorKind::ReadOnlyFilesystem => None,
+        io::ErrorKind::PermissionDenied => Some(crate::owner::denied(dir)),
+        _ => return Err(error),
+    };
+    Ok(StorageProbe {
+        filesystem,
+        methods: Vec::new(),
+        fell_back: Vec::new(),
+        read_only: true,
+        denied,
+        cannot_move: None,
     })
 }
 
@@ -601,18 +601,46 @@ fn link(from: &Path, to: &Path) -> io::Result<()> {
     fs::hard_link(from, to)
 }
 
+/// What only some mounts refuse, so that a test can.
+trait Mount {
+    fn seek(&self, file: &File, to: rustix::fs::SeekFrom) -> rustix::io::Result<u64> {
+        rustix::fs::seek(file, to)
+    }
+
+    fn set_mode(&self, file: &File, mode: fs::Permissions) -> io::Result<()> {
+        file.set_permissions(mode)
+    }
+
+    fn sync(&self, file: &File) -> io::Result<()> {
+        file.sync_all()
+    }
+}
+
+struct Mounted;
+
+impl Mount for Mounted {}
+
+pub(super) fn write_temp(method: PlacementMethod, source: &Path, temp: &Path) -> io::Result<()> {
+    write_temp_on(&Mounted, method, source, temp)
+}
+
 #[allow(
     clippy::disallowed_methods,
     reason = "hard_link makes a new name only; it fails if the temporary name exists. A move \
               renames a file Bowerbird made onto the placing name, which was just removed"
 )]
-pub(super) fn write_temp(method: PlacementMethod, source: &Path, temp: &Path) -> io::Result<()> {
-    let fill = match method {
+fn write_temp_on(
+    mount: &impl Mount,
+    method: PlacementMethod,
+    source: &Path,
+    temp: &Path,
+) -> io::Result<()> {
+    let fill: &dyn Fn(&File, &File, u64) -> io::Result<()> = match method {
         PlacementMethod::Hardlink => return fs::hard_link(source, temp),
         PlacementMethod::Move => return fs::rename(source, temp),
-        PlacementMethod::BlockShare => block_share,
-        PlacementMethod::Reflink => reflink,
-        PlacementMethod::Copy => plain_copy,
+        PlacementMethod::BlockShare => &block_share,
+        PlacementMethod::Reflink => &reflink,
+        PlacementMethod::Copy => &|input, output, len| plain_copy(mount, input, output, len),
     };
     let input = File::open(source)?;
     let metadata = input.metadata()?;
@@ -620,12 +648,12 @@ pub(super) fn write_temp(method: PlacementMethod, source: &Path, temp: &Path) ->
     fill(&input, &output, metadata.len())?;
     // The file is whole without it. An SMB, exFAT or FAT mount can refuse a mode, each in its
     // own way, and then the one it gives stands.
-    if let Err(error) = output.set_permissions(metadata.permissions()) {
+    if let Err(error) = mount.set_mode(&output, metadata.permissions()) {
         tracing::debug!(path = %temp.display(), %error, "setting a placed file's mode");
     }
     // Data on disk before the rename publishes the name; otherwise a crash can leave the
-    // destination name pointing at a hole.
-    output.sync_all()
+    // destination name pointing at a hole. An NFS mount says only here that its disk is full.
+    mount.sync(&output)
 }
 
 /// ZFS answers `FICLONE` with `EAGAIN` for a file whose data is not on disk yet, which takes it
@@ -684,13 +712,13 @@ fn reflink(_: &File, _: &File, _: u64) -> io::Result<()> {
 }
 
 /// Holes stay holes; a filesystem that cannot say where they are gets every byte.
-fn plain_copy(input: &File, output: &File, len: u64) -> io::Result<()> {
-    use rustix::fs::{SeekFrom, seek};
+fn plain_copy(mount: &impl Mount, input: &File, output: &File, len: u64) -> io::Result<()> {
+    use rustix::fs::SeekFrom;
     use rustix::io::Errno;
     let mut buffer = vec![0; 1 << 20];
     let mut at = 0;
     while at < len {
-        let data = match seek(input, SeekFrom::Data(at)) {
+        let data = match mount.seek(input, SeekFrom::Data(at)) {
             Ok(data) => data,
             // ENXIO: no data from `at` on, the rest is a hole.
             Err(Errno::NXIO) => break,
@@ -700,7 +728,9 @@ fn plain_copy(input: &File, output: &File, len: u64) -> io::Result<()> {
                 break;
             }
         };
-        let hole = seek(input, SeekFrom::Hole(data)).map_or(len, |hole| hole.min(len));
+        let hole = mount
+            .seek(input, SeekFrom::Hole(data))
+            .map_or(len, |hole| hole.min(len));
         copy_range(input, output, &mut buffer, data, hole)?;
         at = hole;
     }
@@ -1021,6 +1051,78 @@ mod tests {
             .place_by(|_, _, _| Err(os_error(io::ErrorKind::ReadOnlyFilesystem)));
         let error = OperationError::from(result.unwrap_err());
         assert_eq!(error.disk_fault, Some(DiskFault::ReadOnly), "{error}");
+        // A mount read-only by its flag refuses before any method: at the folder it would make,
+        // or at a leftover it would remove.
+        let before = PlacementError::Io {
+            path: dir.path("library"),
+            source: os_error(io::ErrorKind::ReadOnlyFilesystem),
+        };
+        let error = OperationError::from(before);
+        assert_eq!(error.disk_fault, Some(DiskFault::ReadOnly), "{error}");
+    }
+
+    /// A mount that answers these calls with an error, and does the rest.
+    #[derive(Default)]
+    struct Refuses {
+        map: Option<rustix::io::Errno>,
+        mode: Option<rustix::io::Errno>,
+        sync: Option<rustix::io::Errno>,
+    }
+
+    impl Mount for Refuses {
+        fn seek(&self, file: &File, to: rustix::fs::SeekFrom) -> rustix::io::Result<u64> {
+            self.map.map_or_else(|| Mounted.seek(file, to), Err)
+        }
+
+        fn set_mode(&self, file: &File, mode: fs::Permissions) -> io::Result<()> {
+            (self.mode).map_or_else(|| Mounted.set_mode(file, mode), |errno| Err(errno.into()))
+        }
+
+        fn sync(&self, file: &File) -> io::Result<()> {
+            (self.sync).map_or_else(|| Mounted.sync(file), |errno| Err(errno.into()))
+        }
+    }
+
+    #[test]
+    fn a_mount_without_modes_or_a_map_of_holes_gets_the_whole_file() {
+        use rustix::io::Errno;
+        for errno in [Errno::PERM, Errno::NOTSUP, Errno::INVAL, Errno::IO] {
+            let dir = Dir::new();
+            let film = [&b"start"[..], &[0; 3 << 20], b"end"].concat();
+            fs::write(dir.path("source"), &film).unwrap();
+            let mount = Refuses {
+                map: Some(errno),
+                mode: Some(errno),
+                sync: None,
+            };
+            dir.placement(&[PlacementMethod::Copy])
+                .place_by(|method, source, temp| write_temp_on(&mount, method, source, temp))
+                .unwrap();
+            let placed = fs::read(dir.path("library/film.mkv")).unwrap();
+            assert!(placed == film, "{errno}: {} bytes", placed.len());
+            assert_eq!(dir.library(), ["film.mkv"], "{errno}");
+        }
+    }
+
+    /// Every write went well, as on NFS: the file is not in the library, and no other method is
+    /// tried.
+    #[test]
+    fn a_disk_full_only_at_the_sync_places_nothing_and_says_so() {
+        use rustix::io::Errno;
+        for errno in [Errno::NOSPC, Errno::DQUOT] {
+            let dir = Dir::new();
+            let mount = Refuses {
+                sync: Some(errno),
+                ..Refuses::default()
+            };
+            let result = dir
+                .placement(&[PlacementMethod::Copy])
+                .place_by(|method, source, temp| write_temp_on(&mount, method, source, temp));
+            let error = OperationError::from(result.unwrap_err());
+            assert_eq!(error.disk_fault, Some(DiskFault::Full), "{error}");
+            assert!(dir.library().is_empty(), "{errno}: {:?}", dir.library());
+            assert_eq!(fs::read(dir.path("source")).unwrap(), b"film");
+        }
     }
 
     #[test]
@@ -1436,6 +1538,18 @@ mod tests {
         assert!(probe.read_only && probe.methods.is_empty(), "{probe:?}");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Root is never refused by a mode, and a test has no read-only mount: the answer is given.
+    #[test]
+    fn what_the_first_write_is_refused_with_tells_read_only_from_a_fault() {
+        let dir = tempfile::tempdir().unwrap();
+        let said = |kind| unwritten(dir.path(), "ext4".to_owned(), os_error(kind));
+        let mounted = said(io::ErrorKind::ReadOnlyFilesystem).unwrap();
+        assert!(mounted.read_only && mounted.denied.is_none(), "{mounted:?}");
+        let owner = said(io::ErrorKind::PermissionDenied).unwrap();
+        assert!(owner.read_only && owner.denied.is_some(), "{owner:?}");
+        assert!(said(io::ErrorKind::StorageFull).is_err());
     }
 
     /// A crashed probe's files go at the next one; a person's never do, however alike.

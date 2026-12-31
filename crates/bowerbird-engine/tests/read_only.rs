@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{
     UnpackLimits,
 };
 use bowerbird_core::{
-    ErrorKind, Event, ExternalIds, Kind, Mode, OperationError, PartState, Release, Want,
+    DiskFault, ErrorKind, Event, ExternalIds, Kind, Mode, OperationError, PartState, Release, Want,
     WarningAnswer, WarningKind,
 };
 use bowerbird_files::placer::{FilePlacer, PlacementError};
@@ -499,27 +499,66 @@ impl Placer for TurnsReadOnly {
     }
 }
 
-/// A finished Download its Media path refuses. When the probe finds the Media path read-only too,
+/// Unpacks nothing, as a disk answered.
+struct RefusedUnpack(std::io::ErrorKind, Arc<TurnsReadOnly>);
+
+impl Processor for RefusedUnpack {
+    fn takes(&self, file: &DownloadFile) -> bool {
+        file.path.extension().is_some_and(|e| e == "rar")
+    }
+
+    fn process<'a>(
+        &'a self,
+        _: &'a [DownloadFile],
+        _: &'a Path,
+        _: UnpackLimits,
+    ) -> BoxFuture<'a, Result<Processed, OperationError>> {
+        self.1.turned.store(true, Ordering::SeqCst);
+        let error = OperationError {
+            disk_fault: Some(DiskFault::from(&self.0.into())),
+            ..OperationError::new(ErrorKind::Unavailable, "creating the unpack folder")
+        };
+        Box::pin(std::future::ready(Err(error)))
+    }
+}
+
+/// A finished Download its Media path refuses, at the file or at the archive's unpacking. When the probe finds the Media path read-only too,
 /// BEHAVIORS.md 5.6 holds from that first file, with no restart; when only the one folder refuses
 /// it, the Media path still takes Titles.
 #[tokio::test]
 async fn a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write() {
     use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
-    for (refuses, folder, state, reason) in [
-        (PermissionDenied, false, "read_only", "read_only · "),
-        (ReadOnlyFilesystem, false, "read_only", "read_only · "),
-        (PermissionDenied, true, "missing", "no_permission · "),
+    for (refuses, folder, file, state, reason) in [
+        (PermissionDenied, false, "mkv", "read_only", "read_only · "),
+        (
+            ReadOnlyFilesystem,
+            false,
+            "mkv",
+            "read_only",
+            "read_only · ",
+        ),
+        (PermissionDenied, true, "mkv", "missing", "no_permission · "),
+        (
+            ReadOnlyFilesystem,
+            false,
+            "rar",
+            "read_only",
+            "read_only · ",
+        ),
+        (PermissionDenied, true, "rar", "missing", "no_permission · "),
     ] {
-        let case = format!("{refuses:?}, one folder: {folder}");
+        let case = format!("{refuses:?}, {file}, one folder: {folder}");
         let found = release_from("tracker", "Dune.2021.1080p.WEB-DL-GROUP");
         let tracker = FakeFeed::finding(vec![found]);
         let rig = Rig::with(World::new(), hd(), |plugins| {
             plugins.indexers = common::indexers(vec![("tracker", tracker)]);
-            plugins.placer = Arc::new(TurnsReadOnly {
+            let placer = Arc::new(TurnsReadOnly {
                 refuses,
                 folder,
                 turned: AtomicBool::new(false),
             });
+            plugins.processor = Some(Arc::new(RefusedUnpack(refuses, placer.clone())));
+            plugins.placer = placer;
         });
         probed(&rig, "films", false).await;
         let (want, _) = rig
@@ -527,11 +566,11 @@ async fn a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot
             .await;
         let job = (rig.engine.search(want.id.clone()).await.unwrap()).remove(0);
         rig.engine.tick().await.unwrap();
-        let path = rig.path("downloads/Dune.2021.1080p.WEB-DL-GROUP.mkv");
+        let path = rig.path(format!("downloads/Dune.2021.1080p.WEB-DL-GROUP.{file}"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"the film").unwrap();
-        let file = DownloadFile { path, bytes: 8 };
-        (rig.client).complete(&ClientDownloadId::new("fake-1"), vec![file]);
+        let downloaded = DownloadFile { path, bytes: 8 };
+        (rig.client).complete(&ClientDownloadId::new("fake-1"), vec![downloaded]);
         rig.engine.tick().await.unwrap();
 
         let got = rig.call("title_read", json!({"want_id": want.id})).await;
@@ -544,11 +583,12 @@ async fn a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot
         assert_eq!(refused, (!folder).then_some(ErrorKind::Conflict), "{case}");
         let output = rig.job_output(&rig.engine, &job).await;
         let step = (output["steps"].as_array().unwrap().iter())
-            .find(|step| step["step"] == "placer")
+            .find(|step| step["detail"]["name"] == "not_placed")
             .unwrap();
         let why = step["reason"].as_str().unwrap();
         assert!(why.starts_with(reason), "{case}: {step}");
-        assert_eq!(step["detail"]["name"], "not_placed", "{case}: {step}");
+        let expected = if file == "rar" { "processor" } else { "placer" };
+        assert_eq!(step["step"], expected, "{case}: {step}");
     }
 }
 
