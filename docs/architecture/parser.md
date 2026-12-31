@@ -61,6 +61,12 @@ There are two parsers: one for films, one for every show kind. A show name with 
 **Because:** packs hold files named so, and the episode stayed missing with its file downloaded. A downloaded file is placed only where its season and episode are wanted. A release's name decides what is downloaded, and none was seen named so. A UUID's groups look like `12e4`, so shorter numbers stay unread.
 **Revisit if:** trackers list releases named so.
 
+### `Season 1/01-Beginnings` is read by the matcher, from the whole download
+**Chose:** in a download, the season folder and a leading two-digit number name the episode, only in a folder that also has a `01`. They win over any number later in the name, unless that is `S01E18`, `1x18` or an air date.
+**Over:** the parser reading the path; checking the number against the show's name.
+**Because:** the parser sees one name, and only the folder's other files tell an episode's number from a show's (`24 - Pilot`) or from one that runs on from the season before (`Season 2/08`). Later numbers belong to the episode's title: `06-Finale Part 2`.
+**Revisit if:** packs without their first episode are refused for this.
+
 ### Anime's `S2 - 04` is season 2, episode 4
 **Chose:** a plain season, then a dashed or bracketed number, gives that episode, whatever the title's numbering: `Show S2 - 04`, `Show - S02 - 04`, `Show S2 [04]`. A bare number of three digits or more after the season (`Show S19 873`) stays an absolute number, and `S19` stays in the title.
 **Over:** Sonarr's reading: `S2` in the title, and absolute number 4.

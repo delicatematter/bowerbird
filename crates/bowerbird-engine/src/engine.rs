@@ -6410,6 +6410,15 @@ impl Engine {
         if title.kind != Kind::Show || !parsed.is_season_pack() {
             return Some(FileList::Holds);
         }
+        // What Place would find after the whole download.
+        if bowerbird_library::names_no_episode_at_all(title, files) {
+            let labels: Vec<String> = held.iter().map(decide::label).collect();
+            let unnumbered = bowerbird_library::names_no_episode(title, files);
+            let reason = no_file_reason(&labels.join(", "), &unnumbered);
+            let refused = (RefusalCause::NoVideo, reason);
+            let refusing = refusing(Stage::Fetch, held, refused, Vec::new());
+            return Some(FileList::Refused(Box::new(refusing)));
+        }
         let id = title.id.clone();
         let read = (self.inner.store)
             .call(move |c| Ok((want::parts(c, &id)?, want::orders(c, &id)?)))
@@ -8955,6 +8964,10 @@ impl Engine {
         let mut verified = Vec::with_capacity(videos.len());
         // Each video measured no better than a held file: its Parts, and why.
         let mut no_better_parts: Vec<(Vec<PartId>, String)> = Vec::new();
+        let by_folder = match title.kind {
+            Kind::Film => Vec::new(),
+            Kind::Show => bowerbird_library::named_by_folder(&files),
+        };
         for (pieces, parts) in videos {
             let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
             let names: Vec<String> = pieces
@@ -9007,7 +9020,9 @@ impl Engine {
             }
             .map(|why| (RefusalCause::NoVideo, why.to_owned()));
             let named = in_pieces.or_else(|| {
-                names.iter().find_map(|name| {
+                let judged = (pieces.iter().zip(&names))
+                    .filter(|((path, _), _)| !by_folder.contains(&path.as_path()));
+                judged.map(|(_, name)| name).find_map(|name| {
                     let release = &release.name;
                     bowerbird_library::names_another(
                         title, &parts, release, name, &read_as, overruled,
@@ -9542,14 +9557,13 @@ impl Engine {
                 Kind::Film => "this film".to_owned(),
                 Kind::Show => unmatched_labels.join(", "),
             };
-            let mut reason = format!("{} · no file is {what}", RefusalCause::NoVideo.as_str());
             let unnumbered = match title.kind {
                 Kind::Film => Vec::new(),
                 Kind::Show => bowerbird_library::names_no_episode(title, &files),
             };
-            if !unnumbered.is_empty() {
-                reason.push_str(&no_episode_words(&unnumbered));
-            } else if unmatched
+            let mut reason = no_file_reason(&what, &unnumbered);
+            if unnumbered.is_empty()
+                && unmatched
                 && files
                     .iter()
                     .any(|file| bowerbird_library::is_sample(&file.path))
@@ -10561,13 +10575,16 @@ impl ClientSaid {
     }
 }
 
-/// The videos whose names give no episode, for a reason: the first few and how many more.
-fn no_episode_words(names: &[String]) -> String {
+/// Why no file is `what`, with the first few of the videos whose names give no episode
+/// (`unnumbered`) and how many more.
+fn no_file_reason(what: &str, unnumbered: &[String]) -> String {
     const SHOWN: usize = 3;
-    let shown = names[..names.len().min(SHOWN)].join(", ");
-    match names.len() {
-        n if n > SHOWN => format!("; names no episode: {shown} and {} more", n - SHOWN),
-        _ => format!("; names no episode: {shown}"),
+    let reason = format!("{} · no file is {what}", RefusalCause::NoVideo.as_str());
+    let shown = unnumbered[..unnumbered.len().min(SHOWN)].join(", ");
+    match unnumbered.len() {
+        0 => reason,
+        n if n > SHOWN => format!("{reason}; names no episode: {shown} and {} more", n - SHOWN),
+        _ => format!("{reason}; names no episode: {shown}"),
     }
 }
 

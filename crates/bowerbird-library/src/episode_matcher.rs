@@ -1,14 +1,20 @@
 //! Episodes: each Part of a show is one video file.
 
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::LazyLock;
+
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::{DownloadFile, Parser};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{AbsoluteNumbers, Numbering, ParsedRelease, Part, PartNumber, Title};
 use bowerbird_profiles::parser::ShowParser;
+use regex::Regex;
 
-use crate::film_matcher::{Unmatchable, is_main_video, largest_or_pieces};
-use crate::{FileMatch, Overruled};
+use crate::film_matcher::{Unmatchable, is_main_video, largest_or_pieces, regex};
+use crate::library_scan::{EPISODE_MARK, season_folder};
+use crate::{FileMatch, Overruled, archive};
 
 /// The Parts a file in a show's Library folder holds, from its parsed name. `season` is
 /// the season folder it sits in; the name's own season wins. Absolute numbers count only
@@ -35,34 +41,108 @@ pub(crate) fn identify(
     Err(Unmatchable::NoEpisode)
 }
 
-/// The season and numbers each video's name gives: what a season pack's file list says it
-/// holds. Samples and extras give none.
-pub fn file_numbers(files: &[DownloadFile]) -> Vec<PartNumber> {
+/// `01-Beginnings`, `01. Beginnings`, `01`: a file's name that starts with its number. Not
+/// `01-02-Title` or `24 - 101`, where a second number leaves open which is the episode.
+static LEADING_NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"^(\d{2})(?:[ ._-]+[^\d ._-].*)?$"));
+
+/// The season and number `path` gives as `Season 1/01-Beginnings.avi`. Never in a specials
+/// folder: sources number specials differently.
+fn numbered_in_folder(path: &Path) -> Option<PartNumber> {
+    let folder = path.parent()?.file_name()?.to_str()?;
+    let season = season_folder(folder).filter(|&season| season != 0)?;
+    let stem = path.file_stem()?.to_str()?;
+    if EPISODE_MARK.is_match(stem) || ShowParser.parse_file(stem).air_date.is_some() {
+        return None;
+    }
+    let number = LEADING_NUMBER.captures(stem)?[1].parse().ok()?;
+    Some(PartNumber { season, number })
+}
+
+/// What [`numbered_in_folder`] gives each of a Download's `videos`, only in a folder that has a
+/// `01`: without it the number may be the show's (`24 - Pilot`) or run on from the season before.
+fn folder_numbers(videos: &[&DownloadFile]) -> Vec<Option<PartNumber>> {
+    let read: Vec<Option<PartNumber>> = (videos.iter())
+        .map(|file| numbered_in_folder(&file.path))
+        .collect();
+    let from_one: HashSet<Option<&Path>> = (videos.iter().zip(&read))
+        .filter(|(_, at)| at.as_ref().is_some_and(|at| at.number == 1))
+        .map(|(file, _)| file.path.parent())
+        .collect();
+    (videos.iter().zip(read))
+        .map(|(file, at)| at.filter(|_| from_one.contains(&file.path.parent())))
+        .collect()
+}
+
+/// What the name of each of a Download's `videos` says. Its [`folder_numbers`] win over what the
+/// rest of the name reads as, which is the episode's title: `06-Finale Part 2`.
+fn read_names<'a>(videos: &[&'a DownloadFile]) -> Vec<(&'a DownloadFile, ParsedRelease)> {
+    (videos.iter().zip(folder_numbers(videos)))
+        .map(|(file, at)| {
+            let name = file.path.file_name().unwrap_or_default().to_string_lossy();
+            let mut parsed = ShowParser.parse_file(&name);
+            if let Some(at) = at {
+                parsed.seasons = vec![at.season];
+                parsed.numbers = vec![at.number];
+                parsed.absolute_numbers.clear();
+            }
+            (*file, parsed)
+        })
+        .collect()
+}
+
+/// The videos of a Download of several that their season folder and leading number name. The rest
+/// of such a name is the episode's title, so [`names_another`] is not asked of it.
+pub fn named_by_folder(files: &[DownloadFile]) -> Vec<&Path> {
+    let videos = main_videos(files);
+    if videos.len() < 2 {
+        return Vec::new();
+    }
+    (videos.iter().zip(folder_numbers(&videos)))
+        .filter(|(_, at)| at.is_some())
+        .map(|(file, _)| file.path.as_path())
+        .collect()
+}
+
+fn main_videos(files: &[DownloadFile]) -> Vec<&DownloadFile> {
     (files.iter())
         .filter(|file| is_main_video(&file.path))
-        .flat_map(|file| {
-            let name = file.path.file_name().unwrap_or_default().to_string_lossy();
-            let parsed = ShowParser.parse_file(&name);
+        .collect()
+}
+
+/// The season and numbers each video gives: what a season pack's file list says it holds.
+/// Samples and extras give none.
+pub fn file_numbers(files: &[DownloadFile]) -> Vec<PartNumber> {
+    (read_names(&main_videos(files)).into_iter())
+        .flat_map(|(_, parsed)| {
             let season = match parsed.seasons.as_slice() {
                 [season] => Some(*season),
                 _ => None,
             };
-            let numbers = season.map(|season| {
-                (parsed.numbers.iter()).map(move |&number| PartNumber { season, number })
-            });
-            numbers.into_iter().flatten().collect::<Vec<_>>()
+            let numbers = parsed.numbers;
+            (season.into_iter()).flat_map(move |season| {
+                (numbers.clone().into_iter()).map(move |number| PartNumber { season, number })
+            })
         })
         .collect()
 }
 
 /// The names of the videos of `files` that give no episode.
 pub fn names_no_episode(title: &Title, files: &[DownloadFile]) -> Vec<String> {
-    (files.iter())
-        .filter(|file| is_main_video(&file.path))
-        .map(|file| file.path.file_name().unwrap_or_default().to_string_lossy())
-        .filter(|name| identify(title.numbering(), None, &ShowParser.parse_file(name)).is_err())
+    (read_names(&main_videos(files)).into_iter())
+        .filter(|(_, parsed)| identify(title.numbering(), None, parsed).is_err())
+        .map(|(file, _)| file.path.file_name().unwrap_or_default().to_string_lossy())
         .map(String::from)
         .collect()
+}
+
+/// Whether no video of a season pack's `files` gives an episode, so none of it can be placed. A
+/// lone video is taken whatever its name says, and what an archive holds is not known.
+pub fn names_no_episode_at_all(title: &Title, files: &[DownloadFile]) -> bool {
+    let videos = main_videos(files).len();
+    videos > 1
+        && !files.iter().any(|file| archive(&file.path).is_some())
+        && names_no_episode(title, files).len() == videos
 }
 
 /// Why a matched video is not the wanted episode: its name gives a show and an episode,
@@ -210,13 +290,7 @@ pub(crate) fn match_files(
             piece: None,
         }];
     }
-    let named: Vec<(&DownloadFile, ParsedRelease)> = videos
-        .iter()
-        .map(|file| {
-            let name = file.path.file_name().unwrap_or_default().to_string_lossy();
-            (*file, ShowParser.parse_file(&name))
-        })
-        .collect();
+    let named = read_names(videos);
     let mut matches = Vec::new();
     for part in parts {
         let (season, number) = match read_as.iter().find(|(id, _)| *id == part.id) {
@@ -336,6 +410,97 @@ mod tests {
             [(1, 1), (2, 2)],
             "a pack's file list"
         );
+    }
+
+    /// The season folder gives the season and the file's name starts with the episode.
+    #[test]
+    fn a_season_folder_and_a_leading_number_name_the_episode() {
+        type Case<'a> = (&'a str, &'a [&'a str], &'a [(u32, u32)]);
+        let cases: [Case<'_>; 13] = [
+            (
+                "two seasons",
+                &[
+                    "Season 1/01-Beginnings.avi",
+                    "Season 1/02-Gatherings.avi",
+                    "Season 2/01-Back.avi",
+                ],
+                &[(1, 1), (1, 2), (2, 1)],
+            ),
+            (
+                "other marks",
+                &["S02/01. Back.mkv", "S02/02 Change.mkv", "S02/03.mkv"],
+                &[(2, 1), (2, 2), (2, 3)],
+            ),
+            (
+                "numbers in an episode's title",
+                &[
+                    "Season 1/01-Pilot.avi",
+                    "Season 1/03-Apollo 13.avi",
+                    "Season 1/04-Room 207.avi",
+                    "Season 1/06-Finale Part 2.avi",
+                ],
+                &[(1, 1), (1, 3), (1, 4), (1, 6)],
+            ),
+            (
+                "the name's own numbers",
+                &["Season 1/01-Pilot.avi", "Season 1/02-Harbor.S02E05.avi"],
+                &[(1, 1), (2, 5)],
+            ),
+            (
+                "no season folder",
+                &["Harbor/01-Pilot.avi", "Harbor/02-Tide.avi"],
+                &[],
+            ),
+            ("a disc's folder", &["Season 1/Disc 1/01-Pilot.avi"], &[]),
+            (
+                "specials",
+                &["Specials/01-Pilot.avi", "Season 0/01-Pilot.avi"],
+                &[],
+            ),
+            (
+                "the show's number",
+                &["Season 1/24 - Pilot.avi", "Season 1/24 - Dawn.avi"],
+                &[],
+            ),
+            (
+                "counted on from season 1",
+                &[
+                    "Season 1/01-Pilot.avi",
+                    "Season 2/08-Back.avi",
+                    "Season 2/09-Change.avi",
+                ],
+                &[(1, 1)],
+            ),
+            (
+                "two numbers",
+                &["Season 1/01-Pilot.avi", "Season 1/02-03-Tide.avi"],
+                &[(1, 1)],
+            ),
+            (
+                "a number and a word in one",
+                &["Season 1/01-Pilot.avi", "Season 1/10th Tide.avi"],
+                &[(1, 1)],
+            ),
+            (
+                "one digit",
+                &["Season 1/01-Pilot.avi", "Season 1/2 Tides.avi"],
+                &[(1, 1)],
+            ),
+            (
+                "a sample",
+                &["Season 1/01-Pilot.avi", "Season 1/02-sample.avi"],
+                &[(1, 1)],
+            ),
+        ];
+        for (case, paths, want) in cases {
+            let files: Vec<_> = (paths.iter())
+                .map(|path| file(&format!("/dl/Harbor S01-S02/{path}"), 100))
+                .collect();
+            let found: Vec<_> = (file_numbers(&files).into_iter())
+                .map(|at| (at.season, at.number))
+                .collect();
+            assert_eq!(found, want, "{case}");
+        }
     }
 
     /// An episode in numbered pieces comes back as its pieces, for Place to refuse.

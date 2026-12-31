@@ -32,6 +32,7 @@ A refusal at stages 1 to 3 leaves the held file as it was, and the next release 
 | Extras or a bonus disc, named so | before download | the name (4.53) |
 | An OVA or a creditless opening, named so with no season and episode number | before download | the name (4.53) |
 | An OVA inside a release named as an episode | after download | the video's own name (5.4) |
+| A season pack whose files name no episode | before download, for a torrent file | its file list (5.2) |
 | A sample or a trailer | after download | never taken as the film (5.4) |
 | A film cut short | after download | under half the listed time (5.4) |
 | One disc of a set | after download | the disc mark in its name, unless it runs three quarters of the listed time (5.17) |

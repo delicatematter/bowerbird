@@ -2289,7 +2289,7 @@ static SEASON_FOLDER: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// `S01E02`, `1x02` or an air date: a file names an episode, so its folder is a show's.
-static EPISODE_MARK: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static EPISODE_MARK: LazyLock<Regex> = LazyLock::new(|| {
     regex(
         r"(?i)(?:^|[^a-z0-9])(?:s\d{1,4}e\d{1,4}|\d{1,2}x\d{2,3}|(?:19|20)\d\d[-._]\d\d[-._]\d\d)(?:[^0-9]|$)",
     )
