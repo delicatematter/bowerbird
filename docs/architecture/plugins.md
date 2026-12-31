@@ -66,7 +66,7 @@ The engine knows only the traits. Config and settings pick what stands behind ea
 **Revisit if:** a zone's rules change before a jiff-tzdb release has them, or a crate turns on jiff's `tzdb-zoneinfo`. Cargo would then turn it on for all, and the host's zoneinfo would be read first.
 
 ### A thrown value reaches the host
-**Chose:** `ScriptError::thrown` keeps what an adapter threw. `signed_out(msg)`, `challenge(msg)`, `site_said(msg)` and `changed(msg)` build values that the indexer reads back as typed failures.
+**Chose:** `ScriptError::thrown` keeps what an adapter threw. `signed_out(msg)`, `challenge(msg)`, `site_said(msg)`, `call_limit(msg)` and `changed(msg)` build values that the indexer reads back as typed failures.
 **Over:** matching on the error's message.
 **Because:** Rhai wraps a thrown value once per call frame and adds a position to its text. The value itself does not change.
 **Revisit if:** another caller of scripts needs typed failures with other words. Give it its own functions, not new meanings for these.

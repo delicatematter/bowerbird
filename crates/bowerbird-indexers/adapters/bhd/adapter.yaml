@@ -9,8 +9,6 @@
 #   The torrent file is at <url>torrent/download/auto.<id>.<rss_key>.
 name: BHD
 url: https://beyond-hd.me/
-# The site's own limit is not public.
-rate_limit: {calls: 120/h, at_once: 3}
 variables:
   - {name: api_key, label: API Key, secret: true, help: "On the site, under your profile's security settings."}
   - {name: rss_key, label: RSS Key, secret: true, help: "On the site, under your profile's security settings. The site puts it in its links."}

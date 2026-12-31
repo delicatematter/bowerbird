@@ -253,7 +253,12 @@ impl AdapterIndexer {
             variables: own.clone(),
         };
         let parsed = self.call_raw::<Value>("parse", to_input(&input)?).await?;
-        if status == 429 || status >= 500 || challenge || signed_out(status, challenge, &parsed) {
+        if status == 429
+            || status >= 500
+            || challenge
+            || signed_out(status, challenge, &parsed)
+            || over_the_limit(&parsed)
+        {
             return Ok(own);
         }
         let found = match parsed {
@@ -352,6 +357,10 @@ impl AdapterIndexer {
             }
             break (status, parsed, used.is_some(), challenge);
         };
+        if over_the_limit(&parsed) {
+            let paused = self.http.pause(&self.rate_limit_key, None).await;
+            return Err(HttpError::RateLimited(paused).into());
+        }
         let ok = (200..300).contains(&status);
         let refused = signed_out(status, challenge, &parsed);
         if !self.signs_in {
@@ -480,7 +489,7 @@ impl AdapterIndexer {
         match typed {
             Some(("signed_out", message)) => self.unauthorized(message, signed_in),
             Some(("challenge", message)) => challenged(message),
-            Some(("site_said", message)) => {
+            Some(("site_said" | "call_limit", message)) => {
                 OperationError::new(ErrorKind::Unavailable, format!("the site said: {message}"))
             }
             Some(("changed", message)) => OperationError::new(
@@ -1281,13 +1290,22 @@ fn browser_checked() -> OperationError {
 }
 
 /// Whether a page [`is_challenge`], by its last [`MITIGATED`] header.
-fn challenged_page(response: &SiteResponse) -> bool {
+pub(crate) fn challenged_page(response: &SiteResponse) -> bool {
     is_challenge(response.headers.get(MITIGATED).map(String::as_str))
+}
+
+/// Whether the Adapter read a call limit in a page whose status does not say so.
+fn over_the_limit(parsed: &Result<Value, ScriptError>) -> bool {
+    (parsed.as_ref().err()).is_some_and(|error| thrown(error) == Some("call_limit"))
 }
 
 /// Whether a page refused who is asking: the Adapter's `signed_out`, or a 401 or 403 that
 /// is no challenge and the Adapter threw nothing of its own on but `site_said`.
-fn signed_out(status: u16, challenge: bool, parsed: &Result<Value, ScriptError>) -> bool {
+pub(crate) fn signed_out(
+    status: u16,
+    challenge: bool,
+    parsed: &Result<Value, ScriptError>,
+) -> bool {
     let by_status = !challenge && StatusCode::from_u16(status).is_ok_and(refuses_the_key);
     match parsed {
         Err(error) => match thrown(error) {

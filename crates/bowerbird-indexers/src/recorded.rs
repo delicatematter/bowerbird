@@ -18,7 +18,8 @@ use crate::host_functions::FAILURES;
 use crate::listing::{Contract, Hosts, Listing, ListingPage, ListingReport};
 use crate::protocol_input::{FeedInput, ParseInput, SearchInput};
 use crate::script_protocol::{
-    check_request, request_url, thrown, thrown_message, well_formed, wrong_field,
+    challenged_page, check_request, request_url, signed_out, thrown, thrown_message, well_formed,
+    wrong_field,
 };
 use crate::site_request::{SiteRequest, SiteResponse};
 use crate::variable;
@@ -64,7 +65,8 @@ pub enum Yield {
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
         found: BTreeMap<String, String>,
     },
-    /// The typed failure thrown: `signed_out`, `site_said`, `changed` or `challenge`.
+    /// The typed failure a call reads: `signed_out`, `site_said`, `call_limit`, `changed` or
+    /// `challenge`. A 401 or 403 reads as `signed_out`, as it does live.
     Failure { failure: String },
     /// `login`'s next site request, `null` once signed in; or the one asked for.
     Request { request: Value },
@@ -125,7 +127,19 @@ pub fn run_recorded(
         };
         ("parse", json!(input))
     };
-    let parsed = match host.call::<Value, Value>(compiled, function, &input) {
+    let parsed = host.call::<Value, Value>(compiled, function, &input);
+    // The status decides here as it does live, so a fixture says what a tracker will read.
+    let refused = signed_out(response.status, challenged_page(response), &parsed);
+    if refused && (parsed.is_err() || !login) {
+        let message = parsed.as_ref().err().and_then(thrown_message);
+        return TestedResponse {
+            message: message.map(str::to_owned),
+            ..tested(Yield::Failure {
+                failure: "signed_out".to_owned(),
+            })
+        };
+    }
+    let parsed = match parsed {
         Ok(parsed) => parsed,
         Err(error) => return threw(recorded.function, error),
     };

@@ -164,8 +164,13 @@ pub(crate) const FAILURES: &[Failure] = &[
     },
     Failure {
         name: "site_said",
-        when: "The site answered with an error of its own: down for maintenance, a call limit, a refusal that is not about who is asking.",
+        when: "The site answered with an error of its own: down for maintenance, a refusal that is not about who is asking.",
         reads: "The call fails `unavailable` with the message as the feed's `error`, as a site down does; the next poll or search tries again. The tracker is not failing. From `parse` or `login` on a 4xx page the status decides: 401 and 403 read as `signed_out` (held, from `login`); any other but 408 and 429 makes the tracker failing (`changed`).",
+    },
+    Failure {
+        name: "call_limit",
+        when: "The site answered that there were too many calls, on another status than 429 or 503, such as a 403 that is not about the key.",
+        reads: "From `parse`, as a 429 does: Bowerbird leaves the tracker alone for 10 minutes. The tracker is not failing, whatever the status. From `login`, as `site_said` on a 200 page.",
     },
     Failure {
         name: "changed",

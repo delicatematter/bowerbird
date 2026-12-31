@@ -6,8 +6,6 @@
 #       "download": "https://..."}]}, or {"error": {"message": "why"}}
 name: Nebulance
 url: https://nebulance.io/
-# The site's own limit is not public.
-rate_limit: {calls: 120/h, at_once: 3}
 variables:
   - {name: api_key, label: API Key, secret: true, help: "On the site, in your profile's settings. It needs the right to list torrents."}
 link_access: [authkey, torrent_pass]

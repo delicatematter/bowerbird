@@ -10,6 +10,6 @@
     "url": "https://hdbits.org/api/torrents"
   },
   "yields": {
-    "failure": "site_said"
+    "failure": "call_limit"
   }
 }

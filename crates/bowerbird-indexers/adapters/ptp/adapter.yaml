@@ -10,8 +10,6 @@
 #   torrents.php?action=download&id=1 is the torrent file, with the same headers.
 name: PTP
 url: https://passthepopcorn.me/
-# The site's own limit is not public.
-rate_limit: {calls: 120/h, at_once: 3}
 variables:
   - {name: api_user, label: API User, secret: true, help: "On the site, under your profile's security settings. The site shows it as ApiUser."}
   - {name: api_key, label: API Key, secret: true, help: "On the site, under your profile's security settings. The site shows it as ApiKey."}

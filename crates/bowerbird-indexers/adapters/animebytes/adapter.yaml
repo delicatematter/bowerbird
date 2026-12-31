@@ -11,8 +11,6 @@
 #   episode beside it finds nothing.
 name: AnimeBytes
 url: https://animebytes.tv/
-# The site's own limit is not public.
-rate_limit: {calls: 60/h, at_once: 3}
 variables:
   - {name: username, label: User Name, secret: true, help: "The name you sign in to the site with."}
   - {name: passkey, label: Passkey, secret: true, help: "On the site, in your profile's settings."}

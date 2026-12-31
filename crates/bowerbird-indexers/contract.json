@@ -2,6 +2,7 @@
   "failures": [
     "signed_out(message: string) -> map",
     "site_said(message: string) -> map",
+    "call_limit(message: string) -> map",
     "changed(message: string) -> map",
     "challenge(message: string) -> map"
   ],

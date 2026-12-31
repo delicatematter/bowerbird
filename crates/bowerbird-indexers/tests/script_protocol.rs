@@ -1002,6 +1002,28 @@ async fn a_503_pauses_the_tracker() {
     assert!(refused.retry_after.is_some(), "{refused:?}");
 }
 
+/// A 403 the Adapter calls the site's call limit pauses the Tracker as a 429 does. It says
+/// nothing of the key.
+#[tokio::test]
+async fn a_call_limit_on_a_403_pauses_the_tracker_and_refuses_no_key() {
+    let adapter = answering(403, true).replace("site_said(", "call_limit(");
+    let run = Run::new(&[("other", &adapter)]).await;
+    let other = run.indexer("other");
+    let error = other.feed_page(None).await.unwrap_err();
+    assert_eq!(
+        (error.kind, error.indexer_failing),
+        (ErrorKind::Unavailable, None),
+        "{error:?}"
+    );
+    assert!(error.retry_after.is_some(), "{error:?}");
+    let wait = other.search_wait().await.unwrap();
+    assert_eq!(wait.why, NotSearched::RateLimited);
+    let answer = run.call("tracker_list", json!({})).await.unwrap();
+    let listed = answer["trackers"].as_array().unwrap().iter();
+    let other = listed.clone().find(|listed| listed["id"] == "other");
+    assert_eq!(other.unwrap()["standing"], "none", "{answer}");
+}
+
 /// A sign-in step's error page reads as a Feed page's does. A 401 or 403 is a
 /// refused sign-in, held. Any other 4xx but 408 means the Adapter is out of step. A 408 or
 /// a 5xx went unanswered. Once the password was sent, every failure is held.
