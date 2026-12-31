@@ -3,6 +3,8 @@
 //! finds the Media path loaded.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
@@ -14,7 +16,7 @@ use bowerbird_library::{
 };
 use bowerbird_wants::want::{self, Unplaceable};
 
-use crate::engine::Engine;
+use crate::engine::{Engine, folder_exists};
 use crate::task::OWN;
 
 /// A disk that sleeps has this long to answer; past it, the Media path does not read.
@@ -102,6 +104,40 @@ impl Engine {
         };
         looks.not_loaded(media_path, absent.clone());
         Some(Some(absent))
+    }
+
+    /// What `ask` finds on the disk of `path`; `None` where it does not answer in time, and at
+    /// once while an earlier one still hangs, so a hung disk never uses up the threads. One given
+    /// up on ends when the disk answers: `ask` must do no harm that late.
+    pub(crate) async fn on_disk<T: Send + 'static>(
+        &self,
+        path: &Path,
+        ask: impl Future<Output = T> + Send + 'static,
+    ) -> Option<T> {
+        let hung = || (self.inner.hung.lock()).unwrap_or_else(PoisonError::into_inner);
+        if hung().get(path).is_some_and(|asked| !asked.is_finished()) {
+            return None;
+        }
+        let mut asked = tokio::spawn(ask);
+        match tokio::time::timeout(ANSWERS_IN, &mut asked).await {
+            Ok(Ok(answer)) => Some(answer),
+            Ok(Err(error)) => {
+                tracing::error!(%error, path = %path.display(), "asking a disk");
+                None
+            }
+            Err(_) => {
+                tracing::warn!(path = %path.display(), "a disk does not answer");
+                hung().insert(path.to_owned(), asked.abort_handle());
+                None
+            }
+        }
+    }
+
+    /// Whether `path` is a folder; `None` where its disk does not answer.
+    pub(crate) async fn folder_answers(&self, path: &Path) -> Option<bool> {
+        let folder = path.to_owned();
+        self.on_disk(path, async move { folder_exists(&folder).await })
+            .await
     }
 
     async fn recorded(

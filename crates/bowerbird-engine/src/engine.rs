@@ -51,6 +51,7 @@ use bowerbird_wants::want::{self, TitleChange, WantedPart};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, Notify, watch};
+use tokio::task::AbortHandle;
 use tokio::time::Instant as TokioInstant;
 
 use crate::automated;
@@ -181,6 +182,8 @@ pub(crate) struct Inner {
     pub(crate) wake: Notify,
     /// Media paths a placement found it may not write, for the probe loop to try again.
     probe_due: std::sync::Mutex<BTreeSet<MediaPathId>>,
+    /// What [`Engine::on_disk`] gave up on, by path.
+    pub(crate) hung: std::sync::Mutex<HashMap<PathBuf, AbortHandle>>,
     /// Held only for a moment: every Want read waits for it. Only the worker's round takes from
     /// it, so once found ready it stays ready while it reads.
     search_pacer: Mutex<Pacer>,
@@ -384,7 +387,7 @@ pub struct FolderCheck {
     pub copies: bool,
 }
 
-async fn folder_exists(path: &Path) -> bool {
+pub(crate) async fn folder_exists(path: &Path) -> bool {
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || path.is_dir())
         .await
@@ -878,6 +881,7 @@ impl Engine {
                 mode,
                 wake: Notify::new(),
                 probe_due: std::sync::Mutex::default(),
+                hung: std::sync::Mutex::default(),
                 tasks: Notify::new(),
                 task_handlers: crate::task_handlers::HANDLERS.to_vec(),
                 task_clock: crate::task::TaskClock::new(),
@@ -989,12 +993,20 @@ impl Engine {
                 continue;
             }
             changed |= checks.remove(id);
-            if !folder_exists(path).await || !self.probe_writes(&library, media_path).await? {
+            if self.folder_answers(path).await != Some(true)
+                || self.folder_answers(folder).await.is_none()
+                || !self.probe_writes(&library, media_path).await?
+            {
                 continue;
             }
+            let (engine, from, into) = (self.clone(), folder.to_owned(), path.clone());
+            let check = async move { engine.check_copy(&from, &into).await };
+            let Some(placed) = self.on_disk(path, check).await else {
+                continue;
+            };
             let found = CopyCheck {
                 path: path.clone(),
-                placed: self.check_copy(folder, path).await,
+                placed,
                 download_folder: folder.to_owned(),
             };
             checks.set(id.clone(), found);
@@ -1242,26 +1254,33 @@ impl Engine {
                         continue;
                     }
                 }
-                let exists = folder_exists(&media_path.path).await;
-                let last = (probes.media_paths.get(media_path_id))
-                    .filter(|last| !due && last.path == media_path.path);
-                if last
-                    .and_then(|last| last.failed.as_ref())
-                    .is_some_and(|failed| failed.existed == exists && failed.at.elapsed() < RETRY)
-                {
+                let failed = (probes.media_paths.get(media_path_id))
+                    .filter(|last| !due && last.path == media_path.path)
+                    .and_then(|last| last.failed.clone());
+                let (engine, id, path) =
+                    (self.clone(), media_path_id.clone(), media_path.path.clone());
+                let probe = async move {
+                    let exists = folder_exists(&path).await;
+                    if failed.is_some_and(|failed| {
+                        failed.existed == exists && failed.at.elapsed() < RETRY
+                    }) {
+                        return None;
+                    }
+                    if !exists {
+                        engine.create_root_folder(&id, &path).await;
+                    }
+                    let found = engine.inner.plugins.placer.probe(path.clone()).await;
+                    let existed = found.is_ok() || folder_exists(&path).await;
+                    Some((found.map_err(|error| error.message), existed))
+                };
+                let Some(probed) = self.on_disk(&media_path.path, probe).await else {
+                    // Probed once the disk answers.
+                    probes.media_paths.remove(media_path_id);
                     continue;
-                }
-                if !exists {
-                    self.create_root_folder(media_path_id, &media_path.path)
-                        .await;
-                }
-                let found = self
-                    .inner
-                    .plugins
-                    .placer
-                    .probe(media_path.path.clone())
-                    .await
-                    .map_err(|error| error.message);
+                };
+                let Some((found, existed)) = probed else {
+                    continue;
+                };
                 let before = probes
                     .media_paths
                     .get(media_path_id)
@@ -1278,7 +1297,7 @@ impl Engine {
                         }
                         Some(ProbeFailure {
                             at: Instant::now(),
-                            existed: true,
+                            existed,
                             error: READ_ONLY.to_owned(),
                         })
                     }
@@ -1293,7 +1312,7 @@ impl Engine {
                         }
                         Some(ProbeFailure {
                             at: Instant::now(),
-                            existed: folder_exists(&media_path.path).await,
+                            existed,
                             error: error.clone(),
                         })
                     }
@@ -10042,7 +10061,18 @@ impl Engine {
                 "removing placing files a crash left"
             );
         }
+        let library = self.inner.library_config.library();
         for (job_id, temp) in recorded {
+            let media_path = (library.iter())
+                .flat_map(|library| &library.media_paths)
+                .map(|media_path| media_path.path.as_path())
+                .find(|path| temp.starts_with(path));
+            let on = media_path.or(temp.parent()).unwrap_or(&temp);
+            // Asked first, not given up on: the same Job may be writing that file by the time the
+            // disk answers.
+            if self.folder_answers(on).await.is_none() {
+                continue;
+            }
             let removing = temp.clone();
             let removed = tokio::task::spawn_blocking(move || placing::remove(&job_id, &removing))
                 .await
@@ -10073,10 +10103,16 @@ impl Engine {
         let Some(library) = self.inner.library_config.library() else {
             return;
         };
+        let mut roots = Vec::new();
+        for media_path in library.media_paths {
+            // Asked first, not given up on: a later removal could take a running Job's folder.
+            if self.folder_answers(&media_path.path).await.is_some() {
+                roots.push(media_path.path);
+            }
+        }
         let job = job.cloned();
         let removed = tokio::task::spawn_blocking(move || {
-            for media_path in &library.media_paths {
-                let root = &media_path.path;
+            for root in &roots {
                 let dirs: Vec<PathBuf> = match &job {
                     Some(job) => vec![root.join(unpack_folder_name(job))],
                     // Not mounted, or unreadable: nothing of ours can be there either.
