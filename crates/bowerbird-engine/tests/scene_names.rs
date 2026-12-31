@@ -11,9 +11,9 @@ use crate::zips::zip_of;
 use std::path::Path;
 use std::sync::Arc;
 
-use bowerbird_core::PartState;
-use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::fake::{FakeFeed, torrent_of_files};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
+use bowerbird_core::{PartState, RefusalCause, Release};
 use bowerbird_files::placer::FilePlacer;
 use common::{Rig, World, hd, release_from};
 
@@ -21,10 +21,13 @@ const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 const SAMPLE: &[u8] = include_bytes!("fixtures/recorded/sample-1m04s-576x432.avi");
 
 fn rig(release: &str) -> Rig {
+    rig_finding(FakeFeed::finding(vec![release_from("fake", release)]))
+}
+
+fn rig_finding(found: Arc<FakeFeed>) -> Rig {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     world.storage.allow_unchecked_files = false;
     Rig::with(world, hd(), |plugins| {
-        let found = FakeFeed::finding(vec![release_from("fake", release)]);
         plugins.indexers = common::indexers(vec![("fake", found)]);
         plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
         plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
@@ -168,6 +171,60 @@ async fn a_pack_places_01e02_and_names_the_file_it_cannot_read() {
             && !said.contains("sample")),
         "{steps:#?}"
     );
+}
+
+/// A pack whose folders give the season and whose files start with the episode is placed. One
+/// whose list names no episode is refused before it is downloaded, unless an archive in it may
+/// hold them.
+#[tokio::test]
+async fn a_pack_is_read_by_its_season_folders_or_refused_before_the_download() {
+    const SEASONS: &str = "Lantern.Field.S01-S02.1080p.BluRay.x264-KESTREL";
+    let folders = [
+        "Season 1/01-Beginnings.avi",
+        "Season 1/02-Gatherings Part 1.avi",
+        "Season 2/01-Back.avi",
+        "Season 2/02-Room 101.avi",
+    ];
+    let unread = ["Beginnings.avi", "Gatherings.avi", "Back.avi", "Change.avi"];
+    let archived = ["Beginnings.avi", "Gatherings.avi", "season-2.rar"];
+    for (case, names, taken) in [
+        ("season folders", &folders[..], true),
+        ("no episode named", &unread, false),
+        ("an archive beside them", &archived, true),
+    ] {
+        let found = FakeFeed::finding(vec![Release {
+            bytes: Some((names.len() * FILM.len()) as u64),
+            ..release_from("fake", SEASONS)
+        }]);
+        let listed: Vec<(&str, &[u8])> = names.iter().map(|name| (*name, FILM)).collect();
+        let torrent = torrent_of_files("Lantern Field", &listed, 1 << 20);
+        (found.torrents.lock().unwrap()).insert(SEASONS.to_owned(), torrent);
+        let rig = rig_finding(found);
+        let episodes = [(1, 1), (1, 2), (2, 1), (2, 2)];
+        let want = (rig.matched_show("Lantern Field", 2022, "hd", &episodes, None)).await;
+        let jobs = rig.engine.search(want.id).await.unwrap();
+        rig.engine.tick().await.unwrap();
+        let sent = if taken { &[SEASONS][..] } else { &[] };
+        let (_, steps) = rig.job(&rig.engine, &jobs[0]).await;
+        assert_eq!(rig.taken(), sent, "{case}: {steps:#?}");
+        let no_video = RefusalCause::NoVideo.as_str();
+        let refused = steps.iter().any(|step| step.reason.starts_with(no_video));
+        assert_eq!(refused, !taken, "{case}: {steps:#?}");
+        if names != folders {
+            continue;
+        }
+        let downloaded = (names.iter())
+            .map(|name| download(&rig, &format!("Lantern Field/{name}"), FILM))
+            .collect();
+        (rig.client).complete(&ClientDownloadId::new("fake-1"), downloaded);
+        rig.engine.tick().await.unwrap();
+        let placed = files(&rig);
+        let ends = ["S01E01", "S01E02", "S02E01", "S02E02"];
+        assert_eq!(placed.len(), ends.len(), "{case}: {placed:?}");
+        for (path, episode) in placed.iter().zip(ends) {
+            assert!(path.contains(episode), "{case}: {placed:?}");
+        }
+    }
 }
 
 /// A pack of the show that holds another show's episode is still refused whole, whether
