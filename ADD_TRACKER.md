@@ -59,7 +59,7 @@ A tool that fails answers `kind`, `message` and often `hint`. Read the hint firs
 
 ## Step 1. Does an adapter already fit?
 
-Call `adapter_list`. Look at each adapter's `name`, `url` and `variables`. A fresh Bowerbird has six general ones, Torznab, UNIT3D, NexusPHP, Arcadia, RSS Feed and RSS Feed with Search, and each serves every site of its kind. If one for this very site is there, use it and go to [step 4](#step-4-save-it).
+Call `adapter_list`. Look at each adapter's `name`, `url` and `variables`. A fresh Bowerbird has six general ones, Torznab, UNIT3D, NexusPHP, Arcadia, RSS Feed and RSS Feed with Search, and each serves every site of its kind. It also has [BTN](#btn). If one for this very site is there, use it and go to [step 4](#step-4-save-it).
 
 ### Recognize the kind
 
@@ -110,6 +110,10 @@ UNIT3D and NexusPHP number their categories per site. If a test finds films but 
 #### Arcadia
 
 `"adapter": "arcadia"`, with `api_key` in the same way. The person makes the key in their user settings on the site, with the Torrents scope. `url` is the site's address, without `/api`.
+
+#### BTN
+
+`"adapter": "btn"`, with `api_key` in the same way. `url` is `https://api.broadcasthe.net/`. It has shows only, so a `query` for a film is refused.
 
 #### RSS Feed
 

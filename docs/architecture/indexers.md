@@ -25,16 +25,16 @@ An adapter only converts. It turns a question into a site request, and a site re
 **Because:** an adapter that never sends cannot break the rate limit, loop over a site or see a secret. A fetch inside a script would also escape its wall-time check ([plugins.md](plugins.md#wall-time-is-checked-between-operations)).
 **Revisit if:** a site needs a conversation that a request and its answer cannot describe. A form sign-in is one, and `login` describes it one request at a time ([trackers.md](trackers.md#signing-in)).
 
-### A shipped adapter is for software or a protocol
-**Chose:** Bowerbird ships only adapters that many sites share.
+### What differs between sites is a variable
+**Chose:** an adapter's `variables` name what differs between its sites, and each tracker fills them in.
 
-- Its `variables` name what differs between sites, and each tracker fills them in.
-- An adapter for one site is added as config. Its header can hold the site's address and rate limit, so a person types only the key or sign-in.
+- One adapter so serves every site of the same software or protocol.
+- The header of an adapter for one site holds the site's address and rate limit, so a person types only the key or sign-in.
 - The `example-*` adapters are made up, and exist only in test builds (the `testing` feature). They hold what every shipped one is held to.
 
-**Over:** shipping adapters for single sites too; one adapter with a template language in the tracker's settings.
-**Because:** what ships must be of use to everyone who installs Bowerbird, and a site's own pages change on their own schedule. The cost: each member of a site with its own software adds its adapter. A template in settings is a second language beside Rhai, with less to check it.
-**Revisit if:** another software or protocol is shared by many sites.
+**Over:** one adapter with a template language in the tracker's settings.
+**Because:** a template in settings is a second language beside Rhai, with less to check it.
+**Revisit if:** sites of one software differ in more than values.
 
 ### A site's RSS feed is read by two adapters, one with a search
 **Chose:** the `rss` adapter reads a site's personal RSS feed. The address after the tracker's `url` is one secret, `feed`. The key in it is a second one, `key`. Its `search` is empty, so the tracker brings the newest releases alone, and its page says Not searched. A second adapter, `rss-search`, also searches, for NexusPHP up to 1.9.6.

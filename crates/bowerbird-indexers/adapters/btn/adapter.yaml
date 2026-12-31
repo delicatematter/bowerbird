@@ -1,0 +1,166 @@
+# BTN's own API, for shows alone.
+#
+#   POST <url>  {"jsonrpc": "2.0", "method": "getTorrents", "id": "bowerbird-<offset>",
+#                "params": ["<api_key>", {filter}, 100, <offset>]}
+#   filter: {} for the Feed; tvdb, or search for the show's name, with category and name.
+#     Category Episode is named S02E05, or 2024.03.05 for a daily show, and Season is named
+#     Season 2. `%` stands for any text.
+#   -> {"result": {"results": "<total>", "torrents": {"<TorrentID>": {...}}}}, or
+#      {"error": {"code": -32001, "message": "Invalid API Key"}}; HTTP 503 is the call limit
+#   Each DownloadURL holds the account's authkey and torrent_pass, so the API key is all a
+#   Tracker gives.
+name: BTN
+url: https://api.broadcasthe.net/
+# The site allows 150 calls an hour. At most 5 + 120 go out in one.
+rate_limit: {calls: 120/h, at_once: 5}
+# The site counts a hit and run from 10% of the whole torrent.
+hit_and_run_threshold: 10%
+hosts: [broadcasthe.net]
+variables:
+  - {name: api_key, label: API Key, secret: true}
+link_access: [authkey, torrent_pass]
+plain_params: [action, id, torrentid]
+search: [show]
+source: |
+  fn feed_request(feed) {
+      torrents(feed, #{}, false)
+  }
+
+  fn search_request(query) {
+      let filter = #{};
+      if query.ids.tvdb_id != () {
+          filter.tvdb = "" + query.ids.tvdb_id;
+      } else {
+          let words = query.name;
+          words.replace(" ", "%");
+          filter.search = words;
+      }
+      // No one filter finds a season's packs and its single episodes: the packs come first, and
+      // the episodes once those run out.
+      let packs = false;
+      if query.air_date != () {
+          let day = query.air_date;
+          day.replace("-", ".");
+          filter.category = "Episode";
+          filter.name = day + "%";
+      } else if query.number != () {
+          // The gap finds S02E04E05 for episode 5 too.
+          filter.category = "Episode";
+          filter.name = "S" + two(query.season) + "%" + two(query.number) + "%";
+      } else if query.season != () {
+          packs = query.next == () || !query.next.episodes;
+          filter.category = if packs { "Season" } else { "Episode" };
+          filter.name = if packs { "Season " + query.season + "%" } else { "S" + two(query.season) + "E%" };
+      }
+      let request = torrents(query, filter, packs);
+      let terms = "";
+      for key in filter.keys() {
+          terms += if terms == "" { "" } else { " " };
+          terms += key + "=" + filter[key];
+      }
+      request.terms = terms;
+      request
+  }
+
+  fn torrents(input, filter, packs) {
+      let next = input.next ?? #{ offset: 0, episodes: false };
+      #{
+          method: "POST",
+          url: input.url,
+          json: #{
+              jsonrpc: "2.0",
+              method: "getTorrents",
+              params: [access("api_key"), filter, 100, next.offset],
+              // The site answers the id "0" with an empty page.
+              id: "bowerbird-" + next.offset,
+          },
+          state: #{ offset: next.offset, episodes: next.episodes, packs: packs },
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 {
+          throw signed_out("the key was refused");
+      }
+      if response.status == 503 {
+          throw site_said("HTTP 503, its answer past the call limit");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      if regex_match(response.body, "Call Limit Exceeded") {
+          throw site_said("Call Limit Exceeded");
+      }
+      if regex_match(response.headers["content-type"] ?? "", "text/html") {
+          throw site_said("a web page in place of an answer");
+      }
+      let answer = response.json();
+      if type_of(answer) != "map" {
+          throw changed("not a JSON-RPC answer");
+      }
+      if answer.error != () {
+          if answer.error.code == -32001 {
+              throw signed_out(answer.error.message);
+          }
+          throw site_said("" + answer.error.message);
+      }
+      let total = if type_of(answer.result) == "map" { number(answer.result.results) };
+      if total == () {
+          throw changed("no result");
+      }
+      // With nothing found, `torrents` is an empty list or missing.
+      let found = answer.result.torrents ?? #{};
+      if found == [] {
+          found = #{};
+      }
+      if type_of(found) != "map" {
+          throw changed("torrents is not a map by TorrentID");
+      }
+      let rows = found.values();
+      // The map has no order.
+      rows.sort(|a, b| number(b.Time) - number(a.Time));
+      let state = response.state;
+      let read = state.offset + rows.len();
+      let next = if rows.len() > 0 && read < total {
+          #{ offset: read, episodes: state.episodes }
+      } else if state.packs {
+          #{ offset: 0, episodes: true }
+      };
+      #{ listings: rows.map(|row| listing(row)), next: next }
+  }
+
+  fn listing(row) {
+      // Some names hold stray backslashes.
+      let name = row.ReleaseName;
+      name.replace("\\", "");
+      #{
+          name: name,
+          link: row.DownloadURL,
+          info_url: url("https://broadcasthe.net/", "torrents.php", #{ id: row.GroupID, torrentid: row.TorrentID }),
+          site_id: row.TorrentID,
+          info_hash: if row.InfoHash == "" { () } else { row.InfoHash },
+          bytes: number(row.Size),
+          seeders: number(row.Seeders),
+          leechers: number(row.Leechers),
+          published_at: from_unix(number(row.Time)),
+          category: row.Category,
+          ids: #{ imdb_id: imdb(row.ImdbID), tvdb_id: number(row.TvdbID) },
+      }
+  }
+
+  // The site keeps an IMDb id without its tt: 0000111 is tt0000111.
+  fn imdb(id) {
+      let id = number(id);
+      if id == () || id == 0 {
+          return ();
+      }
+      let digits = "" + id;
+      while digits.len() < 7 {
+          digits = "0" + digits;
+      }
+      "tt" + digits
+  }
+
+  fn two(number) {
+      if number < 10 { "0" + number } else { "" + number }
+  }

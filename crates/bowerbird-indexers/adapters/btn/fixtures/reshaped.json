@@ -1,0 +1,19 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"id\": \"bowerbird-0\", \"result\": {\"results\": \"2\", \"torrents\": \"two\"}}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": {
+      "episodes": false,
+      "offset": 0,
+      "packs": false
+    },
+    "status": 200,
+    "url": "https://api.broadcasthe.net/"
+  },
+  "yields": {
+    "failure": "changed"
+  }
+}

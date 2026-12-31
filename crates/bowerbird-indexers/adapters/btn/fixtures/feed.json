@@ -1,0 +1,79 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"id\": \"bowerbird-0\", \"result\": {\"results\": \"250\", \"torrents\": {\"5001\": {\"GroupName\": \"Season 2\", \"GroupID\": \"801\", \"TorrentID\": \"5001\", \"SeriesID\": \"71\", \"Series\": \"The Glass Orchard\", \"Category\": \"Season\", \"Snatched\": \"31\", \"Seeders\": \"24\", \"Leechers\": \"1\", \"Source\": \"WEB-DL\", \"Container\": \"MKV\", \"Codec\": \"H.264\", \"Resolution\": \"1080p\", \"Origin\": \"P2P\", \"ReleaseName\": \"The.Glass.Orchard.S02.1080p.WEB-DL.DDP5.1.H.264-NOONE\", \"Size\": \"21474836480\", \"Time\": \"1797120000\", \"TvdbID\": \"900101\", \"ImdbID\": \"0000042\", \"InfoHash\": \"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\", \"DownloadURL\": \"https://broadcasthe.net/torrents.php?action=download&id=5001&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧\"}, \"5002\": {\"GroupName\": \"S01E04\", \"GroupID\": \"802\", \"TorrentID\": \"5002\", \"SeriesID\": \"71\", \"Series\": \"The Harbormaster's Clock\", \"Category\": \"Episode\", \"Snatched\": \"31\", \"Seeders\": \"24\", \"Leechers\": \"1\", \"Source\": \"WEB-DL\", \"Container\": \"MKV\", \"Codec\": \"H.264\", \"Resolution\": \"1080p\", \"Origin\": \"P2P\", \"ReleaseName\": \"The.Harbormaster\\\\'s.Clock.S01E04.1080p.WEB-DL.H.264-NOONE\", \"Size\": \"3221225472\", \"Time\": \"1797123600\", \"TvdbID\": \"900102\", \"ImdbID\": \"0\", \"InfoHash\": \"\", \"DownloadURL\": \"https://broadcasthe.net/torrents.php?action=download&id=5002&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧\"}, \"5003\": {\"GroupName\": \"2026.12.11\", \"GroupID\": \"803\", \"TorrentID\": \"5003\", \"SeriesID\": \"71\", \"Series\": \"The Late Kettle\", \"Category\": \"Episode\", \"Snatched\": \"31\", \"Leechers\": \"n/a\", \"Source\": \"WEB-DL\", \"Container\": \"MKV\", \"Codec\": \"H.264\", \"Resolution\": \"1080p\", \"Origin\": \"P2P\", \"ReleaseName\": \"The.Late.Kettle.2026.12.11.720p.WEB-DL.H.264-NOONE\", \"Size\": \"1073741824\", \"Time\": \"1797121800\", \"TvdbID\": \"900103\", \"ImdbID\": \"90000001\", \"InfoHash\": \"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\", \"DownloadURL\": \"https://broadcasthe.net/torrents.php?action=download&id=5003&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧\"}}}}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": {
+      "episodes": false,
+      "offset": 0,
+      "packs": false
+    },
+    "status": 200,
+    "url": "https://api.broadcasthe.net/"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 3221225472,
+        "category": "Episode",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": 900102
+        },
+        "info_hash": null,
+        "info_url": "https://broadcasthe.net/torrents.php?id=802&torrentid=5002",
+        "language": null,
+        "leechers": 1,
+        "link": "https://broadcasthe.net/torrents.php?action=download&id=5002&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧",
+        "name": "The.Harbormaster's.Clock.S01E04.1080p.WEB-DL.H.264-NOONE",
+        "published_at": "2026-12-13T01:00:00Z",
+        "seeders": 24,
+        "site_id": "5002"
+      },
+      {
+        "bytes": 1073741824,
+        "category": "Episode",
+        "ids": {
+          "imdb_id": "tt90000001",
+          "tmdb_id": null,
+          "tvdb_id": 900103
+        },
+        "info_hash": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "info_url": "https://broadcasthe.net/torrents.php?id=803&torrentid=5003",
+        "language": null,
+        "leechers": null,
+        "link": "https://broadcasthe.net/torrents.php?action=download&id=5003&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧",
+        "name": "The.Late.Kettle.2026.12.11.720p.WEB-DL.H.264-NOONE",
+        "published_at": "2026-12-13T00:30:00Z",
+        "seeders": null,
+        "site_id": "5003"
+      },
+      {
+        "bytes": 21474836480,
+        "category": "Season",
+        "ids": {
+          "imdb_id": "tt0000042",
+          "tmdb_id": null,
+          "tvdb_id": 900101
+        },
+        "info_hash": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "info_url": "https://broadcasthe.net/torrents.php?id=801&torrentid=5001",
+        "language": null,
+        "leechers": 1,
+        "link": "https://broadcasthe.net/torrents.php?action=download&id=5001&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧",
+        "name": "The.Glass.Orchard.S02.1080p.WEB-DL.DDP5.1.H.264-NOONE",
+        "published_at": "2026-12-13T00:00:00Z",
+        "seeders": 24,
+        "site_id": "5001"
+      }
+    ],
+    "next": {
+      "episodes": false,
+      "offset": 3
+    }
+  }
+}

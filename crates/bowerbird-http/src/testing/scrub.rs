@@ -461,6 +461,7 @@ mod tests {
         // `example-*`, hold only answers written by hand.
         let by_hand = [
             "arcadia",
+            "btn",
             "nexusphp",
             "rss",
             "rss-search",
