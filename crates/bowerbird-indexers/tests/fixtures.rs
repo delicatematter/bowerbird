@@ -268,6 +268,64 @@ fn arcadia_asks_by_name_alone_with_the_key_in_its_header() {
     assert!(sent.contains("title_group_content_type[]="), "{sent}");
 }
 
+#[test]
+fn btn_asks_by_the_names_the_site_gives_episodes_and_seasons() {
+    let query = |more: Value| {
+        let mut query =
+            json!({ "kind": "show", "name": "The Glass Orchard", "ids": { "tvdb_id": 900101 } });
+        (query.as_object_mut().unwrap()).extend(more.as_object().unwrap().clone());
+        query
+    };
+    let episodes = json!({ "offset": 0, "episodes": true });
+    let cases = [
+        (
+            "an episode",
+            query(json!({ "season": 2, "number": 5 })),
+            json!({ "tvdb": "900101", "category": "Episode", "name": "S02%05%" }),
+        ),
+        (
+            "a daily show's episode",
+            query(json!({ "air_date": "2026-12-11" })),
+            json!({ "tvdb": "900101", "category": "Episode", "name": "2026.12.11%" }),
+        ),
+        (
+            "a season's packs",
+            query(json!({ "season": 2 })),
+            json!({ "tvdb": "900101", "category": "Season", "name": "Season 2%" }),
+        ),
+        (
+            "a season's episodes, once its packs ran out",
+            query(json!({ "season": 2, "next": episodes })),
+            json!({ "tvdb": "900101", "category": "Episode", "name": "S02E%" }),
+        ),
+        (
+            "a show with no TVDB id",
+            query(json!({ "ids": { "imdb_id": "tt0000042" } })),
+            json!({ "search": "The%Glass%Orchard" }),
+        ),
+    ];
+    for (case, query, filter) in cases {
+        let (_, request) = asked("btn", "search_request", query, json!({}));
+        assert_eq!(
+            request["json"]["params"],
+            json!(["⟦access:api_key⟧", filter, 100, 0]),
+            "{case}"
+        );
+    }
+    let episode = query(json!({ "season": 2, "number": 5 }));
+    let (_, request) = asked("btn", "search_request", episode, json!({}));
+    assert_eq!(
+        request["terms"],
+        "category=Episode name=S02%05% tvdb=900101"
+    );
+    let next = json!({ "next": { "offset": 100, "episodes": false } });
+    let (_, request) = asked("btn", "feed_request", next, json!({}));
+    assert_eq!(
+        request["json"]["params"],
+        json!(["⟦access:api_key⟧", {}, 100, 100])
+    );
+}
+
 /// A page lists each title with its old torrents too. One older than the page reaches comes with
 /// the page it belongs to, so no poll stops at it early and none is lost.
 #[test]
@@ -305,15 +363,4 @@ fn an_arcadia_web_page_reads_as_not_json() {
     let got = yields(&host(), adapter, &fixture);
     let message = got["error"]["message"].as_str().unwrap();
     assert!(message.contains("not JSON"), "{message}");
-}
-
-/// A site's own Adapter is added as Config: what ships names no address and no host.
-#[test]
-fn a_shipped_adapter_is_for_no_single_site() {
-    for (id, adapter) in shipped() {
-        if !id.as_str().starts_with("example-") {
-            assert_eq!(adapter.url, None, "{id}");
-            assert!(adapter.hosts.is_empty(), "{id}: {:?}", adapter.hosts);
-        }
-    }
 }

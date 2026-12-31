@@ -327,6 +327,6 @@ A release whose tracker left config is refused.
 **Revisit if:** people keep copying the same site's hit-and-run rule by hand.
 
 ### Where a download must finish comes from the tracker, else its adapter
-**Chose:** `hit_and_run_threshold` is on both. The tracker's wins, and the adapter's stands in for an empty one, read at each round. An adapter for one site can state its rule. No shipped one does, because its sites differ.
+**Chose:** `hit_and_run_threshold` is on both. The tracker's wins, and the adapter's stands in for an empty one, read at each round. An adapter for one site can state its rule. One that many sites share does not, because its sites differ.
 **Over:** the tracker alone, as with `seeding`; copying the adapter's onto a new tracker.
 **Because:** the share is a fact of the site, and a person rarely knows it. When to remove a download is the person's own choice.

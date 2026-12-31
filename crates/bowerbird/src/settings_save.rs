@@ -1877,6 +1877,31 @@ async fn a_shipped_adapter_is_placed_once_then_edited_removed_and_put_back() {
     assert_eq!(fixtures(&app, "example-token").await, shipped_fixtures);
 }
 
+/// An install set up before Bowerbird shipped an Adapter gets it at the next start, with its
+/// fixtures. What the person changed stays.
+#[tokio::test]
+async fn an_adapter_shipped_later_is_placed_at_the_next_start() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let changes = json!({"config": [
+        {"kind": "adapter", "id": "example-form", "item": adapter("My Form")},
+        {"kind": "adapter", "id": "btn", "item": null},
+    ]});
+    let answer = call(&app, "settings_save", changes).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    drop(app);
+    let list = dir.path().join("state/config/adapters/.placed");
+    let placed = std::fs::read_to_string(&list).expect("the ids placed");
+    std::fs::write(&list, placed.replace("btn\n", "")).expect("an older build's list");
+
+    let app = start(dir.path());
+    let listed = adapters_by_id(&app).await;
+    assert_eq!(listed["btn"]["differs_from_shipped"], false);
+    assert_eq!(listed["example-form"]["name"], "My Form");
+    let kept = call(&app, "adapter_fixture_list", json!({"adapter": "btn"})).await;
+    assert!(!kept["fixtures"].as_array().expect("fixtures").is_empty());
+}
+
 /// An Adapter a person saved under an id Bowerbird ships, before or after it did, is the one
 /// used, with no Hard error; removed, the shipped one does not take its place.
 #[tokio::test]

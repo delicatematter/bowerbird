@@ -131,6 +131,10 @@ const SHIPPED_FIXTURES: FixtureFiles = shipped_fixtures! {
         "feed", "feed-last-page", "rate-limit", "reshaped", "search", "search-no-names",
         "search-nothing", "wrong-key",
     ],
+    "btn": [
+        "call-limit", "feed", "reshaped", "search-nothing", "search-season-episodes",
+        "search-season-packs", "wrong-key",
+    ],
     #[cfg(any(test, feature = "testing"))]
     "example-form": [
         "feed", "feed-empty", "feed-no-seeders", "feed-signed-out", "login-not-signed-in",

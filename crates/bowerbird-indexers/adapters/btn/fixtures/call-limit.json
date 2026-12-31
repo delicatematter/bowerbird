@@ -1,0 +1,19 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "",
+    "headers": {
+      "content-type": "text/html"
+    },
+    "state": {
+      "episodes": false,
+      "offset": 0,
+      "packs": false
+    },
+    "status": 503,
+    "url": "https://api.broadcasthe.net/"
+  },
+  "yields": {
+    "failure": "site_said"
+  }
+}

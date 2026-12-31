@@ -484,6 +484,7 @@ mod tests {
             ids,
             [
                 "arcadia",
+                "btn",
                 "example-form",
                 "example-key",
                 "example-token",

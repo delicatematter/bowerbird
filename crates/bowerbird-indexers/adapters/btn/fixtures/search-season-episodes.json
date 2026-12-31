@@ -1,0 +1,40 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"id\": \"bowerbird-100\", \"result\": {\"results\": \"101\", \"torrents\": {\"4901\": {\"GroupName\": \"S02E05\", \"GroupID\": \"804\", \"TorrentID\": \"4901\", \"SeriesID\": \"71\", \"Series\": \"The Glass Orchard\", \"Category\": \"Episode\", \"Snatched\": \"31\", \"Seeders\": \"24\", \"Leechers\": \"1\", \"Source\": \"WEB-DL\", \"Container\": \"MKV\", \"Codec\": \"H.264\", \"Resolution\": \"1080p\", \"Origin\": \"P2P\", \"ReleaseName\": \"The.Glass.Orchard.S02E05.1080p.WEB-DL.DDP5.1.H.264-NOONE\", \"Size\": \"2684354560\", \"Time\": \"1797033600\", \"TvdbID\": \"900101\", \"ImdbID\": \"0000042\", \"InfoHash\": \"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\", \"DownloadURL\": \"https://broadcasthe.net/torrents.php?action=download&id=4901&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧\"}}}}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": {
+      "episodes": true,
+      "offset": 100,
+      "packs": false
+    },
+    "status": 200,
+    "url": "https://api.broadcasthe.net/"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 2684354560,
+        "category": "Episode",
+        "ids": {
+          "imdb_id": "tt0000042",
+          "tmdb_id": null,
+          "tvdb_id": 900101
+        },
+        "info_hash": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "info_url": "https://broadcasthe.net/torrents.php?id=804&torrentid=4901",
+        "language": null,
+        "leechers": 1,
+        "link": "https://broadcasthe.net/torrents.php?action=download&id=4901&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧",
+        "name": "The.Glass.Orchard.S02E05.1080p.WEB-DL.DDP5.1.H.264-NOONE",
+        "published_at": "2026-12-12T00:00:00Z",
+        "seeders": 24,
+        "site_id": "4901"
+      }
+    ],
+    "next": null
+  }
+}
