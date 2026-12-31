@@ -77,7 +77,7 @@ Text takes a type style and a tone from [Styles](design-language.md#styles). Its
 |---|---|---|
 | Primary button | The page's one main action, an add control over a list, such as `Add tracker` | `ButtonPrimary` from `button.tsx`; in a form `SubmitButton` from `form-hold.tsx`, and for a save the Save button above |
 | Secondary button | Any other action; with `ask`, a Check that spins while it runs, then leaves a check or a cross with its reason (`AskedMark`); with `off`, disabled in its place, its tooltip saying why | `ButtonSecondary` from `button.tsx` |
-| Connect button | Every test of a thing at an address, with the values in view and saving nothing: Connect, then the film reel, a check, or a cross with the reason beside it. The row's other buttons are its children | `ConnectButton` from `connect-button.tsx` |
+| Connect button | Every test of a thing at an address, with the values in view and saving nothing: Connect, then the film reel, a check, or a cross with the reason beside it. The row's other buttons are its children, such as an Add tracker that waits for it | `ConnectButton` from `connect-button.tsx` |
 | Checked field's mark | What a field's check came to ([rule 76](design-language.md#words-hints-and-states)) | `CheckedMark` from `button.tsx`; for a folder `FolderMark` from `folder-check.tsx` |
 | Link button | A quiet action that reads as a link | `ButtonLink` from `button.tsx` |
 | Copy button | Copies a text, then says so | `ButtonCopy` from `button.tsx` |

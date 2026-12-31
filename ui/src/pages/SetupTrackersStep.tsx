@@ -17,46 +17,24 @@ import { useKeyColumn } from "../key-column";
 import { enterStays } from "../modal";
 import { isConnected, readUntil, trackersConnected, type Connection } from "../onboarding";
 import { PageHead } from "../page-head";
-import { PICKED_PROWLARR, PROWLARR, prowlarrTyped, throughProwlarr } from "../prowlarr";
-import { askRow } from "../reach";
+import { PICKED_PROWLARR, PROWLARR, throughProwlarr } from "../prowlarr";
 import { SecretBox } from "../secret-box";
 import { refusedFields, saveSettings } from "../settings-save";
 import { StepButtons, useStepNext } from "../step-buttons";
 import { TableRow } from "../table-row";
-import { idsWithSecrets, newTrackerId, secretsOf } from "../tracker-add";
+import { idsWithSecrets, newTrackerId } from "../tracker-add";
 import { trackersFailing } from "../tracker-confirm";
 import { at } from "../tree";
 import { Named, useAdapterList, useNames, useTrackerList } from "../tracker-names";
-import type { ConfigListOutput, FeedListOutput, ImportOffers, ProwlarrTestOutput, SaveFieldError, ScheduleListOutput, SettingsSaveInput, TrackerListOutput } from "../types";
-import { trackerTroubleWord, INDEXER_LEFT_OUT, SITE_LEFT_OUT, KEY_AGAIN, NO_API_KEY, REQUIRED, trackerOn, trackerState } from "../words";
+import type { ConfigListOutput, FeedListOutput, ImportOffers, SaveFieldError, ScheduleListOutput, SettingsSaveInput, TrackerListOutput } from "../types";
+import { trackerTroubleWord, INDEXER_LEFT_OUT, SITE_LEFT_OUT, NO_API_KEY, REQUIRED, trackerOn, trackerState } from "../words";
 import { importRunChanged, loadImport } from "./ImportStep";
 import { RemoveItem, useSettings } from "./SettingsBlocks";
-import { NewSite, trackerAsked } from "./TrackerPage";
+import { NewSite, inputAsked, trackerAsked } from "./TrackerPage";
 import { AdapterOf, StateWord, stateAsked, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
 /** What each Tracker answered on this page, by its id; a Prowlarr's is under `PICKED_PROWLARR`. */
 type Answers = Record<string, Asked | "asking">;
-
-/** The Prowlarr typed, asked whether it answers. */
-const prowlarrAsked = (typed: ReturnType<typeof prowlarrTyped>) =>
-  askRow(
-    () =>
-      call<ProwlarrTestOutput>("prowlarr_test", typed).then(
-        (answer) => ({ answer }),
-        (error: unknown) => ({ failed: toOperationError(error) }),
-      ),
-    (answer) => answer.prowlarr,
-  )();
-
-/** Asks what `input` would save whether it answers, and saves nothing. */
-async function inputAsked(id: string, input: SettingsSaveInput): Promise<Asked> {
-  if (id === PICKED_PROWLARR) {
-    const typed = prowlarrTyped(input);
-    return typed.api_key ? prowlarrAsked(typed) : { ok: false, reason: KEY_AGAIN };
-  }
-  const tracker = input.config?.find((one) => one.id === id)?.item;
-  return trackerAsked(id, { tracker, secrets: secretsOf(tracker, input.secrets ?? {}) });
-}
 
 const SYNC = "prowlarr_sync";
 

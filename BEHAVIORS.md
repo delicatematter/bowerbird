@@ -868,6 +868,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   When it works with no unsaved changes on the page, it counts as a feed check that worked. The tracker stops reading Failing at once, and its warning closes. With unsaved changes it says nothing of the saved tracker. When it fails, it records no failure.
 
   Connect is off for a tracker that is switched off, and for one with no changes that Bowerbird does not call: Invalid, Paused, Sign-in stopped, or missing its key (3.26).
+
+  On the page of a new tracker, Connect stands at the bottom, before Add tracker. Add tracker is off until Connect has worked with the values on the page. An edit after that turns it off again until Connect works once more. A Prowlarr you pick there (3.44) is tested and added the same way.
   - Waits on #14: a local run, by hand
   - Tests: `a_passed_test_of_a_saved_tracker_clears_its_polls_failure`, `a_test_of_a_trackers_typed_values_stores_nothing`
 - **3.26** A tracker has one state, the same on Settings > Trackers and on its own page. The state shows as a word only when it stops the tracker: nothing stands there for Working, Not called and Off, and the list has no State column while no tracker has a word to show. In setup, which has no switch for a tracker, Off shows too. Where a tracker has a Connect, on its own page and in setup, a check beside that stands for Working, and a cross with the reason for Unauthorized, Failing, Not answering and a missing key. The state is the first of these that is true:
@@ -2703,7 +2705,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - In a list of choices, such as `engine.languages`, nothing is added until you pick a choice. The box offers only choices that are not in the list yet. Typing narrows them, and Enter takes the last one left.
   - A value you must give has an asterisk after its name, on every page. While it is empty, Save stays off. The field says Required once you leave it. The pages before the app show no asterisk, because every field there must be given: sign-in, the first account, and your name. The Sign in button stays on, and an empty field says Required when you press it.
   - A Torznab tracker's API key must be given, unless No API key under it is on.
-  - The page of a new tracker shows one Add tracker and one Cancel.
+  - The page of a new tracker shows one Connect, one Add tracker and one Cancel. Add tracker waits for Connect (3.25).
   - Escape closes the dialogs Choose, Change match and Move to, wherever the cursor is.
   - Tests: `a_save_with_the_unchanged_form_of_a_secret_keeps_it`; `errors_name_the_nested_key_in_the_fields_words`; `ui/scripts/cancel-off.test.ts`, `ui/scripts/settings-save.test.ts`
   - Waits on #14: a local run, by hand
