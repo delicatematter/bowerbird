@@ -250,10 +250,11 @@ impl SavedSettings {
             next.with_file(file).map_err(by_key)?
         };
         // One there before the save refuses no save about something else.
-        let caused: Vec<ValidationError> = (built.needs.iter())
+        let mut caused: Vec<ValidationError> = (built.needs.iter())
             .filter(|need| !next.needs.contains(need))
             .map(|need| need.refusal.clone())
             .collect();
+        caused.extend(built.validate_save(&next));
         if !caused.is_empty() {
             return Err(caused);
         }

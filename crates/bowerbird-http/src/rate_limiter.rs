@@ -7,7 +7,7 @@ use std::time::Duration;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{FeedPace, FeedPaces, MetadataSourceName};
 use bowerbird_core::want::NotSearched;
-use bowerbird_core::{Frequency, Span, date, duration_words};
+use bowerbird_core::{Frequency, Span, ValidationError, date, duration_words};
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -88,6 +88,25 @@ impl RateLimit {
             at_once,
             daily: None,
         }
+    }
+
+    /// Refuses a count of 0, which would act as 1, at its key under `key`. A limit an older
+    /// build saved with one stays.
+    pub fn check_saved(key: &str, limit: Option<Self>, was: Option<Self>) -> Vec<ValidationError> {
+        let Some(limit) = limit.filter(|_| limit != was) else {
+            return Vec::new();
+        };
+        [
+            ("calls", limit.calls.count()),
+            ("at_once", limit.at_once),
+            ("daily", limit.daily.map_or(1, |daily| daily.count())),
+        ]
+        .into_iter()
+        .filter(|(_, count)| *count == 0)
+        .map(|(inner, _)| {
+            ValidationError::new(format!("{key}.{inner}"), "a whole number, at least 1")
+        })
+        .collect()
     }
 
     /// Calls a UTC day, at least 1.
@@ -955,6 +974,24 @@ mod tests {
         assert!(hourly.unwrap_err().to_string().contains("a daily quota"));
         let slow = read(serde_json::json!({"calls": "1/2m", "at_once": 1})).unwrap();
         assert_eq!(slow.interval(), Duration::from_secs(120));
+    }
+
+    #[test]
+    fn a_limit_of_zero_is_refused_and_one_already_saved_stays() {
+        let refused = |limit, was| {
+            (RateLimit::check_saved("limit", Some(limit), was).into_iter())
+                .map(|error| error.field)
+                .collect::<Vec<_>>()
+        };
+        let zeros = per_minute_and_day(0, 0, 0);
+        assert_eq!(
+            refused(zeros, None),
+            ["limit.calls", "limit.at_once", "limit.daily"]
+        );
+        assert_eq!(refused(zeros, Some(zeros)), [""; 0]);
+        let one_mended = per_minute_and_day(0, 5, 1);
+        assert_eq!(refused(one_mended, Some(zeros)), ["limit.calls"]);
+        assert_eq!(refused(per_minute_and_day(1, 1, 1), None), [""; 0]);
     }
 
     /// Each call's start, in seconds from the first, for `count` calls asked at once.

@@ -390,6 +390,8 @@ async fn keep_searches_for_what_is_missing() {
     assert_eq!(saved["jobs"].as_array().unwrap().len(), 1, "{saved}");
     assert_eq!(saved["jobs"][0]["part_ids"], json!([part]));
     assert_eq!(page.jobs_made().await, jobs + 1);
+    let refused = page.save(json!({"keep": false})).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::InvalidInput, "Keep is for good");
 }
 
 /// A search, a pick and a new ask are refused as the tick is, before a Tracker is asked.

@@ -91,6 +91,12 @@ pub trait SettingsSection:
         Vec::new()
     }
 
+    /// Checks only a save makes, given the section it replaces: for a value an older build
+    /// stored, which must not refuse the start.
+    fn validate_save(&self, _was: &Self) -> Vec<ValidationError> {
+        Vec::new()
+    }
+
     /// What the features that are on lack. Whatever reads the section keeps such a feature off.
     fn needs(&self) -> Vec<Need> {
         Vec::new()
@@ -136,6 +142,8 @@ struct Claim {
     /// The section's `watch::Sender<Arc<S>>`.
     sender: Arc<dyn Any + Send + Sync>,
     publish: fn(&(dyn Any + Send + Sync), Built),
+    /// [`SettingsSection::validate_save`] of the first over the second.
+    validate_save: fn(&Built, &Built) -> Vec<ValidationError>,
 }
 
 impl fmt::Debug for Claim {
@@ -158,6 +166,13 @@ impl Claim {
                         sender.send_replace(section);
                     }
                     _ => debug_assert!(false, "a Claim's sender and value are not its section's"),
+                }
+            },
+            validate_save: |built, was| match (built.downcast_ref::<S>(), was.downcast_ref()) {
+                (Some(section), Some(was)) => section.validate_save(was),
+                _ => {
+                    debug_assert!(false, "a Claim's values are not its section's");
+                    Vec::new()
                 }
             },
         }
@@ -790,6 +805,17 @@ impl Effective {
             required: true,
         };
         field.take_own(key, value, &names);
+    }
+
+    /// What [`SettingsSection::validate_save`] of each section refuses over `was`.
+    pub(crate) fn validate_save(&self, was: &Self) -> Vec<ValidationError> {
+        (self.sources.claims.iter())
+            .filter_map(|claim| {
+                let (built, was) = (self.sections.get(claim.key)?, was.sections.get(claim.key)?);
+                Some((claim.validate_save)(built, was))
+            })
+            .flatten()
+            .collect()
     }
 
     /// Sends section `key` as built here to every [`Live`] of it.
