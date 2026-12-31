@@ -5161,7 +5161,8 @@ impl Engine {
             async move {
                 let answer = asked.await;
                 if let Asker::PickRelease(Some(list), _) = asker {
-                    self.tracker_answered(list, id, &answer.0).await;
+                    self.tracker_answered(list, id, (&answer.0, answer.1.clone()))
+                        .await;
                 }
                 answer
             }
@@ -11149,6 +11150,7 @@ fn job_starts(
 /// What Decide reads besides the Releases: each `available` Part's file, the Parts a
 /// multi-episode file shares, the Refusals of every Part, each Part's running time, the
 /// Parts running Jobs hold.
+#[derive(Clone)]
 pub(crate) struct DecideInputs {
     pub on_disk: HashMap<PartId, Held>,
     /// Each Part's file that is incomplete: not in `on_disk`, as it holds nothing.

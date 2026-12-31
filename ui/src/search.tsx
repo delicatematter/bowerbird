@@ -618,7 +618,8 @@ export function AddDialog(props: {
         <>
           {/* Beside Add, so a long season list never scrolls it out of sight. */}
           {summary && <ScopePreview wanted={wanted} skipped={skipped} future={future} />}
-          {waits && !none && <span className="muted">{waits}</span>}
+          {/* While the list is drawn, its own line says Searching. */}
+          {waits && !none && !(drawn && list.listed === "loading") && <span className="muted">{waits}</span>}
           {/* Files already in a read-only Media path: its pill is the reason, though others may be writable. */}
           {unwritable
             ? !offered?.fixed && <FieldError aside>No writable media path</FieldError>

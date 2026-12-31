@@ -7269,7 +7269,7 @@ export type TitleListRefusalsOutput = {
 };
 
 export type TitleListReleasesOutput = {
-  /** With `progress`, the trackers still asked: `releases` is empty until none is. */
+  /** With `progress`, the trackers still asked: `releases` holds what the others brought. */
   asking: IndexerId[];
   /** What is held of what was asked for, as one row scored as the rest. Null when nothing is. */
   held_file: RankedRelease | null;

@@ -77,7 +77,7 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
   const head = headWords(list);
   const heading = `Choose for ${withoutYear(title.name, title.year)}${at.season == null ? "" : `, ${seasonLabel(at.season).toLowerCase()}`}`;
   return (
-    <Modal label={heading} className="pick-dialog" busy={list.listed === "loading"} onClose={onClose}>
+    <Modal label={heading} className="pick-dialog" busy={list.searching} onClose={onClose}>
       <div className="dialog-head">
         <h2>{heading}</h2>
       </div>
