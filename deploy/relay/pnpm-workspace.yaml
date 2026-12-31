@@ -1,3 +1,6 @@
 allowBuilds:
   esbuild: true
   workerd: true
+# miniflare, under wrangler, pins 8.23.1, which has two high advisories. Remove this once it pins a newer one.
+overrides:
+  ws@8.23.1: 8.23.4
