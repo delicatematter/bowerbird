@@ -93,7 +93,8 @@ export function bySeason(compared: Comparison[]): Comparison[] {
     const leading = members.find((member) => member.reason === reason) ?? members[0];
     return {
       ...leading,
-      parts: item,
+      // Its numbers are no one episode's.
+      parts: `${item} average`,
       held: averaged(weighted.map(({ value, weight }) => ({ value: value.held, weight }))),
       release: averaged(weighted.map(({ value, weight }) => ({ value: value.release, weight }))),
     };
@@ -101,7 +102,7 @@ export function bySeason(compared: Comparison[]): Comparison[] {
 }
 
 /** The rows a comparison's table shows: the deciding one, and each other fact the two sides differ on. Never the Tracker. */
-export function shownFacts(comparison: Comparison): Fact[] {
+export function shownFacts(comparison: Pick<Comparison, "decided" | "held" | "release">): Fact[] {
   return FACTS.filter(
     (fact) =>
       fact !== "tracker" &&

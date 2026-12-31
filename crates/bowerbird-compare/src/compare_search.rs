@@ -4,9 +4,12 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::import::ImportSource;
-use bowerbird_core::id::PartId;
+use bowerbird_core::id::{IndexerId, PartId};
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{Event, ExternalIds, Kind, OperationError, PartState, WantState, date};
+use bowerbird_core::{
+    ChosenWhy, Comparison, Event, ExternalIds, Facts, Kind, OperationError, PartState, Size,
+    WantState, date,
+};
 use bowerbird_engine::{TitleListReleasesInput, TitleListReleasesOutput};
 use bowerbird_library::media_file;
 use bowerbird_profiles::Profiles;
@@ -23,19 +26,39 @@ use crate::{CompareRecord, ComparedPart};
 const SEARCH_WITHIN: i64 = 86_400;
 
 /// One search's answer, kept for each record of the grab.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompareSearch {
     /// When it searched.
     #[serde(with = "date::stored")]
     pub at: i64,
     /// The Release Best would have taken; none when it would take nothing.
     pub took: Option<String>,
+    /// What the search knew of `took`; none when it took nothing, and on a search an older
+    /// build kept.
+    #[serde(default)]
+    pub taken: Option<Taken>,
     /// Their Release was among the Trackers' answers. None when it was refused or a
     /// Tracker failed: an unanswered search says nothing about what they list.
     pub seen: Option<bool>,
     /// Why the Profile or a Rule rules their Release out; none when nothing does or it was
     /// not seen.
     pub their_ruled_out: Option<String>,
+    /// Their Release's facts; none when it was not seen or meets no Level, and on a search an
+    /// older build kept.
+    #[serde(default)]
+    pub their_facts: Option<Facts>,
+}
+
+/// The Release a search would have taken, as Best judged it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Taken {
+    pub indexer_id: IndexerId,
+    /// Rounded as the list serves it.
+    pub bytes: Option<u64>,
+    pub level_name: Option<String>,
+    pub facts: Option<Facts>,
+    pub why: Option<ChosenWhy>,
+    pub compared: Vec<Comparison>,
 }
 
 impl CompareSearch {
@@ -49,13 +72,13 @@ impl CompareSearch {
             return Self {
                 at,
                 took: None,
+                taken: None,
                 seen: None,
                 their_ruled_out: None,
+                their_facts: None,
             };
         };
-        let took = (list.releases.iter())
-            .find(|release| release.best)
-            .map(|release| release.name.clone());
+        let best = list.releases.iter().find(|release| release.best);
         let found =
             (list.releases.iter()).find(|release| release.name.eq_ignore_ascii_case(theirs));
         let seen = match found {
@@ -65,9 +88,18 @@ impl CompareSearch {
         };
         Self {
             at,
-            took,
+            took: best.map(|release| release.name.clone()),
+            taken: best.map(|release| Taken {
+                indexer_id: release.indexer_id.clone(),
+                bytes: release.size.map(Size::bytes),
+                level_name: release.level_name.clone(),
+                facts: release.facts.clone(),
+                why: list.why.clone(),
+                compared: release.compared.clone(),
+            }),
             seen,
             their_ruled_out: found.and_then(|release| release.ruled_out.clone()),
+            their_facts: found.and_then(|release| release.facts.clone()),
         }
     }
 }

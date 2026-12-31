@@ -872,7 +872,9 @@ const insteadWords = (line: string) =>
  */
 export function reasonWords(line: string): string {
   if (REASON_WORDS[line]) return REASON_WORDS[line];
-  return insteadWords(priorityWords(line)).replace(/(^|: )([a-z_]+) · (.*)$/, (whole, before: string, reason: string, rest: string) => {
+  // A size reads as `sizeLabel` writes it.
+  const spaced = line.replace(/(\d)([KMGT]B)\b/g, "$1 $2");
+  return insteadWords(priorityWords(spaced)).replace(/(^|: )([a-z_]+) · (.*)$/, (whole, before: string, reason: string, rest: string) => {
     const words = REASON_WORDS[reason];
     if (!words) return whole;
     // With no deciding fact, only the episodes follow.
@@ -2739,7 +2741,7 @@ export const PREFER_HDR_WORD = "Prefer HDR";
 
 /** What set the picked Release above the next best. */
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
-  level: "higher level",
+  level: "better level",
   language: "better language",
   score: "higher score",
   size: "larger",
@@ -2752,8 +2754,22 @@ export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
 /** Why the chosen Release won: "the only Release that passed", or "higher score, best of 4 that passed". A retired word an older build stored reads as stored. */
 export function chosenWords({ acceptable, decided_by }: ChosenWhy): string {
   if (decided_by === "only") return "the only release that passed";
-  const word: string | undefined = DECIDED_BY_WORDS[decided_by];
-  return `${word ?? decided_by}, best of ${acceptable} that passed`;
+  return `${chosenByWords(decided_by)}, best of ${acceptable} that passed`;
+}
+
+const chosenByWords = (by: DecidedBy): string => (DECIDED_BY_WORDS as Partial<Record<DecidedBy, string>>)[by] ?? by;
+
+/** The release a choice was set above, whose it is, and by what. */
+export type Rival = { name: string; facts: Facts; decided: DecidedBy };
+
+/** The row of a table that shows what decided; none for what no row shows. */
+export const decidedFact = (by: DecidedBy): Fact | null => (by === "level" || by === "score" || by === "size" ? by : null);
+
+/** What set a choice above `theirs`: "Higher score: 525 → 1290". */
+export function rivalWords(facts: Facts, theirs: Rival): string {
+  const word = capitalized(chosenByWords(theirs.decided));
+  const fact = decidedFact(theirs.decided);
+  return fact ? `${word}: ${factCell(fact, theirs.facts)} → ${factCell(fact, facts)}` : word;
 }
 
 /** "alpha", "alpha and beta", "alpha, beta and gamma"; with `or`, "alpha, beta or gamma". */
@@ -2896,6 +2912,8 @@ export const BOWERBIRD_NOTHING_WORDS: Record<BowerbirdNothing["cause"], string> 
 
 /** A cell that chose nothing. */
 export const NOTHING = "Nothing";
+/** One that still looks for a better file. */
+export const NOTHING_YET = "Nothing yet";
 
 /** Bowerbird's verdict on a Not seen row's Release. */
 export const COMPARE_VERDICT_WORDS: Record<CompareVerdict["verdict"], string> = {

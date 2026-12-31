@@ -48,7 +48,7 @@ test("a season's lines read as one, averaged over its episodes", () => {
   ]);
   assert.equal(merged.length, 2);
   const [first, second] = merged;
-  assert.equal(first.parts, "S01");
+  assert.equal(first.parts, "S01 average");
   assert.equal(first.reason, "score_short");
   assert.equal(first.better, false);
   assert.equal(first.held.bytes_per_hour, 6_500_000_000);

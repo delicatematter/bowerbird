@@ -1,20 +1,22 @@
 //! `compare_list`: Bowerbird's Shadow choices beside Sonarr's and Radarr's records, one row
 //! per film or episode, joined by the ids both sides hold.
 
+use std::cmp::Ordering;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::import::ImportSource;
-use bowerbird_core::comparison::episode_span;
+use bowerbird_core::comparison::{episode_runs, episode_span};
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
 use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
-    CallContext, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind, LanguagePoints,
-    Limit, Offset, Operation, OperationError, Page, Part, PartState, Quality, Span, Title, date,
+    CallContext, ChosenWhy, Comparison, ComparisonReason, DecidedBy, ErrorKind, Event, Facts, Hdr,
+    Kind, LanguagePoints, Limit, Offset, Operation, OperationError, Page, Part, PartState, Quality,
+    Size, Span, Title, date,
 };
 use bowerbird_library::media_file::{self, WasOnDisk};
 use bowerbird_profiles::{
@@ -48,7 +50,8 @@ pub struct CompareListInput {
     /// UTC, like `2026-12-07T00:00:00Z`. Default: 7 days ago.
     #[serde(default)]
     pub since: Option<String>,
-    /// Only rows with this outcome.
+    /// `differed`: only rows with that outcome. `matched`: only those of films and shows with no
+    /// differed row.
     #[serde(default)]
     pub outcome: Option<CompareOutcome>,
     #[serde(default)]
@@ -186,8 +189,9 @@ pub enum RuledOutBy {
     Search,
 }
 
-/// Every row in the window counted, before `outcome` leaves rows out.
-#[derive(Debug, Default, Serialize, JsonSchema)]
+/// Films and shows in the window, before `outcome` leaves rows out. One with a differed row
+/// counts as differed alone.
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct CompareCounts {
     pub matched: u32,
     pub differed: u32,
@@ -258,28 +262,69 @@ pub struct CompareFirst {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct BowerbirdLine {
     pub release: String,
-    /// `Level 1, 2160p`; absent when no step of the job judged it.
+    /// `Level 1, 2160p`; absent when no step of the job judged it, or an older build searched.
     pub level: Option<String>,
     /// What its name reads to: `WEB-DL 2160p`.
     pub quality: String,
     /// The HDR its name reads to; absent when it reads none.
     pub hdr: Option<Hdr>,
-    /// Absent for a search's.
+    /// Absent for a search an older build kept.
     pub indexer_id: Option<IndexerId>,
-    /// RFC 3339. A search's is their grab's.
+    /// RFC 3339.
     pub at: String,
     /// Absent for a search's.
     pub job_id: Option<JobId>,
     /// Read off the comparison in `compared` that covers the part. Absent when a held file
-    /// has no such comparison, and for a search's.
+    /// has no such comparison, when the row's episodes differ in it, and for a search's.
     pub kind: Option<ChoiceKind>,
     /// Against each file held, from the job's `rule chain` step, the held level among its
     /// facts; empty when none judged it or it replaces nothing.
     pub compared: Vec<Comparison>,
+    /// Its own facts, held against a file or not; absent when an older build judged it.
+    pub facts: Option<Facts>,
+    /// What set it above the next best; absent when a feed's release took an earlier choice's
+    /// place, or an older build searched.
+    pub why: Option<ChosenWhy>,
+    /// Their latest grab as Bowerbird judged it beside this choice. Only on the latest choice,
+    /// when the two names differ and Bowerbird judged theirs.
+    pub theirs: Option<JudgedTheirs>,
     /// The release's size; absent when the tracker did not say.
     pub bytes: Option<u64>,
     #[serde(skip)]
     read: Quality,
+}
+
+/// Their release, judged in the same job or search as Bowerbird's choice.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct JudgedTheirs {
+    /// Why it was ruled out, in a few words; absent when it passed.
+    pub ruled_out: Option<String>,
+    /// What set Bowerbird's above it, by the facts of both; absent when it was ruled out or
+    /// they do not say.
+    pub decided_by: Option<DecidedBy>,
+    /// Absent when it meets no level, or an older build judged it.
+    pub facts: Option<Facts>,
+}
+
+impl JudgedTheirs {
+    fn beside(self, ours: Option<&Facts>) -> Self {
+        let decided_by = (ours.zip(self.facts.as_ref()))
+            .filter(|_| self.ruled_out.is_none())
+            .and_then(|(ours, theirs)| ahead(ours, theirs));
+        Self { decided_by, ..self }
+    }
+}
+
+/// The rung on which `ours` ranks above `theirs`, as `Rank` reads them. None when the facts put
+/// it no higher: against a held file, a score leaves out what only choosing counts (4.54).
+fn ahead(ours: &Facts, theirs: &Facts) -> Option<DecidedBy> {
+    let total = |facts: &Facts| facts.score.as_ref().map(|score| score.total);
+    match total(ours)?.cmp(&total(theirs)?) {
+        Ordering::Greater if ours.level < theirs.level => Some(DecidedBy::Level),
+        Ordering::Greater => Some(DecidedBy::Score),
+        Ordering::Equal if ours.bytes_per_hour > theirs.bytes_per_hour => Some(DecidedBy::Size),
+        _ => None,
+    }
 }
 
 /// One record of their history.
@@ -374,18 +419,14 @@ impl NamedNumbers {
         (named, numbers, parsed.quality)
     }
 
-    /// The name gives a season and none of the episodes `first` to `last`. An Absolute
-    /// number or an air date is never judged: a row knows only season and episode.
-    fn differs(&self, first: &Key, last: &Key) -> bool {
-        let (&Key::Episode { season, number, .. }, &Key::Episode { number: end, .. }) =
-            (first, last)
-        else {
-            return false;
-        };
-        let covered = self.seasons.contains(&season)
-            && (self.numbers.is_empty()
-                || (self.numbers.iter()).any(|n| (number..=end).contains(n)));
-        !self.seasons.is_empty() && !covered
+    /// The name gives a season and none of the row's `episodes`. An Absolute number or an air
+    /// date is never judged: a row knows only season and episode.
+    fn differs(&self, episodes: &[(u32, u32)]) -> bool {
+        let covered = (episodes.iter()).any(|(season, number)| {
+            self.seasons.contains(season)
+                && (self.numbers.is_empty() || self.numbers.contains(number))
+        });
+        !episodes.is_empty() && !self.seasons.is_empty() && !covered
     }
 }
 
@@ -396,7 +437,7 @@ pub struct CompareRow {
     /// Bowerbird's name for it; absent when it has no title.
     pub name: Option<String>,
     pub year: Option<u16>,
-    /// The episodes it covers, `S02E01–E10`; absent for a film.
+    /// The episodes it covers, `S02E01–E03, S02E05`; absent for a film.
     pub parts: Option<String>,
     /// The film's or first episode's ids; absent for a title Bowerbird has no such ids for.
     pub ids: Option<ComparedPart>,
@@ -409,6 +450,25 @@ pub struct CompareRow {
     pub theirs: TheirCell,
     /// What Bowerbird did and why.
     pub bowerbird: BowerbirdCell,
+}
+
+/// The film or show a row is about.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum OfTitle {
+    Film(u64),
+    Show(u64),
+    /// With no id both sides hold, Bowerbird's own.
+    Own(Option<TitleId>),
+}
+
+impl CompareRow {
+    fn of_title(&self) -> OfTitle {
+        match self.ids {
+            Some(ComparedPart::Film { tmdb_id }) => OfTitle::Film(tmdb_id),
+            Some(ComparedPart::Episode { tvdb_id, .. }) => OfTitle::Show(tvdb_id),
+            None => OfTitle::Own(self.title_id.clone()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -525,16 +585,25 @@ impl Operation for CompareList {
         let profiles = profiles.clone();
         let found =
             bowerbird_core::blocking(move || judge_unseen(&profiles, &chain, found)).await?;
-        let mut counts = CompareCounts::default();
+        let (mut titles, mut differed) = (HashSet::new(), HashSet::new());
         for (row, _) in &found {
-            *match row.outcome {
-                CompareOutcome::Matched => &mut counts.matched,
-                CompareOutcome::Differed => &mut counts.differed,
-            } += 1;
+            titles.insert(row.of_title());
+            if row.outcome == CompareOutcome::Differed {
+                differed.insert(row.of_title());
+            }
         }
+        let count = |titles: usize| u32::try_from(titles).unwrap_or(u32::MAX);
+        let counts = CompareCounts {
+            matched: count(titles.len() - differed.len()),
+            differed: count(differed.len()),
+        };
         let rows: Vec<_> = found
             .into_iter()
-            .filter(|(row, _)| input.outcome.is_none_or(|outcome| row.outcome == outcome))
+            .filter(|(row, _)| match input.outcome {
+                None => true,
+                Some(CompareOutcome::Differed) => row.outcome == CompareOutcome::Differed,
+                Some(CompareOutcome::Matched) => !differed.contains(&row.of_title()),
+            })
             .collect();
         let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
         let start = usize::try_from(input.offset.get()).unwrap_or(usize::MAX);
@@ -609,6 +678,21 @@ impl Key {
                 number,
             },
         }
+    }
+
+    /// The episode's season and number.
+    fn number(&self) -> Option<(u32, u32)> {
+        match *self {
+            Self::Episode { season, number, .. } => Some((season, number)),
+            Self::Film(_) | Self::Part(_) => None,
+        }
+    }
+
+    fn same_show(&self, other: &Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::Episode { tvdb_id: a, .. }, Self::Episode { tvdb_id: b, .. }) if a == b
+        )
     }
 
     /// Its Part of the Title, when that lists it.
@@ -757,11 +841,12 @@ impl Joined {
         self.choices().any(|(at, _)| at >= since) || self.grabs().any(|(at, _)| at >= since)
     }
 
-    /// Adds `other`'s lines, each once: a season pack is one line on every episode.
-    fn merge(&mut self, other: Self) {
-        for line in other.bowerbird {
-            if !self.bowerbird.contains(&line) {
-                self.bowerbird.push(line);
+    /// Adds `other`'s lines, each once: a season pack is one line on every episode. Bowerbird's
+    /// are [`same_choices`], and one that fills an episode and betters another has no one kind.
+    fn fold(&mut self, other: Self) {
+        for ((_, line), (_, folded)) in self.bowerbird.iter_mut().zip(other.bowerbird) {
+            if line.kind != folded.kind {
+                line.kind = None;
             }
         }
         for line in other.theirs {
@@ -774,7 +859,6 @@ impl Joined {
                 self.searched.push(search);
             }
         }
-        self.bowerbird.sort_by_key(|(at, _)| *at);
         self.theirs.sort_by_key(|(at, _)| *at);
     }
 
@@ -794,7 +878,8 @@ impl Joined {
 }
 
 /// What differs between Bowerbird's latest choice and their latest grab; nothing when
-/// they have the same name, case aside. A size or Tracker only one side gives never differs.
+/// they have the same name, case aside. A size or Tracker only one side gives never differs, nor
+/// do two sizes that read the same on a page.
 fn differs(ours: &BowerbirdLine, theirs: &TheirLine) -> Vec<CompareDiff> {
     if ours.release.eq_ignore_ascii_case(&theirs.release) {
         return Vec::new();
@@ -802,7 +887,8 @@ fn differs(ours: &BowerbirdLine, theirs: &TheirLine) -> Vec<CompareDiff> {
     let lead = |quality: &Quality| (quality.source, quality.resolution, quality.modifier);
     let tracker = (ours.indexer_id.as_ref().zip(theirs.indexer.as_deref()))
         .is_some_and(|(ours, their)| !same_tracker(ours, their));
-    let size = (ours.bytes.zip(theirs.bytes)).is_some_and(|(ours, their)| ours != their);
+    let size = (ours.bytes.zip(theirs.bytes))
+        .is_some_and(|(ours, their)| Size::measured(ours) != Size::measured(their));
     [
         Some(CompareDiff::Release),
         (lead(&ours.read) != lead(&theirs.read)).then_some(CompareDiff::Quality),
@@ -883,6 +969,7 @@ fn compare(
     let job_ids: Vec<&JobId> = chose.iter().map(|(job_id, _)| *job_id).collect();
     let job_ids = serde_json::to_string(&job_ids)?;
     let chosen = chosen_steps(connection, &chose)?;
+    let why_chosen = why_chosen(connection, &chose)?;
     let gone = withdrawn(connection, &job_ids)?;
     let held_by_job = held_parts(connection, &job_ids)?;
     let mut was_on_disk = WasOnDisk::prepare(connection)?;
@@ -940,6 +1027,9 @@ fn compare(
                     job_id: Some(job_id.clone()),
                     kind,
                     compared: compared.to_vec(),
+                    facts: step.and_then(|step| step.facts.clone()),
+                    why: (why_chosen.get(&(job_id.clone(), release_name.clone()))).cloned(),
+                    theirs: None,
                     bytes: size,
                     read,
                 },
@@ -964,19 +1054,25 @@ fn compare(
                 .filter(|took| !chosen_by_us.contains(&(key.clone(), took.to_lowercase())));
             if let Some(took) = took {
                 let (_, _, took_read) = names.read(kind, took);
+                let taken = search.taken.as_ref();
                 entry.bowerbird.push((
-                    record.at,
+                    search.at,
                     BowerbirdLine {
                         release: took.clone(),
-                        level: None,
+                        level: taken.and_then(|taken| taken.level_name.clone()),
                         quality: bowerbird_core::words::quality_lead(&took_read),
                         hdr: took_read.hdr,
-                        indexer_id: None,
-                        at: date::timestamp(record.at),
+                        indexer_id: taken.map(|taken| taken.indexer_id.clone()),
+                        at: date::timestamp(search.at),
                         job_id: None,
                         kind: None,
-                        compared: Vec::new(),
-                        bytes: None,
+                        compared: taken
+                            .map(|taken| taken.compared.clone())
+                            .unwrap_or_default(),
+                        facts: taken.and_then(|taken| taken.facts.clone()),
+                        why: taken.and_then(|taken| taken.why.clone()),
+                        theirs: None,
+                        bytes: taken.and_then(|taken| taken.bytes),
                         read: took_read,
                     },
                 ));
@@ -1028,6 +1124,7 @@ fn compare(
         entry.theirs.sort_by_key(|(at, _)| *at);
     }
     leave_out_unsearched(connection, &mut joined)?;
+    judge_theirs(connection, &mut joined)?;
     let missed: Vec<(&Key, &Joined)> = (joined.iter())
         .filter(|(_, entry)| entry.choices().next().is_none() && entry.grabs().next().is_some())
         .collect();
@@ -1050,7 +1147,8 @@ fn compare(
             (WhyNothing::Known(Box::new(cause)), running),
         );
     }
-    // Consecutive episodes whose sides name the same Releases fold into one row.
+    // A show's episodes whose sides name the same Releases fold into one row, following each other
+    // or not.
     let mut groups: Vec<Group> = Vec::new();
     for (key, entry) in joined {
         let Some((mut outcome, mut differs)) = entry.compared() else {
@@ -1078,27 +1176,29 @@ fn compare(
             _ => Some(TheirNothing::NotConnected),
         };
         let names = entry.names();
-        // A pack's choice is one line on each episode, which differs where the files do.
-        if let Some(group) = groups.last_mut()
-            && follows(&group.last, &key)
-            && group.names == names
-            && group.differs == differs
-            && group.missed == missed
-            && group.their_nothing == their_nothing
-            && group.joined.bowerbird == entry.bowerbird
-        {
+        // `joined` is in the order of its keys, so a show's groups stand together.
+        let same = (groups.iter_mut().rev())
+            .take_while(|group| group.first.same_show(&key))
+            .find(|group| {
+                group.names == names
+                    && group.differs == differs
+                    && group.missed == missed
+                    && group.their_nothing == their_nothing
+                    && same_choices(&group.joined.bowerbird, &entry.bowerbird)
+            });
+        if let Some(group) = same {
             if let (Some(WhyNothing::Unseen(into)), Some(WhyNothing::Unseen(unseen))) =
                 (&mut group.missed, &missed)
             {
                 into.fold(unseen);
             }
-            group.last = key;
-            group.joined.merge(entry);
+            group.numbers.extend(key.number());
+            group.joined.fold(entry);
             continue;
         }
         groups.push(Group {
-            first: key.clone(),
-            last: key,
+            numbers: key.number().into_iter().collect(),
+            first: key,
             names,
             outcome,
             differs,
@@ -1139,10 +1239,11 @@ const NOT_LISTED_THEN: &str = "Source did not list it";
 /// The reason of a Feed reject for a Title whose Media path was not loaded at the poll.
 const NOT_LOADED_THEN: &str = "Media path not loaded";
 
-/// One row before it is served: one film, or a run of episodes.
+/// One row before it is served: one film, or a show's episodes.
 struct Group {
     first: Key,
-    last: Key,
+    /// Each episode's season and number, the first one's among them; none for a film.
+    numbers: Vec<(u32, u32)>,
     names: (Vec<String>, Vec<String>),
     outcome: CompareOutcome,
     differs: Vec<CompareDiff>,
@@ -1183,7 +1284,7 @@ impl Group {
         let first = self.joined.first();
         let theirs: Vec<TheirLine> = (self.joined.theirs.into_iter())
             .map(|(_, line)| TheirLine {
-                named_differs: line.numbers.differs(&self.first, &self.last),
+                named_differs: line.numbers.differs(&self.numbers),
                 ..line
             })
             .collect();
@@ -1281,7 +1382,7 @@ impl Group {
             title_id: title.map(|title| title.id.clone()),
             name: title.map(|title| title.name.clone()),
             year: title.and_then(|title| title.year),
-            parts: episodes(&self.first, &self.last),
+            parts: episode_runs(self.numbers),
             ids: self.first.ids(),
             outcome: self.outcome,
             differs: self.differs,
@@ -1302,36 +1403,18 @@ impl Group {
     }
 
     fn part_count(&self) -> u32 {
-        match (&self.first, &self.last) {
-            (Key::Episode { number: a, .. }, Key::Episode { number: b, .. }) => {
-                b.saturating_sub(*a) + 1
-            }
-            _ => 1,
-        }
+        u32::try_from(self.numbers.len().max(1)).unwrap_or(u32::MAX)
     }
 }
 
-/// `next` is the episode after `before` in the same season.
-fn follows(before: &Key, next: &Key) -> bool {
-    matches!(
-        (before, next),
-        (
-            Key::Episode { tvdb_id: a, season: s, number: n },
-            Key::Episode { tvdb_id: b, season: t, number: m },
-        ) if a == b && s == t && n.checked_add(1) == Some(*m)
-    )
-}
-
-/// `S02E01–E10`, or `S02E01` for one episode; none for a film.
-fn episodes(first: &Key, last: &Key) -> Option<String> {
-    let Key::Episode { season, number, .. } = first else {
-        return None;
+/// The same choices but for their kind: a pack fills one episode and betters another.
+fn same_choices(a: &[(i64, BowerbirdLine)], b: &[(i64, BowerbirdLine)]) -> bool {
+    let kindless = |line: &BowerbirdLine| BowerbirdLine {
+        kind: None,
+        ..line.clone()
     };
-    let end = match last {
-        Key::Episode { number: end, .. } => *end,
-        _ => *number,
-    };
-    Some(episode_span(*season, *number, end))
+    a.len() == b.len()
+        && (a.iter().zip(b)).all(|((at, a), (other, b))| at == other && kindless(a) == kindless(b))
 }
 
 /// What a Shadow choice made at `at` does for `part`, read off `compared`, its step's
@@ -1361,6 +1444,7 @@ pub(crate) fn replacing(
 pub(crate) struct ChosenStep {
     level_name: Option<String>,
     pub(crate) compared: Vec<Comparison>,
+    facts: Option<Facts>,
 }
 
 /// Each (Job, Release name)'s latest accepted `rule chain` step, of those in `chose`.
@@ -1371,7 +1455,7 @@ pub(crate) fn chosen_steps(
     let mut statement = connection.prepare(
         "SELECT job_id, json_extract(chose.value, '$[1]'),
              json_extract(body, '$.detail.compared'), json_extract(body, '$.detail.level_name'),
-             step_result.id
+             step_result.id, json_extract(body, '$.detail.facts')
          FROM json_each(?1) AS chose CROSS JOIN step_result
          WHERE job_id = json_extract(chose.value, '$[0]')
              AND json_extract(body, '$.step') = 'rule chain'
@@ -1383,10 +1467,10 @@ pub(crate) fn chosen_steps(
     let mut chosen = HashMap::new();
     while let Some(row) = rows.next()? {
         let name: String = row.get(1)?;
+        let id: String = row.get(4)?;
         // A step from an older build has none.
         let compared = match row.get::<_, Option<String>>(2)? {
             Some(json) => {
-                let id: String = row.get(4)?;
                 let Some(compared) = record::decode_listed("step_result", &id, &json) else {
                     continue;
                 };
@@ -1400,10 +1484,123 @@ pub(crate) fn chosen_steps(
             ChosenStep {
                 level_name: row.get(3)?,
                 compared,
+                facts: (row.get::<_, Option<String>>(5)?)
+                    .and_then(|json| record::decode_listed("step_result", &id, &json)),
             },
         );
     }
     Ok(chosen)
+}
+
+/// Why each (Job, Release name) of `chose` won, from the Job's latest `choose` step for it.
+fn why_chosen(
+    connection: &Connection,
+    chose: &[(&JobId, &str)],
+) -> Result<HashMap<(JobId, String), ChosenWhy>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT job_id, json_extract(chose.value, '$[1]'), json_extract(body, '$.detail'),
+             step_result.id
+         FROM json_each(?1) AS chose CROSS JOIN step_result
+         WHERE job_id = json_extract(chose.value, '$[0]')
+             AND json_extract(body, '$.detail.name') = 'chosen'
+             AND json_extract(body, '$.release_name') = json_extract(chose.value, '$[1]')
+         ORDER BY step_result.id",
+    )?;
+    let mut rows = statement.query([serde_json::to_string(chose)?])?;
+    let mut why = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let (id, detail): (String, String) = (row.get(3)?, row.get(2)?);
+        if let Some(read) = record::decode_listed("step_result", &id, &detail) {
+            why.insert((row.get(0)?, row.get(1)?), read);
+        }
+    }
+    Ok(why)
+}
+
+/// Sets, on each latest choice of Bowerbird's whose name is not their latest grab's, what the
+/// same Job or search made of theirs.
+fn judge_theirs(
+    connection: &Connection,
+    joined: &mut BTreeMap<Key, Joined>,
+) -> Result<(), StoreError> {
+    let mut beside: Vec<(&mut BowerbirdLine, String, Option<CompareSearch>)> = Vec::new();
+    for entry in joined.values_mut() {
+        let Some((at, theirs)) = (entry.grabs().max_by_key(|(at, _)| *at))
+            .map(|(at, line)| (at, line.release.to_lowercase()))
+        else {
+            continue;
+        };
+        let search = (entry.searched.iter())
+            .find(|(grabbed, _)| *grabbed == at)
+            .map(|(_, search)| search.clone());
+        if let Some((_, line)) = (entry.bowerbird.iter_mut()).max_by_key(|(at, _)| *at)
+            && line.release.to_lowercase() != theirs
+        {
+            beside.push((line, theirs, search));
+        }
+    }
+    let of_jobs: Vec<(&JobId, &str)> = (beside.iter())
+        .filter_map(|(line, theirs, _)| Some((line.job_id.as_ref()?, theirs.as_str())))
+        .collect();
+    let judged = their_steps(connection, &of_jobs)?;
+    for (line, theirs, search) in beside {
+        let found = match &line.job_id {
+            Some(job_id) => judged.get(&(job_id.clone(), theirs)).cloned(),
+            None => search
+                .filter(|search| search.seen == Some(true))
+                .map(|search| JudgedTheirs {
+                    ruled_out: search.their_ruled_out,
+                    decided_by: None,
+                    facts: search.their_facts,
+                })
+                .filter(|theirs| theirs.ruled_out.is_some() || theirs.facts.is_some()),
+        };
+        line.theirs = found.map(|theirs| theirs.beside(line.facts.as_ref()));
+    }
+    Ok(())
+}
+
+/// What each Job made of the Release it is paired with, the name lowercased. Trackers offer one
+/// Release in several copies: a copy that passed speaks for it.
+fn their_steps(
+    connection: &Connection,
+    of_jobs: &[(&JobId, &str)],
+) -> Result<HashMap<(JobId, String), JudgedTheirs>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT job_id, json_extract(theirs.value, '$[1]'),
+             json_extract(body, '$.outcome') = 'rejected',
+             coalesce(json_extract(body, '$.detail.unmet'), json_extract(body, '$.reason')),
+             json_extract(body, '$.detail.facts'), step_result.id
+         FROM json_each(?1) AS theirs CROSS JOIN step_result
+         WHERE job_id = json_extract(theirs.value, '$[0]')
+             AND json_extract(body, '$.step') = 'rule chain'
+             AND lower(json_extract(body, '$.release_name')) = json_extract(theirs.value, '$[1]')
+         ORDER BY step_result.id",
+    )?;
+    let mut rows = statement.query([serde_json::to_string(of_jobs)?])?;
+    let mut judged: HashMap<_, JudgedTheirs> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let (rejected, id): (bool, String) = (row.get(2)?, row.get(5)?);
+        let key = (row.get(0)?, row.get(1)?);
+        if rejected
+            && judged
+                .get(&key)
+                .is_some_and(|kept| kept.ruled_out.is_none())
+        {
+            continue;
+        }
+        let reason: String = row.get(3)?;
+        judged.insert(
+            key,
+            JudgedTheirs {
+                ruled_out: rejected.then_some(reason),
+                decided_by: None,
+                facts: (row.get::<_, Option<String>>(4)?)
+                    .and_then(|json| record::decode_listed("step_result", &id, &json)),
+            },
+        );
+    }
+    Ok(judged)
 }
 
 /// The (Job, Release name) of each choice in `job_ids` that, judged again, was no longer taken.

@@ -140,6 +140,13 @@ async fn a_film_added_and_grabbed_there_reads_both_choices_after_one_poll() {
     poller.round(1).await;
     assert_eq!(setup.world.tracker.searches(), 1, "one search, one tracker");
     let row = setup.row().await;
+    let line = &row["bowerbird"]["lines"][0];
+    assert_eq!(line["indexer_id"], "tracker", "{row}");
+    assert_eq!(line["bytes"], 30_000_000_000_u64, "{row}");
+    assert_eq!(line["why"]["decided_by"], "only", "{row}");
+    assert!(line["level"].is_string(), "{row}");
+    assert!(line["facts"]["score"]["total"].is_i64(), "{row}");
+    assert_eq!(line["theirs"], Value::Null, "the search did not see theirs");
     assert_eq!(row["outcome"], "differed", "{row}");
     assert_eq!(row["bowerbird"]["lines"][0]["release"], OURS, "{row}");
     assert_eq!(row["bowerbird"]["lines"][0]["job_id"], Value::Null, "{row}");
@@ -282,6 +289,33 @@ async fn a_search_that_lists_their_release_judges_it() {
     let row = setup.row().await;
     assert_eq!(row["outcome"], "matched", "{row}");
     assert_eq!(row["theirs"]["lines"][0]["seen"], true, "{row}");
+}
+
+/// A search that lists both says what set its own choice above theirs.
+#[tokio::test]
+async fn a_search_that_takes_another_says_why_not_theirs() {
+    let setup = Setup::new(|file, now| {
+        let added = (vec![film(now, Some(file))], Vec::new());
+        vec![(Vec::new(), Vec::new()), added]
+    })
+    .await;
+    let small = Release {
+        bytes: Some(1),
+        ..release(THEIRS)
+    };
+    setup.world.tracker.find(vec![release(OURS), small]);
+    let mut poller = setup.world.poller(None, Some(setup.radarr.clone()));
+    poller.round(0).await;
+    setup.grabbed_now(2);
+    setup.stand_in.set(2);
+    poller.round(1).await;
+    let row = setup.row().await;
+    let line = &row["bowerbird"]["lines"][0];
+    assert_eq!(line["release"], OURS, "{row}");
+    assert_eq!(
+        line["theirs"]["ruled_out"], "Too small for its level",
+        "{row}"
+    );
 }
 
 /// A search that would take nothing is why Bowerbird chose nothing.

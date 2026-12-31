@@ -17,7 +17,12 @@ import {
   SDR_WORD,
   clockLabel,
   momentLabel,
+  capitalized,
+  chosenWords,
+  factCell,
   spanLabel,
+  targetLabel,
+  type Rival,
 } from "./words.ts";
 
 export const COMPARE_SIDE_WORDS: Record<CompareSide, string> = {
@@ -52,9 +57,14 @@ export type LinePair = { theirs?: TheirLine; bowerbird?: BowerbirdLine };
 
 const WITHIN_MS = 3_600_000;
 
-/** Both sides' lines in time order; a line of each within an hour shares a row. */
+/** Both sides' lines in time order; a line of each within an hour shares a row. A search answers the grab before it, however late it ran. */
 export function pairLines(theirs: TheirLine[], bowerbird: BowerbirdLine[]): LinePair[] {
-  const time = (line: { at: string }) => new Date(line.at).getTime();
+  const at = (line: { at: string }) => new Date(line.at).getTime();
+  const time = (line: TheirLine | BowerbirdLine) => {
+    const searched = "job_id" in line && line.job_id == null;
+    const grabs = searched ? theirs.filter((their) => their.event === "grabbed" && at(their) <= at(line)).map(at) : [];
+    return grabs.length ? Math.max(...grabs) : at(line);
+  };
   const left = [...theirs].sort((a, b) => time(a) - time(b));
   const right = [...bowerbird].sort((a, b) => time(a) - time(b));
   const pairs: LinePair[] = [];
@@ -76,6 +86,25 @@ export function pairLines(theirs: TheirLine[], bowerbird: BowerbirdLine[]): Line
     }
   }
   return pairs;
+}
+
+/** What one line of a row holds: theirs that follow each other stand together, so a tall choice beside the first opens no gap. */
+export type LineSlot = { theirs: TheirLine[]; bowerbird?: BowerbirdLine };
+
+export function stacked(pairs: LinePair[]): LineSlot[] {
+  const slots: LineSlot[] = [];
+  for (const { theirs, bowerbird } of pairs) {
+    const last = slots[slots.length - 1];
+    if (theirs && !bowerbird && last?.theirs.length) last.theirs.push(theirs);
+    else slots.push({ theirs: theirs ? [theirs] : [], bowerbird });
+  }
+  return slots;
+}
+
+/** Why a choice that replaces no file was made, and its size per hour against its target. */
+export function choiceWords({ why, facts }: BowerbirdLine): string {
+  const size = facts?.bytes_per_hour != null && [factCell("size", facts), facts.target && targetLabel(facts.target)].filter(Boolean).join(", ");
+  return [why && capitalized(chosenWords(why)), size].filter(Boolean).join(" · ");
 }
 
 /** The lines the row's outcome compares: Bowerbird's latest choice and their latest grab. */
@@ -136,8 +165,8 @@ export const namedWords = (line: TheirLine) =>
 export const hdrWords = (hdr: Hdr | null, differs: boolean) =>
   hdrLabel(hdr) ?? (differs ? SDR_WORD : undefined);
 
-/** "Bowerbird 38 min": who chose first, and by how much. */
-export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} ${spanLabel(first.by)}`;
+/** "Bowerbird first by 38 mins": who chose first, and by how much. */
+export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} first by ${spanLabel(first.by)}`;
 
 /** What found a grab, and its score when not 0: their history's why. */
 export function theirWhy(line: TheirLine): string[] {
@@ -145,6 +174,27 @@ export function theirWhy(line: TheirLine): string[] {
     line.grabbed_from ? GRABBED_FROM_WORDS[line.grabbed_from] : undefined,
     line.score ? `Score ${line.score}` : undefined,
   ].filter((word): word is string => word != null);
+}
+
+/** Letters and digits: `Ray Gunn 2026` and `Ray.Gunn.2026` are one release. */
+const plain = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** The release was named by their grab already, so its import need not name it again. */
+export const namedBefore = (line: TheirLine, lines: TheirLine[]): boolean =>
+  line.event === "imported" && lines.some((other) => other.event === "grabbed" && Date.parse(other.at) <= Date.parse(line.at) && plain(other.release) === plain(line.release));
+
+/** Their name of a quality as every page writes it: `WEBDL-2160p` reads "WEB-DL 2160p", `Remux-2160p` "Blu-ray 2160p remux". Any other name stays. */
+export function theirQuality(name: string): string {
+  const [, source, height, remux] = /^(WEBDL|WEBRip|Bluray|HDTV|Remux)-(\d+p)( Remux)?$/.exec(name) ?? [];
+  if (!source) return name;
+  const word = { WEBDL: "WEB-DL", Bluray: "Blu-ray", HDTV: "TV", Remux: "Blu-ray" }[source] ?? source;
+  return [word, height, (remux || source === "Remux") && "remux"].filter(Boolean).join(" ");
+}
+
+/** What set the row's choice above their latest grab, for the table of the two; none where Bowerbird did not judge theirs or its facts do not say. */
+export function rivalOf(line: BowerbirdLine, their: TheirLine | undefined): Rival | undefined {
+  const { facts, decided_by: decided } = line.theirs ?? {};
+  return their && facts && decided ? { name: COMPARE_SIDE_WORDS[their.source], facts, decided } : undefined;
 }
 
 /** What opening a row shows: the Job behind why Bowerbird chose nothing, else behind its latest choice. */

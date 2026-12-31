@@ -15,9 +15,9 @@ use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::store::Store;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    Caller, Comparison, ErrorKind, ExternalIds, Kind, Languages, Nudge, OperationError, Part,
-    PartNumber, PartState, Quality, Release, SearchTerms, Size, Tag, Title, blocking, date,
-    languages_words,
+    Caller, ChosenWhy, Comparison, ErrorKind, ExternalIds, Facts, Kind, Languages, Nudge,
+    OperationError, Part, PartNumber, PartState, Quality, Release, SearchTerms, Size, Tag, Title,
+    blocking, date, languages_words,
 };
 use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_profiles::{
@@ -323,6 +323,9 @@ pub struct TitleListReleasesOutput {
     pub hit_and_run: Option<String>,
     /// What is held of what was asked for, as one row scored as the rest. Null when nothing is.
     pub held_file: Option<RankedRelease>,
+    /// What set the one Best would take above the rest. For Compare alone.
+    #[serde(skip)]
+    pub why: Option<ChosenWhy>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -367,6 +370,11 @@ pub struct ListedRelease {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(default)]
     pub compared: Vec<Comparison>,
+    /// `Level 1, 2160p`, and its facts; none when it meets no level. For Compare alone.
+    #[serde(skip)]
+    pub level_name: Option<String>,
+    #[serde(skip)]
+    pub facts: Option<Facts>,
 }
 
 /// What a list or a pick judges against.
@@ -1006,8 +1014,10 @@ fn chosen(
 
 /// The Release's score as its comparison gives it, so a row never shows two (4.54).
 fn listed_score(judged: &Judged) -> i64 {
-    (against(judged).and_then(|compared| compared.release.score.as_ref()))
-        .map_or(judged.score.total, |score| score.total)
+    (judged
+        .against()
+        .and_then(|compared| compared.release.score.as_ref()))
+    .map_or(judged.score.total, |score| score.total)
 }
 
 /// What `release_explain` serves of Decide's `judged`: against a held file, the one it does
@@ -1016,16 +1026,8 @@ fn decided(judged: Judged) -> Decided {
     Decided {
         quality: judged.quality,
         measured: judged.measured,
-        upgrade: against(&judged).cloned(),
+        upgrade: judged.against().cloned(),
     }
-}
-
-/// The comparison that decided.
-fn against(judged: &Judged) -> Option<&Comparison> {
-    let refused = judged.ruled_out == Some(RuledOut::NotUpgrade);
-    (judged.compared.iter())
-        .find(|compared| compared.better != refused)
-        .or(judged.compared.first())
 }
 
 /// A stored Title as a list or a pick judges against it, each file the one held at `held_at`,
@@ -1244,6 +1246,7 @@ impl Engine {
                 running_release: None,
                 hit_and_run: None,
                 held_file: None,
+                why: None,
             });
         }
         let replaced = subject.free_for_pick(&asked, None)?;
@@ -1346,6 +1349,13 @@ impl Engine {
             let (judged, best) = judge(&subject, &profile, &by, &asked, best_for, releases.clone());
             subject.unskip_asked(&asked);
             let best = best.filter(|_| own.is_some());
+            let why = best.map(|best| {
+                let (decided_by, acceptable, _) = decide::decided(&judged, best);
+                ChosenWhy {
+                    decided_by: decided_by.into(),
+                    acceptable,
+                }
+            });
             let whole =
                 narrowed.then(|| judge(&subject, &profile, &by, &asked, &job_parts, releases).0);
             let mut rows: Vec<ListedRelease> = Vec::new();
@@ -1420,11 +1430,13 @@ impl Engine {
                         || (held_from.iter())
                             .any(|name| name.eq_ignore_ascii_case(&one.release.name)),
                     compared: verdict.compared.clone(),
+                    level_name: verdict.fit.map(|fit| profile.level_name(fit.level)),
+                    facts: verdict.facts(&profile),
                 });
             }
-            (rows, subject, asked, (profile, by))
+            (rows, why, subject, asked, (profile, by))
         });
-        let (rows, subject, asked, judged_by) = judging.await?;
+        let (rows, why, subject, asked, judged_by) = judging.await?;
         let held_file = if subject.saved {
             (self.held(&subject.title, asked, judged_by).await?).map(|(row, _)| row)
         } else {
@@ -1439,6 +1451,7 @@ impl Engine {
             running_release,
             hit_and_run,
             held_file,
+            why,
         })
     }
 

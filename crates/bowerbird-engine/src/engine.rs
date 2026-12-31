@@ -12426,6 +12426,8 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
             .map(|decision| decision.rules.clone())
             .unwrap_or_default(),
         compared: judged.compared.clone(),
+        facts: judged.facts(profile),
+        unmet: judged.unmet.map(bowerbird_profiles::Unmet::short),
         category: judged.release.category.clone(),
         ruled_out_words: None,
     }));

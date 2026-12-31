@@ -86,7 +86,7 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 ## Searching for their grab
 
 ### Compare searches for a grab Bowerbird has no choice for
-**Chose:** one search per grab: a film, an episode, or a pack's episodes of one season. It goes through `Engine::list_releases_held_at`, the release list's own operation, judged against the file held at their grab. BEHAVIORS.md 5.25 says which grabs. The answer is kept per record in `compare_search`, so no grab is searched twice.
+**Chose:** one search per grab: a film, an episode, or a pack's episodes of one season. It goes through `Engine::list_releases_held_at`, the release list's own operation, judged against the file held at their grab. BEHAVIORS.md 5.25 says which grabs. The answer is kept per record in `compare_search`, so no grab is searched twice. With the release it would take it keeps that release's facts and why it won, and the facts of theirs.
 **Over:** leaving it to the engine; a ranking of Compare's own; searching every grab Bowerbird chose nothing for.
 **Because:** a film added there is grabbed within a minute, and its file is often there before the next poll. The engine then never searches it, and Bowerbird's side has nothing to compare. A part still missing is the engine's own to search: a Compare search there would ask the trackers twice. A title not matched yet has no episode parts, so its grab waits for a later poll.
 **Revisit if:** the engine is often slower than their download, so a missing film's row has neither side's choice.
@@ -99,9 +99,9 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 ## Joining the two sides
 
 ### A row is joined by ids both sides hold
-**Chose:** a film joins by TMDB id; an episode by its show's TVDB id with season and episode number. Consecutive episodes whose two sides name the same releases fold into one row.
+**Chose:** a film joins by TMDB id; an episode by its show's TVDB id with season and episode number. A show's episodes whose two sides name the same releases fold into one row, following each other or not. A fold whose episodes were filled and bettered has no kind.
 **Over:** joining by name; one row per episode.
-**Because:** names differ between their metadata and ours, and these ids are in both stores. Folding makes a season pack one row instead of ten.
+**Because:** names differ between their metadata and ours, and these ids are in both stores. Folding makes a season pack one row instead of ten. A pack still fits only some episodes of its season, so a fold of neighbors alone made one pack several rows.
 **Revisit if:** a show Bowerbird follows by another id than TVDB.
 
 ### A shadow choice just before the window still counts
@@ -132,10 +132,25 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 **Revisit if:** HDR rows differ on names that leave their HDR out.
 
 ### The tracker is matched by name
-**Chose:** their indexer is Bowerbird's tracker when either name, in letters and digits before any bracket, holds the other. A size or a tracker only one side gives never differs, so a search's line never differs by tracker.
+**Chose:** their indexer is Bowerbird's tracker when either name, in letters and digits before any bracket, holds the other. A size or a tracker only one side gives never differs.
 **Over:** matching the site links.
 **Because:** a shadow choice keeps its tracker id, not its link. Prowlarr names a site `Site (Prowlarr)`.
 **Revisit if:** indexer names rarely hold the tracker ids, so every row differs by tracker.
+
+### Counts are of films and shows
+**Chose:** a film or show with any differed row counts once, as Differed. The Matched filter leaves out every row of such a one.
+**Over:** counting rows; counting a show under both words.
+**Because:** a show with ten differed episodes is one thing to look at, and the two counts add up to the films and shows on the page.
+
+### Sizes differ by what a page reads
+**Chose:** two sizes differ when `Size::measured` writes them apart.
+**Over:** comparing bytes.
+**Because:** a tracker's size and the one Sonarr stored are often a rounding apart, and a mark on two equal words says nothing.
+
+### Why a choice beat theirs is read from one judging
+**Chose:** `theirs` on a choice is what the same job or search made of their grabbed release, found by name. `decided_by` is read from the two sets of facts, in `Rank`'s order. A job's `rule chain` step keeps the facts for this. When their release ranks above the choice by those facts, `decided_by` is absent.
+**Over:** the job's own `decided_by`, which is against its next best; judging theirs again now.
+**Because:** the next best is often neither side's release, and a second judging can disagree with the one that chose. The cost: a release the job never saw has no comparison.
 
 ### A name differs only by season and episode
 **Chose:** `named_differs` is true when a name's season and episode cover none of the row's episodes. A pack covers its season. A name with only an absolute number or an air date never differs.

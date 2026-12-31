@@ -605,7 +605,7 @@ export type BowerbirdCell = {
  * search for their grab would have taken.
  */
 export type BowerbirdLine = {
-  /** RFC 3339. A search's is their grab's. */
+  /** RFC 3339. */
   at: string;
   /** The release's size; absent when the tracker did not say. */
   bytes: number | null;
@@ -614,22 +614,34 @@ export type BowerbirdLine = {
    * facts; empty when none judged it or it replaces nothing.
    */
   compared: Comparison[];
+  /** Its own facts, held against a file or not; absent when an older build judged it. */
+  facts: Facts | null;
   /** The HDR its name reads to; absent when it reads none. */
   hdr: Hdr | null;
-  /** Absent for a search's. */
+  /** Absent for a search an older build kept. */
   indexer_id: IndexerId | null;
   /** Absent for a search's. */
   job_id: JobId | null;
   /**
    * Read off the comparison in `compared` that covers the part. Absent when a held file
-   * has no such comparison, and for a search's.
+   * has no such comparison, when the row's episodes differ in it, and for a search's.
    */
   kind: ChoiceKind | null;
-  /** `Level 1, 2160p`; absent when no step of the job judged it. */
+  /** `Level 1, 2160p`; absent when no step of the job judged it, or an older build searched. */
   level: string | null;
   /** What its name reads to: `WEB-DL 2160p`. */
   quality: string;
   release: string;
+  /**
+   * Their latest grab as Bowerbird judged it beside this choice. Only on the latest choice,
+   * when the two names differ and Bowerbird judged theirs.
+   */
+  theirs: JudgedTheirs | null;
+  /**
+   * What set it above the next best; absent when a feed's release took an earlier choice's
+   * place, or an older build searched.
+   */
+  why: ChosenWhy | null;
 };
 
 /**
@@ -884,7 +896,10 @@ export type CompareConnected = {
   sonarr: boolean;
 };
 
-/** Every row in the window counted, before `outcome` leaves rows out. */
+/**
+ * Films and shows in the window, before `outcome` leaves rows out. One with a differed row
+ * counts as differed alone.
+ */
 export type CompareCounts = {
   differed: number;
   matched: number;
@@ -929,7 +944,7 @@ export type CompareRow = {
   /** Bowerbird's name for it; absent when it has no title. */
   name: string | null;
   outcome: CompareOutcome;
-  /** The episodes it covers, `S02E01–E10`; absent for a film. */
+  /** The episodes it covers, `S02E01–E03, S02E05`; absent for a film. */
   parts: string | null;
   /** What Sonarr or Radarr did and why. */
   theirs: TheirCell;
@@ -2008,6 +2023,19 @@ export type JobTakenOver = {
   job_id: JobId;
   /** A person picked that job's release. */
   picked: boolean;
+};
+
+/** Their release, judged in the same job or search as Bowerbird's choice. */
+export type JudgedTheirs = {
+  /**
+   * What set Bowerbird's above it, by the facts of both; absent when it was ruled out or
+   * they do not say.
+   */
+  decided_by: DecidedBy | null;
+  /** Absent when it meets no level, or an older build judged it. */
+  facts: Facts | null;
+  /** Why it was ruled out, in a few words; absent when it passed. */
+  ruled_out: string | null;
 };
 
 /** The public key as RFC 7517 writes it. */
@@ -4735,6 +4763,11 @@ export type StepDetail = {
   category?: string | null;
   /** Against each held file it would replace, parts that share a verdict as one. */
   compared?: Comparison[];
+  /**
+   * Its facts, held against a file or not; absent when it meets no level, and on a step
+   * an older build stored.
+   */
+  facts?: Facts | null;
   indexer_id: IndexerId;
   /** The level it meets, 1 being best; absent when it meets none. */
   level: number | null;
@@ -4772,6 +4805,11 @@ export type StepDetail = {
    * indexer did not say.
    */
   size: number | null;
+  /**
+   * Why it meets no level, in the few words of the release list: `Too big for its
+   * level`; absent when it meets one, and on a step an older build stored.
+   */
+  unmet?: string | null;
 } | {
   /** Distinct names among the accepted, the chosen included. */
   acceptable: number;
@@ -7845,7 +7883,10 @@ export type CompareListInput = {
   limit?: number;
   /** The previous page's `next_offset`. */
   offset?: number;
-  /** Only rows with this outcome. */
+  /**
+   * `differed`: only rows with that outcome. `matched`: only those of films and shows with no
+   * differed row.
+   */
   outcome?: CompareOutcome | null;
   /** UTC, like `2026-12-07T00:00:00Z`. Default: 7 days ago. */
   since?: string | null;

@@ -10,24 +10,30 @@ import { type MoreList, MoreOnScroll, usePagedList } from "../paged-list";
 import {
   OUTCOMES,
   SWITCH_PATH,
+  COMPARE_SIDE_WORDS,
   addressOf,
   comparedLines,
+  choiceWords,
   emptyOf,
   filterOf,
   firstWords,
   hdrWords,
+  namedBefore,
   namedWords,
   openedJob,
   pairLines,
   readLines,
+  rivalOf,
   rowKey,
+  stacked,
   theirHead,
+  theirQuality,
   theirSides,
   theirWhy,
   type CompareFilter,
-  type LinePair,
+  type LineSlot,
 } from "../compare";
-import { Comparisons, HeldFacts } from "../comparison";
+import { ChosenOver, Comparisons, HeldFacts } from "../comparison";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { Link, navigate, redirect, useLocation } from "../router";
@@ -52,6 +58,7 @@ import {
   COMPARE_OUTCOME_WORDS,
   SWITCH_TO_ACTIVE,
   NOTHING,
+  NOTHING_YET,
   RECORD_KIND_WORDS,
   THEIR_NOTHING_WORDS,
   WOULD_TAKE,
@@ -224,7 +231,7 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
   );
   // Their why takes a slot of its own when their first line is an import with no grab.
   const lead = row.theirs.nothing != null && pairs[0]?.theirs != null;
-  const slots: LinePair[] = lead ? [{}, ...pairs] : pairs;
+  const slots: LineSlot[] = lead ? [{ theirs: [] }, ...stacked(pairs)] : stacked(pairs);
   return (
     <GridRow grid="compare-row" rowStyle="plain" opens layout={{ "--lines": slots.length } as CSSProperties}>
       <div className="compare-name">
@@ -246,13 +253,17 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
       </div>
       <div className="compare-side">
         <span className="side-label">{theirSides(row) || theirs}</span>
-        {slots.map((pair, index) => (
-          <div key={index} className="compare-line">
-            {pair.theirs ? (
-              <Theirs line={pair.theirs} differs={pair.theirs === compared.theirs ? differs : NONE} now={now} />
-            ) : (
-              index === 0 &&
-              row.theirs.nothing && <TheirsNothing nothing={row.theirs.nothing} on={differs.has("their_nothing")} />
+        {slots.map((slot, index) => (
+          <div key={index}>
+            {slot.theirs.map((line, at) => (
+              <div key={at} className="compare-line">
+                <Theirs line={line} again={namedBefore(line, row.theirs.lines)} differs={line === compared.theirs ? differs : NONE} now={now} />
+              </div>
+            ))}
+            {index === 0 && slot.theirs.length === 0 && row.theirs.nothing && (
+              <div className="compare-line">
+                <TheirsNothing nothing={row.theirs.nothing} on={differs.has("their_nothing")} />
+              </div>
             )}
           </div>
         ))}
@@ -264,6 +275,7 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
             {pair.bowerbird ? (
               <Bowerbirds
                 line={pair.bowerbird}
+                their={pair.bowerbird === compared.bowerbird ? compared.theirs : undefined}
                 differs={pair.bowerbird === compared.bowerbird ? differs : NONE}
                 now={now}
               />
@@ -296,20 +308,22 @@ function hdrPart(hdr: Hdr | null, differs: Set<CompareDiff>) {
   return word && <Part on={differs.has("hdr")}>{word}</Part>;
 }
 
-function Theirs({ line, differs, now }: { line: TheirLine; differs: Set<CompareDiff>; now: number }) {
+function Theirs({ line, again, differs, now }: { line: TheirLine; again: boolean; differs: Set<CompareDiff>; now: number }) {
   return (
     <>
       <span className="compare-release">
         <span className="muted">{RECORD_KIND_WORDS[line.event]}</span>{" "}
-        <Part on={differs.has("release")}>
-          <ReleaseName name={line.release} className="inline" />
-        </Part>
+        {!again && (
+          <Part on={differs.has("release")}>
+            <ReleaseName name={line.release} className="inline" />
+          </Part>
+        )}
       </span>
       <span className="muted compare-detail">
         <Dots
           items={[
             namedWords(line),
-            line.quality && <Part on={differs.has("quality")}>{line.quality}</Part>,
+            line.quality && <Part on={differs.has("quality")}>{theirQuality(line.quality)}</Part>,
             hdrPart(line.hdr, differs),
             line.indexer && <Part on={differs.has("tracker")}>{line.indexer}</Part>,
             line.seen === false && BOWERBIRD_NOTHING_WORDS.not_seen,
@@ -326,7 +340,7 @@ function Theirs({ line, differs, now }: { line: TheirLine; differs: Set<CompareD
 function TheirsNothing({ nothing, on }: { nothing: TheirNothing; on: boolean }) {
   return (
     <span>
-      <Part on={on}>{NOTHING}</Part>
+      <Part on={on}>{nothing === "not_met" ? NOTHING_YET : NOTHING}</Part>
       {/* The column's head already says Not connected. */}
       {nothing !== "not_connected" && (
         <>
@@ -338,7 +352,9 @@ function TheirsNothing({ nothing, on }: { nothing: TheirNothing; on: boolean }) 
   );
 }
 
-function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<CompareDiff>; now: number }) {
+function Bowerbirds({ line, their, differs, now }: { line: BowerbirdLine; their?: TheirLine; differs: Set<CompareDiff>; now: number }) {
+  const rival = rivalOf(line, their);
+  const ruledOut = line.theirs?.ruled_out;
   return (
     <>
       <span className="compare-release">
@@ -364,6 +380,16 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
         />
       </span>
       <Comparisons compared={line.compared} />
+      {line.facts && rival ? (
+        <ChosenOver facts={line.facts} theirs={rival} />
+      ) : (
+        line.compared.length === 0 && <span className="muted compare-reason">{choiceWords(line)}</span>
+      )}
+      {their && ruledOut && (
+        <span className="muted compare-reason">
+          {COMPARE_SIDE_WORDS[their.source]}'s release ruled out · {capitalized(reasonWords(ruledOut))}
+        </span>
+      )}
     </>
   );
 }

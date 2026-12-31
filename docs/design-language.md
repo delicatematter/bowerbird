@@ -448,7 +448,7 @@ What `design-check` lets through, each with its reason:
 | `add` | `src/rule-fields.tsx` | The number box of a condition on a number, such as year or days since last play: seven digits wide (rule 44), too narrow for `Add Rating`; the row's first box names the fact |
 | `add` | `src/pages/Tuner.tsx` | The head over a profile's levels: its column is as wide as the bin under it, and the range beside it needs the room |
 | `fold` | `src/action-list.tsx` | What an action will do: a row per group, each opening to its lines |
-| `fold` | `src/comparison.tsx (3)` | A comparison, open until closed |
+| `fold` | `src/comparison.tsx` | A comparison, open until closed |
 | `fold` | `src/job-story.tsx (2)` | A long list of release names inside an opened job |
 | `fold` | `src/pages/ScanStep.tsx` | The paths an import left out |
 | `fold` | `src/pages/TitleHistory.tsx` | A title's old jobs, as the agreed title page has them |
