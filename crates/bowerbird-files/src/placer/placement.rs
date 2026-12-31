@@ -461,7 +461,8 @@ impl Placement {
                         Err(error) => return Err(io_error(destination)(error)),
                     }
                     // Makes the new name durable. The file is already in place, so a
-                    // failure here is not worth failing the placement over.
+                    // failure here is not worth failing the placement over. Before an old file
+                    // goes for it, the engine asks the disk again (`guard::confirm`).
                     let _ = File::open(directory).and_then(|d| d.sync_all());
                     return Ok(Placed {
                         method,
