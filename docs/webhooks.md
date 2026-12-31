@@ -9,7 +9,7 @@ Set it up in Settings > Automations: add the action **Send webhook**, fill in th
 ```http
 POST /hook HTTP/1.1
 Content-Type: application/json
-X-BB-Sig: eyJhbGciOiJFUzI1NiIsImtpZCI6...
+X-BB-Sig: eyJhbGciOiJFUzM4NCIsImtpZCI6...
 
 {
   "id": "webhook_0VdydslcM5axCbP2D",
@@ -36,12 +36,12 @@ The body has these fields at every trigger. **Test** on the automation's page sh
 
 ## Check the signature
 
-`X-BB-Sig` is a JWS in compact form ([RFC 7515](https://www.rfc-editor.org/rfc/rfc7515)), signed with ES256: ECDSA on P-256 with SHA-256. Its payload is the request's body, so it is left out between the two dots.
+`X-BB-Sig` is a JWS in compact form ([RFC 7515](https://www.rfc-editor.org/rfc/rfc7515)), signed with ES384: ECDSA on P-384 with SHA-384. Its payload is the request's body, so it is left out between the two dots.
 
 Download the public key on the automation's page or in Settings > Advanced: as PEM for OpenSSL and most languages, as a JWK for JavaScript and web libraries. Then, for each request:
 
 1. Put the body, as base64url with no padding, between the two dots. Take the bytes as they came, before any JSON is parsed.
-2. Verify that JWS with the public key. Accept `ES256` alone.
+2. Verify that JWS with the public key. Accept `ES384` alone.
 3. Read its protected header, and refuse the request unless:
    - `iat`, the time it was sent in Unix seconds, is at most 5 minutes from now.
    - `url` is your receiver's URL as you typed it in Bowerbird. This stops a request that was sent to another receiver.
@@ -60,7 +60,7 @@ def read_webhook(signature: str, body: bytes) -> dict:
     """The webhook's JSON. Raises when the request is not from your Bowerbird."""
     header, _, mac = signature.split(".")
     payload = base64.urlsafe_b64encode(body).rstrip(b"=").decode()
-    jws = jwt.PyJWS().decode_complete(f"{header}.{payload}.{mac}", PUBLIC_KEY, algorithms=["ES256"])
+    jws = jwt.PyJWS().decode_complete(f"{header}.{payload}.{mac}", PUBLIC_KEY, algorithms=["ES384"])
     if abs(time.time() - jws["header"]["iat"]) > 300:
         raise ValueError("too old")
     if jws["header"]["url"] != URL:
@@ -73,6 +73,8 @@ def read_webhook(signature: str, body: bytes) -> dict:
 ## A new key
 
 Rotate in Settings > Advanced makes a new key. Bowerbird signs with it from then on, and the old one is gone. Give each receiver the new public key. The protected header's `kid` names the key: the RFC 7638 thumbprint of its JWK, which is the `kid` in the JWK you download.
+
+Older builds signed with ES256, on P-256. At its first start after the update, Bowerbird replaces such a key with one on P-384, as Rotate would. Give each receiver the new public key, and have it accept `ES384`.
 
 ## What to answer
 

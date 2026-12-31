@@ -1120,7 +1120,7 @@ fn a_save_refuses_a_webhook_that_could_not_be_sent() {
 /// downloaded one. Any other body, address, time or key fails.
 #[test]
 fn a_signature_holds_for_its_body_header_and_key_alone() {
-    use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+    use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED, UnparsedPublicKey};
     use base64::Engine as _;
     use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
     let key = || WebhookKey::read(&WebhookKey::generate().unwrap()).unwrap();
@@ -1136,7 +1136,7 @@ fn a_signature_holds_for_its_body_header_and_key_alone() {
     let public = mine.public().unwrap();
     assert_eq!(
         header,
-        json!({"alg": "ES256", "kid": public.kid, "iat": 1_767_225_600, "url": url})
+        json!({"alg": "ES384", "kid": public.kid, "iat": 1_767_225_600, "url": url})
     );
     let holds = |key: &WebhookKey, header: &str, body: &str| {
         let jwk = key.public().unwrap().jwk;
@@ -1145,7 +1145,7 @@ fn a_signature_holds_for_its_body_header_and_key_alone() {
         point.extend(URL_SAFE_NO_PAD.decode(jwk.y).unwrap());
         let signed = format!("{header}.{}", URL_SAFE_NO_PAD.encode(body));
         let signature = URL_SAFE_NO_PAD.decode(parts[2]).unwrap();
-        UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, point)
+        UnparsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, point)
             .verify(signed.as_bytes(), &signature)
             .is_ok()
     };
