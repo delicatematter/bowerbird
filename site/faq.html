@@ -120,12 +120,12 @@
       </p>
       <h3>Does Bowerbird delete files?</h3>
       <p>
-        Yes, when a better file replaces the old one, and the old one stays until the new one is checked and in place.
-        It also deletes files when you remove a film or show, delete a season, keep one of two copies, or move files to
-        another disk, once each copy is checked. When a disk runs low, it deletes films and seasons that an automation
-        of yours marked for cleanup, once you approve them or after 14 days, and never more than your limit for a day.
-        It ships no such automation. To keep the files of what you remove, turn off
-        <code>storage.delete_files_of_removed_titles</code>. There is no recycle bin.
+        Only to put a better file in place of an old one, or because you asked. The old file stays until the new one is
+        checked and in place, so a failed upgrade never costs you the file you have. To free space, it deletes only what
+        an automation you added has marked. A file stays if Bowerbird cannot tell that it belongs to the film or show, or
+        if another film or show uses it too. Nothing is deleted from a disk that is not mounted. There is no recycle bin,
+        so before you remove a film or show, the page says if its files go too. To keep them, turn off
+        <code>storage.delete_files_of_removed_titles</code>.
       </p>
       <h3>Does it support shallow copies (reflinks) on ZFS, Btrfs, XFS and ext4?</h3>
       <p>
