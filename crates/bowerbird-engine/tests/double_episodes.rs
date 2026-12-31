@@ -13,6 +13,7 @@
 use crate::common;
 
 use std::ops::Deref;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
@@ -34,6 +35,8 @@ struct Show {
     indexer: Arc<FakeFeed>,
     now: i64,
     finished: usize,
+    /// A downloaded video nobody may open: placed by a hard link, it cannot be confirmed.
+    unconfirmed: Option<&'static str>,
 }
 
 impl Deref for Show {
@@ -101,6 +104,7 @@ impl Show {
             indexer,
             now,
             finished: 0,
+            unconfirmed: None,
         }
     }
 
@@ -116,11 +120,15 @@ impl Show {
         let added = self.client.added();
         assert_eq!(added.len(), self.finished + 1, "{name} is taken");
         let videos = if videos.is_empty() { &[short] } else { videos };
+        let unconfirmed = self.unconfirmed.map(named);
         let files = (videos.iter().map(|video| named(video)))
             .map(|video| {
                 let path = self.path(format!("downloads/{name}/{video}.mkv"));
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                 std::fs::write(&path, video.as_bytes()).unwrap();
+                if unconfirmed.as_ref() == Some(&video) {
+                    std::fs::set_permissions(&path, PermissionsExt::from_mode(0o000)).unwrap();
+                }
                 let bytes = u64::try_from(video.len()).unwrap();
                 DownloadFile { path, bytes }
             })
@@ -189,6 +197,22 @@ async fn a_double_episode_file_replaces_both_singles_and_two_singles_replace_it(
     assert_eq!(show.season(), [E05_2160, E06_2160], "singles again");
     let singles = [in_season(E05_2160), in_season(E06_2160)];
     assert_eq!(show.live().await, singles, "singles again");
+}
+
+/// Two single episodes replace a double, and the disk does not confirm one of them: the double
+/// stays, whichever it is, and is still held for that episode.
+#[tokio::test]
+async fn a_double_episode_file_stays_until_both_new_files_are_confirmed() {
+    for unconfirmed in ["S02E05.2160p", "S02E06.2160p"] {
+        let mut show = Show::new(&[5, 6]).await;
+        show.grab("S02E05E06.1080p", &[]).await;
+        show.unconfirmed = Some(unconfirmed);
+        show.grab("S02.2160p", &["S02E05.2160p", "S02E06.2160p"])
+            .await;
+        let all = [E05_2160, DOUBLE_1080, E06_2160];
+        assert_eq!(show.season(), all, "{unconfirmed}");
+        assert_eq!(show.live().await, all.map(in_season), "{unconfirmed}");
+    }
 }
 
 /// The name has no room for 60 episodes with gaps; the rows hold them all, and a scan after

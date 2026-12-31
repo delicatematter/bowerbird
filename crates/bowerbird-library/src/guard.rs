@@ -19,7 +19,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::absent::{self, Looks};
 use crate::library_config::LibraryConfig;
-use crate::media_file::{self, MediaFile};
+use crate::media_file::{self, MediaFile, NewMediaFile};
 
 /// The Library as the disk is now, and the Media paths nothing may be written to or deleted
 /// from: one overlapping another or one of Bowerbird's own folders (BEHAVIORS.md 8.10), and one that is
@@ -70,6 +70,23 @@ impl Guard {
         let at = media_path.path.join(file.path.as_str());
         self.absent.contains_key(&file.media_path_id)
             || !fs::symlink_metadata(at).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    }
+
+    /// The file `path` names as it is now; none when it is not there. Blocks on file I/O.
+    fn version_at(&self, media_path_id: &MediaPathId, path: &LibraryPath) -> Option<Version> {
+        let media_path = self.library.media_path(media_path_id)?;
+        let metadata = fs::symlink_metadata(media_path.path.join(path.as_str())).ok()?;
+        Some(Version::from(&metadata))
+    }
+
+    /// Whether `old` is on disk, and not as another name of a file in `new`.
+    pub fn there_beside(&self, old: &MediaFile, new: &[NewMediaFile]) -> bool {
+        self.version_at(&old.media_path_id, &old.path)
+            .is_some_and(|old| {
+                !new.iter()
+                    .filter_map(|new| self.version_at(&new.media_path_id, &new.path))
+                    .any(|new| new.identity == old.identity)
+            })
     }
 
     /// Whether the Media path is loaded now, whatever the last answer was: asked right before a
@@ -220,16 +237,14 @@ impl JudgedFiles {
     /// size is left out: the record tells of other bytes. Blocks on file I/O.
     pub fn read(
         connection: &Connection,
-        library: &Library,
+        guard: &Guard,
         parts: &[PartId],
     ) -> Result<Self, StoreError> {
         let mut judged = HashMap::new();
         for part_id in parts {
             for file in media_file::live(connection, part_id)? {
-                let version = library
-                    .media_path(&file.media_path_id)
-                    .and_then(|m| fs::symlink_metadata(m.path.join(file.path.as_str())).ok())
-                    .map(|metadata| Version::from(&metadata))
+                let version = guard
+                    .version_at(&file.media_path_id, &file.path)
                     .filter(|version| version.bytes == file.bytes);
                 if let Some(version) = version {
                     judged.insert(file.id, version);
@@ -239,9 +254,12 @@ impl JudgedFiles {
         Ok(Self(judged))
     }
 
-    /// Whether the file cleared for the row `id` is one of these, unchanged.
-    pub fn holds(&self, id: &MediaFileId, cleared: &Cleared) -> bool {
-        self.has(id, &cleared.version)
+    /// Whether `file` is one of these, unchanged. Asked after [`clear`]: a change since is one
+    /// [`delete`] refuses. Blocks on file I/O.
+    pub fn holds(&self, guard: &Guard, file: &MediaFile) -> bool {
+        guard
+            .version_at(&file.media_path_id, &file.path)
+            .is_some_and(|now| self.has(&file.id, &now))
     }
 
     fn has(&self, id: &MediaFileId, now: &Version) -> bool {

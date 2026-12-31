@@ -254,7 +254,7 @@ A media path that is not loaded is a mistake, never a deletion. Until it is back
 ### An old file goes only once the disk confirmed the new one
 **Chose:** for a move, after a copy is renamed out of its move folder, `guard::confirm` syncs the file and every folder from it up to the media path. Only then is the file recorded in its new place, and the old one deleted. An error keeps the old file, and the task names it. A task run again after a restart confirms too.
 
-An upgrade does the same with each file it placed, or found placed before a restart. A part with an unconfirmed file [keeps both files](#a-refusal-keeps-both-files). Where the new file takes the old one's name, `guard::replace` syncs it before the rename, as a hard link of a download may not be written yet. The folder needs no sync there: until it is written, the name holds the old file.
+An upgrade does the same with each file it placed, or found placed before a restart. A part with an unconfirmed file [keeps both files](#a-refusal-keeps-both-files). So does one whose old file another episode shares: that file would go with the other episode. Where the new file takes the old one's name, `guard::replace` syncs it before the rename, as a hard link of a download may not be written yet. The folder needs no sync there: until it is written, the name holds the old file.
 
 Where a sync is refused as unsupported, a plain `fsync` is asked instead. A Mac's SMB mount refuses the full sync of every folder. Linux SMB and NFS mounts, and a Mac's NFS mount, answer it.
 **Over:** syncing without looking at the answer; a start that looks for a last copy in a move folder before it removes the folder.

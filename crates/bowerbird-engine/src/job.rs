@@ -1745,26 +1745,29 @@ fn apply_transition(
             record.replaced.push(id.clone());
         }
         for old in going {
-            let clearance = match &guard {
+            let mut clearance = match &guard {
                 Some(guard) => guard::clear(transaction, guard, &old.id, &old.part_id, &ids)?,
                 None => {
                     Clearance::Refused(format!("{}: its media path changed meanwhile", old.path))
                 }
             };
-            // Taken in or rewritten since the new file was judged: it stays, listed beside it for a
-            // person to choose, as a second copy is. Left live, the next upgrade would delete it.
-            if let Clearance::Delete(cleared) = &clearance
-                && !transition.judged.holds(&old.id, cleared)
+            // `Keep` is asked too: a double episode's file stays for the first episode, and goes
+            // with the second.
+            if let Some(guard) = &guard
+                && !matches!(clearance, Clearance::Refused(_))
+                && guard.there_beside(&old, &transition.media_files)
             {
-                media_file::let_go(transaction, &old)?;
-                continue;
-            }
-            let clearance = match (clearance, transition.unconfirmed.get(&file.part_id)) {
-                (Clearance::Delete(_), Some(why)) => {
-                    Clearance::Refused(format!("{}: {why}", old.path))
+                // Taken in or rewritten since the new file was judged: it stays, listed beside it
+                // for a person to choose, as a second copy is. Left live, the next upgrade would
+                // delete it.
+                if !transition.judged.holds(guard, &old) {
+                    media_file::let_go(transaction, &old)?;
+                    continue;
                 }
-                (clearance, _) => clearance,
-            };
+                if let Some(why) = transition.unconfirmed.get(&file.part_id) {
+                    clearance = Clearance::Refused(format!("{}: {why}", old.path));
+                }
+            }
             match clearance {
                 Clearance::Delete(cleared) => retired.push(cleared),
                 Clearance::Keep => {}

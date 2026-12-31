@@ -1956,9 +1956,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **7.2** A failed upgrade never costs you the file you already have.
 
   The old file is deleted or replaced only once the disk has confirmed the new one:
-  - When the new file has another name, the disk confirms it under that name first. When it does not, both files stay, and a step of the download names the old one.
+  - When the new file has another name, the disk confirms it under that name first. When it does not, both files stay, and a step of the download names the old one. An old file with two episodes stays until the new files of both are confirmed.
   - When the new file takes the old one's name, the disk confirms the new file before it replaces the old one. When it does not, the upgrade fails and the old file stays.
-  - Tests: `an_upgrade_the_disk_does_not_confirm_keeps_the_old_file`; `a_new_file_the_disk_does_not_confirm_replaces_nothing`; `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `a_failed_upgrade_under_the_same_name_keeps_the_held_file`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_keeps_it`
+  - Tests: `an_upgrade_the_disk_does_not_confirm_keeps_the_old_file`; `a_double_episode_file_stays_until_both_new_files_are_confirmed`; `a_new_file_the_disk_does_not_confirm_replaces_nothing`; `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `a_failed_upgrade_under_the_same_name_keeps_the_held_file`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_keeps_it`
 - **7.3** A request for which nothing acceptable is ever found stays open, and Bowerbird takes a release that fits when a feed brings one (3.2). The request says why its last search took nothing:
   - how many releases there were, and why they were turned down
   - the best of them, and what it lacked

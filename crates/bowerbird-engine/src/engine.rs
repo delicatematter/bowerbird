@@ -8914,7 +8914,7 @@ impl Engine {
         let parts = all_parts.clone();
         let wanted_ids: Vec<PartId> = wanted.iter().map(|part| part.id.clone()).collect();
         let title_id = title.id.clone();
-        let judging = library.clone();
+        let judging = guard.clone();
         let read = self
             .inner
             .store
