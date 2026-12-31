@@ -165,7 +165,11 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     h.publish(&["Old.Film.2001.1080p.WEB-DL-X"]);
     let start = now();
     h.engine.follow(start).await;
-    assert_eq!(h.feed().await.seen, 1, "the first poll reads the head");
+    assert_eq!(
+        h.feed().await.seen,
+        Some(1),
+        "the first poll reads the head"
+    );
 
     let want = h.wanted("Dune", 2021).await;
     h.pace(start).await;
@@ -179,7 +183,11 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     ]);
     h.engine.follow(start + 15 * MINUTE).await;
     let feed = h.feed().await;
-    assert_eq!((feed.seen, feed.matched), (4, 1), "brought: {feed:?}");
+    assert_eq!(
+        (feed.seen, feed.matched),
+        (Some(4), Some(1)),
+        "brought: {feed:?}"
+    );
     let kept = h.store.call(move |c| {
         let title_id = want::get(c, &want)?.title.id;
         feed_reject::for_title(c, &title_id)
@@ -218,7 +226,11 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     h.publish(&["Another.2019.1080p.WEB-DL-X"]);
     h.engine.follow(start + 30 * MINUTE).await;
     let feed = h.feed().await;
-    assert_eq!((feed.seen, feed.matched), (1, 0), "a new head: {feed:?}");
+    assert_eq!(
+        (feed.seen, feed.matched),
+        (Some(1), Some(0)),
+        "a new head: {feed:?}"
+    );
     assert_eq!(h.jobs_made().await, 2, "the search and the feed's job");
 
     h.publish(&["Later.2018.1080p.WEB-DL-X"]);
@@ -226,7 +238,7 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     h.engine.follow(start + 45 * MINUTE).await;
     let feed = h.feed().await;
     assert!(feed.error.is_some(), "the poll failed");
-    assert_eq!((feed.seen, feed.matched), (0, 0), "failed: {feed:?}");
+    assert_eq!((feed.seen, feed.matched), (None, None), "failed: {feed:?}");
 }
 
 #[tokio::test]
@@ -254,7 +266,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
         "15 new: back to the cursor on page 2"
     );
     let feed = h.feed().await;
-    assert_eq!((feed.seen, feed.gap_open), (15, false));
+    assert_eq!((feed.seen, feed.gap_open), (Some(15), false));
 
     let batch: Vec<&str> = (17..67).map(name).collect();
     h.publish(&batch);
@@ -262,7 +274,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     h.engine.follow(gap_at).await;
     assert_eq!(h.indexer.pages_read(), [0, 1, 2], "stops at feed_max_pages");
     let feed = h.feed().await;
-    assert_eq!((feed.seen, feed.gap_open), (30, true), "{feed:?}");
+    assert_eq!((feed.seen, feed.gap_open), (Some(30), true), "{feed:?}");
 
     let batch: Vec<&str> = (67..117).map(name).collect();
     h.publish(&batch);
@@ -274,7 +286,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     let feed = h.feed().await;
     assert_eq!(
         (feed.seen, feed.gap_open),
-        (1, false),
+        (Some(1), false),
         "moved on: the next poll reads from there"
     );
 }
@@ -305,7 +317,7 @@ async fn releases_below_one_dated_ahead_are_read_and_only_new_pages_asked_for() 
         h.engine.follow(start).await;
         start += 15 * MINUTE;
         let feed = h.feed().await;
-        assert_eq!((feed.seen, feed.gap_open), (seen, false), "{case}");
+        assert_eq!((feed.seen, feed.gap_open), (Some(seen), false), "{case}");
         assert_eq!(h.indexer.pages_read(), pages, "{case}");
     }
 }
@@ -330,7 +342,7 @@ async fn a_feed_dated_ahead_throughout_is_still_read_back_to_what_was_seen() {
         h.publish(&names[new]);
         h.engine.follow(start + at as i64 * 15 * MINUTE).await;
         let feed = h.feed().await;
-        assert_eq!((feed.seen, feed.gap_open), (seen, false), "{case}");
+        assert_eq!((feed.seen, feed.gap_open), (Some(seen), false), "{case}");
         assert_eq!(h.indexer.pages_read(), pages, "{case}");
     }
 }

@@ -92,9 +92,9 @@ Shadow's Compare poller is a loop of its own, outside the engine.
 **Revisit if:** restarts come more often than every hour, so stuck downloads are never canceled and flagged titles never searched.
 
 ### A new feed starts `new_releases` at once
-**Chose:** each look compares the trackers whose feed is on with the last look. One more starts `new_releases` at once. The first look after a start counts every feed as new.
+**Chose:** each look compares the trackers whose feed is on with the last look. One more starts `new_releases` at once. So does one whose tracker now calls its site with another address, proxy, adapter, key or variable (`CalledWith`). The first look after a start counts every feed as new.
 **Over:** reading the one new feed from the save itself; a run at every tracker save.
-**Because:** `new_releases` keeps one run at a time, so a run at once never overlaps a timed one, and one pass reads a feed's cursor. An edit that adds no feed costs the site nothing. A start costs one feed read per tracker.
+**Because:** `new_releases` keeps one run at a time, so a run at once never overlaps a timed one, and one pass reads a feed's cursor. Any other edit costs the site nothing. A corrected key is read at once because nothing else says whether it works. A start costs one feed read per tracker.
 **Revisit if:** restarts come so often that their feed reads count against a site's limit.
 
 ## What each run does

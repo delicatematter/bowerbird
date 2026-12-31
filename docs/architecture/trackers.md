@@ -132,6 +132,8 @@ A tracker that is removed and added back with the same id and access is still he
 ### One rule for when a tracker is failing
 **Chose:** the four causes below. A failing tracker has one `indexer_failing` warning with the latest failure's message, and `bowerbird_indexer_failing` is 1. A new cause also brings back a dismissed warning; new words alone do not. The warning closes when the failure clears, or when the tracker leaves config.
 
+It also closes when a save changes what the tracker calls its site with: its address, proxy, adapter, variables or keys (`CalledWith`). The feed's record forgets its failing cause, last error, `unanswered_since`, `refused_since` and `worked_at` then, because they came from other values. `trackers_followed` compares the values after each save, Prowlarr's too, so a new seeding rule clears nothing.
+
 | Cause | When | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|
 | `refused` | the adapter's `signed_out` or `challenge`; a challenge page; a 401 or 403 page, also in a sign-in step; the day's sign-ins spent | a feed poll or search | yes | a good poll or search, or a grab |

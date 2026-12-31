@@ -998,6 +998,7 @@ impl Engine {
             let stored = rows.iter().find(|stored| stored.indexer_id == id);
             let row = stored.map(|stored| stored.row.clone()).unwrap_or_default();
             let has_feed = indexer.has_feed();
+            let read = row.polled_at.is_some() && row.polled_at == row.succeeded_at;
             feeds.push(Feed {
                 indexer_id: id,
                 has_feed,
@@ -1012,8 +1013,8 @@ impl Engine {
                 worked_at: stored
                     .and_then(|stored| stored.worked_at)
                     .map(date::timestamp),
-                seen: row.seen,
-                matched: row.matched,
+                seen: read.then_some(row.seen),
+                matched: read.then_some(row.matched),
                 dropped: row.dropped,
                 gap_open: row.gap_opened_at.is_some(),
                 gap_opened_at: row.gap_opened_at.map(date::timestamp),

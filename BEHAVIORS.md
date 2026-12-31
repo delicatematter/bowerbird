@@ -641,6 +641,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   It also reads a tracker's feed at once in these cases, unless the feed schedule is off:
   - the tracker is added or turned on, or its feed is
+  - you save another address, proxy, adapter, key or other value its adapter asks for
   - Bowerbird starts
 
   You can switch a tracker's feed off. Bowerbird then does not monitor that tracker. It asks it only in these searches:
@@ -652,7 +653,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A feed poll that fails starts no search. The next poll reads on from the newest release seen.
 
   A feed poll that fails counts no new releases and none wanted. Activity then shows only when the poll was tried, never the counts of the poll before.
-  - Tests: `pages_back_to_the_cursor`; `releases_below_one_dated_ahead_are_read_and_only_new_pages_asked_for`, `a_feed_dated_ahead_throughout_is_still_read_back_to_what_was_seen`; `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound`; `a_wanted_film_comes_from_the_feed_with_no_search`; `a_tracker_is_searched_when_asked_and_never_by_a_timer`, `a_feeds_release_refused_is_looked_for_where_feeds_are_on`, `a_flagged_film_never_searched_is_left_to_its_first_search`; `a_staggered_search_held_back_waits_and_asks_only_its_tracker`; `a_new_trackers_feed_is_read_at_once`
+  - Tests: `pages_back_to_the_cursor`; `releases_below_one_dated_ahead_are_read_and_only_new_pages_asked_for`, `a_feed_dated_ahead_throughout_is_still_read_back_to_what_was_seen`; `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound`; `a_wanted_film_comes_from_the_feed_with_no_search`; `a_tracker_is_searched_when_asked_and_never_by_a_timer`, `a_feeds_release_refused_is_looked_for_where_feeds_are_on`, `a_flagged_film_never_searched_is_left_to_its_first_search`; `a_staggered_search_held_back_waits_and_asks_only_its_tracker`; `a_new_trackers_feed_is_read_at_once`, `a_corrected_key_ends_the_trackers_failure_and_reads_its_feed_at_once`
 - **3.2** A missing film or episode is searched for at once when it comes out, and when you ask for it. A search you ask for, in the web UI or through an agent, does not wait for a schedule. It waits only for the trackers' limits (3.38).
 
   An import and a scan start no search, except that shadow's own import searches at once for a film or show new to it (8.15). No timer searches for what is missing, except `search_again` (5.47). After its first search, any other missing film or episode comes from a feed, or from a search you ask for.
@@ -881,12 +882,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Working: a sign-in, a feed read, a search or a download link has worked.
   - Not called: nothing has worked yet.
 
-  While a tracker's last feed check failed, its feed in Activity shows the same word.
+  A save of another address, proxy, adapter, key or other value its adapter asks for ends Unauthorized, Failing, Not answering and Working at once, and closes the tracker's warning (7.4). The next call with the new values gives the state again.
+
+  While a tracker's last feed check failed, its feed in Activity shows the same word. It shows none once a later call works and the tracker reads Working.
 
   A restart keeps a tracker Working, and removing the tracker clears that. A list that is already open changes its word when a feed poll signs in or has its key answered.
 
   With nothing set under `tracker.search_for`, it shows the kinds the tracker is searched for, never None. The Feed column is empty until the tracker's feed is first read, and so is Last read under Feeds in Activity. A tracker whose adapter has no search, such as RSS Feed, is read for its newest releases alone, films and shows. Its page says Not searched in place of the number of pages a search reads. Settings > Trackers with no tracker reads No trackers.
-  - Tests: `ui/scripts/words.test.ts`; `a_tracker_with_no_feed_reads_worked_from_its_search_until_removed`; `an_indexer_without_its_secret_is_off_and_with_it_ready`; `tracker_list_says_a_key_works_or_is_refused`; `tracker_list_says_signed_in_refused_and_paused`
+  - Tests: `ui/scripts/words.test.ts`; `a_tracker_with_no_feed_reads_worked_from_its_search_until_removed`; `an_indexer_without_its_secret_is_off_and_with_it_ready`; `tracker_list_says_a_key_works_or_is_refused`; `tracker_list_says_signed_in_refused_and_paused`; `a_corrected_key_ends_the_trackers_failure_and_reads_its_feed_at_once`
   - Waits on #14: a local run, by hand
 - **3.31** An adapter keeps fixtures: answers from its site, each with what the adapter should make of it. The adapter's check runs the adapter on its fixtures.
 
@@ -1911,7 +1914,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - how many trackers were asked, counting only those that answered
   - Tests: `a_search_under_an_unknown_profile_sends_the_part_back_to_missing`; `a_miss_says_how_many_releases_why_and_what_the_best_lacked`; `a_miss_says_how_many_indexers_were_asked`
 - **7.4** Bowerbird calls each tracker and metadata source at a limited pace. It calls a tracker no more times a day than you allow, and a restart does not reset that count. A service may be down, refuse its key or ask Bowerbird to slow down. Bowerbird then waits and tries again later. A lasting problem raises one warning, which says what is wrong and closes when the service works again. After a restart, work in progress picks up where it stopped.
-  - Tracker, at once: a tracker raises a warning when it refuses its key, or when its adapter no longer understands its site. That warning always says the latest failure, and stays the same warning.
+  - Tracker, at once: a tracker raises a warning when it refuses its key, or when its adapter no longer understands its site. That warning always says the latest failure, and stays the same warning until you change what the tracker is called with (3.26).
   - Tracker, after an hour: a tracker reads Not answering while its feed checks and searches go unanswered. After an hour of that it raises a warning. An answer that breaks off part way counts as no answer.
   - Tracker, after a day: a tracker that answers every call with 429 or 503 is asking Bowerbird to wait. After a day of that it raises the same warning. A spent daily quota does not count. The tracker's first real answer closes the warning.
   - A feed check that meets such a pause has not failed. It reads Waiting, with the time the pause ends.

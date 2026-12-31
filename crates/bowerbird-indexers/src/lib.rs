@@ -58,7 +58,7 @@ pub use client_paths::{NOT_MAPPED, PathMapping, theirs};
 pub use client_text::client_address;
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
-pub use indexers::{Indexers, TrackersOnDisk};
+pub use indexers::{CalledWith, Indexers, TrackersOnDisk};
 pub use listing::{
     Checked, Contract, Hosts, Listing, ListingDrop, ListingIds, ListingPage, ListingReport,
     SiteText,

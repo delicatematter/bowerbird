@@ -1418,7 +1418,7 @@ export type Feed = {
    * many is out of step with its site.
    */
   dropped: Record<string, number>;
-  /** Why the last poll failed. */
+  /** Why the last poll failed; null once a later call worked. */
   error: string | null;
   /** Why the indexer is failing, for any cause. */
   failing: string | null;
@@ -1435,7 +1435,7 @@ export type Feed = {
    */
   has_feed: boolean;
   indexer_id: IndexerId;
-  matched: number;
+  matched: number | null;
   /** RFC 3339, UTC. */
   polled_at: string | null;
   /**
@@ -1443,8 +1443,11 @@ export type Feed = {
    * did. The feed waits for it, which is no failure.
    */
   quota_resets_at: string | null;
-  /** New releases the last poll read, and how many of those started a job. */
-  seen: number;
+  /**
+   * New releases the last poll read, and how many of those started a job; null when it
+   * read nothing: it failed or waits.
+   */
+  seen: number | null;
   /**
    * RFC 3339, UTC: since when its feed polls and searches have gone unanswered; null
    * once one answers.

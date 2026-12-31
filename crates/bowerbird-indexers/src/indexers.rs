@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use crate::script::{ScriptHost, ScriptLimits};
-use bowerbird_core::KindReceiver;
 use bowerbird_core::config::{foreign_secrets, nests};
 use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::Store;
+use bowerbird_core::{Access, KindReceiver};
 use bowerbird_core::{ConfigKind, ErrorKind, OperationError, Percent, ValidationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
@@ -39,6 +39,17 @@ pub struct Indexers {
     /// Of an `indexer_test` with values, hosts or an Adapter its saved Tracker lacks.
     test_sessions: SiteSessions,
     store: Store,
+}
+
+/// What a Tracker's calls reach its site with. Once it changes, what earlier calls came to says
+/// nothing of the Tracker.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CalledWith {
+    url: String,
+    proxy: Option<String>,
+    adapter: AdapterId,
+    variables: BTreeMap<String, String>,
+    access: Access,
 }
 
 struct BuiltFrom {
@@ -245,6 +256,26 @@ impl Indexers {
         } else {
             self.sessions.key_standing(id, &access)
         }
+    }
+
+    /// What each Tracker that is on calls its site with.
+    pub fn called_with(&self) -> BTreeMap<IndexerId, CalledWith> {
+        (self.items().iter())
+            .filter(|(_, tracker)| tracker.enabled)
+            .map(|(id, tracker)| {
+                let values = (tracker.access.iter())
+                    .filter_map(|(access, name)| Some((access.clone(), self.secrets.peek(name)?)))
+                    .collect();
+                let with = CalledWith {
+                    url: tracker.url.clone(),
+                    proxy: tracker.proxy.clone(),
+                    adapter: tracker.adapter.clone(),
+                    variables: tracker.variables.clone(),
+                    access: config_access(&values),
+                };
+                (id.clone(), with)
+            })
+            .collect()
     }
 
     pub(crate) fn sessions(&self) -> &SiteSessions {

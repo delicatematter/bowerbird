@@ -237,7 +237,7 @@ async fn a_script_error_is_failing() {
 
         let feed = site.poll(&latest(READ), start + 30 * MINUTE).await;
         assert_eq!((feed.failing, feed.error), (None, None), "{what}");
-        assert_eq!(feed.seen, 1, "{what}");
+        assert_eq!(feed.seen, Some(1), "{what}");
         assert_eq!(site.warnings(), (vec![], 1), "{what}: closed");
     }
 }
@@ -343,7 +343,7 @@ async fn a_failing_indexer_leaves_the_others_working() {
             working.failing,
             working.error
         ),
-        (1, 1, None, None)
+        (Some(1), Some(1), None, None)
     );
     site.engine.tick().await.unwrap();
     assert_eq!(site.taken(), [wanted]);

@@ -1230,21 +1230,21 @@ function Feeds() {
               <div className="cell-lines">
                 <span>
                   {feed.error && <span className="pill pill-trouble">{troubleOf(feed)}</span>}{" "}
-                  {feed.polled_at && feed.error ? (
-                    <span>
-                      Tried <When at={feed.polled_at} />
-                    </span>
-                  ) : feed.quota_resets_at ? (
+                  {feed.quota_resets_at ? (
                     <QuotaSpent resetsAt={feed.quota_resets_at} />
                   ) : feed.waits_until ? (
                     <Waiting until={feed.waits_until} />
+                  ) : feed.polled_at && feed.seen === null ? (
+                    <span>
+                      Tried <When at={feed.polled_at} />
+                    </span>
                   ) : (
                     feed.polled_at && (
                       <Joined
                         parts={[
                           <When at={feed.polled_at} />,
-                          countOf(feed.seen, "new release"),
-                          `${feed.matched} wanted`,
+                          countOf(feed.seen ?? 0, "new release"),
+                          `${feed.matched ?? 0} wanted`,
                         ]}
                       />
                     )

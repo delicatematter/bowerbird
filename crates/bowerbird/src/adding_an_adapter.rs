@@ -418,6 +418,94 @@ async fn a_new_trackers_feed_is_read_at_once() {
     assert_eq!(reads(), 2, "a start reads it");
 }
 
+/// A saved key ends what the old one came to: the Feed, the Warning and the banner read clean with
+/// no call, and the Feed is read at once. Another edit does neither.
+#[tokio::test]
+async fn a_corrected_key_ends_the_trackers_failure_and_reads_its_feed_at_once() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut now = bowerbird_core::date::now_seconds();
+    let app = crate::app_in(dir.path());
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the adapter is YAML");
+    let recorded = input("adapter_check", &adapter, SITE);
+    let body = recorded["responses"][0]["response"]["body"].as_str();
+    let key = "made-up-right-key";
+    let (url, asked) = stand_in(body.expect("a body").to_owned(), key.to_owned()).await;
+    let reads = || asked.lock().expect("not poisoned").len();
+    let mut tracker = input("settings_save", &adapter, &url);
+    tracker["config"][1]["item"]["rate_limit"] = json!({"calls": "6000/m", "at_once": 100});
+    let save = async |config: &Value, key: Option<&str>| {
+        let mut save = json!({"config": config["config"]});
+        if let Some(key) = key {
+            save["secrets"] = json!({"tracker.example.api_key": key});
+        }
+        let saved = call(&app, "settings_save", save).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+    };
+    let state = async || {
+        let feeds = call(&app, "feed_list", json!({})).await;
+        let feed = &feeds["feeds"][0];
+        let info = call(&app, "system_info", json!({})).await;
+        let banner = (info["hard_errors"].as_array().expect("errors").iter())
+            .any(|error| error["kind"] == "trackers");
+        let trackers = call(&app, "tracker_list", json!({})).await;
+        (
+            feed["error"].clone(),
+            feed["failing"].clone(),
+            banner,
+            trackers["trackers"][0]["standing"].clone(),
+        )
+    };
+    let schedule = async |enabled: bool| {
+        let input = json!({"schedule_id": "new_releases", "enabled": enabled});
+        call(&app, "schedule_set", input).await;
+    };
+    let refused = json!("Unauthorized");
+    let failing = (refused.clone(), refused, true, json!("refused"));
+    let clean = (Value::Null, Value::Null, false, json!("none"));
+
+    save(&tracker, Some("made-up-wrong-key")).await;
+    app.schedules.run_due_at(now).await.expect("runs");
+    assert_eq!(state().await, failing, "the wrong key");
+
+    // Off, nothing reads the Feed: the save alone clears.
+    schedule(false).await;
+    tracker["config"][1]["item"]["pages_per_search"] = json!(2);
+    save(&tracker, None).await;
+    settle(&app, &mut now).await;
+    assert_eq!(state().await, failing, "another edit");
+    save(&json!({"config": []}), Some(key)).await;
+    settle(&app, &mut now).await;
+    assert_eq!(state().await, clean, "the right key");
+    assert_eq!(reads(), 0, "no call");
+
+    schedule(true).await;
+    now += 3600;
+    app.schedules.run_due_at(now).await.expect("runs");
+    let before = reads();
+    tracker["config"][1]["item"]["pages_per_search"] = json!(3);
+    save(&tracker, None).await;
+    settle(&app, &mut now).await;
+    assert_eq!(reads(), before, "another edit reads nothing");
+    save(&json!({"config": []}), Some("made-up-wrong-key")).await;
+    settle(&app, &mut now).await;
+    assert_eq!(state().await, failing, "read at once with the new key");
+    save(&json!({"config": []}), Some(key)).await;
+    settle(&app, &mut now).await;
+    assert_eq!(reads(), before + 1, "read at once");
+    assert_eq!(state().await.0, Value::Null);
+}
+
+/// Lets what follows a save do its work, then runs what is due a second later.
+async fn settle(app: &crate::App, now: &mut i64) {
+    for _ in 0..50 {
+        // A store call: what waits on the store before it is done when it answers.
+        app.store.call(|_| Ok(())).await.expect("the store answers");
+        tokio::task::yield_now().await;
+    }
+    *now += 1;
+    app.schedules.run_due_at(*now).await.expect("runs");
+}
+
 /// BEHAVIORS.md 3.2: a Tracker removed and added again is an added one, so everything missing is
 /// searched for again. One switched off and on is not.
 #[tokio::test]

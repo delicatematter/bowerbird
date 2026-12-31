@@ -117,7 +117,7 @@ pub struct Feed {
     pub has_feed: bool,
     /// RFC 3339, UTC.
     pub polled_at: Option<String>,
-    /// Why the last poll failed.
+    /// Why the last poll failed; null once a later call worked.
     pub error: Option<String>,
     /// RFC 3339, UTC: when the daily quota that refused the last poll resets; null when none
     /// did. The feed waits for it, which is no failure.
@@ -132,9 +132,10 @@ pub struct Feed {
     pub unanswered_since: Option<String>,
     /// RFC 3339, UTC: when a feed poll, search or link last worked; null while none has.
     pub worked_at: Option<String>,
-    /// New releases the last poll read, and how many of those started a job.
-    pub seen: u32,
-    pub matched: u32,
+    /// New releases the last poll read, and how many of those started a job; null when it
+    /// read nothing: it failed or waits.
+    pub seen: Option<u32>,
+    pub matched: Option<u32>,
     /// Listings the last poll's contract check dropped, by reason; an adapter that drops
     /// many is out of step with its site.
     pub dropped: Dropped,
@@ -312,8 +313,9 @@ pub(crate) fn failed(
 }
 
 /// Records a call that worked at `now`, and clears whatever [`failed`] recorded if `worked`
-/// disproves its cause. Returns whether there was one to clear, and whether it is the
-/// Indexer's first call that worked.
+/// disproves its cause, and the last poll's error with it. Returns whether there was one to
+/// clear, and whether anything else a page shows changed: its first call that worked, or that
+/// error.
 pub(crate) fn worked(
     connection: &Connection,
     indexer_id: &IndexerId,
@@ -326,21 +328,28 @@ pub(crate) fn worked(
         .failing_cause
         .is_some_and(|cause| worked.clears(cause));
     if clears {
-        clear_failing(connection, stored)?;
-    } else {
-        write(connection, &stored)?;
+        clear_failing(&mut stored);
     }
-    Ok((clears, first))
+    // A link says nothing of a Feed that still fails for another cause.
+    let read_again =
+        (worked == Worked::Read || stored.failing.is_none()) && stored.row.error.take().is_some();
+    write(connection, &stored)?;
+    Ok((clears, first || read_again))
 }
 
-/// Clears whatever [`failed`] recorded: the Indexer left Config, so one added again under
-/// its name starts clean.
-pub(crate) fn removed(connection: &Connection, indexer_id: &IndexerId) -> Result<(), StoreError> {
+/// Clears what its calls came to: the Indexer left Config, so one added again under its name
+/// starts clean, or it calls its site with other values, of which they say nothing.
+pub(crate) fn forget_calls(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+) -> Result<(), StoreError> {
     let mut stored = get(connection, indexer_id)?;
     stored.unanswered_since = None;
     stored.refused_since = None;
     stored.worked_at = None;
-    clear_failing(connection, stored)
+    stored.row.error = None;
+    clear_failing(&mut stored);
+    write(connection, &stored)
 }
 
 /// Deletes the feed's row, so a Tracker added again under its name is a new one: the first read
@@ -350,11 +359,10 @@ pub fn forget_feed(connection: &Connection, indexer_id: &IndexerId) -> Result<()
     Ok(())
 }
 
-fn clear_failing(connection: &Connection, mut stored: FeedRecord) -> Result<(), StoreError> {
+fn clear_failing(stored: &mut FeedRecord) {
     stored.failing = None;
     stored.failed_at = None;
     stored.failing_cause = None;
-    write(connection, &stored)
 }
 
 pub(crate) fn put(

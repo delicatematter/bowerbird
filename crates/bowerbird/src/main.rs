@@ -408,6 +408,8 @@ fn app(
         })
     });
     let shares_of = Arc::clone(&built);
+    let called_of = Arc::clone(&built);
+    let called_with = move || called_of.called_with();
     let hit_and_run_threshold: Arc<HitAndRunThreshold> = Arc::new(move |id| {
         let (at, tracker) = shares_of.hit_and_run_threshold(id)?;
         Some(MustFinish { at, tracker })
@@ -623,12 +625,12 @@ fn app(
             syncs,
             schedules.clone(),
         ));
-        let (mut saved, schedules) = (trackers_saved, schedules.clone());
-        runtime.spawn(async move {
-            while saved.changed().await.is_ok() {
-                schedules.wake();
-            }
-        });
+        runtime.spawn(schedule_work::trackers_followed(
+            trackers_saved,
+            called_with,
+            engine.clone(),
+            schedules.clone(),
+        ));
     }
     bowerbird_engine::schedules::register(&mut registry, &schedules)?;
     bowerbird::events::register(&mut registry, &store, &outlets)?;
