@@ -141,6 +141,16 @@
   },
   {
     "file": "src/hints.ts",
+    "text": "Matched when the scores are closer than the upgrade threshold, red when Bowerbird did worse.",
+    "reason": "The one place that says what Matched and red mean on Compare."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Bowerbird's score less theirs, both without points for a full season, or for trackers when one is unknown; a release that fits no level has no score.",
+    "reason": "The one place that says why a score here is lower than the job's, and why a release has none."
+  },
+  {
+    "file": "src/hints.ts",
     "text": "Refuses a release whose name is none of the title's names, even when the tracker's id matches.",
     "reason": "This hint needs the longer text to be clear."
   },

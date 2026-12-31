@@ -589,14 +589,14 @@ export type BestSeen = {
 };
 
 export type BowerbirdCell = {
-  /**
-   * The first part's file held at their latest grab, under the title's profile now; only
-   * when Bowerbird chose nothing and a file was held.
-   */
-  held: Facts | null;
+  /** Its latest choice's. */
+  facts: Facts | null;
   /** Its shadow choices, oldest first. */
   lines: BowerbirdLine[];
-  /** Why it chose nothing; only when they grabbed and it chose nothing. */
+  /**
+   * Why it did not choose their latest release; absent when it did, when they grabbed
+   * nothing, and when it judged theirs beside its choice and ranked it lower.
+   */
   nothing: BowerbirdNothing | null;
 };
 
@@ -633,11 +633,6 @@ export type BowerbirdLine = {
   quality: string;
   release: string;
   /**
-   * Their latest grab as Bowerbird judged it beside this choice. Only on the latest choice,
-   * when the two names differ and Bowerbird judged theirs.
-   */
-  theirs: JudgedTheirs | null;
-  /**
    * What set it above the next best; absent when a feed's release took an earlier choice's
    * place, or an older build searched.
    */
@@ -645,7 +640,7 @@ export type BowerbirdLine = {
 };
 
 /**
- * Why Bowerbird chose nothing where they grabbed: the first that holds, read now, but
+ * Why Bowerbird did not choose their latest release: the first that holds, read now, but
  * for the file held at their grab.
  */
 export type BowerbirdNothing = {
@@ -676,7 +671,8 @@ export type BowerbirdNothing = {
   reason: string | null;
 } | {
   cause: "choosing";
-  job_id: JobId;
+  /** Absent for Compare's own search. */
+  job_id: JobId | null;
 } | {
   cause: "same_as_their_file";
   job_id: JobId;
@@ -905,15 +901,6 @@ export type CompareCounts = {
   matched: number;
 };
 
-/** What differs between the two sides' latest choices on a Differed row. */
-export type CompareDiff = "size" | "release" | "quality" | "hdr" | "tracker" | "bowerbird_nothing" | "their_nothing";
-
-export type CompareFirst = {
-  /** How long before the other side's first choice. */
-  by: Span;
-  side: CompareSide;
-};
-
 /** How the two sides' choices compare. */
 export type CompareOutcome = "matched" | "differed";
 
@@ -935,10 +922,6 @@ export type CompareReads = {
 export type CompareRow = {
   /** What Bowerbird did and why. */
   bowerbird: BowerbirdCell;
-  /** What differs between the latest choices; empty when Matched. */
-  differs: CompareDiff[];
-  /** Who chose first and by how long; only when both chose. */
-  first: CompareFirst | null;
   /** The film's or first episode's ids; absent for a title Bowerbird has no such ids for. */
   ids: ComparedPart | null;
   /** Bowerbird's name for it; absent when it has no title. */
@@ -951,9 +934,12 @@ export type CompareRow = {
   /** Bowerbird's title; absent when it has none with these ids. */
   title_id: TitleId | null;
   year: number | null;
+  /**
+   * The file held, by the judging that scored the sides; the mean over the row's episodes,
+   * and absent unless each held one. No `full_season` points, as on both sides.
+   */
+  your_file: Facts | null;
 };
-
-export type CompareSide = "bowerbird" | "sonarr" | "radarr";
 
 /**
  * Bowerbird's verdict on their release, judged now as `release_explain` judges a name, with
@@ -2023,19 +2009,6 @@ export type JobTakenOver = {
   job_id: JobId;
   /** A person picked that job's release. */
   picked: boolean;
-};
-
-/** Their release, judged in the same job or search as Bowerbird's choice. */
-export type JudgedTheirs = {
-  /**
-   * What set Bowerbird's above it, by the facts of both; absent when it was ruled out or
-   * they do not say.
-   */
-  decided_by: DecidedBy | null;
-  /** Absent when it meets no level, or an older build judged it. */
-  facts: Facts | null;
-  /** Why it was ruled out, in a few words; absent when it passed. */
-  ruled_out: string | null;
 };
 
 /** The public key as RFC 7517 writes it. */
@@ -3388,7 +3361,7 @@ export type Missed = {
   /** Why none was taken, the cause of most releases first. */
   causes: MissCause[];
   job_id: JobId;
-  /** Why none was taken, in a few words: `3 found, outside the profile, 1 too few seeders`. */
+  /** Why none was taken, in a few words: `3 found, outside the profile, 1 with no seeders`. */
   lead: string;
   /** What the search came to: `failed` when no tracker answered. */
   outcome: JobOutcome | null;
@@ -4787,7 +4760,7 @@ export type StepDetail = {
   /** Absent when accepted. */
   ruled_out: RuledOut | null;
   /**
-   * Why it was ruled out, in words: `too few seeders and in other languages`; absent when
+   * Why it was ruled out, in words: `with no seeders and in other languages`; absent when
    * accepted.
    */
   ruled_out_words: string | null;
@@ -5103,6 +5076,8 @@ export type TestedResponse = {
 };
 
 export type TheirCell = {
+  /** Their latest grab's as Bowerbird judges it; absent when it meets no level. */
+  facts: Facts | null;
   /** Their records, oldest first. */
   lines: TheirLine[];
   /** Why they chose nothing; only when Bowerbird chose and they grabbed nothing. */

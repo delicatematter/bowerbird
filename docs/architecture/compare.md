@@ -4,7 +4,7 @@ In shadow, Bowerbird runs beside Sonarr and Radarr and downloads nothing. Compar
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/compare-dark.svg">
-  <img src="../diagrams/compare-light.svg" alt="Every 15 minutes, in shadow only, Compare reads the history of Sonarr and Radarr, imports what was added there, and searches once for a grab Bowerbird has no choice for. A row joins their grab and Bowerbird's shadow choice by ids. The same release name reads Matched. Two names read Differed, with what differs. When only they grabbed, the first cause that holds says why Bowerbird chose nothing. When only Bowerbird chose, their file's cutoff says why they did not.">
+  <img src="../diagrams/compare-light.svg" alt="Every 15 minutes, in shadow only, Compare reads the history of Sonarr and Radarr, imports what was added there, and searches once for a grab Bowerbird has no choice for. A row joins their grab and Bowerbird's shadow choice by ids. Where the two scores are closer than the upgrade threshold, the row reads Matched, else Differed. A side that chose nothing has the held file's score. When only they grabbed, the first cause that holds says why Bowerbird chose nothing. When only Bowerbird chose, their file's cutoff says why they did not.">
 </picture>
 
 The poller fills the store: their history, and one search for some of their grabs. `compare_list` works out every row from the store at each call, and keeps no outcome. The engine never calls this crate. The import that the poller runs is in [import.md](import.md).
@@ -112,45 +112,21 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 
 ## What a row says
 
-### Two outcomes, and what differs as fields
-**Chose:** a row is Matched or Differed, and `differs` lists what differs (BEHAVIORS.md 5.12). Each cell says why:
-- Theirs: their history's quality, indexer, source and score, or why they chose nothing.
-- Bowerbird's: `decide`'s level, its reason and what the choice replaces, or why Bowerbird chose nothing.
+### The outcome is the two scores
+**Chose:** a row is Matched when the two scores are closer than the kind's upgrade threshold (BEHAVIORS.md 5.12). A side that chose nothing stands as the file held. A level, or Bowerbird ruling their release out, changes nothing: Why says it.
+**Over:** comparing release names; marking the quality, HDR, tracker or size that differs; the whole upgrade rule asked both ways, by which a level can set two close scores apart.
+**Because:** two groups' releases of one score are the same find, and equal names with another word in them marked rows nobody needs to look at. One number against one setting is a rule a person can check on the row. No outcome is stored: each call works it out, so changing the rule needs no mapping.
 
-**Over:** four outcome words over two logs set side by side.
-**Because:** the question a person has is whether the two sides matched, and if not, what differed and why. No outcome is stored: each call works it out, so changing the words needs no mapping.
-
-### Quality differs by what both names read to
-**Chose:** both release names go through Bowerbird's parser; their source, resolution and remux are compared.
-**Over:** their quality name against Bowerbird's level.
-**Because:** their quality names and a profile's levels are different scales, and one parser reads both names the same way. The cost: a name the parser misreads differs falsely.
-
-### HDR differs as its own field; codec and audio stay out
-**Chose:** each line carries the HDR its name reads to. `hdr` differs when the two lines read another HDR, or one reads none. It is listed apart from `quality`.
-**Over:** folding HDR into `quality`; also comparing codec and audio.
-**Because:** HDR alone can be why the sides chose differently, and their quality name does not carry it. Folded into `quality`, a row differing only by HDR would mark two equal quality words. An HDR release names its HDR, so a name with none is SDR. Names often leave out codec and audio, so a missing one says nothing.
-**Revisit if:** HDR rows differ on names that leave their HDR out.
-
-### The tracker is matched by name
-**Chose:** their indexer is Bowerbird's tracker when either name, in letters and digits before any bracket, holds the other. A size or a tracker only one side gives never differs.
-**Over:** matching the site links.
-**Because:** a shadow choice keeps its tracker id, not its link. Prowlarr names a site `Site (Prowlarr)`.
-**Revisit if:** indexer names rarely hold the tracker ids, so every row differs by tracker.
+### Scores come from the judging that chose, else from one now
+**Chose:** a side's facts are those its job's `rule chain` step or Compare search kept. A release with none is judged now through `bowerbird_profiles::judge`, on its name and size, and then the row's tracker points are left out on both sides. A pack's size is spread over every episode the store has it on, not only the row's. `full_season` points are left out on every side.
+**Over:** judging every release again at each call; leaving a row without scores.
+**Because:** a second judging can disagree with the one that chose. But their releases are often in no job, and a row with one score answers nothing. A release judged by name has no tracker, and a held file has no full season, so points for either would set the sides apart by nothing in the file.
+**Revisit if:** the sides differ by tracker points often enough that people miss them.
 
 ### Counts are of films and shows
 **Chose:** a film or show with any differed row counts once, as Differed. The Matched filter leaves out every row of such a one.
 **Over:** counting rows; counting a show under both words.
 **Because:** a show with ten differed episodes is one thing to look at, and the two counts add up to the films and shows on the page.
-
-### Sizes differ by what a page reads
-**Chose:** two sizes differ when `Size::measured` writes them apart.
-**Over:** comparing bytes.
-**Because:** a tracker's size and the one Sonarr stored are often a rounding apart, and a mark on two equal words says nothing.
-
-### Why a choice beat theirs is read from one judging
-**Chose:** `theirs` on a choice is what the same job or search made of their grabbed release, found by name. `decided_by` is read from the two sets of facts, in `Rank`'s order. A job's `rule chain` step keeps the facts for this. When their release ranks above the choice by those facts, `decided_by` is absent.
-**Over:** the job's own `decided_by`, which is against its next best; judging theirs again now.
-**Because:** the next best is often neither side's release, and a second judging can disagree with the one that chose. The cost: a release the job never saw has no comparison.
 
 ### A name differs only by season and episode
 **Chose:** `named_differs` is true when a name's season and episode cover none of the row's episodes. A pack covers its season. A name with only an absolute number or an air date never differs.
@@ -187,7 +163,8 @@ The first cause that holds is given. A kept search that would take nothing then 
 | 6 | Ruled out, Choosing or Same file | a job judged their release |
 | 7 | Ruled out | a feed rejected their release |
 | 8 | Not listed | the part was made after their grab |
-| 9 | Not seen | none of the above; it carries a verdict |
+| 9 | Choosing | a job of the part still searches or chooses, or Compare's own search for the grab is due |
+| 10 | Not seen | none of the above; it carries a verdict |
 
 ### Not wanted is read from the want now
 **Chose:** Not wanted is read from the want's scope as it is now, before every other cause. A part narrowed out of the scope reads Not wanted because `apply_scope` skips it.

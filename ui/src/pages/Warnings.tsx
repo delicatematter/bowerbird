@@ -20,7 +20,7 @@ import {
   withCode,
 } from "../common";
 import { NotFound } from "../not-found";
-import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
+import { COMPARE_PATH, COMPARE_SOURCE_WORDS } from "../compare";
 import { deleteOf } from "../confirm";
 import type { LiveMessage } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
@@ -366,7 +366,7 @@ const EXPIRED_SUBJECT = "Metadata";
 /** A `history_unreadable`'s source, named in its `reason`: "Sonarr". */
 function historySource(warning: Warning): string {
   const source = warning.reason;
-  return source === "sonarr" || source === "radarr" ? COMPARE_SIDE_WORDS[source] : "";
+  return source === "sonarr" || source === "radarr" ? COMPARE_SOURCE_WORDS[source] : "";
 }
 
 /** A `no_media_path`'s cause, "films" or "shows", as a subject: "Films". */

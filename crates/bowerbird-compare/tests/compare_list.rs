@@ -444,6 +444,27 @@ impl World {
         .await;
     }
 
+    /// Compare's own search has run for every grab, and no Tracker answered it.
+    async fn all_searched(&self) {
+        let search = bowerbird_compare::CompareSearch {
+            at: self.ago(0.0),
+            took: None,
+            taken: None,
+            seen: None,
+            their_ruled_out: None,
+            their_facts: None,
+        };
+        self.with(move |c| {
+            c.execute(
+                "INSERT INTO compare_search (source, id, body)
+                 SELECT source, id, ?1 FROM compare_record",
+                [serde_json::to_string(&search).unwrap()],
+            )
+            .unwrap();
+        })
+        .await;
+    }
+
     /// One more step of `job_id`, `body` as stored.
     async fn step(&self, job_id: &JobId, body: Value) {
         let job_id = job_id.clone();
@@ -581,7 +602,7 @@ fn episode(tvdb_id: u64, number: u32) -> ComparedPart {
     }
 }
 
-/// Each row's name and word: `matched`, or the first thing that differs.
+/// Each row's name and word: `matched`, or the side that chose nothing, else `differed`.
 fn words(list: &Value) -> Vec<(String, String)> {
     let items = list["items"].as_array().unwrap();
     (items.iter())
@@ -593,10 +614,14 @@ fn words(list: &Value) -> Vec<(String, String)> {
 }
 
 fn word(row: &Value) -> String {
+    let none = |side: &str| row[side]["lines"] == json!([]);
     match row["outcome"].as_str().unwrap() {
-        "matched" => "matched".to_owned(),
-        _ => row["differs"][0].as_str().unwrap().to_owned(),
+        "matched" => "matched",
+        _ if none("bowerbird") => "bowerbird_nothing",
+        _ if none("theirs") => "their_nothing",
+        _ => "differed",
     }
+    .to_owned()
 }
 
 #[tokio::test]
@@ -638,24 +663,12 @@ async fn each_word_is_counted_newest_first() {
         [
             ("Quiet Harbor".into(), "their_nothing".into()),
             ("-".into(), "bowerbird_nothing".into()),
-            ("Copper Fields".into(), "release".into()),
+            ("Copper Fields".into(), "differed".into()),
             ("Paper Lanterns".into(), "matched".into()),
         ]
     );
     let counts = &list["counts"];
     assert_eq!([&counts["matched"], &counts["differed"]], [1, 3]);
-    let differs: Vec<&Value> = (list["items"].as_array().unwrap().iter())
-        .map(|row| &row["differs"])
-        .collect();
-    assert_eq!(
-        differs,
-        [
-            &json!(["their_nothing"]),
-            &json!(["bowerbird_nothing"]),
-            &json!(["release", "quality", "tracker"]),
-            &json!([]),
-        ]
-    );
     // Before their files are read, all Compare knows is that they grabbed nothing.
     assert_eq!(list["items"][0]["theirs"]["nothing"], "not_read");
     assert_eq!(list["items"][0]["bowerbird"]["nothing"], Value::Null);
@@ -673,181 +686,6 @@ async fn each_word_is_counted_newest_first() {
     assert_eq!(different["theirs"]["lines"][0]["event"], "grabbed");
     assert_eq!(different["theirs"]["lines"][0]["quality"], "WEBDL-1080p");
     assert_eq!(different["ids"], json!({"kind": "film", "tmdb_id": 2}));
-}
-
-/// Only what differs between the latest choices is listed: the name always, and the quality,
-/// the Tracker and the size where both sides give them and they differ.
-#[tokio::test]
-async fn a_differed_row_lists_exactly_what_differs() {
-    let mut world = World::new(true).await;
-    world.bytes = Some(4 * GB);
-    world.indexer = "Tracker (Prowlarr)";
-    let (title, part) = world.film("Amber Coast", 1).await;
-    world
-        .choose_sized(
-            2.0,
-            &title,
-            &[part],
-            "Amber.Coast.2024.1080p.WEB-DL-GRP",
-            // Not their very bytes, and 4 GB on a page all the same.
-            Some(4 * GB + 1_000_000),
-        )
-        .await;
-    world
-        .grab(2.0, film(1), "Amber.Coast.2024.1080p.WEB-DL-OTHER")
-        .await;
-    world.indexer = "Other Site";
-    let (title, part) = world.film("Brass Avenue", 2).await;
-    world
-        .choose_sized(
-            1.0,
-            &title,
-            &[part],
-            "Brass.Avenue.2024.2160p.WEB-DL-GRP",
-            Some(9 * GB),
-        )
-        .await;
-    world
-        .grab(1.0, film(2), "Brass.Avenue.2024.1080p.BluRay-GRP")
-        .await;
-    let (title, part) = world.film("Copper Fields", 3).await;
-    world
-        .choose(0.5, &title, &[part], "Copper.Fields.2024.1080p.WEB-DL-GRP")
-        .await;
-    world
-        .grab(0.5, film(3), "Copper.Fields.2024.1080p.WEB-DL-OTHER")
-        .await;
-
-    let list = world.list(json!({})).await;
-
-    let differs: Vec<(String, &Value)> = (list["items"].as_array().unwrap().iter())
-        .map(|row| (row["name"].as_str().unwrap().to_owned(), &row["differs"]))
-        .collect();
-    assert_eq!(
-        differs,
-        [
-            ("Copper Fields".into(), &json!(["release", "tracker"])),
-            (
-                "Brass Avenue".into(),
-                &json!(["release", "quality", "tracker", "size"])
-            ),
-            ("Amber Coast".into(), &json!(["release"])),
-        ],
-        "a size only their side gives never differs, nor two that read the same; `Tracker (Prowlarr)` is Bowerbird's `tracker`"
-    );
-    let brass = &list["items"][1];
-    assert_eq!(brass["bowerbird"]["lines"][0]["quality"], "WEB-DL 2160p");
-    assert_eq!(brass["bowerbird"]["lines"][0]["indexer_id"], "tracker");
-    assert_eq!(brass["theirs"]["lines"][0]["bytes"], 4 * GB);
-}
-
-/// An HDR season beside their SDR one differs by HDR alone, and each line carries
-/// the HDR its name reads to.
-#[tokio::test]
-async fn an_hdr_choice_beside_their_sdr_grab_differs_by_hdr() {
-    let mut world = World::new(true).await;
-    world.indexer = "Tracker";
-    let (show, parts) = world.show("Lantern Road", 80, 2).await;
-    world
-        .choose(
-            3.0,
-            &show,
-            &parts,
-            "Lantern.Road.S02.2160p.WEB-DL.DV.HDR.H.265-GRP",
-        )
-        .await;
-    for number in 1..=2 {
-        world
-            .grab(
-                3.0,
-                episode(80, number),
-                "Lantern.Road.S02.2160p.WEB-DL.H.265-OTHER",
-            )
-            .await;
-    }
-    let (title, part) = world.film("Moss Garden", 4).await;
-    world
-        .choose(
-            2.0,
-            &title,
-            &[part],
-            "Moss.Garden.2024.2160p.BluRay.DV.x265-GRP",
-        )
-        .await;
-    world
-        .grab(
-            2.0,
-            film(4),
-            "Moss.Garden.2024.2160p.BluRay.DoVi.x265-OTHER",
-        )
-        .await;
-    let (title, part) = world.film("Slate Harbor", 5).await;
-    world
-        .choose(
-            1.0,
-            &title,
-            &[part],
-            "Slate.Harbor.2024.2160p.BluRay.HDR10.x265-GRP",
-        )
-        .await;
-    world
-        .grab(1.0, film(5), "Slate.Harbor.2024.2160p.BluRay.DV.x265-OTHER")
-        .await;
-
-    let list = world.list(json!({})).await;
-
-    let differs: Vec<(String, &Value)> = (list["items"].as_array().unwrap().iter())
-        .map(|row| (row["name"].as_str().unwrap().to_owned(), &row["differs"]))
-        .collect();
-    assert_eq!(
-        differs,
-        [
-            ("Slate Harbor".into(), &json!(["release", "hdr"])),
-            ("Moss Garden".into(), &json!(["release"])),
-            ("Lantern Road".into(), &json!(["release", "hdr"])),
-        ]
-    );
-    let lantern = &list["items"][2];
-    assert_eq!(
-        lantern["bowerbird"]["lines"][0]["hdr"],
-        "dolby_vision_hdr10"
-    );
-    assert_eq!(lantern["theirs"]["lines"][0]["hdr"], Value::Null);
-    let slate = &list["items"][0];
-    assert_eq!(slate["bowerbird"]["lines"][0]["hdr"], "hdr10");
-    assert_eq!(slate["theirs"]["lines"][0]["hdr"], "dolby_vision");
-}
-
-#[tokio::test]
-async fn first_says_bowerbird_by_38m_when_its_choice_came_38_minutes_before_the_grab() {
-    let world = World::new(true).await;
-    let (title, part) = world.film("Paper Lanterns", 1).await;
-    let job_id = world
-        .choose(2.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
-        .await;
-    world
-        .grab(2.0 - 38.0 / 60.0, film(1), "Paper.Lanterns.2024.1080p-GRP")
-        .await;
-    world
-        .theirs(
-            ImportSource::Radarr,
-            1.0,
-            RecordKind::Imported,
-            film(1),
-            "Paper.Lanterns.2024.1080p-GRP",
-            None,
-        )
-        .await;
-
-    let list = world.list(json!({})).await;
-
-    let row = &list["items"][0];
-    assert_eq!(row["first"], json!({"side": "bowerbird", "by": "38m"}));
-    assert_eq!(row["bowerbird"]["lines"][0]["job_id"], json!(job_id));
-    let events: Vec<&Value> = (row["theirs"]["lines"].as_array().unwrap().iter())
-        .map(|line| &line["event"])
-        .collect();
-    assert_eq!(events, ["grabbed", "imported"]);
 }
 
 #[tokio::test]
@@ -869,10 +707,8 @@ async fn a_season_choice_against_ten_single_grabs_of_the_same_pack_is_one_row() 
     let row = &list["items"][0];
     assert_eq!(row["parts"], "S02E01–E10");
     assert_eq!(row["outcome"], "matched");
-    assert_eq!(row["differs"], json!([]));
     assert_eq!(row["bowerbird"]["lines"].as_array().unwrap().len(), 1);
     assert_eq!(row["theirs"]["lines"].as_array().unwrap().len(), 1);
-    assert_eq!(row["first"], json!({"side": "bowerbird", "by": "1h"}));
     assert_eq!(row["theirs"]["lines"][0]["named"], "S02");
     assert_eq!(row["theirs"]["lines"][0]["named_differs"], false);
 }
@@ -1471,11 +1307,6 @@ async fn a_grab_for_a_canceled_held_film_reads_not_wanted() {
         .await;
     let list = world.list(json!({})).await;
     assert_eq!(
-        list["items"][0]["differs"],
-        json!(["bowerbird_nothing"]),
-        "{list}"
-    );
-    assert_eq!(
         list["items"][0]["bowerbird"]["nothing"],
         json!({"cause": "not_wanted"}),
         "{list}"
@@ -1618,6 +1449,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     world.gone(&part, 20.0).await;
     world.grab(0.5, film(92), "Ash.Garden.2024.1080p-GRP").await;
 
+    world.all_searched().await;
     let list = world.list(json!({"outcome": "differed"})).await;
 
     assert_eq!(
@@ -1680,11 +1512,10 @@ async fn a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_choices() {
         words(&list),
         [
             ("Long Tide".into(), "matched".into()),
-            ("Copper Fields".into(), "release".into()),
+            ("Copper Fields".into(), "differed".into()),
             ("Paper Lanterns".into(), "matched".into()),
         ]
     );
-    assert_eq!(list["items"][0]["first"]["side"], "radarr", "{list}");
 }
 
 /// Our season pack beside their single episodes of other names is a row per episode: each
@@ -1712,8 +1543,8 @@ async fn a_season_choice_beside_single_episodes_is_a_row_each() {
         rows,
         [
             (&json!("S02E04"), "bowerbird_nothing".into()),
-            (&json!("S02E01"), "release".into()),
-            (&json!("S02E02"), "release".into()),
+            (&json!("S02E01"), "differed".into()),
+            (&json!("S02E02"), "differed".into()),
             (&json!("S02E03"), "their_nothing".into()),
         ],
         "{list}"
@@ -1771,80 +1602,112 @@ async fn one_pack_over_episodes_apart_is_one_row_and_a_show_counts_once() {
     assert_eq!(rows(&differed).len(), 1);
 }
 
-/// Where a missing film is filled, the choice says what set it above their release, by what the
-/// same Job made of both. A release ruled out says why, and one no Job judged says nothing.
+/// One side's facts as a Job kept them, at `level` with `score` points in `parts`.
+fn facts(level: usize, score: i64, parts: Value) -> Value {
+    json!({"level": level, "resolution": "1080p", "source": "web_dl", "hdr": "sdr",
+        "bytes_per_hour": 3 * GB, "language": "original",
+        "score": {"total": score, "parts": parts}})
+}
+
+/// A `rule chain` step of `release`, with `detail` beside what every judged step has.
+fn judged_step(release: &str, outcome: &str, detail: Value) -> Value {
+    let mut step = json!({"stage": "decide", "step": "rule chain", "outcome": outcome,
+        "reason": "too few seeders", "release_name": release,
+        "detail": {"name": "judged", "level": 1},
+        "happened_at": "2026-12-10T08:00:00Z"});
+    for (name, value) in detail.as_object().unwrap() {
+        step["detail"][name] = value.clone();
+    }
+    step
+}
+
+/// Two different Releases are Matched while neither would upgrade the other by the Title's
+/// threshold, 200 here. A Release Bowerbird ruled out is Differed at any score.
 #[tokio::test]
-async fn a_filled_film_says_what_set_it_above_their_release() {
+async fn two_releases_match_by_their_scores_alone() {
     let world = World::new(true).await;
-    let ours = "Amber.Coast.2024.2160p.BluRay-OURS";
-    let theirs = "Amber.Coast.2024.2160p.BluRay-THEM";
-    let facts = |level: usize, per_hour: u64, score: i64| {
-        json!({"level": level, "resolution": "2160p", "source": "blu_ray", "hdr": "sdr",
-            "bytes_per_hour": per_hour * GB, "language": "original",
-            "score": {"total": score, "parts": []}})
+    let ours = "Amber.Coast.2024.1080p.WEB-DL-OURS";
+    let theirs = "Amber.Coast.2024.1080p.WEB-DL-THEM";
+    let of = |level, score| json!({"facts": facts(level, score, json!([]))});
+    let ruled_out = |cause: &str| {
+        let mut detail = of(1, 1290);
+        detail["ruled_out"] = json!(cause);
+        judged_step(theirs, "rejected", detail)
     };
-    let step = |name: &str, outcome: &str, facts: Value| {
-        json!({"stage": "decide", "step": "rule chain", "outcome": outcome,
-            "reason": "too few seeders", "release_name": name,
-            "detail": {"name": "judged", "level": 1, "facts": facts},
-            "happened_at": "2026-12-10T08:00:00Z"})
-    };
-    for (id, (case, judged, expected)) in (1..).zip([
+    let full_season = facts(
+        1,
+        2290,
+        json!([{"point": "on_target", "points": 1290}, {"point": "full_season", "points": 1000}]),
+    );
+    for (id, (case, mine, judged, outcome)) in (1..).zip([
         (
-            "a higher score",
-            vec![step(theirs, "accepted", facts(1, 20, 525))],
-            json!({"ruled_out": null, "decided_by": "score", "score": 525}),
+            "199 lower",
+            of(1, 1290),
+            vec![judged_step(theirs, "accepted", of(1, 1091))],
+            "matched",
         ),
         (
-            "a higher level",
-            vec![step(theirs, "accepted", facts(2, 9, 525))],
-            json!({"ruled_out": null, "decided_by": "level", "score": 525}),
+            "200 lower",
+            of(1, 1290),
+            vec![judged_step(theirs, "accepted", of(1, 1090))],
+            "differed",
         ),
         (
-            "larger at one score",
-            vec![step(theirs, "accepted", facts(1, 7, 1290))],
-            json!({"ruled_out": null, "decided_by": "size", "score": 1290}),
+            "199 higher",
+            of(1, 1290),
+            vec![judged_step(theirs, "accepted", of(1, 1489))],
+            "matched",
         ),
         (
-            "facts that put theirs first",
-            vec![step(theirs, "accepted", facts(1, 7, 2000))],
-            json!({"ruled_out": null, "decided_by": null, "score": 2000}),
+            "200 higher",
+            of(1, 1290),
+            vec![judged_step(theirs, "accepted", of(1, 1490))],
+            "differed",
         ),
         (
-            "ruled out",
-            vec![step(theirs, "rejected", facts(1, 20, 525))],
-            json!({"ruled_out": "too few seeders", "decided_by": null, "score": 525}),
+            "a lower level with less",
+            of(1, 1290),
+            vec![judged_step(theirs, "accepted", of(2, 1289))],
+            "matched",
         ),
         (
-            "ruled out by its size",
-            vec![{
-                let mut step = step(theirs, "rejected", Value::Null);
-                step["detail"]["unmet"] = json!("Too big for its level");
-                step
-            }],
-            json!({"ruled_out": "Too big for its level", "decided_by": null, "score": null}),
+            "a full season counts for nothing",
+            json!({ "facts": full_season }),
+            vec![judged_step(theirs, "accepted", of(1, 1290))],
+            "matched",
+        ),
+        (
+            "ruled out at one score",
+            of(1, 1290),
+            vec![ruled_out("rules")],
+            "matched",
+        ),
+        (
+            "kept out only by a file held",
+            of(1, 1290),
+            vec![ruled_out("not_upgrade")],
+            "matched",
         ),
         (
             "one copy passed",
+            of(1, 1290),
             vec![
-                step(theirs, "accepted", facts(1, 20, 525)),
-                step(theirs, "rejected", facts(1, 20, 525)),
+                judged_step(theirs, "accepted", of(1, 1290)),
+                ruled_out("rules"),
             ],
-            json!({"ruled_out": null, "decided_by": "score", "score": 525}),
+            "matched",
         ),
         (
-            "judged by an older build",
-            vec![step(theirs, "accepted", Value::Null)],
-            json!({"ruled_out": null, "decided_by": null, "score": null}),
+            "theirs has no score",
+            of(1, 1290),
+            vec![judged_step(theirs, "accepted", json!({}))],
+            "differed",
         ),
-        ("not judged", vec![], Value::Null),
     ]) {
         let (title, part) = world.film("Amber Coast", id).await;
         let job = world.choose(2.0, &title, &[part], ours).await;
         world.decided((&job, &title), ours, 1, json!([])).await;
-        world
-            .step(&job, step(ours, "accepted", facts(1, 8, 1290)))
-            .await;
+        world.step(&job, judged_step(ours, "accepted", mine)).await;
         for judged in judged {
             world.step(&job, judged).await;
         }
@@ -1854,14 +1717,104 @@ async fn a_filled_film_says_what_set_it_above_their_release() {
         let row = (list["items"].as_array().unwrap().iter())
             .find(|row| row["ids"]["tmdb_id"] == id)
             .unwrap();
-        let line = &row["bowerbird"]["lines"][0];
-        assert_eq!(line["facts"]["score"]["total"], 1290, "{case}: {line}");
-        let read = match &line["theirs"] {
-            Value::Null => Value::Null,
-            theirs => json!({"ruled_out": theirs["ruled_out"], "decided_by": theirs["decided_by"],
-                "score": theirs["facts"]["score"]["total"]}),
-        };
-        assert_eq!(read, expected, "{case}");
+        assert_eq!(row["outcome"], outcome, "{case}: {row}");
+        let cause = &row["bowerbird"]["nothing"];
+        if case == "ruled out at one score" {
+            assert_eq!(cause["reason"], "too few seeders", "{case}: {row}");
+        } else {
+            assert_eq!(cause, &Value::Null, "{case}: {row}");
+        }
+    }
+}
+
+/// Until its own search has answered, Bowerbird has not passed their Release over: the Job's of a
+/// film with no file, Compare's own of a film it holds.
+#[tokio::test]
+async fn a_grab_whose_search_still_runs_reads_choosing() {
+    let world = World::new(true).await;
+    let (_, part) = world.film("Amber Coast", 1).await;
+    let at_work = |state, stage| Judged {
+        state,
+        stage,
+        choose_at: None,
+        took: None,
+    };
+    let other = "Amber.Coast.2024.720p-OTHER";
+    let job = world
+        .judged(&part, other, "rejected", at_work("running", "decide"))
+        .await;
+    let (_, part) = world.film("Copper Fields", 2).await;
+    world
+        .judged(&part, other, "rejected", at_work("running", "fetch"))
+        .await;
+    let (_, held) = world.film("Paper Lanterns", 3).await;
+    world.file(&held, Resolution::P1080, 1, 10.0).await;
+    for (id, name) in [
+        (1, "Amber.Coast"),
+        (2, "Copper.Fields"),
+        (3, "Paper.Lanterns"),
+    ] {
+        let release = format!("{name}.2024.1080p.WEB-DL-GRP");
+        world.grab(5.0 - id as f64, film(id), &release).await;
+    }
+
+    let read = |list: &Value| -> Vec<Value> {
+        (list["items"].as_array().unwrap().iter())
+            .map(|row| {
+                let nothing = &row["bowerbird"]["nothing"];
+                json!([nothing["cause"], nothing["job_id"]])
+            })
+            .collect()
+    };
+    let before = read(&world.list(json!({})).await);
+    world.all_searched().await;
+    let after = read(&world.list(json!({})).await);
+
+    let theirs = [json!(["not_seen", null]), json!(["choosing", job])];
+    assert_eq!(before[0], json!(["choosing", null]), "{before:?}");
+    assert_eq!(before[1..], theirs, "a job past choosing is done");
+    assert_eq!(after[0], json!(["not_seen", null]), "{after:?}");
+    assert_eq!(after[1..], theirs);
+}
+
+/// A choice an older build kept no facts of, and a grab no Job judged, are both scored now. Their
+/// pack is measured over all its episodes, though each stands beside one of ours.
+#[tokio::test]
+async fn releases_nothing_scored_are_judged_now() {
+    let mut world = World::new(true).await;
+    let (show, parts) = world.show("Quiet Harbor", 93, 2).await;
+    world.bytes = Some(5 * GB);
+    for (part, number) in parts.iter().zip(1..) {
+        let ours = format!("Quiet.Harbor.S02E0{number}.1080p.WEB-DL-OURS");
+        world
+            .choose_sized(
+                2.0,
+                &show,
+                std::slice::from_ref(part),
+                &ours,
+                Some(5 * GB / 2),
+            )
+            .await;
+        world
+            .grab(
+                2.0,
+                episode(93, number),
+                "Quiet.Harbor.S02.1080p.WEB-DL-THEM",
+            )
+            .await;
+    }
+
+    let list = world.list(json!({})).await;
+
+    let rows = list["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{list}");
+    for row in rows {
+        let (ours, theirs) = (&row["bowerbird"]["facts"], &row["theirs"]["facts"]);
+        assert!(ours["score"]["total"].is_i64(), "{row}");
+        assert_eq!(ours["score"], theirs["score"], "{row}");
+        assert_eq!(ours["bytes_per_hour"], theirs["bytes_per_hour"], "{row}");
+        assert_eq!(row["outcome"], "matched", "{row}");
+        assert_eq!(row["bowerbird"]["nothing"]["cause"], "not_seen", "{row}");
     }
 }
 
@@ -2373,7 +2326,8 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict() {
         )
         .await;
 
-    let list = world.list(json!({"outcome": "differed"})).await;
+    world.all_searched().await;
+    let list = world.list(json!({})).await;
 
     let takes = json!({"verdict": "takes", "level": "Level 1, 1080p"});
     let turned_down = |by: &str, level: Value, reason: &str| json!({"verdict": "turned_down", "by": by, "level": level, "reason": reason});
@@ -2433,7 +2387,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict() {
         "{compared}"
     );
     assert_eq!(compared["held"]["target"]["rate"], "3.3GB/h", "{compared}");
-    assert_eq!(long_shore["bowerbird"]["held"]["level"], 1, "{long_shore}");
+    assert_eq!(long_shore["your_file"]["level"], 1, "{long_shore}");
 }
 
 /// The id of a `prefix` made at `seconds`, as `generate` would have made it.
@@ -2591,7 +2545,8 @@ async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
         )
         .await;
 
-    let list = world.list(json!({"outcome": "differed"})).await;
+    world.all_searched().await;
+    let list = world.list(json!({})).await;
 
     let verdict = &list["items"][0]["bowerbird"]["nothing"]["verdict"];
     assert_eq!(verdict["verdict"], "turned_down", "{list}");
@@ -2623,6 +2578,7 @@ async fn a_pack_grabbed_over_two_held_episodes_reads_one_judged_row() {
             .await;
     }
 
+    world.all_searched().await;
     let list = world.list(json!({"outcome": "differed"})).await;
 
     let items = list["items"].as_array().unwrap();
@@ -2839,61 +2795,79 @@ async fn a_feed_reject_under_a_foreign_title_is_judged_by_its_tracker_ids() {
     );
 }
 
-/// A Job's `rule chain` step that ruled `release` out as no better than the existing file.
-async fn not_better(world: &World, part: &Part, release: &str) -> JobId {
-    let job = world.judged(part, release, "rejected", Judged::ENDED).await;
-    world
-        .step(
-            &job,
-            json!({"stage": "decide", "step": "rule chain", "outcome": "rejected",
-                "reason": "no better than the existing file", "release_name": release,
-                "detail": {"name": "judged", "ruled_out": "not_upgrade"},
-                "happened_at": "2026-12-10T09:00:00Z"}),
-        )
-        .await;
-    job
-}
-
-/// Both sides kept one file when Bowerbird's Job judged their grab's name as no
-/// better than the file held. A Job that judged another name says nothing of it.
+/// Where Bowerbird kept the files held, they stand for its side: a pack's row by the mean of its
+/// episodes' files, and by none when one episode held nothing.
 #[tokio::test]
-async fn a_job_that_judged_their_name_as_no_better_matches_and_another_names_does_not() {
+async fn a_side_that_chose_nothing_stands_as_the_files_held() {
     let world = World::new(true).await;
-    let (_, part) = world.film("Long Tide", 30).await;
-    world.file(&part, Resolution::P720, 4, 10.0).await;
-    let job = not_better(&world, &part, "Long.Tide.2024.1080p-GRP").await;
-    world.grab(2.0, film(30), "Long.Tide.2024.1080p-GRP").await;
-    let (_, part) = world.film("Brass Avenue", 31).await;
-    world.file(&part, Resolution::P720, 4, 10.0).await;
-    not_better(&world, &part, "Brass.Avenue.2024.720p-GRP").await;
-    world
-        .grab(1.0, film(31), "Brass.Avenue.2024.1080p-GRP")
-        .await;
-
-    let list = world.list(json!({})).await;
-
-    let row = |name: &str| {
-        (list["items"].as_array().unwrap().iter())
-            .find(|row| row["name"] == name)
-            .unwrap_or_else(|| panic!("{name}: {list}"))
+    let held = |number: u32, score: i64| {
+        json!({"reason": "score_short", "better": false, "decided": "score",
+            "held": facts(1, score, json!([{"point": "on_target", "points": score}])),
+            "release": facts(1, 1250, json!([])), "parts": format!("S02E0{number}")})
     };
-    let same = row("Long Tide");
-    assert_eq!(same["outcome"], "matched", "{list}");
-    assert_eq!(same["differs"], json!([]), "{list}");
-    assert_eq!(
-        same["bowerbird"]["nothing"],
-        json!({"cause": "same_as_their_file", "job_id": job}),
-        "{list}"
-    );
-    let other = row("Brass Avenue");
-    assert_eq!(other["outcome"], "differed", "{list}");
-    assert_eq!(other["differs"], json!(["bowerbird_nothing"]), "{list}");
-    assert_eq!(other["bowerbird"]["nothing"]["cause"], "not_seen", "{list}");
-    let counts = &list["counts"];
-    assert_eq!(
-        (&counts["matched"], &counts["differed"]),
-        (&json!(1), &json!(1))
-    );
+    for (id, (case, files, score, outcome)) in (30..).zip([
+        ("one file", vec![held(1, 1449)], json!(1449), "matched"),
+        (
+            "one far better file",
+            vec![held(1, 1450)],
+            json!(1450),
+            "differed",
+        ),
+        (
+            "two files near by their mean",
+            vec![held(1, 950), held(2, 1350)],
+            json!(1150),
+            "matched",
+        ),
+        (
+            "one of two held",
+            vec![held(1, 1250), Value::Null],
+            Value::Null,
+            "differed",
+        ),
+    ]) {
+        let count = u32::try_from(files.len()).unwrap();
+        let (_, parts) = world.show("Long Tide", id, count).await;
+        let theirs = format!("Long.Tide.S02.1080p-T{id}");
+        let compared: Vec<_> = files.into_iter().filter(|file| !file.is_null()).collect();
+        let job = world
+            .judged(&parts[0], &theirs, "rejected", Judged::ENDED)
+            .await;
+        let detail = json!({"ruled_out": "not_upgrade", "compared": compared,
+            "facts": facts(1, 1250, json!([]))});
+        world
+            .step(&job, judged_step(&theirs, "rejected", detail))
+            .await;
+        for (part, number) in parts.iter().zip(1..) {
+            let (job, part_id) = (job.clone(), part.id.clone());
+            world
+                .with(move |c| {
+                    c.execute(
+                        "INSERT OR IGNORE INTO job_part (job_id, part_id) VALUES (?1, ?2)",
+                        (&job, &part_id),
+                    )
+                    .unwrap();
+                })
+                .await;
+            world.grab(2.0, episode(id, number), &theirs).await;
+        }
+
+        let list = world.list(json!({})).await;
+        let rows: Vec<&Value> = (list["items"].as_array().unwrap().iter())
+            .filter(|row| row["ids"]["tvdb_id"] == id)
+            .collect();
+        assert_eq!(rows.len(), 1, "{case}: {list}");
+        assert_eq!(rows[0]["outcome"], outcome, "{case}: {}", rows[0]);
+        assert_eq!(
+            rows[0]["your_file"]["score"]["total"], score,
+            "{case}: {}",
+            rows[0]
+        );
+        assert_eq!(
+            rows[0]["bowerbird"]["nothing"]["cause"], "same_as_their_file",
+            "{case}"
+        );
+    }
 }
 
 /// A held file that runs 20 of 120 minutes is named on the row, marked Incomplete
@@ -2938,6 +2912,7 @@ async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_mis
         .await;
     world.decided((&job, &chosen), release, 1, compared).await;
 
+    world.all_searched().await;
     let list = world
         .list(json!({"since": date::timestamp(world.ago(24.0))}))
         .await;
@@ -2946,9 +2921,13 @@ async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_mis
             .find(|row| row["name"] == name)
             .unwrap_or_else(|| panic!("no {name}: {list}"))
     };
-    let held = &row("Harbor of Glass")["bowerbird"];
+    let harbor = row("Harbor of Glass");
+    let held = &harbor["bowerbird"];
     assert_eq!(
-        (&held["held"]["incomplete"], &held["held"]["level"]),
+        (
+            &harbor["your_file"]["incomplete"],
+            &harbor["your_file"]["level"]
+        ),
         (&json!(true), &json!(1)),
         "{held}"
     );

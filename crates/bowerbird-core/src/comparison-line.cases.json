@@ -36,8 +36,8 @@
       "release": { "level": 2, "resolution": "1080p", "source": "web_rip", "hdr": "hdr10_plus", "bytes_per_hour": 4980000000, "language": "original", "beside_another": false, "tracker": null },
       "parts": null
     },
-    "line": "language_down · french+ → original",
-    "cells": { "level": ["Level 2, 1080p", "Level 2, 1080p"], "source": ["Blu-ray", "WEBRip"], "hdr": ["unread", "HDR10+"], "size": ["2.35GB/h", "4.98GB/h"], "language": ["french+", "original"], "tracker": ["unknown", "unknown"], "score": ["unknown", "unknown"] }
+    "line": "language_down · french and another → original",
+    "cells": { "level": ["Level 2, 1080p", "Level 2, 1080p"], "source": ["Blu-ray", "WEBRip"], "hdr": ["unread", "HDR10+"], "size": ["2.35GB/h", "4.98GB/h"], "language": ["french and another", "original"], "tracker": ["unknown", "unknown"], "score": ["unknown", "unknown"] }
   },
   {
     "comparison": {

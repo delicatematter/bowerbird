@@ -22,6 +22,7 @@ import {
   pointsLabel,
   scoreParts,
   sizeLabel,
+  spacedSizes,
   stepWords,
   shownError,
 } from "./words";
@@ -181,7 +182,7 @@ const sizeWords = (judged: Judged) =>
 
 /** Marked when the metadata gave no running time and one was assumed. */
 const perHourWords = (judged: Judged) =>
-  judged.per_hour == null ? "–" : `${judged.per_hour}${judged.running_assumed ? " (assumed)" : ""}`;
+  judged.per_hour == null ? "–" : `${spacedSizes(judged.per_hour)}${judged.running_assumed ? " (assumed)" : ""}`;
 
 function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; held: string[]; counted?: number }) {
   const { steps, offered, picked, held, counted } = props;

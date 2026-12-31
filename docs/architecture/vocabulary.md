@@ -555,7 +555,8 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Compare connection | `CompareSettings`, `Connection` | `compare` (the settings section), `compare.sonarr.url`, `compare.sonarr.api_key`, `compare.radarr.url`, `compare.radarr.api_key` | A stored Sonarr or Radarr: its address in settings, its key a secret under `compare.`. |
 | Compare test | `Arr::reach`, `Reached` | `compare_test`, `ready`, `down`, `refused`, `wrong_app` | One call to a stored connection, answered in the client state's words. `wrong_app`: something else answered. |
 | Compare poller | `Poller`, `POLL_EVERY`, `IMPORT_EVERY`, `Nudge::Compare`, `WarningKind::HistoryUnreadable`, `Importer::run_added` | `compare`, `history_unreadable` | Shadow's own loop: it reads each connection's history, runs Compare searches and runs the import. Not a schedule. |
-| Compare page | `Compare`, `pairLines`, `comparedLines` | `/compare` | The page over `compare_list`, in Activity's place in the header while in shadow. A row marks only what differs. |
+| Compare page | `Compare`, `sidesOf`, `whyOf` | `/compare` | The page over `compare_list`, in Activity's place in the header while in shadow. One line per row: the outcome, both scores, Diff and why. |
+| Unexpected | `unexpected` | | A Compare row where Bowerbird did worse: it scores lower than they do, or took nothing with no file held or their release ruled out. Red, and open from the start. |
 | Compare record | `CompareRecord`, `RecordKind`, `ComparedPart` | `compare_record`, `grabbed`, `imported`, `failed`, `deleted` | One record of their history, keyed by source and their record id. `deleted`: an upgrade replaced their file. |
 | Grabbed from | `GrabbedFrom` | `grabbed_from`, `feed`, `search`, `pick`, `push`, `score` | What found their grab: their RSS sync (`feed`), their search, a person's pick there, or a push from outside. `score` is their custom format score. Not Bowerbird's feed, search or Choose. |
 | Read point | `compare_record::read_to` | `compare_read`, `read_to` | How far a source's history is read: its newest record, or when reading began. |
@@ -563,22 +564,21 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Compared from | `compare_record::compared_from`, `Engine::follows_releases` | `compare_from`, `compared_from` | From when a source's grabs are compared, set once. A grab before it is no row and is not searched for. |
 | Compare search | `CompareSearch`, `Taken`, `compare_search::due`, `Engine::list_releases_held_at`, `RuledOutBy::Search` | `compare_search`, `seen`, `search` | Compare's one search for a grab of theirs Bowerbird has no choice for, judged against the file held at their grab. `seen: false`: every tracker answered and none listed their release. |
 | Last read | `compare_record::last_read`, `CompareRead`, `CompareReads` | `compare_last_read`, `read_at`, `reads`, `late` | When a source's history last answered. `late`: over two polls ago, or never since the first poll began. |
-| Compare row | `CompareRow`, `CompareFirst`, `TheirCell`, `BowerbirdCell`, `TheirLine`, `BowerbirdLine` | `compare_list`, `first`, `theirs`, `bowerbird`, `lines`, `nothing` | One film, or a show's episodes with the same releases, joined by TMDB id, or by TVDB id with season and episode. Each side's cell holds its lines, or `nothing`: why it chose nothing. `first`: who chose first, and by how long. |
+| Compare row | `CompareRow`, `TheirCell`, `BowerbirdCell`, `TheirLine`, `BowerbirdLine` | `compare_list`, `theirs`, `bowerbird`, `lines`, `nothing` | One film, or a show's episodes with the same releases, joined by TMDB id, or by TVDB id with season and episode. Each side's cell holds its lines, or `nothing`: why it chose nothing. `facts`: what its latest release is scored by. |
 | Named (Compare) | `NamedNumbers`, `namedWords` | `named`, `named_differs` | The season and episode their release's name gives. `named_differs`: they are none of the row's. |
 | Compare outcome | `CompareOutcome`, `CompareCounts` | `outcome`, `matched`, `differed` | A Compare row's one word; see the table below. `CompareCounts` counts films and shows, one with a differed row as differed alone. |
-| Differs | `CompareDiff` | `differs`, `release`, `quality`, `hdr`, `tracker`, `size`, `bowerbird_nothing`, `their_nothing` | What differs between the two sides' latest choices on a Differed row, one constant per field the page marks. `bowerbird_nothing`: only they grabbed. `their_nothing`: only Bowerbird chose. |
-| Bowerbird's nothing | `BowerbirdNothing`, `SameAsTheirFile` | `nothing`, `not_wanted`, `not_matched`, `not_listed`, `refused`, `ruled_out`, `choosing`, `same_as_their_file`, `not_seen` | Why Bowerbird chose nothing where they grabbed. [compare.md](compare.md) has the causes in order. |
-| Judged theirs | `JudgedTheirs`, `Rival` | `theirs`, `ruled_out`, `decided_by` | Their latest grab as the job or search behind Bowerbird's choice judged it: why it was ruled out, or what set the choice above it. |
+| Bowerbird's nothing | `BowerbirdNothing`, `SameAsTheirFile` | `nothing`, `not_wanted`, `not_matched`, `not_listed`, `refused`, `ruled_out`, `choosing`, `same_as_their_file`, `not_seen` | Why Bowerbird did not choose their latest release. [compare.md](compare.md) has the causes in order. |
+| Your file (Compare) | `CompareRow::your_file` | `your_file` | The file held, whose score stands for a side that took nothing: the mean over a row's episodes, absent unless each held one. |
 | Choice kind | `ChoiceKind` | `kind`, `missing`, `higher_level`, `same_level` | What a shadow choice does for its part: fills it, or replaces the held file from a higher level or the same one. Not a media kind. |
 | Shadow plan | `ShadowPlanOutput`, `UnmetTitle`, `HeldQuality`, `AtTarget`, `LeaveUpgrades` | `shadow_plan`, `shadow_leave`, `unmet`, `missing` | The titles with files that a release at their profile's target would replace, and what leaving shadow does with them: queue, lock or skip. |
 | Their nothing | `TheirNothing`, `FileCutoff`, `their_nothing` | `nothing`, `compare_cutoff`, `compare_cutoff_read`, `met`, `not_met`, `no_file`, `not_read`, `not_connected` | Why Sonarr or Radarr chose nothing where Bowerbird chose, from what the last import read of their file: its cutoff `met` or `not_met`, `no_file`, `not_read` or `not_connected`. |
 | Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out release: a job, a feed or a Compare search. Not the rules' `RuledOut`. |
-| Compare verdict | `CompareVerdict`, `bowerbird_profiles::judge`, `OnDisk`, `compareVerdictWords` | `verdict`, `takes`, `turned_down` (`by`), `other_title`, `other_part`, `size_unknown` | What Bowerbird makes of a Not seen row's release, judged now by its name: Takes, Turned down, Other title, Other episode or Size unknown. Not the rules' verdict. |
+| Compare verdict | `CompareVerdict`, `bowerbird_profiles::judge`, `OnDisk` | `verdict`, `takes`, `turned_down` (`by`), `other_title`, `other_part`, `size_unknown` | What Bowerbird makes of a Not seen row's release, judged now by its name: Takes, Turned down, Other title, Other episode or Size unknown. Not the rules' verdict. |
 
 | Outcome | snake_case | When |
 |---|---|---|
-| Matched | `matched` | Both chose a release of the same name, or both kept the same file. Not a want's Matched. |
-| Differed | `differed` | Their latest choices differ, or one side chose nothing. |
+| Matched | `matched` | The two scores are closer than the upgrade threshold. A side that chose nothing has the held file's score. Not a want's Matched. |
+| Differed | `differed` | The scores are further apart, or a side has none. |
 
 ## Operations and surfaces
 

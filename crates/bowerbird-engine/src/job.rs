@@ -644,7 +644,7 @@ pub enum StepDetail {
         /// gave none, and on a step stored before categories were kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         category: Option<String>,
-        /// Why it was ruled out, in words: `too few seeders and in other languages`; absent when
+        /// Why it was ruled out, in words: `with no seeders and in other languages`; absent when
         /// accepted.
         // Rewritten on every read, so older steps get it.
         #[serde(default, skip_deserializing)]

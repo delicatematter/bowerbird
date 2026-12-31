@@ -44,16 +44,16 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M660,222L660,285L562,285" class="l" marker-end="url(#a)"/>
 <rect x="20" y="370" width="180" height="46" rx="2" class="b"/>
 <text x="110" y="388.5" class="n" text-anchor="middle">Matched</text>
-<text x="110" y="404.5" class="t" text-anchor="middle">the same release name</text>
+<text x="110" y="404.5" class="t" text-anchor="middle">within the threshold</text>
 <rect x="230" y="370" width="180" height="46" rx="2" class="b"/>
 <text x="320" y="388.5" class="n" text-anchor="middle">Differed</text>
-<text x="320" y="404.5" class="t" text-anchor="middle">two names: what differs</text>
+<text x="320" y="404.5" class="t" text-anchor="middle">further apart</text>
 <rect x="440" y="370" width="200" height="46" rx="2" class="b"/>
-<text x="540" y="388.5" class="n" text-anchor="middle">Differed</text>
-<text x="540" y="404.5" class="t" text-anchor="middle">Bowerbird chose nothing</text>
+<text x="540" y="388.5" class="n" text-anchor="middle">only they chose</text>
+<text x="540" y="404.5" class="t" text-anchor="middle">the file&#x27;s score</text>
 <rect x="670" y="370" width="190" height="46" rx="2" class="b"/>
-<text x="765" y="388.5" class="n" text-anchor="middle">Differed</text>
-<text x="765" y="404.5" class="t" text-anchor="middle">they chose nothing</text>
+<text x="765" y="388.5" class="n" text-anchor="middle">only Bowerbird chose</text>
+<text x="765" y="404.5" class="t" text-anchor="middle">the file&#x27;s score</text>
 <path d="M440,308L440,340" class="l"/>
 <path d="M440,340L110,340" class="l"/>
 <path d="M110,340L110,368" class="l g" marker-end="url(#g)"/>

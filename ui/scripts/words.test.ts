@@ -728,8 +728,8 @@ test("a comparison's Difference is release minus held, the score with the minimu
     release: { ...side, level: 1, bytes_per_hour: 3_200_000_000, score: { total: 712, parts: [] } },
   };
   const swapped = { ...comparison, held: comparison.release, release: comparison.held };
-  assert.deepEqual(numbersIn(differenceCell("score", comparison)), ["+171", "+100"]);
-  assert.equal(differenceCell("score", { ...comparison, min_increase: null }), "+171", "stored before the minimum was kept");
+  assert.deepEqual(numbersIn(differenceCell("score", comparison)), ["+171", "100"]);
+  assert.equal(differenceCell("score", { ...comparison, min_increase: null }), "+171 points", "stored before the minimum was kept");
   assert.equal(differenceCell("size", comparison), "+1.2 GB/h");
   assert.equal(differenceCell("size", swapped), "−1.2 GB/h");
   assert.deepEqual(numbersIn(differenceCell("level", comparison)), ["1"]);
@@ -995,7 +995,7 @@ test("why Choose recommends nothing names the score a release needs", () => {
   assert.match(needed, /288.*304.*388/);
   assert.doesNotMatch(noneRecommendedWords(why("score_short")), /388/, "one an older build stored");
   assert.ok(noneRecommendedWords(why("locked", 100)).endsWith(said("locked")));
-  assert.equal(noneRecommendedWords("Few seeders"), "Nothing recommended: Few seeders");
+  assert.equal(noneRecommendedWords("No seeders"), "Nothing recommended: No seeders");
   assert.equal(noneRecommendedWords(null), "Nothing recommended");
 });
 

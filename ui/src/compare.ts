@@ -1,32 +1,33 @@
 // The Compare page's logic, apart from its JSX so node --test can import it.
 import type {
-  BowerbirdLine,
+  BowerbirdNothing,
   CompareConnected,
-  CompareFirst,
   CompareOutcome,
   CompareReads,
   CompareRow,
-  CompareSide,
-  Hdr,
+  Facts,
   ImportSource,
+  Point,
   TheirLine,
 } from "./types";
 import {
+  COMPARE_WHY,
+  COMPARISON_WORDS,
   GRABBED_FROM_WORDS,
-  hdrLabel,
-  SDR_WORD,
-  clockLabel,
-  momentLabel,
+  NOTHING,
+  NOTHING_YET,
+  NOT_SCORED,
+  YOUR_FILE,
+  YOUR_FILES,
   capitalized,
   chosenWords,
-  factCell,
-  spanLabel,
-  targetLabel,
-  type Rival,
+  dotJoined,
+  gapWords,
+  momentLabel,
+  ruledOutWords,
 } from "./words.ts";
 
-export const COMPARE_SIDE_WORDS: Record<CompareSide, string> = {
-  bowerbird: "Bowerbird",
+export const COMPARE_SOURCE_WORDS: Record<ImportSource, string> = {
   sonarr: "Sonarr",
   radarr: "Radarr",
 };
@@ -52,76 +53,15 @@ export function addressOf(filter: CompareFilter): string {
   return filter.outcome ? `${COMPARE_PATH}?outcome=${filter.outcome}` : COMPARE_PATH;
 }
 
-/** A line of each side, either absent. */
-export type LinePair = { theirs?: TheirLine; bowerbird?: BowerbirdLine };
-
-const WITHIN_MS = 3_600_000;
-
-/** Both sides' lines in time order; a line of each within an hour shares a row. A search answers the grab before it, however late it ran. */
-export function pairLines(theirs: TheirLine[], bowerbird: BowerbirdLine[]): LinePair[] {
-  const at = (line: { at: string }) => new Date(line.at).getTime();
-  const time = (line: TheirLine | BowerbirdLine) => {
-    const searched = "job_id" in line && line.job_id == null;
-    const grabs = searched ? theirs.filter((their) => their.event === "grabbed" && at(their) <= at(line)).map(at) : [];
-    return grabs.length ? Math.max(...grabs) : at(line);
-  };
-  const left = [...theirs].sort((a, b) => time(a) - time(b));
-  const right = [...bowerbird].sort((a, b) => time(a) - time(b));
-  const pairs: LinePair[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < left.length || j < right.length) {
-    const a = left[i];
-    const b = right[j];
-    if (a && b && Math.abs(time(a) - time(b)) <= WITHIN_MS) {
-      pairs.push({ theirs: a, bowerbird: b });
-      i++;
-      j++;
-    } else if (a && (!b || time(a) < time(b))) {
-      pairs.push({ theirs: a });
-      i++;
-    } else {
-      pairs.push({ bowerbird: b });
-      j++;
-    }
-  }
-  return pairs;
-}
-
-/** What one line of a row holds: theirs that follow each other stand together, so a tall choice beside the first opens no gap. */
-export type LineSlot = { theirs: TheirLine[]; bowerbird?: BowerbirdLine };
-
-export function stacked(pairs: LinePair[]): LineSlot[] {
-  const slots: LineSlot[] = [];
-  for (const { theirs, bowerbird } of pairs) {
-    const last = slots[slots.length - 1];
-    if (theirs && !bowerbird && last?.theirs.length) last.theirs.push(theirs);
-    else slots.push({ theirs: theirs ? [theirs] : [], bowerbird });
-  }
-  return slots;
-}
-
-/** Why a choice that replaces no file was made, and its size per hour against its target. */
-export function choiceWords({ why, facts }: BowerbirdLine): string {
-  const size = facts?.bytes_per_hour != null && [factCell("size", facts), facts.target && targetLabel(facts.target)].filter(Boolean).join(", ");
-  return [why && capitalized(chosenWords(why)), size].filter(Boolean).join(" · ");
-}
-
-/** The lines the row's outcome compares: Bowerbird's latest choice and their latest grab. */
-export function comparedLines(row: CompareRow): { theirs?: TheirLine; bowerbird?: BowerbirdLine } {
-  const grabs = row.theirs.lines.filter((line) => line.event === "grabbed");
-  return { theirs: grabs[grabs.length - 1], bowerbird: row.bowerbird.lines[row.bowerbird.lines.length - 1] };
-}
-
 const SOURCES: ImportSource[] = ["sonarr", "radarr"];
 
-/** Their column's head: each source stored, or Not connected. */
+/** Their column's head: each source stored, or that none is. */
 export function theirHead(connected: CompareConnected): string {
   const stored = SOURCES.filter((source) => connected[source]);
-  return stored.length ? stored.map((source) => COMPARE_SIDE_WORDS[source]).join(" · ") : NOT_CONNECTED;
+  return stored.length ? stored.map((source) => COMPARE_SOURCE_WORDS[source]).join(" · ") : NOT_CONNECTED;
 }
 
-export const NOT_CONNECTED = "Not connected";
+export const NOT_CONNECTED = "Sonarr and Radarr not connected";
 
 /** What a list with no row shows. A filter comes first: rows may stand behind it, connected or not. */
 export function emptyOf(connected: CompareConnected, filter: CompareFilter): "no_matches" | "not_connected" | "no_rows" {
@@ -129,50 +69,151 @@ export function emptyOf(connected: CompareConnected, filter: CompareFilter): "no
   return SOURCES.some((source) => connected[source]) ? "no_rows" : "not_connected";
 }
 
-export const LATE = "Late";
-
 /** Two polls, as the server's `late`: an open page turns Late without a re-read. */
 const LATE_AFTER_MS = 30 * 60_000;
 
-/** Each stored source and how far its history is read: "read to 06:30, 4 min ago", or `LATE`. */
+/** Each stored source and when its history was last read: "2 mins ago", "48 mins ago, late", "not yet". */
 export function readLines(reads: CompareReads, now: number): { source: string; words: string; late: boolean }[] {
   return SOURCES.flatMap((source) => {
     const read = reads[source];
     if (!read) return [];
     const since = read.read_at ?? read.read_to;
     const late = read.late || (since != null && now - Date.parse(since) > LATE_AFTER_MS);
-    const words = late
-      ? LATE
-      : read.read_at && read.read_to
-        ? `read to ${clockLabel(read.read_to, now)}, ${momentLabel(read.read_at, now)}`
-        : "Not read";
-    return [{ source: COMPARE_SIDE_WORDS[source], words, late }];
+    const last = read.read_at ? momentLabel(read.read_at, now) : late ? "never" : "not yet";
+    return [{ source: COMPARE_SOURCE_WORDS[source], words: late ? `${last}, late` : last, late }];
   });
 }
 
-/** The sources a row's lines of theirs came from, for the row's label at 390 px. */
-export function theirSides(row: CompareRow): string {
-  return SOURCES.filter((source) => row.theirs.lines.some((line) => line.source === source))
-    .map((source) => COMPARE_SIDE_WORDS[source])
-    .join(" · ");
+/** The grab a row's score is of. */
+export function latestGrab(row: CompareRow): TheirLine | undefined {
+  const grabs = row.theirs.lines.filter((line) => line.event === "grabbed");
+  return grabs[grabs.length - 1];
 }
 
-/** "named S03E01": a line's name gives another episode than the row's. */
-export const namedWords = (line: TheirLine) =>
-  line.named_differs && line.named ? `Named ${line.named}` : undefined;
+/** Sonarr or Radarr: whichever of the two the row is about. */
+export function appOf(row: CompareRow): string {
+  const source = row.theirs.lines[0]?.source ?? (row.ids ? (row.ids.kind === "film" ? "radarr" : "sonarr") : row.parts ? "sonarr" : "radarr");
+  return COMPARE_SOURCE_WORDS[source];
+}
 
-/** A line's HDR word, and SDR for a line with none where the row differs by HDR. */
-export const hdrWords = (hdr: Hdr | null, differs: boolean) =>
-  hdrLabel(hdr) ?? (differs ? SDR_WORD : undefined);
+/** The row covers several episodes, so several files. */
+export const yourFileWords = (row: CompareRow) => (/[–,]/.test(row.parts ?? "") ? YOUR_FILES : YOUR_FILE);
 
-/** "Bowerbird first by 38 mins": who chose first, and by how much. */
-export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} first by ${spanLabel(first.by)}`;
+/** What a row shows of one side: its score, or its file's where it took nothing. */
+export type Side = { facts?: Facts | null; score?: number; /** Its file's score, the side having taken nothing. */ kept: boolean; words: string };
+
+function sideOf(row: CompareRow, took: boolean, facts: Facts | null, nothing: string): Side {
+  const shown = took ? facts : row.your_file;
+  const score = shown?.score?.total;
+  return { facts: shown, score, kept: !took && score != null, words: score != null ? `${score}` : took ? NOT_SCORED : nothing };
+}
+
+/** Bowerbird is not done with it: its nothing is not its answer yet. */
+const PENDING: BowerbirdNothing["cause"][] = ["choosing", "not_matched", "not_listed"];
+const pending = (row: CompareRow) => row.bowerbird.nothing != null && PENDING.includes(row.bowerbird.nothing.cause);
+
+/** The two sides of a row, and Bowerbird's score less theirs where both have one. */
+export function sidesOf(row: CompareRow): { theirs: Side; bowerbird: Side; diff?: number } {
+  const theirs = sideOf(row, latestGrab(row) != null, row.theirs.facts, row.theirs.nothing === "not_met" ? NOTHING_YET : NOTHING);
+  const bowerbird = sideOf(row, row.bowerbird.lines.length > 0, row.bowerbird.facts, pending(row) ? NOTHING_YET : NOTHING);
+  const diff = theirs.score != null && bowerbird.score != null ? bowerbird.score - theirs.score : undefined;
+  return { theirs, bowerbird, diff };
+}
+
+/** Why Bowerbird would not take their release at any score. */
+function ruledOut(nothing: BowerbirdNothing | null): string | undefined {
+  switch (nothing?.cause) {
+    case "refused":
+      return COMPARE_WHY.refused;
+    case "ruled_out":
+      return nothing.reason != null ? ruledOutWords(nothing.reason) : undefined;
+    case "not_seen": {
+      const { verdict } = nothing;
+      switch (verdict?.verdict) {
+        case "turned_down":
+          return verdict.by === "upgrade" ? undefined : ruledOutWords(verdict.reason);
+        case "other_title":
+          return ruledOutWords(verdict.reason);
+        case "other_part":
+          return COMPARE_WHY.otherPart(verdict.named);
+        case "size_unknown":
+          return COMPARE_WHY.sizeUnknown;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Bowerbird did worse: it scores lower than they do, or it took nothing and holds no file or ruled theirs out. Such a row is red and starts open. */
+export function unexpected(row: CompareRow): boolean {
+  if (row.outcome === "matched" || pending(row)) return false;
+  const { bowerbird, diff } = sidesOf(row);
+  if (diff != null && diff < 0) return true;
+  if (row.bowerbird.lines.length > 0) return false;
+  return bowerbird.score == null || ruledOut(row.bowerbird.nothing) != null;
+}
+
+/** What sets one score above another: of the points only one side has, or has more of, the largest. */
+function gap(ours: Facts | null | undefined, theirs: Facts | null | undefined): string | undefined {
+  if (!ours?.score || !theirs?.score || ours.score.total === theirs.score.total) return undefined;
+  const higher = ours.score.total > theirs.score.total;
+  const of = (facts: Facts, point: Point) => (facts.score?.parts ?? []).filter((part) => part.point === point).reduce((sum, part) => sum + part.points, 0);
+  const points = new Set([...ours.score.parts, ...theirs.score.parts].map((part) => part.point));
+  let most: { point?: Point; by: number } = { by: 0 };
+  for (const point of points) {
+    const by = (of(ours, point) - of(theirs, point)) * (higher ? 1 : -1);
+    if (by > most.by) most = { point, by };
+  }
+  const has = most.point != null && of(ours, most.point) !== 0;
+  return gapWords(most.point, higher, has, (higher ? ours : theirs).target);
+}
+
+/** The row's reason, in one line; empty where the scores say it all. */
+export function whyOf(row: CompareRow): string {
+  const { theirs, bowerbird } = sidesOf(row);
+  const { nothing, lines } = row.bowerbird;
+  const app = appOf(row);
+  if (latestGrab(row) == null) {
+    const line = lines[lines.length - 1];
+    const over = line?.compared.find((comparison) => comparison.better)?.reason;
+    // A file with no score has none to hold against the choice.
+    const why = gap(bowerbird.facts, theirs.facts) ?? (over ? COMPARISON_WORDS[over] : line?.why ? capitalized(chosenWords(line.why)) : undefined);
+    return dotJoined([COMPARE_WHY.onlyBowerbird, why]);
+  }
+  const out = ruledOut(nothing);
+  if (out) return dotJoined([COMPARE_WHY.ruledOut(app), out]);
+  if (lines.length > 0) {
+    if (row.outcome === "matched") return "";
+    const lower = bowerbird.score == null || theirs.score == null || bowerbird.score < theirs.score;
+    return lower && nothing?.cause === "not_seen" ? COMPARE_WHY.neverSaw(app) : (gap(bowerbird.facts, theirs.facts) ?? "");
+  }
+  switch (nothing?.cause) {
+    case "not_matched":
+      return COMPARE_WHY.notMatched;
+    case "not_listed":
+      return COMPARE_WHY.notListed;
+    case "choosing":
+      return COMPARE_WHY.choosing;
+    case "same_as_their_file":
+      return COMPARE_WHY.notBetter;
+    case "not_wanted":
+      return row.title_id ? COMPARE_WHY.notWanted : COMPARE_WHY.notInBowerbird;
+    case "ruled_out":
+      return nothing.beaten_by ? COMPARE_WHY.lost : dotJoined([COMPARE_WHY.ruledOut(app), COMPARE_WHY.notKept]);
+    case "not_seen":
+      return nothing.verdict?.verdict === "turned_down" ? COMPARE_WHY.notBetter : COMPARE_WHY.neverSaw(app);
+  }
+  return "";
+}
+
+/** "Another episode in its name: S03E01": a line's name gives another episode than the row's. */
+export const namedWords = (line: TheirLine) => (line.named_differs && line.named ? COMPARE_WHY.otherPart(line.named) : undefined);
 
 /** What found a grab, and its score when not 0: their history's why. */
 export function theirWhy(line: TheirLine): string[] {
   return [
     line.grabbed_from ? GRABBED_FROM_WORDS[line.grabbed_from] : undefined,
-    line.score ? `Score ${line.score}` : undefined,
+    line.score ? `${COMPARE_SOURCE_WORDS[line.source]}'s own score ${line.score}` : undefined,
   ].filter((word): word is string => word != null);
 }
 
@@ -191,19 +232,22 @@ export function theirQuality(name: string): string {
   return [word, height, (remux || source === "Remux") && "remux"].filter(Boolean).join(" ");
 }
 
-/** What set the row's choice above their latest grab, for the table of the two; none where Bowerbird did not judge theirs or its facts do not say. */
-export function rivalOf(line: BowerbirdLine, their: TheirLine | undefined): Rival | undefined {
-  const { facts, decided_by: decided } = line.theirs ?? {};
-  return their && facts && decided ? { name: COMPARE_SIDE_WORDS[their.source], facts, decided } : undefined;
+/** Their lines, oldest first, each with the time its release was imported; an import with no grab before it stands alone. */
+export function theirLines(lines: TheirLine[]): { line: TheirLine; imported?: string }[] {
+  return lines
+    .filter((line) => !namedBefore(line, lines))
+    .map((line) => ({
+      line,
+      imported: line.event === "grabbed" ? lines.find((other) => plain(other.release) === plain(line.release) && namedBefore(other, [line]))?.at : undefined,
+    }));
 }
 
-/** What opening a row shows: the Job behind why Bowerbird chose nothing, else behind its latest choice. */
+/** The Job whose steps an opened row holds: the one behind its latest choice, else behind why it chose nothing. */
 export function openedJob(row: CompareRow): string | undefined {
-  const nothing = row.bowerbird.nothing;
-  if (nothing?.cause === "choosing") return nothing.job_id;
-  if (nothing?.cause === "same_as_their_file") return nothing.job_id;
-  if (nothing?.cause === "ruled_out" && nothing.by.kind === "job") return nothing.by.job_id;
-  return [...row.bowerbird.lines].reverse().find((line) => line.job_id)?.job_id ?? undefined;
+  const { lines, nothing } = row.bowerbird;
+  if (lines.length > 0) return [...lines].reverse().find((line) => line.job_id)?.job_id ?? undefined;
+  if (nothing?.cause === "choosing" || nothing?.cause === "same_as_their_file") return nothing.job_id ?? undefined;
+  return nothing?.cause === "ruled_out" && nothing.by.kind === "job" ? nothing.by.job_id : undefined;
 }
 
 /** A row by what it is, not where it sits: a new row on top keeps the opened one open. */

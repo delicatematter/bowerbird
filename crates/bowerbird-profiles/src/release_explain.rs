@@ -4,9 +4,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use bowerbird_core::{
-    CallContext, Comparison, DownloadLink, ExternalIds, Kind, Language, LanguagePoints, Languages,
-    Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Score, Size, Span,
-    Tag, Title, words,
+    CallContext, Comparison, DownloadLink, ExternalIds, Facts, Kind, Language, LanguagePoints,
+    Languages, Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Score,
+    Size, Span, Tag, Title, words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -128,6 +128,8 @@ pub struct ExplainedRelease {
     unmet: Option<Unmet>,
     #[serde(skip)]
     level_name: String,
+    #[serde(skip)]
+    facts: Option<Facts>,
     #[serde(skip)]
     ranked: Option<Rank>,
 }
@@ -522,6 +524,9 @@ pub fn judge(
                 .ok()
                 .map(|fit| profile.fit_words(&fit))
                 .unwrap_or_default(),
+            facts: ranked.as_ref().zip(fit.ok()).map(|(ranked, fit)| {
+                profile.offered_facts((&quality, &fit, spoken), None, ranked.score.clone())
+            }),
             ranked,
         });
     }
@@ -538,6 +543,11 @@ impl ExplainedRelease {
     /// Why it meets no Level; absent when it meets one.
     pub fn unmet(&self) -> Option<Unmet> {
         self.unmet
+    }
+
+    /// Its facts, with no Tracker's points; absent when it meets no Level.
+    pub fn facts(&self) -> Option<&Facts> {
+        self.facts.as_ref()
     }
 
     fn takeable(&self) -> bool {

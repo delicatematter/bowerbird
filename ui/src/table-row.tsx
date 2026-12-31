@@ -7,11 +7,18 @@ type Opens = boolean | (() => void);
 
 type Styled<Tag extends "tr" | "div"> = Omit<ComponentProps<Tag>, "className" | "style" | "onClick"> & { rowStyle: RowStyle; opens?: Opens };
 
+const selected = () => getSelection()?.toString() ?? "";
+/** The text selected when the mouse went down. */
+let selectedBefore = "";
+
 /** `opens` as the props of a row, or of a card in a list. */
 export function rowClick(opens: Opens | undefined) {
   if (!opens) return {};
   return {
     "data-opens": typeof opens === "function" ? "itself" : "",
+    onMouseDown: () => {
+      selectedBefore = selected();
+    },
     onClick: (event: MouseEvent<HTMLElement>) => {
       const { currentTarget: row, target } = event;
       // A dialog a row opened is outside it on the page, and its clicks still bubble here through React.
@@ -20,8 +27,9 @@ export function rowClick(opens: Opens | undefined) {
       const own = target.closest("a, button, input, select, textarea, label, summary, [role=dialog], .compare-opened");
       // One around the row, such as the dialog its table is in, takes nothing from it.
       if (own && row.contains(own)) return;
-      // The end of a drag that selected text, such as a Release's name to copy.
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || getSelection()?.isCollapsed === false) return;
+      // The end of a drag that selected text, such as a Release's name to copy. Text selected before the press blocks nothing.
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (selected() && selected() !== selectedBefore) return;
       if (typeof opens === "function") opens();
       else row.querySelector<HTMLElement>("a[href], button[aria-expanded]")?.click();
     },
