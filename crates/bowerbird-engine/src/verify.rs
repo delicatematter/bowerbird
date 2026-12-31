@@ -106,12 +106,16 @@ pub(crate) fn verify(
         ..measured
     };
     if let Some(out) = profile.and_then(|p| unmet(p, &quality, measured)) {
-        return Err(match claimed.resolution {
+        let reason = match claimed.resolution {
             Some(said) if said == found => format!("{runs}, {size}: {out}"),
             Some(said) => format!("{size} is {found}, not the {said} the release claimed: {out}"),
             None => format!("{size} is {found}: {out}"),
-        }
-        .into());
+        };
+        return Err(Refused {
+            cause: RefusalCause::BelowClaim,
+            reason,
+            incomplete: None,
+        });
     }
     let reason = match claimed.resolution {
         Some(said) if said != found => {

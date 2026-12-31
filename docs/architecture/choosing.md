@@ -153,7 +153,11 @@ A person picks one release from the list instead of letting `decide` choose.
 
 BEHAVIORS.md 4.8 has both lists. A pick never overrules what would lose or misfile a part, nor `reject_disc`: placement would refuse it. A blocked release can be picked, since it has no fault.
 
+A refusal stores its cause, and `RefusalCause::overruled_by_pick` says which causes a pick goes past: those whose check it skips, and those that are no fault. For any other cause the pick would download the same file and be refused again.
+
 Decide reads no refusal of a release that `title_match` or `reject_extras` turns down, so `not_pickable` does (`unread_refusal`). After download, `names_another` skips what the person overruled in the release's name (`Overruled`), or the video would be refused for the same reason. Another episode's number is still refused.
+
+A list keeps the season and episode it was opened for, not the parts: one opened before the show was added has no stored parts, and a pick from it is judged like any other.
 
 ### A pick that finds nothing
 

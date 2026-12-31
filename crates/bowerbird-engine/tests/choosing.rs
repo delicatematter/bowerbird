@@ -1984,6 +1984,14 @@ async fn a_replacement_that_measures_no_better_than_the_file_held_is_refused() {
         .await
         .unwrap();
     assert!(reason.contains("score_short · "), "{reason}");
+
+    // 4.8: a pick replaces the held file all the same.
+    let name = "Dune.S01E01.2160p.BluRay.x265-B";
+    let pick = json!({ "title_id": h.title_id, "release_name": name });
+    h.call("title_set_pick", pick).await.unwrap();
+    h.tick(later + 2 * HOUR).await;
+    h.complete(later + 3 * HOUR, 40).await;
+    assert_eq!(h.jobs("succeeded").await, 2, "picked");
 }
 
 /// The 45 GB file held runs three hours, 15 GB/h, off target. A 40 GB Release is

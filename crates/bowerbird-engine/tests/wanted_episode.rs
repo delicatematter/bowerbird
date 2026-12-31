@@ -237,7 +237,7 @@ async fn a_sample_another_episode_or_show_or_one_under_its_levels_size_is_refuse
             sized,
             "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv",
             44,
-            "verify",
+            "below_claim",
             "44 mins, 1920x1080: WEB-DL 1080p, 600MB meets no level of hd: 818MB/h, min 1.5GB/h",
         ),
     ] {

@@ -239,7 +239,7 @@ async fn a_refused_complete_download_seeds_out_its_tracker_s_seed_time() {
         reader: Some(Arc::new(bowerbird_files::process::HeaderReader)),
         ..Setup::new(1, hours_72())
     };
-    seeds_out_after(world, setup, files, "verify").await;
+    seeds_out_after(world, setup, files, "below_claim").await;
 
     let world = World::new();
     let files = vec![on_disk(&world, "Heron/heron.rar", b"Rar!")];

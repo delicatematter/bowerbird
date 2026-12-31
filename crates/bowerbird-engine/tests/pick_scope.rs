@@ -7,13 +7,16 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::plugin::{ShowStatus, TitleMetadata};
+use bowerbird_core::plugin::{
+    EpisodeOrder, EpisodeOrderName, OrderedEpisode, ShowStatus, TitleMetadata,
+};
 use common::{Rig, World, now, release_from};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
 const SHOW: u64 = 700_102;
 const PACK: &str = "Fernhollow.S02.1080p.WEB-DL-GRP";
+const PACK_S4: &str = "Fernhollow.S04.1080p.WEB-DL-GRP";
 const E1: &str = "Fernhollow.S02E01.1080p.WEB-DL-GRP";
 const E1_OTHER: &str = "Fernhollow.S02E01.1080p.WEB-DL-OTHER";
 
@@ -32,6 +35,27 @@ fn fernhollow() -> TitleMetadata {
     }
 }
 
+/// `alternate` calls aired season 2 its season 4, a number no aired season has.
+fn fernhollow_with_s4() -> TitleMetadata {
+    let mut show = fernhollow();
+    let mut episodes = Vec::new();
+    for (tvdb_id, part) in (1..).zip(&mut show.parts) {
+        part.tvdb_id = Some(tvdb_id);
+        if let (Some(2), Some(number)) = (part.season, part.number) {
+            episodes.push(OrderedEpisode {
+                tvdb_id,
+                season: 4,
+                number,
+            });
+        }
+    }
+    show.orders = vec![EpisodeOrder {
+        order: EpisodeOrderName::Alternate,
+        episodes,
+    }];
+    show
+}
+
 struct Harness {
     rig: Rig,
     tracker: Arc<FakeFeed>,
@@ -47,15 +71,17 @@ impl Deref for Harness {
 
 impl Harness {
     fn new() -> Self {
+        Self::of(fernhollow())
+    }
+
+    fn of(show: TitleMetadata) -> Self {
         let tracker = Arc::new(FakeFeed {
             has_feed: true,
             terms: Some("Fernhollow S02E01".into()),
             ..FakeFeed::default()
         });
         let rig = Rig::with(World::new(), common::hd(), |plugins| {
-            plugins.metadata_source = Arc::new(FakeMetadataSource {
-                titles: vec![fernhollow()],
-            });
+            plugins.metadata_source = Arc::new(FakeMetadataSource { titles: vec![show] });
             plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
         });
         Self { rig, tracker }
@@ -137,6 +163,63 @@ async fn each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for() {
     h.find(&["Fernhollow.S02E02.1080p.WEB-DL-GRP"]);
     let (listed, _) = h.list(title_id, Some(2)).await;
     assert_eq!(listed["terms"], json!([terms(1)]), "episode 2, found");
+}
+
+/// The add dialog lists a show's season before the show is added. A pack of that list is taken
+/// once the show is there, picked with the add or after it, also when the request leaves its
+/// season out (BEHAVIORS.md 4.8).
+#[tokio::test(start_paused = true)]
+async fn a_pack_listed_before_the_show_was_added_is_picked() {
+    for (case, pack, seasons, with_add, relist) in [
+        ("with the add", PACK, json!([2]), true, false),
+        ("after it", PACK, json!([2]), false, false),
+        ("after it, listed again", PACK, json!([2]), false, true),
+        ("its season left out", PACK, json!([1]), false, false),
+        (
+            "another order's, with the add",
+            PACK_S4,
+            json!([2]),
+            true,
+            false,
+        ),
+        (
+            "another order's, after it",
+            PACK_S4,
+            json!([2]),
+            false,
+            false,
+        ),
+    ] {
+        let h = Harness::of(fernhollow_with_s4());
+        h.find(&[pack]);
+        let ids = json!({"tmdb_id": SHOW});
+        let input = json!({"kind": "show", "ids": ids, "profile_id": "hd", "season": 2});
+        let listed = h.call("title_list_releases", input).await;
+        assert_eq!(listed["releases"][0]["pickable"], true, "{case}: {listed}");
+
+        // Nothing for its own search to choose.
+        h.find(&[]);
+        let mut input = json!({
+            "kind": "show", "name": "Fernhollow", "year": 2021, "ids": ids, "profile_id": "hd",
+            "scope": {"selection": {"seasons": seasons}, "future": false},
+        });
+        if with_add {
+            input["release_name"] = json!(pack);
+        }
+        let added = h.call("title_create", input).await;
+        h.minutes(now(), 0..=1).await;
+        let title_id = &added["title"]["id"];
+        if relist {
+            h.list(title_id, None).await;
+        }
+        if !with_add {
+            let picked = h.pick(title_id, pack).await;
+            let parts = picked["jobs"][0]["part_ids"].as_array().unwrap();
+            assert_eq!(parts.len(), 2, "{case}: {picked}");
+            h.minutes(now(), 2..=3).await;
+        }
+        assert_eq!(h.taken(), [pack], "{case}");
+    }
 }
 
 /// A pick by name with no list kept searches the episode its name gives, and takes it. A list

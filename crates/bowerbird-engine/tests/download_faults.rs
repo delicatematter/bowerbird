@@ -1417,6 +1417,16 @@ async fn a_torrent_larger_than_listed_past_the_tolerance_is_refused_and_the_next
                 (false, _) => &[first],
             };
             assert_eq!(offered.taken(), taken, "{case}");
+
+            // 4.8: the size is a person's to overrule, also once Bowerbird refused it.
+            if refused {
+                let input = json!({"title_id": offered.title_id, "release_name": first});
+                offered.call("title_set_pick", input).await;
+                offered.round().await;
+                offered.round().await;
+                assert_eq!(offered.taken().last().unwrap(), first, "{case}: picked");
+                assert_eq!(offered.refused(), [], "{case}: picked");
+            }
         }
     }
 }

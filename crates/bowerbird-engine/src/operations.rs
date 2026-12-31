@@ -619,7 +619,8 @@ pub struct TitleListRefusals {
 impl Operation for TitleListRefusals {
     const NAME: &'static str = "title_list_refusals";
     const DESCRIPTION: &'static str = "The releases given up on for a title's parts, with why. \
-        Bowerbird never chooses them until title_clear_refusals; one with `blocked_by` can be picked.";
+        Bowerbird never chooses them until title_clear_refusals; a pick may still take one when \
+        title_list_releases says `pickable`.";
     const READ_ONLY: bool = true;
     type Input = TitleListRefusalsInput;
     type Output = TitleListRefusalsOutput;
@@ -998,7 +999,7 @@ impl Operation for TitleListReleases {
         season or episode, and list each release found, best first, the one Best would take \
         marked `best`. Uses tracker quota. Starts nothing. A row the profile or a rule rules out \
         says why and can still be picked; `pickable` is false only for other episodes, a release \
-        refused before, a shared file, or to an agent another film or show and extras. Give title_id, or for one \
+        refused before for a fault, a shared file, or to an agent another film or show and extras. Give title_id, or for one \
         not added yet kind, ids and profile_id. `held` marks the release a held file came from. \
         A title with no profile is judged under your new want profile. With nothing asked for \
         out yet, it asks no tracker and `out` is false. The answers are kept half an hour: \

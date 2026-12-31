@@ -7420,6 +7420,7 @@ impl Engine {
                 (inputs.refused.entry(part_id.clone()).or_default()).push(Refused {
                     release_name: ruled_out.name.clone(),
                     reason: "ruled out".into(),
+                    cause: None,
                     blocked: false,
                     unsure: false,
                     link_of: None,
@@ -7640,6 +7641,7 @@ impl Engine {
             release_name: release.name.clone(),
             client_download_id: job.client_download_id.clone(),
             reason,
+            cause,
             // Nothing is wrong with a stuck one's file: a person may still pick it.
             blocked_by: matches!(cause, RefusalCause::NotStarted | RefusalCause::Stalled)
                 .then(|| OWN.to_owned()),
@@ -7868,6 +7870,7 @@ impl Engine {
                 release_name: release.name.clone(),
                 client_download_id: job.client_download_id.clone(),
                 reason,
+                cause: RefusalCause::Canceled,
                 blocked_by: Some(cancel.by.clone()),
                 unsure: false,
                 compared: None,
@@ -7963,6 +7966,7 @@ impl Engine {
                 release_name: release.name.clone(),
                 client_download_id: job.client_download_id.clone(),
                 reason,
+                cause: RefusalCause::Canceled,
                 blocked_by: Some(cancel.by.clone()),
                 unsure: false,
                 compared: None,
@@ -9116,7 +9120,7 @@ impl Engine {
                         claim = (claimed, measured);
                         verify::size_only(why, claimed, measured, profile)
                             .map(|reason| (reason, claimed, measured))
-                            .map_err(|reason| (RefusalCause::Verify, reason, None))
+                            .map_err(|reason| (RefusalCause::BelowClaim, reason, None))
                     } else {
                         let reason = verify::unchecked_reason(why).to_owned();
                         Err((RefusalCause::Unchecked, reason, None))
@@ -9166,7 +9170,7 @@ impl Engine {
                     Some(Short::BelowClaim(why)) => Err((RefusalCause::BelowClaim, why, None)),
                     Some(Short::NoBetter(why)) => {
                         no_better = true;
-                        Err((RefusalCause::Verify, why, None))
+                        Err((RefusalCause::NotBetter, why, None))
                     }
                     None => {
                         let (held, listed) = lengths.of(&part_ids);
@@ -9247,7 +9251,7 @@ impl Engine {
         if verified.is_empty()
             && let Some((_, reason)) = no_better_parts.first()
         {
-            let refusal = (RefusalCause::Verify, reason.clone());
+            let refusal = (RefusalCause::NotBetter, reason.clone());
             return refused(Stage::Place, &wanted, refusal, steps);
         }
         // The last point that places nothing: once placing starts, it ends and is recorded.
@@ -12622,7 +12626,7 @@ fn refuse_no_better(
                 stage: Stage::Place,
                 parts: ids,
                 reason: reasons.join("; "),
-                cause: RefusalCause::Verify,
+                cause: RefusalCause::NotBetter,
                 steps: Vec::new(),
                 placed: Some(narrowed(placed)),
                 incomplete: None,
