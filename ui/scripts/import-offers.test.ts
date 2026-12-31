@@ -13,6 +13,7 @@ const OFFERS: ImportOffers = {
     { name: "Quay", url: "https://quay.example/torznab", path: "api", has_key: true, from: ["radarr"] },
     { name: "Lantern", url: "https://lantern.example", path: "feed", has_key: false, from: ["sonarr"] },
   ],
+  left_out: [],
 };
 const TORZNAB = { id: "torznab", url: null, variables: [{ name: "api_key", label: "API Key", secret: true, optional: true }] } as unknown as ListedAdapter;
 

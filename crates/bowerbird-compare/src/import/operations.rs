@@ -1675,7 +1675,8 @@ impl Operation for ImportGet {
         started: its counts, what it did and why it stopped, if it did. `compared`: what \
         is missing here; look at it before the first tracker, which starts a search for all of \
         it. `offers`, in setup: the download client, Prowlarr and Torznab indexers they use, to save \
-        with settings_save once the person agrees and gives the password or key.";
+        with settings_save once the person agrees and gives the password or key; its `left_out`: \
+        the indexers that cannot come in, and why.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ImportState;

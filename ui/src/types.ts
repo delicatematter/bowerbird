@@ -1807,6 +1807,8 @@ export type ImportFound = {
 export type ImportOffers = {
   /** Radarr's where the two differ. */
   client: ClientOffer | null;
+  /** Those of their indexers that are on and cannot come in. */
+  left_out: IndexerNotOffered[];
   /** The Prowlarr their indexers come through: once it is connected, each is a tracker. */
   prowlarr: ProwlarrOffer | null;
   /** Their other Torznab indexers. */
@@ -1818,6 +1820,15 @@ export type ImportSource = "radarr" | "sonarr";
 
 /** A tracker's config item name. */
 export type IndexerId = string;
+
+/** Why an indexer is not offered. */
+export type IndexerLeftOut = "usenet" | "kind" | "address";
+
+export type IndexerNotOffered = {
+  from: ImportSource[];
+  left_out: IndexerLeftOut;
+  name: string;
+};
 
 /**
  * A torrent's v1 id: SHA-1 of its `info` dictionary, lowercase hex as qBittorrent
