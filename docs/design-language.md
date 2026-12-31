@@ -43,8 +43,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `--max` (`style.css`) on `.site-header`, `.task-bar` and `main`. Checked.
 - **17. A page shows names, never ids.** It has the dark theme only.
   Code: `TrackerName` (`tracker-names.tsx`), `PathName` (`common.tsx`), `style.css`. The dark theme is checked.
-- **35. Related things share one page under headings.** Adapters sit under Trackers.
-  Code: `TrackersAndAdapters` (`pages/Adapters.tsx`).
+- **35. Related things share one page under headings.** Adapters sit under Trackers. Two long lists show one at a time, picked by a menu under the tabs, as Pending and Cleaned up do.
+  Code: `TrackersAndAdapters` (`pages/Adapters.tsx`); `useListMenu` (`paged-list.tsx`).
 - **31. No page scrolls sideways,** unless a rule here allows it for that page.
   Checked: what may scroll sideways is listed.
 - **32. No dead space, and nothing floats, is cut off or sits crooked.** A row, a field or a section leaves no empty room beside it: tighten the layout. A thing lines up with its neighbors and covers none of them. The gap between two groups (D6) stays. A name that wraps on a card moves the lines under it down, since a second line kept free on every card would be dead space.
@@ -427,7 +427,7 @@ These break a rule by design, and nothing else may cite them:
 - **The table of each tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. A row reads a check and `2 releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the tracker was asked is in the words sent, an id among them.
 - **The comparison table** (D1) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
 - **The media paths table** (D1, rules 8, 10, 15, 30, 32, 36 and 60) leaves out what decides nothing: with one media path the Tags column and Remove, and with no two that share a kind the Order and its arrows. Tags take the room Name, Path and download folder leave: as many as fit on one line, then a count whose tip has the rest. A first tag too long is cut. Its `?` takes two sentences, for the order. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a media path in need of a tag opens its dialog, and Cancel there undoes the move. On a phone the download folder is labeled Downloads, so its path stays on the same line.
-- **The waiting tasks** (rule 73) stand in one table for each day, whose first head is the day, such as Tomorrow, in place of Name. Only the first table names the other columns, since all of them line up.
+- **The queue of tasks** (rule 73) stands in one table for each group, whose first head is the group, In progress or a day such as Tomorrow, in place of Name. A later table names only a column that changes, since all of them line up.
 - **The Preview of a list** (rule 67) also counts what the list will not ask for, by reason, over the count of what it will. Its counts then add up to the list a person knows, so a short count does not read as a fault.
 - **The media path dialog** (rule 22) names the setting `tags` as Tags, the word the table has over the same tags.
 - **The name dialog of every other show or film** (rule 15) holds a single field, so that every row of Names of newly added files is edited one way, beside the values a name can hold and its example.
