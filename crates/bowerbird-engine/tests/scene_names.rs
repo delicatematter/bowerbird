@@ -146,6 +146,30 @@ async fn a_scene_release_with_videos_named_by_its_group_is_placed() {
     }
 }
 
+/// A pack's video that gives its season without the `S` is that episode. One whose name gives
+/// no episode leaves its own missing, and the job names it.
+#[tokio::test]
+async fn a_pack_places_01e02_and_names_the_file_it_cannot_read() {
+    let videos = |second| ["lantern.field.s01e01", second, "lantern.field.s01e03"];
+    let odd = "lantern.field.01e02.ws.pdtv.xvid-kestrel";
+    let (placed, steps) = fetched(PACK, &[1, 2, 3], &videos(odd), true).await;
+    assert_eq!(placed.len(), 3, "{steps:#?}");
+
+    let unread = "lantern.field.1e2.ws.pdtv.xvid-kestrel";
+    let (placed, steps) = fetched(PACK, &[1, 2, 3], &videos(unread), true).await;
+    assert_eq!(placed.len(), 2, "{steps:#?}");
+    let failed: Vec<_> = (steps.iter())
+        .filter(|s| s.starts_with("matcher Failed"))
+        .collect();
+    assert!(
+        matches!(failed[..], [said] if said.contains("S01E02")
+            && said.contains(unread)
+            && !said.contains("s01e01")
+            && !said.contains("sample")),
+        "{steps:#?}"
+    );
+}
+
 /// A pack of the show that holds another show's episode is still refused whole, whether
 /// that episode's name carries the group's prefix or not.
 #[tokio::test]

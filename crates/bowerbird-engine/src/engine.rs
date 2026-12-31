@@ -9539,7 +9539,13 @@ impl Engine {
                 Kind::Show => unmatched_labels.join(", "),
             };
             let mut reason = format!("{} · no file is {what}", RefusalCause::NoVideo.as_str());
-            if unmatched
+            let unnumbered = match title.kind {
+                Kind::Film => Vec::new(),
+                Kind::Show => bowerbird_library::names_no_episode(title, &files),
+            };
+            if !unnumbered.is_empty() {
+                reason.push_str(&no_episode_words(&unnumbered));
+            } else if unmatched
                 && files
                     .iter()
                     .any(|file| bowerbird_library::is_sample(&file.path))
@@ -10548,6 +10554,16 @@ impl ClientSaid {
             }
             _ => Self::Answered,
         }
+    }
+}
+
+/// The videos whose names give no episode, for a reason: the first few and how many more.
+fn no_episode_words(names: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let shown = names[..names.len().min(SHOWN)].join(", ");
+    match names.len() {
+        n if n > SHOWN => format!("; names no episode: {shown} and {} more", n - SHOWN),
+        _ => format!("; names no episode: {shown}"),
     }
 }
 

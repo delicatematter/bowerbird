@@ -55,6 +55,12 @@ There are two parsers: one for films, one for every show kind. A show name with 
 **Because:** names mix forms: `S01E05 - 005` is both standard and absolute. The matcher sees everything the name says and picks what its kind trusts, though a season and number win. Sonarr keeps only the absolute number there; keeping both is on purpose.
 **Revisit if:** two kinds need opposite readings of one name, such as `Show EP11` as episode 11 of season 1 or as absolute number 11.
 
+### `01e18` counts in a file's name, not in a release's
+**Chose:** `parse_file` reads two digits, `e` and two or three digits as season and episode, unless the name also has `S01E18` or `1x18`. `parse` does not, so a release named so is not taken.
+**Over:** reading it in both; reading it only inside a season pack; `1e5` too.
+**Because:** packs hold files named so, and the episode stayed missing with its file downloaded. A downloaded file is placed only where its season and episode are wanted. A release's name decides what is downloaded, and none was seen named so. A UUID's groups look like `12e4`, so shorter numbers stay unread.
+**Revisit if:** trackers list releases named so.
+
 ### Anime's `S2 - 04` is season 2, episode 4
 **Chose:** a plain season, then a dashed or bracketed number, gives that episode, whatever the title's numbering: `Show S2 - 04`, `Show - S02 - 04`, `Show S2 [04]`. A bare number of three digits or more after the season (`Show S19 873`) stays an absolute number, and `S19` stays in the title.
 **Over:** Sonarr's reading: `S2` in the title, and absolute number 4.

@@ -1,10 +1,11 @@
 use std::fmt;
+use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::language::Language;
-use crate::plugin::Unchecked;
+use crate::plugin::{Unchecked, unchecked};
 use crate::text_enum;
 
 /// What the parser reads from a release name.
@@ -47,6 +48,15 @@ pub struct ParsedRelease {
 }
 
 impl ParsedRelease {
+    /// Read from the name of the file at `path`: it proves only the HDR it states.
+    #[must_use]
+    pub fn as_file(self, path: &Path) -> Self {
+        Self {
+            quality: self.quality.as_file(unchecked(path)),
+            ..self
+        }
+    }
+
     pub fn title(&self) -> Option<&str> {
         self.titles.first().map(String::as_str)
     }

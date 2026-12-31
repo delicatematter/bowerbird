@@ -474,7 +474,7 @@ fn names(recorded: &OffPath, path: &LibraryPath) -> bool {
         return film_matcher::identify(folder.as_deref(), file, &Clues::default())
             .is_ok_and(|film| title.year == Some(film.year) && same_name(&film.name));
     }
-    let parsed = ShowParser.parse(file);
+    let parsed = ShowParser.parse_file(file);
     let season = components.last().and_then(|folder| season_folder(folder));
     let Ok(named) = episode_matcher::identify(title.numbering(), season, &parsed) else {
         return false;

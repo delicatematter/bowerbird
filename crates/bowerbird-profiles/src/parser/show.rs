@@ -3,6 +3,7 @@
 //! other markers; a bare number is an absolute number or, in scene names like `Show.207`,
 //! season and number.
 
+use std::path::Path;
 use std::sync::LazyLock;
 
 use bowerbird_core::plugin::Parser;
@@ -20,6 +21,17 @@ pub struct ShowParser;
 
 impl Parser for ShowParser {
     fn parse(&self, name: &str) -> ParsedRelease {
+        Self::read(name, false)
+    }
+
+    fn parse_file(&self, name: &str) -> ParsedRelease {
+        Self::read(name, true).as_file(Path::new(name))
+    }
+}
+
+impl ShowParser {
+    /// `file`: a file's name, where `01e18` counts too.
+    fn read(name: &str, file: bool) -> ParsedRelease {
         let name = name::bounded(name);
         let cleaned = name::clean(name);
         let (leading_group, body) = name::split_leading_group(&cleaned);
@@ -32,6 +44,7 @@ impl Parser for ShowParser {
                 || name::words(body)
                     .first()
                     .is_some_and(|w| is_special(w.text)),
+            file,
         };
         // A show name with no numbering reads like a film's: title, year, tags.
         let Some(found) = numbering(&words) else {
@@ -89,6 +102,8 @@ struct Words<'a> {
     anime: bool,
     /// It starts by saying what it is: `[OVA] Show - 01`, `OVA - 01`.
     special: bool,
+    /// The name is a file's: `01e18` is season 1, episode 18.
+    file: bool,
 }
 
 impl Words<'_> {
@@ -371,7 +386,9 @@ fn numbering(words: &Words<'_>) -> Option<Numbering> {
     let first = match first {
         Some(f) if dated(words, f.start).is_none() => (0..words.len())
             .find_map(|i| season_and_part(words, i))
+            .or_else(|| unmarked_season(words))
             .or(Some(f)),
+        None => unmarked_season(words),
         first => first,
     };
     let mut found = match first {
@@ -401,6 +418,10 @@ fn numbering(words: &Words<'_>) -> Option<Numbering> {
 static SEASON_PART: LazyLock<Regex> = LazyLock::new(|| {
     regex(r"(?i)^s(\d{1,4})(ep?\d{1,4}[ab]?(?:-?e\d{1,4}|-\d{1,4}|-s\d{1,4}e\d{1,4})*)(?:v\d)?$")
 });
+/// `01e18`, `01e18-e19`. Two digits on each side at least, so that a group of a UUID (`12e4`) is
+/// no episode.
+static UNMARKED_SEASON: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"(?i)^(\d{2})(e\d{2,3}(?:-?e\d{2,3}|-\d{2,3})*)$"));
 /// `E05`, `e03-e04`, `ep01-26`, `afl.6`'s `afl6`; the prefix decides how the number counts.
 static PART_RUN: LazyLock<Regex> = LazyLock::new(|| {
     regex(r"(?i)^(e|ep|afl)(\d{1,5})((?:-?e\d{1,5}|-\d{1,5}|-s\d{1,4}e\d{1,5})*)$")
@@ -427,15 +448,8 @@ static ORDINAL_DAY: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)^(\d{1,2})(?:
 /// `S02E05` or `2x05` at word `i`, with the Parts that follow.
 fn season_and_part(words: &Words<'_>, i: usize) -> Option<Numbering> {
     let text = words.text(i)?;
-    if let Some(c) = SEASON_PART.captures(text) {
-        let season = parse(&c[1]);
-        let mut numbers = part_numbers(&c[2]);
-        let end = continue_parts(words, i + 1, season, &mut numbers, |w| {
-            SEASON_PART
-                .captures(w)
-                .map(|c| (parse(&c[1]), part_numbers(&c[2])))
-        });
-        let (mut end, mut numbers) = (end, expand(numbers));
+    if let Some((season, numbers, mut end)) = season_run(words, i, &SEASON_PART) {
+        let mut numbers = expand(numbers);
         // Russian trackers' `S2E1-6 of 6`: every Part of the season is a pack.
         if words.is(end, "of")
             && let Some(total) = words.text(end + 1).and_then(small)
@@ -458,6 +472,28 @@ fn season_and_part(words: &Words<'_>, i: usize) -> Option<Numbering> {
         return Some(Numbering::part(i, end, season, expand(numbers)));
     }
     None
+}
+
+/// The season and Parts at word `i` in `form`, those that follow too, and the word after them.
+fn season_run(words: &Words<'_>, i: usize, form: &Regex) -> Option<(u32, Vec<u32>, usize)> {
+    let read = |word: &str| {
+        let c = form.captures(word)?;
+        Some((parse(&c[1]), part_numbers(&c[2])))
+    };
+    let (season, mut numbers) = read(words.text(i)?)?;
+    let end = continue_parts(words, i + 1, season, &mut numbers, read);
+    Some((season, numbers, end))
+}
+
+/// `Show.01e18` in a file's name. In brackets it is a tag, such as a checksum.
+fn unmarked_season(words: &Words<'_>) -> Option<Numbering> {
+    if !words.file {
+        return None;
+    }
+    (0..words.len())
+        .filter(|&i| !words.bracketed(i))
+        .find_map(|i| Some((i, season_run(words, i, &UNMARKED_SEASON)?)))
+        .map(|(i, (season, numbers, end))| Numbering::part(i, end, season, expand(numbers)))
 }
 
 fn dated(words: &Words<'_>, i: usize) -> Option<Numbering> {
@@ -1001,6 +1037,42 @@ fn range(first: u32, last: u32) -> Vec<u32> {
 mod tests {
     use super::*;
     use bowerbird_core::{Codec, Language, Quality, Resolution, Revision, Source};
+
+    /// A file's name alone: a Release named so reads as before.
+    #[test]
+    fn a_season_without_its_s_counts_in_a_file_name() {
+        let cases: [(&str, &[u32], &[u32]); 15] = [
+            ("30.rock.01e18.ws.pdtv.xvid-tvtime.avi", &[1], &[18]),
+            ("Harbor - 02E05 - Low Tide.mkv", &[2], &[5]),
+            ("01e18.avi", &[1], &[18]),
+            ("harbor.01e01e02.avi", &[1], &[1, 2]),
+            ("harbor.01e01-e02.avi", &[1], &[1, 2]),
+            ("harbor.01e01-03.avi", &[1], &[1, 2, 3]),
+            ("harbor.01e01-01e02.avi", &[1], &[1, 2]),
+            ("harbor.part.2.01e18.avi", &[1], &[18]),
+            // `S01E05` and `1x05` say it outright.
+            ("harbor.01e18.s02e05.avi", &[2], &[5]),
+            ("harbor.01e18.2x05.avi", &[2], &[5]),
+            // Not season and episode for sure.
+            ("harbor.1e5.avi", &[], &[]),
+            ("harbor.01e5.avi", &[], &[]),
+            ("a1b2c3d4-12e4-41e2-9e10-0123456789ab.mkv", &[], &[]),
+            ("harbor.01e18a7.avi", &[], &[]),
+            ("[Grp] Harbor - 05 [12e34].mkv", &[], &[]),
+        ];
+        for (name, seasons, numbers) in cases {
+            let read = ShowParser.parse_file(name);
+            assert_eq!(
+                (&read.seasons[..], &read.numbers[..]),
+                (seasons, numbers),
+                "{name}"
+            );
+        }
+        let read = ShowParser.parse_file(cases[0].0);
+        assert_eq!(read.title(), Some("30 rock"));
+        let release = ShowParser.parse("30.Rock.01E18.WS.PDTV.XviD-TvTiME");
+        assert!(release.seasons.is_empty(), "{release:?}");
+    }
 
     #[test]
     fn whole_name() {
