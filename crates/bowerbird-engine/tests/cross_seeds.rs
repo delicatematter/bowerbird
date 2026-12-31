@@ -219,7 +219,7 @@ async fn the_same_release_on_another_tracker_seeds_from_the_same_files() {
     assert_eq!(client.started(), [download(2)]);
     let rows = seeds.rows().await;
     assert_eq!(rows[0]["checking"], false, "{rows:?}");
-    assert_eq!(rows[0]["seeding"]["seed_time"], "2d", "{rows:?}");
+    assert_eq!(rows[0]["remove_seeded"]["seed_time"], "2d", "{rows:?}");
     assert_eq!(seeds.said().await, ["seeding from the same files"]);
 
     seeds.at(6 * DAY - 1).await;

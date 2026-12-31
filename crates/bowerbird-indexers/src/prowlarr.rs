@@ -808,7 +808,7 @@ mod tests {
         for (key, value) in [
             ("enabled", json!(false)),
             ("film_points", json!(40)),
-            ("seeding", json!({"enabled": true, "ratio": 2})),
+            ("remove_seeded", json!({"enabled": true, "ratio": 2})),
         ] {
             item[key] = value;
         }
@@ -824,7 +824,7 @@ mod tests {
         assert_eq!(at(&held, "harbor", "variables")["show_by"], "TVDB id");
         assert_eq!(at(&held, "harbor", "enabled"), false);
         assert_eq!(at(&held, "harbor", "film_points"), 40);
-        assert_eq!(at(&held, "harbor", "seeding")["ratio"], 2);
+        assert_eq!(at(&held, "harbor", "remove_seeded")["ratio"], 2);
         assert_eq!(at(&held, "harbor", "search_for"), &Value::Null);
     }
 

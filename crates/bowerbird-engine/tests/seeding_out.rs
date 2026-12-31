@@ -277,7 +277,7 @@ async fn a_refused_download_shows_seeding_until_removed() {
                 download["seeding_since"].is_string(),
                 "{served}: {step}: {listed}"
             );
-            assert_eq!(download["seeding"], served, "{step}: {listed}");
+            assert_eq!(download["remove_seeded"], served, "{step}: {listed}");
             assert_eq!(download["name"], clients_name, "{served}: {step}");
             let refusals = refusals().await;
             let refused = &refusals["refusals"][0]["release_name"];

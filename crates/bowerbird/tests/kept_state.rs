@@ -1605,7 +1605,7 @@ async fn the_first_start_moves_the_downloads_seeding_settings_onto_each_tracker(
         let rule = |id: &str| {
             let item = items.iter().find(|item| item["id"] == id).unwrap();
             assert_eq!(item["errors"], json!([]), "{keys}: {item}");
-            (item["item"].get("seeding").cloned()).map(as_rule)
+            (item["item"].get("remove_seeded").cloned()).map(as_rule)
         };
         assert_eq!(rule("alpha"), seeding.map(as_rule), "{keys}");
         assert_eq!(

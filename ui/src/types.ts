@@ -1232,7 +1232,7 @@ export type DownloadSummary = {
    * `client_download_id` as `cross_seed`.
    */
   cross_seed: boolean;
-  /** The tracker it came from, whose rule `seeding` is. */
+  /** The tracker it came from, whose rule `remove_seeded` is. */
   indexer_id: IndexerId | null;
   /** The running or seeding job that added it; none when no job holds it any more. */
   job_id: JobId | null;
@@ -1256,14 +1256,14 @@ export type DownloadSummary = {
    * holds it.
    */
   release_name: string | null;
+  /** While it seeds for its job: its tracker's rule, which removes it. */
+  remove_seeded: SeedingRule | null;
   /** The client's own word for the download's state, e.g. qBittorrent's `stalledDL`. */
   reported_state: string | null;
   /** `None` also when the client cannot tell, e.g. no peers. */
   seconds_left: number | null;
   /** Connected peers that have every piece. */
   seeders: number | null;
-  /** While it seeds for its job: its tracker's rule, which removes it. */
-  seeding: SeedingRule | null;
   /**
    * RFC 3339, UTC: when it began seeding for its job, placed from or let go of once
    * complete.
@@ -2502,7 +2502,7 @@ export type ListedTracker = {
    */
   refused_until?: string | null;
   /** The rule Bowerbird follows: its own, else unmanaged. */
-  seeding: SeedingRule;
+  remove_seeded: SeedingRule;
   /** No form sign-in is tried until `sign_in_hold_clear` or its access changes. */
   sign_in_hold?: SignInHold | null;
   /**
@@ -4438,9 +4438,10 @@ export type SecretUse = {
 
 export type SeedingRule = {
   /**
-   * Bowerbird removes this tracker's downloads.
+   * Remove finished downloads at this `ratio` or `seed_time`.
    * 
-   * Off, unmanaged: the client's own limits apply.
+   * Off, unmanaged: Bowerbird removes none, and the client's own limits apply. On or off, the
+   * client seeds them.
    */
   enabled: boolean;
   /** Removed once its upload ratio reaches this. */
@@ -5571,18 +5572,18 @@ export type Tracker = {
    */
   rate_limit?: RateLimit | null;
   /**
+   * When Bowerbird removes finished downloads from the client.
+   * 
+   * The library file stays. If empty, unmanaged: Bowerbird removes none.
+   */
+  remove_seeded?: SeedingRule | null;
+  /**
    * The films and shows it is searched for.
    * 
    * Its feed's releases count only for these too. Narrows the kinds its adapter searches; if
    * empty, every one of them.
    */
   search_for?: PlacementRule[];
-  /**
-   * When Bowerbird removes this tracker's downloads.
-   * 
-   * If empty, unmanaged.
-   */
-  seeding?: SeedingRule | null;
   /** Points added to the score of its releases of shows. */
   show_points?: number;
   /**

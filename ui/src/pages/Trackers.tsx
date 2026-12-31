@@ -127,7 +127,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
       <td data-label="Adapter">
         <AdapterOf item={file.item} names={names} />
       </td>
-      <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
+      <td data-label="Seeding">{listed && seedingWords(listed.remove_seeded)}</td>
       {/* Its last poll, not on or off: beside the Enabled tick, a plain "on" read as a second one. */}
       <td data-label="Feed">
         {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at && <When at={feed.polled_at} />}

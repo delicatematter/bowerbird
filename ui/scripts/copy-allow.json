@@ -16,6 +16,11 @@
   },
   {
     "file": "src/hints.ts",
+    "text": "On removes a finished download at the ratio or seed time you set, and off leaves that to the download client.",
+    "reason": "What each side of the switch does, and what decides: a person must know both before turning this on."
+  },
+  {
+    "file": "src/hints.ts",
     "text": "Cross-seeds new downloads from your other trackers to this one: some sites count each one as a full download.",
     "reason": "Which way it goes, and what the site counts: a person must know both before turning this on."
   },

@@ -208,9 +208,9 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
       {seeding && (
         <td data-label="Seeding since">
           {download.seeding_since && <When at={download.seeding_since} />}
-          {download.seeding && (
+          {download.remove_seeded && (
             <span className="cell-note">
-              <SeedingWords rule={download.seeding} trackerId={download.indexer_id} />
+              <SeedingWords rule={download.remove_seeded} trackerId={download.indexer_id} />
             </span>
           )}
         </td>

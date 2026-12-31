@@ -258,7 +258,7 @@ Save the adapter and the tracker that uses it in one `settings_save`. Both apply
 - **When a tracker no longer fits** a changed or removed adapter, the save is refused and names that tracker. Change or remove the tracker in the same save.
 - **A new version of Bowerbird** changes no saved adapter. `differs_from_shipped` says that one is not what Bowerbird ships, and `not_in_config` lists the shipped ones that are missing. `adapter_contract` with `{"shipped": "<id>"}` gives either as `shipped_item`, to save under that id.
 
-An adapter states no seeding rule. The tracker's `seeding` says when Bowerbird removes its downloads. Without it, the tracker is unmanaged: Bowerbird never removes them.
+An adapter states no seeding rule. The tracker's `remove_seeded` says when Bowerbird removes its downloads. Without it, the tracker is unmanaged: Bowerbird never removes them.
 
 ### Keep fixtures
 

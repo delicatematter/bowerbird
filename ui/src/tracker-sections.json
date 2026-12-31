@@ -1,7 +1,7 @@
 {
   "site": ["adapter", "name", "enabled", "url", "prowlarr", "variables", "proxy", "hit_and_run_threshold"],
   "rate_limit": ["rate_limit"],
-  "seeding": ["seeding"],
+  "remove_seeded": ["remove_seeded"],
   "cross_seeding": ["cross_seeding"],
   "searching": ["check_new_releases", "pages_per_search", "search_for", "film_points", "show_points"]
 }

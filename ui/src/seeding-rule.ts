@@ -1,4 +1,4 @@
-// A Tracker's `seeding` as its page edits it. No runtime imports, so `node --test` runs its test.
+// A Tracker's `remove_seeded` as its page edits it. No runtime imports, so `node --test` runs its test.
 
 export type Condition = "ratio" | "seed_time";
 
