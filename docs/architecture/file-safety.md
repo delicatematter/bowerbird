@@ -132,7 +132,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 ### Move to
 
-**On one filesystem:** `Engine::move_file` → `guard::move_file`
+**On one filesystem and mount:** `Engine::move_file` → `guard::move_file`
 - **Starts from:** a move task, one per file, queued by `title_move` or `task_add`. Never in shadow.
 - **Can touch:** that one file, renamed.
 - **Held by:**
@@ -141,8 +141,8 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - the task fails when the destination holds a file it did not put there, or when the file's identity changed since it was queued;
   - queuing is refused when the folder holds another title's file, or when the destination already has that folder name and this move did not fill it.
 
-**Across filesystems:** the placer copies the file into `.bowerbird-move-<task id>` at the destination's root, then `guard::move_file` out of it
-- **Starts from:** a move task.
+**Across filesystems or mounts:** the placer copies the file into `.bowerbird-move-<task id>` at the destination's root, then `guard::move_file` out of it
+- **Starts from:** a move task, also one planned as a rename that the disk refused with `EXDEV`. The task is stored as a copy first, so a restart copies too and deletes the old file.
 - **Can touch:** that move folder. It is removed through `confined` on any failure, a byte that differs, a copy that wrote nothing for 10 minutes, or the start after a crash.
 - **Held by:** the copy is read back byte for byte before anything old is touched. Only that exact name, which holds a task id.
 

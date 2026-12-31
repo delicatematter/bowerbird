@@ -286,7 +286,7 @@
   },
   {
     "file": "src/words.ts",
-    "text": "Another disk, so each file is copied",
+    "text": "Another disk or mount, so each file is copied",
     "reason": "The words of the agreed title page design."
   },
   {

@@ -988,7 +988,7 @@ impl World {
 /// copy it writes is one byte off; with `stall`, the copy of that file (counting from 1) never
 /// ends, as in a process cut short. `sources` are the files it was asked to copy, in order.
 /// `free`, when set, is the room it reports at every destination; `one_pool` makes every two
-/// folders share it.
+/// folders share it; `reads_as_one` plans a rename between them, as of one filesystem.
 #[derive(Default)]
 pub struct Across {
     pub differ: bool,
@@ -998,6 +998,7 @@ pub struct Across {
     pub sources: std::sync::Mutex<Vec<PathBuf>>,
     pub free: Option<u64>,
     pub one_pool: bool,
+    pub reads_as_one: bool,
 }
 
 impl Placer for Across {
@@ -1039,8 +1040,8 @@ impl Placer for Across {
         FilePlacer.probe(dir)
     }
 
-    fn same_filesystem(&self, _: &Path, _: &Path) -> std::io::Result<bool> {
-        Ok(false)
+    fn renames_between(&self, _: &Path, _: &Path) -> std::io::Result<bool> {
+        Ok(self.reads_as_one)
     }
 
     fn shares_room(&self, _: &Path, _: &Path) -> bool {

@@ -680,7 +680,7 @@ impl Placer for Stuck {
         FilePlacer.probe(dir)
     }
 
-    fn same_filesystem(&self, _: &Path, _: &Path) -> std::io::Result<bool> {
+    fn renames_between(&self, _: &Path, _: &Path) -> std::io::Result<bool> {
         Ok(false)
     }
 }

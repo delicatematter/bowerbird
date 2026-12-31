@@ -7323,7 +7323,7 @@ export type TitleMoveOutput = {
   applied: boolean;
   /** The media path its kind and tags pick for it now; null when none takes it. */
   by_rules: MediaPathId | null;
-  /** Another filesystem: each file is copied, checked, then deleted from `from`. */
+  /** Another filesystem or mount: each file is copied, checked, then deleted from `from`. */
   copies: boolean;
   /** The old folder, absolute, removed once its last file left; null when it has no file. */
   deletes_folder: string | null;

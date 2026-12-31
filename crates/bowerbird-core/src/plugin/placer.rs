@@ -42,17 +42,19 @@ pub trait Placer: Send + Sync {
         Box::pin(std::future::ready(Err(error)))
     }
 
-    /// Whether `a` and `b` are on one filesystem, so a rename moves a folder between them:
-    /// the same device. Two ZFS datasets of one pool are two. Blocks: call it off the runtime.
-    fn same_filesystem(&self, a: &Path, b: &Path) -> std::io::Result<bool> {
+    /// Whether a rename moves a file between `a` and `b`. By the device number alone here, which
+    /// two disks or two mounts can share: the file Placer asks more. Blocks: call it off the
+    /// runtime.
+    fn renames_between(&self, a: &Path, b: &Path) -> std::io::Result<bool> {
         use std::os::unix::fs::MetadataExt;
         Ok(std::fs::metadata(a)?.dev() == std::fs::metadata(b)?.dev())
     }
 
     /// Whether `a` and `b` draw on the same free space: one filesystem, or two datasets of one
-    /// ZFS pool. Blocks: call it off the runtime.
+    /// ZFS pool. False where it cannot tell: Cleanup deletes on what shares a full disk. By the
+    /// device number alone here, as [`Self::renames_between`]. Blocks: call it off the runtime.
     fn shares_room(&self, a: &Path, b: &Path) -> bool {
-        self.same_filesystem(a, b).unwrap_or(false)
+        self.renames_between(a, b).unwrap_or(false)
     }
 
     /// The bytes free under `dir` to an unprivileged writer, as `statvfs` gives them; `None`

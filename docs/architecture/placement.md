@@ -59,7 +59,7 @@ The media path is chosen first, before any download, so a title that cannot be p
 
 ### The method is found by trying, for each file
 **Chose:** one order everywhere, `PlacementMethod::ORDER`: `hardlink`, `reflink` (`FICLONE`), `block_share` (`copy_file_range`), `copy`. The first that works places the file, and `fell_back` keeps why each before it did not.
-- A Move to across filesystems uses `PlacementMethod::APART`, the same without `hardlink`. On one filesystem the file is renamed, so a copy is made only where a link cannot reach, and the old name is deleted once the copy is checked.
+- A Move to across filesystems uses `PlacementMethod::APART`, the same without `hardlink`. On one filesystem and mount the file is renamed, so a copy is made only where a link cannot reach, and the old name is deleted once the copy is checked.
 - `reflink` goes on to the next method on any error but a full disk, since each filesystem refuses in its own way. ZFS answers `EAGAIN` for data not on disk yet, so that one is tried three times, two seconds apart. A `copy` never goes on.
 - A copy, clone or block share takes the source's mode. `EPERM` from that is let pass (`kept_mode`): a mount that gives every file another owner takes the bytes and refuses the mode, and no other method would do better.
 - `serve` still writes a 64 KiB file in each media path at startup, after its path changes, and every ten minutes while it fails or is read-only. That is only to find a read-only mount: `statvfs` first, else the write that fails.
@@ -67,6 +67,17 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Over:** a filesystem saved for each media path, found by a probe or picked by hand.
 **Because:** a refused method costs one system call, and the saved filesystem was wrong as soon as the disk under the path changed, or was never saved.
 **Revisit if:** a refused method is ever slow.
+
+### One disk is one device number and the same free space
+**Chose:** `shares_room` says whether two folders draw on the same free space: one ZFS pool by the mount table, else one device number and the same total and free blocks from `statvfs` (`one_disk`). `renames_between` asks for one mount as well, by `statx`. Cleanup, the room for a download and Move to all ask these two.
+**Over:** the device number alone; writing a file on one and watching the free space of the other; trying a rename in the plan of a move.
+**Because:** Docker on a Mac shares every disk through one filesystem with one device number, also inside one mount, while `statvfs` and `rename` go through to the real disk. With the number alone, Cleanup deleted films from a disk with room. Two bind mounts of one Linux disk have one number too, and `rename` between them fails with `EXDEV`. A plan writes nothing, so it cannot try.
+- A disk that is written to reads differently each time. So one folder is read between two reads of the other, up to ten times.
+- What cannot be told is two disks: Cleanup then deletes nothing, and a download waits.
+- Two disks of one size with the same free space to the block still read as one.
+- A rename refused after all, as before Linux 5.8, which names no mount, becomes a copy.
+
+**Revisit if:** Docker gives each shared disk its own device number.
 
 ### A typed folder is checked by the real probe
 **Chose:** `media_path_check` runs the media path probe on a folder not saved yet and records nothing. It is no read-only tool, because it writes test files. In shadow it does not probe, and only the copy check writes there.

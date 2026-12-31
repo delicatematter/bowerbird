@@ -21,7 +21,7 @@ use bowerbird_core::{
     Announced, Kind, Mode, Nudge, OperationError, PartState, Release, Size, SizePer,
 };
 use bowerbird_engine::CleanupSettings;
-use bowerbird_files::placer::FilePlacer;
+use bowerbird_files::placer::{Blocks, FilePlacer, one_disk};
 use bowerbird_library::LibraryConfig;
 use bowerbird_wants::want;
 use futures::future::BoxFuture;
@@ -32,7 +32,8 @@ use crate::common::{self, Rig, World, hd, now, release_from};
 const DAY: i64 = 86_400;
 
 /// Real disks of a made-up size: what is free on one is its size less the files in its folders,
-/// a file with two names there counted once.
+/// a file with two names there counted once. All have one device number, as in Docker on a Mac:
+/// the temp folder's.
 struct Disks(Mutex<Vec<Disk>>);
 
 struct Disk {
@@ -90,14 +91,25 @@ impl Placer for Disks {
 
     fn check_copy(
         &self,
-        _: PathBuf,
-        _: PathBuf,
+        from: PathBuf,
+        into: PathBuf,
     ) -> BoxFuture<'_, Result<PlacedAs, OperationError>> {
-        Box::pin(std::future::ready(Ok(PlacedAs::HardLink)))
+        let placed = if self.of(&from) == self.of(&into) {
+            PlacedAs::HardLink
+        } else {
+            PlacedAs::Copy
+        };
+        Box::pin(std::future::ready(Ok(placed)))
     }
 
+    /// The file Placer's own rule, over the made-up sizes.
     fn shares_room(&self, a: &Path, b: &Path) -> bool {
-        self.of(a) == self.of(b)
+        one_disk(a, b, |path| {
+            let free = self.free_bytes(path)?;
+            let at = self.of(path)?;
+            let total = self.0.lock().unwrap()[at].bytes?;
+            Some(Blocks { total, free })
+        })
     }
 
     fn free_bytes(&self, dir: &Path) -> Option<u64> {
@@ -128,6 +140,15 @@ impl std::ops::Deref for Shelf {
 
     fn deref(&self) -> &Rig {
         &self.rig
+    }
+}
+
+const DUNE: &str = "Dune.2021.1080p.WEB-DL-GROUP";
+
+fn dune(bytes: u64) -> Release {
+    Release {
+        bytes: Some(bytes),
+        ..release_from("tracker", DUNE)
     }
 }
 
@@ -178,6 +199,34 @@ impl Shelf {
             disks,
             tracker,
         }
+    }
+
+    /// Puts `downloads`, `films` and `shows` on the disks named, each disk with `free` bytes free.
+    fn lay(&self, on: [usize; 3], free: &[u64]) {
+        let folders = ["downloads", "films", "shows"].map(|name| self.path(name));
+        let disks = (0..).zip(free).map(|(disk, free)| {
+            let mut files = BTreeMap::new();
+            let of_disk = on.iter().zip(&folders).filter(|(on, _)| **on == disk);
+            let folders: Vec<PathBuf> = of_disk.map(|(_, folder)| folder.clone()).collect();
+            for folder in &folders {
+                files_in(folder, &mut files);
+            }
+            let used: u64 = files.values().map(|(_, bytes)| bytes).sum();
+            Disk {
+                folders,
+                bytes: Some(used + free),
+            }
+        });
+        *self.disks.0.lock().unwrap() = disks.collect();
+    }
+
+    /// Asks for Dune, whose one Release [`dune`] is.
+    async fn ask_for_dune(&self) {
+        self.engine.check_copies(true).await.unwrap();
+        let state = PartState::Missing;
+        let (want, _) = self.matched_film("Dune", 2021, "hd", state, None).await;
+        self.engine.search(want.id).await.unwrap();
+        self.tick().await;
     }
 
     fn restart_with(&mut self, mode: Mode, cleanup: CleanupSettings) {
@@ -1107,23 +1156,15 @@ async fn a_person_who_deletes_the_last_files_keeps_the_title() {
 /// is over the setting. What goes makes room, and the download goes on.
 #[tokio::test]
 async fn a_download_or_a_file_with_no_room_deletes_too() {
-    let name = "Dune.2021.1080p.WEB-DL-GROUP";
+    let name = DUNE;
     for (reason, listed) in [("no_room_for_download", 60), ("no_room_to_place", 5)] {
-        let release = Release {
-            bytes: Some(listed),
-            ..release_from("tracker", name)
-        };
-        let shelf = Shelf::over(vec![release], limits(1, "1000B/d"));
+        let shelf = Shelf::over(vec![dune(listed)], limits(1, "1000B/d"));
         shelf.film("Old", 50, 90).await;
         shelf.film("Newer", 50, 10).await;
         shelf.show("Elsewhere", &[(1, &[50], 99)]).await;
         shelf.approve_all().await;
-        shelf.engine.check_copies(true).await.unwrap();
         shelf.disks.set(FILMS, 120);
-        let state = PartState::Missing;
-        let (want, _) = shelf.matched_film("Dune", 2021, "hd", state, None).await;
-        shelf.engine.search(want.id).await.unwrap();
-        shelf.tick().await;
+        shelf.ask_for_dune().await;
         let before = shelf.files();
         if reason == "no_room_to_place" {
             assert_eq!(shelf.taken(), [name]);
@@ -1420,4 +1461,183 @@ async fn random_shelves_lose_what_the_rule_says_and_no_more() {
         gone.sort_unstable();
         assert_eq!(gone, goes, "seed {seed}");
     }
+}
+
+/// Two disks behind one device number: what is approved on the one with room stays, whatever has
+/// no room on the other, and goes where both folders are on one disk.
+#[tokio::test]
+async fn nothing_goes_from_a_disk_that_has_room() {
+    // The disks of `downloads`, `films` and `shows`, the bytes free on each, and whether the
+    // season in `shows` goes.
+    let cases: [(&str, [usize; 3], &[u64], bool); 8] = [
+        ("one full disk, one roomy", [0, 0, 1], &[20, 9_000], false),
+        ("nearly as full, with room", [0, 0, 1], &[20, 61], false),
+        ("neither has room", [0, 0, 1], &[20, 21], false),
+        ("both full to the last byte", [0, 0, 1], &[0, 0], false),
+        (
+            "the downloads are full",
+            [0, 1, 2],
+            &[20, 9_000, 8_000],
+            false,
+        ),
+        ("the films are full", [0, 1, 2], &[9_000, 20, 8_000], false),
+        ("shows with full downloads", [0, 1, 0], &[20, 9_000], true),
+        ("all on one disk", [0, 0, 0], &[20], true),
+    ];
+    for (name, on, free, goes) in cases {
+        for to_place in [false, true] {
+            let case = format!("{name}, to place: {to_place}");
+            let listed = if to_place { 0 } else { 60 };
+            let shelf = Shelf::over(vec![dune(listed)], limits(0, "1000B/d"));
+            shelf.show("Elsewhere", &[(1, &[50], 99)]).await;
+            shelf.approve_all().await;
+            shelf.lay(on, free);
+            shelf.ask_for_dune().await;
+            // Only a file that lands on the disk of the films can fail there.
+            if to_place && free[on[1]] >= 60 {
+                continue;
+            }
+            if to_place {
+                assert_eq!(shelf.taken(), [DUNE], "{case}");
+                let path = shelf.path(format!("{DUNE}.mkv"));
+                std::fs::write(&path, vec![0; 60]).unwrap();
+                let file = DownloadFile { path, bytes: 60 };
+                (shelf.client).complete(&ClientDownloadId::new("fake-1"), vec![file]);
+                shelf.tick().await;
+            }
+            let before = shelf.files();
+            let ran = shelf.settle().await;
+            let gone = shelf.gone(&before);
+            if goes {
+                assert_eq!(gone, ["Elsewhere S01E01"], "{case}");
+                continue;
+            }
+            assert_eq!((gone, ran), (Vec::new(), 0), "{case}");
+            assert!(shelf.events("%.cleaned_up").await.is_empty(), "{case}");
+            assert!(shelf.events("title.removed").await.is_empty(), "{case}");
+            let stands = [("Elsewhere".to_owned(), Some(1), None)];
+            assert_eq!(shelf.passed().await, stands, "{case}: still approved");
+        }
+    }
+}
+
+/// The three folders on one, two or three disks behind one device number, and a Release that
+/// waits for room, against the rule in a few lines: what goes, in which order and why.
+#[tokio::test]
+async fn random_disks_lose_files_only_where_room_is_needed() {
+    struct One {
+        file: String,
+        folder: usize,
+        days: i64,
+        bytes: u64,
+        approved: bool,
+    }
+    const DOWNLOADS: usize = 0;
+    const FILMS: usize = 1;
+    const SHOWS: usize = 2;
+    let (mut waited, mut spared, mut went) = (0, 0, 0);
+    for seed in 1..=60_u64 {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut random = |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % below
+        };
+        let (below, limit, listed) = (1 + random(60), 60 + random(300), 3 + 3 * random(60));
+        let shelf = Shelf::over(vec![dune(listed)], limits(below, &format!("{limit}B/d")));
+        let mut all = Vec::new();
+        for n in 0..7_i64 {
+            let (bytes, days, approved) = (3 + 3 * random(20), 10 * n + 1, random(4) > 0);
+            let size = usize::try_from(bytes).unwrap();
+            let (file, folder, title, season) = if random(2) == 0 {
+                let name = format!("Film {n}");
+                let id = shelf.film(&name, size, days).await;
+                (name, FILMS, id, None)
+            } else {
+                let name = format!("Show {n}");
+                let id = shelf.show(&name, &[(1, &[size], days)]).await;
+                (format!("{name} S01E01"), SHOWS, id, Some(1))
+            };
+            all.push((
+                One {
+                    file,
+                    folder,
+                    days,
+                    bytes,
+                    approved,
+                },
+                title,
+                season,
+            ));
+        }
+        shelf.mark().await;
+        for (one, title, season) in &all {
+            if one.approved {
+                shelf.approve(title, *season).await;
+            }
+        }
+        // Every size is a multiple of 3, so no two disks ever have the same free.
+        let on = [(); 3].map(|()| usize::try_from(random(3)).unwrap());
+        let mut free = [0, 1, 2].map(|disk| disk + 3 * random(60));
+        shelf.lay(on, &free);
+        shelf.ask_for_dune().await;
+        let before = shelf.files();
+        shelf.settle().await;
+
+        let fits = |free: &[u64; 3]| {
+            free[on[DOWNLOADS]] >= listed
+                && (on[DOWNLOADS] == on[FILMS] || free[on[FILMS]] >= listed)
+        };
+        let waits = !fits(&free);
+        assert_eq!(shelf.taken().is_empty(), waits, "seed {seed}: it waits");
+        waited += u32::from(waits);
+        all.sort_by_key(|(one, ..)| -one.days);
+        let (mut spent, mut goes) = (0, Vec::new());
+        loop {
+            let why = |one: &One| {
+                let disk = on[one.folder];
+                let is_waited_for = [DOWNLOADS, FILMS].map(|folder| on[folder]).contains(&disk);
+                if free[disk] < below {
+                    Some("low_space")
+                } else if waits && is_waited_for && free[disk] < listed {
+                    Some("no_room_for_download")
+                } else {
+                    None
+                }
+            };
+            let next = all.iter().position(|(one, ..)| {
+                one.approved && spent + one.bytes <= limit && why(one).is_some()
+            });
+            let Some(at) = next else {
+                break;
+            };
+            let reason = why(&all[at].0).unwrap();
+            let (one, ..) = all.remove(at);
+            spent += one.bytes;
+            free[on[one.folder]] += one.bytes;
+            goes.push((one.file, reason.to_owned()));
+        }
+        let went_now: Vec<(String, String)> = (shelf.events("%.cleaned_up").await.iter())
+            .map(|(_, event)| {
+                let file = event["files"][0].as_str().unwrap();
+                let name = file.rsplit('/').next().unwrap().replace(".mkv", "");
+                (name, event["reason"].as_str().unwrap().to_owned())
+            })
+            .collect();
+        assert_eq!(went_now, goes, "seed {seed}");
+        let mut gone = shelf.gone(&before);
+        gone.sort_unstable();
+        let mut files: Vec<String> = goes.into_iter().map(|(file, _)| file).collect();
+        files.sort_unstable();
+        assert_eq!(gone, files, "seed {seed}");
+        went += gone.len();
+        spared += (all.iter())
+            .filter(|(one, ..)| one.approved && free[on[one.folder]] >= below.max(listed))
+            .count();
+    }
+    assert!(
+        waited > 20 && went > 60 && spared > 20,
+        "{waited} {went} {spared}"
+    );
 }
