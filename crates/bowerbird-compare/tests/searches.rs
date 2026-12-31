@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::{DownloadLink, ExternalIds, Release, date};
+use bowerbird_core::{DownloadLink, ExternalIds, Nudge, Release, date};
+use bowerbird_library::onboarding;
 use common::{StandIn, World};
 use serde_json::{Value, json};
 
@@ -181,6 +182,55 @@ async fn a_grab_from_before_compare_began_costs_no_tracker_call() {
         .compare_list(None, Some(setup.radarr.clone()))
         .await;
     assert_eq!(list["total"], 0, "{list}");
+}
+
+/// What an import newly asks for is searched at once only when Shadow's own import brings it,
+/// after setup and after the first import of all they hold. Each run brings the film in.
+#[tokio::test]
+async fn a_film_added_there_after_setup_is_searched_at_once() {
+    for (case, first, by_hand, setup, searches) in [
+        ("added later", true, false, "ended", 1),
+        ("in the first import", false, false, "ended", 0),
+        ("brought by hand", true, true, "ended", 0),
+        ("added during setup", true, false, "asking", 0),
+    ] {
+        let there = Setup::new(|_, now| {
+            let none = (Vec::new(), Vec::new());
+            vec![none, (vec![film(now, None)], Vec::new())]
+        })
+        .await;
+        let world = &there.world;
+        let radarr = there.radarr.clone();
+        let mut poller = world.poller(None, Some(radarr.clone()));
+        if first {
+            poller.round(0).await;
+        }
+        if setup == "asking" {
+            let begin = |c: &mut rusqlite::Connection| onboarding::begin(c, Some(0));
+            world.store.call(begin).await.unwrap();
+        }
+        there.stand_in.set(2);
+        if by_hand {
+            let input = json!({"radarr_url": radarr, "radarr_api_key": common::KEY});
+            let mut nudges = world.bus.subscribe_nudges();
+            world.import_run(input).await;
+            while nudges.recv().await.unwrap() != (Nudge::Import { running: false }) {}
+        } else {
+            poller.round(u64::from(first)).await;
+        }
+        assert_eq!(world.engine_round().await, searches, "{case}");
+        let parts = |c: &mut rusqlite::Connection| {
+            Ok(c.query_row("SELECT count(*) FROM part", [], |row| row.get::<_, u32>(0))?)
+        };
+        assert_eq!(world.store.call(parts).await.unwrap(), 1, "matched: {case}");
+
+        poller.round(bowerbird_compare::IMPORT_EVERY).await;
+        assert_eq!(
+            world.engine_round().await,
+            searches,
+            "searched again: {case}"
+        );
+    }
 }
 
 /// A film with no file yet is the engine's own to search for.

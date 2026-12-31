@@ -131,7 +131,7 @@ A scan's quit rule counts that scan's own reads (`ReadCount`), as a scan called 
 2. It changes nothing a person owns: no file, download or want, and no search at a tracker.
 3. Its failure needs nobody. It is queued again by itself (`put_off`), and what needs a person becomes a warning.
 
-It is set only where items come in bulk: by `task_handlers::background_refresh`, for `metadata_refresh`, and by [first look-ups](#a-title-not-matched-yet-has-one-titlelookup-task) of what a scan or an import brought, but for a folder a person matched on the Import tab and for one asked for by itself since (`WantRecord::import_asked`). Work such a task finds that fails the second test goes the ordinary, visible way. A new season's parts turn `missing`, and [the first search of missing parts](searching.md) takes them as jobs, or as a `title.search` task when trackers' limits hold the search back.
+It is set only where items come in bulk: by `task_handlers::background_refresh`, for `metadata_refresh`, and by [first look-ups](#a-title-not-matched-yet-has-one-titlelookup-task) of what a scan or an import brought, but for a folder a person matched on the Import tab and for one asked for by itself since or taken over by shadow after setup (`WantRecord::import_asked`). Work such a task finds that fails the second test goes the ordinary, visible way. A new season's parts turn `missing`, and [the first search of missing parts](searching.md) takes them as jobs, or as a `title.search` task when trackers' limits hold the search back.
 
 Background tasks have runs of their own, so `newest_run` and all that reads it, such as the counts, Cancel all and the four places, never meet one. The task worker runs none. `Engine::work_background_at` takes one look-up or refresh a second, first look-ups first. `task_list` adds them after the others, and every page asks `without_background`. A run with a title that keeps failing never ends, so its ended tasks are deleted one by one after 30 days.
 **Over:** hiding them in the UI alone, where counts by state and pages of 200 would still hold them; a table of their own; a queue in memory.
@@ -145,7 +145,7 @@ Background tasks have runs of their own, so `newest_run` and all that reads it, 
 **Given up:** a run ends only once every webhook is taken or given up, so its ended tasks go one by one after 30 days too.
 
 ### A title not matched yet has one `title.lookup` task
-**Chose:** once a second `Engine::queue_lookups` compares the titles still to match (`want::to_look_up`) with the open `title.lookup` tasks. It queues what is missing and ends what is no longer needed. It is in the background when a scan or an import brought the title, and visible when a person, an agent or a list asked for it. Visible ones start a second apart.
+**Chose:** once a second `Engine::queue_lookups` compares the titles still to match (`want::to_look_up`) with the open `title.lookup` tasks. It queues what is missing and ends what is no longer needed. It is in the background when a scan or an import brought the title, and visible when a person, an agent or a list asked for it, or shadow took it over after setup. Visible ones start a second apart.
 
 After a miss the task is put off to the next try, which the match attempt says. When what it waits for changes, such as a new want on an adopted title, it is brought forward. After a cancel, the title gets no other task for a day, unless it is asked for again: `WantRecord::look_up_asked` holds that until the task is queued.
 

@@ -20,6 +20,7 @@ use bowerbird_profiles::Profiles;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use bowerbird_settings::config::Config;
+use bowerbird_wants::want;
 use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -531,7 +532,7 @@ impl Shared {
         if self.pathless() {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                bowerbird_wants::want::NO_MEDIA_PATH_AT_ALL,
+                want::NO_MEDIA_PATH_AT_ALL,
             ));
         }
         Ok(())
@@ -736,6 +737,22 @@ impl Shared {
         Ok((waiting.kept.sources.into_iter().zip(reads))
             .filter(|(_, read)| (sources.iter()).all(|one| one.arr.source() != read.source))
             .collect())
+    }
+
+    /// Whether what a run newly asks for from `source` is searched at once: in a run of Shadow's
+    /// own, after setup and after the import that read all the source holds (BEHAVIORS.md 8.15).
+    async fn searches_new(
+        &self,
+        source: ImportSource,
+        by: Option<&str>,
+    ) -> Result<bool, OperationError> {
+        if by.is_some() || self.in_setup().await? {
+            return Ok(false);
+        }
+        Ok(self
+            .store
+            .call(move |connection| their_nothing::read_whole(connection, source))
+            .await?)
     }
 
     async fn in_setup(&self) -> Result<bool, OperationError> {
@@ -1345,12 +1362,16 @@ impl Shared {
             Err(failed) => return Some(failed),
         };
         for Incoming {
+            source,
             root_folders,
             profiles,
             items,
-            ..
         } in sources
         {
+            let search = match self.searches_new(source, by).await {
+                Ok(search) => search,
+                Err(failed) => return Some(failed),
+            };
             let arr;
             let mut items = match items {
                 Items::Listed(of, listed) => {
@@ -1367,8 +1388,14 @@ impl Shared {
                         let theirs = item.quality_profile.and_then(|id| profiles.get(&id));
                         let profile_id = theirs.map_or(profile_id, |theirs| &theirs.profile_id);
                         let folders = &root_folders;
-                        let brought =
-                            self.bring(item, folders, media_paths, &absent, profile_id, by);
+                        let brought = self.bring(
+                            item,
+                            folders,
+                            (media_paths, &absent),
+                            profile_id,
+                            by,
+                            search,
+                        );
                         brought.await.map(|held| {
                             for media_path_id in held {
                                 *held_absent.entry(media_path_id).or_default() += 1;
@@ -1428,10 +1455,10 @@ impl Shared {
         &self,
         mut item: SourceItem,
         root_folders: &RootFolders,
-        media_paths: &MediaPaths,
-        absent: &BTreeSet<MediaPathId>,
+        (media_paths, absent): (&MediaPaths, &BTreeSet<MediaPathId>),
         profile_id: &ProfileId,
         by: Option<&str>,
+        search: bool,
     ) -> Result<Vec<MediaPathId>, OperationError> {
         let (media_paths, root_folders) = (media_paths.clone(), root_folders.clone());
         let absent = absent.clone();
@@ -1464,6 +1491,9 @@ impl Shared {
                     &profile_id,
                     by.as_deref(),
                 )?;
+                if search && let Some(want_id) = &brought.want_added {
+                    want::ask_imported(&transaction, want_id)?;
+                }
                 transaction.commit()?;
                 Ok(brought)
             })

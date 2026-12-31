@@ -17,7 +17,7 @@ use bowerbird_core::fake::{
 use bowerbird_core::id::{
     EventId, IndexerId, JobId, LibraryId, MediaPathId, ProfileId, ReleaseId, UserId,
 };
-use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::plugin::{IndexerProtocol, PartMetadata, TitleMetadata};
 use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, Caller, Event, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, Quality,
@@ -180,7 +180,9 @@ impl World {
         let indexers = BTreeMap::from([(IndexerId::new("tracker"), indexer)]);
         let client = Arc::new(FakeDownloadClient::default());
         let plugins = Plugins {
-            metadata_source: Arc::new(FakeMetadataSource::default()),
+            metadata_source: Arc::new(FakeMetadataSource {
+                titles: vec![lantern_bay()],
+            }),
             indexers: Arc::new(move || indexers.clone()),
             profiles,
             download_client: Arc::new(move || Some(client.clone() as _)),
@@ -244,6 +246,17 @@ impl World {
             &Profiles::shipped(),
         );
         (dir, saved, poller)
+    }
+
+    /// The worker's next round: the look-ups that are due, then the searches. How many Jobs
+    /// there are after it.
+    pub async fn engine_round(&self) -> u32 {
+        let now = date::now_seconds();
+        self.engine.pace_at(now).await;
+        self.store
+            .call(|c| Ok(c.query_row("SELECT count(*) FROM job", [], |row| row.get(0))?))
+            .await
+            .unwrap()
     }
 
     /// `import_run`'s answer.
@@ -423,6 +436,18 @@ impl World {
             .await
             .unwrap();
         date::seconds(&read_to).unwrap()
+    }
+}
+
+/// The film of the stand-in's first answer.
+fn lantern_bay() -> TitleMetadata {
+    TitleMetadata {
+        ids: ExternalIds {
+            tmdb_id: Some(910_001),
+            ..ExternalIds::default()
+        },
+        parts: vec![PartMetadata::default()],
+        ..TitleMetadata::new(Kind::Film, "Lantern Bay", Some(2025))
     }
 }
 

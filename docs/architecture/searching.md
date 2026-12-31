@@ -45,10 +45,16 @@ A locked title gets no upgrade (BEHAVIORS.md 2.10). An upgrade running when Lock
 **Revisit if:** done wants make the feed's matching slow.
 
 ### What an import or a scan finds missing starts no search
-**Chose:** an import and a scan start no search. A part either finds missing carries `PartRecord::found_missing_at`, and pacing reads it as searched then (`SearchClock::searched`). So it waits for a feed, or for the next staggered search. An ask or a new scope searches it at once. An episode that comes out later is searched at once, as any is.
+**Chose:** an import and a scan start no search, but for [what shadow takes over after setup](#what-shadow-takes-over-after-setup-is-searched-at-once). A part either finds missing carries `PartRecord::found_missing_at`, and pacing reads it as searched then (`SearchClock::searched`). So it waits for a feed, or for the next staggered search. An ask or a new scope searches it at once. An episode that comes out later is searched at once, as any is.
 **Over:** the once-a-minute start of a part never searched, which searched a whole imported library within hours; a queued search per adopted title; a flag on the want alone, which its later episodes would wait for too.
 **Because:** a first import can bring in thousands of titles, and no person asked for their downloads. Read as a search, the stamp needs no second clock.
 **Revisit if:** people expect a small import to search by itself.
+
+### What shadow takes over after setup is searched at once
+**Chose:** a want that the Compare poller's import makes counts as asked for (`want::ask_imported`), once setup has ended and an earlier import read the source whole. Its missing parts are marked `asked`, or its match marks them (`WantRecord::import_asked`). An import by hand, the first import of a source and a want that an import widens search nothing.
+**Over:** waiting for a feed; a search for every import in shadow.
+**Because:** the source searches a new title at once. Bowerbird's choice came hours later from a feed, and Compare showed it as late. The first import still brings in a whole library, so it stays silent. The cost: a source that gained many titles while Bowerbird was off has them all searched, as fast as each tracker's limits let.
+**Revisit if:** such a catch-up takes too much of a tracker's quota.
 
 ### A change of many titles asks before it searches
 **Chose:** `task_add` and a tuner's `settings_save` take `search`, off when left out. The organizer and the tuner send their preview's switch, on when it opens. Off, a task is stored `unsearched`: it makes its change and starts nothing, and a Replace leaves its part to the feeds. A plan counts the searches either way. A call by a token with `search` is refused. A call on one title (`title_update`, `title_set_profile`, `title_search`) still searches by itself.
@@ -69,7 +75,7 @@ A season turned on searches that season alone. A repeated `title_create` that br
 **Revisit if:** a title nobody asked for should still be upgraded.
 
 ### An ask searches what it brings into the scope at once
-**Chose:** a part that an ask moves to `missing` is marked `PartRecord::asked`. The asks are `title_create` and `title_update`. When the title is not matched yet, its match marks what it finds missing, unless an import made the want. The worker searches a marked part in its next round, whatever its jobs say. The next search job to start for it clears the mark, and so does a pick or a cancel of its download. Parts already in the scope are left alone.
+**Chose:** a part that an ask moves to `missing` is marked `PartRecord::asked`. The asks are `title_create`, `title_update` and [shadow's import of a new title](#what-shadow-takes-over-after-setup-is-searched-at-once). When the title is not matched yet, its match marks what it finds missing, unless an import that asks for nothing made the want. The worker searches a marked part in its next round, whatever its jobs say. The next search job to start for it clears the mark, and so does a pick or a cancel of its download. Parts already in the scope are left alone.
 **Over:** comparing the ask's time with the last job's; a list of asked parts in memory.
 **Because:** jobs are stamped by the wall clock, so within one second a comparison either misses the ask or searches again and again. A list in memory is lost at a restart. The mark goes when a job starts, not when it searches, so a job that fails at once is still one try per ask. A feed's job does not clear it, since it judges only what the feed offered.
 **Revisit if:** something other than an ask should search a part at once.

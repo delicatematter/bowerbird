@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::confined;
-use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, TitleId};
+use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, TitleId, WantId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::store::event_log;
 use bowerbird_core::title::name_and_year;
@@ -112,6 +112,8 @@ pub struct SkippedItem {
 pub struct Brought {
     pub counts: ImportCounts,
     pub skipped: Option<SkipReason>,
+    /// The Want it made, if any.
+    pub want_added: Option<WantId>,
     /// To publish after commit.
     pub logged: Vec<LoggedEvent>,
 }
@@ -124,7 +126,7 @@ impl Brought {
                 ..ImportCounts::default()
             },
             skipped: Some(reason),
-            logged: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -489,6 +491,7 @@ pub fn import_item(
             want::set_imported(connection, &want_id)?;
             brought.logged.extend(logged);
             brought.counts.wants_added = 1;
+            brought.want_added = Some(want_id);
         }
     }
     Ok(brought)
