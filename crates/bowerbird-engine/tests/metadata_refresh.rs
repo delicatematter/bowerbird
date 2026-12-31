@@ -730,7 +730,7 @@ async fn listed(rig: &Rig, input: serde_json::Value) -> ([u32; 3], u32, Vec<(Str
 async fn background_tasks_are_listed_only_without_the_filter_and_no_page_counts_them() {
     let start = now();
     let (library, ids) = Library::new(&films("Quay Film", 7900, 3), start, 200 * DAY).await;
-    let shown = || json!({"without_background": true, "waiting": true, "titles": true});
+    let shown = || json!({"without_background": true, "titles": true});
     // One Task a person queued, ended: a newer run in the background does not take its place.
     let changes = serde_json::from_value(
         json!([{"kind": "title.set_locked", "title_id": ids[0], "locked": true}]),

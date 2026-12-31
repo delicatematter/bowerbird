@@ -32,7 +32,7 @@ import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { Link, navigate, redirect, useLocation } from "../router";
 import { GridRow } from "../table-row";
-import { TASKS_PATH, useTaskRun } from "../task-bar";
+import { openTasks, TASKS_PATH, useTaskRun } from "../task-bar";
 import { TrackerName } from "../tracker-names";
 import type {
   BowerbirdLine,
@@ -85,7 +85,7 @@ export function Compare() {
     idOf: rowKey,
   });
   const run = useTaskRun();
-  const tasks = run.status === "ready" ? run.value.total : 0;
+  const tasks = run.status === "ready" ? run.value : undefined;
   return (
     <section className="compare">
       <PageHead
@@ -98,9 +98,9 @@ export function Compare() {
                 Warnings <span className="figure">{list.last.warnings}</span>
               </Link>
             )}
-            {tasks > 0 && (
+            {tasks && tasks.total > 0 && (
               <Link to={TASKS_PATH}>
-                Tasks <span className="figure">{tasks}</span>
+                Tasks <span className="figure">{openTasks(tasks)}</span>
               </Link>
             )}
             <ButtonPrimary onClick={() => navigate(SWITCH_PATH)}>{SWITCH_TO_ACTIVE}…</ButtonPrimary>

@@ -8378,6 +8378,8 @@ export type TaskCancelInput = {
 };
 
 export type TaskListInput = {
+  /** Only the ended ones, last ended first. */
+  ended?: boolean;
   /** Only those running and just ended, as `progress` counts. */
   in_progress?: boolean;
   /** The page's size. */
@@ -8386,7 +8388,7 @@ export type TaskListInput = {
   offset?: number;
   /** Also each title's counts. */
   titles?: boolean;
-  /** Also `waiting`, and the queued ones first to start first. */
+  /** Only the queued ones, first to start first, and `waiting`. */
   waiting?: boolean;
   /** Leave out the `background` ones. */
   without_background?: boolean;
