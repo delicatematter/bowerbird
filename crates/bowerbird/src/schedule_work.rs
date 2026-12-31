@@ -3,12 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bowerbird::events::Outlets;
+use bowerbird_core::id::IndexerId;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, ErrorKind};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_engine::{Engine, OWN, Polls};
 use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
+use bowerbird_indexers::{CalledWith, Tracker};
 use bowerbird_library::LibraryScanInput;
 use bowerbird_lists::{Followed, List, Lists};
 use bowerbird_settings::SettingsSection as _;
@@ -263,6 +265,31 @@ pub async fn watch_sync_switched<K: ConfigKind>(
             tracing::warn!(%error, kind = K::KEY, "running watch_sync for a player switched");
         }
         were = now;
+    }
+}
+
+/// After each save that reaches the Trackers, `new_releases` looks for a Feed to read at once. One
+/// that now calls its site with other values, such as a corrected key, first forgets what its
+/// calls came to, and its Feed counts as new.
+pub async fn trackers_followed(
+    mut saved: KindReceiver<Tracker>,
+    called_with: impl Fn() -> BTreeMap<IndexerId, CalledWith>,
+    engine: Engine,
+    schedules: Schedules,
+) {
+    let mut were = called_with();
+    while saved.changed().await.is_ok() {
+        let now = called_with();
+        let changed: BTreeSet<IndexerId> = (now.iter())
+            .filter(|(id, with)| were.get(id).is_some_and(|were| were != *with))
+            .map(|(id, _)| id.clone())
+            .collect();
+        if !changed.is_empty() {
+            engine.trackers_changed(changed.clone()).await;
+            schedules.feeds_changed(&changed);
+        }
+        were = now;
+        schedules.wake();
     }
 }
 

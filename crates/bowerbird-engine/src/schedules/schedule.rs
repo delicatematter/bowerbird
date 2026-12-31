@@ -215,7 +215,8 @@ pub type TrackersOn = Arc<dyn Fn() -> BTreeMap<IndexerId, bool> + Send + Sync>;
 /// Schedule that follows none.
 pub type Follows = Arc<dyn Fn(ScheduleName) -> Option<bool> + Send + Sync>;
 
-/// `new_releases` runs at once when a Feed is on that was not at the last look.
+/// `new_releases` runs at once when a Feed is on that was not at the last look, or whose
+/// Tracker calls its site with other values since.
 /// `seen` starts empty, so a start reads every Feed.
 #[derive(Default)]
 struct NewFeeds {
@@ -360,6 +361,13 @@ impl Schedules {
     fn new_feed_ran(&self) {
         if let Ok(mut new) = self.inner.new_feeds.lock() {
             new.due = false;
+        }
+    }
+
+    /// Counts these Trackers' Feeds as new at the next look, so `new_releases` reads them at once.
+    pub fn feeds_changed(&self, trackers: &BTreeSet<IndexerId>) {
+        if let Ok(mut new) = self.inner.new_feeds.lock() {
+            new.seen.retain(|id| !trackers.contains(id));
         }
     }
 

@@ -5407,7 +5407,7 @@ impl Engine {
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let (failing, first) = feed::worked(&transaction, &id, worked, now)?;
+                let (failing, changed) = feed::worked(&transaction, &id, worked, now)?;
                 if worked == Worked::Link {
                     refusal::links_work(&transaction, &id)?;
                 }
@@ -5428,7 +5428,7 @@ impl Engine {
                     )?);
                 }
                 transaction.commit()?;
-                Ok((failing || unanswered || first).then_some(closed))
+                Ok((failing || unanswered || changed).then_some(closed))
             })
             .await;
         match recorded {
@@ -5557,14 +5557,28 @@ impl Engine {
         if removed.is_empty() {
             return;
         }
+        self.forget_calls(removed).await;
+    }
+
+    /// The Trackers call their sites with other values than before: a new key or address. What
+    /// their calls came to says nothing of those, so their Warnings close and nothing reads
+    /// failing.
+    pub async fn trackers_changed(&self, changed: BTreeSet<IndexerId>) {
+        self.forget_calls(changed.clone()).await;
+        for indexer_id in changed {
+            self.inner.bus.nudge(Nudge::Feed { indexer_id });
+        }
+    }
+
+    async fn forget_calls(&self, trackers: BTreeSet<IndexerId>) {
         let closed = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let mut closed = Vec::new();
-                for id in &removed {
-                    feed::removed(&transaction, id)?;
+                for id in &trackers {
+                    feed::forget_calls(&transaction, id)?;
                     closed.extend(warning::close_all(
                         &transaction,
                         &Subject::Indexer(id.clone()),
@@ -5586,7 +5600,7 @@ impl Engine {
                     self.inner.bus.publish(logged);
                 }
             }
-            Err(error) => tracing::error!(%error, "closing removed indexers' warnings"),
+            Err(error) => tracing::error!(%error, "forgetting what trackers' calls came to"),
         }
     }
 

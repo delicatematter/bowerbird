@@ -134,7 +134,8 @@ async fn a_passed_test_of_a_saved_tracker_clears_its_polls_failure() {
             .iter()
             .filter(about)
             .count();
-        (ours.map_or(Value::Null, |f| f["failing"].clone()), open)
+        let ours = ours.unwrap_or_default();
+        (ours["failing"].clone(), ours["error"].clone(), open)
     };
     let test = async |input: Value| {
         let mut input = input;
@@ -151,13 +152,13 @@ async fn a_passed_test_of_a_saved_tracker_clears_its_polls_failure() {
     assert_eq!(refused.unwrap_err(), UNAUTHORIZED);
     assert_eq!(
         held().await,
-        (Value::Null, 0),
+        (Value::Null, Value::Null, 0),
         "a failed test is no failed poll"
     );
 
     let polled = call(&app, "schedule_run", json!({"schedule_id": "new_releases"})).await;
     crate::ended(&app, &polled).await;
-    let failing = (json!(UNAUTHORIZED), 1);
+    let failing = (json!(UNAUTHORIZED), json!(UNAUTHORIZED), 1);
     assert_eq!(held().await, failing);
     test(json!({"feed": true})).await.unwrap_err();
     assert_eq!(held().await, failing);
@@ -170,7 +171,7 @@ async fn a_passed_test_of_a_saved_tracker_clears_its_polls_failure() {
     test(json!({"look": ""})).await.unwrap();
     assert_eq!(held().await, failing);
     test(json!({"feed": true})).await.unwrap();
-    assert_eq!(held().await, (Value::Null, 0));
+    assert_eq!(held().await, (Value::Null, Value::Null, 0));
 }
 
 /// A Test of typed values uses the typed key and keeps nothing: the saved Tracker still has its own.
