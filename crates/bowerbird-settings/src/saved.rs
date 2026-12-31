@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use bowerbird_core::config::{ChangedValue, changed_fields, changed_values};
-use bowerbird_core::{ValidationError, confined};
+use bowerbird_core::{ValidationError, confined, disk};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -654,7 +654,7 @@ fn write_atomically(path: &Path, text: &str) -> Result<(), SaveError> {
     let temporary = folder.join(format!(".{name}.tmp"));
     let mut file = confined::create_private(&temporary).map_err(io_error)?;
     file.write_all(text.as_bytes()).map_err(io_error)?;
-    file.sync_all().map_err(io_error)?;
+    disk::sync(&file).map_err(io_error)?;
     confined::rename(folder, &temporary, path).map_err(io_error)
 }
 

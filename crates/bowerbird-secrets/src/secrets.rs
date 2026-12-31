@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use aws_lc_rs::aead::{AES_256_GCM_SIV, Aad, NONCE_LEN, Nonce, RandomizedNonceKey};
-use bowerbird_core::{ErrorKind, OperationError, confined};
+use bowerbird_core::{ErrorKind, OperationError, confined, disk};
 use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::{LastUse, Plaintext, SecretName, SecretUse};
@@ -291,7 +291,7 @@ impl Secrets {
             .mode(0o600)
             .open(&temporary)
             .map_err(io(&temporary))?;
-        let written = file.write_all(&sealed).and_then(|()| file.sync_all());
+        let written = file.write_all(&sealed).and_then(|()| disk::sync(&file));
         drop(file);
         let renamed = written.and_then(|()| confined::rename(folder, &temporary, &path));
         if let Err(source) = renamed {
@@ -476,7 +476,7 @@ fn create_key(folder: &Path, key: &Path) -> Result<Zeroizing<Vec<u8>>, SecretsEr
         .open(key)
         .map_err(|error| refused(NoKey::NotWritable(error)))?;
     file.write_all(&bytes)
-        .and_then(|()| file.sync_all())
+        .and_then(|()| disk::sync(&file))
         .map_err(|source| SecretsError::Io {
             path: key.to_owned(),
             source,
@@ -486,7 +486,7 @@ fn create_key(folder: &Path, key: &Path) -> Result<Zeroizing<Vec<u8>>, SecretsEr
 
 /// A rename or unlink is durable only once its folder is synced.
 fn sync_folder(folder: &Path) -> io::Result<()> {
-    fs::File::open(folder)?.sync_all()
+    disk::sync(&fs::File::open(folder)?)
 }
 
 #[cfg(test)]

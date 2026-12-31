@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
-use bowerbird_core::{Span, confined};
+use bowerbird_core::{Span, confined, disk};
 use futures::future::BoxFuture;
 use sha2::{Digest, Sha256};
 
@@ -131,7 +131,7 @@ fn age(metadata: &fs::Metadata) -> Duration {
 fn write_and_rename(dir: &Path, temp: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = fs::File::create(temp)?;
     file.write_all(bytes)?;
-    file.sync_data()?;
+    disk::sync(&file)?;
     confined::rename(dir, temp, target)
 }
 

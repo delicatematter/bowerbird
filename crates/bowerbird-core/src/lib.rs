@@ -8,6 +8,7 @@ pub mod comparison;
 pub mod condition;
 pub mod config;
 pub mod confined;
+pub mod disk;
 pub mod event;
 mod event_bus;
 #[cfg(feature = "fake")]

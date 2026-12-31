@@ -13,7 +13,7 @@ use bowerbird_core::plugin::{
     StorageProbe, is_placing_name,
 };
 use bowerbird_core::{
-    DiskFault, ErrorKind, NO_SAFE_MOVE, OperationError, confined, no_safe_rename,
+    DiskFault, ErrorKind, NO_SAFE_MOVE, OperationError, confined, disk, no_safe_rename,
 };
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -463,7 +463,7 @@ impl Placement {
                     // Makes the new name durable. The file is already in place, so a
                     // failure here is not worth failing the placement over. Before an old file
                     // goes for it, the engine asks the disk again (`guard::confirm`).
-                    let _ = File::open(directory).and_then(|d| d.sync_all());
+                    let _ = File::open(directory).and_then(|d| disk::sync(&d));
                     return Ok(Placed {
                         method,
                         placed_as: placed_as(method, || one_pool(&zfs_pool, &source, directory)),
@@ -613,7 +613,7 @@ trait Mount {
     }
 
     fn sync(&self, file: &File) -> io::Result<()> {
-        file.sync_all()
+        disk::sync(file)
     }
 }
 
@@ -1428,7 +1428,7 @@ mod tests {
         source.set_len(LEN).unwrap();
         source.write_all_at(b"middle", LEN / 2).unwrap();
         source.write_all_at(b"end", LEN - 3).unwrap();
-        source.sync_all().unwrap();
+        disk::sync(&source).unwrap();
         let on_disk = |path: &Path| fs::metadata(path).unwrap().blocks() * 512;
 
         let placed = dir

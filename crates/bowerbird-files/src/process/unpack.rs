@@ -8,7 +8,7 @@ use bowerbird_core::confined;
 use bowerbird_core::plugin::{
     Blame, DownloadFile, Processed, Processor, UnpackLimits, Unread, cannot_read,
 };
-use bowerbird_core::{DiskFault, ErrorKind, OperationError, Percent, Size};
+use bowerbird_core::{DiskFault, ErrorKind, OperationError, Percent, Size, disk};
 use bowerbird_library::{Archive, archive};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -168,7 +168,7 @@ trait Output: io::Write {
 impl Output for BufWriter<File> {
     fn sync(&mut self) -> io::Result<()> {
         self.flush()?;
-        self.get_ref().sync_all()
+        disk::sync(self.get_ref())
     }
 }
 
