@@ -179,7 +179,7 @@ Nothing on a Settings page is written until Save, with two exceptions. A confirm
 **Because:** an adapter can serve several sites, so a used one is still a valid pick.
 
 ### A tracker is tested only on a click
-**Chose:** Connect on a tracker's page reads the tracker's first feed page with the values on the page (`indexer_test` with `feed: true`, and the unsaved `tracker` and `secrets`). It saves nothing. Its mark says a state a call found, from the page's opening; the rest, such as Off, is a word. Connect is disabled while Bowerbird does not call the tracker and no edit may change that.
+**Chose:** Connect on a tracker's page reads the tracker's first feed page with the values on the page (`indexer_test` with `feed: true`, and the unsaved `tracker` and `secrets`). It saves nothing. On the add page it stands at the bottom, before Add tracker, because it tests what the whole form holds. Its mark says a state a call found, from the page's opening; the rest, such as Off, is a word. Connect is disabled while Bowerbird does not call the tracker and no edit may change that.
 **Over:** testing as the page opens; a result word beside the state word.
 **Because:** it is a real call to someone's site. It uses the quota and can sign in. A result word only repeated the state.
 **Revisit if:** `tracker_list` stops showing how the last call went.
@@ -197,7 +197,7 @@ Nothing on a Settings page is written until Save, with two exceptions. A confirm
 ## Connections
 
 ### A Connect answers for the values in view
-**Chose:** a Connect beside fields asks with what is typed and saves nothing. An edit clears its mark, and a save of the tested values keeps it. The page first asks for a plan of its save, so a refused value shows at its field. A tracker is asked with `indexer_test`, the download client with `settings_save` and `test_client`, a Prowlarr with `prowlarr_test`, and setup's Import with `import_check`. In setup's trackers step one that answers waits in the list, and Next saves the whole list in one `settings_save`. A line found with all it needs presses its own Connect, once.
+**Chose:** a Connect beside fields asks with what is typed and saves nothing. An edit clears its mark, and a save of the tested values keeps it. The page first asks for a plan of its save, so a refused value shows at its field. A tracker is asked with `indexer_test`, the download client with `settings_save` and `test_client`, a Prowlarr with `prowlarr_test`, and setup's Import with `import_check`. In setup's trackers step one that answers waits in the list, and Next saves the whole list in one `settings_save`. A line found with all it needs presses its own Connect, once. On the add page Add tracker is off until its Connect worked (BEHAVIORS.md 3.25).
 **Over:** a Connect that saves first; a disabled Connect until Save; an operation of its own for the client, which would repeat the save's checks of each value and of where a stored secret may go.
 **Because:** a state beside a typed address reads as an answer about that address. A button beside Save that also saved gave no sign of it. On Import a saved address would start shadow's own import before Next is pressed.
 **Revisit if:** another setting's connection needs a test of its unsaved values.

@@ -6,7 +6,7 @@ import { NotFound } from "../not-found";
 import { BinButton } from "../bin";
 import { type Access, DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, Input, type InputProps, PlainRow, SecretNamesUnder, useDraft, useSecretList } from "../fields";
 import { RateLimitRows } from "../rate-limit-rows";
-import { same } from "../draft";
+import { same, saveInput } from "../draft";
 import { DraftPage } from "../form";
 import { SettingsGroup } from "../page-head";
 import { Link, redirect } from "../router";
@@ -21,10 +21,11 @@ import { Checkbox } from "../checkbox";
 import { ConnectButton } from "../connect-button";
 import { TagsBox } from "../tags-box";
 import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, secretsOf, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
-import { isPersons, PICKED_PROWLARR, PROWLARR, PROWLARR_KEYS, prowlarrUrl, throughProwlarr } from "../prowlarr";
+import { isPersons, PICKED_PROWLARR, PROWLARR, PROWLARR_KEYS, prowlarrTyped, prowlarrUrl, throughProwlarr } from "../prowlarr";
+import { askRow } from "../reach";
 import SECTIONS from "../tracker-sections.json";
 import { at, withAt } from "../tree";
-import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, PlacementRule, SignInHold } from "../types";
+import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, PlacementRule, ProwlarrTestOutput, SettingsSaveInput, SignInHold } from "../types";
 import {
   holdWords,
   capitalized,
@@ -76,6 +77,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const feeds = useFeeds();
   const mediaPaths = useMediaPaths();
   const draft = useDraft();
+  const [connected, setConnected] = useState(false);
   const adding = address === NEW_TRACKER;
   const connecting = adding && picked === PICKED_PROWLARR;
   const id = adding ? (connecting ? "" : (picked ?? "")) : address;
@@ -125,7 +127,8 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     site: siteRows(fields, adapter, item, at(file?.item, "name") != null).filter(({ field }) => !prowlarrs || isPersons(field.key)),
     searching: sectionFields(fields, "searching"),
   };
-  const ready = (id !== "" || connecting) && draft.changes > 0;
+  const given = id !== "" || connecting;
+  const ready = given && draft.changes > 0 && (!adding || connected);
   // An unsaved Tracker is not listed yet: its typed name names it.
   const typed = at(item, "name");
   const drafted = (typeof typed === "string" && typed.trim()) || undefined;
@@ -157,6 +160,22 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       connect={async () => (clearSave(), !edited ? trackerAsked(id) : (await draft.check()) ? trackerAsked(id, { tracker: item, secrets: secretsOf(item, draft.secrets) }) : undefined)}
     />
   );
+  const connectNew = (clearSave: () => void, buttons: ReactNode) => (
+    <ConnectButton
+      typed={[draft.items, draft.secrets, draft.settings]}
+      form
+      off={given ? undefined : { tip: "tracker.pick_first" }}
+      disabled={draft.saving}
+      connect={async () => (clearSave(), (await draft.check()) ? inputAsked(picked ?? "", saveInput(draft.settings, draft.items, draft.secrets)) : undefined)}
+      onMark={(mark) => {
+        setConnected(!!mark?.ok);
+        // An edit takes a refused add's cross along, or it would slide into this mark's place (rule 34).
+        if (!mark) clearSave();
+      }}
+    >
+      {buttons}
+    </ConnectButton>
+  );
   return (
     <DraftPage
       title={title}
@@ -165,8 +184,10 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       back={{ to: "/settings/trackers", label: "Trackers" }}
       submit={adding ? "Add tracker" : "Save"}
       ready={ready}
+      off={adding && given && !connected ? { tip: "tracker.connect_first" } : undefined}
       top={!adding}
       bottom={adding}
+      connect={adding ? connectNew : undefined}
       remove={
         !adding && (
           // Prowlarr would bring its own back.
@@ -591,6 +612,27 @@ export const trackerAsked = (id: string, unsaved?: { tracker: unknown; secrets: 
       (error: unknown): Asked => ({ ok: false, reason: toOperationError(error).message }),
     )
     .finally(announceChange);
+
+/** The Prowlarr typed, asked whether it answers. */
+const prowlarrAsked = (typed: ReturnType<typeof prowlarrTyped>) =>
+  askRow(
+    () =>
+      call<ProwlarrTestOutput>("prowlarr_test", typed).then(
+        (answer) => ({ answer }),
+        (error: unknown) => ({ failed: toOperationError(error) }),
+      ),
+    (answer) => answer.prowlarr,
+  )();
+
+/** Asks what `input` would save whether it answers, and saves nothing. */
+export async function inputAsked(id: string, input: SettingsSaveInput): Promise<Asked> {
+  if (id === PICKED_PROWLARR) {
+    const typed = prowlarrTyped(input);
+    return typed.api_key ? prowlarrAsked(typed) : { ok: false, reason: KEY_AGAIN };
+  }
+  const tracker = input.config?.find((one) => one.id === id)?.item;
+  return trackerAsked(id, { tracker, secrets: secretsOf(tracker, input.secrets ?? {}) });
+}
 
 /** Clearing a Sign-in hold: the next poll or search signs in once. */
 function Held({ id, name, hold }: { id: string; name: string; hold: SignInHold }) {

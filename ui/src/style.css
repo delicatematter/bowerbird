@@ -8576,6 +8576,11 @@ button.bin-button:active {
   flex-shrink: 0;
 }
 
+/* A save's mark comes after the Connect's, so neither moves the other (rule 34). */
+.connect > .save-cancel {
+  display: contents;
+}
+
 .connect > .connect-why {
   flex: 1 1 0;
   min-width: 0;

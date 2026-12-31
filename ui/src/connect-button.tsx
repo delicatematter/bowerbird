@@ -39,6 +39,8 @@ export function ConnectButton(props: {
   const [answer, setAnswer] = useState<Asked>();
   const now = useRef(false);
   const typed = JSON.stringify(props.typed);
+  const inView = useRef(typed);
+  inView.current = typed;
   const seen = known === "asking" ? undefined : JSON.stringify(known);
   const wasSaving = useRef(false);
   useEffect(() => {
@@ -64,7 +66,8 @@ export function ConnectButton(props: {
     now.current = true;
     setAsking(true);
     const heard = await props.connect().catch(() => undefined);
-    setAnswer(heard);
+    // Edited meanwhile, the answer is for other values.
+    setAnswer(inView.current === typed ? heard : undefined);
     setAsking(false);
     now.current = false;
   };

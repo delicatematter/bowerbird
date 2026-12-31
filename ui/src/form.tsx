@@ -8,6 +8,7 @@ import { FormHold, useFormHold } from "./form-hold";
 import { stopAt, useDraft } from "./fields";
 import { enterStays, Modal } from "./modal";
 import { Link, navigate } from "./router";
+import type { Off } from "./want-actions";
 import { isAdd, SaveCancel, useSaving, type Before, type Saving, type Submit } from "./save-cancel";
 
 type FormProps = {
@@ -15,6 +16,8 @@ type FormProps = {
   submit: Submit;
   /** False keeps Save disabled: what a refused field does by itself (`FormHold`) needs no word here. */
   ready?: boolean;
+  /** It cannot save yet: its tooltip says why (rule 30). */
+  off?: Off;
   busy?: boolean;
   /** Beside Save and Cancel: what refused the whole save. */
   actions?: ReactNode;
@@ -45,7 +48,7 @@ const send = (submit: FormProps["onSubmit"], hold: ReturnType<typeof useFormHold
 
 function Buttons(props: FormProps & { saving: Saving; changed?: boolean; onCancel: () => void; className?: string }) {
   return (
-    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} saving={props.saving} disabled={props.busy || props.ready === false} idle={props.changed === false} before={props.before} onCancel={props.onCancel}>
+    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} saving={props.saving} disabled={props.busy || props.ready === false} idle={props.changed === false} off={props.off} before={props.before} onCancel={props.onCancel}>
       {props.actions}
     </SaveCancel>
   );
@@ -111,7 +114,7 @@ function DialogScroll({ children }: { children: ReactNode }) {
   );
 }
 
-type PageParts = { title: ReactNode; summary?: ReactNode; /** Its button that can leave a mark calls `clearSave` when pressed: that mark would push the save's aside (rule 34). */ side?: (clearSave: () => void) => ReactNode; back: { to: string; label: string }; top?: boolean; /** False: only the head's Save and Cancel, so a page draws one set. */ bottom?: boolean; /** Its Delete, last in the head. */ remove?: ReactNode };
+type PageParts = { title: ReactNode; summary?: ReactNode; /** Its button that can leave a mark calls `clearSave` when pressed: that mark would push the save's aside (rule 34). */ side?: (clearSave: () => void) => ReactNode; back: { to: string; label: string }; top?: boolean; /** False: only the head's Save and Cancel, so a page draws one set. */ bottom?: boolean; /** Puts a Connect before the bottom's `buttons`; it calls `clearSave` as `side` does. */ connect?: (clearSave: () => void, buttons: ReactNode) => ReactNode; /** Its Delete, last in the head. */ remove?: ReactNode };
 
 /**
  * A thing with sections, on its own address: back to its list above the heading; Escape goes back there, and so does
@@ -160,7 +163,14 @@ export function FormPage(props: FormProps & PageParts & { changed: boolean; rese
           }
         />
         {props.children}
-        {props.bottom !== false && <Buttons {...props} saving={saving} onCancel={cancel} />}
+        {props.connect ? (
+          <div className="actions form-actions">
+            {props.connect(saving.clear, <Buttons {...props} saving={saving} actions={undefined} className="" onCancel={cancel} />)}
+            {props.actions}
+          </div>
+        ) : (
+          props.bottom !== false && <Buttons {...props} saving={saving} onCancel={cancel} />
+        )}
       </FormHold>
     </form>
   );

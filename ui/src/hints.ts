@@ -295,6 +295,8 @@ export const HINTS: Record<string, string> = {
   // A Title
   "season.no_files": "No files",
   "season.save_first": "Save the change first",
+  "tracker.connect_first": "Connect first",
+  "tracker.pick_first": "Pick an adapter first",
   "season.shadow": "Not in shadow",
   "season.wanted": "Gets missing episodes, and better files for those you have.",
   "choose.save": "Choose, then Save on the page, gets it, replacing any file.",
