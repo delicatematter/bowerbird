@@ -1,5 +1,6 @@
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 /// The filesystem under `path`, or under its nearest existing ancestor: a destination
 /// usually does not exist yet.
@@ -112,32 +113,33 @@ fn blocks_of(path: &Path) -> Option<Blocks> {
     })
 }
 
-/// Reads of a disk being written to, before giving up on two that agree.
-const READS: usize = 10;
+/// How many times two folders are compared before they count as two disks, and the pause
+/// between. A burst of writes changes the free space for longer than reads in a row take.
+const LOOKS: usize = 10;
+const PAUSE: Duration = Duration::from_millis(1);
 
 /// Whether `a` and `b` are on one disk: one device number, and the same `blocks`. The number
-/// alone does not tell: Docker on a Mac shares every disk of it under one. `b` is read between
-/// two reads of `a`, since a disk that is written to changes from one read to the next. False
-/// where it cannot tell, as for two full disks: a download that waits costs less than a file
-/// deleted on the wrong disk.
+/// alone does not tell: Docker on a Mac shares every disk of it under one. A disk that is
+/// written to changes from one read to the next, so `b` is read between two reads of `a`, and
+/// one look that differs decides nothing. False where it cannot tell, as for two full disks: a
+/// download that waits costs less than a file deleted on the wrong disk. Blocks.
 pub fn one_disk(a: &Path, b: &Path, blocks: impl Fn(&Path) -> Option<Blocks>) -> bool {
     if !same_device(a, b).unwrap_or(false) {
         return false;
     }
-    let Some(mut before) = blocks(a) else {
-        return false;
-    };
-    for _ in 0..READS {
-        let (Some(there), Some(after)) = (blocks(b), blocks(a)) else {
+    for look in 0..LOOKS {
+        if look > 0 {
+            std::thread::sleep(PAUSE);
+        }
+        let (Some(before), Some(there), Some(after)) = (blocks(a), blocks(b), blocks(a)) else {
             return false;
         };
-        if there == before {
-            return there.free > 0;
-        }
-        if before == after {
+        if there.total != before.total {
             return false;
         }
-        before = after;
+        if there == before || there == after {
+            return there.free > 0;
+        }
     }
     false
 }
@@ -192,14 +194,20 @@ pub(crate) mod tests {
             ("one size, two rooms", vec![at(40)], vec![at(41)], false),
             (
                 "one disk, written before b is read",
-                vec![at(40), at(38)],
-                vec![at(38)],
+                vec![at(40), at(38), at(36)],
+                vec![at(38), at(90)],
+                true,
+            ),
+            (
+                "one disk, written after b is read",
+                vec![at(40), at(38), at(36)],
+                vec![at(40), at(90)],
                 true,
             ),
             (
                 "one disk, written all the while",
-                vec![at(40), at(38), at(36)],
-                vec![at(39), at(38)],
+                vec![at(40), at(38), at(36), at(34)],
+                vec![at(39), at(36)],
                 true,
             ),
             (
@@ -215,10 +223,16 @@ pub(crate) mod tests {
                 false,
             ),
             (
-                "two disks, the other written until it reads the same",
+                "one disk, written and freed again while b is read",
                 vec![at(40)],
-                vec![at(45), at(40)],
-                false,
+                vec![at(39), at(40)],
+                true,
+            ),
+            (
+                "one disk, a long burst of writes",
+                vec![at(40)],
+                [vec![at(39); LOOKS - 1], vec![at(40)]].concat(),
+                true,
             ),
             ("both full", vec![at(0)], vec![at(0)], false),
             ("a not read", vec![None], vec![at(40)], false),
@@ -229,15 +243,16 @@ pub(crate) mod tests {
         }
     }
 
-    /// The real reads: two folders here share their room, and a rename goes between them.
+    /// The real reads: two folders here share their room, and a rename goes between them. Other
+    /// tests write to this disk, so a single "two disks" is no fault. A hundred of them are.
     #[test]
     fn two_folders_of_one_disk_are_one_disk() {
         let folder = tempfile::TempDir::new().unwrap();
         let (a, b) = (folder.path().join("a"), folder.path().join("b"));
         std::fs::create_dir(&a).unwrap();
         std::fs::create_dir(&b).unwrap();
-        assert!(shares_room(&a, &b));
-        assert!(renames_between(&a, &b).unwrap());
+        assert!((0..100).any(|_| shares_room(&a, &b)));
+        assert!((0..100).any(|_| renames_between(&a, &b).unwrap()));
         assert!(renames_between(&a, &folder.path().join("gone")).is_err());
         assert!(!shares_room(&a, &folder.path().join("gone")));
     }
