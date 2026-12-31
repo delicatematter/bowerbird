@@ -168,8 +168,10 @@ impl Lib {
             .unwrap()
     }
 
-    /// A live 720p media file row of `part` at `path` in `media_path`; the file is the test's.
+    /// A live 720p media file row of `part` at `path` in `media_path`, with the size of the file
+    /// there; the file is the test's.
     async fn row(&self, media_path: &str, path: &str, part: &PartId) -> MediaFileId {
+        let bytes = std::fs::metadata(self.path(media_path).join(path)).map_or(4, |m| m.len());
         let (media_path, path, part) = (media_path.to_owned(), path.to_owned(), part.clone());
         self.store
             .call(move |c| {
@@ -178,7 +180,7 @@ impl Lib {
                     &part,
                     &media_path,
                     &path,
-                    4,
+                    bytes,
                     r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
                 )
             })
@@ -670,8 +672,7 @@ async fn a_media_path_reached_through_a_symlink_is_upgraded_in_place() {
         },
         false,
     );
-    let (title, _) = lib.dune_recorded_at(OLD_PATH).await;
-    lib.write(&format!("pool/films/{OLD_PATH}"), OLD);
+    let (title, _) = lib.dune_at(OLD_PATH).await;
 
     let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
@@ -1667,6 +1668,139 @@ async fn a_file_put_at_the_destination_after_the_check_is_kept() {
             left.iter().all(|(path, _)| !path.contains(".bowerbird-")),
             "{left:?}"
         );
+    }
+}
+
+/// The real Placer, while a person writes [`THEIRS`] to `at` during the copy, over the bytes of
+/// a file there. With `scans`, a Library scan ends before the new file is in place.
+struct PersonWrites {
+    at: PathBuf,
+    scans: bool,
+    engine: OnceLock<Engine>,
+}
+
+const THEIRS: &[u8] = b"the person's own 2160p film, put there while Bowerbird placed another";
+
+impl Placer for PersonWrites {
+    fn place(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let placing = FilePlacer.place(source, destination, job, methods, retire);
+        Box::pin(async move {
+            std::fs::create_dir_all(self.at.parent().unwrap()).unwrap();
+            std::fs::write(&self.at, THEIRS).unwrap();
+            if self.scans {
+                let engine = self.engine.get().unwrap();
+                engine.scan_library().await.unwrap().unwrap();
+            }
+            placing.await
+        })
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+}
+
+/// A person's file that the new one was never judged against stays, whatever name it has: one
+/// a scan takes in during the copy, and a held one rewritten in place, before or during it.
+#[tokio::test]
+async fn an_upgrade_keeps_a_file_it_was_not_judged_against() {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Written {
+        Before,
+        /// And the disk does not confirm the new file.
+        BeforeUnconfirmed,
+        During,
+        DuringThenScanned,
+    }
+    use Written::{Before, BeforeUnconfirmed, During, DuringThenScanned};
+    use std::os::unix::fs::PermissionsExt;
+    const REMUX: &str = "Dune (2021)/Dune (2021) [Remux-2160p].mkv";
+    for (held, theirs, written) in [
+        (None, REMUX, DuringThenScanned),
+        (Some(OLD_PATH), OLD_PATH, Before),
+        (Some(OLD_PATH), OLD_PATH, BeforeUnconfirmed),
+        (Some(OLD_PATH), OLD_PATH, During),
+        (Some(OLD_PATH), OLD_PATH, DuringThenScanned),
+        (Some(NEW_PATH), NEW_PATH, Before),
+        (Some(NEW_PATH), NEW_PATH, During),
+        (Some(NEW_PATH), NEW_PATH, DuringThenScanned),
+    ] {
+        let case = format!("held {held:?}, theirs {theirs}, written {written:?}");
+        let before = matches!(written, Before | BeforeUnconfirmed);
+        let writes = Mutex::new(None);
+        let lib = lib_with(
+            |_| Vec::new(),
+            false,
+            |dir| {
+                if before {
+                    return Arc::new(FilePlacer);
+                }
+                let person = Arc::new(PersonWrites {
+                    at: dir.join("films").join(theirs),
+                    scans: written == DuringThenScanned,
+                    engine: OnceLock::new(),
+                });
+                *writes.lock().unwrap() = Some(Arc::clone(&person));
+                person
+            },
+        );
+        if let Some(person) = writes.lock().unwrap().take() {
+            person.engine.set(lib.engine.clone()).ok().unwrap();
+        }
+        let title = if let Some(held) = held {
+            lib.dune_at(held).await.0
+        } else {
+            let (title, part) = lib.film("Dune", 2021).await;
+            lib.set_missing(&part).await;
+            lib.write("downloads/dune.mkv", NEW);
+            title
+        };
+        if before {
+            lib.write(&format!("films/{theirs}"), THEIRS);
+        }
+        let folder = lib.path("films/Dune (2021)");
+        let mode =
+            |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+        if written == BeforeUnconfirmed {
+            mode(0o300);
+        }
+
+        let (mut job, mut steps) = lib.upgrade_dune(&title).await;
+        // After a scan during the copy, the next round ends the Job.
+        if job.state == JobState::Running {
+            lib.engine.tick().await.unwrap();
+            (job, steps) = lib.world.job(&lib.engine, &job).await;
+        }
+        if written == BeforeUnconfirmed {
+            mode(0o755);
+        }
+        assert_eq!(lib.film_bytes(theirs), THEIRS, "{case}: {steps:#?}");
+        let same_name = theirs == NEW_PATH;
+        let state = if same_name {
+            assert!(guard_step(&steps).is_some(), "{case}: {steps:#?}");
+            JobState::Failed
+        } else {
+            assert!(lib.exists(NEW_PATH), "{case}: {steps:#?}");
+            assert_eq!(lib.film_bytes(NEW_PATH), NEW, "{case}");
+            JobState::Succeeded
+        };
+        assert_eq!(job.state, state, "{case}: {steps:#?}");
+        // One file is the film's, and the other is listed beside it.
+        let beside: &[&str] = if same_name { &[] } else { &[theirs] };
+        for scanned in [false, true] {
+            if scanned {
+                assert_eq!(extras(&lib.scan().await), beside, "{case}");
+            }
+            let live = lib.live().await;
+            assert_eq!(live, [format!("films:{NEW_PATH}")], "{case}: {scanned}");
+        }
     }
 }
 

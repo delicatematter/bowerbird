@@ -18,7 +18,7 @@ use bowerbird_core::{
 use bowerbird_core::{DecidedBy, FileComparison, Library};
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
-use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
+use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::{file_warnings, in_flight};
 use bowerbird_profiles::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
@@ -938,6 +938,8 @@ pub(crate) struct Transition {
     pub placed_in: Option<PathBuf>,
     /// The Parts with a new file the disk did not confirm, each with why: their old files stay.
     pub unconfirmed: BTreeMap<PartId, String>,
+    /// The held files `media_files` were judged against: no other is deleted for them.
+    pub judged: JudgedFiles,
     /// Recorded with the rest; also forgets the Job's Download, so the next Fetch adds
     /// another.
     pub refused: Option<NewRefusal>,
@@ -1743,18 +1745,29 @@ fn apply_transition(
             record.replaced.push(id.clone());
         }
         for old in going {
-            let clearance = match &guard {
+            let mut clearance = match &guard {
                 Some(guard) => guard::clear(transaction, guard, &old.id, &old.part_id, &ids)?,
                 None => {
                     Clearance::Refused(format!("{}: its media path changed meanwhile", old.path))
                 }
             };
-            let clearance = match (clearance, transition.unconfirmed.get(&file.part_id)) {
-                (Clearance::Delete(_), Some(why)) => {
-                    Clearance::Refused(format!("{}: {why}", old.path))
+            // `Keep` is asked too: a double episode's file stays for the first episode, and goes
+            // with the second.
+            if let Some(guard) = &guard
+                && !matches!(clearance, Clearance::Refused(_))
+                && guard.there_beside(&old, &transition.media_files)
+            {
+                // Taken in or rewritten since the new file was judged: it stays, listed beside it
+                // for a person to choose, as a second copy is. Left live, the next upgrade would
+                // delete it.
+                if !transition.judged.holds(guard, &old) {
+                    media_file::let_go(transaction, &old)?;
+                    continue;
                 }
-                (clearance, _) => clearance,
-            };
+                if let Some(why) = transition.unconfirmed.get(&file.part_id) {
+                    clearance = Clearance::Refused(format!("{}: {why}", old.path));
+                }
+            }
             match clearance {
                 Clearance::Delete(cleared) => retired.push(cleared),
                 Clearance::Keep => {}
@@ -3685,6 +3698,7 @@ mod tests {
             retire: false,
             placed_in: None,
             unconfirmed: BTreeMap::new(),
+            judged: JudgedFiles::default(),
             refused: None,
             let_go: false,
             collect: None,

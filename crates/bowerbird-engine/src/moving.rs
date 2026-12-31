@@ -15,7 +15,7 @@ use bowerbird_core::{
     ErrorKind, Event, Library, LibraryPath, LoggedEvent, NO_SAFE_MOVE, OperationError, Title,
     confined, date, words,
 };
-use bowerbird_library::guard::{self, Clearance, Guard, Identity};
+use bowerbird_library::guard::{self, Clearance, Guard, Identity, Version};
 use bowerbird_library::{in_flight, media_file, media_path_choice, media_path_storage};
 use bowerbird_wants::want::{self, Commit, TitleMediaPaths};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -152,8 +152,8 @@ pub(crate) fn is_move_folder_name(name: &std::ffi::OsStr) -> bool {
 
 pub(crate) struct Planned {
     pub(crate) output: TitleMoveOutput,
-    /// Each of `output.files`' identity, in its order.
-    identities: Vec<Identity>,
+    /// Each of `output.files` as the walk found it, in its order.
+    versions: Vec<Version>,
     /// The files of `output.files` the store holds a row of.
     recorded: HashSet<LibraryPath>,
 }
@@ -397,7 +397,7 @@ impl Engine {
             let recorded = moved.clone();
             logged = self.with_guard(move |c, _| record(c, &recorded)).await?;
             kept = match unconfirmed {
-                None => self.delete_old(&moved, file.identity).await?,
+                None => self.delete_old(&moved, file.version()).await?,
                 why => why,
             };
         }
@@ -571,15 +571,11 @@ impl Engine {
 
     /// After the copy is confirmed and recorded: deletes the old file if the Guard clears it.
     /// What stays is said, never an error.
-    async fn delete_old(
-        &self,
-        moved: &Moved,
-        identity: Identity,
-    ) -> Result<Option<String>, String> {
+    async fn delete_old(&self, moved: &Moved, copied: Version) -> Result<Option<String>, String> {
         let moved = moved.clone();
         self.with_guard(move |c, guard| {
             Ok(
-                match guard::clear_copied(c, guard, &moved.from, &moved.path, identity)? {
+                match guard::clear_copied(c, guard, &moved.from, &moved.path, copied)? {
                     Clearance::Delete(file) => guard::delete(&file)
                         .err()
                         .map(|error| format!("{}: {error}", file.path().display())),
@@ -713,7 +709,7 @@ impl Engine {
                 output.refused.splice(0..0, busy);
                 return Ok(Planned {
                     output: *output,
-                    identities: Vec::new(),
+                    versions: Vec::new(),
                     recorded: HashSet::new(),
                 });
             }
@@ -763,7 +759,7 @@ impl Engine {
         .await
         .map_err(|_| OperationError::new(ErrorKind::Internal, "reading the folder panicked"))?;
         let mut files = Vec::new();
-        let mut identities = Vec::new();
+        let mut versions = Vec::new();
         let mut copies = false;
         let mut free_bytes = None;
         let folder = &folder;
@@ -802,8 +798,8 @@ impl Engine {
                         reason: format!("Media path {to} already holds {}", paths.join(", ")),
                     });
                 }
-                for (file, identity) in walked {
-                    identities.push(identity);
+                for (file, version) in walked {
+                    versions.push(version);
                     files.push(MoveFile {
                         method: if copies {
                             MoveMethod::Copy
@@ -859,7 +855,7 @@ impl Engine {
                 applied: false,
                 task_ids: Vec::new(),
             },
-            identities,
+            versions,
             recorded,
         })
     }
@@ -874,7 +870,7 @@ pub(crate) fn move_tasks(
 ) -> Result<(TitleMoveOutput, Vec<TaskRecord>), OperationError> {
     let Planned {
         mut output,
-        identities,
+        versions,
         recorded,
     } = planned;
     if shown.is_some_and(|shown| shown != output.files) {
@@ -892,19 +888,20 @@ pub(crate) fn move_tasks(
         title_id: Some(output.title.id.clone()),
         fields: serde_json::Map::from_iter([("media_path_id".into(), output.to.as_str().into())]),
     };
-    let mut order: Vec<(&MoveFile, Identity)> = output.files.iter().zip(identities).collect();
+    let mut order: Vec<(&MoveFile, Version)> = output.files.iter().zip(versions).collect();
     // The Title is listed where its recorded files are: those go last, so it is listed
     // under `to` once the rest have moved. A stable sort keeps path order within each.
     order.sort_by_key(|(file, _)| recorded.contains(&file.path));
     let tasks = order
         .into_iter()
-        .map(|(file, identity)| {
+        .map(|(file, version)| {
             let mut task = TaskRecord::new(change.clone(), by);
             task.file = Some(TaskFile {
                 path: file.path.clone(),
                 media_path_id: output.from.clone(),
-                bytes: file.bytes,
-                identity,
+                bytes: version.bytes,
+                identity: version.identity,
+                modified: version.modified,
                 method: file.method,
                 placed: None,
             });
@@ -1051,10 +1048,7 @@ fn find(
     let source = guard::path_of(guard, from, path)?;
     let metadata =
         std::fs::symlink_metadata(&source).map_err(|error| format!("{path}: {error}"))?;
-    if !metadata.is_file()
-        || Identity::from(&metadata) != file.identity
-        || metadata.len() != file.bytes
-    {
+    if !metadata.is_file() || !file.version().is(&metadata) {
         return Err(format!(
             "{}: {path} changed since it was queued",
             MoveRefused::Changed
@@ -1334,12 +1328,12 @@ fn read_for_move(
 }
 
 /// Every regular file with a UTF-8 name under `dir`, the folder `folder` of its Media path, by
-/// path, each with its identity. Anything else stays at `from`, and so does its folder.
+/// path, each as it is now. Anything else stays at `from`, and so does its folder.
 fn walk(
     dir: &Path,
     folder: &LibraryPath,
     seeding: &HashSet<LibraryPath>,
-) -> io::Result<Vec<(MoveFile, Identity)>> {
+) -> io::Result<Vec<(MoveFile, Version)>> {
     let mut found = Vec::new();
     let mut folders = vec![(dir.to_path_buf(), folder.as_str().to_owned())];
     while let Some((at, relative)) = folders.pop() {
@@ -1362,7 +1356,7 @@ fn walk(
                         bytes: metadata.len(),
                         method: MoveMethod::Rename,
                     },
-                    Identity::of(&entry.path())?,
+                    Version::from(&metadata),
                 ));
             }
         }
@@ -1779,25 +1773,43 @@ mod tests {
         );
     }
 
+    /// The old file goes, for a Task queued before `modified` was kept too. One rewritten in place
+    /// since, here to the same size, was never copied: it stays.
     #[tokio::test]
-    async fn a_start_after_a_copy_was_renamed_into_place_deletes_the_old_file() {
-        let crashed = crashed(MoveMethod::Copy).await;
-        std::fs::create_dir_all(crashed.path(&format!("archive/{FOLDER}"))).unwrap();
-        std::fs::copy(
-            crashed.path(&format!("films/{FILM}")),
-            crashed.path(&format!("archive/{FILM}")),
-        )
-        .unwrap();
-        crashed.placing(&format!("archive/{FILM}")).await;
+    async fn a_start_after_a_copy_was_renamed_into_place_deletes_only_the_file_copied() {
+        for (older_task, rewritten) in [(false, false), (true, false), (false, true)] {
+            let case = format!("older task {older_task}, rewritten {rewritten}");
+            let crashed = crashed(MoveMethod::Copy).await;
+            let old = crashed.path(&format!("films/{FILM}"));
+            let copy = crashed.path(&format!("archive/{FILM}"));
+            std::fs::create_dir_all(crashed.path(&format!("archive/{FOLDER}"))).unwrap();
+            std::fs::copy(&old, &copy).unwrap();
+            crashed.placing(&format!("archive/{FILM}")).await;
+            if older_task {
+                let forget = "UPDATE task SET body = json_remove(body, '$.file.modified')";
+                (crashed.store.call(move |c| Ok(c.execute(forget, [])?)))
+                    .await
+                    .unwrap();
+            }
+            if rewritten {
+                std::fs::write(&old, b"new film").unwrap();
+                let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+                (File::options().write(true).open(&old).unwrap())
+                    .set_modified(later)
+                    .unwrap();
+            }
 
-        let (state, files) = crashed.started().await;
-        assert_eq!(state, "done");
-        assert_eq!(files, [format!("archive:{FILM}")]);
-        assert!(!crashed.path(&format!("films/{FOLDER}")).exists());
-        assert_eq!(
-            std::fs::read(crashed.path(&format!("archive/{FILM}"))).unwrap(),
-            b"the film"
-        );
+            let (state, files) = crashed.started().await;
+            assert_eq!(state, "done", "{case}");
+            assert_eq!(files, [format!("archive:{FILM}")], "{case}");
+            assert_eq!(std::fs::read(&copy).unwrap(), b"the film", "{case}");
+            if rewritten {
+                assert_eq!(std::fs::read(&old).unwrap(), b"new film", "{case}");
+            } else {
+                let folder = crashed.path(&format!("films/{FOLDER}"));
+                assert!(!folder.exists(), "{case}");
+            }
+        }
     }
 
     /// The power went before the disk confirmed the copy's new name, so the copy is back in its

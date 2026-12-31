@@ -1080,8 +1080,8 @@ impl ContainerReader for FakeContainerReader {
     }
 }
 
-/// Places an empty file at each destination that holds none, so the Guard sees a Media path
-/// that holds what it records, and replaces nothing. Remembers the destinations and reports a
+/// Puts a file of zeros at each destination, as long as it reports, so the Guard sees the file a
+/// Media path records. Remembers the destinations and reports a
 /// `copy` of the bytes [`FakePlacer::report`] set, 0 until then.
 #[derive(Debug, Default)]
 pub struct FakePlacer {
@@ -1145,18 +1145,15 @@ impl Placer for FakePlacer {
         _: Option<crate::plugin::Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let path = destination.as_path();
+        let bytes = *lock(&self.bytes);
         let written = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| {
-                match std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(path)
-                {
-                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-                    opened => opened.map(drop),
-                }
+                (std::fs::OpenOptions::new().write(true).create(true))
+                    .truncate(false)
+                    .open(path)?
+                    .set_len(bytes)
             });
         if let Err(error) = written {
             let error = OperationError::new(crate::ErrorKind::Internal, error.to_string());
@@ -1166,7 +1163,7 @@ impl Placer for FakePlacer {
         future::ready(Ok(Placed {
             method: PlacementMethod::Copy,
             placed_as: PlacedAs::Copy,
-            bytes: *lock(&self.bytes),
+            bytes,
             fell_back: Vec::new(),
         }))
         .boxed()

@@ -666,7 +666,7 @@ pub fn hold(
     bytes: u64,
     quality: &str,
 ) -> Result<MediaFileId, StoreError> {
-    on_disk(connection, media_path, path);
+    on_disk(connection, media_path, path, bytes);
     recorded(connection, part_id, media_path, path, bytes, quality)
 }
 
@@ -693,14 +693,15 @@ pub fn recorded(
     )
 }
 
-/// Writes an empty file at `path` in the World's folder `media_path`, unless one is there: a
+/// Writes `bytes` zeros at `path` in the World's folder `media_path`, unless a file is there: a
 /// Media path with none of its recorded files on disk is not loaded.
-pub fn on_disk(connection: &rusqlite::Connection, media_path: &str, path: &str) {
+pub fn on_disk(connection: &rusqlite::Connection, media_path: &str, path: &str, bytes: u64) {
     let store = Path::new(connection.path().unwrap());
     let file = store.parent().unwrap().join(media_path).join(path);
     if !file.exists() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, b"").unwrap();
+        let file = std::fs::File::create(file).unwrap();
+        file.set_len(bytes).unwrap();
     }
 }
 
