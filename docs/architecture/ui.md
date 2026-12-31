@@ -257,8 +257,8 @@ The search is never narrower than its placeholder. A long account name gives way
 **Because:** in a stacked cell loose text is a flex item, so the gap doubled around each dot and a line could start with one.
 
 ### A long list loads as you scroll
-**Chose:** `MoreOnScroll` at the end of every list read a page at a time. It reads the next page 800 px before the end comes into view. A list with another below it sits in a `ScrollBox`, 60vh tall, and grows only as that box scrolls.
-**Over:** Previous and Next; a Show more button; two lists that both grow with the page.
+**Chose:** `MoreOnScroll` at the end of every list read a page at a time. It reads the next page 800 px before the end comes into view. Of two long lists, a menu shows one at a time (`useListMenu`). Import's lists to match are short, and each sits in a `ScrollBox`, 60vh tall, that loads more as it scrolls.
+**Over:** Previous and Next; a Show more button; two long lists one below the other.
 **Because:** nothing has to be pressed. If the upper list grew with the page, the lower one could never be reached.
 
 ## Color off

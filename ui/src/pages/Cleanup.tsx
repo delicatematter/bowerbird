@@ -1,12 +1,12 @@
 // Activity > Cleanup: what automations marked, with its approval and Keep, and what was deleted.
+import type { ReactNode } from "react";
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
 import { Empty, ErrorBox, KindMark, Loading, useLoad } from "../common";
 import { type LiveMessage, useNow } from "../live";
 import { Help } from "../help";
-import { ListHead } from "../page-head";
-import { MoreOnScroll, ScrollBox, usePagedList } from "../paged-list";
+import { FilterBar, MoreOnScroll, useListMenu, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { TableRow } from "../table-row";
 import type { CleanupListOutput, EventListOutput, LimitUsed, LoggedEvent, Pending, Title } from "../types";
@@ -37,90 +37,89 @@ const DONE: CleanedUp["name"][] = ["title.cleaned_up", "season.cleaned_up"];
 const isDone = (event: LoggedEvent): event is CleanedUp => (DONE as string[]).includes(event.name);
 
 export function Cleanup() {
-  const pending = usePagedList<Pending, CleanupListOutput>({
+  const [shown, menu] = useListMenu("Cleanup", [
+    { label: "Pending", value: "pending" },
+    { label: "Cleaned up", value: "done" },
+  ]);
+  return shown === "pending" ? <PendingList menu={menu} /> : <DoneList menu={menu} />;
+}
+
+function PendingList({ menu }: { menu: ReactNode }) {
+  const { items, last, error, scroll } = usePagedList<Pending, CleanupListOutput>({
     key: "cleanup",
     read: (offset, limit) => call<CleanupListOutput>("cleanup_list", { offset, limit }),
     rereadOn: cleanupChanged,
     idOf: ({ title, season }) => `${title.id} ${season ?? ""}`,
     page: 40,
   });
-  const done = usePagedList<LoggedEvent, EventListOutput>({
+  return (
+    <>
+      <FilterBar>
+        {menu}
+        <Help tip="cleanup.pending" about="Pending" />
+      </FilterBar>
+      {!items && (error ? <ErrorBox error={error} /> : <Loading />)}
+      {items?.length === 0 && <Empty title="Nothing marked for cleanup" />}
+      {items && items.length > 0 && (
+        <ColumnTable columns={COLUMNS} className="stack">
+          <thead>
+            <TableRow rowStyle="head">
+              <th>Title</th>
+              <th>Size</th>
+              <Th tip="cleanup.added">Added</Th>
+              <th>Marked for cleanup</th>
+              <Th tip="cleanup.keep">Deletion</Th>
+              <th />
+            </TableRow>
+          </thead>
+          <tbody>
+            {items.map((one) => (
+              <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} limit={last?.limit ?? null} />
+            ))}
+          </tbody>
+        </ColumnTable>
+      )}
+      <MoreOnScroll list={scroll} />
+    </>
+  );
+}
+
+function DoneList({ menu }: { menu: ReactNode }) {
+  const { items, error, scroll } = usePagedList<LoggedEvent, EventListOutput>({
     key: "cleaned-up",
     read: (offset, limit) => call<EventListOutput>("event_list", { names: DONE, offset, limit }),
     rereadOn: (change) => change.kind === "event" && isDone(change.event),
     idOf: ({ id }) => id,
     page: 40,
   });
-  const error = pending.error ?? done.error;
-  if (!pending.items || !done.items) return error ? <ErrorBox error={error} /> : <Loading />;
   // One whose every file stayed deleted nothing.
-  const cleaned = done.items.filter(isDone).filter(({ files }) => files.length > 0);
-  if (pending.items.length === 0 && cleaned.length === 0) return <Empty title="Nothing marked for cleanup" />;
-  const table = (
-    <ColumnTable columns={COLUMNS} className="stack">
-      <thead>
-        <TableRow rowStyle="head">
-          <th>Title</th>
-          <th>Size</th>
-          <Th tip="cleanup.added">Added</Th>
-          <th>Marked for cleanup</th>
-          <Th tip="cleanup.keep">Deletion</Th>
-          <th />
-        </TableRow>
-      </thead>
-      <tbody>
-        {pending.items.map((one) => (
-          <Row key={`${one.title.id} ${one.season ?? ""}`} one={one} limit={pending.last?.limit ?? null} />
-        ))}
-      </tbody>
-    </ColumnTable>
-  );
+  const cleaned = items?.filter(isDone).filter(({ files }) => files.length > 0) ?? [];
   return (
     <>
-      <ListHead
-        title={
-          <>
-            Pending <Help tip="cleanup.pending" about="Pending" />
-          </>
-        }
-      />
-      {pending.items.length === 0 ? (
-        <Empty title="Nothing marked for cleanup" />
-      ) : cleaned.length > 0 ? (
-        <ScrollBox list={pending.scroll}>{table}</ScrollBox>
-      ) : (
-        <>
-          {table}
-          <MoreOnScroll list={pending.scroll} />
-        </>
-      )}
+      <FilterBar>
+        {menu}
+        <Help tip="cleanup.done" about="Cleaned up" />
+      </FilterBar>
+      {!items && (error ? <ErrorBox error={error} /> : <Loading />)}
+      {items && cleaned.length === 0 && scroll.left === 0 && <Empty title="Nothing cleaned up" />}
       {cleaned.length > 0 && (
-        <>
-          <ListHead
-            title={
-              <>
-                Cleaned up <Help tip="cleanup.done" about="Cleaned up" />
-              </>
-            }
-          />
-          <ColumnTable columns={DONE_COLUMNS} className="stack">
-            <thead>
-              <TableRow rowStyle="head">
-                <th>Title</th>
-                <th>Size</th>
-                <th>Deleted</th>
-                <th>Reason</th>
-              </TableRow>
-            </thead>
-            <tbody>
-              {cleaned.map((event) => (
-                <DoneRow key={event.id} event={event} />
-              ))}
-            </tbody>
-          </ColumnTable>
-          <MoreOnScroll list={done.scroll} />
-        </>
+        <ColumnTable columns={DONE_COLUMNS} className="stack">
+          <thead>
+            <TableRow rowStyle="head">
+              <th>Title</th>
+              <th>Size</th>
+              <th>Deleted</th>
+              <th>Reason</th>
+            </TableRow>
+          </thead>
+          <tbody>
+            {cleaned.map((event) => (
+              <DoneRow key={event.id} event={event} />
+            ))}
+          </tbody>
+        </ColumnTable>
       )}
+      <MoreOnScroll list={scroll} />
     </>
   );
 }

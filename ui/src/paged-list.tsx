@@ -5,6 +5,7 @@ import { remember, remembered, rereader, toOperationError } from "./common";
 import { FieldError } from "./fields";
 import type { LiveMessage } from "./live";
 import { onChange } from "./live";
+import { redirect, useLocation } from "./router";
 
 /** One page of a list operation's answer. */
 export type Paged<T> = { items: T[]; total: number };
@@ -323,6 +324,19 @@ export function Choice<V extends string>(props: {
       ))}
     </select>
   );
+}
+
+/** The page's two long lists, one at a time (rule 35): the one shown, and the menu that picks it. The address holds the choice (rule 11), but for the first. */
+export function useListMenu<V extends string>(label: string, lists: [{ label: string; value: V }, ...{ label: string; value: V }[]]): [V, ReactNode] {
+  const { path, query } = useLocation();
+  const shown = (lists.find(({ value }) => value === query.get("list")) ?? lists[0]).value;
+  const show = (value: V) => {
+    const next = new URLSearchParams(query);
+    if (value === lists[0].value) next.delete("list");
+    else next.set("list", value);
+    redirect(`${path}?${next}`);
+  };
+  return [shown, <Choice key="menu" label={label} value={shown} options={lists} onChange={show} />];
 }
 
 /** Every list's toolbar (rule 33): the name and the sort, then Filters, which opens a second row of the other filters. The page's address holds whether it is open (rule 11). */

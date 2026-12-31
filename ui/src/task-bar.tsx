@@ -5,9 +5,8 @@ import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { ColumnTable, type Columns } from "./columns";
 import { Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, When, Why } from "./common";
-import { MoreOnScroll, ScrollBox, usePagedList } from "./paged-list";
+import { FilterBar, MoreOnScroll, useListMenu, usePagedList } from "./paged-list";
 import { configApplied, type LiveMessage, useNow } from "./live";
-import { ListHead } from "./page-head";
 import { Progress } from "./progress";
 import { Link, useLocation } from "./router";
 import { useScanProgress } from "./scan";
@@ -94,87 +93,116 @@ function TaskMenu() {
   );
 }
 
-/** Activity's Tasks tab: the Tasks in progress, those that wait by the day they start, and the ended ones. */
+/** Activity's Tasks tab: the queue, or the ended Tasks. */
 export function Tasks() {
-  const queued = useTasks("waiting");
-  const ended = useTasks("ended");
-  const error = queued.error ?? ended.error;
-  if (!queued.items || !ended.items) return error ? <ErrorBox error={error} /> : <Loading />;
-  const running = queued.last?.running ?? [];
-  const waiting = queued.last?.waiting;
+  const [shown, menu] = useListMenu("Tasks", [
+    { label: "Queue", value: "queue" },
+    { label: "Ended", value: "ended" },
+  ]);
+  return shown === "queue" ? <Queue menu={menu} /> : <Ended menu={menu} />;
+}
+
+/** The Tasks in progress, then those that wait by the day they start. */
+function Queue({ menu }: { menu: ReactNode }) {
+  const { items, last, error, scroll } = useTasks("waiting");
+  const running = last?.running ?? [];
   return (
     <>
+      <FilterBar>
+        {menu}
+        {last?.waiting && items && items.length > 0 && <WaitingLine waiting={last.waiting} />}
+      </FilterBar>
       {error && <ErrorBox error={error} />}
-      {running.length + queued.items.length + ended.items.length === 0 && <Empty title="No tasks" />}
-      {running.length > 0 && <Section title="In progress" tasks={running} />}
-      {waiting && queued.items.length > 0 && (
-        <>
-          <WaitingHead waiting={waiting} />
-          {/* In its box before any has ended too, so the first that ends moves no row (rule 34). */}
-          <ScrollBox list={queued.scroll}>
-            <WaitingDays tasks={queued.items} />
-          </ScrollBox>
-        </>
-      )}
-      {ended.items.length > 0 && <Section title="Ended" tasks={ended.items} />}
-      <MoreOnScroll list={ended.scroll} />
+      {!items && !error && <Loading />}
+      {items && running.length + items.length === 0 && <Empty title="No tasks" />}
+      <div className="task-days">
+        {running.length > 0 && <RunningTasks tasks={running} />}
+        {items && <WaitingDays tasks={items} under={running.length > 0} />}
+      </div>
+      <MoreOnScroll list={scroll} />
     </>
   );
 }
 
-function Section({ title, tasks }: { title: string; tasks: Task[] }) {
+function Ended({ menu }: { menu: ReactNode }) {
+  const { items, error, scroll } = useTasks("ended");
   return (
     <>
-      <ListHead title={title} />
-      <TaskTable columns={QUEUE_COLUMNS} tasks={tasks} />
+      <FilterBar>{menu}</FilterBar>
+      {error && <ErrorBox error={error} />}
+      {!items && !error && <Loading />}
+      {items && (items.length === 0 ? <Empty title="No ended tasks" /> : <TaskTable columns={QUEUE_COLUMNS} tasks={items} />)}
+      <MoreOnScroll list={scroll} />
     </>
   );
 }
 
-function WaitingHead({ waiting }: { waiting: TasksWaiting }) {
+/** What waits, and Cancel all at the line's end. */
+function WaitingLine({ waiting }: { waiting: TasksWaiting }) {
   const { titles, untitled, last, kinds } = waiting;
-  const parts: ReactNode[] = [titles > 0 && countOf(titles, "title"), ...untitledWords(untitled), last != null && <>last <When at={last} due /></>].filter(Boolean);
+  const [first, ...rest]: ReactNode[] = [titles > 0 && countOf(titles, "title"), ...untitledWords(untitled), last != null && <>last <When at={last} due /></>].filter(Boolean);
   return (
     <>
-      <ListHead
-        title={<>Waiting <span className="muted"><Joined parts={parts} /></span></>}
-        add={
-          <ButtonSecondary
-            confirm={{ title: cancelAllWords(waiting), text: kinds.includes("title.lookup") && "Look-ups start again in a day", action: "Cancel all", doing: CANCELING_LABEL, cancel: KEEP_LABEL }}
-            onClick={() => call("task_cancel", { all: true })}
-          >
-            Cancel all
-          </ButtonSecondary>
-        }
-      />
+      <span className="tone-info type-control">
+        <Joined parts={[<>Waiting: {first}</>, ...rest]} />
+      </span>
+      <div className="head-actions">
+        <ButtonSecondary
+          confirm={{ title: cancelAllWords(waiting), text: kinds.includes("title.lookup") && "Look-ups start again in a day", action: "Cancel all", doing: CANCELING_LABEL, cancel: KEEP_LABEL }}
+          onClick={() => call("task_cancel", { all: true })}
+        >
+          Cancel all
+        </ButtonSecondary>
+      </div>
     </>
   );
 }
 
-/** One table for each day, its day as the first column's head. */
-function WaitingDays({ tasks }: { tasks: Task[] }) {
-  const now = useNow();
+function RunningTasks({ tasks }: { tasks: Task[] }) {
   return (
-    <div className="task-days">
-      {byDay(tasks, now).map(({ day, tasks }, index) => (
-        <ColumnTable key={day} columns={QUEUE_COLUMNS} className="task-list stack">
-          <thead>
-            <TableRow rowStyle="head">
-              <th>{day}</th>
-              <th>{index === 0 && "Change"}</th>
-              <th>{index === 0 && "Starts"}</th>
-              <th />
-            </TableRow>
-          </thead>
-          <tbody>
-            {tasks.map((task) => (
-              <WaitingRow key={task.id} task={task} now={now} />
-            ))}
-          </tbody>
-        </ColumnTable>
-      ))}
-    </div>
+    <ColumnTable columns={QUEUE_COLUMNS} className="task-list stack">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>In progress</th>
+          <th>Change</th>
+          <th>State</th>
+          <th />
+        </TableRow>
+      </thead>
+      <tbody>
+        {tasks.map((task) => (
+          <TableRow key={task.id} rowStyle="plain" opens={titleOf(task) !== undefined}>
+            <TaskName task={task} />
+            <TaskChange task={task} />
+            <td data-label="State">{stateOf(task)}</td>
+            <td />
+          </TableRow>
+        ))}
+      </tbody>
+    </ColumnTable>
   );
+}
+
+/** One table for each day, its day as the first column's head. `under` the Tasks in progress, whose table names Change. */
+function WaitingDays({ tasks, under }: { tasks: Task[]; under: boolean }) {
+  const now = useNow();
+  return byDay(tasks, now).map(({ day, tasks }, index) => (
+    <ColumnTable key={day} columns={QUEUE_COLUMNS} className="task-list stack">
+      <thead>
+        <TableRow rowStyle="head">
+          <th>{day}</th>
+          <th>{index === 0 && !under && "Change"}</th>
+          <th>{index === 0 && "Starts"}</th>
+          <th />
+        </TableRow>
+      </thead>
+      <tbody>
+        {tasks.map((task) => (
+          <WaitingRow key={task.id} task={task} now={now} />
+        ))}
+      </tbody>
+    </ColumnTable>
+  ));
 }
 
 const HOUR = 3_600_000;
@@ -226,7 +254,7 @@ function WaitingRow({ task, now }: { task: Task; now: number }) {
 
 /** What it works on; its change; its state; when it last moved. */
 const TASK_COLUMNS: Columns = { name: "tasks", widths: [null, "20%", "264px", "126px"] };
-/** Activity's: the last column holds When, or Run now and Cancel, so its sections line up. */
+/** Activity's: the last column holds When, or Run now and Cancel, so its tables line up. */
 const QUEUE_COLUMNS: Columns = { name: "queue", widths: [null, "18%", "200px", "250px"] };
 
 function TaskTable({ columns, dim, tasks }: { columns: Columns; dim?: boolean; tasks: Task[] }) {
