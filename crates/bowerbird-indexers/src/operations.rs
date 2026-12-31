@@ -148,7 +148,7 @@ pub struct ListedTracker {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused_until: Option<String>,
     /// The rule Bowerbird follows: its own, else unmanaged.
-    pub seeding: SeedingRule,
+    pub remove_seeded: SeedingRule,
 }
 
 /// A daily quota as it stands today.
@@ -211,7 +211,7 @@ impl Operation for TrackerList {
                 quota,
                 standing: Standing::from(&detail),
                 sign_in_hold,
-                seeding: item.seeding_rule(),
+                remove_seeded: item.seeding_rule(),
             });
         }
         let left_out = (self.indexers.store())

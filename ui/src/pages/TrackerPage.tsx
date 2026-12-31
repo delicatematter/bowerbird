@@ -51,7 +51,7 @@ type Section = keyof typeof SECTIONS;
 const TITLES: Record<Section, string> = {
   site: "Site",
   rate_limit: "Rate limit",
-  seeding: "Seeding",
+  remove_seeded: "Remove seeded downloads",
   cross_seeding: "Cross-seeding to this tracker",
   searching: "Searching",
 };
@@ -110,7 +110,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
   if (!adding && !file) return id === picked ? <Loading /> : <NotFound />;
-  const seedingField = fields.find((field) => field.key === "seeding");
+  const seedingField = fields.find((field) => field.key === "remove_seeded");
   const crossSeeding = fields.find((field) => field.key === "cross_seeding");
   const limitField = fields.find((field) => field.key === "rate_limit");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
@@ -202,9 +202,9 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
             <Panel key={section} section={section}>
               <NewSite focus picked={picked} onPick={setPicked} />
             </Panel>
-          ) : id === "" ? null : section === "seeding" ? (
+          ) : id === "" ? null : section === "remove_seeded" ? (
             seedingField && (
-              <Panel key={section} section={section} help={prowlarrs ? <> <Help tip="tracker.prowlarr.seeding" about={TITLES.seeding} /></> : <HelpMark field={seedingField} name="tracker.seeding" />}>
+              <Panel key={section} section={section} widest="tracker.remove_seeded.remove_when" help={prowlarrs ? <> <Help tip="tracker.prowlarr.remove_seeded" about={TITLES.remove_seeded} /></> : <HelpMark field={seedingField} name="tracker.remove_seeded" />}>
                 <Seeding field={seedingField} access={access} />
               </Panel>
             )
@@ -514,26 +514,26 @@ function RuleRows({ field, access, tags, empty }: { field: Field; access: Access
   );
 }
 
-function Panel({ section, help, children }: { section: Section; help?: ReactNode; children: ReactNode }) {
+function Panel({ section, help, widest, children }: { section: Section; help?: ReactNode; widest?: string; children: ReactNode }) {
   return (
-    <SettingsGroup title={<>{TITLES[section]}{help}</>} data-section={section}>
+    <SettingsGroup title={<>{TITLES[section]}{help}</>} widest={widest} data-section={section}>
       {children}
     </SettingsGroup>
   );
 }
 
-/** `seeding.enabled`, then each condition behind its own Switch, then `seeding.remove_when` once both are on. */
+/** `remove_seeded.enabled`, then each condition behind its own Switch, then `remove_seeded.remove_when` once both are on. */
 function Seeding({ field, access }: { field: Field; access: Access }) {
-  const seeding = access.read("seeding").value;
-  const child = (key: string) => field.fields.find((f) => f.key === `seeding.${key}`);
+  const seeding = access.read("remove_seeded").value;
+  const child = (key: string) => field.fields.find((f) => f.key === `remove_seeded.${key}`);
   // A condition that is on needs a value, so its input never offers unset.
   const needed = (f: Field): Field => ({ ...f, nullable: false });
   const own: Access = {
     ...access,
     // The schema leaves the default out, as the file does: `any` is never written.
-    write: (key, value) => (key === "seeding.enabled" ? access.write("seeding", withEnabled(seeding, value === true)) : access.write(key, key === "seeding.remove_when" && value === "any" ? undefined : value)),
+    write: (key, value) => (key === "remove_seeded.enabled" ? access.write("remove_seeded", withEnabled(seeding, value === true)) : access.write(key, key === "remove_seeded.remove_when" && value === "any" ? undefined : value)),
     // Known before a save, so it stands from the Switch until a condition has a value.
-    errorOf: (key) => (key !== "seeding.enabled" ? access.errorOf(key) : needsCondition(seeding) ? NEEDS_CONDITION : undefined),
+    errorOf: (key) => (key !== "remove_seeded.enabled" ? access.errorOf(key) : needsCondition(seeding) ? NEEDS_CONDITION : undefined),
   };
   const enabledField = child("enabled");
   const removeWhen = child("remove_when");
@@ -545,12 +545,12 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
           key={key}
           field={needed(f)}
           access={own}
-          check={{ on: checked(seeding, key), onChange: (on) => access.write("seeding", withChecked(seeding, key, on)) }}
+          check={{ on: checked(seeding, key), onChange: (on) => access.write("remove_seeded", withChecked(seeding, key, on)) }}
         />
       )
     );
   };
-  const error = access.errorOf("seeding");
+  const error = access.errorOf("remove_seeded");
   return (
     <>
       {enabledField && <FieldEditor field={enabledField} access={own} />}

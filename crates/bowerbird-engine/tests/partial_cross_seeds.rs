@@ -409,7 +409,7 @@ async fn a_release_with_another_nfo_seeds_from_a_folder_of_its_own() {
         partials.lacks(DownloadState::Completed, 0);
         partials.at(2 * HOUR).await;
         let row = partials.row().await;
-        assert_eq!(row["seeding"]["seed_time"], "2d", "{row}");
+        assert_eq!(row["remove_seeded"]["seed_time"], "2d", "{row}");
 
         for (number, (at, id)) in goes.into_iter().enumerate() {
             partials.at(at - 1).await;
@@ -741,7 +741,7 @@ async fn a_restart_at_any_step_leaves_one_folder() {
         partials.lacks(DownloadState::Completed, 0);
         partials.at(3 * HOUR).await;
         assert_eq!(partials.client().started(), [second()], "{fetching}");
-        assert_eq!(partials.row().await["seeding"]["seed_time"], "2d");
+        assert_eq!(partials.row().await["remove_seeded"]["seed_time"], "2d");
         assert!(partials.own_folder().exists(), "{fetching}");
         partials.held_as_before("a restart");
     }

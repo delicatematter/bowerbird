@@ -70,7 +70,7 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<Renamed> {
 
 const SEEDING_KEYS: [&str; 3] = ["after_placing", "remove_at_ratio", "remove_after_days"];
 
-/// The three `downloads` seeding settings become the `seeding` of each Tracker that has
+/// The three `downloads` seeding settings become the `remove_seeded` of each Tracker that has
 /// none, then go. Each Tracker is written before the keys go, so a crash between leaves the
 /// next start to finish. The Trackers written.
 fn move_seeding(state: &Path, config: &Path) -> anyhow::Result<usize> {
@@ -83,10 +83,10 @@ fn move_seeding(state: &Path, config: &Path) -> anyhow::Result<usize> {
         let rule = serde_json::to_value(rule)?;
         let rewrite = |item: &Value| {
             let mut item = item.as_object()?.clone();
-            if item.contains_key("seeding") {
+            if item.contains_key("seeding") || item.contains_key("remove_seeded") {
                 return None;
             }
-            item.insert("seeding".to_owned(), rule.clone());
+            item.insert("remove_seeded".to_owned(), rule.clone());
             Some(Value::Object(item))
         };
         written =

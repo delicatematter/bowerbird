@@ -293,7 +293,7 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Give up a stuck download | `Engine::give_up_stuck`, `Slow`, `stall::Pace`, `DownloadSettings::stuck_after`, `least_daily_progress` | `stuck_downloads`, `downloads.stuck_after`, `downloads.least_daily_progress`, `slow` | Canceling a download that gained too little for `downloads.stuck_after`, and leaving its release blocked. |
 | Alternatives | `JobRecord::alternatives`, `Alternatives`, `JudgedAlternatives` | `alternatives` | The other fitting releases a job knows once it has chosen. They are looked at first when its profile rules its download out. |
 | Seeding | `job::Seeding` (`job::Hold::Own`) | `job.seeding_since`, `job.placed` | A download whose files are placed, kept to seed until its tracker's seeding rule removes it. |
-| Seeding rule | `SeedingRule`, `Tracker::seeding_rule` | `seeding` | Whether a tracker's downloads are unmanaged or managed, with the conditions. A tracker that states none is unmanaged. |
+| Seeding rule | `SeedingRule`, `Tracker::seeding_rule` | `remove_seeded` | Whether a tracker's downloads are unmanaged or managed, with the conditions. A tracker that states none is unmanaged. |
 | Unmanaged | `SeedingRule::UNMANAGED` | `enabled: false` | Bowerbird never removes a complete download of this tracker. The client's own limits apply. |
 | Managed | `SeedingRule::enabled`, `RemoveWhen` (`remove_when`) | `enabled: true`, `ratio`, `seed_time`, `remove_when` (`any`, `all`) | Bowerbird removes a complete download once its conditions are met: the first of them (`any`) or all (`all`). |
 | Seed time | `SeedingRule::seed_time` | `seed_time` | How long a download seeds before Managed removes it. |

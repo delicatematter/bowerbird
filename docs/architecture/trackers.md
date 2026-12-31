@@ -323,12 +323,12 @@ A release whose tracker left config is refused.
 **Revisit if:** a tracker needs a condition that a kind and tags cannot say.
 
 ### A seeding rule lives only on its tracker
-**Chose:** a tracker's `seeding` is the one place a rule is stated. With none, the tracker is unmanaged. Managed needs a ratio or a seed time. `seed_time: 0s` removes at once.
-**Over:** an adapter header that states its site's rule; Managed with nothing set meaning remove at once.
-**Because:** there is one place to look. An empty Managed was a switch that could empty a tracker's downloads by accident.
+**Chose:** a tracker's `remove_seeded` is the one place a rule is stated. With none, the tracker is unmanaged. Managed needs a ratio or a seed time. `seed_time: 0s` removes at once.
+**Over:** an adapter header that states its site's rule; Managed with nothing set meaning remove at once; `seeding` as the key.
+**Because:** there is one place to look. An empty Managed was a switch that could empty a tracker's downloads by accident. The key names the removal: `seeding.enabled` read as if it turned seeding itself on.
 **Revisit if:** people keep copying the same site's hit-and-run rule by hand.
 
 ### Where a download must finish comes from the tracker, else its adapter
 **Chose:** `hit_and_run_threshold` is on both. The tracker's wins, and the adapter's stands in for an empty one, read at each round. An adapter for one site can state its rule. One that many sites share does not, because its sites differ.
-**Over:** the tracker alone, as with `seeding`; copying the adapter's onto a new tracker.
+**Over:** the tracker alone, as with `remove_seeded`; copying the adapter's onto a new tracker.
 **Because:** the share is a fact of the site, and a person rarely knows it. When to remove a download is the person's own choice.

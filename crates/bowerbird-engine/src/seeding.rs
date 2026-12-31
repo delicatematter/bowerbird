@@ -5,7 +5,7 @@ use std::time::Duration;
 use bowerbird_core::{RefusalCause, Span};
 use bowerbird_core::{RemoveWhen, SeedingRule};
 
-/// Why its Tracker's `seeding` removes the Download now, if it does. `ratio` is `None` where
+/// Why its Tracker's `remove_seeded` removes the Download now, if it does. `ratio` is `None` where
 /// the client does not say, which never meets its condition; `seeded` counts from placing,
 /// or from when its Job let go of it. Unmanaged never removes, nor does a rule with no
 /// condition, which `settings_save` refuses.

@@ -59,11 +59,11 @@ pub struct Tracker {
     /// If empty, the limit its adapter sets, or else 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
-    /// When Bowerbird removes this tracker's downloads.
+    /// When Bowerbird removes finished downloads from the client.
     ///
-    /// If empty, unmanaged.
+    /// The library file stays. If empty, unmanaged: Bowerbird removes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seeding: Option<SeedingRule>,
+    pub remove_seeded: Option<SeedingRule>,
     /// Cross-seed downloads from your other trackers to this one.
     #[serde(default, skip_serializing_if = "CrossSeeding::is_default")]
     pub cross_seeding: CrossSeeding,
@@ -164,7 +164,7 @@ pub(crate) const OWN_KEYS: [&str; 16] = [
     "name",
     "variables",
     "rate_limit",
-    "seeding",
+    "remove_seeded",
     "cross_seeding",
     "hit_and_run_threshold",
     "check_new_releases",
@@ -179,7 +179,7 @@ impl Tracker {
     /// The seeding rule Bowerbird follows for this Tracker's downloads: conditions saved
     /// under Unmanaged are dropped.
     pub fn seeding_rule(&self) -> SeedingRule {
-        (self.seeding.clone())
+        (self.remove_seeded.clone())
             .filter(|rule| rule.enabled)
             .unwrap_or(SeedingRule::UNMANAGED)
     }
@@ -237,14 +237,16 @@ impl ConfigKind for Tracker {
     type Id = IndexerId;
     const SECRETS_FIRST: bool = true;
 
-    /// `on` became `enabled`, `must_finish_at` `hit_and_run_threshold`, and `seeding.managed`
-    /// `seeding.enabled`. `cross_seeding.max_download` is dropped: it is one setting for all
-    /// Trackers now, and a key no field names would stop the start.
+    /// `on` became `enabled`, `must_finish_at` `hit_and_run_threshold`, `seeding`
+    /// `remove_seeded`, and its `managed` `enabled`.
+    /// `cross_seeding.max_download` is dropped: it is one setting for all Trackers now, and a
+    /// key no field names would stop the start.
     fn rename_old_keys(item: &mut Value) {
         rename_key(item, "on", "enabled");
         rename_key(item, "must_finish_at", "hit_and_run_threshold");
-        if let Some(seeding) = item.get_mut("seeding") {
-            rename_key(seeding, "managed", "enabled");
+        rename_key(item, "seeding", "remove_seeded");
+        if let Some(rule) = item.get_mut("remove_seeded") {
+            rename_key(rule, "managed", "enabled");
         }
         if let Some(Value::Object(cross_seeding)) = item.get_mut("cross_seeding") {
             cross_seeding.remove("max_download");
@@ -268,8 +270,8 @@ impl ConfigKind for Tracker {
                 format!("a whole number from 1 to {MAX_PAGES}"),
             ));
         }
-        if let Some(seeding) = &self.seeding {
-            errors.extend(seeding.validate());
+        if let Some(rule) = &self.remove_seeded {
+            errors.extend(rule.validate());
         }
         errors.extend(check_threshold(self.hit_and_run_threshold));
         errors
@@ -342,7 +344,11 @@ mod tests {
         };
         assert_eq!(
             read(json!({"on": false, "must_finish_at": "10%", "seeding": {"managed": true}})),
-            json!({"enabled": false, "hit_and_run_threshold": "10%", "seeding": {"enabled": true}}),
+            json!({"enabled": false, "hit_and_run_threshold": "10%", "remove_seeded": {"enabled": true}}),
+        );
+        assert_eq!(
+            read(json!({"seeding": {"enabled": true, "ratio": 2}})),
+            json!({"remove_seeded": {"enabled": true, "ratio": 2}}),
         );
         assert_eq!(
             read(json!({"on": true, "enabled": false})),
@@ -466,9 +472,9 @@ mod tests {
     fn unmanaged_is_the_default_and_ignores_what_was_saved_under_it() {
         assert_eq!(tracker(json!({})).seeding_rule(), SeedingRule::UNMANAGED);
         let unmanaged =
-            tracker(json!({"seeding": {"enabled": false, "ratio": 2, "seed_time": "3d"}}));
+            tracker(json!({"remove_seeded": {"enabled": false, "ratio": 2, "seed_time": "3d"}}));
         assert_eq!(unmanaged.seeding_rule(), SeedingRule::UNMANAGED);
-        let managed = tracker(json!({"seeding": {
+        let managed = tracker(json!({"remove_seeded": {
             "enabled": true, "ratio": 2, "seed_time": "3d", "remove_when": "all",
         }}));
         let rule = SeedingRule {

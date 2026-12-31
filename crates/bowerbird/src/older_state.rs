@@ -99,7 +99,7 @@ mod tests {
         let listed = listed.unwrap();
         let item = &listed["kinds"][0]["items"][0]["item"];
         assert_eq!(
-            item["seeding"],
+            item["remove_seeded"],
             json!({"enabled": true, "ratio": 2, "seed_time": "5d"}),
             "{listed}"
         );

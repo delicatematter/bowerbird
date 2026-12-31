@@ -196,8 +196,8 @@ pub struct DownloadSummary {
     /// complete.
     pub seeding_since: Option<String>,
     /// While it seeds for its job: its tracker's rule, which removes it.
-    pub seeding: Option<SeedingRule>,
-    /// The tracker it came from, whose rule `seeding` is.
+    pub remove_seeded: Option<SeedingRule>,
+    /// The tracker it came from, whose rule `remove_seeded` is.
     pub indexer_id: Option<IndexerId>,
     /// Every running job holding it has no wanted part left: they let go of it at the worker's
     /// next round.
@@ -220,7 +220,7 @@ pub struct DownloadList {
 impl Operation for DownloadList {
     const NAME: &'static str = "download_list";
     const DESCRIPTION: &'static str = "Whether the download client answers, and the downloads in \
-        its category by name, each with its job and title, and a seeding one's tracker `seeding` \
+        its category by name, each with its job and title, and a seeding one's tracker `remove_seeded` \
         rule. `client`: `off` with no address for the one downloads.client names or no \
         password for its login, `refused` when it refuses the login, `down` for any other failure.";
     const READ_ONLY: bool = true;
@@ -496,7 +496,7 @@ fn held_by(
         release_name: Option<String>,
         /// Unix seconds.
         seeding_since: Option<i64>,
-        seeding: Option<SeedingRule>,
+        remove_seeded: Option<SeedingRule>,
         indexer_id: Option<IndexerId>,
         /// Every running Job holding it stops.
         stopping: bool,
@@ -521,7 +521,7 @@ fn held_by(
                 title_id: row.job.title_id,
                 release_name: row.job.release_name,
                 seeding_since: None,
-                seeding: None,
+                remove_seeded: None,
                 indexer_id: row.release.map(|release| release.indexer_id),
                 checking: false,
                 cross_seed: false,
@@ -546,7 +546,7 @@ fn held_by(
                 title_id: seeding.title_id,
                 release_name: seeding.release_name,
                 seeding_since: seeds.then_some(since),
-                seeding: seeds
+                remove_seeded: seeds
                     .then(|| (seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
                 checking,
                 cross_seed: seeding.cross_seed.is_some(),
@@ -566,7 +566,7 @@ fn held_by(
                 title: None,
                 release_name: None,
                 seeding_since: None,
-                seeding: None,
+                remove_seeded: None,
                 indexer_id: None,
                 stopping: false,
                 moving: false,
@@ -585,7 +585,7 @@ fn held_by(
             job_id: Some(holder.job_id),
             release_name: holder.release_name,
             seeding_since: holder.seeding_since.map(date::timestamp),
-            seeding: holder.seeding,
+            remove_seeded: holder.remove_seeded,
             indexer_id: holder.indexer_id,
             stopping: holder.stopping,
             moving,

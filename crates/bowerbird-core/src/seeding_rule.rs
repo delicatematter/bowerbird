@@ -9,9 +9,10 @@ use crate::{Span, ValidationError};
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["enabled", "ratio", "seed_time", "remove_when"]))]
 pub struct SeedingRule {
-    /// Bowerbird removes this tracker's downloads.
+    /// Remove finished downloads at this `ratio` or `seed_time`.
     ///
-    /// Off, unmanaged: the client's own limits apply.
+    /// Off, unmanaged: Bowerbird removes none, and the client's own limits apply. On or off, the
+    /// client seeds them.
     pub enabled: bool,
     /// Removed once its upload ratio reaches this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -54,7 +55,7 @@ impl SeedingRule {
             && !(ratio.is_finite() && ratio > 0.0)
         {
             errors.push(ValidationError::new(
-                "seeding.ratio",
+                "remove_seeded.ratio",
                 "a number above 0, like 2",
             ));
         }
@@ -62,7 +63,7 @@ impl SeedingRule {
         // download at once; who wants that says `seed_time: 0s`.
         if self.enabled && self.ratio.is_none() && self.seed_time.is_none() {
             errors.push(ValidationError::new(
-                "seeding.enabled",
+                "remove_seeded.enabled",
                 "needs a ratio or a seed_time",
             ));
         }

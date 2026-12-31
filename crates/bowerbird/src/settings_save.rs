@@ -156,11 +156,11 @@ async fn an_old_name_refuses_the_start_and_is_not_ignored() {
         refused("settings.yaml", "downloads:\n  give_up_after_minutes: 90\n"),
         "file FILE: unknown key `downloads.give_up_after_minutes`"
     );
-    let tracker = "adapter: example-form\nurl: https://tracker.example/\nseeding:\n  \
+    let tracker = "adapter: example-form\nurl: https://tracker.example/\nremove_seeded:\n  \
                    enabled: true\n  ration: 2\n";
     assert_eq!(
         refused("config/trackers/old.yaml", tracker),
-        "file FILE: unknown key `seeding.ration`, did you mean `seeding.ratio`?"
+        "file FILE: unknown key `remove_seeded.ration`, did you mean `remove_seeded.ratio`?"
     );
 }
 
@@ -2446,7 +2446,7 @@ async fn a_compare_connection_half_given_or_carrying_a_key_is_refused() {
     );
 }
 
-/// A Tracker's `seeding` saves and lists as sent; `tracker_list` serves the rule
+/// A Tracker's `remove_seeded` saves and lists as sent; `tracker_list` serves the rule
 /// Bowerbird follows, Unmanaged when it has none or `enabled` is off.
 #[tokio::test]
 async fn a_trackers_seeding_rule_saves_as_sent() {
@@ -2454,30 +2454,30 @@ async fn a_trackers_seeding_rule_saves_as_sent() {
     let app = start(dir.path());
     let (mut tracker, secrets) = form_tracker();
     let seeding = json!({"enabled": true, "ratio": 2.0, "seed_time": "5d", "remove_when": "all"});
-    tracker["item"]["seeding"] = seeding.clone();
+    tracker["item"]["remove_seeded"] = seeding.clone();
     let save = json!({"config": [tracker.clone()], "secrets": secrets});
     let answer = call(&app, "settings_save", save).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
-    let saved = &listed["kinds"][0]["items"][0]["item"]["seeding"];
+    let saved = &listed["kinds"][0]["items"][0]["item"]["remove_seeded"];
     assert_eq!(saved, &seeding, "{listed}");
     let listed = call(&app, "tracker_list", json!({})).await;
-    assert_eq!(listed["trackers"][0]["seeding"], seeding, "{listed}");
+    assert_eq!(listed["trackers"][0]["remove_seeded"], seeding, "{listed}");
 
     let unmanaged = json!({"enabled": false});
     for (step, rule) in [
         ("none", Value::Null),
         ("off", json!({"enabled": false, "ratio": 2.0})),
     ] {
-        tracker["item"]["seeding"] = rule;
+        tracker["item"]["remove_seeded"] = rule;
         let answer = call(&app, "settings_save", json!({"config": [tracker.clone()]})).await;
         assert_eq!(answer["errors"], json!([]), "{step}: {answer}");
         let listed = call(&app, "tracker_list", json!({})).await;
-        let served = &listed["trackers"][0]["seeding"];
+        let served = &listed["trackers"][0]["remove_seeded"];
         assert_eq!(served, &unmanaged, "{step}: {listed}");
     }
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
-    let kept = &listed["kinds"][0]["items"][0]["item"]["seeding"]["ratio"];
+    let kept = &listed["kinds"][0]["items"][0]["item"]["remove_seeded"]["ratio"];
     assert_eq!(kept, 2.0, "kept while off: {listed}");
 
     // The page draws each one as its own kind of field.
@@ -2485,14 +2485,14 @@ async fn a_trackers_seeding_rule_saves_as_sent() {
     let fields = schema["fields"]["tracker"].to_string();
     for key in ["enabled", "ratio", "seed_time", "remove_when"] {
         assert!(
-            fields.contains(&format!("\"seeding.{key}\"")),
+            fields.contains(&format!("\"remove_seeded.{key}\"")),
             "{key}: {fields}"
         );
     }
     assert!(!fields.contains(r#""shape":"any""#), "{fields}");
 }
 
-/// Each refused `seeding` names its field and what it takes; Managed with nothing
+/// Each refused `remove_seeded` names its field and what it takes; Managed with nothing
 /// checked is refused, and `0s` is how to say at once.
 #[tokio::test]
 async fn a_trackers_seeding_rule_is_refused_beside_its_field() {
@@ -2503,32 +2503,36 @@ async fn a_trackers_seeding_rule_is_refused_beside_its_field() {
     for (seeding, field, takes) in [
         (
             json!({"enabled": true, "seed_time": 5}),
-            "seeding.seed_time",
+            "remove_seeded.seed_time",
             bowerbird_core::Span::EXPECTS,
         ),
         (
             json!({"enabled": true, "seed_time": "5"}),
-            "seeding.seed_time",
+            "remove_seeded.seed_time",
             bowerbird_core::Span::EXPECTS,
         ),
         (
             json!({"enabled": true, "ratio": 0}),
-            "seeding.ratio",
+            "remove_seeded.ratio",
             "above 0",
         ),
         (
             json!({"enabled": false, "ratio": -1}),
-            "seeding.ratio",
+            "remove_seeded.ratio",
             "above 0",
         ),
-        (json!({"enabled": true}), "seeding.enabled", nothing_checked),
+        (
+            json!({"enabled": true}),
+            "remove_seeded.enabled",
+            nothing_checked,
+        ),
         (
             json!({"enabled": true, "remove_when": "all"}),
-            "seeding.enabled",
+            "remove_seeded.enabled",
             nothing_checked,
         ),
     ] {
-        tracker["item"]["seeding"] = seeding.clone();
+        tracker["item"]["remove_seeded"] = seeding.clone();
         let save = json!({"config": [tracker.clone()], "secrets": secrets.clone()});
         let answer = call(&app, "settings_save", save).await;
         assert_eq!(
@@ -2544,7 +2548,7 @@ async fn a_trackers_seeding_rule_is_refused_beside_its_field() {
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
     assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
 
-    tracker["item"]["seeding"] = json!({"enabled": true, "seed_time": "0s"});
+    tracker["item"]["remove_seeded"] = json!({"enabled": true, "seed_time": "0s"});
     let save = json!({"config": [tracker], "secrets": secrets});
     let answer = call(&app, "settings_save", save).await;
     assert_eq!(answer["errors"], json!([]), "at once: {answer}");

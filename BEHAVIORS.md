@@ -1312,8 +1312,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Where you type several tags in one field, a comma separates them. A space does not, so `talk show` is the one tag `talk-show`.
   - Tests: `the_shipped_automations_tag_what_a_title_is`; `a_stand_up_special_from_tmdb_is_tagged_standup`; `a_name_without_its_accent_finds_the_film`; `a_show_with_its_anime_tag_taken_off_is_searched_by_season_and_episode`; `stand_up_standup_and_stand_up_are_one_tag`; `a_rule_matches_a_tag_in_any_spelling`; `an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it`
 - **5.8** Each tracker has a seeding rule, which says when Bowerbird removes a finished download from the download client. The library file always stays.
-  - Unmanaged is the default. Bowerbird removes no finished download by itself, and the download client's own limits apply. A question mark beside the word says so.
-  - Under Managed, with `seeding.enabled` on, Bowerbird removes a finished download once it reaches the share ratio or the seed time you set. On Downloads, a question mark beside the rule says so. You choose whether one is enough or both are needed.
+  It is under Remove seeded downloads on the tracker's page, with `remove_seeded.enabled` as its switch. The switch does not start or stop seeding.
+  - Off is the default, and reads Unmanaged. Bowerbird removes no finished download by itself, and the download client's own limits apply. A question mark beside the word says so.
+  - On is called Managed. Bowerbird removes a finished download once it reaches the share ratio or the seed time you set. On Downloads, a question mark beside the rule says so. You choose whether one is enough or both are needed.
 
   The rule also covers a finished download that did not end in the library:
   - one whose release was refused after it finished

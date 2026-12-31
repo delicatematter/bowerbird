@@ -348,7 +348,7 @@ async fn a_placed_download_follows_its_tracker_s_rule_as_saved_now() {
     let (rig, start) = placed(saved.rules()).await;
     let listed = rig.call("download_list", json!({})).await;
     assert_eq!(
-        listed["items"][0]["seeding"],
+        listed["items"][0]["remove_seeded"],
         json!({"enabled": true, "ratio": 2.0, "seed_time": "5d", "remove_when": "all"}),
         "as placed"
     );

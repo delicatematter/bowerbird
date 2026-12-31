@@ -58,7 +58,7 @@ test("what the site says by itself has no row, a stored value of it neither", ()
 });
 
 test("only a value the adapter does not name is unread", () => {
-  assert.deepEqual(["url", "adapter", "seeding.enabled", "rate_limit.calls", "api_key", "variables.path", "cookie", "variables.api_key"].filter((key) => isUnread(key, KEY.variables)), ["cookie", "variables.api_key"]);
+  assert.deepEqual(["url", "adapter", "remove_seeded.enabled", "rate_limit.calls", "api_key", "variables.path", "cookie", "variables.api_key"].filter((key) => isUnread(key, KEY.variables)), ["cookie", "variables.api_key"]);
 });
 
 test("a removed tracker's id is not given again while its secret is kept", () => {
