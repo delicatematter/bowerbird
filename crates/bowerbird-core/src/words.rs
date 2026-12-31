@@ -211,7 +211,11 @@ pub fn fact_cell(fact: Fact, side: &Facts) -> String {
             }
         }
         Fact::Language => {
-            let more = if side.beside_another { "+" } else { "" };
+            let more = if side.beside_another {
+                " and another"
+            } else {
+                ""
+            };
             format!("{}{more}", side.language)
         }
         Fact::Tracker => {

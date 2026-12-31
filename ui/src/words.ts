@@ -45,9 +45,7 @@ import type {
   TaskState,
   Missed,
   Span,
-  BowerbirdNothing,
   AttemptOutcome,
-  CompareVerdict,
   CompareOutcome,
   GrabbedFrom,
   RecordKind,
@@ -786,7 +784,7 @@ export const FACT_LABEL: Record<Fact, string> = {
   level: "Level",
   source: "Source",
   hdr: "HDR",
-  size: "Size",
+  size: "Size per hour",
   language: "Language",
   tracker: "tracker",
   score: "Score",
@@ -803,13 +801,13 @@ export const NEW_FILES = "New files";
 export const COMPARISON_COLUMN_LABEL = { held: YOUR_FILE, new: NEW_FILE, difference: "Diff" } as const;
 
 /** Why a Release betters the held file or not, the same on every page. */
-const COMPARISON_WORDS: Record<ComparisonReason, string> = {
-  level_up: "Better level",
+export const COMPARISON_WORDS: Record<ComparisonReason, string> = {
+  level_up: "Higher level",
   level_down: "Lower level",
-  held_pre_release: "Your file a pre-release",
+  held_pre_release: "Your file a cam or other early copy",
   held_no_level: "Your file below every level",
   held_incomplete: "Your file incomplete",
-  language_unlisted: "Language not listed",
+  language_unlisted: "Language not in your list",
   language_up: "Better language",
   language_down: "Worse language",
   score_up: "Higher score",
@@ -860,6 +858,9 @@ const REASON_WORDS: Record<string, string | undefined> = { ...COMPARISON_WORDS, 
 /** A length found against the one listed, the one way every page says it. */
 const insteadOf = (found: string, listed: string) => `${found} instead of ${listed}`;
 
+/** A line the server wrote, its sizes as `sizeLabel` writes them: `9.2GB/h` reads "9.2 GB/h". */
+export const spacedSizes = (line: string) => line.replace(/(\d)([KMGT]B)\b/g, "$1 $2");
+
 /** A refusal's found and listed lengths as its Warning says them. A film under half its time drops the seconds, which its Warning does not count. */
 const insteadWords = (line: string) =>
   line
@@ -872,9 +873,7 @@ const insteadWords = (line: string) =>
  */
 export function reasonWords(line: string): string {
   if (REASON_WORDS[line]) return REASON_WORDS[line];
-  // A size reads as `sizeLabel` writes it.
-  const spaced = line.replace(/(\d)([KMGT]B)\b/g, "$1 $2");
-  return insteadWords(priorityWords(spaced)).replace(/(^|: )([a-z_]+) · (.*)$/, (whole, before: string, reason: string, rest: string) => {
+  return insteadWords(priorityWords(spacedSizes(line))).replace(/(^|: )([a-z_]+) · (.*)$/, (whole, before: string, reason: string, rest: string) => {
     const words = REASON_WORDS[reason];
     if (!words) return whole;
     // With no deciding fact, only the episodes follow.
@@ -909,7 +908,7 @@ export const FILE_FACT_LABEL: Record<FileFact, string> = {
   running: "Running time",
   audio: "Audio",
   resolution: "Resolution",
-  size: "Size",
+  size: "Size per hour",
 };
 
 /** One side's cell in a refusal's comparison, as lines: audio one per track. */
@@ -950,7 +949,7 @@ export function factCell(fact: Fact, side: Facts, tracker: (id: string) => strin
       return side.bytes_per_hour_up_to != null ? `${rate(side.bytes_per_hour)}–${rate(side.bytes_per_hour_up_to)}` : rate(side.bytes_per_hour);
     }
     case "language":
-      return `${side.language}${side.beside_another ? "+" : ""}`;
+      return `${side.language}${side.beside_another ? " and another" : ""}`;
     case "tracker":
       return side.tracker ? tracker(side.tracker) : UNKNOWN_FACT;
     case "score":
@@ -958,7 +957,7 @@ export function factCell(fact: Fact, side: Facts, tracker: (id: string) => strin
   }
 }
 
-const signed = (n: number) => (n < 0 ? `−${-n}` : `+${n}`);
+export const signed = (n: number) => (n < 0 ? `−${-n}` : n === 0 ? "0" : `+${n}`);
 
 /** "+1.2 GB": a signed size. */
 export const signedSize = (bytes: number) => `${bytes < 0 ? "−" : "+"}${sizeLabel(Math.abs(bytes))}`;
@@ -966,7 +965,7 @@ export const signedSize = (bytes: number) => `${bytes < 0 ? "−" : "+"}${sizeLa
 /** The row a comparison lights: the deciding one, only where the Release would replace the held file. */
 export const litFact = ({ better, decided }: Comparison): Fact | null => (better ? decided : null);
 
-/** A fact's Release minus held, where it is a number and the Release would replace the file: `+171 · needs +100`, `+1.2 GB/h`, `1 higher`. */
+/** A fact's Release minus held, where it is a number and the Release would replace the file: `+171 points · threshold 100`, `+1.2 GB/h`, `1 higher`. */
 export function differenceCell(fact: Fact, comparison: Comparison): string | undefined {
   const { better, held, release } = comparison;
   if (!better) return undefined;
@@ -974,7 +973,7 @@ export function differenceCell(fact: Fact, comparison: Comparison): string | und
     case "score": {
       if (!held.score || !release.score) return undefined;
       const min = comparison.min_increase;
-      return dotJoined([signed(release.score.total - held.score.total), min != null && `needs ${signed(min)}`]);
+      return dotJoined([`${signed(release.score.total - held.score.total)} points`, min != null && `threshold ${min}`]);
     }
     case "size":
       if (held.bytes_per_hour == null || release.bytes_per_hour == null || held.bytes_per_hour_up_to != null) return undefined;
@@ -1001,11 +1000,13 @@ export const scoreParts = (score: Score) => dotJoined(score.parts.map((part) => 
 /** "1250 points". */
 export const pointsLabel = (points: number) => `${points} ${points === 1 || points === -1 ? "point" : "points"}`;
 
-/** "target 9 GB/h ±20%": a side's own Level's target, under its size. */
-export const targetLabel = (target: Target) => {
-  const bytes = rateBytes(target.rate);
-  return `target ${bytes == null ? target.rate : rateLabel(bytes)} ±${target.tolerance}`;
+const rateWords = (rate: string) => {
+  const bytes = rateBytes(rate);
+  return bytes == null ? rate : rateLabel(bytes);
 };
+
+/** "target 9 GB/h ±20%": a side's own Level's target, under its size. */
+export const targetLabel = (target: Target) => `target ${rateWords(target.rate)} ±${target.tolerance}`;
 
 /** "max 23 GB/h": its own Level's, under a size over it. */
 export const overMaxLabel = (max: Rate) => {
@@ -2713,6 +2714,7 @@ const STEP_WORDS: Record<string, string> = {
   "media file": "Choosing",
   choose: "Choosing",
   "download client": "Download",
+  shadow: "Shadow",
   room: "Download",
   refuse: "Refused",
   replace: "Replaced",
@@ -2740,36 +2742,21 @@ export const PREFER_HDR_WORD = "Prefer HDR";
 /** Tuner names for the engine settings it shows; the stored keys stay `engine.<key>`. */
 
 /** What set the picked Release above the next best. */
-export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
-  level: "better level",
-  language: "better language",
-  score: "higher score",
-  size: "larger",
-  revision: "PROPER or REPACK",
-  seeders: "more seeders",
-  indexer: "Tracker priority",
-  tie: "tie, by release id",
+const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
+  level: "by level",
+  language: "by language",
+  score: "by score",
+  size: "by size",
+  revision: "by PROPER or REPACK",
+  seeders: "by seeders",
+  indexer: "by tracker priority",
+  tie: "a tie",
 };
 
-/** Why the chosen Release won: "the only Release that passed", or "higher score, best of 4 that passed". A retired word an older build stored reads as stored. */
+/** Why the chosen Release won: "the only release that fits", or "best of 4 that fit, by score". A retired word an older build stored reads as stored. */
 export function chosenWords({ acceptable, decided_by }: ChosenWhy): string {
-  if (decided_by === "only") return "the only release that passed";
-  return `${chosenByWords(decided_by)}, best of ${acceptable} that passed`;
-}
-
-const chosenByWords = (by: DecidedBy): string => (DECIDED_BY_WORDS as Partial<Record<DecidedBy, string>>)[by] ?? by;
-
-/** The release a choice was set above, whose it is, and by what. */
-export type Rival = { name: string; facts: Facts; decided: DecidedBy };
-
-/** The row of a table that shows what decided; none for what no row shows. */
-export const decidedFact = (by: DecidedBy): Fact | null => (by === "level" || by === "score" || by === "size" ? by : null);
-
-/** What set a choice above `theirs`: "Higher score: 525 → 1290". */
-export function rivalWords(facts: Facts, theirs: Rival): string {
-  const word = capitalized(chosenByWords(theirs.decided));
-  const fact = decidedFact(theirs.decided);
-  return fact ? `${word}: ${factCell(fact, theirs.facts)} → ${factCell(fact, facts)}` : word;
+  if (decided_by === "only") return "the only release that fits";
+  return `best of ${acceptable} that fit, ${(DECIDED_BY_WORDS as Partial<Record<DecidedBy, string>>)[decided_by] ?? decided_by}`;
 }
 
 /** "alpha", "alpha and beta", "alpha, beta and gamma"; with `or`, "alpha, beta or gamma". */
@@ -2881,70 +2868,143 @@ export const CONTINUE_IN_SHADOW = "Continue in shadow";
 export const SWITCHING_TO_ACTIVE = "Switching to active 🎉";
 export const SETUP_COMPLETE = "Setup complete 🎉";
 
-/** Why their side chose nothing. */
-export const THEIR_NOTHING_WORDS: Record<TheirNothing, string> = {
-  met: "Cutoff met",
-  not_met: "Cutoff not met",
-  no_file: "No file",
-  not_read: "Not read",
-  not_connected: "Not connected",
+/** Why their side chose nothing, `app` being Sonarr or Radarr. */
+export const THEIR_NOTHING_WORDS: Record<TheirNothing, (app: string) => string> = {
+  met: (app) => `Your file meets ${app}'s cutoff`,
+  not_met: (app) => `Your file below ${app}'s cutoff`,
+  no_file: (app) => `No file in ${app}`,
+  not_read: (app) => `File in ${app} not read`,
+  not_connected: (app) => `${app} not connected`,
 };
 
 /** What found their grab. */
 export const GRABBED_FROM_WORDS: Record<GrabbedFrom, string> = {
-  feed: "Feed",
-  search: "Search",
-  pick: "Pick",
-  push: "Push",
-};
-
-/** Why Bowerbird chose nothing where they grabbed. */
-export const BOWERBIRD_NOTHING_WORDS: Record<BowerbirdNothing["cause"], string> = {
-  not_wanted: "Not wanted",
-  not_matched: STATES.not_matched.word,
-  not_listed: "Not listed",
-  refused: "Refused",
-  ruled_out: RULED_OUT_LABEL,
-  choosing: STATES.choosing.word,
-  same_as_their_file: "Same file",
-  not_seen: "Not seen",
+  feed: "By feed",
+  search: "By search",
+  pick: "Picked by hand",
+  push: "Sent by another app",
 };
 
 /** A cell that chose nothing. */
 export const NOTHING = "Nothing";
 /** One that still looks for a better file. */
 export const NOTHING_YET = "Nothing yet";
+/** One whose choice has no score. */
+export const NOT_SCORED = "Not scored";
 
-/** Bowerbird's verdict on a Not seen row's Release. */
-export const COMPARE_VERDICT_WORDS: Record<CompareVerdict["verdict"], string> = {
-  takes: "Takes",
-  turned_down: "Turned down",
-  other_title: "Other title",
-  other_part: "Other episode",
-  size_unknown: "Size unknown",
+/** Why on a Compare row, `app` being Sonarr or Radarr. */
+export const COMPARE_WHY = {
+  onlyBowerbird: "Only Bowerbird chose",
+  notBetter: "Not better than your file",
+  notInBowerbird: "Not in Bowerbird",
+  notWanted: "Not looking for it",
+  notMatched: "Looking up",
+  notListed: "Episode not known yet",
+  choosing: STATES.choosing.word,
+  lost: "Lost to a better release",
+  neverSaw: (app: string) => `Never saw ${app}'s release`,
+  ruledOut: (app: string) => `${app}'s release ruled out`,
+  refused: "Refused",
+  notKept: "Reason not kept",
+  sizeUnknown: "Size unknown",
+  otherPart: (named: string) => `Another episode in its name: ${named}`,
 };
 
-/** A verdict's word, and behind its question mark the Level, the reason or the episode named. */
-export function compareVerdictWords(verdict: CompareVerdict): { word: string; help?: string } {
-  const help =
-    verdict.verdict === "takes"
-      ? verdict.level
-      : verdict.verdict === "other_part"
-        ? `named ${verdict.named}`
-        : verdict.verdict === "size_unknown"
-          ? undefined
-          : verdict.reason;
-  return { word: COMPARE_VERDICT_WORDS[verdict.verdict], help };
+/** What set Bowerbird's score above theirs, or below: the one point the two differ in most. */
+export function gapWords(point: Point | undefined, higher: boolean, has: boolean, target?: Target | null): string {
+  switch (point) {
+    case "on_target":
+      return [`Size ${higher ? "closer to" : "further from"} target`, target && rateWords(target.rate)].filter(Boolean).join(" ");
+    case "level":
+      return higher ? COMPARISON_WORDS.level_up : COMPARISON_WORDS.level_down;
+    case "language":
+      return higher ? COMPARISON_WORDS.language_up : COMPARISON_WORDS.language_down;
+    case "tracker":
+      return `${higher ? "Higher" : "Lower"} tracker priority`;
+    case "hdr":
+      return has ? "HDR" : "No HDR";
+    case "dolby_vision":
+      return has ? HDR_WORDS.dolby_vision : `No ${HDR_WORDS.dolby_vision}`;
+    case "hdr10_plus":
+      return has ? "HDR10+" : "No HDR10+";
+    case "upscaled":
+      return has ? "Upscaled" : "Not upscaled";
+    case "recorded_from_tv":
+      return has ? "TV recording" : "Not a TV recording";
+    default:
+      return higher ? COMPARISON_WORDS.score_up : "Lower score";
+  }
 }
 
-/** What a line of theirs records. */
-export const RECORD_KIND_WORDS: Record<RecordKind, string> = {
-  grabbed: "Grabbed",
+const RATE = String.raw`([\d.]+ ?[KMGT]?B\/h)`;
+
+/** Why a Release is ruled out, from the end of the server's line. The first that fits is taken. */
+const RULED_OUT_WORDS: [RegExp, (...found: string[]) => string][] = [
+  [new RegExp(`${RATE}, max ${RATE}(, running time assumed)?$`), (size, max, assumed = "") => `Too big for its level: ${size}, max ${max}${assumed}`],
+  [new RegExp(`${RATE}, min ${RATE}(, running time assumed)?$`), (size, min, assumed = "") => `Too small for its level: ${size}, min ${min}${assumed}`],
+  [/no level for (\S+)$/, (resolution) => `Outside the profile: no level for ${resolution}`],
+  [/of unknown resolution, which no level takes$/, () => "Outside the profile: resolution unknown"],
+  [/not a remux, and (\S+) is remux only$/, (resolution) => `Outside the profile: only a remux at ${resolution}`],
+  [/of unknown size, and .+ has a size range$/, () => COMPARE_WHY.sizeUnknown],
+  [/\ba (\S+): always refused$/, (source) => `${capitalized(source)}: always refused`],
+  [/^year (\d+), not (.+)$/, (named, year) => `Other title: year ${named}, not ${year}`],
+  [/^names "(.*?)", not ".*"$/, (named) => `Other title: named "${named}"`],
+  [/^(tmdb|tvdb|imdb) id \S+, not \S+$/, (source) => `Other title: another ${source === "imdb" ? "IMDb" : METADATA_SOURCE_LABEL[source as MetadataSourceName]} id`],
+  [/^id agrees, name is none of the title's$/, () => "Other title: right id, another name"],
+  [/^alternative title, no year in name$/, () => "Other title: alternative name with no year"],
+  [/^fits (\d+ (?:films|shows)) of this name$/, (titles) => `Same name: fits ${titles}`],
+  [/^(?:0 seeders|too few seeders|with no seeders)$/, () => "No seeders"],
+  [/^(.+) audio, not in languages$/, (languages) => `${languages} audio`],
+  [/^hardcoded subtitles/, () => "Hardcoded subs"],
+  [/^extras, names no episode$/, () => "Extras"],
+  [/^disc image/, () => "Disc image"],
+  [/^does not hold (.+)$/, (named) => `Other episodes: no ${named}`],
+  [/^holds none of the job's \d+ parts$/, () => "Other episodes: none of the wanted ones"],
+  [/^names no episode$/, () => "Other episodes: none in its name"],
+  [/^names no part: no aired season has it$/, () => "Other episodes: none that aired"],
+  [/^part of a season, without naming which episodes$/, () => "Other episodes: part of a season, episodes not named"],
+  [/^(?:also )?holds (.+), left out by hand$/, (named) => `Left out: ${named}`],
+  [/^(?:also )?holds (.+), which is skipped$/, (named) => `Other episodes: also holds ${named}, left out`],
+  [/^(?:also )?holds (.+), which is unreleased$/, (named) => `Other episodes: also holds ${named}, not out yet`],
+  [/^(?:also )?holds (.+), which is /, (named) => `Other episodes: also holds ${named}, in another job`],
+  [/^a full season, and only (.+) is missing: /, (named) => `Episode missing: ${named}`],
+  [/^a full season that would only bring (.+): its own /, (named) => `Better for one episode: ${named}`],
+  [/^only (.+) are missing, one per season: /, (named) => `Episodes missing: ${named}, one per season`],
+  [/^a pack that would only bring (.+), one per season: /, (named) => `Better for one episode per season: ${named}`],
+  [/^a pack of several seasons, and a narrower release /, () => "Smaller pack fits"],
+  [/^a pack of several seasons that would only bring /, () => "Smaller pack fits: each season searched first"],
+  [/^nothing it holds is wanted$/, () => "Nothing in it wanted"],
+  [/^Tracker not used for it$/, () => "Tracker not used for this title"],
+  [/^Source did not list it$/, () => "Episode not known then"],
+];
+
+/** Why Bowerbird ruled their Release out, from a served or stored line: "Other title: year 2025, not 2026". A line it does not know stays. */
+export function ruledOutWords(line: string): string {
+  const before = /^refused before: (.+)$/.exec(line)?.[1];
+  if (before) {
+    const words = reasonWords(before);
+    // A constant's words start with a capital, and stand mid-sentence here.
+    const why = /^[a-z_]+(?: · |$)/.test(before) ? words.charAt(0).toLowerCase() + words.slice(1) : words;
+    return `${COMPARE_WHY.refused}: ${why}`;
+  }
+  const spaced = spacedSizes(line);
+  const turned = /^turned down: (.+)$/.exec(spaced)?.[1];
+  // Two Rules at once stand apart by "; ", which a quoted name may hold too.
+  const reasons = turned?.split(/; (?=(?:[^"]*"[^"]*")*[^"]*$)/) ?? [spaced];
+  return reasons
+    .map((reason) => {
+      for (const [pattern, words] of RULED_OUT_WORDS) {
+        const found = pattern.exec(reason);
+        if (found) return words(...found.slice(1));
+      }
+      return capitalized(reasonWords(reason));
+    })
+    .join(" · ");
+}
+
+/** What a line of theirs records; a grab needs no word. */
+export const RECORD_KIND_WORDS: Record<Exclude<RecordKind, "grabbed">, string> = {
   imported: IMPORTED_LABEL,
-  failed: "Failed",
-  deleted: "Deleted",
+  failed: "Download failed",
+  deleted: "File deleted",
 };
-
-/** A line from Compare's own search for their grab: what Bowerbird would have taken. */
-export const WOULD_TAKE = "Would take";
-

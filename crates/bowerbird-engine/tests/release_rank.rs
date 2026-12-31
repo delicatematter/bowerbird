@@ -534,7 +534,7 @@ async fn every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own() 
 }
 
 /// A row serves its seeders and the Rule that rules it out, so a list shows the number
-/// behind `Few seeders`.
+/// behind `No seeders`.
 #[tokio::test]
 async fn a_row_serves_its_seeders_and_its_ruling_rule() {
     let h = Harness::new().await;

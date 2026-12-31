@@ -315,9 +315,6 @@ export function Components() {
             <KindTag kind="show" />
           </div>
         </Part>
-        <Part name=".differs" from="style.css">
-          <span className="differs">2160p</span>
-        </Part>
         <Part name=".nav-count" from="style.css">
           <div className="part-line">
             <span className="nav-count">5</span>
@@ -415,9 +412,7 @@ export function Components() {
                             <TableRow rowStyle="plain">
                               <th scope="row">Resolution</th>
                               <td>1080p</td>
-                              <td>
-                                <span className="differs">2160p</span>
-                              </td>
+                              <td>2160p</td>
                             </TableRow>
                             <TableRow rowStyle="decided">
                               <th scope="row">Score</th>

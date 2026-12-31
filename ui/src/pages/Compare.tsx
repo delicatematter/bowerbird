@@ -1,75 +1,58 @@
-// Shadow's Compare: a row per film or episode, what Sonarr or Radarr did beside what Bowerbird did, and why.
+// Shadow's Compare: a line per film or episode, the score of what Sonarr or Radarr took beside Bowerbird's, and why.
 import { Segment, Segmented } from "../segmented";
-import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ButtonPrimary } from "../button";
 import { PageHead } from "../page-head";
 import { useNow } from "../live";
-import { Empty, ErrorBox, Loading, NoMatches, useLoad, ReleaseName, When, Year } from "../common";
+import { Empty, ErrorBox, Joined, Loading, NoMatches, useLoad, ReleaseName, When, Year } from "../common";
 import { type MoreList, MoreOnScroll, usePagedList } from "../paged-list";
 import {
+  COMPARE_SOURCE_WORDS,
   OUTCOMES,
   SWITCH_PATH,
-  COMPARE_SIDE_WORDS,
   addressOf,
-  comparedLines,
-  choiceWords,
+  appOf,
   emptyOf,
   filterOf,
-  firstWords,
-  hdrWords,
-  namedBefore,
+  latestGrab,
   namedWords,
   openedJob,
-  pairLines,
   readLines,
-  rivalOf,
   rowKey,
-  stacked,
+  sidesOf,
   theirHead,
+  theirLines,
   theirQuality,
-  theirSides,
   theirWhy,
+  unexpected,
+  whyOf,
+  yourFileWords,
   type CompareFilter,
-  type LineSlot,
+  type Side,
 } from "../compare";
-import { ChosenOver, Comparisons, HeldFacts } from "../comparison";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { Link, navigate, redirect, useLocation } from "../router";
 import { GridRow } from "../table-row";
 import { openTasks, TASKS_PATH, useTaskRun } from "../task-bar";
 import { TrackerName } from "../tracker-names";
-import type {
-  BowerbirdLine,
-  BowerbirdNothing,
-  CompareDiff,
-  CompareListOutput,
-  CompareRow,
-  Hdr,
-  JobGetOutput,
-  Facts,
-  TheirLine,
-  TheirNothing,
-} from "../types";
+import type { BowerbirdLine, CompareListOutput, CompareRow, Facts, JobGetOutput, TheirLine } from "../types";
 import {
   BOWERBIRD,
-  BOWERBIRD_NOTHING_WORDS,
   COMPARE_OUTCOME_WORDS,
-  SWITCH_TO_ACTIVE,
-  NOTHING,
-  NOTHING_YET,
+  COMPARE_WHY,
+  COMPARISON_COLUMN_LABEL,
+  FACT_LABEL,
   RECORD_KIND_WORDS,
+  SWITCH_TO_ACTIVE,
   THEIR_NOTHING_WORDS,
-  WOULD_TAKE,
-  capitalized,
-  compareVerdictWords,
+  factCell,
+  hdrLabel,
   pillClass,
-  momentLabel,
-  priorityWords,
+  signed,
   sizeLabel,
   withoutYear,
-  reasonWords,
 } from "../words";
 
 const PAGE = 100;
@@ -123,15 +106,18 @@ export function Compare() {
   );
 }
 
-/** Each source's last read, in the head as the Library's last scan is; late in red. */
+/** When each source was last read, in the head as the Library's last scan is; late in red. */
 function Reads({ reads }: { reads: CompareListOutput["reads"] }) {
   const now = useNow();
+  const lines = readLines(reads, now);
+  if (lines.length === 0) return null;
   return (
     <span className="library-scan-state">
-      {readLines(reads, now).map(({ source, words, late }, index) => (
+      Last read:{" "}
+      {lines.map(({ source, words, late }, index) => (
         <Fragment key={source}>
           {index > 0 && " · "}
-          {source} {late ? <span className={pillClass("trouble")}>{words}</span> : words.replace(/^read to [^,]+, /, "read ")}
+          {source} {late ? <span className={pillClass("trouble")}>{words}</span> : words}
         </Fragment>
       ))}
     </span>
@@ -148,7 +134,6 @@ function Listed(props: {
 }) {
   const { list, rows, scroll, filter, onFilter } = props;
   const { counts } = list;
-  const now = useNow();
   const theirs = theirHead(list.connected);
   const outcomes = [
     { outcome: null, label: "All", count: counts.matched + counts.differed },
@@ -164,18 +149,26 @@ function Listed(props: {
             </Segment>
           ))}
         </Segmented>
+        <span className="muted">Last 7 days</span>
       </div>
       {list.total === 0 ? (
         <Nothing empty={emptyOf(list.connected, filter)} clear={() => onFilter({ outcome: null })} />
       ) : (
         <div className="compare-rows">
-          <GridRow grid="compare-row" rowStyle="head" aria-hidden="true">
-            <span />
+          <GridRow grid="compare-row" rowStyle="head">
+            <span className="compare-title">Title</span>
+            <span>
+              Result <Help tip="compare.result" about="Result" />
+            </span>
             <span>{theirs}</span>
             <span>{BOWERBIRD}</span>
+            <span className="num">
+              {COMPARISON_COLUMN_LABEL.difference} <Help tip="compare.difference" about={COMPARISON_COLUMN_LABEL.difference} />
+            </span>
+            <span>Why</span>
           </GridRow>
           {rows.map((row) => (
-            <Row key={rowKey(row)} row={row} theirs={theirs} now={now} />
+            <Row key={rowKey(row)} row={row} />
           ))}
         </div>
       )}
@@ -186,7 +179,7 @@ function Listed(props: {
 
 function Nothing({ empty, clear }: { empty: ReturnType<typeof emptyOf>; clear: () => void }) {
   if (empty === "no_matches") return <NoMatches clear={clear} />;
-  if (empty === "no_rows") return <Empty title="No compare rows" />;
+  if (empty === "no_rows") return <Empty title="No choices in the last 7 days" />;
   return (
     <Empty title="Sonarr and Radarr are not connected">
       <Link className="button" to="/settings/connections">
@@ -196,32 +189,16 @@ function Nothing({ empty, clear }: { empty: ReturnType<typeof emptyOf>; clear: (
   );
 }
 
-/** A part of a cell, highlighted when the row differs in it. */
-function Part({ on, children }: { on: boolean; children: ReactNode }) {
-  return <span className={on ? "differs" : undefined}>{children}</span>;
-}
-
-/** The present items, a dot between each. */
-function Dots({ items }: { items: ReactNode[] }) {
-  const shown = items.filter((item) => item != null && item !== false && item !== "");
-  return (
-    <>
-      {shown.map((item, index) => (
-        <Fragment key={index}>
-          {index > 0 && " · "}
-          {item}
-        </Fragment>
-      ))}
-    </>
-  );
-}
-
-function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: number }) {
-  const [open, setOpen] = useState(false);
-  const job = openedJob(row);
-  const pairs = pairLines(row.theirs.lines, row.bowerbird.lines);
-  const compared = comparedLines(row);
-  const differs = new Set<CompareDiff>(row.differs);
+function Row({ row }: { row: CompareRow }) {
+  const alarming = unexpected(row);
+  // A row starts open where Bowerbird did worse. A later answer opens and closes none, so nothing moves while a person reads.
+  const [open, setOpen] = useState(alarming);
+  const [byHand, setByHand] = useState(false);
+  const toggle = () => {
+    setOpen(!open);
+    setByHand(true);
+  };
+  const { theirs, bowerbird, diff } = sidesOf(row);
   const name = (
     <>
       {row.name != null ? withoutYear(row.name, row.year) : row.theirs.lines[0]?.release}
@@ -229,211 +206,142 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
       {row.parts && <span className="muted"> {row.parts}</span>}
     </>
   );
-  // Their why takes a slot of its own when their first line is an import with no grab.
-  const lead = row.theirs.nothing != null && pairs[0]?.theirs != null;
-  const slots: LineSlot[] = lead ? [{ theirs: [] }, ...stacked(pairs)] : stacked(pairs);
   return (
-    <GridRow grid="compare-row" rowStyle="plain" opens layout={{ "--lines": slots.length } as CSSProperties}>
-      <div className="compare-name">
-        <div className="compare-title">
-          {job && (
-            <button type="button" className="link fold" aria-expanded={open} aria-label="Open" onClick={() => setOpen(!open)}>
-              <span className="caret" aria-hidden="true" />
-            </button>
-          )}
-          {row.title_id ? <Link to={`/titles/${row.title_id}`}>{name}</Link> : <span>{name}</span>}
-        </div>
-        <div className="compare-word">
-          <span className={pillClass(row.outcome === "differed" ? "trouble" : undefined)}>
-            {COMPARE_OUTCOME_WORDS[row.outcome]}
-          </span>
-          <Help tip={`compare.${row.outcome}`} about={COMPARE_OUTCOME_WORDS[row.outcome]} />
-          {row.first && <span className="muted compare-first">{firstWords(row.first)}</span>}
-        </div>
+    <GridRow grid="compare-row" rowStyle="plain" opens>
+      <div className="compare-title">
+        <button type="button" className="link fold" aria-expanded={open} aria-label="Open" onClick={toggle}>
+          <span className="caret" aria-hidden="true" />
+        </button>
+        {row.title_id ? <Link to={`/titles/${row.title_id}`}>{name}</Link> : <span>{name}</span>}
       </div>
-      <div className="compare-side">
-        <span className="side-label">{theirSides(row) || theirs}</span>
-        {slots.map((slot, index) => (
-          <div key={index}>
-            {slot.theirs.map((line, at) => (
-              <div key={at} className="compare-line">
-                <Theirs line={line} again={namedBefore(line, row.theirs.lines)} differs={line === compared.theirs ? differs : NONE} now={now} />
-              </div>
-            ))}
-            {index === 0 && slot.theirs.length === 0 && row.theirs.nothing && (
-              <div className="compare-line">
-                <TheirsNothing nothing={row.theirs.nothing} on={differs.has("their_nothing")} />
-              </div>
-            )}
-          </div>
-        ))}
+      <div className="compare-result">
+        <span className={row.outcome === "matched" ? "muted" : pillClass(alarming ? "trouble" : undefined)}>{COMPARE_OUTCOME_WORDS[row.outcome]}</span>
       </div>
-      <div className="compare-side">
-        <span className="side-label">{BOWERBIRD}</span>
-        {slots.map((pair, index) => (
-          <div key={index} className="compare-line">
-            {pair.bowerbird ? (
-              <Bowerbirds
-                line={pair.bowerbird}
-                their={pair.bowerbird === compared.bowerbird ? compared.theirs : undefined}
-                differs={pair.bowerbird === compared.bowerbird ? differs : NONE}
-                now={now}
-              />
-            ) : (
-              index === 0 &&
-              row.bowerbird.nothing && (
-                <BowerbirdsNothing
-                  nothing={row.bowerbird.nothing}
-                  held={row.bowerbird.held}
-                  on={differs.has("bowerbird_nothing")}
-                />
-              )
-            )}
-          </div>
-        ))}
+      <Score label={appOf(row)} side={theirs} row={row} />
+      <Score label={BOWERBIRD} side={bowerbird} row={row} />
+      <div className="num">
+        <span className="side-label">{COMPARISON_COLUMN_LABEL.difference}</span>
+        {diff != null && signed(diff)}
       </div>
-      {open && job && (
-        <div className="compare-opened">
-          <Story jobId={job} />
-        </div>
-      )}
+      <div className={alarming ? "compare-why" : "compare-why muted"}>{whyOf(row)}</div>
+      {open && <Opened row={row} steps={byHand} />}
     </GridRow>
   );
 }
 
-const NONE = new Set<CompareDiff>();
-
-function hdrPart(hdr: Hdr | null, differs: Set<CompareDiff>) {
-  const word = hdrWords(hdr, differs.has("hdr"));
-  return word && <Part on={differs.has("hdr")}>{word}</Part>;
+/** A side's score; its file's, said so, where it took nothing. */
+function Score({ label, side, row }: { label: string; side: Side; row: CompareRow }) {
+  return (
+    <div>
+      <span className="side-label">{label}</span>
+      {side.words}
+      {side.kept && <span className="muted"> {yourFileWords(row).toLowerCase()}</span>}
+    </div>
+  );
 }
 
-function Theirs({ line, again, differs, now }: { line: TheirLine; again: boolean; differs: Set<CompareDiff>; now: number }) {
+/** What each side took, a line each, and the file held; then the Job's steps, folded in a row that opened by itself. */
+function Opened({ row, steps }: { row: CompareRow; steps: boolean }) {
+  const app = appOf(row);
+  const { theirs, bowerbird, your_file: held } = row;
+  const grab = latestGrab(row);
+  const beaten = bowerbird.lines.length === 0 && bowerbird.nothing?.cause === "ruled_out" ? bowerbird.nothing.beaten_by : null;
+  const job = openedJob(row);
   return (
-    <>
-      <span className="compare-release">
-        <span className="muted">{RECORD_KIND_WORDS[line.event]}</span>{" "}
-        {!again && (
-          <Part on={differs.has("release")}>
-            <ReleaseName name={line.release} className="inline" />
-          </Part>
+    <div className="compare-opened">
+      <dl className="compare-lines">
+        {theirLines(theirs.lines).map(({ line, imported }, index) => (
+          <Line key={index} label={app}>
+            <Theirs line={line} imported={imported} facts={line === grab ? theirs.facts : null} why={whyOf(row)} />
+          </Line>
+        ))}
+        {theirs.nothing && <Line label={app}>{THEIR_NOTHING_WORDS[theirs.nothing](app)}</Line>}
+        {bowerbird.lines.map((line, index) => (
+          <Line key={index} label={BOWERBIRD}>
+            <Bowerbirds line={line} />
+          </Line>
+        ))}
+        {beaten && (
+          <Line label={BOWERBIRD}>
+            Chose <ReleaseName name={beaten} className="inline" />
+          </Line>
         )}
-      </span>
-      <span className="muted compare-detail">
-        <Dots
-          items={[
-            namedWords(line),
-            line.quality && <Part on={differs.has("quality")}>{theirQuality(line.quality)}</Part>,
-            hdrPart(line.hdr, differs),
-            line.indexer && <Part on={differs.has("tracker")}>{line.indexer}</Part>,
-            line.seen === false && BOWERBIRD_NOTHING_WORDS.not_seen,
-            ...theirWhy(line),
-            line.bytes != null && <Part on={differs.has("size")}>{sizeLabel(line.bytes)}</Part>,
-            momentLabel(line.at, now),
-          ]}
-        />
-      </span>
-    </>
+        {held && (
+          <Line label={yourFileWords(row)}>
+            <Joined parts={present([perHour(held), held.score && `${FACT_LABEL.score} ${factCell("score", held)}`])} />
+          </Line>
+        )}
+      </dl>
+      {job && <Steps jobId={job} start={steps} />}
+    </div>
   );
 }
 
-function TheirsNothing({ nothing, on }: { nothing: TheirNothing; on: boolean }) {
-  return (
-    <span>
-      <Part on={on}>{nothing === "not_met" ? NOTHING_YET : NOTHING}</Part>
-      {/* The column's head already says Not connected. */}
-      {nothing !== "not_connected" && (
-        <>
-          {" "}
-          <span className="muted">·</span> {THEIR_NOTHING_WORDS[nothing]}
-        </>
-      )}
-    </span>
-  );
-}
-
-function Bowerbirds({ line, their, differs, now }: { line: BowerbirdLine; their?: TheirLine; differs: Set<CompareDiff>; now: number }) {
-  const rival = rivalOf(line, their);
-  const ruledOut = line.theirs?.ruled_out;
+function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <span className="compare-release">
-        <span className="muted">{WOULD_TAKE}</span>{" "}
-        <Part on={differs.has("release")}>
-          <ReleaseName name={line.release} className="inline" />
-        </Part>
-      </span>
-      <span className="muted compare-detail">
-        <Dots
-          items={[
-            line.level && priorityWords(line.level),
-            <Part on={differs.has("quality")}>{line.quality}</Part>,
-            hdrPart(line.hdr, differs),
-            line.indexer_id && (
-              <Part on={differs.has("tracker")}>
-                <TrackerName id={line.indexer_id} />
-              </Part>
-            ),
-            line.bytes != null && <Part on={differs.has("size")}>{sizeLabel(line.bytes)}</Part>,
-            momentLabel(line.at, now),
-          ]}
-        />
-      </span>
-      <Comparisons compared={line.compared} />
-      {line.facts && rival ? (
-        <ChosenOver facts={line.facts} theirs={rival} />
-      ) : (
-        line.compared.length === 0 && <span className="muted compare-reason">{choiceWords(line)}</span>
-      )}
-      {their && ruledOut && (
-        <span className="muted compare-reason">
-          {COMPARE_SIDE_WORDS[their.source]}'s release ruled out · {capitalized(reasonWords(ruledOut))}
-        </span>
-      )}
+      <dt>{label}</dt>
+      <dd>{children}</dd>
     </>
   );
 }
 
-function BowerbirdsNothing({ nothing, held, on }: { nothing: BowerbirdNothing; held: Facts | null; on: boolean }) {
-  const judged = nothing.cause === "not_seen" ? nothing.verdict : undefined;
-  const compared = judged && "compared" in judged ? judged.compared : undefined;
-  const verdict = judged ? compareVerdictWords(judged) : undefined;
-  const word = BOWERBIRD_NOTHING_WORDS[nothing.cause];
+const present = (parts: ReactNode[]) => parts.filter((part) => part != null && part !== false && part !== "");
+
+const perHour = (facts: Facts | null) => facts?.bytes_per_hour != null && factCell("size", facts);
+
+/** A line of theirs, without what the row's Why already says. */
+function Theirs({ line, imported, facts, why }: { line: TheirLine; imported?: string; facts: Facts | null; why: string }) {
+  const unlessSaid = (words: string | undefined) => (words && !why.includes(words) ? words : undefined);
   return (
     <>
-      <span>
-        <Part on={on}>{NOTHING}</Part> <span className="muted">·</span> {word}
-        <Help tip={`compare.nothing.${nothing.cause}`} about={word} />
-        {verdict && <span className="compare-verdict">{verdict.word}</span>}
-      </span>
-      {compared ? (
-        <Comparisons compared={[compared]} />
-      ) : (
-        <>
-          {verdict?.help && <span className="muted compare-reason">{capitalized(reasonWords(verdict.help))}</span>}
-          {held && <HeldFacts held={held} />}
-        </>
-      )}
-      {nothing.cause === "ruled_out" && (
-        <>
-          <span className="muted compare-detail">
-            <Dots
-              items={[
-                nothing.beaten_by && (
-                  <>
-                    Took <code>{nothing.beaten_by}</code>
-                  </>
-                ),
-                <span>
-                  Judged <When at={nothing.judged_at} />
-                </span>,
-              ]}
-            />
-          </span>
-          {nothing.reason && <span className="muted compare-reason">{capitalized(reasonWords(nothing.reason))}</span>}
-        </>
-      )}
+      {line.event !== "grabbed" && `${RECORD_KIND_WORDS[line.event]} `}
+      <ReleaseName name={line.release} className="inline" />{" "}
+      <Joined
+        parts={present([
+          unlessSaid(namedWords(line)),
+          line.quality && theirQuality(line.quality),
+          hdrLabel(line.hdr),
+          line.indexer,
+          line.seen === false && unlessSaid(COMPARE_WHY.neverSaw(COMPARE_SOURCE_WORDS[line.source])),
+          ...theirWhy(line),
+          line.bytes != null && sizeLabel(line.bytes),
+          perHour(facts),
+          <When at={line.at} />,
+          imported && <>{RECORD_KIND_WORDS.imported} <When at={imported} /></>,
+        ])}
+      />
     </>
+  );
+}
+
+function Bowerbirds({ line }: { line: BowerbirdLine }) {
+  return (
+    <>
+      <ReleaseName name={line.release} className="inline" />{" "}
+      <Joined
+        parts={present([
+          line.quality,
+          hdrLabel(line.hdr),
+          line.indexer_id && <TrackerName id={line.indexer_id} />,
+          line.bytes != null && sizeLabel(line.bytes),
+          perHour(line.facts),
+          // Compare's own search ran after their grab, so its time says no more than that.
+          line.job_id ? <When at={line.at} /> : <>Searched <When at={line.at} /></>,
+        ])}
+      />
+    </>
+  );
+}
+
+/** The Job's steps, read once they are opened. */
+function Steps({ jobId, start }: { jobId: string; start: boolean }) {
+  const [open, setOpen] = useState(start);
+  return (
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{BOWERBIRD}'s job</summary>
+      {open && <Story jobId={jobId} />}
+    </details>
   );
 }
 

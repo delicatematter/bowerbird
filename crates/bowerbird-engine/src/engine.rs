@@ -12762,7 +12762,7 @@ fn shadowed(
         Stage::Fetch,
         SHADOW_STEP,
         StepOutcome::Ok,
-        "nothing fetched",
+        "nothing downloaded",
     );
     step.release_name = Some(release.name.clone());
     steps.push(step);

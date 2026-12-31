@@ -5,13 +5,10 @@ import { bySeason, shownFacts } from "./comparison-season.ts";
 import { TableRow } from "./table-row";
 import type { Comparison, Fact, Facts, FileComparison, FileFact } from "./types";
 import {
-  BOWERBIRD,
   COMPARISON_COLUMN_LABEL,
   comparisonWords,
-  decidedFact,
   differenceCell,
   FACT_LABEL,
-  FACTS,
   FILE_FACT_LABEL,
   FILE_FACTS,
   factCell,
@@ -20,9 +17,7 @@ import {
   overMaxLabel,
   capitalized,
   reasonWords,
-  rivalWords,
   targetLabel,
-  type Rival,
 } from "./words";
 
 /** Each comparison's reason line over its table, open: a show's one per season, only the facts that differ. */
@@ -59,25 +54,6 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
         );
       })}
     </div>
-  );
-}
-
-/** A choice beside the release Sonarr or Radarr took: what set it above that one, over the facts that differ. */
-export function ChosenOver({ facts, theirs }: { facts: Facts; theirs: Rival }) {
-  const decided = decidedFact(theirs.decided);
-  const target = sharedTarget(theirs.facts, facts);
-  return (
-    <Compared line={rivalWords(facts, theirs)}>
-      <FactTable
-        columns={[theirs.name, BOWERBIRD]}
-        rows={shownFacts({ decided, held: theirs.facts, release: facts }).map((fact) => ({
-          label: FACT_LABEL[fact],
-          note: fact === "size" ? target : undefined,
-          cells: [theirs.facts, facts].map((side, at) => <Cell key={at} fact={fact} side={side} target={!target} />),
-          decided: decided === fact,
-        }))}
-      />
-    </Compared>
   );
 }
 
@@ -169,20 +145,5 @@ function Cell({ fact, side, target = true }: { fact: Fact; side: Facts; target?:
       {target && fact === "size" && side.target && <div className="muted comparison-target">{targetLabel(side.target)}</div>}
       {fact === "size" && side.over_max && <div className="muted comparison-target">{overMaxLabel(side.over_max)}</div>}
     </td>
-  );
-}
-
-/** What is held, where nothing was chosen to hold against it: the held column alone. */
-export function HeldFacts({ held }: { held: Facts }) {
-  return (
-    <Compared line={`${COMPARISON_COLUMN_LABEL.held}: ${factCell("level", held)}`}>
-      <FactTable
-        columns={[]}
-        rows={FACTS.filter((fact) => fact !== "tracker").map((fact) => ({
-          label: FACT_LABEL[fact],
-          cells: [<Cell key={fact} fact={fact} side={held} />],
-        }))}
-      />
-    </Compared>
   );
 }

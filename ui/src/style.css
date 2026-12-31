@@ -316,9 +316,7 @@ h3,
 .sign-in-form label,
 .sign-in-card .hint,
 .setup-steps,
-.compare-detail,
-.compare-reason,
-.compare-first,
+.compare-opened,
 .comparison > summary,
 .slant-name,
 .organizer-picks button.link,
@@ -347,7 +345,7 @@ textarea,
 .file,
 .field-key code,
 .field-group legend code,
-.compare-release code,
+.compare-opened code,
 .source-gutter,
 .source-editor textarea,
 .unit-input .unit,
@@ -6735,24 +6733,31 @@ td.row-actions {
   max-width: 100%;
 }
 
-.compare-verdict {
-  margin-left: var(--space-3);
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--line-faint);
-}
-
-/* Each line of a row's two sides shares a grid row, so a pick and a grab within an hour align. */
+/* Every row takes the list's columns, so a figure stands under its head. */
 .compare-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 2fr);
-  grid-template-rows: repeat(var(--lines, 1), auto);
-  column-gap: var(--space-8);
-  padding: var(--space-5) var(--space-6);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  padding: var(--space-4) var(--space-6);
   border-top: 1px solid var(--line-faint);
 }
 
-/* A grid, not a <table>, so the two sides' lines align; it wears the table's look (rule 51). */
+.compare-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compare-row .num,
+.compare-result {
+  white-space: nowrap;
+}
+
+/* A grid, not a <table>, so a row stacks on a phone; it wears the table's look (rule 51). */
 .compare-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) auto minmax(5rem, 2.5fr) minmax(5rem, 2.5fr) auto minmax(0, 9fr);
+  column-gap: var(--space-7);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
@@ -6786,126 +6791,103 @@ td.row-actions {
   font-weight: 600;
 }
 
-.compare-name {
-  grid-row: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  align-self: start;
-  gap: var(--space-2);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .compare-title {
   display: flex;
   align-items: center;
   gap: var(--space-4);
 }
 
-.compare-name .fold,
-td .compare-title .fold {
+.compare-title .fold {
   flex: none;
   width: auto;
-}
-
-td .compare-title .fold {
   min-height: 0;
   padding: var(--space-2);
 }
 
-.compare-side {
-  grid-row: 1 / -1;
-  display: grid;
-  grid-template-rows: subgrid;
-  min-width: 0;
+.compare-row > .compare-title {
+  align-items: baseline;
 }
 
-.compare-side .side-label {
+.compare-row > .compare-title .fold {
+  padding-inline: 0;
+}
+
+.compare-result .pill {
+  font-weight: inherit;
+}
+
+.compare-row .side-label {
   display: none;
 }
 
-.compare-line {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding-bottom: var(--space-3);
-}
-
-.compare-release {
-  overflow-wrap: anywhere;
-}
-
-.compare-detail,
-.compare-reason {
-  overflow-wrap: anywhere;
-}
-
-/* The parts of the two cells a Differed row differs in. */
-.differs {
-  color: var(--attention);
-}
-
-.differs code {
-  color: inherit;
-}
-
-.compare-word {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-
-/* Always under the word, so it stands at one place in every row. */
-.compare-first {
-  flex-basis: 100%;
-}
-
-/* The table's expanded row: on panel ground, out to the row's edges. */
+/* Its lines start where the title does: 5px is the caret's width. */
 .compare-opened {
   grid-column: 1 / -1;
-  margin: var(--space-4) calc(-1 * var(--space-6)) calc(-1 * var(--space-5));
-  padding: var(--space-6);
-  border-top: 1px solid var(--line-faint);
-  background: var(--panel);
+  padding-inline-start: calc(5px + var(--space-4));
+  color: var(--dim);
 }
 
-.compare-opened .story {
-  padding: 0;
+/* What each side took: its name, then a line. 4.5rem fits "Bowerbird", so every row's lines align. */
+.compare-lines {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, max-content) minmax(0, 1fr);
+  gap: 0 var(--space-5);
+  margin: var(--space-3) 0 0;
 }
 
-/* A row stacks: the name and its word, then their side, then Bowerbird's, each under its name. */
+.compare-lines dd {
+  margin: 0;
+}
+
+.compare-lines code {
+  color: var(--ink);
+}
+
+.compare-opened > details {
+  margin-top: var(--space-4);
+}
+
+/* A row stacks: the title and its result, the two scores and Diff under their names, then why. */
 @media (max-width: 40rem) {
   .compare-row.head {
+    display: flex;
+    gap: var(--space-6);
+  }
+
+  /* Only the names with a `?`: each row says the others itself. */
+  .compare-row.head > :not(:has(.help-mark)) {
     display: none;
+  }
+
+  .compare-rows {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.1fr) auto;
   }
 
   .compare-row {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
     row-gap: var(--space-3);
   }
 
-  .compare-name {
-    grid-row: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: space-between;
+  .compare-row > .compare-title {
+    grid-column: 1 / 3;
   }
 
-  .compare-side {
-    display: block;
-    grid-row: auto;
+  .compare-result {
+    text-align: right;
   }
 
-  .compare-line:empty {
-    display: none;
-  }
-
-  .compare-side .side-label {
+  .compare-row .side-label {
     display: block;
     color: var(--faint);
     font-size: var(--type-s);
+  }
+
+  .compare-why {
+    grid-column: 1 / -1;
+    font-size: var(--type-s);
+  }
+
+  .compare-why:empty {
+    display: none;
   }
 }
 

@@ -156,6 +156,13 @@ impl Score {
             .sum()
     }
 
+    /// The score with none of `points`' rows.
+    pub fn without(mut self, points: &[Point]) -> Score {
+        self.total -= points.iter().map(|point| self.of(*point)).sum::<i64>();
+        (self.parts).retain(|part| !points.iter().any(|point| part.point == *point));
+        self
+    }
+
     /// Higher than `held`'s by at least `min_increase`.
     pub fn replaces(&self, held: &Score, min_increase: i64) -> bool {
         self.total >= held.total.saturating_add(min_increase)

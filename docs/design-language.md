@@ -202,7 +202,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **10. A list of things (connections, media paths, rules) is the shared table.** Lists share their columns, and columns never change over time. The add control names what it adds in the UI's own word for it, such as `Add media path`, `Add tracker` or `Add condition`, and so does a dialog's button that saves the new thing. A bare `Add` stands only where the name does not fit, listed under Exceptions. The delete control is the `--dim` bin that turns `--error` on hover or press.
   Code: `ColumnTable` (`columns.tsx`); one connection table: `CONNECTION_COLUMNS` (`columns.tsx`), `AddressCell` (`address-cell.tsx`) under Name, Address, State; `ButtonPrimary` (`button.tsx`); `BinButton` (`bin.tsx`). The bin is checked.
 - **51. Every table is one table,** and behaves the same: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, two grays that barely differ, and the same rows (rule 63). What stands in a column lines up from row to row. No page has its own table look.
-  Code: the Tables block in `style.css` styles bare `table`, so every table gets it; a bad value is `.tone-bad`. The organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
+  Code: the Tables block in `style.css` styles bare `table`, so every table gets it; a bad value is `.tone-bad`. The organizer (virtual rows) and the Compare list (rows that stack) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
 - **73. A column head names what it measures.** Where a table shows what is held and what would replace it, the heads are Your file and New file, and what is held comes first. Where a row sums several files, they are Your files and New files. No head reads only Size when a row has two sizes.
   Code: `YOUR_FILE`, `NEW_FILE`, `YOUR_FILES`, `NEW_FILES` (`words.ts`).
 - **78. When one column's value changes, that one column shows the change.** What goes is crossed out, what comes is marked, both in `--pending`, and the rest is plain. In a preview's list, what comes stands first, then what stays, then what goes. There is never a column for now and another for after. Where a whole row is replaced by another, as in Choose, where a held file stands against a chosen release, each keeps its row.
@@ -304,7 +304,7 @@ The Styles block of ui/src/style.css. A type style sets face, size and tracking;
 |---|---|
 | `.tone-primary` | `--ink`; `--faint` is its quietest weight, for code names and units |
 | `.tone-info` | `--dim`: a supporting fact |
-| `.tone-attention` | `--attention`: look here, a difference (`.differs`), a problem that does not stop work |
+| `.tone-attention` | `--attention`: look here, a problem that does not stop work |
 | `.tone-error` | `--error` |
 | `.tone-success` | `--success` |
 | `.tone-pending` | `--pending`: a change not yet applied (rule 7) |
@@ -422,10 +422,16 @@ These break a rule by design, and nothing else may cite them:
 - **The list of Add tag in an automation** (rules 8, 27 and 30) opens with the line "Type your tag or choose", since its box looks like a select and also takes a tag nobody has used. It shows all its choices, as far as the window goes: the facts come after the tags, and a list cut at eight rows would hide that there are any.
 - **Switch to active** (D2, rules 34 and 36) says under each choice what happens to the files afterwards: without that, Lock and Skip read as if downloads stop. All three buttons switch, so each names only what it does with the titles listed. A title given a profile it meets leaves the list at once, so list and counts agree. A refused profile adds its line to its own row, since hundreds of rows cannot each hold that room.
 - **Choose and Change match** (D1, D9) show what refused the press above their buttons, where every other dialog has it under them, except on a phone. Their list mostly fills the window, and the box takes its room from the list. Under the buttons it would push them up (rule 34). Add film and Add show do the same while Choose lists the releases.
+- **Compare** (D1, D5, rules 11, 24, 51 and 73) is read in passing, so each row is one line and a fault stands out:
+  - Result is always there. Matched or Differed is the answer the page is for, and only a fault colors it.
+  - The two score columns are named after whose score they hold, as the columns of a comparison are.
+  - Why is one short reason beside the two scores and Diff. An opened row names both releases, a line each, in place of a table.
+  - An opened row stays on its own ground: the rows where Bowerbird did worse open by themselves, and a second ground would make them look like other rows.
+  - Why adds the fact to a reason the search summary gives in general. Episode missing: S01E03 stands for 1 episode missing, since rule 74 lets no count of episodes in here. Better for one episode: S01E03 stands for it too, where the pack only betters that episode. German audio stands for Other language, as a row of the release list has it.
+  - Not better than your file stands where a job says Score not high enough: the scores are in the columns, and their release is the one it speaks of.
 - **Choose** (D10) lists each tracker's releases as it answers, so a late answer moves the rows with a lower score down. A tracker can take minutes, and until then nothing could be chosen. Put under the others, its releases would leave the list out of order. The line over the list goes when a release is recommended, and the list moves up once.
 - **Add show with a season list longer than the window** (D10, rule 34) keeps Add and Cancel at the window's foot, and a refusal under them moves them up by its one line. Above them it would move them down in every shorter dialog, which most are.
 - **The table of each tracker's answer** (`TrackerAnswers`; rules 11, 17 and 58) has no head. A row reads a check and `2 releases`, or a cross and why the search failed, so an answer and a failure stand in one place. What the tracker was asked is in the words sent, an id among them.
-- **The comparison table** (D1) names the size per hour Size: each value ends in `/h`, and the table shows no other size. A table that also has the size of the whole file calls the two Size and Size per hour.
 - **The media paths table** (D1, rules 8, 10, 15, 30, 32, 36 and 60) leaves out what decides nothing: with one media path the Tags column and Remove, and with no two that share a kind the Order and its arrows. Tags take the room Name, Path and download folder leave: as many as fit on one line, then a count whose tip has the rest. A first tag too long is cut. Its `?` takes two sentences, for the order. Files take space twice and +16 more open their own tips, with no `?`. An arrow that leaves a media path in need of a tag opens its dialog, and Cancel there undoes the move. On a phone the download folder is labeled Downloads, so its path stays on the same line.
 - **The queue of tasks** (rule 73) stands in one table for each group, whose first head is the group, In progress or a day such as Tomorrow, in place of Name. A later table names only a column that changes, since all of them line up.
 - **The Preview of a list** (rule 67) also counts what the list will not ask for, by reason, over the count of what it will. Its counts then add up to the list a person knows, so a short count does not read as a fault.
@@ -449,6 +455,7 @@ What `design-check` lets through, each with its reason:
 | `add` | `src/pages/Tuner.tsx` | The head over a profile's levels: its column is as wide as the bin under it, and the range beside it needs the room |
 | `fold` | `src/action-list.tsx` | What an action will do: a row per group, each opening to its lines |
 | `fold` | `src/comparison.tsx` | A comparison, open until closed |
+| `fold` | `src/pages/Compare.tsx` | A job's steps in an opened row: a row where Bowerbird did worse opens by itself, and its steps would push the next titles off the window. In a row a person opens they show |
 | `fold` | `src/job-story.tsx (2)` | A long list of release names inside an opened job |
 | `fold` | `src/pages/ScanStep.tsx` | The paths an import left out |
 | `fold` | `src/pages/TitleHistory.tsx` | A title's old jobs, as the agreed title page has them |

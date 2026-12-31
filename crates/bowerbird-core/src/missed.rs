@@ -69,7 +69,7 @@ pub struct Missed {
     /// The parts every release that held them held only as unsure: their page says Unsure.
     #[serde(default)]
     pub unsure: Vec<PartId>,
-    /// Why none was taken, in a few words: `3 found, outside the profile, 1 too few seeders`.
+    /// Why none was taken, in a few words: `3 found, outside the profile, 1 with no seeders`.
     // Rewritten on every read, so older steps get it.
     #[serde(default, skip_deserializing)]
     pub lead: String,
@@ -164,7 +164,7 @@ impl Missed {
 }
 
 impl RuledOut {
-    /// Why it was ruled out, in a word or two, as a pill: `Few seeders`. `rule` is the Rule
+    /// Why it was ruled out, in a word or two, as a pill: `No seeders`. `rule` is the Rule
     /// that turned it down, when `self` is `Rules`.
     pub fn short(self, rule: Option<&str>) -> &'static str {
         match self {
@@ -174,7 +174,7 @@ impl RuledOut {
             Self::NoLevel => "Outside the profile",
             Self::NotUpgrade => "Not better",
             Self::OneMissing => "1 episode missing",
-            Self::Narrower => "Narrower one",
+            Self::Narrower => "Smaller pack fits",
             Self::Unsure => "Unsure",
             Self::Rules => rule_words(rule).short,
         }
@@ -190,7 +190,7 @@ impl RuledOut {
             Self::NoLevel => "found, outside the profile",
             Self::NotUpgrade => "no better than the existing file",
             Self::OneMissing => "season packs, 1 episode missing",
-            Self::Narrower => "packs of several seasons, a narrower one first",
+            Self::Narrower => "packs of several seasons, a smaller one first",
             Self::Unsure => "with unclear episode numbers",
             Self::Rules => rule_words(rule).after_count,
         }
@@ -207,7 +207,7 @@ fn rule_words(rule: Option<&str>) -> RuleWords {
     let (short, after_count) = match rule {
         Some("title_match") => ("Other title", "for another show or film"),
         Some("same_named") => ("Same name", "fit more than one title"),
-        Some("min_seeders") => ("Few seeders", "too few seeders"),
+        Some("min_seeders") => ("No seeders", "with no seeders"),
         Some("languages") => ("Other language", "in other languages"),
         Some("reject_hardcoded_subs") => ("Hardcoded subs", "with hardcoded subtitles"),
         Some("reject_3d") => ("3D", "in 3D"),

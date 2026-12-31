@@ -90,7 +90,7 @@ test("with none recommended, the reason is that of the release that came closest
   const row = (ruled_out: string | null, reason?: string, best = false) => ({ best, ruled_out, reason: reason ? "not_upgrade" : null, compared: reason ? [{ better: false, reason }] : [] }) as unknown as ListedRelease;
   const short = row("Not better", "score_short");
   const picked = row("Not better", "picked");
-  const seeders = row("Few seeders");
+  const seeders = row("No seeders");
   const running = { ...short, ruled_out: "Running", reason: null } as ListedRelease;
   for (const [name, rows, why] of [
     ["one recommended", [row(null, undefined, true), short], undefined],
@@ -98,7 +98,7 @@ test("with none recommended, the reason is that of the release that came closest
     ["one reason", [picked, picked], "picked"],
     ["the best ranked of two", [short, picked], "score_short"],
     ["one a rule refuses comes after", [seeders, short], "score_short"],
-    ["only refused by rules", [seeders, row("Outside the profile")], "Few seeders"],
+    ["only refused by rules", [seeders, row("Outside the profile")], "No seeders"],
     ["one that runs", [running], "Running"],
     ["none ruled out", [row(null)], null],
   ] as const) {

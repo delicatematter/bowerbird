@@ -154,7 +154,6 @@ async fn a_film_added_and_grabbed_there_reads_both_choices_after_one_poll() {
         row["theirs"]["lines"][0]["seen"], false,
         "only theirs lists it: {row}"
     );
-    assert_eq!(row["first"], Value::Null, "a search is never first: {row}");
 
     // Past the half hour `title_list_releases` keeps its answers: only the kept search stops a
     // second call.
@@ -313,7 +312,7 @@ async fn a_search_that_takes_another_says_why_not_theirs() {
     let line = &row["bowerbird"]["lines"][0];
     assert_eq!(line["release"], OURS, "{row}");
     assert_eq!(
-        line["theirs"]["ruled_out"], "Too small for its level",
+        row["bowerbird"]["nothing"]["reason"], "Too small for its level",
         "{row}"
     );
 }
@@ -337,7 +336,7 @@ async fn a_search_that_takes_nothing_says_why() {
     setup.stand_in.set(2);
     poller.round(1).await;
     let row = setup.row().await;
-    assert_eq!(row["differs"], json!(["bowerbird_nothing"]), "{row}");
+    assert_eq!(row["outcome"], "differed", "{row}");
     assert_eq!(row["bowerbird"]["nothing"]["cause"], "ruled_out", "{row}");
     assert_eq!(row["bowerbird"]["nothing"]["by"]["kind"], "search", "{row}");
     assert_eq!(
@@ -363,7 +362,7 @@ async fn a_search_no_tracker_answered_does_not_read_not_seen() {
     poller.round(1).await;
     assert_eq!(setup.world.tracker.searches(), 1, "the search was made");
     let row = setup.row().await;
-    assert_eq!(row["differs"], json!(["bowerbird_nothing"]), "{row}");
+    assert_eq!(row["outcome"], "differed", "{row}");
     assert_ne!(row["bowerbird"]["nothing"]["cause"], "not_seen", "{row}");
     assert_eq!(row["theirs"]["lines"][0]["seen"], Value::Null, "{row}");
 }

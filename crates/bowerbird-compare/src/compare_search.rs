@@ -1,14 +1,15 @@
 //! Compare search: what Bowerbird would have chosen for a grab of theirs it has no choice
 //! for, asked once of the Title's Trackers through `title_list_releases`.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
 use crate::import::ImportSource;
-use bowerbird_core::id::{IndexerId, PartId};
+use bowerbird_core::id::{IndexerId, PartId, TitleId};
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{
-    ChosenWhy, Comparison, Event, ExternalIds, Facts, Kind, OperationError, PartState, Size,
-    WantState, date,
+    ChosenWhy, Comparison, Event, ExternalIds, Facts, Kind, OperationError, Part, PartState,
+    RuledOut, Size, WantState, date,
 };
 use bowerbird_engine::{TitleListReleasesInput, TitleListReleasesOutput};
 use bowerbird_library::media_file;
@@ -62,6 +63,11 @@ pub struct Taken {
 }
 
 impl CompareSearch {
+    /// `their_ruled_out`, but for a file held: then the scores tell.
+    pub(crate) fn ruled_out(&self) -> Option<String> {
+        (self.their_ruled_out.clone()).filter(|words| words != RuledOut::NotUpgrade.short(None))
+    }
+
     /// `answer`'s top choice, and how it saw `theirs`, their Release's name.
     pub(crate) fn of(
         answer: Result<TitleListReleasesOutput, OperationError>,
@@ -149,9 +155,10 @@ pub(crate) fn due(
         return Ok(Vec::new());
     };
     let chosen = chosen_parts(connection, from - LOOKBACK)?;
+    let mut titles = HashMap::new();
     let mut due = Vec::new();
     for ((source, ..), records) in grabs {
-        if let Some(one) = ready(connection, profiles, &chosen, source, records)? {
+        if let Some(one) = ready(connection, profiles, &chosen, &mut titles, source, records)? {
             due.push(one);
         }
     }
@@ -163,6 +170,7 @@ fn ready(
     connection: &Connection,
     profiles: &Profiles,
     chosen: &HashMap<PartId, i64>,
+    titles: &mut HashMap<TitleId, Option<Vec<Part>>>,
     source: ImportSource,
     records: Vec<(i64, CompareRecord)>,
 ) -> Result<Option<Due>, StoreError> {
@@ -189,13 +197,13 @@ fn ready(
     let Some(title_id) = want::title_of_ids(connection, kind, &ids)? else {
         return Ok(None);
     };
-    let title = want::title(connection, &title_id)?;
-    let looking = want::of_title(connection, &title_id)?
-        .is_some_and(|want| want.state != WantState::Canceled);
-    if title.removed || !looking {
+    let parts = match titles.entry(title_id.clone()) {
+        Entry::Occupied(read) => read.into_mut(),
+        Entry::Vacant(unread) => unread.insert(looked_for(connection, &title_id)?),
+    };
+    let Some(parts) = parts else {
         return Ok(None);
-    }
-    let parts = want::parts(connection, &title_id)?;
+    };
     let mut grabbed = Vec::new();
     for (_, grab) in &records {
         let episode = match grab.part {
@@ -253,6 +261,19 @@ fn ready(
             follow: false,
         },
     }))
+}
+
+/// A Title's Parts, read once for all its grabs; none for one Bowerbird does not look for.
+fn looked_for(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Option<Vec<Part>>, StoreError> {
+    let looking =
+        want::of_title(connection, title_id)?.is_some_and(|want| want.state != WantState::Canceled);
+    if !looking || want::title(connection, title_id)?.removed {
+        return Ok(None);
+    }
+    want::parts(connection, title_id).map(Some)
 }
 
 /// Each grab from `from` on with no search kept, oldest first.
