@@ -1,5 +1,5 @@
 import { noteServed } from "./newer-ui.ts";
-import { signedOutAt } from "./words.ts";
+import { NO_ANSWER, signedOutAt } from "./words.ts";
 import { READ_OPERATIONS, type OperationError } from "./types.ts";
 
 export type { OperationError };
@@ -39,12 +39,18 @@ export function signedInBy(name: string | null) {
 export const fromProxySignIn = ({ type, status, headers }: Pick<Response, "type" | "status" | "headers">): boolean =>
   type === "opaqueredirect" || (status === 401 && !headers.get("content-type")?.includes("json"));
 
+/** The browser's own words for no answer, such as "Failed to fetch", name nothing a person knows. */
+const answer = (path: string, init: RequestInit) =>
+  fetch(path, init).catch((error: unknown) => {
+    throw init.signal?.aborted ? error : new ApiError({ kind: "unavailable", message: NO_ANSWER });
+  });
+
 /** `fetch` for Bowerbird's own addresses. Its Session is kept when only the proxy's sign-in ended. */
 export async function ask(path: string, init: RequestInit = {}): Promise<Response> {
-  if (!proxy) return fetch(path, init);
+  if (!proxy) return answer(path, init);
   // Followed, the redirect leads to another site, which the browser reports as a network failure.
   const headers = { ...init.headers, "x-requested-with": "XMLHttpRequest" };
-  const response = await fetch(path, { ...init, headers, redirect: "manual" });
+  const response = await answer(path, { ...init, headers, redirect: "manual" });
   if (!fromProxySignIn(response)) return response;
   window.dispatchEvent(new CustomEvent<string>(PROXY_SIGNED_OUT, { detail: proxy }));
   throw new ApiError({ kind: "unauthenticated", message: signedOutAt(proxy) });
@@ -131,7 +137,7 @@ export async function call<T>(name: string, args: object = {}, signal?: AbortSig
         signal,
       });
     } catch (error) {
-      const wait = signal?.aborted || error instanceof ApiError ? undefined : retryWait(name, tries);
+      const wait = signal?.aborted || (error instanceof ApiError && error.error.kind === "unauthenticated") ? undefined : retryWait(name, tries);
       if (wait === undefined) throw error;
       await pause(wait);
       continue;

@@ -3,7 +3,7 @@
 import { Th } from "../columns";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { When, Why, Empty, ErrorBox, ItemTrouble, Joined, Loading, QuotaSpent, useLoad } from "../common";
+import { When, Why, Empty, ErrorBox, ItemTrouble, Joined, Loading, QuotaSpent, failedRead, useLoad } from "../common";
 import { ButtonPrimary, ButtonSecondary, type Asked } from "../button";
 import { HINTS } from "../hints";
 import { configApplied } from "../live";
@@ -65,11 +65,15 @@ export function Trackers() {
   const adapterList = useAdapterList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
-  if (listed.status === "failed") return <ErrorBox error={listed.error} />;
-  if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
-  if (configured.status === "failed") return <ErrorBox error={configured.error} />;
   // Without its feed, a Tracker that works would read Not checked.
-  if (feeds.status === "failed") return <ErrorBox error={feeds.error} />;
+  const failed = failedRead(listed, adapterList, configured, feeds);
+  if (failed)
+    return (
+      <>
+        <TrackersHead />
+        <ErrorBox error={failed} />
+      </>
+    );
   if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || feeds.status !== "ready") return <Loading />;
   const { trackers, left_out } = listed.value;
   const names = namesOf(listed.value, adapterList.value);

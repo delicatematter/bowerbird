@@ -9,7 +9,7 @@ import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Checkbox } from "../checkbox";
 import { Progress } from "../progress";
 import { scanEnd } from "../scan";
-import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths, whyWords } from "../common";
+import { ErrorBox, KindMark, Loading, announceChange, failedRead, toOperationError, useAction, useChoices, useLoad, useMediaPaths, whyWords } from "../common";
 import { ConfirmDialog } from "../confirm";
 import { Help } from "../help";
 import { rowsWithin } from "../organizer";
@@ -187,12 +187,12 @@ export function Organizer(props: {
     () => call<TaskListOutput>("task_list", { limit: 1, titles: true, without_background: true }),
     (change) => change.kind === "nudge" && change.nudge.name === "task",
   );
-  const failed = [choices, mediaPaths].find((loaded) => loaded.status === "failed");
+  const failed = failedRead(choices, mediaPaths);
   if (choices.status !== "ready" || mediaPaths.status !== "ready") {
     return (
       <>
         {props.bar}
-        {failed?.status === "failed" ? <ErrorBox error={failed.error} /> : <Loading />}
+        {failed ? <ErrorBox error={failed} /> : <Loading />}
       </>
     );
   }

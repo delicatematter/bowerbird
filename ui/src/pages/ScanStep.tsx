@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { ButtonSecondary } from "../button";
-import { Empty, ErrorBox, Loading, announceChange, PathName, remember, useAction, useLibraryConfig, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, announceChange, failedRead, PathName, remember, useAction, useLibraryConfig, useLoad } from "../common";
 import { Help } from "../help";
 import { ImportScreen, LISTED, countListed, everyListed, importChanged } from "../import-screen";
 import type { LiveMessage } from "../live";
@@ -227,8 +227,8 @@ export function ScanStep(props: {
     const timer = setTimeout(() => setFolded({ paths: paths.filter(scanSucceeded), films, shows }), seen.current.scan ? SEEN_MS : 0);
     return () => clearTimeout(timer);
   }, [stopped]);
-  const failed = [library, scans].find((one) => one.status === "failed");
-  if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
+  const failed = failedRead(library, scans);
+  if (failed) return <ErrorBox error={failed} />;
   if (library.status !== "ready" || scans.status !== "ready") return <Loading />;
   const saved = library.value.kinds[0]?.items.find((entry) => entry.id === "library")?.item;
   if (paths.length === 0)

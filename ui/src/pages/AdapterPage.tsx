@@ -5,11 +5,11 @@ import { call } from "../api";
 import { BinButton } from "../bin";
 import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
 import { SourceEditor } from "../source-editor";
-import { Empty, ErrorBox, Loading, When, toOperationError, useAction, useLoad, type Loaded } from "../common";
+import { Empty, ErrorBox, Loading, When, failedRead, toOperationError, useAction, useLoad, type Loaded } from "../common";
 import { NotFound } from "../not-found";
 import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
-import { FormPage, Refusals } from "../form";
+import { FormPage } from "../form";
 import { Help, HintScope } from "../help";
 import { configApplied } from "../live";
 import { ListHead, SettingsGroup } from "../page-head";
@@ -85,10 +85,9 @@ function AdapterForm({ id }: { id: string }) {
   const own = useItemAccess({ kind: KIND, id, fields, file });
   const { item, errors } = own;
 
-  const failed = [listed, configured, schema, contract].find((load) => load.status === "failed");
-  if (failed?.status === "failed") {
-    return failed === contract && failed.error.kind === "not_found" ? <NotFound /> : <ErrorBox error={failed.error} />;
-  }
+  if (contract.status === "failed" && contract.error.kind === "not_found") return <NotFound />;
+  const failed = failedRead(listed, configured, schema, contract);
+  if (failed) return <ErrorBox error={failed} />;
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || contract.status !== "ready" || !saved) return <Loading />;
   if (!adapter || !file || item === undefined) return <NotFound />;
 
@@ -131,7 +130,6 @@ function AdapterForm({ id }: { id: string }) {
   const body = (
     <>
       <ItemErrors file={file} errors={errors} fields={fields} />
-      <Refusals />
       {written?.hosts_added && written.hosts_added.length > 0 && (
         <p className="adapter-hosts-added" data-key="hosts_added">
           {HOSTS_ADDED}: {written.hosts_added.map((host, index) => (
@@ -182,6 +180,7 @@ function AdapterForm({ id }: { id: string }) {
       changed={draft.changes > 0}
       reset={draft.cancel}
       busy={draft.saving}
+      why={draft.failed?.message}
       // A refused save shows the check it ran, marks and all.
       onSubmit={() =>
         draft.save().then((worked) => {

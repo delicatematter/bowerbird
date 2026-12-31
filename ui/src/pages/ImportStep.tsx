@@ -4,7 +4,7 @@ import { call, type OperationError } from "../api";
 import { AskingButton, type Asked } from "../button";
 import { Checkbox } from "../checkbox";
 import { ColumnTable, Th, type Columns } from "../columns";
-import { ErrorBox, fieldOf, Loading, StatePill, toOperationError, useAction, useChoices, useLoad, withCode } from "../common";
+import { anyLoading, ErrorBox, failedRead, fieldOf, Loading, StatePill, toOperationError, useAction, useChoices, useLoad, withCode } from "../common";
 import { ADDRESS_PLACEHOLDER, connectionTyped, connectionsSave, keptConnection, urlShown, type Source } from "../compare-connection";
 import { ConnectAnswer } from "../connect-button";
 import { useSecretList } from "../fields";
@@ -277,10 +277,9 @@ export function ImportStep(props: {
   useEffect(() => {
     if (following) next.press(importEnds, ENDED_MS);
   }, [following]);
-  if (choices.status === "loading" || run.status === "loading" || settings.status === "loading" || secrets.status === "loading" || automations.status === "loading" || mode === undefined) return <Loading />;
-  if (choices.status === "failed") return <ErrorBox error={choices.error} />;
-  if (run.status === "failed") return <ErrorBox error={run.error} />;
-  if (automations.status === "failed") return <ErrorBox error={automations.error} />;
+  const failed = failedRead(choices, run, automations);
+  if (failed) return <ErrorBox error={failed} />;
+  if (choices.status !== "ready" || run.status !== "ready" || automations.status !== "ready" || anyLoading(settings, secrets) || mode === undefined) return <Loading />;
   const saved = automations.value;
   const keptOf = (source: Source) => (settings.status === "ready" && secrets.status === "ready" ? keptConnection(settings.value.values, secrets.value.secrets, source) : undefined);
   const fields = settings.status === "ready" ? settings.value.fields : [];

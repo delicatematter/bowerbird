@@ -140,9 +140,12 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       else own.access.write(key, variableValue(key, value, adapter?.variables ?? []));
     },
   };
-  const failed = failedRead(listed, adapterList, configured, schema, settings, secretList);
+  // Its name is known without these two, so its head stays over their error.
+  const unread = failedRead(feeds, mediaPaths);
+  const needed = [listed, adapterList, configured, schema, settings, secretList];
+  const failed = failedRead(...needed) && failedRead(...needed, feeds, mediaPaths);
   if (failed) return <ErrorBox error={failed} />;
-  if (anyLoading(settings, secretList) || listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
+  if (anyLoading(settings, secretList, feeds, mediaPaths) || listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
   if (!adding && !file && !own.drafted) return id === picked ? <Loading /> : <NotFound />;
   const seedingField = fields.find((field) => field.key === "remove_seeded");
   const crossSeeding = fields.find((field) => field.key === "cross_seeding");
@@ -225,6 +228,9 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       }
     >
       <ItemErrors file={file} errors={errors} fields={[...fields.filter((field) => field.key !== "variables"), ...shown.site.map((row) => row.field)]} base={access.base} />
+      {unread ? (
+        <ErrorBox error={unread} />
+      ) : (
       <SecretNamesUnder value={`tracker.${id}.`}>
         <SecretsAgain value={moving}>
         {(Object.keys(SECTIONS) as Section[]).map((section) =>
@@ -275,6 +281,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
         )}
         </SecretsAgain>
       </SecretNamesUnder>
+      )}
     </DraftPage>
   );
 }
@@ -357,8 +364,8 @@ export function NewSite({ picked, unsaved = [], focus = false, onPick }: { picke
   const own = useItemAccess({ kind: "tracker", id: connecting ? "" : (picked ?? ""), fields, file, base: BASE });
   const { item } = own;
   const adapter = adapters.find((adapter) => adapter.id === at(item, "adapter"));
-  const failed = [listed, configured, schema, secrets, settings].find((load) => load.status === "failed");
-  if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
+  const failed = failedRead(listed, configured, schema, secrets, settings);
+  if (failed) return <ErrorBox error={failed} />;
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || secrets.status !== "ready" || settings.status !== "ready") return <Loading />;
   const taken = [...(configured.value.kinds[0]?.items ?? []).map((item) => item.id), ...idsWithSecrets(secrets.value.secrets.map((secret) => secret.name)), ...unsaved];
   const offersProwlarr = prowlarrUrl(settings.value.values) === undefined && !unsaved.includes(PICKED_PROWLARR);

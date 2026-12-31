@@ -6,7 +6,7 @@ import { ButtonPrimary } from "../button";
 import { Help } from "../help";
 import { BinButton } from "../bin";
 import { ListHead } from "../page-head";
-import { anyLoading, ErrorBox, ItemTrouble, Loading, toOperationError } from "../common";
+import { anyLoading, ErrorBox, failedRead, ItemTrouble, Loading, toOperationError } from "../common";
 import { FieldKey } from "../fields";
 import { Dialog } from "../form";
 import { saveSettings } from "../settings-save";
@@ -69,10 +69,8 @@ export function Adapters() {
       }
     />
   );
-  if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
-  if (trackerList.status === "failed") return <ErrorBox error={trackerList.error} />;
-  if (configured.status === "failed") return <ErrorBox error={configured.error} />;
-  if (trackers.status === "failed") return <ErrorBox error={trackers.error} />;
+  const failed = failedRead(adapterList, trackerList, configured, trackers);
+  if (failed) return <ErrorBox error={failed} />;
   if (adapterList.status !== "ready" || trackerList.status !== "ready" || configured.status !== "ready" || trackers.status !== "ready") return <Loading />;
   const { adapters } = adapterList.value;
   const names = namesOf(trackerList.value, adapterList.value);
