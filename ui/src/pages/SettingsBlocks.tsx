@@ -7,7 +7,7 @@ import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { deleteOf } from "../confirm";
 import { useHold, useRefusal } from "../form-hold";
-import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, Spinner, announceChange, toOperationError, useLibraryConfig, useLoad, useChoices, useMediaPaths, refusalWords, When, withCode } from "../common";
+import { Empty, ErrorBox, ItemTrouble, KindMark, Loading, PathName, Spinner, announceChange, failedRead, toOperationError, useLibraryConfig, useLoad, useChoices, useMediaPaths, refusalWords, When, withCode } from "../common";
 import { SWITCH_PATH } from "../compare";
 import { NotFound } from "../not-found";
 import { FolderMark, folderOf, useFolderCheck } from "../folder-check";
@@ -477,9 +477,9 @@ export function Https() {
   const loaded = useSettings();
   const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), certificateChanged);
   const draft = useDraft();
-  if (loaded.status === "loading" || info.status === "loading") return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  if (info.status === "failed") return <ErrorBox error={info.error} />;
+  const unread = failedRead(loaded, info);
+  if (unread) return <ErrorBox error={unread} />;
+  if (loaded.status !== "ready" || info.status !== "ready") return <Loading />;
   const { fields } = loaded.value;
   const field = fieldAt(fields, CUSTOM_CERTIFICATE_ENABLED);
   if (!field) return null;
@@ -559,9 +559,9 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
   const loaded = useSettings();
   const secrets = useSecretList();
   const draft = useDraft();
-  if (loaded.status === "loading" || secrets.status === "loading") return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  if (secrets.status === "failed") return <ErrorBox error={secrets.error} />;
+  const failed = failedRead(loaded, secrets);
+  if (failed) return <ErrorBox error={failed} />;
+  if (loaded.status !== "ready" || secrets.status !== "ready") return <Loading />;
   const access = settingsAccess(loaded.value, draft, "metadata");
   const { fields } = loaded.value;
   const missing = (key: string) => {
@@ -1030,7 +1030,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
     draft.setItem(kind, id, null, null);
     draft.setItem(kind, to, item, undefined);
   };
-  const failed = list.status === "failed" ? list.error : schema.status === "failed" ? schema.error : undefined;
+  const failed = failedRead(list, schema);
   // An early return: every hook must stay above it.
   if (back && !adding && list.status === "ready" && !file && !draft.items[`${kind}/${id}`]) return <NotFound />;
   const body = failed ? (
@@ -1184,13 +1184,13 @@ export function MediaPaths(props: {
   useEffect(() => {
     if (shown) document.querySelector(`[data-media-path="${CSS.escape(shown)}"]`)?.scrollIntoView({ block: "start" });
   }, [shown, ready]);
-  const failed = [loaded, list, schema].find((load) => load.status === "failed");
+  const failed = failedRead(loaded, list, schema);
   // An unreadable Library file is fixed on disk, not here.
   const addable = list.status === "ready" && schema.status === "ready" && savedItem?.item !== null;
   const add = addable && <ButtonPrimary onClick={() => setOpen({})}>Add media path</ButtonPrimary>;
   const changes = held && libraryChanges(held.from, held.item);
   const body = () => {
-    if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
+    if (failed) return <ErrorBox error={failed} />;
     if (loaded.status !== "ready" || list.status !== "ready" || schema.status !== "ready") return <Loading />;
     const mediaPathField = schema.value.fields.library?.find((field) => field.key === "media_paths")?.item ?? undefined;
     const item = held?.item ?? sent ?? mapping(savedItem?.item) ?? {};

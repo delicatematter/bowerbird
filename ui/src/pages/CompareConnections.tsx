@@ -1,7 +1,7 @@
 // Settings > Connections: the Sonarr and Radarr Compare reads, one row each.
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { useEffect, useState, type ReactNode } from "react";
-import { Empty, ErrorBox, Loading, announceChange } from "../common";
+import { Empty, ErrorBox, Loading, announceChange, failedRead } from "../common";
 import { ADDRESS_PLACEHOLDER, SOURCES, connectionKeys, keptConnection, type Kept, type Source } from "../compare-connection";
 import { BinButton } from "../bin";
 import { ConnectionRow } from "../connection-row";
@@ -38,7 +38,8 @@ export function CompareConnections() {
     announceChange();
     void test();
   };
-  const loaded = [settings, secrets].find((load) => load.status !== "ready");
+  const loaded = settings.status === "ready" && secrets.status === "ready";
+  const unread = failedRead(settings, secrets);
   const stored = settings.status === "ready" && secrets.status === "ready" ? storedOf(settings.value, secrets.value) : [];
   const missing = SOURCES.filter(({ source }) => !stored.some((s) => s.source === source));
   return (
@@ -49,11 +50,11 @@ export function CompareConnections() {
             Compare connections <Help tip="connections.compare" about="Compare connections" />
           </>
         }
-        add={!loaded && missing.length > 0 && <ButtonPrimary onClick={() => setOpen({})}>Add compare connection</ButtonPrimary>}
+        add={loaded && missing.length > 0 && <ButtonPrimary onClick={() => setOpen({})}>Add compare connection</ButtonPrimary>}
       />
-      {loaded?.status === "failed" ? (
-        <ErrorBox error={loaded.error} />
-      ) : loaded ? (
+      {unread ? (
+        <ErrorBox error={unread} />
+      ) : !loaded ? (
         <Loading />
       ) : stored.length === 0 ? (
         <Empty title="No compare connections" />

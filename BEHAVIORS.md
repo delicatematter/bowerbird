@@ -2018,8 +2018,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A feed whose tracker has spent its daily quota has not failed. It reads Quota spent, with the time of the reset. Searches leave feeds their share of the quota (3.39).
   - A `new_releases` run reads Failed only when it read no feed and at least one feed failed.
   - Tests: `every_reader_gives_one_search_outcome`; `a_jobs_outcome_is_one_word`, `the_last_attempt_reads_the_newest_job_not_canceled_or_the_match_try`; `ui/scripts/words.test.ts`; `the_closest_release_says_a_held_file_came_from_it`; `the_closest_release_is_held_only_when_a_held_file_came_from_it`; `a_feed_with_its_quota_spent_waits_and_one_that_is_down_failed`, `a_feed_poll_fails_only_for_a_feed_that_failed`; `a_tracker_unanswered_for_an_hour_raises_one_warning_its_first_answer_closes`
-- **7.17** A page that reads while Bowerbird restarts waits instead of showing an error. A read may get no answer, or a 502, 503, 504 or bare 404 from a proxy. The page then keeps loading and tries again, up to three times over 12 seconds. After the last try the error shows, with Retry. An error Bowerbird itself answers shows at once, with Retry too. Several reads that failed with the same error show it once, and Retry reads them all again. When the next page of a list fails, that stands at the list's end. A write is never tried again.
-  - Tests: `ui/scripts/api-retry.test.ts`
+- **7.17** A page that reads while Bowerbird restarts waits instead of showing an error. A read may get no answer, or a 502, 503, 504 or bare 404 from a proxy. The page then keeps loading and tries again, up to three times over 12 seconds. After the last try the error shows, with Retry. An error Bowerbird itself answers shows at once, with Retry too. Several reads that failed with the same error show it once, and Retry reads them all again. When the next page of a list fails, that stands at the list's end. A write is never tried again. One that got no answer says that Bowerbird did not answer.
+  - Tests: `ui/scripts/api-retry.test.ts`, `ui/scripts/no-answer.test.ts`
 
 ## 8. Your existing library
 

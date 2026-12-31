@@ -3,7 +3,7 @@
 // through `release_rank`; nothing is written before Apply.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, call } from "../api";
-import { ErrorBox, ItemTrouble, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, useSettled, whyWords } from "../common";
+import { ErrorBox, ItemTrouble, Loading, Spinner, announceChange, failedRead, readBack, refusalWords, toOperationError, useChoices, useLoad, useSettled, whyWords } from "../common";
 import { same } from "../draft";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
 import { outOfRange, refusalsIn, standing } from "../refusals";
@@ -80,8 +80,8 @@ export function Tuner() {
   const profiles = useChoices();
   const profileItems = useLoad("config_list:profile", () => call<ConfigListOutput>("config_list", { kind: "profile" }), configApplied);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
-  const failed = [settings, trackers, profiles, profileItems, schema].find((loaded) => loaded.status === "failed");
-  if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
+  const failed = failedRead(settings, trackers, profiles, profileItems, schema);
+  if (failed) return <ErrorBox error={failed} />;
   if (settings.status !== "ready" || trackers.status !== "ready" || profiles.status !== "ready" || profileItems.status !== "ready" || schema.status !== "ready") return <Loading />;
   const engine = settings.value.values.engine as Engine;
   const files: Files = { trackers: trackers.value.kinds[0]?.items ?? [], profiles: profileItems.value.kinds[0]?.items ?? [] };
