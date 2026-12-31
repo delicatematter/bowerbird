@@ -62,6 +62,12 @@ test("Add waits only while releases are listed, or coming, and none is picked", 
   }
 });
 
+test("a release can be picked while other trackers are still asked", () => {
+  const asked = (...pickable: boolean[]) => listedOf({ status: "ready", asking: ["fern"], releases: pickable.map((one) => ({ pickable: one })) });
+  assert.equal(asked(true), "some");
+  assert.equal(asked(false), "loading", "one to pick may still come");
+});
+
 test("a list shows ten by score, the held and the recommended among them where their scores put them", () => {
   const rows = [...Array(30)].map((_, at) => ({ score: at, held: at === 2, recommended: at === 20 }));
   const shown = topRows(rows).map((row) => row.score);
@@ -69,6 +75,8 @@ test("a list shows ten by score, the held and the recommended among them where t
   const tied = ["a", "b"].map((name) => ({ name, score: 5, held: false, recommended: false }));
   assert.deepEqual(topRows(tied).map((row) => row.name), ["a", "b"]);
   assert.equal(topRows(rows, true).length, 30);
+  const picked = rows.map((row) => ({ ...row, picked: row.score === 4 }));
+  assert.ok(topRows(picked).some((row) => row.picked), "a later tracker's releases never push the picked one out");
 });
 
 test("a second click unchooses, and one on another row moves the choice", () => {

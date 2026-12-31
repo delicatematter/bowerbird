@@ -55,9 +55,9 @@ export function openingSeason(seasons: number[], wanted: { season: number | null
 /** How many Releases a list shows at first. */
 export const TOP = 10;
 
-/** The highest score first, a tie in the order given; the held and the recommended always among them. `all`: every one. */
-export function topRows<T extends { score?: number; held: boolean; recommended: boolean }>(rows: T[], all = false): T[] {
-  const marked = (row: T) => row.held || row.recommended;
+/** The highest score first, a tie in the order given; the held, the picked and the recommended always among them. `all`: every one. */
+export function topRows<T extends { score?: number; held: boolean; picked?: boolean; recommended: boolean }>(rows: T[], all = false): T[] {
+  const marked = (row: T) => row.held || row.picked || row.recommended;
   let room = TOP - rows.filter(marked).length;
   return [...rows].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).filter((row) => all || marked(row) || room-- > 0);
 }
@@ -93,8 +93,8 @@ export type Listed = "loading" | "some" | "nothing";
 
 /** A list with no Release a pick may take is nothing to pick, as is one that failed. `asking`: the Trackers still asked. */
 export function listedOf(list: { status: "loading" } | { status: "failed" } | { status: "ready"; asking: string[]; releases: { pickable: boolean }[] }): Listed {
-  if (list.status === "loading" || (list.status === "ready" && list.asking.length > 0)) return "loading";
-  return list.status === "ready" && list.releases.some((release) => release.pickable) ? "some" : "nothing";
+  if (list.status === "ready" && list.releases.some((release) => release.pickable)) return "some";
+  return list.status === "loading" || (list.status === "ready" && list.asking.length > 0) ? "loading" : "nothing";
 }
 
 /** What the Want is added with: with nothing to pick, Bowerbird chooses. */

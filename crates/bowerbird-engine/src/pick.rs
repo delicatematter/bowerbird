@@ -71,6 +71,15 @@ struct Answers {
 }
 
 impl Answers {
+    fn none() -> Self {
+        Self {
+            at: Instant::now(),
+            releases: Vec::new(),
+            unsearched: Vec::new(),
+            terms: Vec::new(),
+        }
+    }
+
     /// Those of the Trackers that answered.
     fn of_answered(mut self) -> Self {
         let failed = std::mem::take(&mut self.unsearched);
@@ -126,7 +135,8 @@ struct Open {
 struct SoFar {
     /// Never empty: the last one stands until the list is ready.
     asking: BTreeSet<IndexerId>,
-    terms: Vec<SearchTerms>,
+    /// Those of the Trackers that answered: a pick may take one while the rest are asked.
+    answers: Answers,
 }
 
 /// The lists the Engine keeps for picks, newest last, and those still asked for.
@@ -178,13 +188,26 @@ impl PickLists {
         (self.open.iter()).any(|one| one.of.is(of) && one.at_part == at_part)
     }
 
-    fn answered(&mut self, list: u64, id: &IndexerId, terms: Vec<SearchTerms>) {
-        if let Some(one) = self.open.iter_mut().find(|one| one.list == list)
-            && one.so_far.asking.len() > 1
-            && one.so_far.asking.remove(id)
-        {
-            one.so_far.terms.extend(terms);
+    /// `releases`: none when its search failed.
+    fn answered(
+        &mut self,
+        list: u64,
+        id: &IndexerId,
+        terms: Vec<SearchTerms>,
+        releases: Option<Vec<Release>>,
+    ) {
+        let Some(one) = self.open.iter_mut().find(|one| one.list == list) else {
+            return;
+        };
+        let SoFar { asking, answers } = &mut one.so_far;
+        let last = asking.len() == 1;
+        if !last && asking.remove(id) {
+            answers.terms.extend(terms);
+            if releases.is_none() {
+                answers.unsearched.push(id.clone());
+            }
         }
+        answers.releases.extend(releases.into_iter().flatten());
     }
 
     fn end(&mut self, list: u64, answers: Result<Answers, OperationError>) {
@@ -226,19 +249,23 @@ impl PickLists {
             .map(|kept| kept.answers.clone())
     }
 
-    /// Every copy named `name` in the newest list still good for the Title, and the Parts
-    /// that list was for.
+    /// Every copy named `name` in the newest list still good for the Title, an open one first,
+    /// and the Parts that list was for.
     fn copies(&self, of: &ListOf, name: &str) -> Option<(Vec<Release>, Vec<PartId>)> {
         let now = Instant::now();
-        self.kept.iter().rev().find_map(|kept| {
-            if now.duration_since(kept.answers.at) >= KEPT_FOR || !kept.of.is(of) {
+        let open = (self.open.iter().rev()).map(|one| (&one.of, &one.asked, &one.so_far.answers));
+        let kept = (self.kept.iter().rev())
+            .filter(|kept| now.duration_since(kept.answers.at) < KEPT_FOR)
+            .map(|kept| (&kept.of, &kept.asked, &kept.answers));
+        open.chain(kept).find_map(|(listed, asked, answers)| {
+            if !listed.is(of) {
                 return None;
             }
-            let copies: Vec<Release> = (kept.answers.releases.iter())
+            let copies: Vec<Release> = (answers.releases.iter())
                 .filter(|release| release.name.eq_ignore_ascii_case(name))
                 .cloned()
                 .collect();
-            (!copies.is_empty()).then(|| (copies, kept.asked.clone()))
+            (!copies.is_empty()).then(|| (copies, asked.clone()))
         })
     }
 }
@@ -288,7 +315,7 @@ pub struct TitleListReleasesInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListReleasesOutput {
-    /// With `progress`, the trackers still asked: `releases` is empty until none is.
+    /// With `progress`, the trackers still asked: `releases` holds what the others brought.
     pub asking: Vec<IndexerId>,
     /// One row per release name, best first: the one Best would take, the rest it
     /// accepts, then those ruled out.
@@ -354,6 +381,7 @@ pub struct ListedRelease {
 }
 
 /// What a list or a pick judges against.
+#[derive(Clone)]
 pub(crate) struct Subject {
     pub(crate) title: Title,
     pub(crate) parts: Vec<Part>,
@@ -1246,8 +1274,7 @@ impl Engine {
             Some(kept) => (None, Some((kept.of_answered(), again))),
             None => (None, None),
         };
-        if answers.is_none() && input.progress {
-            let title = subject.saved.then(|| subject.title.clone());
+        let (answers, still_asked) = if answers.is_none() && input.progress {
             let so_far = match lists.so_far(&of, at_part)? {
                 Some(so_far) => so_far,
                 None => {
@@ -1256,37 +1283,22 @@ impl Engine {
                     let so_far = match &asking {
                         Some((kept, again)) => SoFar {
                             asking: again.clone(),
-                            terms: kept.terms.clone(),
+                            answers: kept.clone(),
                         },
                         None => SoFar {
                             asking: self.searched_trackers(&subject.title),
-                            terms: Vec::new(),
+                            answers: Answers::none(),
                         },
                     };
-                    let list = lists.open(of, parts, at_part, so_far.clone());
-                    self.search_open(list, subject, asked.clone(), asking);
+                    let list = lists.open(of.clone(), parts, at_part, so_far.clone());
+                    self.search_open(list, subject.clone(), asked.clone(), asking.clone());
                     so_far
                 }
             };
-            drop(lists);
-            let held_file = match title {
-                Some(title) => {
-                    let by = self.ranked_by(&title);
-                    (self.held(&title, asked, (profile, by)).await?).map(|(row, _)| row)
-                }
-                None => None,
-            };
-            return Ok(TitleListReleasesOutput {
-                asking: so_far.asking.into_iter().collect(),
-                releases: Vec::new(),
-                unsearched: Vec::new(),
-                terms: so_far.terms,
-                out: true,
-                running_release,
-                hit_and_run,
-                held_file,
-            });
-        }
+            (Some(so_far.answers), so_far.asking)
+        } else {
+            (answers, BTreeSet::new())
+        };
         drop(lists);
         let Answers {
             releases,
@@ -1407,7 +1419,7 @@ impl Engine {
             None
         };
         Ok(TitleListReleasesOutput {
-            asking: Vec::new(),
+            asking: still_asked.into_iter().collect(),
             releases: rows,
             unsearched,
             terms,
@@ -2026,14 +2038,14 @@ impl Engine {
         });
     }
 
-    /// One Tracker's answer to the open `list`, by its search's `steps`.
+    /// One Tracker's answer to the open `list`: its search's steps, and its Releases unless it failed.
     pub(crate) async fn tracker_answered(
         &self,
         list: u64,
         id: &IndexerId,
-        steps: &[NewStepResult],
+        (steps, releases): (&[NewStepResult], Option<Vec<Release>>),
     ) {
-        (self.inner.pick_lists.lock().await).answered(list, id, asked_terms(steps));
+        (self.inner.pick_lists.lock().await).answered(list, id, asked_terms(steps), releases);
         self.inner.bus.nudge(Nudge::ReleaseList);
     }
 
@@ -2082,12 +2094,7 @@ impl Engine {
             .await;
         let mut answers = match again {
             Some((kept, _)) => kept,
-            None => Answers {
-                at: Instant::now(),
-                releases: Vec::new(),
-                unsearched: Vec::new(),
-                terms: Vec::new(),
-            },
+            None => Answers::none(),
         };
         for one in found {
             match one {

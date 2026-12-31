@@ -502,7 +502,7 @@ async fn a_list_of_a_locked_film_recommends_a_better_release() {
 /// With `progress` the held file comes first, each Tracker as it answers, and the Releases
 /// once all have: one search, however often the page asks.
 #[tokio::test]
-async fn a_list_asked_with_progress_tells_each_trackers_answer_as_it_comes() {
+async fn a_list_asked_with_progress_lists_each_trackers_releases_as_they_come() {
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     let wait = gate.clone();
     let slow = Answering::over(FakeFeed::new(true), move |_| {
@@ -528,7 +528,8 @@ async fn a_list_asked_with_progress_tells_each_trackers_answer_as_it_comes() {
     let one = ask().await;
     assert_eq!(one["asking"], json!(["slow"]), "one answered: {one:#}");
     assert_eq!(one["terms"][0]["indexer_id"], "tracker", "one answered");
-    assert_eq!(one["releases"], json!([]), "one answered");
+    row(&one, HELD);
+    assert_eq!(row(&one, LOW)["pickable"], true, "one answered: {one:#}");
 
     gate.add_permits(1);
     let done = loop {
@@ -543,6 +544,31 @@ async fn a_list_asked_with_progress_tells_each_trackers_answer_as_it_comes() {
     assert_eq!(done["terms"].as_array().unwrap().len(), 2, "{done:#}");
     let asked = (lib.tracker.searches(), slow.asked().len());
     assert_eq!(asked, (1, 1), "each tracker once");
+}
+
+/// BEHAVIORS.md 1.13: a Release listed while another Tracker is still asked can be taken, with no second search.
+#[tokio::test]
+async fn a_release_is_picked_while_another_tracker_is_still_asked() {
+    let asked = AtomicBool::new(false);
+    // Only its first search hangs, so a second one fails the test.
+    let silent = Answering::over(FakeFeed::new(true), move |_| {
+        if asked.swap(true, Ordering::Relaxed) {
+            return async { Ok(Vec::new()) }.boxed();
+        }
+        std::future::pending().boxed()
+    });
+    let lib = lib_beside(true, vec![("silent", silent.clone())]).await;
+    let mut nudges = lib.bus.subscribe_nudges();
+    let input = json!({ "title_id": lib.title, "progress": true });
+    lib.call("title_list_releases", input.clone()).await;
+    while nudges.recv().await.unwrap() != Nudge::ReleaseList {}
+    let listed = lib.call("title_list_releases", input).await;
+    assert_eq!(listed["asking"], json!(["silent"]), "{listed:#}");
+
+    let pick = json!({ "title_id": lib.title, "release_name": LOW });
+    lib.call("title_set_pick", pick).await;
+    let asked = (lib.tracker.searches(), silent.asked().len());
+    assert_eq!(asked, (1, 1), "the pick searches nothing again");
 }
 
 /// A failed search is no answer: a list asked for anew asks that Tracker again, and it alone. The

@@ -8,7 +8,7 @@ import { trackerAnswers } from "./tracker-answers";
 import { TrackerName } from "./tracker-names";
 import { STATES } from "./states";
 import type { ExternalIds, Kind, ListedRelease, RankedRelease, TitleListReleasesOutput, Tag } from "./types";
-import { JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, YOUR_FILES, dotJoined, noneRecommendedWords, reasonWords, sizeLabel, sizeTextLabel } from "./words";
+import { DOING_LABEL, JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, YOUR_FILES, dotJoined, noneRecommendedWords, reasonWords, sizeLabel, sizeTextLabel } from "./words";
 import { clicked, listedOf, noneRecommended, notBetter, packsOnly, topRows, type Listed, type PickAt } from "./release-pick";
 import { ReleaseTable, type ReleaseRowView } from "./release-table";
 
@@ -19,9 +19,9 @@ export type ListFor =
 
 type Listing = TitleListReleasesOutput & { /** Releases of single episodes were left out of a whole season's list. */ singles: boolean };
 
-export type TitleListReleases = { loaded: Loaded<Listing | undefined>; listed: Listed };
+export type TitleListReleases = { loaded: Loaded<Listing | undefined>; listed: Listed; /** A Tracker is still asked, with Releases listed or not. */ searching: boolean };
 
-/** The list for `at`, asked only while `on`: the held file at once, each Tracker as it answers, then the Releases. */
+/** The list for `at`, asked only while `on`: the held file at once, then each Tracker's Releases as it answers. */
 export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean): TitleListReleases {
   const asked = on && at !== undefined;
   const key = asked ? JSON.stringify({ ...of, ...at }) : "";
@@ -31,12 +31,13 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
   const listed = listedOf(
     loaded.status === "ready" ? { status: "ready", asking: loaded.value?.asking ?? [], releases: loaded.value?.releases ?? [] } : loaded,
   );
+  const searching = loaded.status === "loading" || (loaded.status === "ready" && !!loaded.value?.asking.length);
   // The first ask for a film, a season or an episode asks the Trackers that failed before once more; the rest follow
   // it, as a page that waits or tries another Profile would search in a loop.
   const opened = useRef<string>(undefined);
   // Asked again only while the search runs: later, an ask could search every Tracker anew.
   const waiting = useRef(false);
-  waiting.current = listed === "loading";
+  waiting.current = searching;
   useEffect(
     () =>
       onChange((change) => {
@@ -62,7 +63,7 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
       current = false;
     };
   }, [key, tick]);
-  return { loaded, listed };
+  return { loaded, listed, searching };
 }
 
 /** The best one can be the running Download's: it reads Recommended, and why it cannot be chosen. */
@@ -80,7 +81,8 @@ export function headWords(list: TitleListReleases): string | null {
 
 /** What is held, then the Releases to pick from, by score. A click picks one, and a second click unpicks it. `season`: a whole one is asked for. */
 export function ReleasePicker({ list, season, picked, onPick }: { list: TitleListReleasesOutput; season: boolean; picked?: string; onPick: (release: ListedRelease | undefined) => void }) {
-  const { releases, held_file: held } = list;
+  const { asking, releases, held_file: held } = list;
+  const searching = asking.length > 0;
   const [all, setAll] = useState(false);
   const shown = topRows(
     releases.map((release) => listedRow(release, picked === release.name, () => onPick(clicked(release, picked)))),
@@ -89,7 +91,7 @@ export function ReleasePicker({ list, season, picked, onPick }: { list: TitleLis
   const none = noneRecommended(releases);
   return (
     <div className="release-pick">
-      {none !== undefined && <p>{noneRecommendedWords(none)}</p>}
+      {searching ? <p className="muted">{DOING_LABEL.Search}</p> : none !== undefined && <p>{noneRecommendedWords(none)}</p>}
       {(held || releases.length > 0) && <ReleaseTable quality score picks rows={[...(held ? [heldRow(held, season)] : []), ...shown]} />}
       {shown.length < releases.length && <ButtonSecondary onClick={() => setAll(true)}>Show all {releases.length}</ButtonSecondary>}
     </div>
