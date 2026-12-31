@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead, SettingsGroup } from "../page-head";
+import { ADAPTERS } from "./AdapterPage";
 import { AskedMark, ButtonSecondary } from "../button";
 import { MetadataCredits, MetadataInUse } from "../attribution";
 import { anyLoading, ErrorBox, Loading, readBack, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
@@ -59,7 +60,8 @@ export function SettingsLayout({ path, children }: { path: string; children: Rea
         <ul>
           {SETTINGS.map(({ page, label }) => {
             const to = `/settings/${page}`;
-            const on = path === to || path.startsWith(`${to}/`);
+            // An Adapter's page is opened from Trackers.
+            const on = path === to || path.startsWith(`${to}/`) || (page === "trackers" && path.startsWith(`${ADAPTERS}/`));
             return (
               <li key={page}>
                 <Link to={to} current={on}>

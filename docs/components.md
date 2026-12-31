@@ -81,7 +81,7 @@ Text takes a type style and a tone from [Styles](design-language.md#styles). Its
 | Checked field's mark | What a field's check came to ([rule 76](design-language.md#words-hints-and-states)) | `CheckedMark` from `button.tsx`; for a folder `FolderMark` from `folder-check.tsx` |
 | Link button | A quiet action that reads as a link | `ButtonLink` from `button.tsx` |
 | Copy button | Copies a text, then says so | `ButtonCopy` from `button.tsx` |
-| Delete bin | Deletes a row, asked first; gray, red on hover | `BinButton` from `bin.tsx`; `text` says what else goes, `refused` why it cannot |
+| Delete bin | Deletes a row, asked first; gray, red on hover | `BinButton` from `bin.tsx`; `text` says what else goes, `refused` why it cannot, `off` the same as its tooltip, drawn faded |
 | Reset glyph | Puts a value back; the one wordless button | `ResetIconButton` from `icons.tsx` |
 | Connect answer | What one Connect over several things came to for one of them, in its own place: a spinner, then a check, or a cross with the reason | `ConnectAnswer` from `connect-button.tsx` |
 | Order arrows | A row's place in an order a person sets, and moving it | `MoveArrows` from `move-arrows.tsx` |

@@ -288,9 +288,9 @@ pub(crate) fn rename_key(item: &mut Value, old: &str, new: &str) {
     }
 }
 
-/// For `Config::kind_checked`: a new Tracker has a name, and one that has a name keeps one. One
+/// A new Tracker has a name, and one that has a name keeps one. One
 /// saved without, by an older build, stays as it is.
-pub fn needs_name(tracker: &Tracker, was: Option<&Tracker>) -> Vec<ValidationError> {
+fn needs_name(tracker: &Tracker, was: Option<&Tracker>) -> Vec<ValidationError> {
     if tracker.name.is_some() || was.is_some_and(|was| was.name.is_none()) {
         return Vec::new();
     }
@@ -298,6 +298,35 @@ pub fn needs_name(tracker: &Tracker, was: Option<&Tracker>) -> Vec<ValidationErr
         "name",
         "the site's name, as pages show it",
     )]
+}
+
+/// For `Config::kind_checked`: [`needs_name`] and [`check_limit`].
+pub fn check_saved_tracker(tracker: &Tracker, was: Option<&Tracker>) -> Vec<ValidationError> {
+    let mut errors = needs_name(tracker, was);
+    errors.extend(check_limit(
+        tracker.rate_limit,
+        was.and_then(|was| was.rate_limit),
+    ));
+    errors
+}
+
+/// Refuses a count of 0, which would act as 1. A limit an older build saved with one stays.
+pub(crate) fn check_limit(
+    limit: Option<RateLimit>,
+    was: Option<RateLimit>,
+) -> Vec<ValidationError> {
+    let Some(limit) = limit.filter(|_| limit != was) else {
+        return Vec::new();
+    };
+    [
+        ("calls", limit.calls.count()),
+        ("at_once", limit.at_once),
+        ("daily", limit.daily.map_or(1, |daily| daily.count())),
+    ]
+    .into_iter()
+    .filter(|(_, count)| *count == 0)
+    .map(|(key, _)| ValidationError::new(format!("rate_limit.{key}"), "a whole number, at least 1"))
+    .collect()
 }
 
 /// Refuses a share no download can be at or past, and 0%, which every one is.
@@ -367,6 +396,27 @@ mod tests {
         ] {
             assert_eq!(!needs_name(now, was).is_empty(), refused, "{was:?}");
         }
+    }
+
+    #[test]
+    fn a_limit_of_zero_is_refused_and_one_already_saved_stays() {
+        let limit = |calls: &str, at_once: u32, daily: &str| {
+            tracker(json!({"rate_limit": {"calls": calls, "at_once": at_once, "daily": daily}}))
+                .rate_limit
+        };
+        let refused = |limit, was| {
+            (check_limit(limit, was).into_iter())
+                .map(|error| error.field)
+                .collect::<Vec<_>>()
+        };
+        let zeros = limit("0/m", 0, "0/d");
+        assert_eq!(
+            refused(zeros, None),
+            ["rate_limit.calls", "rate_limit.at_once", "rate_limit.daily"]
+        );
+        assert_eq!(refused(zeros, zeros), [""; 0]);
+        assert_eq!(refused(limit("0/m", 5, "1/d"), zeros), ["rate_limit.calls"]);
+        assert_eq!(refused(limit("1/m", 1, "1/d"), None), [""; 0]);
     }
 
     /// A Tracker saved before `match` is Strict.

@@ -10,7 +10,7 @@ import { NotFound } from "../not-found";
 import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
 import { FormPage, Refusals } from "../form";
-import { HintScope } from "../help";
+import { Help, HintScope } from "../help";
 import { configApplied } from "../live";
 import { ListHead, SettingsGroup } from "../page-head";
 import { isSet } from "../rate-limit";
@@ -54,9 +54,10 @@ const SOURCE = "source";
 
 const sectionFields = (fields: Field[], section: Section) => {
   const named = Object.values(SECTIONS).flatMap((s) => s.keys);
-  return fields.filter(
-    (field) => SECTIONS[section].keys.includes(field.key) || (section === "site" && !named.includes(field.key) && field.key !== SOURCE),
-  );
+  return fields
+    .filter((field) => SECTIONS[section].keys.includes(field.key) || (section === "site" && !named.includes(field.key) && field.key !== SOURCE))
+    // Left empty, one is Not set: an example would read as its value.
+    .map((field) => (field.nullable ? { ...field, example: null } : field));
 };
 
 export function AdapterPage({ id }: { id: string }) {
@@ -122,6 +123,7 @@ function AdapterForm({ id }: { id: string }) {
       <>
         {adapter.differs_from_shipped && <ButtonSecondary label={`Restore default ${name}`} ask={() => (clearSave(), restore())}>Restore default</ButtonSecondary>}
         <ButtonSecondary label={`Check ${name}`} ask={() => (clearSave(), check(true))}>Check</ButtonSecondary>
+        <Help tip="adapter.check" about="Check" />
       </>
     ),
     back: { to: ADAPTERS_LIST, label: "Adapters" },
@@ -187,7 +189,7 @@ function AdapterForm({ id }: { id: string }) {
           return worked;
         })
       }
-      remove={removable && <RemovePageItem kind={KIND} id={id} name={name} to={ADAPTERS_LIST} />}
+      remove={<RemovePageItem kind={KIND} id={id} name={name} to={ADAPTERS_LIST} off={removable ? undefined : { tip: "adapter.used" }} />}
     >
       {body}
     </FormPage>

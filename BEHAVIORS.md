@@ -880,7 +880,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Off: you switched it off (3.10).
   - Sign-in stopped: its password is on hold (3.22).
   - Unauthorized: the site turned its key down.
-  - Paused: its limits, or a pause the site asked for, stop every call for now (3.38).
+  - Paused: its limits, or a pause the site asked for, stop every call for now (3.38). The reason and the time it goes on stand beside it.
   - Failing: its feed shows a problem that needs you (7.4).
   - Not answering: its feed checks and searches get no answer (7.4).
   - Connected: a sign-in, a feed read, a search or a download link has worked.
@@ -892,7 +892,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A restart keeps a tracker Connected, and removing the tracker clears that. A list that is already open changes its word when a feed poll signs in or has its key answered.
 
-  With nothing set under `tracker.search_for`, it shows the kinds the tracker is searched for, never None. The Feed column is empty until the tracker's feed is first read, and so is Last read under Feeds in Activity. A tracker whose adapter has no search, such as RSS Feed, is read for its newest releases alone, films and shows. Its page says Not searched in place of the number of pages a search reads. Settings > Trackers with no tracker reads No trackers.
+  With nothing set under `tracker.search_for`, it shows the kinds the tracker is searched for, never None. The Feed column reads Not yet until the tracker's feed is first read, and so does Last read under Feeds in Activity. After a read that failed, both say when it was tried. The Feed column reads Off for a feed nothing reads. A tracker whose adapter has no search, such as RSS Feed, is read for its newest releases alone, films and shows. Its page says Not searched in place of the number of pages a search reads. Settings > Trackers with no tracker reads No trackers.
   - Tests: `ui/scripts/words.test.ts`; `a_tracker_with_no_feed_reads_worked_from_its_search_until_removed`; `an_indexer_without_its_secret_is_off_and_with_it_ready`; `tracker_list_says_a_key_works_or_is_refused`; `tracker_list_says_signed_in_refused_and_paused`; `a_corrected_key_ends_the_trackers_failure_and_reads_its_feed_at_once`
   - Waits on #14: a local run, by hand
 - **3.31** An adapter keeps fixtures: answers from its site, each with what the adapter should make of it. The adapter's check runs the adapter on its fixtures.
@@ -933,6 +933,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - its next free call is over 5 minutes away
   - the site asked Bowerbird to slow down, with a 429 or a 503
 
+  A save refuses a rate limit of 0, on a tracker and on an adapter.
+
   When every tracker for a film or show is held back, no search starts for it, not even one you ask for. A search you ask for and a profile change wait in the queue, and run by themselves once a tracker can be asked. The queued task reads Waiting, with the time it goes on. The request reads Waiting or Quota spent, with that time as its next search.
 
   When only some trackers are held back, the releases of the others are judged at once. Only the held trackers are asked later. What they bring starts a new choice, or joins the running download as another release to fall back on.
@@ -942,7 +944,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A restart keeps every waiting search. A search made meanwhile answers for the waiting one. Time spent waiting for a tracker's turn does not count toward the hour a task has to finish.
 
   After a 429 or a 503, Bowerbird leaves the tracker alone for as long as the site says, but at least 10 minutes and at most 6 hours. If the site does not say, it is 10 minutes. Each refusal after that doubles the wait. A good answer makes the wait short again.
-  - Tests: `a_spent_quota_starts_no_search_and_the_want_reads_it_until_the_reset`, `a_job_that_meets_spent_quotas_ends_canceled_and_counts_as_no_search`, `one_spent_tracker_beside_one_that_answers_is_the_usual_search`; `a_spent_quota_says_when_it_resets`; `ui/scripts/words.test.ts`; `the_queue_waits_for_a_held_tracker_and_goes_on`, `a_job_that_meets_a_pause_is_searched_again_after_it`, `a_search_with_one_tracker_held_asks_only_that_one_later`, `a_late_answer_joins_the_job_that_downloads`, `a_persons_search_waits_for_a_held_tracker`, `a_search_made_meanwhile_answers_for_the_waiting_one`; `an_hour_waiting_for_a_trackers_turn_is_not_stuck`; `a_refusal_after_a_pause_waits_longer_and_a_good_answer_resets_it`, `a_pause_is_capped_and_a_queued_call_sees_it`, `a_turn_past_the_longest_wait_holds_a_search`; `a_503_pauses_the_tracker`
+  - Tests: `a_spent_quota_starts_no_search_and_the_want_reads_it_until_the_reset`, `a_job_that_meets_spent_quotas_ends_canceled_and_counts_as_no_search`, `one_spent_tracker_beside_one_that_answers_is_the_usual_search`; `a_spent_quota_says_when_it_resets`; `ui/scripts/words.test.ts`; `the_queue_waits_for_a_held_tracker_and_goes_on`, `a_job_that_meets_a_pause_is_searched_again_after_it`, `a_search_with_one_tracker_held_asks_only_that_one_later`, `a_late_answer_joins_the_job_that_downloads`, `a_persons_search_waits_for_a_held_tracker`, `a_search_made_meanwhile_answers_for_the_waiting_one`; `an_hour_waiting_for_a_trackers_turn_is_not_stuck`; `a_refusal_after_a_pause_waits_longer_and_a_good_answer_resets_it`, `a_pause_is_capped_and_a_queued_call_sees_it`, `a_turn_past_the_longest_wait_holds_a_search`; `a_503_pauses_the_tracker`; `a_limit_of_zero_is_refused_and_one_already_saved_stays`
 - **3.39** A tracker's daily quota counts the calls its site answers, even with an error. A call that cannot reach the site does not count. Neither does a call that was waiting its turn when the site asked Bowerbird to wait, because it is never sent.
 
   Searches never spend the calls the tracker's feed still needs today. The feed's share is the number of polls left until midnight UTC, times the pages the last poll read. Every search spends only what is left after that share, also one you ask for. Then searches wait as in 3.38, and feed polls go on. Fetching the link of a chosen release may use the feed's share.
@@ -1000,7 +1002,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A site keeps its tracker when it is renamed in Prowlarr, when it is removed and added again under the same name between two readings, and when Prowlarr moves to another address. A Torznab tracker you had already set up on a site's address in Prowlarr becomes that site's tracker.
 
-  Deleting the connection deletes its trackers and their keys.
+  Deleting the connection deletes its trackers and their keys. The dialog names the trackers.
   - Tests: `trackers_follow_the_prowlarr_connected`, `half_a_connection_removes_no_tracker`; `each_indexer_becomes_a_tracker_that_loads`, `an_enabled_indexer_with_no_torrents_or_no_films_and_shows_says_why_it_is_left_out`, `it_is_searched_by_what_it_can_be_searched_by`, `a_refresh_keeps_what_the_person_set`, `one_gone_from_prowlarr_goes_and_no_other_tracker_does`, `an_id_stays_with_its_site`, `a_tracker_already_on_the_indexers_address_becomes_it`; `a_schedule_that_follows_a_feature_is_on_exactly_while_it_is`; `ui/scripts/prowlarr.test.ts`
 
 ## 4. Choosing a release
@@ -1315,7 +1317,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `the_shipped_automations_tag_what_a_title_is`; `a_stand_up_special_from_tmdb_is_tagged_standup`; `a_name_without_its_accent_finds_the_film`; `a_show_with_its_anime_tag_taken_off_is_searched_by_season_and_episode`; `stand_up_standup_and_stand_up_are_one_tag`; `a_rule_matches_a_tag_in_any_spelling`; `an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it`
 - **5.8** Each tracker has a seeding rule, which says when Bowerbird removes a finished download from the download client. The library file always stays.
   It is under Remove seeded downloads on the tracker's page, with `remove_seeded.enabled` as its switch. The switch does not start or stop seeding.
-  - Off is the default, and reads Unmanaged. Bowerbird removes no finished download by itself, and the download client's own limits apply. A question mark beside the word says so.
+  - Off is the default, and reads Left to the client. Bowerbird removes no finished download by itself, and the download client's own limits apply. A question mark beside the word says so.
   - On is called Managed. Bowerbird removes a finished download once it reaches the share ratio or the seed time you set. On Downloads, a question mark beside the rule says so. You choose whether one is enough or both are needed.
 
   The rule also covers a finished download that did not end in the library:

@@ -345,9 +345,10 @@ fn app(
     })?;
     let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
     let compare_saved = compare.clone();
-    let adapters = bowerbird_indexers::Adapters::new(
-        config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
-    );
+    let adapters = bowerbird_indexers::Adapters::new(config.kind_checked(
+        bowerbird_indexers::validate_adapter(&scripts),
+        bowerbird_indexers::check_saved_adapter,
+    )?);
     config.delete_with::<bowerbird_indexers::Adapter>(|connection, id, _| {
         bowerbird_indexers::delete_fixtures(
             connection,
@@ -363,7 +364,7 @@ fn app(
     });
     let indexers = config.kind_checked::<bowerbird_indexers::Tracker>(
         bowerbird_indexers::validate_indexer(adapters.clone()),
-        bowerbird_indexers::needs_name,
+        bowerbird_indexers::check_saved_tracker,
     )?;
     // A site Prowlarr drops and lists again is not one a person added again (BEHAVIORS.md 3.2).
     config.delete_with::<bowerbird_indexers::Tracker>(|connection, id, by| {

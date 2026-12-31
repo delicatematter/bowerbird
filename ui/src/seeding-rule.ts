@@ -13,7 +13,7 @@ export const checked = (seeding: unknown, condition: Condition) => rule(seeding)
 
 export const enabled = (seeding: unknown) => rule(seeding).enabled === true;
 
-/** Off keeps the conditions, so on brings them back. Off with nothing else is no rule at all: Unmanaged. */
+/** Off keeps the conditions, so on brings them back. Off with nothing else is no rule at all: unmanaged. */
 export function withEnabled(seeding: unknown, on: boolean): SeedingRule | undefined {
   const next = { ...rule(seeding), enabled: on };
   if (!on && Object.keys(next).length === 1) return undefined;

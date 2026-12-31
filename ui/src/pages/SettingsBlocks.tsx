@@ -92,6 +92,7 @@ import {
   shownError,
 } from "../words";
 import { Help, HintScope, tipText } from "../help";
+import type { Off } from "../want-actions";
 import type { RowStyle } from "../row-styles";
 import { TableRow } from "../table-row";
 
@@ -950,11 +951,11 @@ export function RemoveItem({ kind, id, name, onDeleted }: { kind: string; id: st
 }
 
 /** Delete, last in the head of an item's own page: `to`, its list, follows. `text`: what else goes. */
-export function RemovePageItem({ kind, id, name, to, disabled, text }: { kind: string; id: string; name: string; to: string; disabled?: boolean; text?: ReactNode }) {
+export function RemovePageItem({ kind, id, name, to, off, text }: { kind: string; id: string; name: string; to: string; off?: Off; text?: ReactNode }) {
   return (
     <ButtonSecondary
       label={`Delete ${name}`}
-      disabled={disabled}
+      off={off}
       confirm={{ ...deleteOf(`${configKindOne(kind) ?? kind} ${name}`), text }}
       onClick={async () => {
         await saveSettings({ config: [{ kind, id, item: null }] });

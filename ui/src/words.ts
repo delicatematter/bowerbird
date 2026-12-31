@@ -314,8 +314,11 @@ export function runWords(outcome: string, now: number): string {
   return until ? waitingUntilLabel(until, now) : capitalized(outcome);
 }
 
-/** A Feed's error under its Tracker's name: the server's `Tracker <id>: ` lead would say the name twice. */
-export const feedError = (id: string, error: string | null) => shownError(error?.replace(`Tracker ${id}: `, "") ?? null);
+/** A Feed's error under its Tracker's name, which the server's lead would say twice; older builds stored `Tracker <id>: `. */
+export const feedError = (id: string, error: string | null) => shownError([`Tracker ${id}: `, "The site: "].reduce<string | null>((text, lead) => text?.replace(lead, "") ?? null, error));
+
+/** A Feed no poll has read. */
+export const NOT_YET = "Not yet";
 
 /** The signed-in user's New Want Profile, which the Tuner's `profiles.default` changes. */
 export const DEFAULT_PROFILE_LABEL = "Default";
@@ -2275,11 +2278,11 @@ export function adapterSavedWords(adapter: Pick<ListedAdapter, "by" | "saved_at"
 }
 
 /**
- * A Tracker's seeding rule: Unmanaged, At once, or its conditions joined by `·` under any and `+` under all
+ * A Tracker's seeding rule: Left to the client, At once, or its conditions joined by `·` under any and `+` under all
  * (`ratio 2 · 5 d`). A `0s` seed time is met at once: under any it is the whole rule, under all it adds nothing.
  */
 export function seedingWords(rule: SeedingRule): string {
-  if (!rule.enabled) return "Unmanaged";
+  if (!rule.enabled) return "Left to the client";
   const all = rule.remove_when === "all";
   const atOnce = rule.seed_time != null && spanSeconds(rule.seed_time) === 0;
   if (atOnce && (!all || rule.ratio == null)) return "At once";

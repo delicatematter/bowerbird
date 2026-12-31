@@ -929,7 +929,7 @@ test("a level's number reads as its Priority, in a stored name or a reason, and 
   assert.equal(priorityWords("Level 1, 2160p"), "Priority 1, 2160p");
   assert.equal(reasonWords("Level 2, 720p, revision 2"), "Priority 2, 720p, revision 2");
   assert.equal(reasonWords("fits another film: level 1 Harbor"), "fits another film: level 1 Harbor");
-  assert.equal(feedError("example", "Tracker example: daily quota of 100 spent"), "daily quota of 100 spent");
+  for (const lead of ["The site", "Tracker example"]) assert.equal(feedError("example", `${lead}: daily quota of 100 spent`), "daily quota of 100 spent");
 });
 
 test("a held file's facts on its title's page", () => {

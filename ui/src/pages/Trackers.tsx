@@ -3,7 +3,7 @@
 import { Th } from "../columns";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { When, Why, Empty, ErrorBox, ItemTrouble, Loading, useLoad } from "../common";
+import { When, Why, Empty, ErrorBox, ItemTrouble, Joined, Loading, QuotaSpent, useLoad } from "../common";
 import { ButtonPrimary, ButtonSecondary, type Asked } from "../button";
 import { HINTS } from "../hints";
 import { configApplied } from "../live";
@@ -14,6 +14,7 @@ import { type Tone } from "../states";
 import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedTracker } from "../types";
 import {
   SITE_LEFT_OUT,
+  NOT_YET,
   holdWords,
   seedingWords,
   TRACKER_STATE_WORDS,
@@ -130,7 +131,16 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
       <td data-label="Seeding">{listed && seedingWords(listed.remove_seeded)}</td>
       {/* Its last poll, not on or off: beside the Enabled tick, a plain "on" read as a second one. */}
       <td data-label="Feed">
-        {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at && <When at={feed.polled_at} />}
+        {!feedOn || !feed ? (
+          <span className={pillClass("off")}>Off</span>
+        ) : feed.polled_at ? (
+          <span>
+            {feed.seen === null && "Tried "}
+            <When at={feed.polled_at} />
+          </span>
+        ) : (
+          NOT_YET
+        )}
       </td>
       <td data-label="Enabled">
         <OnTick file={file} name={names.tracker(file.id)} disabled={!runs} />
@@ -181,9 +191,18 @@ export function StateWord({ file, listed, feed, held, brief }: { file: Pick<Item
   const state = trackerState(listed, feed, switchedOn(file.item));
   const hold = state === "sign_in_held" ? listed?.sign_in_hold : null;
   const why = hold ? hold.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
+  const word = <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>;
+  const paused =
+    state !== "paused" || !listed?.refused_until ? null : listed.quota?.left === 0 ? (
+      <QuotaSpent resetsAt={listed.quota.resets_at} />
+    ) : (
+      <Joined parts={["The site asked Bowerbird to wait", <>back <When at={listed.refused_until} due /></>]} />
+    );
+  // On one line, so the head's buttons stay level with its heading.
+  if (brief && paused) return <Joined parts={[word, paused]} />;
   return (
     <>
-      <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>
+      {word}
       {held && hold && listed ? (
         <>
           <span className="cell-note">
@@ -193,6 +212,8 @@ export function StateWord({ file, listed, feed, held, brief }: { file: Pick<Item
         </>
       ) : state === "unset" ? (
         <Why tone="info">{HINTS["tracker.unset"]}</Why>
+      ) : paused ? (
+        <Why tone="info">{paused}</Why>
       ) : (
         !(brief && hold) && <Why>{why}</Why>
       )}

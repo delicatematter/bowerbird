@@ -125,13 +125,16 @@ export const HINTS: Record<string, string> = {
   "tracker.remove_seeded.seed_time": "Removes a download once it has seeded this long.",
   "seeding.removed_at": "Removes the download from the client once it reaches this.",
   "seeding.unmanaged": "The client's own limits decide when downloads are removed.",
-  "tracker.proxy": "Sends every call to this site through this HTTP proxy.",
+  "tracker.from_prowlarr": "Prowlarr would add it back.",
+  "tracker.proxy": "The HTTP proxy for this site, like `http://127.0.0.1:3128`.",
   "tracker.search_for.tags": "Tags come from metadata, your Sonarr or Radarr import, or you. They are checked before each search: a film or show needs all of these.",
 
   "tracker.prowlarr": "Its name, address and key follow Prowlarr.",
   "tracker.prowlarr.remove_seeded": "Prowlarr does not say how long this site asks you to seed.",
 
   // An Adapter
+  "adapter.check": "Runs the script on the fixtures below, never on the site.",
+  "adapter.used": "A tracker uses it.",
   "adapter.added_dub": "A dub the site adds beside the original audio.",
   "adapter.categories": "The site's own categories, each for films or shows.",
   "adapter.hosts": "The only other hosts the adapter may reach.",
@@ -182,7 +185,7 @@ export const HINTS: Record<string, string> = {
   "tuner.trackers": "Extra points for every release from this tracker.",
   "profiles.default": "What a film or show you add starts with. Yours alone.",
   "profiles": "What to aim for: smallest, target and largest size per hour.",
-  "adapters": "How Bowerbird reads each kind of tracker site.",
+  "adapters": "How a kind of site is read; agents can write one.",
 
   // Sign-in, Tokens and connections
   "auth.password_off": "Sign in with {provider} to turn it off.",
@@ -329,7 +332,7 @@ export const HINTS: Record<string, string> = {
   "column.per_hour": "Its size for each hour of running time.",
   "column.score": "Its points added up, to rank it within a level.",
   "column.report_state": "The relay did not answer, so an agent can send it again.",
-  "column.seeding": "When Bowerbird removes its downloads, never if Unmanaged.",
+  "column.seeding": "When Bowerbird removes its downloads, if it does at all.",
   "column.used_by": "The trackers that use this adapter.",
   "column.won_on": "What put it above the other releases.",
   // Preview

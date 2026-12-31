@@ -194,8 +194,7 @@ function AdapterRow({ adapter, name, prowlarrs, columns }: { adapter: ListedAdap
         </td>
       )}
       <td className="row-actions">
-        {/* Drawn disabled when it cannot act (rule 36). */}
-        {removable ? <RemoveItem kind="adapter" id={adapter.id} name={name} /> : <BinButton what={`adapter ${name}`} onDelete={() => undefined} disabled />}
+        {removable ? <RemoveItem kind="adapter" id={adapter.id} name={name} /> : <BinButton what={`adapter ${name}`} onDelete={() => undefined} off={{ tip: "adapter.used" }} />}
       </td>
     </TableRow>
   );

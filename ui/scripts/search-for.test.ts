@@ -26,7 +26,8 @@ test("rules the Switches cannot say are left alone", () => {
 test("both kinds off, or tags with none given, are refused", () => {
   const off = readSearchFor(writeSearchFor({ on: [] }, BOTH), BOTH);
   assert.deepEqual(off, { on: [] });
-  assert.ok(off && searchForRefusal(off));
-  assert.ok(searchForRefusal({ on: ["show"], tags: [] }));
-  assert.equal(searchForRefusal({ on: ["show"], tags: ["anime"] }), undefined);
+  assert.ok(off && searchForRefusal(off, BOTH));
+  assert.notEqual(searchForRefusal(off, ["show"]), searchForRefusal(off, BOTH), "only what the adapter serves is asked for");
+  assert.ok(searchForRefusal({ on: ["show"], tags: [] }, BOTH));
+  assert.equal(searchForRefusal({ on: ["show"], tags: ["anime"] }, BOTH), undefined);
 });
