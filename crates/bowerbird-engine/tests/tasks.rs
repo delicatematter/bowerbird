@@ -295,17 +295,23 @@ async fn copies_past_the_room_are_refused_in_one_list_and_beside_the_queued_ones
     assert!(ended[0]["refused"].is_null(), "once they ended: {ended:?}");
 }
 
-/// Within one ZFS pool each old file is deleted before the next copy starts, so each must fit
-/// only alone.
+/// Copies to two Media paths take each other no room: each has 16 bytes free, and gets 10.
 #[tokio::test]
-async fn copies_within_one_pool_are_not_summed() {
+async fn copies_to_two_media_paths_are_not_added_up() {
     let lib = lib(Arc::new(Across {
         free: Some(16),
-        one_pool: true,
         ..Across::default()
     }));
     let (a, b) = (lib.film("Birch Lane").await, lib.film("Cedar Glen").await);
-    let added = lib.add(moves_to_archive(&[&a, &b])).await;
+    lib.add(moves_to_archive(&[&a])).await;
+    lib.engine.run_tasks().await;
+    assert!(lib.in_place("archive", &a));
+    let added = lib
+        .add(json!([
+            {"kind": "file.move", "title_id": a.id, "media_path_id": "films"},
+            {"kind": "file.move", "title_id": b.id, "media_path_id": "archive"},
+        ]))
+        .await;
     assert!(
         added.iter().all(|item| item["refused"].is_null()),
         "{added:?}"

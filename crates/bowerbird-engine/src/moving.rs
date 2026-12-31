@@ -193,7 +193,7 @@ enum Found {
 /// What came of a rename to the other Media path.
 enum Renamed {
     Done(Option<Box<LoggedEvent>>),
-    /// The disk refused it as from one disk or mount to another. Nothing changed.
+    /// The disk refused it as to another disk. Nothing changed.
     OtherDisk,
 }
 
@@ -326,7 +326,6 @@ impl Engine {
             .fold(0u64, |sum, file| sum.saturating_add(file.bytes));
         (bytes > 0).then_some(Copies {
             at: Some(at),
-            from_dir: self.media_path_dir(&first.file.as_ref()?.media_path_id)?,
             to: to.id.clone(),
             to_dir: to.path.clone(),
             bytes,
@@ -641,13 +640,9 @@ impl Engine {
         {
             return Ok(planned);
         }
-        if let (Some(from_dir), Some(to_dir)) = (
-            self.media_path_dir(&output.from),
-            self.media_path_dir(&output.to),
-        ) {
+        if let Some(to_dir) = self.media_path_dir(&output.to) {
             let copies = Copies {
                 at: Some(0),
-                from_dir,
                 to: output.to.clone(),
                 to_dir,
                 bytes: output.needs_bytes,
@@ -895,19 +890,18 @@ pub(crate) fn move_tasks(
     Ok((output, tasks))
 }
 
-/// What a move, or the waiting Tasks between two Media paths, copies.
+/// What a move, or the waiting Tasks to one Media path, copies.
 struct Copies {
     /// Its place in the list; none for waiting Tasks.
     at: Option<usize>,
-    from_dir: PathBuf,
     to: MediaPathId,
     to_dir: PathBuf,
     bytes: u64,
 }
 
-/// What the waiting move Tasks have left to copy, added up per pair of Media paths.
+/// What the waiting move Tasks have left to copy, added up per Media path they go to.
 fn waiting_copies(library: &Library, waiting: &[TaskRecord]) -> Vec<Copies> {
-    let mut left: HashMap<(&MediaPathId, &str), u64> = HashMap::new();
+    let mut left: HashMap<&str, u64> = HashMap::new();
     for task in waiting {
         let Some(file) = (task.file.as_ref()).filter(|file| file.method == MoveMethod::Copy) else {
             continue;
@@ -915,16 +909,14 @@ fn waiting_copies(library: &Library, waiting: &[TaskRecord]) -> Vec<Copies> {
         let Some(to) = task.change.media_path_id() else {
             continue;
         };
-        let bytes = left.entry((&file.media_path_id, to)).or_default();
+        let bytes = left.entry(to).or_default();
         *bytes = bytes.saturating_add(file.bytes.saturating_sub(written(library, to, task, file)));
     }
-    let named = |id: &str| (library.media_paths.iter()).find(|path| path.id.as_str() == id);
     (left.into_iter())
-        .filter_map(|((from, to), bytes)| {
-            let to = named(to)?;
+        .filter_map(|(to, bytes)| {
+            let to = (library.media_paths.iter()).find(|path| path.id.as_str() == to)?;
             Some(Copies {
                 at: None,
-                from_dir: named(from.as_str())?.path.clone(),
                 to: to.id.clone(),
                 to_dir: to.path.clone(),
                 bytes,
@@ -960,27 +952,20 @@ fn written(library: &Library, to: &str, task: &TaskRecord, file: &TaskFile) -> u
 }
 
 /// The moves that do not fit beside those before them, by their place in the list. A refused
-/// one takes no room, so a smaller one after it may still fit. A copy within one pool is not
-/// counted: its old file is deleted before the next starts, which gives the room back unless
-/// a Download or a snapshot holds it.
+/// one takes no room, so a smaller one after it may still fit.
 fn without_room(placer: &dyn Placer, copies: Vec<Copies>) -> Vec<(usize, MoveRefusal)> {
     // Each destination's folder, its free bytes and those the moves so far take.
     let mut rooms: Vec<(PathBuf, u64, u64)> = Vec::new();
     let mut refused = Vec::new();
     for copy in copies {
-        if placer.shares_room(&copy.from_dir, &copy.to_dir) {
-            continue;
-        }
-        let shared = |(dir, ..): &(PathBuf, u64, u64)| {
-            *dir == copy.to_dir || placer.shares_room(dir, &copy.to_dir)
-        };
-        if !rooms.iter().any(shared) {
+        let is_its = |(dir, ..): &(PathBuf, u64, u64)| *dir == copy.to_dir;
+        if !rooms.iter().any(is_its) {
             let Some(free) = placer.free_bytes(&copy.to_dir) else {
                 continue;
             };
             rooms.push((copy.to_dir.clone(), free, 0));
         }
-        let Some((_, free, taken)) = rooms.iter_mut().find(|room| shared(room)) else {
+        let Some((_, free, taken)) = rooms.iter_mut().find(|room| is_its(room)) else {
             continue;
         };
         let needs = taken.saturating_add(copy.bytes);

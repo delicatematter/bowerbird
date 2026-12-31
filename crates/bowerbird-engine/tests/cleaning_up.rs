@@ -21,7 +21,7 @@ use bowerbird_core::{
     Announced, Kind, Mode, Nudge, OperationError, PartState, Release, Size, SizePer,
 };
 use bowerbird_engine::CleanupSettings;
-use bowerbird_files::placer::{Blocks, FilePlacer, one_disk};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::LibraryConfig;
 use bowerbird_wants::want;
 use futures::future::BoxFuture;
@@ -32,14 +32,17 @@ use crate::common::{self, Rig, World, hd, now, release_from};
 const DAY: i64 = 86_400;
 
 /// Real disks of a made-up size: what is free on one is its size less the files in its folders,
-/// a file with two names there counted once. All have one device number, as in Docker on a Mac:
-/// the temp folder's.
+/// a file with two names there counted once. A folder inside another's is a disk mounted there.
 struct Disks(Mutex<Vec<Disk>>);
 
+#[derive(Default)]
 struct Disk {
     folders: Vec<PathBuf>,
     /// `None` when it cannot be read.
     bytes: Option<u64>,
+    /// The files whose bytes are taken, by inode, on a disk that gives the room of a delete back
+    /// only once it is settled, as btrfs does.
+    late: Option<BTreeMap<u64, u64>>,
 }
 
 impl Disks {
@@ -48,9 +51,38 @@ impl Disks {
     }
 
     fn of(&self, path: &Path) -> Option<usize> {
-        let disks = self.0.lock().unwrap();
-        (disks.iter()).position(|disk| disk.folders.iter().any(|at| path.starts_with(at)))
+        disk_of(&self.0.lock().unwrap(), path)
     }
+
+    /// Every disk gives the room of a delete back late.
+    fn late(&self) {
+        for disk in &mut *self.0.lock().unwrap() {
+            disk.late = Some(BTreeMap::new());
+        }
+    }
+}
+
+fn disk_of(disks: &[Disk], path: &Path) -> Option<usize> {
+    let depth = |disk: &Disk| {
+        (disk.folders.iter())
+            .filter(|at| path.starts_with(at))
+            .map(|at| at.iter().count())
+            .max()
+    };
+    (disks.iter().enumerate())
+        .filter_map(|(n, disk)| Some((depth(disk)?, n)))
+        .max()
+        .map(|(_, n)| n)
+}
+
+/// The bytes of each file on disk `at`, by inode.
+fn files_on(disks: &[Disk], at: usize) -> BTreeMap<u64, u64> {
+    let mut files = BTreeMap::new();
+    for folder in &disks[at].folders {
+        files_in(folder, &mut files);
+    }
+    files.retain(|path, _| disk_of(disks, path) == Some(at));
+    files.into_values().collect()
 }
 
 fn files_in(folder: &Path, all: &mut BTreeMap<PathBuf, (u64, u64)>) {
@@ -102,25 +134,26 @@ impl Placer for Disks {
         Box::pin(std::future::ready(Ok(placed)))
     }
 
-    /// The file Placer's own rule, over the made-up sizes.
-    fn shares_room(&self, a: &Path, b: &Path) -> bool {
-        one_disk(a, b, |path| {
-            let free = self.free_bytes(path)?;
-            let at = self.of(path)?;
-            let total = self.0.lock().unwrap()[at].bytes?;
-            Some(Blocks { total, free })
-        })
-    }
-
     fn free_bytes(&self, dir: &Path) -> Option<u64> {
         let at = self.of(dir)?;
-        let disks = self.0.lock().unwrap();
-        let mut files = BTreeMap::new();
-        for folder in &disks[at].folders {
-            files_in(folder, &mut files);
+        let mut disks = self.0.lock().unwrap();
+        let mut files = files_on(&disks, at);
+        if let Some(late) = &mut disks[at].late {
+            late.append(&mut files);
+            files = late.clone();
         }
-        let used: BTreeMap<u64, u64> = files.into_values().collect();
-        Some(disks[at].bytes?.saturating_sub(used.values().sum()))
+        Some(disks[at].bytes?.saturating_sub(files.values().sum()))
+    }
+
+    fn settle(&self, dir: &Path) {
+        let Some(at) = self.of(dir) else {
+            return;
+        };
+        let mut disks = self.0.lock().unwrap();
+        let files = files_on(&disks, at);
+        if let Some(late) = &mut disks[at].late {
+            *late = files;
+        }
     }
 }
 
@@ -182,10 +215,12 @@ impl Shelf {
             Disk {
                 folders: vec![world.path("films"), world.path("downloads")],
                 bytes: Some(1_000_000),
+                ..Disk::default()
             },
             Disk {
                 folders: vec![world.path("shows")],
                 bytes: Some(1_000_000),
+                ..Disk::default()
             },
         ])));
         let tracker = FakeFeed::finding(found);
@@ -201,23 +236,17 @@ impl Shelf {
         }
     }
 
-    /// Puts `downloads`, `films` and `shows` on the disks named, each disk with `free` bytes free.
-    fn lay(&self, on: [usize; 3], free: &[u64]) {
-        let folders = ["downloads", "films", "shows"].map(|name| self.path(name));
-        let disks = (0..).zip(free).map(|(disk, free)| {
-            let mut files = BTreeMap::new();
-            let of_disk = on.iter().zip(&folders).filter(|(on, _)| **on == disk);
-            let folders: Vec<PathBuf> = of_disk.map(|(_, folder)| folder.clone()).collect();
-            for folder in &folders {
-                files_in(folder, &mut files);
-            }
-            let used: u64 = files.values().map(|(_, bytes)| bytes).sum();
-            Disk {
-                folders,
-                bytes: Some(used + free),
-            }
-        });
-        *self.disks.0.lock().unwrap() = disks.collect();
+    /// Puts each folder on the disk named, each disk with `free` bytes free.
+    fn lay(&self, on: &[(&str, usize)], free: &[u64]) {
+        let mut disks: Vec<Disk> = free.iter().map(|_| Disk::default()).collect();
+        for (folder, disk) in on {
+            disks[*disk].folders.push(self.path(folder));
+        }
+        for (at, free) in free.iter().enumerate() {
+            let used: u64 = files_on(&disks, at).values().sum();
+            disks[at].bytes = Some(used + free);
+        }
+        *self.disks.0.lock().unwrap() = disks;
     }
 
     /// Asks for Dune, whose one Release [`dune`] is.
@@ -1157,13 +1186,18 @@ async fn a_person_who_deletes_the_last_files_keeps_the_title() {
 #[tokio::test]
 async fn a_download_or_a_file_with_no_room_deletes_too() {
     let name = DUNE;
-    for (reason, listed) in [("no_room_for_download", 60), ("no_room_to_place", 5)] {
+    // Once Old went, 60 bytes are free: room for a download of 60. A file that did not fit is
+    // tried again only above what it needed.
+    for (reason, listed, goes) in [
+        ("no_room_for_download", 60, vec!["Old"]),
+        ("no_room_to_place", 5, vec!["Newer", "Old"]),
+    ] {
         let shelf = Shelf::over(vec![dune(listed)], limits(1, "1000B/d"));
-        shelf.film("Old", 50, 90).await;
+        shelf.film("Old", 40, 90).await;
         shelf.film("Newer", 50, 10).await;
         shelf.show("Elsewhere", &[(1, &[50], 99)]).await;
         shelf.approve_all().await;
-        shelf.disks.set(FILMS, 120);
+        shelf.disks.set(FILMS, 110);
         shelf.ask_for_dune().await;
         let before = shelf.files();
         if reason == "no_room_to_place" {
@@ -1178,7 +1212,7 @@ async fn a_download_or_a_file_with_no_room_deletes_too() {
             assert!(shelf.taken().is_empty(), "no room for it");
         }
         shelf.settle().await;
-        assert_eq!(shelf.gone(&before), ["Old"], "{reason}");
+        assert_eq!(shelf.gone(&before), goes, "{reason}");
         let (_, event) = shelf.events("title.cleaned_up").await.remove(0);
         assert_eq!(event["reason"], reason);
         shelf.engine.follow_room().await.unwrap();
@@ -1463,38 +1497,43 @@ async fn random_shelves_lose_what_the_rule_says_and_no_more() {
     }
 }
 
-/// Two disks behind one device number: what is approved on the one with room stays, whatever has
-/// no room on the other, and goes where both folders are on one disk.
+/// A Release waits for room, or a downloaded file has none, over every way the folders lie on
+/// disks: what is approved goes only from the Media path it is placed on, and only where that one
+/// has too little free.
 #[tokio::test]
 async fn nothing_goes_from_a_disk_that_has_room() {
-    // The disks of `downloads`, `films` and `shows`, the bytes free on each, and whether the
-    // season in `shows` goes.
-    let cases: [(&str, [usize; 3], &[u64], bool); 8] = [
-        ("one full disk, one roomy", [0, 0, 1], &[20, 9_000], false),
-        ("nearly as full, with room", [0, 0, 1], &[20, 61], false),
-        ("neither has room", [0, 0, 1], &[20, 21], false),
-        ("both full to the last byte", [0, 0, 1], &[0, 0], false),
+    // The disks of `downloads`, `films` and `shows`, the bytes free on each, and whether the film
+    // in `films` goes. The season in `shows` never does.
+    let cases: [(&str, [usize; 3], &[u64], bool); 10] = [
+        ("all on one disk", [0, 0, 0], &[20], true),
+        ("one full disk, one roomy", [0, 0, 1], &[20, 9_000], true),
+        ("nearly as full, with room", [0, 0, 1], &[20, 61], true),
+        ("two full disks", [0, 0, 1], &[20, 20], true),
+        ("both full to the last byte", [0, 0, 1], &[0, 0], true),
+        ("full downloads", [0, 1, 2], &[20, 9_000, 8_000], false),
         (
-            "the downloads are full",
+            "full downloads, as many free",
             [0, 1, 2],
-            &[20, 9_000, 8_000],
+            &[20, 60, 60],
             false,
         ),
-        ("the films are full", [0, 1, 2], &[9_000, 20, 8_000], false),
-        ("shows with full downloads", [0, 1, 0], &[20, 9_000], true),
-        ("all on one disk", [0, 0, 0], &[20], true),
+        ("full films", [0, 1, 2], &[9_000, 20, 8_000], true),
+        ("shows with full downloads", [0, 1, 0], &[20, 9_000], false),
+        ("each on a full disk", [0, 1, 2], &[20, 20, 20], true),
     ];
-    for (name, on, free, goes) in cases {
+    for (name, [downloads, films, shows], free, goes) in cases {
         for to_place in [false, true] {
             let case = format!("{name}, to place: {to_place}");
             let listed = if to_place { 0 } else { 60 };
             let shelf = Shelf::over(vec![dune(listed)], limits(0, "1000B/d"));
-            shelf.show("Elsewhere", &[(1, &[50], 99)]).await;
+            shelf.film("Here", 61, 90).await;
+            shelf.show("Elsewhere", &[(1, &[61], 99)]).await;
             shelf.approve_all().await;
-            shelf.lay(on, free);
+            let on = [("downloads", downloads), ("films", films), ("shows", shows)];
+            shelf.lay(&on, free);
             shelf.ask_for_dune().await;
             // Only a file that lands on the disk of the films can fail there.
-            if to_place && free[on[1]] >= 60 {
+            if to_place && free[films] >= 60 {
                 continue;
             }
             if to_place {
@@ -1508,25 +1547,167 @@ async fn nothing_goes_from_a_disk_that_has_room() {
             let before = shelf.files();
             let ran = shelf.settle().await;
             let gone = shelf.gone(&before);
-            if goes {
-                assert_eq!(gone, ["Elsewhere S01E01"], "{case}");
-                continue;
-            }
-            assert_eq!((gone, ran), (Vec::new(), 0), "{case}");
-            assert!(shelf.events("%.cleaned_up").await.is_empty(), "{case}");
-            assert!(shelf.events("title.removed").await.is_empty(), "{case}");
-            let stands = [("Elsewhere".to_owned(), Some(1), None)];
-            assert_eq!(shelf.passed().await, stands, "{case}: still approved");
+            let goes: &[&str] = if goes { &["Here"] } else { &[] };
+            assert_eq!(gone, goes, "{case}");
+            assert_eq!(ran, i64::try_from(goes.len()).unwrap(), "{case}");
+            let stands = ("Elsewhere".to_owned(), Some(1), None);
+            let passed = shelf.passed().await;
+            assert!(
+                passed.contains(&stands),
+                "{case}: still approved: {passed:?}"
+            );
         }
     }
 }
 
-/// The three folders on one, two or three disks behind one device number, and a Release that
-/// waits for room, against the rule in a few lines: what goes, in which order and why.
+/// A download held back only by the others underway deletes nothing: it waits for them.
+#[tokio::test]
+async fn room_that_other_downloads_take_deletes_nothing() {
+    const ARRIVAL: &str = "Arrival.2016.1080p.WEB-DL-GROUP";
+    let arrival = Release {
+        bytes: Some(60),
+        ..release_from("tracker", ARRIVAL)
+    };
+    let shelf = Shelf::over(vec![dune(60), arrival], limits(0, "1000B/d"));
+    shelf.film("Here", 50, 90).await;
+    shelf.approve_all().await;
+    let on = [("downloads", 0), ("films", 0), ("shows", 0)];
+    shelf.lay(&on, &[100]);
+    shelf.ask_for_dune().await;
+    assert_eq!(shelf.taken(), [DUNE]);
+    let state = PartState::Missing;
+    let (want, _) = (shelf.matched_film("Arrival", 2016, "hd", state, None)).await;
+    shelf.engine.search(want.id).await.unwrap();
+    shelf.tick().await;
+    assert_eq!(shelf.taken(), [DUNE], "the second waits");
+    let waits = "SELECT count(*) FROM job WHERE json_extract(body, '$.no_room') IS NOT NULL";
+    assert_eq!(shelf.count(waits).await, 1);
+    let before = shelf.files();
+    assert_eq!(shelf.settle().await, 0);
+    assert!(shelf.gone(&before).is_empty());
+}
+
+/// A disk mounted inside a Media path has room of its own. What is on it goes only when it and
+/// the Media path both have too little, and its row says nothing while it has room.
+#[tokio::test]
+async fn a_disk_inside_a_media_path_loses_files_only_when_both_need_room() {
+    for (name, free, goes) in [
+        ("only the media path is full", [40, 9_000], vec!["Outer"]),
+        ("only the disk inside is full", [9_000, 40], vec![]),
+        ("both are full", [40, 40], vec!["Inner", "Outer"]),
+        ("neither is", [100, 100], vec![]),
+    ] {
+        let mut shelf = Shelf::new();
+        shelf.film("Inner", 60, 90).await;
+        shelf.film("Outer", 60, 80).await;
+        shelf.approve_all().await;
+        let on = [("films", 0), ("downloads", 0), ("shows", 0)];
+        shelf.lay(&[&on[..], &[("films/Inner (2001)", 1)]].concat(), &free);
+        let before = shelf.files();
+
+        shelf.restart_with(Mode::Shadow, limits(100, "1000B/d"));
+        shelf.look().await;
+        let mut held = shelf.passed().await;
+        held.retain(|(.., why)| why.as_deref() == Some("shadow"));
+        let mut held: Vec<String> = held.into_iter().map(|(name, ..)| name).collect();
+        held.sort_unstable();
+        assert_eq!(held, goes, "{name}: in shadow");
+
+        shelf.restart_with(Mode::Active, limits(100, "1000B/d"));
+        shelf.settle().await;
+        assert_eq!(shelf.gone(&before), goes, "{name}");
+        assert!(
+            shelf.passed().await.iter().all(|(.., why)| why.is_none()),
+            "{name}: no reason where room is not needed"
+        );
+    }
+}
+
+/// A season with files on two Media paths goes only when both need room.
+#[tokio::test]
+async fn a_season_on_two_media_paths_goes_only_when_both_need_room() {
+    for (films, shows, goes) in [(9_000, 40, false), (40, 9_000, false), (40, 40, true)] {
+        let shelf = Shelf::new();
+        let want = shelf.matched_show("Harbor", 2002, "hd", &[(1, 1), (1, 2)], None);
+        let show = want.await.title.id;
+        for (n, media_path) in [(1, "shows"), (2, "films")] {
+            let path = format!("Harbor (2002)/Season 01/Harbor S01E0{n}.mkv");
+            let file = (Some(1), Some(n), path, 10);
+            shelf.hold(&show, media_path, vec![file], 90).await;
+        }
+        shelf.approve_all().await;
+        let on = [("films", 0), ("downloads", 0), ("shows", 1)];
+        shelf.lay(&on, &[films, shows]);
+        let before = shelf.files();
+        shelf.settle().await;
+        let gone = shelf.gone(&before).len();
+        assert_eq!(gone, if goes { 2 } else { 0 }, "{films} and {shows} free");
+    }
+}
+
+/// A disk that gives the room of a delete back late, as btrfs does, loses no file too many,
+/// whoever deleted there, also where only one of a file's two disks has room on its way.
+#[tokio::test]
+async fn room_on_its_way_back_deletes_nothing_more() {
+    // The free bytes of the films and of the disk inside them, and what goes.
+    for (name, inner, free, goes) in [
+        ("one disk", 0, &[60][..], "First"),
+        ("the disk inside", 1, &[10, 60], "First"),
+        ("the media path", 1, &[60, 10], "Outer"),
+    ] {
+        for by_hand in [false, true] {
+            let case = format!("{name}, by hand: {by_hand}");
+            let shelf = Shelf::new();
+            let outer = if goes == "Outer" { 99 } else { 1 };
+            shelf.film("Outer", 50, outer).await;
+            shelf.film("First", 50, 90).await;
+            shelf.film("Second", 50, 80).await;
+            shelf.approve_all().await;
+            let on = [
+                ("films", 0),
+                ("downloads", 0),
+                ("shows", 0),
+                ("films/First (2001)", inner),
+                ("films/Second (2001)", inner),
+            ];
+            shelf.lay(&on, free);
+            shelf.disks.late();
+            let before = shelf.files();
+            if by_hand {
+                let read = |folder: &str| shelf.disks.free_bytes(&shelf.path(folder));
+                read("films").zip(read("films/First (2001)")).unwrap();
+                std::fs::remove_file(shelf.path(format!("films/{goes} (2001)/{goes}.mkv")))
+                    .unwrap();
+            } else {
+                shelf.look().await;
+            }
+            assert_eq!(shelf.gone(&before), [goes], "{case}");
+            let all = if name == "the disk inside" {
+                // The media path still needs room, which Outer gives it.
+                vec!["First", "Outer"]
+            } else {
+                vec![goes]
+            };
+            shelf.settle().await;
+            assert_eq!(shelf.gone(&before), all, "{case}");
+            let ran = i64::try_from(all.len()).unwrap();
+            assert!(
+                by_hand || shelf.tasks().await == ran,
+                "{case}: a Task for each"
+            );
+        }
+    }
+}
+
+/// The folders on one to four disks, one of them mounted inside a Media path, some giving room
+/// back late, and a Release that waits for room, against the rule in a few lines: what goes, in
+/// which order and why.
 #[tokio::test]
 async fn random_disks_lose_files_only_where_room_is_needed() {
     struct One {
         file: String,
+        /// The folder of its Media path, and the one whose disk it is on.
+        top: usize,
         folder: usize,
         days: i64,
         bytes: u64,
@@ -1535,8 +1716,9 @@ async fn random_disks_lose_files_only_where_room_is_needed() {
     const DOWNLOADS: usize = 0;
     const FILMS: usize = 1;
     const SHOWS: usize = 2;
-    let (mut waited, mut spared, mut went) = (0, 0, 0);
-    for seed in 1..=60_u64 {
+    const INNER: usize = 3;
+    let (mut waited, mut spared, mut went, mut inner_went) = (0, 0, 0, 0);
+    for seed in 1..=120_u64 {
         let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let mut random = |below: u64| {
             state ^= state << 13;
@@ -1544,32 +1726,36 @@ async fn random_disks_lose_files_only_where_room_is_needed() {
             state ^= state << 17;
             state % below
         };
-        let (below, limit, listed) = (1 + random(60), 60 + random(300), 3 + 3 * random(60));
+        let (below, limit, listed) = (1 + random(60), 60 + random(300), 1 + random(180));
         let shelf = Shelf::over(vec![dune(listed)], limits(below, &format!("{limit}B/d")));
         let mut all = Vec::new();
-        for n in 0..7_i64 {
-            let (bytes, days, approved) = (3 + 3 * random(20), 10 * n + 1, random(4) > 0);
+        let mut inside = Vec::new();
+        for n in 0..8_i64 {
+            let (bytes, days, approved) = (1 + random(60), 10 * n + 1, random(4) > 0);
             let size = usize::try_from(bytes).unwrap();
-            let (file, folder, title, season) = if random(2) == 0 {
+            let kind = random(3);
+            let (file, top, folder, title, season) = if kind < 2 {
                 let name = format!("Film {n}");
                 let id = shelf.film(&name, size, days).await;
-                (name, FILMS, id, None)
+                if kind == 1 {
+                    inside.push(format!("films/{name} (2001)"));
+                }
+                let folder = if kind == 1 { INNER } else { FILMS };
+                (name, FILMS, folder, id, None)
             } else {
                 let name = format!("Show {n}");
                 let id = shelf.show(&name, &[(1, &[size], days)]).await;
-                (format!("{name} S01E01"), SHOWS, id, Some(1))
+                (format!("{name} S01E01"), SHOWS, SHOWS, id, Some(1))
             };
-            all.push((
-                One {
-                    file,
-                    folder,
-                    days,
-                    bytes,
-                    approved,
-                },
-                title,
-                season,
-            ));
+            let one = One {
+                file,
+                top,
+                folder,
+                days,
+                bytes,
+                approved,
+            };
+            all.push((one, title, season));
         }
         shelf.mark().await;
         for (one, title, season) in &all {
@@ -1577,34 +1763,39 @@ async fn random_disks_lose_files_only_where_room_is_needed() {
                 shelf.approve(title, *season).await;
             }
         }
-        // Every size is a multiple of 3, so no two disks ever have the same free.
-        let on = [(); 3].map(|()| usize::try_from(random(3)).unwrap());
-        let mut free = [0, 1, 2].map(|disk| disk + 3 * random(60));
-        shelf.lay(on, &free);
+        let on = [(); 4].map(|()| usize::try_from(random(4)).unwrap());
+        // Often as many free on two disks, which says nothing.
+        let mut free = [(); 4].map(|()| 20 * random(10));
+        let folders = [("downloads", DOWNLOADS), ("films", FILMS), ("shows", SHOWS)];
+        let laid: Vec<(&str, usize)> = (folders.into_iter())
+            .chain(inside.iter().map(|folder| (folder.as_str(), INNER)))
+            .map(|(name, folder)| (name, on[folder]))
+            .collect();
+        shelf.lay(&laid, &free);
+        if random(2) == 0 {
+            shelf.disks.late();
+        }
         shelf.ask_for_dune().await;
         let before = shelf.files();
         shelf.settle().await;
 
-        let fits = |free: &[u64; 3]| {
-            free[on[DOWNLOADS]] >= listed
-                && (on[DOWNLOADS] == on[FILMS] || free[on[FILMS]] >= listed)
-        };
-        let waits = !fits(&free);
+        let copied = on[DOWNLOADS] != on[FILMS];
+        let waits = free[on[DOWNLOADS]] < listed || (copied && free[on[FILMS]] < listed);
         assert_eq!(shelf.taken().is_empty(), waits, "seed {seed}: it waits");
         waited += u32::from(waits);
         all.sort_by_key(|(one, ..)| -one.days);
         let (mut spent, mut goes) = (0, Vec::new());
         loop {
             let why = |one: &One| {
-                let disk = on[one.folder];
-                let is_waited_for = [DOWNLOADS, FILMS].map(|folder| on[folder]).contains(&disk);
-                if free[disk] < below {
-                    Some("low_space")
-                } else if waits && is_waited_for && free[disk] < listed {
-                    Some("no_room_for_download")
+                let (top, own) = (free[on[one.top]], free[on[one.folder]]);
+                let (reason, enough) = if top < below {
+                    ("low_space", below)
+                } else if waits && one.top == FILMS && top < listed {
+                    ("no_room_for_download", listed)
                 } else {
-                    None
-                }
+                    return None;
+                };
+                (own < enough).then_some(reason)
             };
             let next = all.iter().position(|(one, ..)| {
                 one.approved && spent + one.bytes <= limit && why(one).is_some()
@@ -1616,6 +1807,7 @@ async fn random_disks_lose_files_only_where_room_is_needed() {
             let (one, ..) = all.remove(at);
             spent += one.bytes;
             free[on[one.folder]] += one.bytes;
+            inner_went += usize::from(one.folder == INNER);
             goes.push((one.file, reason.to_owned()));
         }
         let went_now: Vec<(String, String)> = (shelf.events("%.cleaned_up").await.iter())
@@ -1637,7 +1829,7 @@ async fn random_disks_lose_files_only_where_room_is_needed() {
             .count();
     }
     assert!(
-        waited > 20 && went > 60 && spared > 20,
-        "{waited} {went} {spared}"
+        waited > 40 && went > 120 && inner_went > 20 && spared > 40,
+        "{waited} {went} {inner_went} {spared}"
     );
 }

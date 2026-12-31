@@ -3,12 +3,13 @@
 //! `bowerbird_wants::cleanup`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::id::{MediaPathId, TitleId};
+use bowerbird_core::plugin::Placer;
 use bowerbird_core::store::{StoreError, event_log};
-use bowerbird_core::{CleanupReason, Event, LoggedEvent, Nudge, SizePer, Word, date};
+use bowerbird_core::{CleanupReason, Event, LibraryPath, LoggedEvent, Nudge, SizePer, Word, date};
 use bowerbird_library::guard;
 use bowerbird_library::media_file;
 use bowerbird_wants::cleaned_up::{self, Deletion};
@@ -26,8 +27,16 @@ use crate::task::{self, OWN, TaskChange, TaskRecord};
 pub(crate) const TITLE_CLEAN_UP: &str = "title.clean_up";
 pub(crate) const SEASON_CLEAN_UP: &str = "season.clean_up";
 
-/// The Media paths that need room, each with why.
-type Short = BTreeMap<MediaPathId, CleanupReason>;
+/// Why a Media path needs room.
+struct Need {
+    path: PathBuf,
+    reason: CleanupReason,
+    /// The bytes free at which it no longer does.
+    enough: u64,
+}
+
+/// The Media paths that need room.
+type Short = BTreeMap<MediaPathId, Need>;
 
 /// What is approved and stays while room is needed or its Media path is not loaded, and the limit it was held against, as the
 /// last look found them. Not stored: the next look finds them again.
@@ -53,6 +62,7 @@ struct Now {
     read: BTreeSet<MediaPathId>,
     limit: SizePer,
     at: i64,
+    placer: Arc<dyn Placer>,
 }
 
 impl Engine {
@@ -72,10 +82,17 @@ impl Engine {
         let now = self.cleanup_now().await?;
         // Shadow deletes no files: the look writes nothing, and only notes that it holds them.
         if self.inner.mode.is_shadow() {
-            let approved = self.inner.store.read(|c| cleanup::approved(c)).await?;
-            let held = approved.into_iter().filter(|one| now.reason(one).is_some());
+            let held = (self.inner.store)
+                .read(move |c| {
+                    let mut approved = cleanup::approved(c)?;
+                    approved.retain(|one| now.reason(one).is_some());
+                    Ok(approved)
+                })
+                .await?;
             self.set_last_look(LastLook {
-                passed: held.map(|one| (one.unit, NotDeleted::Shadow)).collect(),
+                passed: (held.into_iter())
+                    .map(|one| (one.unit, NotDeleted::Shadow))
+                    .collect(),
                 limit: None,
             });
             return Ok(());
@@ -102,7 +119,7 @@ impl Engine {
                 transaction.commit()?;
                 for one in approved
                     .iter()
-                    .filter(|one| !one.media_paths.is_subset(&now.read))
+                    .filter(|one| !one.files.iter().all(|(id, _)| now.read.contains(id)))
                 {
                     (passed.entry(one.unit.clone())).or_insert(NotDeleted::NotLoaded);
                 }
@@ -133,6 +150,9 @@ impl Engine {
             return Err("Shadow deletes no files".to_owned());
         }
         (self.find_moved(&unit.title_id, true).await).map_err(|error| error.message)?;
+        let folders = (self.folders_of(&unit).await).map_err(|error| error.to_string())?;
+        // Something else may have deleted there, or a restart came before the second one.
+        self.settle(folders.clone()).await;
         let now = (self.cleanup_now().await).map_err(|error| error.to_string())?;
         let engine = self.clone();
         let done = (self.inner.store)
@@ -203,6 +223,9 @@ impl Engine {
             })
             .await;
         let (logged, deleted, stayed) = done.map_err(|error| error.to_string())?;
+        if deleted {
+            self.settle(folders).await;
+        }
         for event in logged {
             self.inner.bus.publish(event);
         }
@@ -210,6 +233,35 @@ impl Engine {
             return Err(format!("not deleted: {}", stayed.join(", ")));
         }
         if deleted { Ok(None) } else { nothing }
+    }
+
+    /// The Media paths of the unit's files and the folders they are in: each can be a disk.
+    async fn folders_of(&self, unit: &Unit) -> Result<BTreeSet<PathBuf>, StoreError> {
+        let mut folders = BTreeSet::new();
+        let Some(library) = self.inner.library_config.library() else {
+            return Ok(folders);
+        };
+        let approved = self.inner.store.read(|c| cleanup::approved(c)).await?;
+        let files = approved.iter().filter(|one| one.unit == *unit);
+        for (id, path) in files.flat_map(|one| &one.files) {
+            if let Some(at) = library.media_path(id) {
+                folders.insert(folder_of(&at.path, path));
+                folders.insert(at.path.clone());
+            }
+        }
+        Ok(folders)
+    }
+
+    /// Has the disks of `folders` give back the room of what was deleted there, so the next read
+    /// of their free space counts it and no film goes for room that is on its way.
+    async fn settle(&self, folders: BTreeSet<PathBuf>) {
+        let placer = self.inner.plugins.placer.clone();
+        let settled = tokio::task::spawn_blocking(move || {
+            folders.iter().for_each(|folder| placer.settle(folder));
+        });
+        if let Err(error) = settled.await {
+            tracing::error!(%error, "settling the disks of what is cleaned up");
+        }
     }
 
     /// The first of `approved` that may go now, and why room is needed for it.
@@ -268,12 +320,14 @@ impl Engine {
             read,
             limit: settings.delete_at_most,
             at: date::now_seconds(),
+            placer: self.inner.plugins.placer.clone(),
         })
     }
 
-    /// The Media paths with less than `below` free, those a Download that has no room would be
-    /// saved or placed on, and those a downloaded file did not fit on. One whose free space
-    /// cannot be read needs none, and is not in the second answer.
+    /// The Media paths that need room: with less than `below` free, or too little for a Download
+    /// that waits to be placed there or for a downloaded file that did not fit. By the free space
+    /// of the Media path alone: a delete there gives no other folder room for certain. One whose
+    /// free space cannot be read needs none, and is not in the second answer.
     async fn short_of_room(
         &self,
         below: u64,
@@ -283,53 +337,43 @@ impl Engine {
             return Ok((short, BTreeSet::new()));
         };
         let placer = self.inner.plugins.placer.clone();
-        let read = move |path: &std::path::Path| placer.free_bytes(path);
+        let read = move |path: &Path| placer.free_bytes(path);
         let free = self.inner.statting.each(&library, read).await;
-        let readable = free.keys().cloned().collect();
-        for (id, free) in &free {
-            if *free < below {
-                short.insert(id.clone(), CleanupReason::LowSpace);
+        let mut needs = |id: &MediaPathId, reason, enough| {
+            if let (Some(at), Some(free)) = (library.media_path(id), free.get(id))
+                && *free < enough
+            {
+                short.entry(id.clone()).or_insert_with(|| Need {
+                    path: at.path.clone(),
+                    reason,
+                    enough,
+                });
             }
+        };
+        for id in free.keys() {
+            needs(id, CleanupReason::LowSpace, below);
         }
         let (waiting, kept) = (self.inner.store)
             .call(|c| Ok((job::waiting_for_room(c)?, job::kept_for_room(c)?)))
             .await?;
-        let mut full: Vec<(PathBuf, CleanupReason)> = Vec::new();
         if !waiting.is_empty() {
             let claims = Arc::new(self.claims(None).await);
             for waits in waiting {
                 let room = self.room_for(&waits.title, (waits.bytes, 0), claims.clone());
                 if let Room::Short(no_room) = room.await {
-                    let folders = no_room.folders.into_iter();
-                    full.extend(folders.map(|at| (at, CleanupReason::NoRoomForDownload)));
+                    let reason = CleanupReason::NoRoomForDownload;
+                    needs(&no_room.media_path_id, reason, no_room.needs);
                 }
             }
         }
         for kept in kept {
-            let Ok((library, choice)) = self.choose_media_path(&kept.title).await else {
-                continue;
-            };
-            if let Some(at) = library.media_path(&choice.media_path_id)
-                && (free.get(&at.id)).is_some_and(|free| *free <= kept.no_room)
-            {
-                full.push((at.path.clone(), CleanupReason::NoRoomToPlace));
+            if let Ok((_, choice)) = self.choose_media_path(&kept.title).await {
+                // It is tried again above `no_room`.
+                let enough = kept.no_room.saturating_add(1);
+                needs(&choice.media_path_id, CleanupReason::NoRoomToPlace, enough);
             }
         }
-        if full.is_empty() {
-            return Ok((short, readable));
-        }
-        let (full, placer) = (Arc::new(full), self.inner.plugins.placer.clone());
-        let read = move |path: &std::path::Path| {
-            (full.iter())
-                .find(|(at, _)| at == path || placer.shares_room(at, path))
-                .map(|(_, reason)| *reason)
-        };
-        for (id, reason) in self.inner.statting.each(&library, read).await {
-            if free.contains_key(&id) {
-                short.entry(id).or_insert(reason);
-            }
-        }
-        Ok((short, readable))
+        Ok((short, free.into_keys().collect()))
     }
 
     /// Ends what a restart cut short between the commit that let files go and their delete: what
@@ -472,13 +516,35 @@ impl Now {
         }
     }
 
+    /// Why room is needed where the unit is: each of its files is on a Media path that needs it,
+    /// and the folder the file is in has too little as well. A disk mounted inside a Media path
+    /// has room of its own, so a delete there gives the Media path none. Reads the disk.
     fn reason(&self, one: &Approved) -> Option<CleanupReason> {
-        (one.media_paths.iter()).find_map(|id| self.short.get(id).copied())
+        let mut reason = None;
+        for (id, path) in &one.files {
+            let need = self.short.get(id)?;
+            if self.placer.free_bytes(&folder_of(&need.path, path))? >= need.enough {
+                return None;
+            }
+            reason.get_or_insert(need.reason);
+        }
+        reason
     }
 }
 
+/// The folder of the file at `path` under the Media path at `top`, or the nearest above it that is
+/// there.
+fn folder_of(top: &Path, path: &LibraryPath) -> PathBuf {
+    let file = top.join(path.as_str());
+    (file.ancestors().skip(1))
+        .take_while(|at| at.starts_with(top))
+        .find(|at| !is_gone(at))
+        .unwrap_or(top)
+        .to_path_buf()
+}
+
 /// Whether nothing is at `path`. One that cannot be read may be there.
-fn is_gone(path: &std::path::Path) -> bool {
+fn is_gone(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 

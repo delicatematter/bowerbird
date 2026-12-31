@@ -46,8 +46,8 @@ impl Placer for FilePlacer {
         filesystem::renames_between(a, b)
     }
 
-    fn shares_room(&self, a: &Path, b: &Path) -> bool {
-        filesystem::shares_room(a, b)
+    fn settle(&self, dir: &Path) {
+        filesystem::settle(dir);
     }
 
     fn free_bytes(&self, dir: &Path) -> Option<u64> {

@@ -4,5 +4,4 @@ mod copy_check;
 mod filesystem;
 mod placement;
 
-pub use filesystem::{Blocks, one_disk};
 pub use placement::{FilePlacer, Placement, PlacementError};

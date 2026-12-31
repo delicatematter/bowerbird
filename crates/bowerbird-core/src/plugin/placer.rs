@@ -42,20 +42,15 @@ pub trait Placer: Send + Sync {
         Box::pin(std::future::ready(Err(error)))
     }
 
-    /// Whether a rename moves a file between `a` and `b`. By the device number alone here, which
-    /// two disks or two mounts can share: the file Placer asks more. Blocks: call it off the
-    /// runtime.
-    fn renames_between(&self, a: &Path, b: &Path) -> std::io::Result<bool> {
-        use std::os::unix::fs::MetadataExt;
-        Ok(std::fs::metadata(a)?.dev() == std::fs::metadata(b)?.dev())
+    /// Whether a rename can go from `a` to `b`, both there, for a plan to show. The move finds
+    /// out, and copies what the disk refuses to rename. Blocks: call it off the runtime.
+    fn renames_between(&self, _a: &Path, _b: &Path) -> std::io::Result<bool> {
+        Ok(true)
     }
 
-    /// Whether `a` and `b` draw on the same free space: one filesystem, or two datasets of one
-    /// ZFS pool. False where it cannot tell: Cleanup deletes on what shares a full disk. By the
-    /// device number alone here, as [`Self::renames_between`]. Blocks: call it off the runtime.
-    fn shares_room(&self, a: &Path, b: &Path) -> bool {
-        self.renames_between(a, b).unwrap_or(false)
-    }
+    /// Finishes the deletes made so far on the disk under `dir`, so [`Self::free_bytes`] counts
+    /// them. Blocks: call it off the runtime.
+    fn settle(&self, _dir: &Path) {}
 
     /// The bytes free under `dir` to an unprivileged writer, as `statvfs` gives them; `None`
     /// where it cannot tell. Blocks: call it off the runtime.

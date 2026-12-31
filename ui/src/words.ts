@@ -371,12 +371,8 @@ export function removeWords(plan: { files: number; deletes_files: boolean }, wan
   return capitalized([wanted && "its want is canceled", files].filter(Boolean).join(" and ") || "it has no files on disk");
 }
 
-/** A move that renames. */
-const SAME_DISK = "Same disk, so nothing is copied";
-const OTHER_DISK = "Another disk or mount, so each file is copied";
-
-/** "1 file, 4.75 GB. Same disk, nothing is copied": a move's files. */
-export const filesMoved = (files: number, bytes: number, copies: boolean): string => `${countOf(files, "file")}, ${sizeLabel(bytes)}. ${copies ? OTHER_DISK : SAME_DISK}`;
+/** "1 file, 4.75 GB. Nothing is copied": a move's files. */
+export const filesMoved = (files: number, bytes: number, copies: boolean): string => `${countOf(files, "file")}, ${sizeLabel(bytes)}. ${copies ? "Each file is copied" : "Nothing is copied"}`;
 
 /** In Change match, the entry the Title has now. */
 export const MATCHED_NOW = "matched now";
