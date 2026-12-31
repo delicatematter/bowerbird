@@ -152,6 +152,7 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
         &EventBus::default(),
         10,
         Arc::new(|_| Box::pin(async {})),
+        bowerbird_settings::config::no_source(),
     )
     .unwrap();
     let call = async |name: &str, input: Value| {

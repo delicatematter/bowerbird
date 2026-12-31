@@ -14,7 +14,7 @@ import { restarted } from "./live";
 import { addLeaveGuard } from "./router";
 import { Help, HintScope, tipText } from "./help";
 import { ConfirmDialog } from "./confirm";
-import { marks, mustGive, originMark, scalar } from "./field-marks";
+import { marks, mustGive, originMark, scalar, takenMark } from "./field-marks";
 import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
 import { afterPress } from "./press";
 import { mayAnswer, refusalsIn, type Refusal } from "./refusals";
@@ -26,6 +26,7 @@ import { defaultOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, 
 import {
   chosen,
   defaults,
+  draftAnew,
   draftItem,
   itemChanges,
   itemsLeft,
@@ -47,7 +48,7 @@ import {
 } from "./draft";
 import { ResetIconButton } from "./icons";
 import { TableRow } from "./table-row";
-import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
+import type { Field, GivenSecret, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
 import { capitalized, choiceWords, columnWords, entryWord, groupWords, NOT_SET, REQUIRED, type FieldMark } from "./words";
 
 
@@ -60,7 +61,7 @@ type Draft = {
   /** What schedule_set refused, by Schedule id. */
   scheduleErrors: Record<string, OperationError>;
   /** Secret values by name, sent once and never read back. */
-  secrets: Record<string, string>;
+  secrets: Record<string, GivenSecret>;
   /** Edits a page saves by an operation of its own, such as its User's Username, by name. */
   own: Record<string, OwnEdit>;
   /** What an own edit's save refused, by name. */
@@ -68,9 +69,11 @@ type Draft = {
   errors: SaveFieldError[];
   setSetting: (key: string, value: unknown, original: unknown) => void;
   setItem: (kind: string, id: string, item: unknown, original: unknown) => void;
+  /** One whose file is gone, for a save to put back. */
+  anew: (kind: string, id: string) => void;
   setSchedule: (id: string, edit: ScheduleEdit, original: ScheduleEdit) => void;
   /** `undefined` drops it. */
-  setSecret: (name: string, value: string | undefined) => void;
+  setSecret: (name: string, value: GivenSecret | undefined) => void;
   /** `undefined` drops it. */
   setOwn: (name: string, edit: OwnEdit | undefined) => void;
   changes: number;
@@ -81,8 +84,8 @@ type Draft = {
   save: (stay?: boolean) => Promise<boolean>;
   /** Asked before `save` where the page has a question. */
   before?: Before;
-  /** True when a save would refuse nothing, before a Connect tests what is typed: saves nothing, and what it refuses stands at its field. */
-  check: () => Promise<boolean>;
+  /** True when a save would refuse nothing, before a Connect tests what is typed: saves nothing, and what it refuses stands at its field. With `throws`, one that failed as a whole is the caller's to show. */
+  check: (throws?: boolean) => Promise<boolean>;
   /** Every field back to what is saved. */
   cancel: () => void;
   /** Its Save bar where a group's heading holds it, for the first group it saves to draw, with `failed` under it. */
@@ -154,13 +157,13 @@ export function stopAt(): boolean {
  * `only` answers which edits count and are saved; the others stay typed, out of sight.
  * `keep` takes the edited Config items in place of a save, for a page that saves them later, and answers what it refused.
  */
-export function DraftProvider({ children, onSaved, inHead, edits, suggested, only, keep, ask }: { children: ReactNode; /** What a save changes elsewhere, asked before it: unset when there is nothing to ask. */ ask?: (planned: SettingsSaveOutput, settings: SettingsDraft) => Promise<boolean> | undefined; only?: (settings: SettingsDraft, secrets: Record<string, string>) => { settings: SettingsDraft; secrets: Record<string, string> }; keep?: (items: ItemsDraft) => Promise<SaveFieldError[]>; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits; suggested?: Record<string, unknown> }) {
+export function DraftProvider({ children, onSaved, inHead, edits, suggested, only, keep, ask }: { children: ReactNode; /** What a save changes elsewhere, asked before it: unset when there is nothing to ask. */ ask?: (planned: SettingsSaveOutput, settings: SettingsDraft) => Promise<boolean> | undefined; only?: (settings: SettingsDraft, secrets: Record<string, GivenSecret>) => { settings: SettingsDraft; secrets: Record<string, GivenSecret> }; keep?: (items: ItemsDraft) => Promise<SaveFieldError[]>; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits; suggested?: Record<string, unknown> }) {
   const [typedSettings, setSettings] = useState<Record<string, unknown>>(suggested ?? {});
   const [read, setRead] = useState<SettingsDraft>({});
   const [items, setItems] = useState<ItemsDraft>({});
   const [schedules, setSchedules] = useState<SchedulesDraft>({});
   const [scheduleErrors, setScheduleErrors] = useState<Record<string, OperationError>>({});
-  const [typedSecrets, setSecrets] = useState<Record<string, string>>({});
+  const [typedSecrets, setSecrets] = useState<Record<string, GivenSecret>>({});
   const { settings, secrets } = only?.(typedSettings, typedSecrets) ?? { settings: typedSettings, secrets: typedSecrets };
   const [own, setOwnEdits] = useState<Record<string, OwnEdit>>({});
   const [ownErrors, setOwnErrors] = useState<Record<string, string>>({});
@@ -208,7 +211,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
     setItems((draft) => draftItem(draft, kind, id, item, original));
   };
 
-  const setSecret = (name: string, value: string | undefined) => {
+  const setSecret = (name: string, value: GivenSecret | undefined) => {
     // A refusal of the field that names it, or of its own field left unnamed, is about its value too.
     setErrors((old) =>
       old.filter((error) => {
@@ -349,13 +352,14 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
       setSaving(false);
     }
   };
-  const check = async (): Promise<boolean> => {
+  const check = async (throws?: boolean): Promise<boolean> => {
     setFailed(undefined);
     try {
       const passed = await saveValues(true);
       if (!passed) setTimeout(() => stopAt() || setFailed((now) => now ?? unplaced.current));
       return passed;
     } catch (error: unknown) {
+      if (throws) throw error;
       setFailed(toOperationError(error));
       return false;
     }
@@ -407,6 +411,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
         errors,
         setSetting,
         setItem,
+        anew: (kind, id) => setItems((draft) => draftAnew(draft, kind, id)),
         setSchedule,
         setSecret,
         setOwn,
@@ -557,7 +562,8 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
     return <Group field={field} access={access} name={name} tip={tip} about={about} why={why} states={restarts} />;
   }
   const error = off ? undefined : errors.errorOf(field.key);
-  const origin = simple(field) && !field.pinned ? originMark(changed, access.origin?.(field.key)) : undefined;
+  const taken = field.shape === "secret" && typeof value === "string" ? takenMark(draft?.secrets[value]) : undefined;
+  const origin = taken ?? (simple(field) && !field.pinned ? originMark(changed, access.origin?.(field.key)) : undefined);
   const states: StateWord[] = [...(origin ? [{ word: origin.origin, why: origin.why }] : []), ...restarts];
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
@@ -1046,6 +1052,10 @@ export function UnitInput(props: {
 const SecretPrefix = createContext("");
 export const SecretNamesUnder = SecretPrefix.Provider;
 
+/** Whether what is stored is for another address: each Secret is asked for again. */
+const AskedAgain = createContext(false);
+export const SecretsAgain = AskedAgain.Provider;
+
 /** A Secret name from a field's place, in the names' charset. */
 function secretName(prefix: string, label: string): string {
   return `${prefix}${label}`
@@ -1069,6 +1079,7 @@ function SecretInput(props: {
 }) {
   const draft = useDraft();
   const prefix = useContext(SecretPrefix);
+  const again = useContext(AskedAgain);
   const list = useSecretList();
   const [before, setBefore] = useState<SecretTyping["before"]>();
   // The server's own name is `<prefix><dotted key>`; this matches it only while the label is the key.
@@ -1079,10 +1090,16 @@ function SecretInput(props: {
   const name = named ?? own;
   const pending = draft.secrets[name];
   const shown = secretNamed(props.value, props.field.nullable, own);
-  const isSet = shown !== null && list.status === "ready" && list.value.secrets.some((entry) => entry.name === shown && entry.set);
-  const missing = props.fresh && !props.disabled && mustGive(props.field) && list.status === "ready" && !isSet && !pending;
+  const isSet = !again && shown !== null && list.status === "ready" && list.value.secrets.some((entry) => entry.name === shown && entry.set);
+  const missing = (props.fresh || again) && !props.disabled && mustGive(props.field) && list.status === "ready" && !isSet && !pending;
   const [refused, leave] = useRefusal(missing ? REQUIRED : undefined, pending);
+  // Dots, though not stored yet: empty, it would ask for a key nobody has to type (an exception to rule 19).
+  const taken = typeof pending === "object";
+  // Typed over, then emptied: Prowlarr's again.
+  const theirs = useRef<GivenSecret>(undefined);
+  if (pending === undefined || taken) theirs.current = pending;
   const type = (text: string) => {
+    if (text === "" && theirs.current) return draft.setSecret(name, theirs.current);
     // Emptying a nullable field that names a Secret names none, and the save deletes it.
     if (text === "" && props.field.nullable && named !== null) return clear();
     // `before` counts only while this Draft holds the typed value: a save or Reset ends it.
@@ -1100,7 +1117,7 @@ function SecretInput(props: {
   return (
     <>
       <span className="secret" onBlur={leave}>
-        <SecretBox label={props.label} describedBy={props.describedBy} stored={isSet} typed={pending ?? ""} disabled={props.disabled} onType={type} />
+        <SecretBox label={props.label} describedBy={props.describedBy} stored={isSet || taken} typed={taken ? "" : (pending ?? "")} disabled={props.disabled} onType={type} />
       </span>
       {refused && <FieldError>{refused}</FieldError>}
     </>

@@ -267,6 +267,12 @@ export function useLoad<T>(
 /** Whether one of `loads` is still on its way: a page is drawn once what its blocks stand on is in, so none moves as it comes (D10). */
 export const anyLoading = (...loads: Loaded<unknown>[]) => loads.some(({ status }) => status === "loading");
 
+/** The failed ones of `loads` as one error, whose Retry reads them all. */
+export function failedRead(...loads: Loaded<unknown>[]): FailedRead | undefined {
+  const failed = loads.flatMap((load) => (load.status === "failed" ? [load.error] : []));
+  return failed[0] && { ...failed[0], retrying: failed.some(({ retrying }) => retrying), retry: () => failed.forEach(({ retry }) => retry()) };
+}
+
 /** After an action here: every page re-reads, since not every change writes an Event. */
 export function announceChange() {
   emit({ kind: "reload" });

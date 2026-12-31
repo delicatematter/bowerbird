@@ -6471,7 +6471,9 @@ li.skipped .setup-step-word {
   }
 
   /* Under its key's field, past the label. */
-  .found-trackers td :is(.switch-word, .field-error) {
+  .found-trackers td > .found-key,
+  .found-trackers td > .switch-word,
+  .found-trackers td > .field-error {
     flex: 1 0 100%;
     padding-inline-start: calc(5.5rem + var(--space-4));
   }
@@ -8646,6 +8648,11 @@ button.bin-button:is(:disabled, [aria-disabled="true"]):hover {
   margin-top: var(--space-3);
 }
 
+/* Two lines are as tall as the field in the row. */
+.found-trackers .connect-why {
+  line-height: 20px;
+}
+
 /* On a phone the reason has a line of its own under the buttons, as a field's refusal does. */
 @media (width <= 45rem) {
   .connect {
@@ -8658,6 +8665,14 @@ button.bin-button:is(:disabled, [aria-disabled="true"]):hover {
     flex: 0 0 100%;
     order: 1;
   }
+}
+
+.found-key > .muted {
+  display: block;
+}
+
+.found-key + .found-key {
+  margin-top: var(--space-4);
 }
 
 /* Under its key, so a line's fields stay at one x. */
@@ -8698,7 +8713,11 @@ button.bin-button:is(:disabled, [aria-disabled="true"]):hover {
 }
 
 .head-actions .save-asked .asked-why {
-  white-space: nowrap;
+  flex: none;
+  width: max-content;
+  max-width: min(34rem, 70vw);
+  /* Two lines are as tall as the buttons. */
+  line-height: 20px;
 }
 
 /* A Check that stands at the left has its mark after it, so it does not move (rule 34). */
@@ -8930,6 +8949,11 @@ button.bin-button:is(:disabled, [aria-disabled="true"]):hover {
 .library-search-line > p {
   flex: 1 1 16rem;
   margin: 0;
+}
+
+/* It only switches its controls off, so it has no box. */
+.setup-trackers {
+  display: contents;
 }
 
 .tuner-fields {

@@ -12,6 +12,7 @@ mod client_paths;
 mod client_text;
 mod days_sign_ins;
 pub mod deluge;
+mod direct_site;
 mod gauges;
 mod host_functions;
 mod html;
@@ -25,6 +26,7 @@ pub mod qbittorrent;
 mod recent_responses;
 mod recorded;
 pub mod rtorrent;
+mod same_site;
 pub mod script;
 mod script_protocol;
 mod sign_in;
@@ -57,6 +59,7 @@ pub use adapter_fixture::{
 pub use client_now::{REFUSED_FOR, following};
 pub use client_paths::{NOT_MAPPED, PathMapping, theirs};
 pub use client_text::client_address;
+pub use direct_site::{DirectSite, NamedDirectSite};
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
 pub use indexers::{CalledWith, Indexers, TrackersOnDisk};
@@ -74,6 +77,7 @@ pub use recent_responses::{RecentResponse, RecentResponses};
 pub use recorded::{
     RecordedResponse, RequestAsked, RequestFunction, TestedResponse, Yield, run_recorded,
 };
+pub use same_site::{Site, read_by};
 pub use script_protocol::AdapterIndexer;
 pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions, Standing, UNANSWERED_SIGN_INS_PER_HOUR};
 pub use sign_in_hold::{HoldWhy, SignInHold};

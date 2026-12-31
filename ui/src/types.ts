@@ -1147,6 +1147,30 @@ export type DatedPart = {
 /** The first rung of the ranking on which the chosen release beat the next best. */
 export type DecidedBy = "only" | "level" | "language" | "score" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
+export type DirectOffer = {
+  adapter: AdapterId;
+  from: ImportSource[];
+  /** A tracker reads it already. */
+  here: boolean;
+  name: string;
+  /** The site's own address. */
+  url: string;
+};
+
+/** How a site is read without Prowlarr: the adapter and what fills it in. */
+export type DirectSite = {
+  adapter: AdapterId;
+  /**
+   * The secrets settings_save can take from Prowlarr, by an adapter's name for each. A person
+   * gives the rest.
+   */
+  keys?: string[];
+  /** The site's own address. */
+  url: string;
+  /** For the tracker's `variables`. */
+  variables?: Record<string, string>;
+};
+
 /** Who set a warning aside, and when. Not an answer. */
 export type Dismissal = {
   /** RFC 3339, UTC. */
@@ -1721,6 +1745,8 @@ export type FoundRelease = {
 
 export type Frequency = string;
 
+export type GivenSecret = string | InProwlarr;
+
 /** What found their grabbed release: their `releaseSource`. */
 export type GrabbedFrom = "feed" | "search" | "pick" | "push";
 
@@ -1825,7 +1851,9 @@ export type ImportFound = {
 export type ImportOffers = {
   /** Radarr's where the two differ. */
   client: ClientOffer | null;
-  /** Those of their indexers that are on and cannot come in. */
+  /** Those of their other indexers that an adapter can read, each but for its keys. */
+  direct: DirectOffer[];
+  /** Those of their indexers that do not come in. */
   left_out: IndexerNotOffered[];
   /** The Prowlarr their indexers come through: once it is connected, each is a tracker. */
   prowlarr: ProwlarrOffer | null;
@@ -1836,11 +1864,17 @@ export type ImportOffers = {
 /** A service an import reads. */
 export type ImportSource = "radarr" | "sonarr";
 
+export type InProwlarr = {
+  api_key?: string | null;
+  prowlarr: number;
+  url?: string | null;
+};
+
 /** A tracker's config item name. */
 export type IndexerId = string;
 
 /** Why an indexer is not offered. */
-export type IndexerLeftOut = "usenet" | "kind" | "address";
+export type IndexerLeftOut = "usenet" | "kind" | "address" | "off";
 
 export type IndexerNotOffered = {
   from: ImportSource[];
@@ -2504,6 +2538,11 @@ export type ListedTitle = {
 };
 
 export type ListedTracker = {
+  /**
+   * Only for one reached through Prowlarr that an adapter can read without it. To do so, save
+   * the tracker with these, its keys and no `prowlarr`.
+   */
+  direct?: DirectSite | null;
   id: IndexerId;
   /** What a page calls it: its own `name`, else its adapter's, else its id. */
   name: string;
@@ -3428,6 +3467,16 @@ export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap"
 /** Why one is not brought in. */
 export type NameLeftOut = "no_title_year" | "no_episode" | "no_season" | "renaming_off" | "no_setting" | "spaces" | "other";
 
+/** A site of a Prowlarr that a tracker can read without it. */
+export type NamedDirectSite = {
+  direct: DirectSite;
+  name: string;
+  /** Its number in Prowlarr. */
+  prowlarr: number;
+  /** For a new tracker's `search_for`. */
+  search_for: PlacementRule[];
+};
+
 /**
  * Where the metadata source placed a title among the results sharing its kind, name and
  * year. A folder Bowerbird makes for any but the first carries the title's id.
@@ -3471,6 +3520,16 @@ export type OrderedEpisode = {
   number: number;
   season: number;
   tvdb_id: number;
+};
+
+/** Another site switched on in a Prowlarr. */
+export type OtherSite = {
+  /** Why it cannot be a tracker. Null for one that is read through Prowlarr alone. */
+  left_out: SiteLeftOut | null;
+  name: string;
+  /** The name of the tracker that reads it, for `tracker`. */
+  tracker?: string | null;
+  url: string | null;
 };
 
 /** What the parser reads from a release name. */
@@ -4541,7 +4600,7 @@ export type SinkStatus = {
 };
 
 /** Why a site switched on in Prowlarr is no tracker here. */
-export type SiteLeftOut = "usenet" | "categories";
+export type SiteLeftOut = "usenet" | "categories" | "tracker";
 
 export type SiteMethod = "GET" | "POST";
 
@@ -4549,6 +4608,11 @@ export type SiteMethod = "GET" | "POST";
 export type SiteNotUsed = {
   left_out: SiteLeftOut;
   name: string;
+  /**
+   * The name of the tracker that reads it, for `tracker`. Absent where no adapter is known for
+   * the site: which one it is cannot be told until the next reading of Prowlarr.
+   */
+  tracker?: string | null;
 };
 
 /**
@@ -5602,6 +5666,13 @@ export type Tracker = {
    */
   prowlarr?: number | null;
   /**
+   * The name in Prowlarr of the RSS feed this tracker reads.
+   * 
+   * Bowerbird sets it, so Prowlarr does not bring the same feed in again once this tracker has
+   * another name.
+   */
+  prowlarr_feed?: string | null;
+  /**
    * An HTTP proxy every call to this site goes through.
    * 
    * As `http://host:port`. If none, Bowerbird reaches the site directly.
@@ -5646,6 +5717,8 @@ export type TrackerOffer = {
   from: ImportSource[];
   /** The source has a key for it, which it never gives. */
   has_key: boolean;
+  /** A tracker reads it already. */
+  here: boolean;
   name: string;
   path: string;
   /** For a tracker on the `torznab` adapter, with `path` its variable of that name. */
@@ -6895,6 +6968,10 @@ export type ProfileListOutput = {
 };
 
 export type ProwlarrTestOutput = {
+  /** The sites it would add as trackers that one can also read without it. Empty unless `ready`. */
+  direct: NamedDirectSite[];
+  /** The others it would add, and those it leaves out. */
+  others: OtherSite[];
   /** Null for none stored, or one whose key secret is unset. */
   prowlarr: Reached | null;
 };
@@ -7639,7 +7716,7 @@ export type TokenSetOutput = {
 };
 
 export type TrackerListOutput = {
-  /** The sites switched on in the connected Prowlarr that cannot be trackers, and why. */
+  /** The sites switched on in the connected Prowlarr that are no trackers, and why. */
   left_out: SiteNotUsed[];
   trackers: ListedTracker[];
 };
@@ -8008,7 +8085,10 @@ export type ImportFolderCheckInput = {
   source: ImportSource;
 };
 
-export type ImportGetInput = Record<string, never>;
+export type ImportGetInput = {
+  /** Unsaved, counted as saved. */
+  trackers?: unknown[];
+};
 
 export type ImportRescanInput = {
   /** Those to answer; one not named is looked for again as it is. */
@@ -8078,8 +8158,8 @@ export type IndexerTestInput = {
   look?: string | null;
   /** What a live search looks for. */
   query?: SearchQuery | null;
-  /** Values for this call alone, by the secret's name in `tracker`; never saved. */
-  secrets?: Record<string, string>;
+  /** For this call alone, by the secret's name in `tracker`. */
+  secrets?: Record<string, GivenSecret>;
   /** Unsaved, for `indexer_id`. */
   tracker?: Tracker | null;
 };
@@ -8299,9 +8379,13 @@ export type ProfileCheckInput = {
 export type ProfileListInput = Record<string, never>;
 
 export type ProwlarrTestInput = {
-  /** The key for `url`; never saved. */
+  /** For `url`. */
   api_key?: string | null;
-  /** An address to test in place of the stored one, with `api_key`; never saved. */
+  /** Of `trackers`. */
+  secrets?: Record<string, string>;
+  /** Unsaved, counted as saved. */
+  trackers?: unknown[];
+  /** In place of the stored one. */
   url?: string | null;
 };
 
@@ -8401,11 +8485,11 @@ export type SettingsSaveInput = {
   /** Start what the plan counts, its searches and replacements: only a person may. */
   search?: boolean;
   /**
-   * By name: lower case letters, digits, `.`, `_` and `-`, e.g.
-   * `tracker.alpha.api_key`. Trailing line endings are dropped; never shown again.
-   * Bowerbird's own secrets are never set.
+   * By name, e.g. `tracker.alpha.api_key`. Trailing line endings are dropped; never shown
+   * again. Bowerbird's own are never set. `{"prowlarr": 4}`, only for a person: the key of
+   * site 4 in Prowlarr.
    */
-  secrets?: Record<string, string>;
+  secrets?: Record<string, GivenSecret>;
   /**
    * Ask the download client with these values and answer `client`. Implies `plan`: nothing
    * is saved.

@@ -1,5 +1,5 @@
 {
-  "site": ["adapter", "name", "enabled", "url", "prowlarr", "variables", "proxy", "hit_and_run_threshold"],
+  "site": ["adapter", "name", "enabled", "url", "prowlarr", "prowlarr_feed", "variables", "proxy", "hit_and_run_threshold"],
   "rate_limit": ["rate_limit"],
   "remove_seeded": ["remove_seeded"],
   "cross_seeding": ["cross_seeding"],

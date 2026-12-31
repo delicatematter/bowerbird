@@ -3,7 +3,7 @@
 // drafts.
 // node --test runs this file, and node needs the extension on a runtime import.
 import { at, withAt } from "./tree.ts";
-import type { Field, SettingsSaveInput } from "./types";
+import type { Field, GivenSecret, SettingsSaveInput } from "./types";
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -172,7 +172,7 @@ export function readLeft(read: SettingsDraft, sent: SettingsDraft): SettingsDraf
 const ONE_ROW: Record<string, string> = { "metadata.shows": "metadata.films" };
 
 /** How many rows the settings' edits mark: keys one control writes are one, and so is a Secret with the setting that names it. `listed`: the rows of a setting that is a list of them. */
-export function settingChanges(settings: SettingsDraft, secrets: Record<string, string>, listed: Record<string, number> = {}): number {
+export function settingChanges(settings: SettingsDraft, secrets: Record<string, GivenSecret>, listed: Record<string, number> = {}): number {
   const rows = new Set(Object.keys(settings).map((key) => ONE_ROW[key] ?? key));
   const named = new Set(Object.values(settings));
   return [...rows].reduce((sum, key) => sum + (listed[key] ?? 1), 0) + Object.keys(secrets).filter((name) => !named.has(name)).length;
@@ -189,6 +189,12 @@ export function draftItem(items: ItemsDraft, kind: string, id: string, item: unk
   if (original !== undefined && same(item, original)) delete next[name];
   else next[name] = { kind, id, item, original };
   return next;
+}
+
+/** `items` with an edited one whose file is gone as a new one, for a save to put back. */
+export function draftAnew(items: ItemsDraft, kind: string, id: string): ItemsDraft {
+  const name = `${kind}/${id}`;
+  return name in items ? { ...items, [name]: { ...items[name], original: undefined } } : items;
 }
 
 /** `items` once `sent` is saved: what was edited again meanwhile stays, now an edit of what was sent. */
@@ -221,8 +227,12 @@ export function draftSchedule(schedules: SchedulesDraft, id: string, edit: Sched
   return next;
 }
 
+/** Those typed: only a Tracker's comes from Prowlarr. */
+export const typedSecrets = (secrets: Record<string, GivenSecret>): Record<string, string> =>
+  Object.fromEntries(Object.entries(secrets).flatMap(([name, given]) => (typeof given === "string" ? [[name, given]] : [])));
+
 /** The one settings_save a Save sends. `read`: from [`draftRead`]. */
-export function saveInput(settings: SettingsDraft, items: ItemsDraft, secrets: Record<string, string>, read: SettingsDraft = {}): Required<Omit<SettingsSaveInput, "plan" | "search" | "test_client">> {
+export function saveInput(settings: SettingsDraft, items: ItemsDraft, secrets: Record<string, GivenSecret>, read: SettingsDraft = {}): Required<Omit<SettingsSaveInput, "plan" | "search" | "test_client">> {
   return {
     values: Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)),
     reset: Object.keys(settings).filter((key) => settings[key] === undefined),

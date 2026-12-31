@@ -21,6 +21,8 @@ type FormProps = {
   busy?: boolean;
   /** Beside Save and Cancel: what refused the whole save. */
   actions?: ReactNode;
+  /** What refused the whole save, beside Save itself. */
+  why?: string;
   /** Asked before a save. */
   before?: Before;
   /** Whether it saved. */
@@ -48,7 +50,7 @@ const send = (submit: FormProps["onSubmit"], hold: ReturnType<typeof useFormHold
 
 function Buttons(props: FormProps & { saving: Saving; changed?: boolean; onCancel: () => void; className?: string }) {
   return (
-    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} saving={props.saving} disabled={props.busy || props.ready === false} idle={props.changed === false} off={props.off} before={props.before} onCancel={props.onCancel}>
+    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} saving={props.saving} disabled={props.busy || props.ready === false} idle={props.changed === false} off={props.off} before={props.before} why={props.why} onCancel={props.onCancel}>
       {props.actions}
     </SaveCancel>
   );
@@ -209,6 +211,7 @@ export function DraftPage(props: DraftForm & PageParts) {
       reset={isAdd(props.submit) ? undefined : draft.cancel}
       busy={draft.saving}
       actions={<Refusals />}
+      why={props.bottom === false ? draft.failed?.message : undefined}
       onSubmit={() => draft.save()}
     />
   );

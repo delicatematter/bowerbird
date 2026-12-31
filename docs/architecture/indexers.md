@@ -49,12 +49,27 @@ An adapter only converts. It turns a question into a site request, and a site re
 - Each address is built from the one the person typed, never read from Prowlarr's answer. Each tracker holds a copy of the key as its own secret.
 - A tracker keeps its id by its number. When the address changed too, the name must match as well: numbers of another Prowlarr are other sites.
 - A list that did not arrive whole changes nothing.
-- Each refresh keeps the sites that are on and cannot be trackers, with the reason (`prowlarr_left_out`), for `tracker_list`. They are stored because the next refresh after a restart can be an hour away.
+- Each refresh keeps the sites that are on and are no trackers, with the reason (`prowlarr_left_out`), for `tracker_list`. They are stored because the next refresh after a restart can be an hour away. Which tracker reads one is not stored: `tracker_list` asks `read_by` over the trackers of now, so a rename or a delete shows at once. It needs the site's address, which is kept only where a shipped adapter reads the site. The line of any other names no tracker.
 
 **Over:** one tracker for all of Prowlarr; a kind of tracker of its own, held in memory; trackers that name `prowlarr.api_key`.
 **Because:** as ordinary items they get priorities, limits, feeds, tests and history from code that exists, and nothing else has to know Prowlarr. One tracker for all would mix sites whose seeding rules and points differ. A config item may name only its own secrets ([secrets.md](secrets.md#a-field-names-only-a-secret-of-its-own)), and an exception would open that rule.
 **Given up:** switching a site off in Prowlarr drops the settings its tracker had here.
 **Revisit if:** people run more than one Prowlarr, or lose settings by switching sites off there.
+
+### A site moves off Prowlarr by an edit of its tracker
+**Chose:** each refresh keeps, for every site a shipped adapter reads, that adapter with the site's address and categories (`prowlarr_direct_site`), and `tracker_list` gives it as the tracker's `direct`. Move to Bowerbird drafts the same config item with them and without `prowlarr`, and a plain `settings_save` stores it.
+
+- The tracker keeps its id, so its history, points and rules stay.
+- One function says which tracker reads which site: `read_by` in [`same_site.rs`](../../crates/bowerbird-indexers/src/same_site.rs). A tracker reads one site at most. The site at its own host goes first, then one above or below it. A Torznab site is its whole address, because one server can hold many. A feed needs its whole address, its name in Prowlarr or its number there, because one site can have many. The move writes that name on the tracker (`prowlarr_feed`), and each refresh keeps it current, so it outlasts a rename here and the connection.
+- A refresh skips a site read that way. `prowlarr_test` plans the same refresh over the saved trackers and the `trackers` given with it, and lists what it would add, so setup's list is what Next brings in. `import_get` marks the offers read that way with `here`. The page decides none of it.
+- Where a site has a tracker each way already, both stay.
+- Prowlarr gives user names and some keys unmasked, and hides the keys of the sites it reads with code of its own and of Torznab sites. `direct.keys` names what it gives, and the page sends `{"prowlarr": <its number>}` in place of the value. The server reads the key at the save or the test ([secrets.md](secrets.md#a-key-can-come-from-prowlarr)). The person types any other.
+- Prowlarr names a site's categories and does not say which it counts as films or shows, so their names decide, and the form shows the result.
+
+**Over:** an operation of its own that imports; a second tracker beside Prowlarr's; importing every covered site at once.
+**Because:** many sites need a key Prowlarr does not give, so each is one form anyway. A second tracker would start with no history and search the site twice.
+**Exception:** this is the one import that works after setup ([import.md](import.md#radarr-and-sonarr-are-read-at-setup-or-when-asked-only-shadow-follows-them)).
+**Revisit if:** people move many sites and type the same thing many times.
 
 ### A shipped adapter is placed once, then a person's own
 **Chose:** a start writes each adapter of `SHIPPED` into config, with its fixtures, the first time it meets the id. This happens in `place_once`, before config loads, and the id is noted in `config/adapters/.placed`. From then on it is edited, replaced and removed like one an agent added.

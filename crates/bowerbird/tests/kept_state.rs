@@ -1543,6 +1543,21 @@ async fn the_hand_edits_keep_the_trackers_secrets_and_sessions() {
     let left_out = json!([{"name": "Tin Harbour News", "left_out": "usenet"}]);
     assert_eq!(listed["left_out"], left_out);
 
+    // Read through a tracker with its number in Prowlarr, which the fixture has none of.
+    let kinds = config["kinds"].as_array().unwrap();
+    let mut items = (kinds.iter()).flat_map(|kind| kind["items"].as_array().unwrap());
+    let was = &items.find(|item| item["id"] == "alpha").unwrap()["item"];
+    let mut item = was.clone();
+    item["prowlarr"] = json!(4);
+    let edit = json!({"config": [{"kind": "tracker", "id": "alpha", "item": item, "was": was}]});
+    bowerbird.call("settings_save", edit).await;
+    let listed = bowerbird.call("tracker_list", json!({})).await;
+    let mut trackers = listed["trackers"].as_array().unwrap().iter();
+    let alpha = trackers.find(|tracker| tracker["id"] == "alpha").unwrap();
+    let direct = json!({"adapter": "unit3d", "url": "https://tin-harbour.example/",
+        "variables": {"film_categories": "1"}});
+    assert_eq!(alpha["direct"], direct);
+
     // Its only save is an `indexer_script` Event, which no build reads as an Adapter's.
     let adapters = bowerbird.call("adapter_list", json!({})).await;
     let example = (adapters["adapters"].as_array().unwrap().iter())

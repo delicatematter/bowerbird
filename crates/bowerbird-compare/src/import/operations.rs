@@ -7,11 +7,12 @@ use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, NoInput, Nudge, Operation, OperationError, Registry,
+    CallContext, ErrorKind, Event, EventBus, Nudge, Operation, OperationError, Registry,
     RegistryError, ToolClass, date,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
+use bowerbird_indexers::{Site, prowlarr::read_here};
 use bowerbird_library::{
     FileRead, LibraryConfig, judge_again, media_file, media_path_storage, onboarding,
 };
@@ -24,6 +25,7 @@ use bowerbird_wants::want;
 use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -1697,6 +1699,14 @@ impl Operation for ImportRun {
     }
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportGetInput {
+    /// Unsaved, counted as saved.
+    #[serde(default)]
+    pub trackers: Vec<Value>,
+}
+
 pub struct ImportGet(Arc<Shared>);
 
 impl Operation for ImportGet {
@@ -1708,15 +1718,27 @@ impl Operation for ImportGet {
         with settings_save once the person agrees and gives the password or key; its `left_out`: \
         the indexers that cannot come in, and why.";
     const READ_ONLY: bool = true;
-    type Input = NoInput;
+    type Input = ImportGetInput;
     type Output = ImportState;
 
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<ImportState, OperationError> {
+    async fn call(
+        &self,
+        _: CallContext,
+        input: ImportGetInput,
+    ) -> Result<ImportState, OperationError> {
         let mut state = self.0.state.lock().await.clone();
         state.found = self.0.found().await?;
         if self.0.in_setup().await? {
             let read = |connection: &mut _| ImportOffers::kept(connection);
-            state.offers = Some(self.0.store.call(read).await?);
+            let mut offers = self.0.store.call(read).await?;
+            let mut trackers = match self.0.lists.get() {
+                Some(BringLists { config, .. }) => read_here(&self.0.store, config).await?,
+                None => Vec::new(),
+            };
+            let unsaved = input.trackers.iter();
+            trackers.extend(unsaved.map(|item| Site::of_tracker(item, |_| None)));
+            offers.mark(&trackers);
+            state.offers = Some(offers);
         }
         if let Some(library) = self.0.library_config.library()
             && !state.running

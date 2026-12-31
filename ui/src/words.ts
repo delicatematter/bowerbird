@@ -203,15 +203,18 @@ export const listAdvice = ({ left_out, their_kind }: Pick<SourceList, "left_out"
 /** Why one of Radarr's or Sonarr's indexers is not brought in. */
 export const INDEXER_LEFT_OUT: Record<IndexerLeftOut, string> = {
   usenet: "Not imported: Usenet",
-  kind: "Not imported: not a Torznab site",
+  kind: "Not imported: no adapter for it",
   address: "Not imported: no address a tracker can use",
+  off: "Not imported: switched off",
 };
 
-/** Why one of Prowlarr's sites is no tracker here. */
-export const SITE_LEFT_OUT: Record<SiteLeftOut, string> = {
-  usenet: INDEXER_LEFT_OUT.usenet,
-  categories: "Not imported: no films or shows",
-};
+/** Why one of Prowlarr's sites is no tracker here. `tracker`: the one that reads it. */
+export const siteLeftOut = (left_out: SiteLeftOut, tracker?: string | null): string =>
+  ({
+    usenet: INDEXER_LEFT_OUT.usenet,
+    categories: "Not imported: no films or shows",
+    tracker: `Not imported: ${tracker ?? "another tracker"} reads it`,
+  })[left_out];
 
 /** Radarr's and Sonarr's names for folders and files. */
 export const SOURCE_NAME: Record<SourceNameKind, string> = {
@@ -277,6 +280,7 @@ export const ROTATING_LABEL = "Rotating…";
 
 /** In a Tracker's delete dialog. */
 export const TRACKER_SECRETS_GO = "Also deletes the secrets only it uses";
+export const COMES_BACK = "If Prowlarr has this site, it comes back through Prowlarr";
 
 /** A run under way: a Schedule's or a scan's, from its start until its result shows. */
 export const RUNNING_LABEL = "Running";
@@ -1823,7 +1827,7 @@ export const REQUIRED = "Required";
 export const LACKS = { download_folder: REQUIRED, kind: "films, shows or both", tags: "at least one tag" };
 
 /** The one mark beside a Field's key. */
-export type FieldMark = "File";
+export type FieldMark = "File" | "Prowlarr";
 
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",

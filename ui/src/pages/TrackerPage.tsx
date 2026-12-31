@@ -1,17 +1,17 @@
 // A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new`.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, Loading, When, announceChange, toOperationError, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, Loading, When, announceChange, anyLoading, failedRead, toOperationError, useLoad, useMediaPaths } from "../common";
 import { NotFound } from "../not-found";
 import { BinButton } from "../bin";
-import { type Access, DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, Input, type InputProps, LockedWhy, PlainRow, SecretNamesUnder, useDraft, useSecretList } from "../fields";
+import { type Access, DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, Input, type InputProps, LockedWhy, PlainRow, SecretNamesUnder, SecretsAgain, useDraft, useSecretList } from "../fields";
 import { RateLimitRows } from "../rate-limit-rows";
 import { same, saveInput } from "../draft";
 import { DraftPage } from "../form";
 import { SettingsGroup } from "../page-head";
-import { Link, redirect } from "../router";
+import { Link, redirect, useLocation } from "../router";
 import { adapterPage } from "./AdapterPage";
-import type { Asked } from "../button";
+import { ButtonSecondary, type Asked } from "../button";
 import { CONDITIONS, type Condition, checked, enabled, NEEDS_CONDITION, needsCondition, withChecked, withEnabled } from "../seeding-rule";
 import { useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
@@ -20,12 +20,12 @@ import { onlyKind, readSearchFor, searchForRefusal, writeSearchFor, type SearchF
 import { Checkbox } from "../checkbox";
 import { ConnectButton } from "../connect-button";
 import { TagsBox } from "../tags-box";
-import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, secretsOf, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
+import { directDraft, idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, secretsOf, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
 import { isPersons, PICKED_PROWLARR, PROWLARR, PROWLARR_KEYS, prowlarrTyped, prowlarrUrl, throughProwlarr } from "../prowlarr";
 import { askRow } from "../reach";
 import SECTIONS from "../tracker-sections.json";
 import { at, withAt } from "../tree";
-import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, PlacementRule, ProwlarrTestOutput, SettingsSaveInput, SignInHold } from "../types";
+import type { ConfigSchemaOutput, Field, GivenSecret, IndexerTestOutput, ListedAdapter, PlacementRule, ProwlarrTestInput, ProwlarrTestOutput, SettingsSaveInput, SignInHold } from "../types";
 import {
   holdWords,
   capitalized,
@@ -36,13 +36,14 @@ import {
   trackerOn,
   trackerState,
   trackerTroubleWord,
+  COMES_BACK,
   TRACKER_SECRETS_GO,
   TRACKER_STATE_WORDS,
 } from "../words";
 import { ProwlarrFields } from "./ProwlarrConnection";
 import { ItemErrors, RemovePageItem, Rules, useItemAccess, useSettings } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
-import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, stateAsked, statedOf, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
+import { ClearHold, MOVE_HERE, NEW_TRACKER, StateWord, TRACKERS, opensDirect, stateAsked, statedOf, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
 const BASE = "tracker";
 
@@ -74,10 +75,17 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const adapterList = useAdapterList();
   const configured = useConfigList("tracker");
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  const settings = useSettings();
+  const secretList = useSecretList();
   const feeds = useFeeds();
   const mediaPaths = useMediaPaths();
   const draft = useDraft();
   const [connected, setConnected] = useState(false);
+  const [nothingToType, setNothingToType] = useState(false);
+  /** Each press of Move to Bowerbird starts its Connect anew. */
+  const [moves, setMoves] = useState(0);
+  /** What the last press filled in. */
+  const [filled, setFilled] = useState<unknown>();
   const adding = address === NEW_TRACKER;
   const connecting = adding && picked === PICKED_PROWLARR;
   const id = adding ? (connecting ? "" : (picked ?? "")) : address;
@@ -94,7 +102,33 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     base: BASE,
   });
   const { item, errors } = own;
-  const prowlarrs = !adding && throughProwlarr(file?.item);
+  // Imported, it is the person's own from the first edit on.
+  const prowlarrs = !adding && throughProwlarr(item);
+  const direct = prowlarrs ? tracker?.direct : undefined;
+  const reader = direct && adapters.find((a) => a.id === direct.adapter);
+  const readDirectly = () => {
+    if (!direct || !reader) return;
+    const { item: next, secrets } = directDraft(id, item, reader, direct, { prowlarr: Number(at(item, "prowlarr")) });
+    own.replace(next);
+    setFilled(next);
+    for (const [name, given] of Object.entries(secrets)) draft.setSecret(name, given);
+    setNothingToType(reader.variables.every(({ name, secret, optional }) => !secret || optional || direct.keys?.includes(name)));
+    setMoves((was) => was + 1);
+  };
+  // It waits for a Connect that worked, as a new Tracker does.
+  const moving = !adding && !prowlarrs && (throughProwlarr(file?.item ?? own.original) || (own.drafted !== undefined && own.original === undefined));
+  // The site went from Prowlarr meanwhile, and its Tracker with it: Save puts the one typed here in its place.
+  const goneFromProwlarr = !adding && configured.status === "ready" && !file && !prowlarrs && throughProwlarr(own.original);
+  useEffect(() => {
+    if (goneFromProwlarr) draft.anew("tracker", id);
+  }, [goneFromProwlarr]);
+  const { query } = useLocation();
+  const opened = opensDirect(query) && listed.status === "ready" && adapterList.status === "ready" && configured.status === "ready";
+  useEffect(() => {
+    if (!opened) return;
+    readDirectly();
+    redirect(trackerPage(id));
+  }, [opened]);
   const adapter = adapters.find((a) => a.id === at(item, "adapter"));
   const inForce = adapter?.rate_limit;
   const access: Access = {
@@ -102,14 +136,14 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     input: trackerInputs(adapters, adapter),
     write: (key, value) => {
       const next = key === "adapter" && adapters.find((a) => a.id === value);
-      if (next) own.replace(switchedAdapter(item, next, own.original));
+      if (next) own.replace(switchedAdapter(item, next, moving ? filled : own.original));
       else own.access.write(key, variableValue(key, value, adapter?.variables ?? []));
     },
   };
-  const failed = [listed, adapterList, configured, schema].find((load) => load.status === "failed");
-  if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
-  if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
-  if (!adding && !file) return id === picked ? <Loading /> : <NotFound />;
+  const failed = failedRead(listed, adapterList, configured, schema, settings, secretList);
+  if (failed) return <ErrorBox error={failed} />;
+  if (anyLoading(settings, secretList) || listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
+  if (!adding && !file && !own.drafted) return id === picked ? <Loading /> : <NotFound />;
   const seedingField = fields.find((field) => field.key === "remove_seeded");
   const crossSeeding = fields.find((field) => field.key === "cross_seeding");
   const limitField = fields.find((field) => field.key === "rate_limit");
@@ -128,11 +162,11 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     searching: sectionFields(fields, "searching"),
   };
   const given = id !== "" || connecting;
-  const ready = given && draft.changes > 0 && (!adding || connected);
+  const ready = given && draft.changes > 0 && ((!adding && !moving) || connected);
   // An unsaved Tracker is not listed yet: its typed name names it.
   const typed = at(item, "name");
   const drafted = (typeof typed === "string" && typed.trim()) || undefined;
-  const title = connecting ? PROWLARR : adding ? (drafted ?? "Add tracker") : (tracker?.name ?? id);
+  const title = connecting ? PROWLARR : adding ? (drafted ?? "Add tracker") : (tracker?.name ?? (file ? undefined : drafted) ?? id);
   const state = trackerState(tracker, feed, switchedOn(file?.item), !!file && !!trackerTroubleWord(file));
   const known = stateAsked(state, feed);
   // The rest its Connect's mark says, or its want of one.
@@ -142,14 +176,17 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const edited = draft.changes > 0;
   const side = (clearSave: () => void) => (
     <ConnectButton
+      key={moves}
       name={title}
       typed={edited ? [draft.items, draft.secrets] : undefined}
       saving={draft.saving}
       // An edit may be what turns it on again, such as the key it lacks.
       form
-      disabled={draft.saving || !(edited ? switchedOn(item) : trackerOn(state))}
+      itself={moving && nothingToType}
+      onMark={(mark) => setConnected(!!mark?.ok)}
+      disabled={draft.saving || !(moving || (edited ? switchedOn(item) : trackerOn(state)))}
       known={edited ? undefined : known}
-      connect={async () => (clearSave(), !edited ? trackerAsked(id) : (await draft.check()) ? trackerAsked(id, { tracker: item, secrets: secretsOf(item, draft.secrets) }) : undefined)}
+      connect={async () => (clearSave(), !edited ? trackerAsked(id) : (await draft.check(true)) ? trackerAsked(id, { tracker: item, secrets: secretsOf(item, draft.secrets) }) : undefined)}
     />
   );
   const connectNew = (clearSave: () => void, buttons: ReactNode) => (
@@ -176,19 +213,20 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       back={{ to: "/settings/trackers", label: "Trackers" }}
       submit={adding ? "Add tracker" : "Save"}
       ready={ready}
-      off={adding && given && !connected ? { tip: "tracker.connect_first" } : undefined}
+      off={(moving || (adding && given)) && !connected ? { tip: "tracker.connect_first" } : undefined}
       top={!adding}
       bottom={adding}
       connect={adding ? connectNew : undefined}
       remove={
-        !adding && (
+        file && (
           // Prowlarr would bring its own back.
-          <RemovePageItem kind="tracker" id={id} name={title} to={TRACKERS} off={prowlarrs ? { tip: "tracker.from_prowlarr" } : undefined} text={TRACKER_SECRETS_GO} />
+          <RemovePageItem kind="tracker" id={id} name={title} to={TRACKERS} off={throughProwlarr(file?.item) ? { tip: "tracker.from_prowlarr" } : undefined} text={<TrackerGoes />} />
         )
       }
     >
       <ItemErrors file={file} errors={errors} fields={[...fields.filter((field) => field.key !== "variables"), ...shown.site.map((row) => row.field)]} base={access.base} />
       <SecretNamesUnder value={`tracker.${id}.`}>
+        <SecretsAgain value={moving}>
         {(Object.keys(SECTIONS) as Section[]).map((section) =>
           section === "site" && adding ? (
             <Panel key={section} section={section}>
@@ -212,8 +250,11 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
           ) : (
             <Panel key={section} section={section}>
               {section === "site" && prowlarrs && (
-                <PlainRow code name="tracker.adapter" tip="tracker.prowlarr" data-key="adapter">
-                  {PROWLARR}
+                <PlainRow code name="tracker.adapter" tip={reader ? "tracker.move" : "tracker.prowlarr"} data-key="adapter">
+                  <span className="adapter-pick">
+                    {PROWLARR}
+                    {reader && <ButtonSecondary onClick={readDirectly}>{MOVE_HERE}</ButtonSecondary>}
+                  </span>
                 </PlainRow>
               )}
               {section === "site" && <SiteRows rows={shown.site} access={access} />}
@@ -232,9 +273,17 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
             </Panel>
           ),
         )}
+        </SecretsAgain>
       </SecretNamesUnder>
     </DraftPage>
   );
+}
+
+/** What deleting a Tracker's own connection also does. */
+export function TrackerGoes({ prowlarr }: { /** One is connected and not saved yet. */ prowlarr?: boolean }) {
+  const settings = useSettings();
+  const connected = prowlarr || (settings.status === "ready" && prowlarrUrl(settings.value.values) !== undefined);
+  return connected ? `${TRACKER_SECRETS_GO}. ${COMES_BACK}` : TRACKER_SECRETS_GO;
 }
 
 /** Set in the Tuner alone. */
@@ -246,7 +295,7 @@ const sectionFields = (fields: Field[], section: Section) =>
 /** The Site's own rows, then what its Adapter asks for. `named`: a name must be given; an old Tracker without one goes by its Adapter's. */
 const siteRows = (fields: Field[], adapter: ListedAdapter | undefined, item: unknown, named: boolean): VariableRow[] => [
   ...sectionFields(fields, "site")
-    .filter((field) => field.key !== "variables" && field.key !== "prowlarr")
+    .filter((field) => !["variables", "prowlarr", "prowlarr_feed"].includes(field.key))
     .map((field) => ({
       field:
         field.key === "name" && named
@@ -327,7 +376,7 @@ export function NewSite({ picked, unsaved = [], focus = false, onPick }: { picke
     onPick(PICKED_PROWLARR);
   };
   /** Drafts `next` under the id its name gives, and the Secrets `typed` for it. */
-  const put = (next: unknown, adapterId: string, typed: Record<string, string>) => {
+  const put = (next: unknown, adapterId: string, typed: Record<string, GivenSecret>) => {
     const id = newTrackerId(at(next, "name"), adapterId, taken);
     if (picked && !connecting && picked !== id) {
       draft.setItem("tracker", picked, null, null);
@@ -604,7 +653,7 @@ function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
  * Reads the Tracker's first Feed page under its Rate limit and quota: a real call to its site, so only a click makes it.
  * `unsaved`: asked with these values, and nothing is saved.
  */
-export const trackerAsked = (id: string, unsaved?: { tracker: unknown; secrets: Record<string, string> }): Promise<Asked> =>
+export const trackerAsked = (id: string, unsaved?: { tracker: unknown; secrets: Record<string, GivenSecret> }): Promise<Asked> =>
   call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true, ...unsaved })
     .then(
       ({ errors }): Asked => (errors?.length ? { ok: false, reason: errors[0].message.includes(" not sent: ") ? KEY_AGAIN : errors[0].message } : { ok: true }),
@@ -612,22 +661,24 @@ export const trackerAsked = (id: string, unsaved?: { tracker: unknown; secrets: 
     )
     .finally(announceChange);
 
-/** The Prowlarr typed, asked whether it answers. */
-const prowlarrAsked = (typed: ReturnType<typeof prowlarrTyped>) =>
+export type OnSites = (sites: Pick<ProwlarrTestOutput, "direct" | "others">) => void;
+
+/** The Prowlarr typed, asked whether it answers and which sites it would bring in. One that fails gives none. */
+const prowlarrAsked = (typed: ProwlarrTestInput, onSites?: OnSites) =>
   askRow(
     () =>
       call<ProwlarrTestOutput>("prowlarr_test", typed).then(
-        (answer) => ({ answer }),
+        (answer) => (answer.prowlarr === "ready" && onSites?.(answer), { answer }),
         (error: unknown) => ({ failed: toOperationError(error) }),
       ),
     (answer) => answer.prowlarr,
   )();
 
-/** Asks what `input` would save whether it answers, and saves nothing. */
-export async function inputAsked(id: string, input: SettingsSaveInput): Promise<Asked> {
+/** Asks what `input` would save whether it answers, and saves nothing. `unsaved`: what a Prowlarr counts as saved. */
+export async function inputAsked(id: string, input: SettingsSaveInput, unsaved?: Pick<ProwlarrTestInput, "trackers" | "secrets">, onSites?: OnSites): Promise<Asked> {
   if (id === PICKED_PROWLARR) {
     const typed = prowlarrTyped(input);
-    return typed.api_key ? prowlarrAsked(typed) : { ok: false, reason: KEY_AGAIN };
+    return typed.api_key ? prowlarrAsked({ ...typed, ...unsaved }, onSites) : { ok: false, reason: KEY_AGAIN };
   }
   const tracker = input.config?.find((one) => one.id === id)?.item;
   return trackerAsked(id, { tracker, secrets: secretsOf(tracker, input.secrets ?? {}) });

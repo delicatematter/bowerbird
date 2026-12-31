@@ -4,18 +4,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use bowerbird_core::id::ConfigItemId;
+use bowerbird_core::id::{ConfigItemId, IndexerId};
 use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
-    CallContext, ConfigKind, ErrorKind, Kind, Operation, OperationError, Reached, Registry,
-    RegistryError, ToolClass, ValidationError, text_enum, url_field,
+    CallContext, Caller, ConfigKind, ErrorKind, Kind, Operation, OperationError, PlacementRule,
+    Reached, Registry, RegistryError, ToolClass, ValidationError, text_enum, url_field,
 };
 use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimit, RateLimitKey, read_body, refuses_the_key,
 };
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
-use bowerbird_settings::config::{Change, Config};
+use bowerbird_settings::config::{Change, Config, InProwlarr, SecretSource, SiteKeys};
 use bowerbird_settings::{Live, Need, SettingsSection};
 use reqwest::Method;
 use rusqlite::Connection;
@@ -25,12 +25,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::Tracker;
+use crate::direct_site::{self, DirectSite, KeptSite, NamedDirectSite, OtherSite, Reported};
+use crate::same_site::{FEED_NAME, Site, read_by};
 
 const NAME: &str = "Prowlarr";
 const LIMIT_KEY: RateLimitKey = RateLimitKey::Import(NAME);
 /// One call an hour is its own; the rest is a person pressing Test.
 const RATE_LIMIT: RateLimit = RateLimit::per_minute(60, 20);
 const ADAPTER: &str = "torznab";
+/// Added to the number a site gives a category of its own.
+const OWN_CATEGORIES: i64 = 100_000;
 const LONGEST_NAME: usize = 100;
 const URL: &str = "prowlarr.url";
 const API_KEY: &str = "prowlarr.api_key";
@@ -148,37 +152,160 @@ impl Prowlarr {
                 ("", None, Vec::new())
             }
         };
-        let config = self.config.clone();
-        let held = bowerbird_core::blocking(move || config.list(Some(Tracker::KEY)))
-            .await??
-            .into_iter()
-            .flat_map(|kind| kind.items)
-            .map(|item| (item.id, item.item))
-            .collect();
+        let held = held(&self.config).await?;
+        let own = self.own(&held, &BTreeMap::new()).await?;
         let Plan {
             changes,
             ids,
             left_out,
+            direct,
             refreshed,
-        } = plan(url, &listed, &held);
+            ..
+        } = plan(url, &listed, &held, &own);
         let secrets = ids.iter().filter_map(|id| {
             let name = SecretName::try_new(own_secret(id)).ok()?;
             Some((name, key.clone()?))
         });
-        self.config.save_own(changes, secrets.collect(), by).await?;
+        let secrets = secrets.collect();
+        // First: a page reads both again once the Trackers are saved.
         (self.store)
-            .call(move |connection| keep_left_out(connection, &left_out))
+            .call(move |connection| {
+                keep_left_out(connection, &left_out)?;
+                direct_site::keep(connection, &direct)
+            })
             .await?;
+        self.config.save_own(changes, secrets, by).await?;
         Ok(refreshed)
     }
 
-    /// For a Test of the stored connection; `None` with none stored.
-    async fn reach_stored(&self) -> Option<Reached> {
+    /// `typed`: secrets not saved yet.
+    async fn own(
+        &self,
+        held: &Held,
+        typed: &BTreeMap<SecretName, Plaintext>,
+    ) -> Result<Vec<Own>, StoreError> {
+        let kept = direct_site::kept(&self.store).await?;
+        let secret = |name: &SecretName| typed.get(name).cloned();
+        Ok(own(held, &kept, |name| {
+            secret(name).or_else(|| self.secrets.peek(name))
+        }))
+    }
+
+    /// For the `secrets` of settings_save and indexer_test.
+    pub fn secret_source(&self) -> SecretSource {
+        let prowlarr = self.clone();
+        Arc::new(move |caller, site| {
+            let prowlarr = prowlarr.clone();
+            Box::pin(async move { prowlarr.keys_of(&caller, site).await })
+        })
+    }
+
+    async fn keys_of(&self, caller: &Caller, site: InProwlarr) -> Result<SiteKeys, OperationError> {
+        let refuse = |why: &str| OperationError::new(ErrorKind::InvalidInput, why);
         let settings = self.settings.get();
-        let (url, name) = settings.given()?;
+        let (url, key) = match (site.url, site.api_key) {
+            (Some(url), Some(key)) => (given_url(&url).map_err(|why| refuse(&why))?, key),
+            // Else a Token could have a key it never saw sent to an address of its choice.
+            (None, None) if matches!(caller, Caller::Token { .. }) => {
+                let why = "only a person takes a key from Prowlarr: give its value";
+                return Err(refuse(why));
+            }
+            (None, None) => {
+                let stored = settings.given();
+                let read = stored.and_then(|(url, name)| Some((url.to_owned(), self.key(name)?)));
+                read.ok_or_else(|| refuse("no Prowlarr is connected: type the key"))?
+            }
+            _ => return Err(refuse(TOGETHER)),
+        };
+        let listed = self.get::<Vec<Listed>>(&url, &key, "/api/v1/indexer").await;
+        // By itself it would read as the site's.
+        let listed = listed.map_err(|failed| {
+            let mut told = failed.told();
+            if !told.message.starts_with(NAME) {
+                told.message = format!("{NAME}: {}", told.message);
+            }
+            told
+        })?;
+        let site = listed.iter().find(|listed| listed.id == site.prowlarr);
+        Ok(site.map(|site| site.reported.keys()).unwrap_or_default())
+    }
+
+    /// For a Test of the stored connection; `None` with none stored.
+    async fn test_stored(
+        &self,
+        unsaved: &Unsaved,
+    ) -> Result<Option<ProwlarrTestOutput>, OperationError> {
+        let settings = self.settings.get();
         // Only a hand edit leaves the Secret unset (a save refuses it): nothing to ask with.
-        let key = self.key(name)?;
-        Some(self.reach(url, &key).await)
+        let stored = settings.given();
+        let Some((url, key)) = stored.and_then(|(url, name)| Some((url, self.key(name)?))) else {
+            return Ok(None);
+        };
+        Ok(Some(self.test(url, &key, unsaved).await?))
+    }
+
+    /// Whether it answers, and each site a reading with `unsaved` saved would add.
+    async fn test(
+        &self,
+        url: &str,
+        key: &Plaintext,
+        unsaved: &Unsaved,
+    ) -> Result<ProwlarrTestOutput, OperationError> {
+        let reached = self.reach(url, key).await;
+        let mut output = ProwlarrTestOutput {
+            prowlarr: Some(reached),
+            direct: Vec::new(),
+            others: Vec::new(),
+        };
+        if reached != Reached::Ready {
+            return Ok(output);
+        }
+        let listed = self.get::<Vec<Listed>>(url, key, "/api/v1/indexer").await;
+        let listed = match listed {
+            Ok(listed) => listed,
+            // The sync says what is wrong with it.
+            Err(failed) => {
+                output.prowlarr = Some(match failed {
+                    Failed::Refused => Reached::Refused,
+                    Failed::Unreadable | Failed::Http(_) => Reached::Down,
+                });
+                return Ok(output);
+            }
+        };
+        let mut held = held(&self.config).await?;
+        for (item, n) in unsaved.trackers.iter().zip(1..) {
+            let mut id = format!("unsaved-{n}");
+            while held.keys().any(|held| held.as_str() == id) {
+                id.push('-');
+            }
+            held.extend(
+                ConfigItemId::try_new(id)
+                    .ok()
+                    .map(|id| (id, Some(item.clone()))),
+            );
+        }
+        let own = self.own(&held, &unsaved.secrets).await?;
+        let mut plan = plan(url, &listed, &held, &own);
+        for site in &listed {
+            let left_out = plan.left_out.get(&site.id).map(|site| site.left_out);
+            let added = plan.added.contains(&site.id);
+            match site.direct().filter(|_| added) {
+                Some(direct) => output.direct.push(NamedDirectSite {
+                    prowlarr: site.id,
+                    name: site.name(),
+                    search_for: site.search_for(),
+                    direct,
+                }),
+                None if added || left_out.is_some() => output.others.push(OtherSite {
+                    name: site.name(),
+                    url: site.reported.root(),
+                    left_out,
+                    tracker: plan.left_out.remove(&site.id).and_then(|site| site.tracker),
+                }),
+                None => {}
+            }
+        }
+        Ok(output)
     }
 
     async fn reach(&self, url: &str, key: &Plaintext) -> Reached {
@@ -230,14 +357,27 @@ text_enum! {
         Usenet = "usenet",
         /// Its categories have neither films nor shows.
         Categories = "categories",
+        /// A tracker on a host above or below its own reads it.
+        Tracker = "tracker",
     }
 }
 
 /// A site switched on in Prowlarr that is no tracker here.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct SiteNotUsed {
     pub name: String,
     pub left_out: SiteLeftOut,
+    /// The name of the tracker that reads it, for `tracker`. Absent where no adapter is known for
+    /// the site: which one it is cannot be told until the next reading of Prowlarr.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<String>,
+}
+
+/// It as stored. Which tracker reads it is worked out when it is listed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct KeptLeftOut {
+    name: String,
+    left_out: SiteLeftOut,
 }
 
 const LEFT_OUT: &str = "prowlarr_left_out";
@@ -250,22 +390,87 @@ fn keep_left_out(
     let transaction = connection.transaction()?;
     transaction.execute(&format!("DELETE FROM {LEFT_OUT}"), [])?;
     for (number, site) in sites {
-        record::put(&transaction, LEFT_OUT, "site", &number.to_string(), site)?;
+        let kept = KeptLeftOut {
+            name: site.name.clone(),
+            left_out: site.left_out,
+        };
+        record::put(&transaction, LEFT_OUT, "site", &number.to_string(), &kept)?;
     }
     Ok(transaction.commit()?)
 }
 
-/// Those the last refresh that got a full list left out, by name.
-pub(crate) fn left_out(connection: &Connection) -> Result<Vec<SiteNotUsed>, StoreError> {
+/// Those the last refresh that got a full list left out, by their number.
+type LeftOut = BTreeMap<u32, KeptLeftOut>;
+
+fn kept_left_out(connection: &Connection) -> Result<LeftOut, StoreError> {
     let mut statement = connection.prepare(&format!("SELECT site, body FROM {LEFT_OUT}"))?;
     let mut rows = statement.query([])?;
-    let mut sites: Vec<SiteNotUsed> = Vec::new();
+    let mut sites = LeftOut::new();
     while let Some(row) = rows.next()? {
         let (site, body): (String, String) = (row.get(0)?, row.get(1)?);
-        sites.extend(record::decode_listed(LEFT_OUT, &site, &body));
+        let read = record::decode_listed(LEFT_OUT, &site, &body);
+        sites.extend(site.parse().ok().zip(read));
     }
-    sites.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(sites)
+}
+
+/// Those left out, by name, each with the one of `trackers` that reads it now.
+pub(crate) async fn left_out(
+    store: &Store,
+    kept: &BTreeMap<u32, KeptSite>,
+    trackers: &BTreeMap<IndexerId, Tracker>,
+    name: impl Fn(&IndexerId, &Tracker) -> String,
+) -> Result<Vec<SiteNotUsed>, StoreError> {
+    let sites = store.call(|connection| kept_left_out(connection)).await?;
+    let held = |(id, tracker): (&IndexerId, &Tracker)| {
+        let mut item = serde_json::to_value(tracker).ok()?;
+        item["name"] = json!(name(id, tracker));
+        Some((ConfigItemId::try_new(id.as_str()).ok()?, Some(item)))
+    };
+    let held = trackers.iter().filter_map(held).collect();
+    Ok(still_left_out(sites, kept, &held))
+}
+
+fn still_left_out(
+    left_out: LeftOut,
+    kept: &BTreeMap<u32, KeptSite>,
+    held: &Held,
+) -> Vec<SiteNotUsed> {
+    let own = own(held, kept, |_| None);
+    let of = |(number, site): (&u32, &KeptSite)| {
+        let name = left_out.get(number).map(|site| site.name.as_str());
+        let mut site = site.site(name.unwrap_or_default());
+        site.number = Some(*number);
+        site
+    };
+    let sites: Vec<Site> = kept.iter().map(of).collect();
+    let trackers: Vec<&Site> = own.iter().map(|(_, site)| site).collect();
+    let read = read_by(&sites, &trackers);
+    let read: BTreeMap<u32, _> = (kept.keys().copied()).zip(sites.iter().zip(read)).collect();
+    let mut left: Vec<SiteNotUsed> = (left_out.into_iter())
+        .filter_map(|(number, KeptLeftOut { name, left_out })| {
+            let mut tracker = None;
+            if left_out == SiteLeftOut::Tracker
+                && let Some((site, by)) = read.get(&number)
+            {
+                match by.and_then(|at| own.get(at)) {
+                    // One at its own host stands in the same list.
+                    Some((_, by)) if !site.is_beside(by) => return None,
+                    Some((id, _)) => tracker = name_of(held, id),
+                    // Only one of its addresses is kept, and its tracker may be at another.
+                    None if held.contains_key(&kept.get(&number)?.tracker) => {}
+                    None => return None,
+                }
+            }
+            Some(SiteNotUsed {
+                name,
+                left_out,
+                tracker,
+            })
+        })
+        .collect();
+    left.sort_by(|a, b| a.name.cmp(&b.name));
+    left
 }
 
 enum Failed {
@@ -303,6 +508,8 @@ struct Listed {
     protocol: String,
     supports_rss: Option<bool>,
     capabilities: Option<Capabilities>,
+    #[serde(flatten)]
+    reported: Reported,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -317,6 +524,8 @@ struct Capabilities {
 #[serde(rename_all = "camelCase")]
 struct Category {
     id: i64,
+    #[serde(default)]
+    name: Option<String>,
     #[serde(default)]
     sub_categories: Option<Vec<Category>>,
 }
@@ -357,6 +566,34 @@ impl Listed {
             .collect()
     }
 
+    /// Empty for both.
+    fn search_for(&self) -> Vec<PlacementRule> {
+        match self.kinds()[..] {
+            [kind] => vec![PlacementRule {
+                kind,
+                tags: Vec::new(),
+            }],
+            _ => Vec::new(),
+        }
+    }
+
+    /// How it is read without Prowlarr; `None` where no shipped Adapter is known to do it.
+    fn direct(&self) -> Option<DirectSite> {
+        let can = self.capabilities.as_ref();
+        let own: Vec<(i64, &str)> = (can.and_then(|can| can.categories.as_ref()))
+            .into_iter()
+            .flatten()
+            .filter(|category| category.id > OWN_CATEGORIES)
+            .filter_map(|category| Some((category.id - OWN_CATEGORIES, category.name.as_deref()?)))
+            .collect();
+        self.reported.direct(&own)
+    }
+
+    fn site(&self) -> Site {
+        let on = self.enable && self.left_out().is_none();
+        self.reported.site(self.name(), self.id, on)
+    }
+
     fn left_out(&self) -> Option<SiteLeftOut> {
         if self.protocol != "torrent" {
             Some(SiteLeftOut::Usenet)
@@ -395,21 +632,82 @@ impl Listed {
 /// Every Tracker item by id; `None` for a file that does not read.
 type Held = BTreeMap<ConfigItemId, Option<Value>>;
 
+/// The name of the Tracker `id`; `None` for one saved without.
+fn name_of(held: &Held, id: &ConfigItemId) -> Option<String> {
+    let name = held.get(id)?.as_ref()?.get("name")?.as_str()?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+async fn held(config: &Config) -> Result<Held, OperationError> {
+    let config = config.clone();
+    let kinds = bowerbird_core::blocking(move || config.list(Some(Tracker::KEY))).await??;
+    let items = kinds.into_iter().flat_map(|kind| kind.items);
+    Ok(items.map(|item| (item.id, item.item)).collect())
+}
+
+/// Trackers about to be saved.
+#[derive(Default)]
+struct Unsaved {
+    trackers: Vec<Value>,
+    secrets: BTreeMap<SecretName, Plaintext>,
+}
+
+/// A Tracker that reads its site without Prowlarr, and that site.
+type Own = (ConfigItemId, Site);
+
+/// Those of `held`. `kept`: what each site was at the last refresh, by its number.
+fn own(
+    held: &Held,
+    kept: &BTreeMap<u32, KeptSite>,
+    secret: impl Fn(&SecretName) -> Option<Plaintext>,
+) -> Vec<Own> {
+    let of = |(id, item): (&ConfigItemId, &Option<Value>)| {
+        let item = item.as_ref().filter(|item| number(item).is_none())?;
+        let was = kept.iter().find(|(_, site)| site.tracker == *id);
+        let mut site = Site::of_tracker(item, &secret);
+        site.number = was.map(|(number, _)| *number);
+        Some((id.clone(), site))
+    };
+    held.iter().filter_map(of).collect()
+}
+
+/// What each Tracker here reads. One that comes through Prowlarr also reads the site itself.
+pub async fn read_here(store: &Store, config: &Config) -> Result<Vec<Site>, OperationError> {
+    let held = held(config).await?;
+    let kept = direct_site::kept(store).await?;
+    let through = kept.values().filter_map(|site| {
+        let item = held.get(&site.tracker)?.as_ref()?;
+        number(item)?;
+        let name = item.get("name").and_then(Value::as_str);
+        Some(site.site(name.unwrap_or_default()))
+    });
+    let items = held.values().flatten();
+    Ok(items
+        .map(|item| Site::of_tracker(item, |_| None))
+        .chain(through)
+        .collect())
+}
+
 struct Plan {
     changes: Vec<Change>,
     /// Those reached through Prowlarr after it.
     ids: Vec<ConfigItemId>,
+    /// The sites that become new Trackers, by number.
+    added: BTreeSet<u32>,
     /// By its number; none that is switched off there.
     left_out: BTreeMap<u32, SiteNotUsed>,
+    /// By its number, each that can be read without Prowlarr and has a Tracker.
+    direct: BTreeMap<u32, KeptSite>,
     refreshed: Refreshed,
 }
 
 /// The changes that make the Trackers follow `listed`, the indexers of the Prowlarr at `url`.
 /// Its name, address, key and how it is searched are Prowlarr's; every other field stays as
 /// the person left it.
-fn plan(url: &str, listed: &[Listed], held: &Held) -> Plan {
+fn plan(url: &str, listed: &[Listed], held: &Held, own: &[Own]) -> Plan {
     let mut changes = Vec::new();
     let mut ids = Vec::new();
+    let mut added = BTreeSet::new();
     let mut refreshed = Refreshed::default();
     let mut left_out = BTreeMap::new();
     let mut usable: Vec<&Listed> = Vec::new();
@@ -423,12 +721,51 @@ fn plan(url: &str, listed: &[Listed], held: &Held) -> Plan {
                     SiteNotUsed {
                         name,
                         left_out: why,
+                        tracker: None,
                     },
                 );
             }
         }
     }
     let mut found = matched(url, &usable, held);
+    let sites: Vec<Site> = listed.iter().map(Listed::site).collect();
+    let trackers: Vec<&Site> = own.iter().map(|(_, site)| site).collect();
+    let read = read_by(&sites, &trackers);
+    for ((indexer, site), at) in listed.iter().zip(&sites).zip(&read) {
+        let Some((id, tracker)) = at.and_then(|at| own.get(at)) else {
+            continue;
+        };
+        // One at its own host stands in the same list.
+        if site.on && site.is_beside(tracker) && !found.contains_key(&indexer.id) {
+            let site = SiteNotUsed {
+                name: indexer.name(),
+                left_out: SiteLeftOut::Tracker,
+                tracker: name_of(held, id),
+            };
+            left_out.insert(indexer.id, site);
+        }
+    }
+    let own: BTreeMap<u32, &ConfigItemId> = (listed.iter().zip(read))
+        .filter_map(|(indexer, at)| Some((indexer.id, &own.get(at?)?.0)))
+        .collect();
+    for indexer in listed.iter().filter(|indexer| indexer.reported.is_feed()) {
+        let id = own.get(&indexer.id);
+        let Some((id, Some(was))) = id.and_then(|id| held.get_key_value(*id)) else {
+            continue;
+        };
+        // It outlasts the connection, and a new name on either side.
+        let name = json!(indexer.name());
+        if was.get(FEED_NAME) != Some(&name) {
+            let mut item = was.clone();
+            item[FEED_NAME] = name;
+            changes.push(change(id.clone(), Some(item), Some(was.clone())));
+        }
+    }
+    // One a person imported, or set up by hand, would be searched twice.
+    usable.retain(|indexer| found.contains_key(&indexer.id) || !own.contains_key(&indexer.id));
+    let mut trackers: BTreeMap<u32, ConfigItemId> = (own.into_iter())
+        .map(|(number, id)| (number, id.clone()))
+        .collect();
     let mut taken: BTreeSet<String> = held.keys().map(ToString::to_string).collect();
     for indexer in usable {
         let was = found.remove(&indexer.id);
@@ -440,14 +777,23 @@ fn plan(url: &str, listed: &[Listed], held: &Held) -> Plan {
         refreshed.trackers += 1;
         if before.is_none() {
             refreshed.added += 1;
+            added.insert(indexer.id);
         } else if before.as_ref() != Some(&item) {
             refreshed.changed += 1;
         }
         if before.as_ref() != Some(&item) {
             changes.push(change(id.clone(), Some(item), before));
         }
+        trackers.entry(indexer.id).or_insert_with(|| id.clone());
         ids.push(id);
     }
+    let direct = (listed.iter())
+        .filter_map(|indexer| {
+            let tracker = trackers.remove(&indexer.id)?;
+            let direct = indexer.direct()?;
+            Some((indexer.id, KeptSite { tracker, direct }))
+        })
+        .collect();
     for (id, item) in held {
         let ours = item.as_ref().is_some_and(|item| number(item).is_some());
         if ours && !ids.contains(id) {
@@ -458,28 +804,55 @@ fn plan(url: &str, listed: &[Listed], held: &Held) -> Plan {
     Plan {
         changes,
         ids,
+        added,
         left_out,
+        direct,
         refreshed,
     }
 }
 
 /// Whether a Tracker's item is an indexer.
-type Rule<'a> = &'a dyn Fn(&Value, &Listed) -> bool;
+type Rule<'a> = &'a dyn Fn(&ConfigItemId, &Value, &Listed) -> bool;
+
+/// The Tracker each of `indexers` is by the first rule that finds it one, by its number. A
+/// Tracker is one indexer at most.
+fn paired<'a>(
+    indexers: &[&Listed],
+    held: &'a Held,
+    rules: &[Rule<'_>],
+) -> BTreeMap<u32, &'a ConfigItemId> {
+    let mut found: BTreeMap<u32, &ConfigItemId> = BTreeMap::new();
+    let mut used = BTreeSet::new();
+    for rule in rules {
+        for indexer in indexers {
+            if found.contains_key(&indexer.id) {
+                continue;
+            }
+            let is = held.iter().find(|(id, item)| {
+                !used.contains(id) && item.as_ref().is_some_and(|item| rule(id, item, indexer))
+            });
+            if let Some((id, _)) = is {
+                used.insert(id);
+                found.insert(indexer.id, id);
+            }
+        }
+    }
+    found
+}
+
+fn same_name(item: &Value, indexer: &Listed) -> bool {
+    item.get("name").and_then(Value::as_str) == Some(indexer.name().as_str())
+}
 
 /// The Tracker each indexer already is, by its number. First by number, unless the address
 /// changed and so did the name: that is another Prowlarr's. Then by name, for one removed
 /// there and added again. One set up by hand on the same address counts too.
 fn matched<'a>(url: &str, usable: &[&Listed], held: &'a Held) -> BTreeMap<u32, &'a ConfigItemId> {
-    let mut found: BTreeMap<u32, &ConfigItemId> = BTreeMap::new();
-    let mut used = BTreeSet::new();
-    let same_name = |item: &Value, indexer: &Listed| {
-        item.get("name").and_then(Value::as_str) == Some(indexer.name().as_str())
-    };
     let same_address = |item: &Value, indexer: &Listed| {
         let at = item.get("url").and_then(Value::as_str).unwrap_or_default();
         at.trim_end_matches('/') == address(url, indexer).trim_end_matches('/')
     };
-    let by_number = |item: &Value, indexer: &Listed| {
+    let by_number = |_: &ConfigItemId, item: &Value, indexer: &Listed| {
         let torznab = item.get("adapter").and_then(Value::as_str) == Some(ADAPTER);
         match number(item) {
             Some(number) => {
@@ -489,24 +862,10 @@ fn matched<'a>(url: &str, usable: &[&Listed], held: &'a Held) -> BTreeMap<u32, &
             None => torznab && same_address(item, indexer),
         }
     };
-    let by_name =
-        |item: &Value, indexer: &Listed| number(item).is_some() && same_name(item, indexer);
-    let rules: [Rule<'_>; 2] = [&by_number, &by_name];
-    for rule in rules {
-        for indexer in usable {
-            if found.contains_key(&indexer.id) {
-                continue;
-            }
-            let is = held.iter().find(|(id, item)| {
-                !used.contains(id) && item.as_ref().is_some_and(|item| rule(item, indexer))
-            });
-            if let Some((id, _)) = is {
-                used.insert(id);
-                found.insert(indexer.id, id);
-            }
-        }
-    }
-    found
+    let by_name = |_: &ConfigItemId, item: &Value, indexer: &Listed| {
+        number(item).is_some() && same_name(item, indexer)
+    };
+    paired(usable, held, &[&by_number, &by_name])
 }
 
 /// The number Prowlarr gives the indexer a Tracker is.
@@ -552,8 +911,9 @@ fn tracker(url: &str, indexer: &Listed, id: &ConfigItemId, before: Option<&Value
 /// What a new one starts with beyond its defaults; from then on it is the person's.
 fn first(indexer: &Listed) -> Map<String, Value> {
     let mut item = Map::new();
-    if let [only] = indexer.kinds()[..] {
-        item.insert("search_for".to_owned(), json!([{"kind": only}]));
+    let search_for = indexer.search_for();
+    if !search_for.is_empty() {
+        item.insert("search_for".to_owned(), json!(search_for));
     }
     if indexer.supports_rss == Some(false) {
         item.insert("check_new_releases".to_owned(), json!(false));
@@ -593,19 +953,40 @@ pub fn register(registry: &mut Registry, prowlarr: &Prowlarr) -> Result<(), Regi
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProwlarrTestInput {
-    /// An address to test in place of the stored one, with `api_key`; never saved.
+    /// In place of the stored one.
     #[serde(default)]
     #[schemars(example = "http://127.0.0.1:9696")]
     pub url: Option<String>,
-    /// The key for `url`; never saved.
+    /// For `url`.
     #[serde(default)]
     pub api_key: Option<Plaintext>,
+    /// Unsaved, counted as saved.
+    #[serde(default)]
+    pub trackers: Vec<Value>,
+    /// Of `trackers`.
+    #[serde(default)]
+    pub secrets: BTreeMap<SecretName, Plaintext>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct ProwlarrTestOutput {
     /// Null for none stored, or one whose key secret is unset.
     pub prowlarr: Option<Reached>,
+    /// The sites it would add as trackers that one can also read without it. Empty unless `ready`.
+    pub direct: Vec<NamedDirectSite>,
+    /// The others it would add, and those it leaves out.
+    pub others: Vec<OtherSite>,
+}
+
+const TOGETHER: &str = "give `url` and `api_key` together";
+
+/// The address of a Prowlarr a call gives, with no `/` at its end.
+fn given_url(url: &str) -> Result<String, String> {
+    let url = url.trim().trim_end_matches('/');
+    match url_field::check("url", url, Some("api_key")) {
+        Some(error) => Err(format!("url: {}", error.message)),
+        None => Ok(url.to_owned()),
+    }
 }
 
 struct ProwlarrTest(Prowlarr);
@@ -624,19 +1005,20 @@ impl Operation for ProwlarrTest {
         given: ProwlarrTestInput,
     ) -> Result<ProwlarrTestOutput, OperationError> {
         let refuse = |message: String| OperationError::new(ErrorKind::InvalidInput, message);
+        let unsaved = Unsaved {
+            trackers: given.trackers,
+            secrets: given.secrets,
+        };
         let prowlarr = match (given.url, given.api_key) {
-            (None, None) => self.0.reach_stored().await,
+            (None, None) => self.0.test_stored(&unsaved).await?,
             (Some(url), Some(key)) => {
-                let url = url.trim().trim_end_matches('/');
-                if let Some(error) = url_field::check("url", url, Some("api_key")) {
-                    return Err(refuse(format!("url: {}", error.message)));
-                }
-                Some(self.0.reach(url, &key).await)
+                let url = given_url(&url).map_err(refuse)?;
+                Some(self.0.test(&url, &key, &unsaved).await?)
             }
             // The stored key goes to the stored address alone.
-            _ => return Err(refuse("give `url` and `api_key` together".to_owned())),
+            _ => return Err(refuse(TOGETHER.to_owned())),
         };
-        Ok(ProwlarrTestOutput { prowlarr })
+        Ok(prowlarr.unwrap_or_default())
     }
 }
 
@@ -678,7 +1060,12 @@ mod tests {
     }
 
     fn follow(at: &str, list: Value, held: Held) -> Held {
-        saved(plan(at, &indexers(list), &held), held)
+        saved(planned(at, list, &held), held)
+    }
+
+    fn planned(at: &str, list: Value, held: &Held) -> Plan {
+        let own = own(held, &BTreeMap::new(), |_| None);
+        plan(at, &indexers(list), held, &own)
     }
 
     fn ids(held: &Held) -> Vec<&str> {
@@ -758,7 +1145,7 @@ mod tests {
                 None,
             ),
         ] {
-            let left = plan(AT, &indexers(json!([indexer])), &Held::new()).left_out;
+            let left = planned(AT, json!([indexer]), &Held::new()).left_out;
             let left: Vec<_> = left
                 .into_values()
                 .map(|one| (one.name, one.left_out))
@@ -812,7 +1199,7 @@ mod tests {
         ] {
             item[key] = value;
         }
-        let again = plan(AT, &indexers(json!([indexer(1, "Harbor")])), &held);
+        let again = planned(AT, json!([indexer(1, "Harbor")]), &held);
         assert!(again.changes.is_empty());
         assert_eq!(again.ids, [id("harbor")]);
 
@@ -886,6 +1273,235 @@ mod tests {
                 expected.contains(&"harbor"),
                 "{case}"
             );
+        }
+    }
+
+    /// Imported from Prowlarr, a site stays one Tracker; Prowlarr's comes back once that goes.
+    #[test]
+    fn a_site_read_directly_is_not_brought_in_again() {
+        let list = || {
+            let harbor = with(
+                indexer(1, "Harbor"),
+                "indexerUrls",
+                json!(["https://harbor.example/"]),
+            );
+            json!([harbor, indexer(2, "Lantern")])
+        };
+        let mut held = follow(AT, list(), Held::new());
+        let item = held.get_mut(&id("harbor")).unwrap().as_mut().unwrap();
+        *item = json!({"adapter": "unit3d", "name": "Harbor", "url": "https://harbor.example/"});
+        let direct = item.clone();
+        let mut held = follow(AT, list(), held);
+        assert_eq!(ids(&held), ["harbor", "lantern"]);
+        assert_eq!(held[&id("harbor")], Some(direct));
+        held.remove(&id("harbor"));
+        let held = follow(AT, list(), held);
+        assert_eq!(at(&held, "harbor", "prowlarr"), 1);
+
+        // One with a Tracker each way before keeps both.
+        let own = json!({"adapter": "unit3d", "url": "https://harbor.example/"});
+        let mut both = held;
+        both.insert(id("mine"), Some(own));
+        assert_eq!(
+            ids(&follow(AT, list(), both)),
+            ["harbor", "lantern", "mine"]
+        );
+    }
+
+    /// Else one feed would be two Trackers after a rename, or two feeds one.
+    #[test]
+    fn a_feed_stays_one_tracker_under_any_name() {
+        let feed = |number, name: &str, rest: &str| {
+            let one = indexer(number, name);
+            let one = with(one, "implementation", json!("TorrentRssIndexer"));
+            let url = format!("https://buoy.example/rss?{rest}");
+            with(one, "fields", json!([{"name": "baseUrl", "value": url}]))
+        };
+        let both = || json!([feed(3, "Films", "films"), feed(4, "Shows", "shows")]);
+        let renamed = || json!([feed(3, "Cinema", "films"), feed(4, "Shows", "shows")]);
+        let gone = || json!([]);
+        let again = || json!([feed(5, "Cinema", "films"), feed(6, "Shows", "shows")]);
+        // `moved`: Move to Bowerbird made it of Films. `rest`: what the person typed.
+        for (case, name, moved, rest, expected) in [
+            ("moved", "Films", true, "new", &["mine", "shows"][..]),
+            ("moved, renamed", "Mine", true, "new", &["mine", "shows"]),
+            (
+                "moved, named as the other",
+                "Shows",
+                true,
+                "new",
+                &["mine", "shows"],
+            ),
+            (
+                "by hand at its address",
+                "Mine",
+                false,
+                "rss?films",
+                &["mine", "shows"],
+            ),
+            (
+                "that and named as the other",
+                "Shows",
+                false,
+                "rss?films",
+                &["mine", "shows"],
+            ),
+            (
+                "by hand under its name",
+                "Films",
+                false,
+                "new",
+                &["mine", "shows"],
+            ),
+            (
+                "another feed of the site",
+                "Mine",
+                false,
+                "new",
+                &["films", "mine", "shows"],
+            ),
+        ] {
+            let mut item = json!({"adapter": "rss", "name": name, "url": "https://buoy.example/",
+                "feed": "tracker.mine.feed"});
+            if moved {
+                item["prowlarr_feed"] = json!("Films");
+            }
+            let mut held = Held::from([(id("mine"), Some(item))]);
+            // Each refresh starts from what the last one kept.
+            let mut kept = BTreeMap::new();
+            for (step, list) in [both(), both(), renamed(), gone(), again()]
+                .into_iter()
+                .enumerate()
+            {
+                let expected: Vec<&str> = (expected.iter().copied())
+                    .filter(|id| *id == "mine" || list != gone())
+                    // One added again takes its new name.
+                    .map(|id| {
+                        if step == 4 && id == "films" {
+                            "cinema"
+                        } else {
+                            id
+                        }
+                    })
+                    .collect();
+                let own = own(&held, &kept, |_| Some(Plaintext::new(rest.to_owned())));
+                let next = plan(AT, &indexers(list), &held, &own);
+                kept = next.direct.clone();
+                held = saved(next, held);
+                assert_eq!(
+                    BTreeSet::from_iter(ids(&held)),
+                    BTreeSet::from_iter(expected),
+                    "{case}, {step}"
+                );
+                assert_eq!(at(&held, "mine", "name"), name, "{case}");
+            }
+        }
+
+        // On another site now, it is another Tracker.
+        let moved = json!({"adapter": "rss", "name": "Mine", "url": "https://quay.example/",
+            "prowlarr_feed": "Films"});
+        let held = Held::from([(id("mine"), Some(moved))]);
+        assert_eq!(ids(&follow(AT, both(), held)), ["films", "mine", "shows"]);
+    }
+
+    /// Else a site is missing from every list with no word. `mine` reads it by its address, and
+    /// is what each reading, and each list after it, starts from.
+    #[test]
+    fn a_site_read_from_another_host_is_left_out_with_that_trackers_name() {
+        let site = |url: &str| {
+            let one = with(indexer(1, "Harbor"), "indexerUrls", json!([url]));
+            json!([with(one, "implementation", json!("Cardigann"))])
+        };
+        let known = || site("https://nexusphp.example/");
+        let mine = |url: &str, name: &str| {
+            let item = json!({"adapter": "own", "name": name, "url": url});
+            Held::from([(id("mine"), Some(item))])
+        };
+        let above = || mine("https://api.nexusphp.example/", "Cedar");
+        let itself = || mine("https://nexusphp.example/", "Cedar");
+        let off = json!([with(known()[0].clone(), "enable", json!(false))]);
+        let feed = {
+            let at = json!([{"name": "baseUrl", "value": "https://nexusphp.example/rss?films"}]);
+            let one = with(indexer(1, "Harbor"), "fields", at);
+            json!([with(one, "implementation", json!("TorrentRssIndexer"))])
+        };
+        let mut by_feed = above();
+        let item = by_feed.get_mut(&id("mine")).unwrap().as_mut().unwrap();
+        item["adapter"] = json!("rss");
+        item["prowlarr_feed"] = json!("Harbor");
+        let mut both = follow(AT, known(), Held::new());
+        both.extend(above());
+        // The name said at the reading and in a later list; `None` for no line.
+        type Said = Option<Option<&'static str>>;
+        let cedar = Some(Some("Cedar"));
+        let rows: [(&str, Value, Held, Held, Said, Said); 11] = [
+            ("under it", known(), above(), above(), cedar, cedar),
+            (
+                "above it",
+                site("https://www.nexusphp.example/"),
+                mine("https://example/", "Cedar"),
+                mine("https://example/", "Cedar"),
+                cedar,
+                cedar,
+            ),
+            ("a feed", feed, by_feed.clone(), by_feed, cedar, cedar),
+            ("its own host", known(), itself(), itself(), None, None),
+            ("off in Prowlarr", off, above(), above(), None, None),
+            ("a tracker already", known(), both.clone(), both, None, None),
+            (
+                "renamed since",
+                known(),
+                above(),
+                mine("https://api.nexusphp.example/", "Quay"),
+                cedar,
+                Some(Some("Quay")),
+            ),
+            ("deleted since", known(), above(), Held::new(), cedar, None),
+            (
+                "at the site's own host since",
+                known(),
+                above(),
+                itself(),
+                cedar,
+                None,
+            ),
+            (
+                "at a host that is not kept",
+                known(),
+                above(),
+                mine("https://buoy.example/", "Cedar"),
+                cedar,
+                Some(None),
+            ),
+            (
+                "no Adapter is known for it",
+                site("https://lantern.example/"),
+                mine("https://api.lantern.example/", "Cedar"),
+                mine("https://api.lantern.example/", "Cedar"),
+                cedar,
+                Some(None),
+            ),
+        ];
+        for (case, list, held, later, read, listed) in rows {
+            let expected = |said: Said| -> Vec<SiteNotUsed> {
+                let line = |tracker: Option<&str>| SiteNotUsed {
+                    name: "Harbor".to_owned(),
+                    left_out: SiteLeftOut::Tracker,
+                    tracker: tracker.map(str::to_owned),
+                };
+                said.map(line).into_iter().collect()
+            };
+            let plan = planned(AT, list, &held);
+            let kept = (plan.left_out.iter())
+                .map(|(number, site)| {
+                    let (name, left_out) = (site.name.clone(), site.left_out);
+                    (*number, KeptLeftOut { name, left_out })
+                })
+                .collect();
+            let left = still_left_out(kept, &plan.direct, &later);
+            assert_eq!(left, expected(listed), "{case}, listed");
+            let left: Vec<_> = plan.left_out.into_values().collect();
+            assert_eq!(left, expected(read), "{case}, read");
         }
     }
 

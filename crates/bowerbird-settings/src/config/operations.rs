@@ -15,6 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::config::given_secret::{GivenSecret, NO_KEY_THERE, SecretSource, read_given};
 use crate::config::items::{
     Change, Config, ItemError, KindItems, Saved, UNSET_SECRET, Written, fields_of_kind,
 };
@@ -125,12 +126,14 @@ pub fn register_save(
     settings: &Arc<SavedSettings>,
     own: Vec<(SecretName, &'static str)>,
     joints: Vec<JointCheck>,
+    source: SecretSource,
 ) -> Result<(), RegistryError> {
     let uses = Uses {
         config: config.clone(),
         settings: Arc::clone(settings),
         own,
         joints,
+        source,
     };
     registry
         .register(SettingsSave(uses.clone()))?
@@ -256,12 +259,12 @@ pub struct SettingsSaveInput {
     /// Config items to create, replace or delete.
     #[serde(default)]
     pub config: Vec<Change>,
-    /// By name: lower case letters, digits, `.`, `_` and `-`, e.g.
-    /// `tracker.alpha.api_key`. Trailing line endings are dropped; never shown again.
-    /// Bowerbird's own secrets are never set.
+    /// By name, e.g. `tracker.alpha.api_key`. Trailing line endings are dropped; never shown
+    /// again. Bowerbird's own are never set. `{"prowlarr": 4}`, only for a person: the key of
+    /// site 4 in Prowlarr.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
-    pub secrets: BTreeMap<SecretName, Plaintext>,
+    pub secrets: BTreeMap<SecretName, GivenSecret>,
     /// Check only: answers `errors`, or what the save would change, delete and start.
     #[serde(default)]
     pub plan: bool,
@@ -413,6 +416,18 @@ fn foreign_setting_secret(
         .then(|| refuse(format!("{name} is Bowerbird's own secret: name another")))
 }
 
+/// Refuses the field `name` is for: `<kind>.<id>.<field>`.
+fn no_key_there(name: &SecretName) -> SaveFieldError {
+    let place = name.as_str().split_once('.').and_then(|(kind, rest)| {
+        let (id, field) = rest.rsplit_once('.')?;
+        Some((kind.to_owned(), ConfigItemId::try_new(id).ok()?, field))
+    });
+    match place {
+        Some((kind, id, field)) => SaveFieldError::new(Some(kind), Some(id), field, NO_KEY_THERE),
+        None => SaveFieldError::new(None, None, name.as_str(), NO_KEY_THERE),
+    }
+}
+
 pub struct SettingsSave(Uses);
 
 /// `no such setting` on a key under a Config kind, such as `library.media_paths`, says
@@ -472,8 +487,12 @@ impl Operation for SettingsSave {
             settings,
             own,
             joints,
+            source,
         } = &self.0;
-        let mut errors = Vec::new();
+        // One without a value counts as given below: its field is refused once, with why.
+        let setting: BTreeSet<SecretName> = input.secrets.keys().cloned().collect();
+        let (secrets, without) = read_given(source, &context.caller, input.secrets).await?;
+        let mut errors: Vec<SaveFieldError> = without.iter().map(no_key_there).collect();
         let (items, changes) = (config.clone(), std::mem::take(&mut input.config));
         let (changes, changed_since) =
             bowerbird_core::blocking(move || items.onto_current(changes)).await??;
@@ -481,7 +500,6 @@ impl Operation for SettingsSave {
         let schema = Value::Object(settings.running().schema.clone());
         let view = settings.view()?;
         let named = secret_fields(&Value::Object(view.values.clone()), &schema);
-        let setting: BTreeSet<SecretName> = input.secrets.keys().cloned().collect();
         // A rebuild leaves out a name outside its section, so the names sent are read here.
         let sent: BTreeSet<(String, SecretName)> = (input.values.iter())
             .flat_map(|(key, value)| {
@@ -579,7 +597,7 @@ impl Operation for SettingsSave {
                 before: view.values.clone(),
                 after: after.clone(),
                 changes: input.config.clone(),
-                secrets: input.secrets.clone(),
+                secrets: secrets.clone(),
                 refused: !errors.is_empty(),
                 caller: context.caller.clone(),
                 plan: input.plan,
@@ -621,7 +639,7 @@ impl Operation for SettingsSave {
             }
         }
         // A Secret field is never pinned, also inside a pinned group.
-        for (name, value) in &input.secrets {
+        for (name, value) in &secrets {
             let message = if own.iter().any(|(own, _)| own == name) {
                 format!("{name} is Bowerbird's own secret: it is never set")
             } else if value.is_empty() {
@@ -637,11 +655,11 @@ impl Operation for SettingsSave {
         let saved = if !errors.is_empty() {
             Saved::default()
         } else if input.plan {
-            (config.plan(input.config, prepared, input.secrets, unnamed)).await?
+            (config.plan(input.config, prepared, secrets, unnamed)).await?
         } else {
             let prepared = prepared.map(|prepared| (Arc::clone(settings), prepared));
             let by = &context.caller;
-            (config.save(input.config, prepared, input.secrets, unnamed, by)).await?
+            (config.save(input.config, prepared, secrets, unnamed, by)).await?
         };
         if writes {
             for queue in then {
@@ -804,6 +822,7 @@ mod tests {
             settings,
             own,
             joints: Vec::new(),
+            source: crate::config::no_source(),
         });
         Fixture { dir, save, config }
     }

@@ -3,7 +3,7 @@
 // settings_save. Keys are real ones; the server side is `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chosen, draftItem, itemChanges, itemsLeft, draftRead, readLeft, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, withEdit, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
+import { chosen, draftAnew, draftItem, itemChanges, itemsLeft, draftRead, readLeft, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, withEdit, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
 import { lastWins } from "../src/settings-save.ts";
 import { withAt } from "../src/tree.ts";
 import type { Field } from "../src/types.ts";
@@ -19,6 +19,8 @@ test("an item edit drafts its item whole, and editing it back drafts nothing", (
   const off = draftItem({}, "tracker", "made-up", withAt(tracker, "feed", false), tracker);
   assert.deepEqual(items(off).config, [{ kind: "tracker", id: "made-up", item: { ...tracker, feed: false }, was: tracker }]);
   assert.deepEqual(items(draftItem(off, "tracker", "made-up", tracker, tracker)).config, []);
+  // The sync took its file away while its form was open: a save writes a new one, with nothing it was.
+  assert.deepEqual(items(draftAnew(off, "tracker", "made-up")).config, [{ kind: "tracker", id: "made-up", item: withAt(tracker, "feed", false) }]);
 });
 
 test("a draft is saved as an edit of the item it began on, whatever was saved since", () => {

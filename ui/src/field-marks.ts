@@ -1,4 +1,4 @@
-import type { Field } from "./types";
+import type { Field, GivenSecret } from "./types";
 import type { FieldMark } from "./words.ts";
 
 /** A Field that one input holds. */
@@ -31,3 +31,7 @@ export function originMark(changed: boolean, origin?: string | null): OriginMark
   if (!changed && origin?.startsWith("file ")) return { origin: "File", why: origin.slice(5) };
   return undefined;
 }
+
+/** A key the save reads in Prowlarr: its field shows the mask, and its question mark says why. */
+export const takenMark = (given?: GivenSecret): OriginMark | undefined =>
+  typeof given === "object" ? { origin: "Prowlarr", why: "the value it has for this site" } : undefined;

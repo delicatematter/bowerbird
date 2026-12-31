@@ -1,7 +1,7 @@
 // The one way to connect and test a thing at an address (docs/components.md, Buttons).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, AskingButton, ButtonSecondary, type Asked } from "./button";
-import { Spinner, whyWords } from "./common";
+import { Spinner, toOperationError, whyWords } from "./common";
 import { useHeld, useStepAsk } from "./form-hold";
 import type { Off } from "./want-actions";
 import { CHECKING_LABEL, CONNECTED_LABEL } from "./words";
@@ -18,7 +18,7 @@ export function ConnectButton(props: {
   off?: Off;
   /** It sends the form around it, so what that form refuses holds it too (rule 60). */
   form?: boolean;
-  /** Never rejects; undefined leaves no mark. */
+  /** What it throws is the reason of its cross; undefined leaves no mark. */
   connect: () => Promise<Asked | undefined>;
   /** What the page itself knows. The newer of it and the last answer shows. */
   known?: Asked | "asking";
@@ -65,7 +65,7 @@ export function ConnectButton(props: {
     if (waits) return;
     now.current = true;
     setAsking(true);
-    const heard = await props.connect().catch(() => undefined);
+    const heard = await props.connect().catch((error: unknown): Asked => ({ ok: false, reason: toOperationError(error).message }));
     // Edited meanwhile, the answer is for other values.
     setAnswer(inView.current === typed ? heard : undefined);
     setAsking(false);

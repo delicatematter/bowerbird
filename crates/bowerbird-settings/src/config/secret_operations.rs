@@ -18,6 +18,7 @@ pub(crate) struct Uses {
     pub(crate) settings: Arc<SavedSettings>,
     pub(crate) own: Vec<(SecretName, &'static str)>,
     pub(crate) joints: Vec<crate::config::operations::JointCheck>,
+    pub(crate) source: crate::config::SecretSource,
 }
 
 impl Uses {

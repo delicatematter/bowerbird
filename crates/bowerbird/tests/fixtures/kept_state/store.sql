@@ -711,4 +711,9 @@ CREATE TABLE prowlarr_left_out (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 INSERT INTO prowlarr_left_out VALUES('4','{"name":"Tin Harbour News","left_out":"usenet"}');
+CREATE TABLE prowlarr_direct_site (
+    site TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO prowlarr_direct_site VALUES('4','{"tracker":"alpha","direct":{"adapter":"unit3d","url":"https://tin-harbour.example/","variables":{"film_categories":"1"}}}');
 COMMIT;

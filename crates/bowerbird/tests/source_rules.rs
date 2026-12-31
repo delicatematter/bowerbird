@@ -909,6 +909,11 @@ const SECRETS_EXPOSED: &[(&str, usize, &str)] = &[
         "Prowlarr's header",
     ),
     (
+        "crates/bowerbird-indexers/src/same_site.rs",
+        2,
+        "a feed's address held against another's",
+    ),
+    (
         "crates/bowerbird-indexers/src/qbittorrent/client.rs",
         7,
         "requests to qBittorrent, a magnet link's hash",
