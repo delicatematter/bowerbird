@@ -72,7 +72,7 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Chose:** `shares_room` says whether two folders draw on the same free space: one ZFS pool by the mount table, else one device number and the same total and free blocks from `statvfs` (`one_disk`). `renames_between` asks for one mount as well, by `statx`. Cleanup, the room for a download and Move to all ask these two.
 **Over:** the device number alone; writing a file on one and watching the free space of the other; trying a rename in the plan of a move.
 **Because:** Docker on a Mac shares every disk through one filesystem with one device number, also inside one mount, while `statvfs` and `rename` go through to the real disk. With the number alone, Cleanup deleted films from a disk with room. Two bind mounts of one Linux disk have one number too, and `rename` between them fails with `EXDEV`. A plan writes nothing, so it cannot try.
-- A disk that is written to reads differently each time. So one folder is read between two reads of the other, up to ten times.
+- A disk that is written to reads differently each time. So one folder is read between two reads of the other, up to ten times, 1 ms apart. Without the pause, one ext4 disk read as two in 2% of calls during a download at 100 MB/s and in 22% under a writer at full speed, because a burst of writes outlasts ten reads in a row. With it, none of 2,400 calls or more did in either case. Two sizes end it at the first look.
 - What cannot be told is two disks: Cleanup then deletes nothing, and a download waits.
 - Two disks of one size with the same free space to the block still read as one.
 - A rename refused after all, as before Linux 5.8, which names no mount, becomes a copy.
