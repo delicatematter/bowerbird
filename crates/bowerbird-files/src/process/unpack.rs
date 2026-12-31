@@ -157,9 +157,22 @@ impl From<OperationError> for Stopped {
 }
 
 /// Makes the file a member is written to; `AlreadyExists` when one is there.
-type Create = fn(&Path) -> io::Result<Box<dyn io::Write>>;
+type Create = fn(&Path) -> io::Result<Box<dyn Output>>;
 
-fn create(path: &Path) -> io::Result<Box<dyn io::Write>> {
+/// A file being unpacked.
+trait Output: io::Write {
+    /// Writes what is left to disk: some disks say only then that they are full.
+    fn sync(&mut self) -> io::Result<()>;
+}
+
+impl Output for BufWriter<File> {
+    fn sync(&mut self) -> io::Result<()> {
+        self.flush()?;
+        self.get_ref().sync_all()
+    }
+}
+
+fn create(path: &Path) -> io::Result<Box<dyn Output>> {
     Ok(Box::new(BufWriter::new(File::create_new(path)?)))
 }
 
@@ -415,24 +428,20 @@ fn unpack_level(
                     Some(("its name cannot be created".to_owned(), None))
                 }
                 Err(error) => return Err(stopped("creating", &target, error)),
-                Ok(mut out) => {
-                    match set.reader.extract(member.index, &mut out) {
-                        Ok(()) => {
-                            // Synced, as a disk can say only then that it is full.
-                            out.flush()
-                                .and_then(|()| File::open(&target)?.sync_all())
-                                .map_err(|error| stopped("writing", &target, error))?;
-                            None
-                        }
-                        Err(Extract::Unread(reason)) => Some((reason, Some(&target))),
-                        Err(Extract::CannotRead(error)) => {
-                            return Err(cannot_read_at(path, &error).into());
-                        }
-                        Err(Extract::Io(error)) => {
-                            return Err(stopped("writing", &target, error));
-                        }
+                Ok(mut out) => match set.reader.extract(member.index, &mut out) {
+                    Ok(()) => {
+                        out.sync()
+                            .map_err(|error| stopped("writing", &target, error))?;
+                        None
                     }
-                }
+                    Err(Extract::Unread(reason)) => Some((reason, Some(&target))),
+                    Err(Extract::CannotRead(error)) => {
+                        return Err(cannot_read_at(path, &error).into());
+                    }
+                    Err(Extract::Io(error)) => {
+                        return Err(stopped("writing", &target, error));
+                    }
+                },
             };
             if let Some((reason, partial)) = failed {
                 remove(dir, written.iter().map(|file| &file.path).chain(partial));
@@ -1062,10 +1071,13 @@ fn cannot_read_at(path: &Path, error: &io::Error) -> OperationError {
 }
 
 fn unavailable(doing: &str, path: &Path, error: &io::Error) -> OperationError {
-    OperationError::new(
-        ErrorKind::Unavailable,
-        format!("{doing} {}: {error}", path.display()),
-    )
+    OperationError {
+        disk_fault: Some(DiskFault::from(error)),
+        ..OperationError::new(
+            ErrorKind::Unavailable,
+            format!("{doing} {}: {error}", path.display()),
+        )
+    }
 }
 
 fn file_name(path: &Path) -> String {
@@ -1413,20 +1425,42 @@ mod tests {
         assert_eq!(unpacked.unread.len(), 1);
     }
 
-    /// A file on a disk that takes 1,000 bytes more for it.
-    fn create_on_a_full_disk(path: &Path) -> io::Result<Box<dyn io::Write>> {
-        struct Full(File, usize);
-        impl io::Write for Full {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                self.1 = (self.1.checked_sub(bytes.len())).ok_or(io::ErrorKind::StorageFull)?;
-                self.0.write(bytes)
-            }
+    /// A file on a disk that takes 1,000 bytes more for it, and refuses the write past them or,
+    /// `at_sync`, takes every write and refuses the sync.
+    struct Full {
+        file: File,
+        left: Option<usize>,
+        at_sync: bool,
+    }
 
-            fn flush(&mut self) -> io::Result<()> {
-                self.0.flush()
-            }
+    impl Full {
+        fn create(path: &Path, at_sync: bool) -> io::Result<Box<dyn Output>> {
+            Ok(Box::new(Self {
+                file: File::create_new(path)?,
+                left: Some(1000),
+                at_sync,
+            }))
         }
-        Ok(Box::new(Full(File::create_new(path)?, 1000)))
+    }
+
+    impl io::Write for Full {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.left = self.left.and_then(|left| left.checked_sub(bytes.len()));
+            if self.left.is_none() && !self.at_sync {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            self.file.write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    impl Output for Full {
+        fn sync(&mut self) -> io::Result<()> {
+            (self.left.map(drop)).ok_or_else(|| io::ErrorKind::StorageFull.into())
+        }
     }
 
     /// The disk says it is full, never a number read before. The room an archive in an archive
@@ -1438,22 +1472,41 @@ mod tests {
         let (fits, inner) = (zip(1000), zip(1001));
         let outer = zip_of(&[("film.zip", &inner)]);
         let held = inner.len() as u64;
+        let at_write: Create = |path| Full::create(path, false);
+        let at_sync: Create = |path| Full::create(path, true);
         for (name, bytes, needs) in [
             ("fits.zip", &fits, None),
             ("flat.zip", &inner, Some(1001)),
             ("nested.zip", &outer, Some(held + 1001)),
         ] {
             let files = lay_out(seeding.path(), &vec![(name.to_owned(), bytes.clone())]);
-            let into = tempfile::tempdir().unwrap();
-            let into = into.path().join("unpack");
-            match (unpack(&into, &files, LIMITS, create_on_a_full_disk), needs) {
-                (Err(Stopped::NoRoom { needs: said }), Some(needs)) => {
-                    assert_eq!(said, needs, "{name}");
+            for (when, create) in [("write", at_write), ("sync", at_sync)] {
+                let into = tempfile::tempdir().unwrap();
+                let into = into.path().join("unpack");
+                match (unpack(&into, &files, LIMITS, create), needs) {
+                    (Err(Stopped::NoRoom { needs: said }), Some(needs)) => {
+                        assert_eq!(said, needs, "{name}, full at the {when}");
+                    }
+                    (Ok(unpacked), None) => assert_eq!(unpacked.made.len(), 1, "{name}"),
+                    (other, _) => panic!("{name}, full at the {when}: {other:?}"),
                 }
-                (Ok(unpacked), None) => assert_eq!(unpacked.made.len(), 1, "{name}"),
-                (other, _) => panic!("{name}: {other:?}"),
             }
         }
+    }
+
+    /// The engine tells a read-only Media path by it.
+    #[test]
+    fn an_unpack_the_disk_refuses_says_what_the_disk_said() {
+        let seeding = tempfile::tempdir().unwrap();
+        let film = zip_of(&[("film.mkv", b"film")]);
+        let files = lay_out(seeding.path(), &vec![("film.zip".to_owned(), film)]);
+        let refused: Create = |_| Err(io::ErrorKind::ReadOnlyFilesystem.into());
+        let into = tempfile::tempdir().unwrap();
+        let unpacked = unpack(&into.path().join("unpack"), &files, LIMITS, refused);
+        let Err(Stopped::Failed(error)) = unpacked else {
+            panic!("{unpacked:?}");
+        };
+        assert_eq!(error.disk_fault, Some(DiskFault::ReadOnly), "{error}");
     }
 
     /// An archive Bowerbird cannot read is a person's to fix (an `Err`); one whose bytes it

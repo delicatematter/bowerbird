@@ -465,6 +465,22 @@ impl NoRoom {
     }
 }
 
+/// The failed step of a file a Media path refused: `line` is its reason, before the disk's own
+/// words. With no line the error is not the disk's.
+fn refused_by_disk(
+    stage: Stage,
+    step: &str,
+    error: OperationError,
+    line: Option<String>,
+) -> NewStepResult {
+    let mut failed = NewStepResult::failed(stage, step, error);
+    if let Some(line) = line {
+        let error = std::mem::replace(&mut failed.reason, line);
+        failed.detail = Some(Box::new(StepDetail::NotPlaced { error }));
+    }
+    failed
+}
+
 /// Where a Title's Download is saved and placed, and as what.
 struct Route {
     media_path_id: MediaPathId,
@@ -1620,11 +1636,7 @@ impl Engine {
     ) -> NewStepResult {
         let line = self.disk_fault_line(media_path_id, source, &error).await;
         let full = error.disk_fault == Some(DiskFault::Full);
-        let mut step = NewStepResult::failed(Stage::Place, "placer", error);
-        if let Some(line) = line {
-            let error = std::mem::replace(&mut step.reason, line);
-            step.detail = Some(Box::new(StepDetail::NotPlaced { error }));
-        }
+        let mut step = refused_by_disk(Stage::Place, "placer", error, line);
         if full {
             let free = self.free_on(media_path_id).await;
             step.no_room = Some(tried_above(file_bytes(source).await, free));
@@ -8803,7 +8815,8 @@ impl Engine {
                     );
                 }
                 Err(error) => {
-                    steps.push(NewStepResult::failed(Stage::Process, step, error));
+                    let line = self.disk_fault_line(&media_path_id, dir, &error).await;
+                    steps.push(refused_by_disk(Stage::Process, step, error, line));
                     return Placing::Failed(steps);
                 }
             }
