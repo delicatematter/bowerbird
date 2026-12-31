@@ -1,0 +1,15 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"error\": {\"message\": \"Release must be at least 3 characters\"}}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://nebulance.io/api.php?action=search&age=%3E0&api_key=⟦access:api_key:pct⟧&per_page=100"
+  },
+  "yields": {
+    "failure": "site_said"
+  }
+}

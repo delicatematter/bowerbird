@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "",
+    "headers": {
+      "content-type": "text/html; charset=UTF-8"
+    },
+    "state": 1,
+    "status": 403,
+    "url": "https://passthepopcorn.me/torrents.php?action=advanced&json=noredirect&grouping=0&order_by=timeadded&order_way=desc&page=1"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

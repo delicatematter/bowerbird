@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "",
+    "headers": {
+      "content-type": "text/html; charset=UTF-8"
+    },
+    "state": 1,
+    "status": 429,
+    "url": "https://beyond-hd.me/api/torrents/⟦access:api_key⟧"
+  },
+  "yields": {
+    "failure": "site_said"
+  }
+}

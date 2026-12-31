@@ -460,9 +460,14 @@ mod tests {
         // An Adapter recorded from a real tracker has rules; these, and the made-up
         // `example-*`, hold only answers written by hand.
         let by_hand = [
+            "animebytes",
             "arcadia",
+            "bhd",
             "btn",
+            "hdbits",
+            "nebulance",
             "nexusphp",
+            "ptp",
             "rss",
             "rss-search",
             "torznab",

@@ -1,0 +1,72 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"status\": 0, \"data\": [{\"id\": 9002, \"hash\": \"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\", \"leechers\": 1, \"seeders\": 24, \"name\": \"The Glass Orchard S02E05 1080p WEB-DL DD+ 5.1 H.264-NOONE\", \"times_completed\": 31, \"size\": 9663676416, \"utadded\": 1797121800, \"added\": \"2026-12-13T01:00:00+0000\", \"comments\": 0, \"numfiles\": 1, \"filename\": \"The.Glass.Orchard.S02E05.1080p.WEB-DL.DDP5.1.H.264-NOONE.torrent\", \"freeleech\": \"no\", \"type_category\": 2, \"type_codec\": 1, \"type_medium\": 6, \"type_origin\": 0, \"tvdb\": {\"id\": 900101, \"season\": 2, \"episode\": 5}, \"imdb\": {\"id\": 43, \"year\": 2020}}, {\"id\": 9003, \"hash\": \"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\", \"leechers\": 1, \"seeders\": 24, \"name\": \"The Paper Lighthouse 1080p BluRay DTS x264-NOONE\", \"times_completed\": 31, \"size\": 9663676416, \"utadded\": 1797123600, \"added\": \"2026-12-13T01:00:00+0000\", \"comments\": 0, \"numfiles\": 1, \"filename\": \"The.Paper.Lighthouse.2021.1080p.BluRay.DTS.x264-NOONE.torrent\", \"freeleech\": \"no\", \"type_category\": 1, \"type_codec\": 1, \"type_medium\": 3, \"type_origin\": 0, \"imdb\": {\"id\": 42, \"englishtitle\": \"The Paper Lighthouse\", \"year\": 2021}}, {\"id\": 9001, \"hash\": \"\", \"leechers\": 1, \"seeders\": 0, \"name\": \"The Late Kettle 2026 1080p Blu-ray AVC DTS-HD MA 5.1-NOONE\", \"times_completed\": 31, \"size\": 9663676416, \"utadded\": 1797116400, \"added\": \"2026-12-13T01:00:00+0000\", \"comments\": 0, \"numfiles\": 1, \"filename\": \"LATE_KETTLE.torrent\", \"freeleech\": \"no\", \"type_category\": 1, \"type_codec\": 1, \"type_medium\": 1, \"type_origin\": 0}]}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://hdbits.org/api/torrents"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 9663676416,
+        "category": "1",
+        "ids": {
+          "imdb_id": "tt0000042",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "info_url": "https://hdbits.org/details.php?id=9003",
+        "language": null,
+        "leechers": 1,
+        "link": "https://hdbits.org/download.php?id=9003&passkey=⟦access:passkey:pct⟧",
+        "name": "The.Paper.Lighthouse.2021.1080p.BluRay.DTS.x264-NOONE",
+        "published_at": "2026-12-13T01:00:00Z",
+        "seeders": 24,
+        "site_id": 9003
+      },
+      {
+        "bytes": 9663676416,
+        "category": "2",
+        "ids": {
+          "imdb_id": "tt0000043",
+          "tmdb_id": null,
+          "tvdb_id": 900101
+        },
+        "info_hash": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "info_url": "https://hdbits.org/details.php?id=9002",
+        "language": null,
+        "leechers": 1,
+        "link": "https://hdbits.org/download.php?id=9002&passkey=⟦access:passkey:pct⟧",
+        "name": "The.Glass.Orchard.S02E05.1080p.WEB-DL.DDP5.1.H.264-NOONE",
+        "published_at": "2026-12-13T00:30:00Z",
+        "seeders": 24,
+        "site_id": 9002
+      },
+      {
+        "bytes": 9663676416,
+        "category": "1",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://hdbits.org/details.php?id=9001",
+        "language": null,
+        "leechers": 1,
+        "link": "https://hdbits.org/download.php?id=9001&passkey=⟦access:passkey:pct⟧",
+        "name": "The Late Kettle 2026 1080p Blu-ray AVC DTS-HD MA 5.1-NOONE",
+        "published_at": "2026-12-12T23:00:00Z",
+        "seeders": 0,
+        "site_id": 9001
+      }
+    ],
+    "next": null
+  }
+}

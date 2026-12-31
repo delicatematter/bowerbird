@@ -1,0 +1,103 @@
+# PTP's own API, for films alone. Read from public descriptions of it, not yet from the site.
+#
+#   GET <url>torrents.php?action=advanced&json=noredirect&grouping=0&order_by=timeadded
+#     &order_way=desc&page=1, with searchstr=tt0000042, or searchstr=words and year=2021; the
+#     keys in the headers ApiUser and ApiKey
+#   -> {"TotalResults": "250", "AuthKey": "", "PassKey": "", "Movies": [{"GroupId": "1",
+#       "Title": "", "Year": "2021", "ImdbId": "0000042", "Torrents": [{"Id": 1,
+#       "ReleaseName": "", "Size": "1", "UploadTime": "2026-12-13 01:00:00", ...}]}]}
+#   A page holds 50 films, and `grouping=0` gives each torrent a film of its own.
+#   torrents.php?action=download&id=1 is the torrent file, with the same headers.
+name: PTP
+url: https://passthepopcorn.me/
+# The site's own limit is not public.
+rate_limit: {calls: 120/h, at_once: 3}
+variables:
+  - {name: api_user, label: API User, secret: true, help: "On the site, under your profile's security settings. The site shows it as ApiUser."}
+  - {name: api_key, label: API Key, secret: true, help: "On the site, under your profile's security settings. The site shows it as ApiKey."}
+plain_params: [action, id, torrentid]
+search: [film]
+source: |
+  fn feed_request(feed) {
+      torrents(feed, (), (), ())
+  }
+
+  fn search_request(query) {
+      if query.ids.imdb_id != () {
+          return torrents(query, query.ids.imdb_id, (), query.ids.imdb_id);
+      }
+      let terms = if query.year == () { query.name } else { query.name + " year=" + query.year };
+      torrents(query, query.name, query.year, terms)
+  }
+
+  fn torrents(input, words, year, terms) {
+      let page = input.next ?? 1;
+      #{
+          url: url(input.url, "torrents.php", #{
+              action: "advanced",
+              json: "noredirect",
+              grouping: 0,
+              order_by: "timeadded",
+              order_way: "desc",
+              searchstr: words,
+              year: year,
+              page: page,
+          }),
+          headers: #{ ApiUser: access("api_user"), ApiKey: access("api_key"), Accept: "application/json" },
+          state: page,
+          terms: terms,
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 || response.status == 403 {
+          throw signed_out("the keys were refused");
+      }
+      if response.status >= 300 && response.status < 400 {
+          throw signed_out("the site sent another page: it refused the keys");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      if regex_match(response.headers["content-type"] ?? "", "text/html") {
+          throw site_said("a web page in place of an answer");
+      }
+      let page = response.json();
+      if type_of(page) != "map" || type_of(page.Movies) != "array" {
+          throw changed("no Movies list");
+      }
+      let base = response.url.split("torrents.php")[0];
+      let listings = [];
+      for film in page.Movies {
+          for row in film.Torrents {
+              listings.push(#{
+                  name: row.ReleaseName,
+                  link: url(base, "torrents.php", #{ action: "download", id: row.Id }),
+                  info_url: url(base, "torrents.php", #{ id: film.GroupId, torrentid: row.Id }),
+                  site_id: row.Id,
+                  info_hash: if row.InfoHash == "" { () } else { row.InfoHash },
+                  bytes: number(row.Size),
+                  seeders: number(row.Seeders),
+                  leechers: number(row.Leechers),
+                  published_at: date(row.UploadTime, "%Y-%m-%d %H:%M:%S"),
+                  category: row.Quality,
+                  ids: #{ imdb_id: imdb(film.ImdbId) },
+              });
+          }
+      }
+      listings.sort(|a, b| if a.published_at > b.published_at { -1 } else if a.published_at < b.published_at { 1 } else { 0 });
+      #{ listings: listings, next: if page.Movies.len() >= 50 { response.state + 1 } }
+  }
+
+  // The site keeps an IMDb id without its tt: 0000111 is tt0000111.
+  fn imdb(id) {
+      let id = number(id);
+      if id == () || id == 0 {
+          return ();
+      }
+      let digits = "" + id;
+      while digits.len() < 7 {
+          digits = "0" + digits;
+      }
+      "tt" + digits
+  }

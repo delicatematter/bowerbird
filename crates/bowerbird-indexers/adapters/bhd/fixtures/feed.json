@@ -1,0 +1,72 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"status_code\": 1, \"page\": 1, \"results\": [{\"id\": 7003, \"name\": \"The Paper Lighthouse 2021 2160p UHD Blu-ray Remux HEVC DV TrueHD 7.1 Atmos-NOONE\", \"folder_name\": \"The.Paper.Lighthouse.2021.2160p.UHD.Blu-ray.Remux.HEVC.DV.TrueHD.7.1.Atmos-NOONE\", \"info_hash\": \"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\", \"size\": 9663676416, \"uploaded_by\": \"Anonymous\", \"category\": \"Movies\", \"type\": \"UHD Remux\", \"seeders\": 24, \"leechers\": 1, \"times_completed\": 31, \"imdb_id\": \"tt0000042\", \"tmdb_id\": \"movie/900001\", \"bhd_rating\": 0, \"tv_pack\": 0, \"freeleech\": 0, \"bumped_at\": \"2026-12-13 02:00:00\", \"created_at\": \"2026-12-13 01:00:00\", \"url\": \"https://beyond-hd.me/torrents/made-up.7003\", \"download_url\": null}, {\"id\": 7002, \"name\": \"The Glass Orchard S02 1080p WEB-DL DD+5.1 H.264-NOONE\", \"folder_name\": \"The.Glass.Orchard.S02.1080p.WEB-DL.DD+5.1.H.264-NOONE\", \"info_hash\": \"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\", \"size\": 9663676416, \"uploaded_by\": \"Anonymous\", \"category\": \"TV\", \"type\": \"1080p\", \"seeders\": 24, \"leechers\": 1, \"times_completed\": 31, \"imdb_id\": \"tt0000043\", \"tmdb_id\": \"tv/900002\", \"bhd_rating\": 0, \"tv_pack\": 1, \"freeleech\": 0, \"bumped_at\": \"2026-12-13 02:00:00\", \"created_at\": \"2026-12-13 00:30:00\", \"url\": \"https://beyond-hd.me/torrents/made-up.7002\", \"download_url\": null}, {\"id\": 7001, \"name\": \"The Late Kettle 2026 720p WEB-DL H.264-NOONE\", \"folder_name\": \"The.Late.Kettle.2026.720p.WEB-DL.H.264-NOONE\", \"info_hash\": \"\", \"size\": 9663676416, \"uploaded_by\": \"Anonymous\", \"category\": \"Movies\", \"type\": \"720p\", \"seeders\": 0, \"leechers\": 1, \"times_completed\": 31, \"imdb_id\": null, \"tmdb_id\": null, \"bhd_rating\": 0, \"tv_pack\": 0, \"freeleech\": 0, \"bumped_at\": \"2026-12-13 02:00:00\", \"created_at\": \"2026-12-12 23:00:00\", \"url\": \"https://beyond-hd.me/torrents/made-up.7001\", \"download_url\": null}], \"total_pages\": 3, \"total_results\": 250, \"success\": true}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 1,
+    "status": 200,
+    "url": "https://beyond-hd.me/api/torrents/⟦access:api_key⟧"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 9663676416,
+        "category": "Movies",
+        "ids": {
+          "imdb_id": "tt0000042",
+          "tmdb_id": 900001,
+          "tvdb_id": null
+        },
+        "info_hash": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "info_url": "https://beyond-hd.me/torrents/made-up.7003",
+        "language": null,
+        "leechers": 1,
+        "link": "https://beyond-hd.me/torrent/download/auto.7003.⟦access:rss_key⟧",
+        "name": "The Paper Lighthouse 2021 2160p UHD Blu-ray Remux HEVC DV TrueHD 7.1 Atmos-NOONE",
+        "published_at": "2026-12-13T01:00:00Z",
+        "seeders": 24,
+        "site_id": 7003
+      },
+      {
+        "bytes": 9663676416,
+        "category": "TV",
+        "ids": {
+          "imdb_id": "tt0000043",
+          "tmdb_id": 900002,
+          "tvdb_id": null
+        },
+        "info_hash": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "info_url": "https://beyond-hd.me/torrents/made-up.7002",
+        "language": null,
+        "leechers": 1,
+        "link": "https://beyond-hd.me/torrent/download/auto.7002.⟦access:rss_key⟧",
+        "name": "The Glass Orchard S02 1080p WEB-DL DD+5.1 H.264-NOONE",
+        "published_at": "2026-12-13T00:30:00Z",
+        "seeders": 24,
+        "site_id": 7002
+      },
+      {
+        "bytes": 9663676416,
+        "category": "Movies",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://beyond-hd.me/torrents/made-up.7001",
+        "language": null,
+        "leechers": 1,
+        "link": "https://beyond-hd.me/torrent/download/auto.7001.⟦access:rss_key⟧",
+        "name": "The Late Kettle 2026 720p WEB-DL H.264-NOONE",
+        "published_at": "2026-12-12T23:00:00Z",
+        "seeders": 0,
+        "site_id": 7001
+      }
+    ],
+    "next": 2
+  }
+}

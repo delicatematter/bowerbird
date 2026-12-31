@@ -1,0 +1,72 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"TotalResults\": \"3\", \"Movies\": [{\"GroupId\": \"901\", \"Title\": \"The Paper Lighthouse\", \"Year\": \"2021\", \"Cover\": \"\", \"Tags\": [\"drama\"], \"Torrents\": [{\"Id\": 8003, \"Quality\": \"High Definition\", \"Source\": \"Blu-ray\", \"Container\": \"MKV\", \"Codec\": \"x264\", \"Resolution\": \"1080p\", \"Scene\": false, \"GoldenPopcorn\": false, \"Checked\": true, \"Size\": \"9663676416\", \"Seeders\": \"24\", \"Leechers\": \"1\", \"Snatched\": \"31\", \"UploadTime\": \"2026-12-13 01:00:00\", \"ReleaseName\": \"The.Paper.Lighthouse.2021.1080p.BluRay.x264-NOONE\", \"ReleaseGroup\": \"NOONE\", \"InfoHash\": \"A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1\"}], \"ImdbId\": \"0000042\"}, {\"GroupId\": \"902\", \"Title\": \"The Late Kettle\", \"Year\": \"2026\", \"Cover\": \"\", \"Tags\": [\"drama\"], \"Torrents\": [{\"Id\": 8001, \"Quality\": \"High Definition\", \"Source\": \"Blu-ray\", \"Container\": \"MKV\", \"Codec\": \"x264\", \"Resolution\": \"1080p\", \"Scene\": false, \"GoldenPopcorn\": false, \"Checked\": true, \"Size\": \"9663676416\", \"Seeders\": \"0\", \"Leechers\": \"1\", \"Snatched\": \"31\", \"UploadTime\": \"2026-12-12 23:00:00\", \"ReleaseName\": \"The.Late.Kettle.2026.720p.WEB-DL.H.264-NOONE\", \"ReleaseGroup\": \"NOONE\", \"InfoHash\": \"\"}]}, {\"GroupId\": \"903\", \"Title\": \"Harbor &amp; Clock\", \"Year\": \"1961\", \"Cover\": \"\", \"Tags\": [\"drama\"], \"Torrents\": [{\"Id\": 8002, \"Quality\": \"Standard Definition\", \"Source\": \"Blu-ray\", \"Container\": \"MKV\", \"Codec\": \"x264\", \"Resolution\": \"1080p\", \"Scene\": false, \"GoldenPopcorn\": false, \"Checked\": true, \"Size\": \"9663676416\", \"Seeders\": \"24\", \"Leechers\": \"1\", \"Snatched\": \"31\", \"UploadTime\": \"2026-12-13 00:30:00\", \"ReleaseName\": \"Harbor and Clock 1961 DVD9 NTSC-NOONE\", \"ReleaseGroup\": \"NOONE\", \"InfoHash\": \"B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2\"}], \"ImdbId\": \"90000001\"}]}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 1,
+    "status": 200,
+    "url": "https://passthepopcorn.me/torrents.php?action=advanced&json=noredirect&grouping=0&order_by=timeadded&order_way=desc&page=1"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 9663676416,
+        "category": "High Definition",
+        "ids": {
+          "imdb_id": "tt0000042",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": "A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1",
+        "info_url": "https://passthepopcorn.me/torrents.php?id=901&torrentid=8003",
+        "language": null,
+        "leechers": 1,
+        "link": "https://passthepopcorn.me/torrents.php?action=download&id=8003",
+        "name": "The.Paper.Lighthouse.2021.1080p.BluRay.x264-NOONE",
+        "published_at": "2026-12-13T01:00:00Z",
+        "seeders": 24,
+        "site_id": 8003
+      },
+      {
+        "bytes": 9663676416,
+        "category": "Standard Definition",
+        "ids": {
+          "imdb_id": "tt90000001",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": "B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2",
+        "info_url": "https://passthepopcorn.me/torrents.php?id=903&torrentid=8002",
+        "language": null,
+        "leechers": 1,
+        "link": "https://passthepopcorn.me/torrents.php?action=download&id=8002",
+        "name": "Harbor and Clock 1961 DVD9 NTSC-NOONE",
+        "published_at": "2026-12-13T00:30:00Z",
+        "seeders": 24,
+        "site_id": 8002
+      },
+      {
+        "bytes": 9663676416,
+        "category": "High Definition",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://passthepopcorn.me/torrents.php?id=902&torrentid=8001",
+        "language": null,
+        "leechers": 1,
+        "link": "https://passthepopcorn.me/torrents.php?action=download&id=8001",
+        "name": "The.Late.Kettle.2026.720p.WEB-DL.H.264-NOONE",
+        "published_at": "2026-12-12T23:00:00Z",
+        "seeders": 0,
+        "site_id": 8001
+      }
+    ],
+    "next": null
+  }
+}

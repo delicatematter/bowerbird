@@ -1,0 +1,50 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"Results\": 60, \"Matches\": 1, \"Pagination\": {\"Current\": 1, \"Max\": 1, \"Limit\": {\"Min\": 5, \"Coerced\": 25, \"Max\": 50}}, \"Groups\": [{\"ID\": 301, \"CategoryName\": \"TV Series\", \"FullName\": \"Hollow Lantern - TV Series [2026]\", \"GroupName\": \"TV Series\", \"SeriesID\": \"61\", \"SeriesName\": \"Hollow Lantern\", \"Year\": \"2026\", \"SynonymnsV2\": {\"Japanese\": \"\", \"Romaji\": \"Hollow Lantern\", \"Alternative\": \"\"}, \"Links\": [], \"EpCount\": 12, \"Ongoing\": true, \"Torrents\": [{\"ID\": 4006, \"EditionData\": {\"EditionTitle\": \"\"}, \"RawDownMultiplier\": 1, \"RawUpMultiplier\": 1, \"Link\": \"https://animebytes.tv/torrent/4006/download/⟦access:passkey⟧\", \"Property\": \"Web | MKV | h264 | 1080p | AAC 2.0 | Softsubs (Group)\", \"Snatched\": 31, \"Seeders\": 24, \"Leechers\": 1, \"Status\": 0, \"Size\": 1073741824, \"FileCount\": 1, \"FileList\": [{\"filename\": \"[Group] Hollow Lantern - 14 (1080p) [ABCD1234].mkv\", \"size\": 1073741824}], \"UploadTime\": \"2026-12-13 01:00:00\"}, {\"ID\": 4001, \"EditionData\": {\"EditionTitle\": \"\"}, \"RawDownMultiplier\": 1, \"RawUpMultiplier\": 1, \"Link\": \"https://animebytes.tv/torrent/4001/download/⟦access:passkey⟧\", \"Property\": \"Blu-ray | MKV | h265 10-bit | 1080p | FLAC 2.0 | Dual Audio | Softsubs (Group)\", \"Snatched\": 31, \"Seeders\": 24, \"Leechers\": 1, \"Status\": 0, \"Size\": 12992277070, \"FileCount\": 14, \"FileList\": [{\"filename\": \"[Group] Hollow Lantern - 01 (BD 1080p) [A1B2C301].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 02 (BD 1080p) [A1B2C302].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 03 (BD 1080p) [A1B2C303].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 04 (BD 1080p) [A1B2C304].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 05 (BD 1080p) [A1B2C305].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 06 (BD 1080p) [A1B2C306].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 07 (BD 1080p) [A1B2C307].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 08 (BD 1080p) [A1B2C308].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 09 (BD 1080p) [A1B2C309].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 10 (BD 1080p) [A1B2C30A].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 11 (BD 1080p) [A1B2C30B].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - 12 (BD 1080p) [A1B2C30C].mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Hollow Lantern - NCOP (BD 1080p) [0A0B0C0D].mkv\", \"size\": 107374182}, {\"filename\": \"Fonts/Lantern.ttf\", \"size\": 1000}], \"UploadTime\": \"2026-06-01 10:00:00\"}]}]}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": {
+      "feed": false,
+      "older": [],
+      "page": 1
+    },
+    "status": 200,
+    "url": "https://animebytes.tv/scrape.php?anime%5Btv_series%5D=1&hentai=0&limit=25&page=1&searchstr=Hollow%20Lantern&sort=grouptime&torrent_pass=⟦access:passkey:pct⟧&type=anime&username=⟦access:username:pct⟧&way=desc"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 1073741824,
+        "category": "TV Series",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://animebytes.tv/torrents.php?id=301&torrentid=4006",
+        "language": null,
+        "leechers": 1,
+        "link": "https://animebytes.tv/torrent/4006/download/⟦access:passkey⟧",
+        "name": "[Group] Hollow Lantern - 14 (1080p) [ABCD1234] [WEB]",
+        "published_at": "2026-12-13T01:00:00Z",
+        "seeders": 24,
+        "site_id": 4006
+      },
+      {
+        "bytes": 12992277070,
+        "category": "TV Series",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://animebytes.tv/torrents.php?id=301&torrentid=4001",
+        "language": null,
+        "leechers": 1,
+        "link": "https://animebytes.tv/torrent/4001/download/⟦access:passkey⟧",
+        "name": "[Group] Hollow Lantern - 01-12 (BD 1080p) [Dual Audio]",
+        "published_at": "2026-06-01T10:00:00Z",
+        "seeders": 24,
+        "site_id": 4001
+      }
+    ],
+    "next": null
+  }
+}

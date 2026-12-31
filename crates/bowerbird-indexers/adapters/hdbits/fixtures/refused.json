@@ -1,0 +1,15 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"status\": 7, \"message\": \"Invalid parameter\"}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://hdbits.org/api/torrents"
+  },
+  "yields": {
+    "failure": "site_said"
+  }
+}

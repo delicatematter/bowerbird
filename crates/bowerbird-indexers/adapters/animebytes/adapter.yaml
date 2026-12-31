@@ -1,0 +1,230 @@
+# AnimeBytes' own API, for anime. Read from public descriptions of it, not yet from the site.
+#
+#   GET <url>scrape.php?torrent_pass=<passkey>&username=<username>&type=anime&search_type=title
+#     &searchstr=words&sort=grouptime&way=desc&hentai=0&limit=25&page=1
+#   -> {"Results": 1, "Matches": 1, "Pagination": {"Current": 1, "Max": 1}, "Groups": [
+#       {"ID": 1, "CategoryName": "TV Series", "SeriesName": "", "Year": "2021", "Torrents": [
+#        {"ID": 1, "Property": "Web | MKV | h264 | 1080p | AAC 2.0 | Softsubs (Group)", "Size": 1,
+#         "Link": "<url>torrent/1/download/<passkey>", "UploadTime": "2026-12-13 01:00:00",
+#         "FileList": [{"filename": "", "size": 1}]}]}]}
+#   A page counts groups, and each comes with every torrent it has. searchstr is a title, so an
+#   episode beside it finds nothing.
+name: AnimeBytes
+url: https://animebytes.tv/
+# The site's own limit is not public.
+rate_limit: {calls: 60/h, at_once: 3}
+variables:
+  - {name: username, label: User Name, secret: true, help: "The name you sign in to the site with."}
+  - {name: passkey, label: Passkey, secret: true, help: "On the site, in your profile's settings."}
+plain_params: [id, torrentid]
+search: [film, show]
+source: |
+  fn feed_request(feed) {
+      ask(feed, "", ["tv_series", "tv_special", "ova", "ona", "dvd_special", "bd_special", "movie"], true)
+  }
+
+  fn search_request(query) {
+      let kinds = if query.kind == "film" { ["movie"] } else { ["tv_series", "tv_special", "ova", "ona", "dvd_special", "bd_special"] };
+      ask(query, query.name, kinds, false)
+  }
+
+  fn ask(input, words, kinds, feed) {
+      let next = input.next ?? #{ page: 1, older: [] };
+      let params = #{
+          torrent_pass: access("passkey"),
+          username: access("username"),
+          type: "anime",
+          search_type: "title",
+          searchstr: words,
+          sort: "grouptime",
+          way: "desc",
+          hentai: 0,
+          limit: 25,
+          page: next.page,
+      };
+      for kind in kinds {
+          params["anime[" + kind + "]"] = 1;
+      }
+      #{
+          url: url(input.url, "scrape.php", params),
+          headers: #{ Accept: "application/json" },
+          state: #{ page: next.page, feed: feed, older: next.older },
+          terms: words,
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 || response.status == 403 {
+          throw signed_out("the user name or passkey was refused");
+      }
+      if response.status >= 300 && response.status < 400 {
+          throw signed_out("the site sent another page: it refused the user name or passkey");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      if regex_match(response.headers["content-type"] ?? "", "text/html") {
+          throw site_said("a web page in place of an answer");
+      }
+      let page = response.json();
+      if type_of(page) != "map" {
+          throw changed("not an answer of the API");
+      }
+      if page.error != () {
+          let why = "" + page.error;
+          if regex_match(why, "(?i)passkey|torrent_pass|user ?name|unauthori[sz]ed|authenticat") {
+              throw signed_out(why);
+          }
+          throw site_said(why);
+      }
+      // With nothing found, `Groups` may be missing.
+      let groups = page.Groups ?? if number(page.Results) == 0 { [] };
+      if type_of(groups) != "array" {
+          throw changed("no Groups list");
+      }
+      let base = response.url.split("scrape.php")[0];
+      let state = response.state;
+      let listings = state.older;
+      // The newest torrent of the page's last group: no later page has a newer one.
+      let reached = ();
+      for group in groups {
+          let newest = ();
+          for row in group.Torrents {
+              if !("FileList" in row) {
+                  throw changed("a torrent without FileList");
+              }
+              let at = date(row.UploadTime, "%Y-%m-%d %H:%M:%S");
+              if newest == () || at > newest {
+                  newest = at;
+              }
+              let name = release_name(group, row);
+              if name == () {
+                  continue;
+              }
+              listings.push(#{
+                  name: name,
+                  link: row.Link,
+                  info_url: url(base, "torrents.php", #{ id: group.ID, torrentid: row.ID }),
+                  site_id: row.ID,
+                  bytes: number(row.Size),
+                  seeders: number(row.Seeders),
+                  leechers: number(row.Leechers),
+                  published_at: at,
+                  category: group.CategoryName,
+              });
+          }
+          if newest != () && (reached == () || newest < reached) {
+              reached = newest;
+          }
+      }
+      let pages = page.Pagination;
+      let more = groups.len() > 0 && type_of(pages) == "map" && pages.Current < pages.Max;
+      let older = [];
+      if state.feed {
+          listings.sort(|a, b| if a.published_at > b.published_at { -1 } else if a.published_at < b.published_at { 1 } else { 0 });
+          // A group brings its old torrents along. A poll that met one would take it for the last
+          // Release seen and miss the pages below, so they wait for the page they belong to.
+          if more && reached != () {
+              older = listings.filter(|it| it.published_at < reached);
+              listings = listings.filter(|it| it.published_at >= reached);
+          }
+      }
+      #{ listings: listings, next: if more { #{ page: state.page + 1, older: older } } }
+  }
+
+  // The site gives no Release name, but its files have theirs. What they leave out follows from
+  // the site's own fields. A pack whose files are not one run of episodes is left out: nothing
+  // says what it holds.
+  fn release_name(group, row) {
+      let film = group.CategoryName == "Movie";
+      let videos = [];
+      let largest = ();
+      for file in row.FileList {
+          let found = regex_captures(file.filename, "(?i)([^/]+)[.](?:mkv|mp4|avi|ogm|wmv)$");
+          if found != () {
+              videos.push(found[1]);
+              if largest == () || file.size > largest.size {
+                  largest = #{ size: file.size, name: found[1] };
+              }
+          }
+      }
+      let name = if videos.len() == 0 {
+          return ();
+      } else if film || videos.len() == 1 {
+          largest.name
+      } else {
+          pack_name(videos)
+      };
+      if name == () {
+          return ();
+      }
+      let add = [];
+      if film && !regex_match(name, "\\b(?:19|20)[0-9]{2}\\b") {
+          add.push(group.Year);
+      }
+      for field in row.Property.split("|") {
+          field.trim();
+          let source = switch field {
+              "Blu-ray" => "BluRay",
+              "Web" => "WEB",
+              "DVD" | "HDTV" => field,
+              _ => (),
+          };
+          if source != () && !regex_match(name, "(?i)\\b(?:BD|BD-?Rip|Blu-?ray|WEB|WEB-?DL|WEB-?Rip|DVD|DVD-?Rip|HDTV)\\b") {
+              add.push(source);
+          } else if regex_match(field, "^[0-9]{3,4}[pi]$") && !regex_match(name, "(?i)[0-9]{3,4}[pi]\\b|[0-9]{3,4}x[0-9]{3,4}") {
+              add.push(field);
+          } else if field == "Dual Audio" && !regex_match(name, "(?i)dual.?audio") {
+              add.push(field);
+          }
+      }
+      for field in add {
+          if field != () && field != "" {
+              name += " [" + field + "]";
+          }
+      }
+      name
+  }
+
+  // `Show - 01-12 (1080p)` or `Show.S01E01-E12.1080p`, from files named one episode each.
+  // Openings, extras and other files without a number count for nothing.
+  fn pack_name(videos) {
+      let head = ();
+      let rest = "";
+      let numbers = #{};
+      let first = ();
+      let last = ();
+      for video in videos {
+          let found = regex_captures(video, "(?i)^(.*?\\bS[0-9]{1,2}E)([0-9]{1,3})(?:v[0-9])?\\b(.*)$")
+              ?? regex_captures(video, "^(.*? - )([0-9]{1,3})(?:v[0-9])?((?:[ \\[(].*)?)$");
+          if found == () {
+              continue;
+          }
+          if head == () {
+              head = found[1];
+              rest = found[3];
+          } else if found[1] != head {
+              return ();
+          }
+          let episode = number(found[2]);
+          numbers["" + episode] = found[2];
+          if first == () || episode < first {
+              first = episode;
+          }
+          if last == () || episode > last {
+              last = episode;
+          }
+      }
+      if head == () || first == last || numbers.len() != last - first + 1 {
+          return ();
+      }
+      let name = head + numbers["" + first] + if head.ends_with(" ") { "-" } else { "-E" } + numbers["" + last];
+      // The first file's own title and checksum do not name the pack.
+      let tags = regex_captures(rest, "([ .]?(?:[\\[(]|\\b[0-9]{3,4}[pi]\\b).*)$");
+      if tags == () {
+          return name;
+      }
+      let tags = tags[1];
+      let sum = regex_captures(tags, "^(.*?) ?\\[[0-9A-Fa-f]{8}\\](.*)$");
+      name + if sum == () { tags } else { sum[1] + sum[2] }
+  }

@@ -1,0 +1,60 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"items\": [{\"rls_name\": \"The.Late.Kettle.2026.12.11.720p.WEB-DL.H.264-NOONE\", \"group_name\": \"\", \"group_id\": 701, \"torrent_id\": 5001, \"cat\": \"Episode\", \"tags\": [\"1080p\"], \"size\": 3221225472, \"seed\": \"0\", \"leech\": 1, \"snatch\": 31, \"rls_utc\": \"2026-12-12 23:00:00\", \"download\": \"https://nebulance.io/torrents.php?action=download&id=5001&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧\"}, {\"rls_name\": \"The.Glass.Orchard.S02E05.1080p.WEB-DL.DDP5.1.H.264-NOONE\", \"group_name\": \"\", \"group_id\": 701, \"torrent_id\": 5003, \"cat\": \"Episode\", \"tags\": [\"1080p\"], \"size\": 3221225472, \"seed\": 24, \"leech\": 1, \"snatch\": 31, \"rls_utc\": \"2026-12-13 01:00:00\", \"download\": \"https://nebulance.io/torrents.php?action=download&id=5003&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧\"}, {\"rls_name\": \"The.Glass.Orchard.S01.1080p.WEB-DL.DDP5.1.H.264-NOONE\", \"group_name\": \"\", \"group_id\": 701, \"torrent_id\": 5002, \"cat\": \"Season\", \"tags\": [\"1080p\"], \"size\": 3221225472, \"seed\": 24, \"leech\": 1, \"snatch\": 31, \"rls_utc\": \"2026-12-13T00:30:00Z\", \"download\": \"/torrents.php?action=download&id=5002&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧\"}]}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://nebulance.io/api.php?action=search&age=%3E0&api_key=⟦access:api_key:pct⟧&per_page=100"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 3221225472,
+        "category": "Episode",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://nebulance.io/torrents.php?id=701&torrentid=5003",
+        "language": null,
+        "leechers": 1,
+        "link": "https://nebulance.io/torrents.php?action=download&id=5003&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧",
+        "name": "The.Glass.Orchard.S02E05.1080p.WEB-DL.DDP5.1.H.264-NOONE",
+        "published_at": "2026-12-13T01:00:00Z",
+        "seeders": 24,
+        "site_id": 5003
+      },
+      {
+        "bytes": 3221225472,
+        "category": "Season",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://nebulance.io/torrents.php?id=701&torrentid=5002",
+        "language": null,
+        "leechers": 1,
+        "link": "https://nebulance.io/torrents.php?action=download&id=5002&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧",
+        "name": "The.Glass.Orchard.S01.1080p.WEB-DL.DDP5.1.H.264-NOONE",
+        "published_at": "2026-12-13T00:30:00Z",
+        "seeders": 24,
+        "site_id": 5002
+      },
+      {
+        "bytes": 3221225472,
+        "category": "Episode",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://nebulance.io/torrents.php?id=701&torrentid=5001",
+        "language": null,
+        "leechers": 1,
+        "link": "https://nebulance.io/torrents.php?action=download&id=5001&authkey=⟦access:authkey⟧&torrent_pass=⟦access:torrent_pass⟧",
+        "name": "The.Late.Kettle.2026.12.11.720p.WEB-DL.H.264-NOONE",
+        "published_at": "2026-12-12T23:00:00Z",
+        "seeders": 0,
+        "site_id": 5001
+      }
+    ],
+    "next": null
+  }
+}

@@ -59,7 +59,7 @@ A tool that fails answers `kind`, `message` and often `hint`. Read the hint firs
 
 ## Step 1. Does an adapter already fit?
 
-Call `adapter_list`. Look at each adapter's `name`, `url` and `variables`. A fresh Bowerbird has six general ones, Torznab, UNIT3D, NexusPHP, Arcadia, RSS Feed and RSS Feed with Search, and each serves every site of its kind. It also has [BTN](#btn). If one for this very site is there, use it and go to [step 4](#step-4-save-it).
+Call `adapter_list`. Look at each adapter's `name`, `url` and `variables`. A fresh Bowerbird has six general ones, Torznab, UNIT3D, NexusPHP, Arcadia, RSS Feed and RSS Feed with Search, and each serves every site of its kind. It also has one each for [AnimeBytes](#animebytes), [BHD](#bhd), [BTN](#btn), [HDBits](#hdbits), [Nebulance](#nebulance) and [PTP](#ptp). If one for this very site is there, use it and go to [step 4](#step-4-save-it).
 
 ### Recognize the kind
 
@@ -111,9 +111,31 @@ UNIT3D and NexusPHP number their categories per site. If a test finds films but 
 
 `"adapter": "arcadia"`, with `api_key` in the same way. The person makes the key in their user settings on the site, with the Torrents scope. `url` is the site's address, without `/api`.
 
+#### AnimeBytes
+
+`"adapter": "animebytes"`, with `username` and `passkey` in the same way: both are secrets. `url` is `https://animebytes.tv/`.
+
+#### BHD
+
+`"adapter": "bhd"`, with `api_key` and `rss_key` in the same way. Both are in the profile's security settings on the site. `url` is `https://beyond-hd.me/`.
+
 #### BTN
 
 `"adapter": "btn"`, with `api_key` in the same way. `url` is `https://api.broadcasthe.net/`. It has shows only, so a `query` for a film is refused.
+
+#### HDBits
+
+`"adapter": "hdbits"`, with `username` and `passkey` in the same way: both are secrets. `url` is `https://hdbits.org/`.
+
+#### Nebulance
+
+`"adapter": "nebulance"`, with `api_key` in the same way. `url` is `https://nebulance.io/`. It has shows only, so a `query` for a film is refused.
+
+#### PTP
+
+`"adapter": "ptp"`, with `api_user` and `api_key` in the same way. Both are in the profile's security settings on the site. `url` is `https://passthepopcorn.me/`. It has films only, so a `query` for a show is refused.
+
+The adapters for AnimeBytes, BHD, HDBits, Nebulance and PTP are written from what is public about each site's API, and have not run against the site yet. If a test fails or gives odd names, sizes or dates, read `indexer_response`, fix the adapter, and please [report it](CONTRIBUTING.md).
 
 #### RSS Feed
 

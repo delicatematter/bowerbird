@@ -1,0 +1,17 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"items\": []}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://nebulance.io/api.php?action=search&age=%3E0&api_key=⟦access:api_key:pct⟧&per_page=100&release=Junbip"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [],
+    "next": null
+  }
+}

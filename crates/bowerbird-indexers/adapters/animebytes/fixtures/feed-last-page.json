@@ -1,0 +1,76 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"Results\": 60, \"Matches\": 1, \"Pagination\": {\"Current\": 2, \"Max\": 2, \"Limit\": {\"Min\": 5, \"Coerced\": 25, \"Max\": 50}}, \"Groups\": [{\"ID\": 303, \"CategoryName\": \"ONA\", \"FullName\": \"Tin Sparrow - ONA [2025]\", \"GroupName\": \"ONA\", \"SeriesID\": \"61\", \"SeriesName\": \"Tin Sparrow\", \"Year\": \"2025\", \"SynonymnsV2\": {\"Japanese\": \"\", \"Romaji\": \"Tin Sparrow\", \"Alternative\": \"\"}, \"Links\": [], \"EpCount\": 12, \"Ongoing\": true, \"Torrents\": [{\"ID\": 4004, \"EditionData\": {\"EditionTitle\": \"\"}, \"RawDownMultiplier\": 1, \"RawUpMultiplier\": 1, \"Link\": \"https://animebytes.tv/torrent/4004/download/⟦access:passkey⟧\", \"Property\": \"Web | MKV | h264 | 720p | AAC 2.0 | Softsubs (Group)\", \"Snatched\": 31, \"Seeders\": 24, \"Leechers\": 1, \"Status\": 0, \"Size\": 1073741824, \"FileCount\": 1, \"FileList\": [{\"filename\": \"Tin.Sparrow.S01E03.mkv\", \"size\": 1073741824}], \"UploadTime\": \"2026-12-11 23:00:00\"}, {\"ID\": 3003, \"EditionData\": {\"EditionTitle\": \"\"}, \"RawDownMultiplier\": 1, \"RawUpMultiplier\": 1, \"Link\": \"https://animebytes.tv/torrent/3003/download/⟦access:passkey⟧\", \"Property\": \"Web | MKV | h264 | 1080p | AAC 2.0 | Softsubs (Group)\", \"Snatched\": 31, \"Seeders\": 24, \"Leechers\": 1, \"Status\": 0, \"Size\": 3221225472, \"FileCount\": 3, \"FileList\": [{\"filename\": \"Tin.Sparrow.S01E01.Part.1.1080p.WEB-DL.AAC2.0.H.264-NOONE.mkv\", \"size\": 1073741824}, {\"filename\": \"Tin.Sparrow.S01E02.Part.2.1080p.WEB-DL.AAC2.0.H.264-NOONE.mkv\", \"size\": 1073741824}, {\"filename\": \"Tin.Sparrow.S01E03.Part.3.1080p.WEB-DL.AAC2.0.H.264-NOONE.mkv\", \"size\": 1073741824}], \"UploadTime\": \"2026-05-01 10:00:00\"}, {\"ID\": 3002, \"EditionData\": {\"EditionTitle\": \"\"}, \"RawDownMultiplier\": 1, \"RawUpMultiplier\": 1, \"Link\": \"https://animebytes.tv/torrent/3002/download/⟦access:passkey⟧\", \"Property\": \"Web | MKV | h264 | 1080p | AAC 2.0 | Softsubs (Group)\", \"Snatched\": 31, \"Seeders\": 24, \"Leechers\": 1, \"Status\": 0, \"Size\": 3221225472, \"FileCount\": 3, \"FileList\": [{\"filename\": \"[Group] Tin Sparrow - 01 (1080p).mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Tin Sparrow - 02 (1080p).mkv\", \"size\": 1073741824}, {\"filename\": \"[Group] Tin Sparrow - 05 (1080p).mkv\", \"size\": 1073741824}], \"UploadTime\": \"2026-04-01 10:00:00\"}, {\"ID\": 3001, \"EditionData\": {\"EditionTitle\": \"\"}, \"RawDownMultiplier\": 1, \"RawUpMultiplier\": 1, \"Link\": \"https://animebytes.tv/torrent/3001/download/⟦access:passkey⟧\", \"Property\": \"Blu-ray | M2TS | h264 | 1080p | FLAC 2.0 | RAW\", \"Snatched\": 31, \"Seeders\": 24, \"Leechers\": 1, \"Status\": 0, \"Size\": 1073741824, \"FileCount\": 1, \"FileList\": [{\"filename\": \"BDMV/STREAM/00001.m2ts\", \"size\": 1073741824}], \"UploadTime\": \"2026-03-01 10:00:00\"}]}]}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": {
+      "feed": true,
+      "older": [
+        {
+          "bytes": 12992277070,
+          "category": "TV Series",
+          "info_url": "https://animebytes.tv/torrents.php?id=301&torrentid=4001",
+          "leechers": 1,
+          "link": "https://animebytes.tv/torrent/4001/download/⟦access:passkey⟧",
+          "name": "[Group] Hollow Lantern - 01-12 (BD 1080p) [Dual Audio]",
+          "published_at": "2026-06-01T10:00:00Z",
+          "seeders": 24,
+          "site_id": 4001
+        }
+      ],
+      "page": 2
+    },
+    "status": 200,
+    "url": "https://animebytes.tv/scrape.php?anime%5Btv_series%5D=1&hentai=0&limit=25&page=2&searchstr=&sort=grouptime&torrent_pass=⟦access:passkey:pct⟧&type=anime&username=⟦access:username:pct⟧&way=desc"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 1073741824,
+        "category": "ONA",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://animebytes.tv/torrents.php?id=303&torrentid=4004",
+        "language": null,
+        "leechers": 1,
+        "link": "https://animebytes.tv/torrent/4004/download/⟦access:passkey⟧",
+        "name": "Tin.Sparrow.S01E03 [WEB] [720p]",
+        "published_at": "2026-12-11T23:00:00Z",
+        "seeders": 24,
+        "site_id": 4004
+      },
+      {
+        "bytes": 12992277070,
+        "category": "TV Series",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://animebytes.tv/torrents.php?id=301&torrentid=4001",
+        "language": null,
+        "leechers": 1,
+        "link": "https://animebytes.tv/torrent/4001/download/⟦access:passkey⟧",
+        "name": "[Group] Hollow Lantern - 01-12 (BD 1080p) [Dual Audio]",
+        "published_at": "2026-06-01T10:00:00Z",
+        "seeders": 24,
+        "site_id": 4001
+      },
+      {
+        "bytes": 3221225472,
+        "category": "ONA",
+        "ids": null,
+        "info_hash": null,
+        "info_url": "https://animebytes.tv/torrents.php?id=303&torrentid=3003",
+        "language": null,
+        "leechers": 1,
+        "link": "https://animebytes.tv/torrent/3003/download/⟦access:passkey⟧",
+        "name": "Tin.Sparrow.S01E01-E03.1080p.WEB-DL.AAC2.0.H.264-NOONE",
+        "published_at": "2026-05-01T10:00:00Z",
+        "seeders": 24,
+        "site_id": 3003
+      }
+    ],
+    "next": null
+  }
+}

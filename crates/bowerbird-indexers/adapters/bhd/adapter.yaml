@@ -1,0 +1,104 @@
+# BHD's own API, for films and shows. Read from public descriptions of it, not yet from the site.
+#
+#   POST <url>api/torrents/<api_key>  {"action": "search", "sort": "created_at", "order": "desc",
+#                                      "page": 1, "imdb_id": "tt0000042" or "search": "words"}
+#   -> {"status_code": 1, "success": true, "page": 1, "total_pages": 3, "total_results": 250,
+#       "results": [{"id": 1, "name": "", "created_at": "2026-12-13 01:00:00", ...}]}
+#      or {"status_code": 0, "success": false, "status_message": "why"}
+#   No filter gives a season or an episode, so a show is searched by its name and S02E05.
+#   The torrent file is at <url>torrent/download/auto.<id>.<rss_key>.
+name: BHD
+url: https://beyond-hd.me/
+# The site's own limit is not public.
+rate_limit: {calls: 120/h, at_once: 3}
+variables:
+  - {name: api_key, label: API Key, secret: true, help: "On the site, under your profile's security settings."}
+  - {name: rss_key, label: RSS Key, secret: true, help: "On the site, under your profile's security settings. The site puts it in its links."}
+search: [film, show]
+source: |
+  fn feed_request(feed) {
+      torrents(feed, #{}, ())
+  }
+
+  fn search_request(query) {
+      let tag = episode_tag(query);
+      if query.kind == "film" && query.ids.imdb_id != () {
+          return torrents(query, #{ imdb_id: query.ids.imdb_id }, "imdb_id=" + query.ids.imdb_id);
+      }
+      let words = query.name;
+      if tag != () {
+          words += " " + tag;
+      } else if query.kind == "film" && query.year != () {
+          words += " " + query.year;
+      }
+      torrents(query, #{ search: words }, words)
+  }
+
+  fn torrents(input, filter, terms) {
+      let page = input.next ?? 1;
+      filter.action = "search";
+      // The site's own order is by the last bump.
+      filter.sort = "created_at";
+      filter.order = "desc";
+      filter.page = page;
+      #{
+          method: "POST",
+          url: url(input.url, "api/torrents/" + access("api_key")),
+          headers: #{ Accept: "application/json" },
+          json: filter,
+          state: page,
+          terms: terms,
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 || response.status == 403 {
+          throw signed_out("the key was refused");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      if regex_match(response.headers["content-type"] ?? "", "text/html") {
+          throw site_said("a web page in place of an answer");
+      }
+      let page = response.json();
+      if type_of(page) != "map" || page.status_code == () {
+          throw changed("no status_code");
+      }
+      if page.status_code != 1 {
+          let why = "" + (page.status_message ?? "it gave no reason");
+          if regex_match(why, "(?i)\\b(?:api|rss) ?key\\b|unauthori[sz]ed|unauthenticated") {
+              throw signed_out(why);
+          }
+          throw site_said(why);
+      }
+      if type_of(page.results) != "array" {
+          throw changed("no results list");
+      }
+      let base = response.url.split("api/torrents")[0];
+      let listings = page.results.map(|row| #{
+          name: row.name,
+          link: url(base, "torrent/download/auto." + row.id + "." + access("rss_key")),
+          info_url: row.url,
+          site_id: row.id,
+          info_hash: if row.info_hash == "" { () } else { row.info_hash },
+          bytes: number(row.size),
+          seeders: number(row.seeders),
+          leechers: number(row.leechers),
+          published_at: date(row.created_at, "%Y-%m-%d %H:%M:%S"),
+          category: row.category,
+          ids: #{ imdb_id: imdb(row.imdb_id), tmdb_id: tmdb(row.tmdb_id) },
+      });
+      let more = page.results.len() > 0 && response.state < (number(page.total_pages) ?? 0);
+      #{ listings: listings, next: if more { response.state + 1 } }
+  }
+
+  fn imdb(id) {
+      if regex_match("" + (id ?? ""), "^tt[0-9]*[1-9]") { id }
+  }
+
+  // 123, or with its kind in front: movie/123.
+  fn tmdb(id) {
+      let found = regex_captures("" + (id ?? ""), "([1-9][0-9]*)$");
+      if found != () { number(found[1]) }
+  }
