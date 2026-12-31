@@ -11,16 +11,18 @@ use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
 use bowerbird_core::store::{Store, StoreError, record};
+use bowerbird_core::title::comparable;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
     CallContext, ChosenWhy, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind,
     LanguagePoints, Limit, Offset, Operation, OperationError, Page, Part, PartState, Point,
-    Quality, Score, ScorePart, SearchFailure, SearchTerms, Span, Title, date,
+    Quality, RuledOut, Score, ScorePart, SearchFailure, SearchTerms, Title, date,
 };
+use bowerbird_engine::ReleaseMeasure;
 use bowerbird_library::media_file::{self, WasOnDisk};
 use bowerbird_profiles::{
     ChainSettings, CompiledProfile, ExplainedRelease, HeldFiles, OnDisk, Profiles, ReleaseExplain,
-    ReleaseInput, TITLE_MATCH, Unmet,
+    ReleaseInput, Running, TITLE_MATCH, Unmet,
 };
 use bowerbird_settings::Live;
 use bowerbird_wants::want::{self, TrackerOrderOf};
@@ -105,8 +107,11 @@ pub enum BowerbirdNothing {
         /// Absent for Compare's own search.
         job_id: Option<JobId>,
     },
-    /// A job judged their release and found it no better than the existing file.
-    SameAsTheirFile { job_id: JobId },
+    /// Their release is no better than the existing file.
+    SameAsTheirFile {
+        /// Absent for a feed's release and Compare's own search.
+        job_id: Option<JobId>,
+    },
     /// No release Bowerbird stores has their name.
     NotSeen {
         /// Absent with no grab of theirs, or no profile to judge by.
@@ -730,7 +735,7 @@ impl Joined {
     /// The latest choices of both sides are one Release, by name.
     fn same_release(&self) -> bool {
         (self.latest_choice().zip(self.latest_grab()))
-            .is_some_and(|(ours, (_, theirs))| ours.release.eq_ignore_ascii_case(&theirs.release))
+            .is_some_and(|(ours, (_, theirs))| same_name(&ours.release, &theirs.release))
     }
 
     /// Bowerbird did not take their latest grab, and says nothing of it beside its choice.
@@ -753,6 +758,9 @@ impl Joined {
                 verdict: None,
                 failed: Vec::new(),
             }),
+            true if (search.their_ruled_out.as_deref()).is_some_and(RuledOut::is_not_upgrade) => {
+                Some(BowerbirdNothing::SameAsTheirFile { job_id: None })
+            }
             true => Some(BowerbirdNothing::RuledOut {
                 by: RuledOutBy::Search,
                 judged_at: date::timestamp(search.at),
@@ -797,19 +805,39 @@ impl Joined {
         self.theirs.sort_by_key(|(at, _)| *at);
     }
 
-    /// The names each side's lines carry, case aside: what folding compares.
+    /// Names each import by the Release of the grab it came from: a pack's episode is imported
+    /// under its file's name, and the row is about the Release.
+    fn name_imports(&mut self) {
+        let grabbed: HashMap<String, String> = (self.grabs())
+            .filter_map(|(_, grab)| Some((grab.download_id.clone()?, grab.release.clone())))
+            .collect();
+        for (_, line) in &mut self.theirs {
+            if line.event == RecordKind::Imported
+                && let Some(release) = (line.download_id.as_ref()).and_then(|id| grabbed.get(id))
+            {
+                line.release.clone_from(release);
+            }
+        }
+    }
+
+    /// The names of the Releases each side chose, [`comparable`]: what folding compares.
     fn names(&self) -> (Vec<String>, Vec<String>) {
         let names = |lines: &mut dyn Iterator<Item = &str>| {
-            let mut names: Vec<String> = lines.map(str::to_lowercase).collect();
+            let mut names: Vec<String> = lines.map(comparable).collect();
             names.sort();
             names.dedup();
             names
         };
         (
             names(&mut self.bowerbird.iter().map(|(_, line)| line.release.as_str())),
-            names(&mut self.theirs.iter().map(|(_, line)| line.release.as_str())),
+            names(&mut self.grabs().map(|(_, line)| line.release.as_str())),
         )
     }
+}
+
+/// Each source writes one Release's dots, spaces and case its own way.
+fn same_name(a: &str, b: &str) -> bool {
+    comparable(a) == comparable(b)
 }
 
 /// Their indexer is Bowerbird's Tracker when one name holds the other, in letters and
@@ -917,7 +945,7 @@ fn compare(
                 },
                 _ => Key::Part(part.id.to_string()),
             };
-            chosen_by_us.insert((key.clone(), release_name.to_lowercase()));
+            chosen_by_us.insert((key.clone(), comparable(&release_name)));
             if !taken || held.is_some_and(|held| !held.contains(&part.id)) {
                 continue;
             }
@@ -961,7 +989,7 @@ fn compare(
         let entry = joined.entry(key.clone()).or_default();
         if let Some(search) = search {
             let took = (search.took.as_ref())
-                .filter(|took| !chosen_by_us.contains(&(key.clone(), took.to_lowercase())));
+                .filter(|took| !chosen_by_us.contains(&(key.clone(), comparable(took))));
             if let Some(took) = took {
                 let (_, _, took_read) = names.read(kind, took);
                 let taken = search.taken.as_ref();
@@ -1031,6 +1059,7 @@ fn compare(
         }
         entry.bowerbird.sort_by_key(|(at, _)| *at);
         entry.theirs.sort_by_key(|(at, _)| *at);
+        entry.name_imports();
     }
     let episodes_of = episodes_of(&joined);
     leave_out_unsearched(connection, &mut joined)?;
@@ -1101,32 +1130,33 @@ fn compare(
         let imported = entry
             .latest_grab()
             .and_then(|(_, grab)| entry.imported(grab));
+        let minutes = (entry.title.as_ref())
+            .and_then(|title| key.part_in(&parts, &title.id))
+            .and_then(|part| part.running_minutes);
         // `joined` is in the order of its keys, so a show's groups stand together.
         let same = (groups.iter_mut().rev())
             .take_while(|group| group.first.same_show(&key))
             .find(|group| {
                 group.names == names
                     && group.why == why
-                    && group.their_nothing == their_nothing
                     && same_choices(&group.joined.bowerbird, &entry.bowerbird)
             });
         if let Some(group) = same {
             group.imported = (group.imported.zip(imported)).map(|(a, b)| a.saturating_add(b));
+            group.their_nothing.push(their_nothing);
+            group.minutes.push(minutes);
             group.files.push(file);
             group.numbers.extend(key.number());
             group.joined.fold(entry);
             continue;
         }
-        let running_minutes = (entry.title.as_ref())
-            .and_then(|title| key.part_in(&parts, &title.id))
-            .and_then(|part| part.running_minutes);
         groups.push(Group {
             numbers: key.number().into_iter().collect(),
             first: key,
             names,
             why,
-            their_nothing,
-            running_minutes,
+            their_nothing: vec![their_nothing],
+            minutes: vec![minutes],
             ours,
             theirs,
             files: vec![file],
@@ -1138,6 +1168,11 @@ fn compare(
     groups.sort_by_key(|group| std::cmp::Reverse(group.joined.latest()));
     // Read once per Title, not per row: `same_named` scans every Title of the Kind.
     let mut same_named: HashMap<TitleId, Arc<[Title]>> = HashMap::new();
+    let mut measures = Measures {
+        episodes_of,
+        parts: &parts,
+        of_title: HashMap::new(),
+    };
     let mut rows = Vec::with_capacity(groups.len());
     for group in groups {
         let same = match (&group.why, &group.joined.title) {
@@ -1151,28 +1186,84 @@ fn compare(
             }
             _ => Arc::from([]),
         };
-        rows.push(group.unscored(same, &episodes_of));
+        rows.push(group.unscored(same, |name, held| measures.over(connection, name, held))?);
     }
     Ok(rows)
 }
 
-/// How many episodes each Release is on, by show and name, lowercased: what a pack's size is
-/// for, though its row holds fewer.
-type EpisodesOf = HashMap<(u64, String), u32>;
+/// The episodes each Release is on, by show and [`comparable`] name.
+type EpisodesOf = HashMap<(u64, String), Vec<(u32, u32)>>;
 
 fn episodes_of(joined: &BTreeMap<Key, Joined>) -> EpisodesOf {
     let mut counts = EpisodesOf::new();
     for (key, entry) in joined {
-        let Some(show) = key.show() else { continue };
+        let Some((show, number)) = key.show().zip(key.number()) else {
+            continue;
+        };
         let (mut names, theirs) = entry.names();
         names.extend(theirs);
         names.sort();
         names.dedup();
         for name in names {
-            *counts.entry((show, name)).or_default() += 1;
+            counts.entry((show, name)).or_default().push(number);
         }
     }
     counts
+}
+
+/// What a Release known by its name is measured over: the Parts Decide measures it over, though
+/// its row holds fewer of them.
+struct Measures<'a> {
+    episodes_of: EpisodesOf,
+    parts: &'a Parts,
+    of_title: HashMap<TitleId, ReleaseMeasure>,
+}
+
+impl Measures<'_> {
+    /// How many Parts, and their running time together; `row`'s own for a film.
+    fn over(
+        &mut self,
+        connection: &Connection,
+        name: &str,
+        row: &RowParts,
+    ) -> Result<(usize, Running), StoreError> {
+        let own = (row.minutes.len(), row.running());
+        let (Some(show), Some(title)) = (row.show, row.title) else {
+            return Ok(own);
+        };
+        let Some(episodes) = self.episodes_of.get(&(show, comparable(name))) else {
+            return Ok(own);
+        };
+        let held: Vec<PartId> = (episodes.iter())
+            .filter_map(|number| self.parts.get(&(title.id.clone(), Some(*number))))
+            .map(|part| part.part_id.clone())
+            .collect();
+        // The Title lists none of them.
+        if held.is_empty() {
+            let running = Running::assumed_for(row.kind, episodes.len());
+            return Ok((episodes.len(), running));
+        }
+        let measure = match self.of_title.entry(title.id.clone()) {
+            Entry::Occupied(read) => read.into_mut(),
+            Entry::Vacant(slot) => slot.insert(ReleaseMeasure::read(connection, &title.id)?),
+        };
+        Ok(measure.of(name, &held))
+    }
+}
+
+/// A row's Parts, as its Releases are measured over them.
+struct RowParts<'a> {
+    kind: Kind,
+    show: Option<u64>,
+    title: Option<&'a Title>,
+    /// Each Part's running time.
+    minutes: &'a [Option<u32>],
+}
+
+impl RowParts<'_> {
+    fn running(&self) -> Running {
+        Running::of(self.kind, self.minutes.iter().copied())
+    }
 }
 
 /// The reason of a Feed reject whose Tracker's `search_for` leaves the Title out.
@@ -1191,9 +1282,10 @@ struct Group {
     numbers: Vec<(u32, u32)>,
     names: (Vec<String>, Vec<String>),
     why: Option<WhyNothing>,
-    their_nothing: Option<TheirNothing>,
-    /// The first Part's.
-    running_minutes: Option<u32>,
+    /// Each Part's.
+    their_nothing: Vec<Option<TheirNothing>>,
+    /// Each Part's running time.
+    minutes: Vec<Option<u32>>,
     ours: Option<Facts>,
     theirs: Option<Facts>,
     /// Each Part's file.
@@ -1211,9 +1303,8 @@ struct Unscored {
     title: Option<Title>,
     /// As Decide reads them (`want::same_named`); only where a verdict is asked.
     same_named: Arc<[Title]>,
-    running: Option<Span>,
-    ours: Option<ReleaseInput>,
-    theirs: Option<ReleaseInput>,
+    ours: Option<Named>,
+    theirs: Option<Named>,
     on_disk: Option<OnDisk>,
     /// What their name numbers when that is none of the row's episodes.
     other_part: Option<String>,
@@ -1221,6 +1312,12 @@ struct Unscored {
     same_release: bool,
     kind: Kind,
     ask: Ask,
+}
+
+/// A Release known by its name, and the running time its size is for.
+struct Named {
+    release: ReleaseInput,
+    running: Running,
 }
 
 /// What judging their Release answers besides its score.
@@ -1233,46 +1330,67 @@ enum Ask {
     Verdict,
 }
 
-/// A Release known by its name and size alone, over `part_count` episodes.
-fn named_release(name: &str, bytes: Option<u64>, part_count: u32) -> ReleaseInput {
-    ReleaseInput {
-        name: name.to_owned(),
-        bytes,
-        seeders: None,
-        part_count: Some(part_count),
-        // Their history names no Category of ours.
-        category_language: None,
-        added_dub: None,
-        published_at: None,
-        ids: Default::default(),
-        category: None,
+/// A Release known by its name and size alone, over so many Parts.
+fn named_release(name: &str, bytes: Option<u64>, (parts, running): (usize, Running)) -> Named {
+    Named {
+        release: ReleaseInput {
+            name: name.to_owned(),
+            bytes,
+            seeders: None,
+            part_count: Some(u32::try_from(parts).unwrap_or(u32::MAX)),
+            // Their history names no Category of ours.
+            category_language: None,
+            added_dub: None,
+            published_at: None,
+            ids: Default::default(),
+            category: None,
+        },
+        running,
     }
 }
 
 impl Group {
-    fn unscored(self, same_named: Arc<[Title]>, episodes_of: &EpisodesOf) -> Unscored {
-        let show = self.first.show();
-        let episodes = |name: &str| {
-            show.and_then(|show| episodes_of.get(&(show, name.to_lowercase())))
-                .copied()
-                .unwrap_or(1)
-        };
-        let ours = (self.joined.latest_choice())
-            .filter(|_| self.ours.is_none())
-            .map(|line| named_release(&line.release, line.bytes, episodes(&line.release)));
-        let mut ask = Ask::Nothing;
-        let mut theirs = (self.joined.latest_grab())
-            .filter(|_| self.theirs.is_none())
-            .map(|(_, grab)| match grab.bytes {
-                Some(bytes) => named_release(&grab.release, Some(bytes), episodes(&grab.release)),
-                None => named_release(&grab.release, self.imported, self.part_count()),
-            });
-        let same_release = self.joined.same_release();
-        let title = self.joined.title.clone();
+    fn unscored(
+        self,
+        same_named: Arc<[Title]>,
+        mut over: impl FnMut(&str, &RowParts) -> Result<(usize, Running), StoreError>,
+    ) -> Result<Unscored, StoreError> {
         let kind = match self.joined.source(&self.first) {
             Some(ImportSource::Sonarr) => Kind::Show,
             Some(ImportSource::Radarr) | None => Kind::Film,
         };
+        let title = self.joined.title.clone();
+        let row_parts = RowParts {
+            kind,
+            show: self.first.show(),
+            title: title.as_ref(),
+            minutes: &self.minutes,
+        };
+        let ours = (self.joined.latest_choice())
+            .filter(|_| self.ours.is_none())
+            .map(|line| {
+                let over = over(&line.release, &row_parts)?;
+                Ok::<_, StoreError>(named_release(&line.release, line.bytes, over))
+            })
+            .transpose()?;
+        let mut ask = Ask::Nothing;
+        let mut theirs = (self.joined.latest_grab())
+            .filter(|_| self.theirs.is_none())
+            .map(|(_, grab)| {
+                Ok::<_, StoreError>(match grab.bytes {
+                    Some(bytes) => {
+                        let over = over(&grab.release, &row_parts)?;
+                        named_release(&grab.release, Some(bytes), over)
+                    }
+                    // Its size is what it imported on this row.
+                    None => {
+                        let over = (self.minutes.len(), row_parts.running());
+                        named_release(&grab.release, self.imported, over)
+                    }
+                })
+            })
+            .transpose()?;
+        let same_release = self.joined.same_release();
         let their_lines: Vec<TheirLine> = (self.joined.theirs.into_iter())
             .map(|(_, line)| TheirLine {
                 named_differs: line.numbers.differs(&self.numbers),
@@ -1283,6 +1401,12 @@ impl Group {
             .find(|line| line.event == RecordKind::Grabbed)
             .filter(|line| line.named_differs)
             .and_then(|line| line.named.clone());
+        let feed_over = match (&self.why, &theirs) {
+            (Some(WhyNothing::Feed(_)), Some(theirs)) => {
+                Some(over(&theirs.release.name, &row_parts)?)
+            }
+            _ => None,
+        };
         let nothing = self.why.map(|why| match why {
             WhyNothing::Known(cause) => *cause,
             WhyNothing::Unseen(failed) => {
@@ -1304,14 +1428,18 @@ impl Group {
                     ask = Ask::Reason;
                     None
                 };
-                if let Some(theirs) = &mut theirs {
-                    *theirs = ReleaseInput {
-                        seeders: reject.seeders,
-                        category_language: reject.category_language,
-                        added_dub: reject.added_dub,
-                        ids: reject.ids.clone(),
-                        ..named_release(&reject.name, reject.bytes, episodes(&theirs.name))
-                    };
+                if let Some(over) = feed_over {
+                    let named = named_release(&reject.name, reject.bytes, over);
+                    theirs = Some(Named {
+                        release: ReleaseInput {
+                            seeders: reject.seeders,
+                            category_language: reject.category_language,
+                            added_dub: reject.added_dub,
+                            ids: reject.ids.clone(),
+                            ..named.release
+                        },
+                        ..named
+                    });
                 }
                 let seen_at = date::timestamp(reject.seen_at);
                 BowerbirdNothing::RuledOut {
@@ -1340,7 +1468,7 @@ impl Group {
                 lines: their_lines,
                 facts: self.theirs,
                 not_scored: None,
-                nothing: self.their_nothing,
+                nothing: most(&self.their_nothing).flatten(),
             },
             bowerbird: BowerbirdCell {
                 lines: (self.joined.bowerbird.into_iter())
@@ -1352,11 +1480,10 @@ impl Group {
             },
             your_file: mean(self.files),
         };
-        Unscored {
+        Ok(Unscored {
             row,
             title,
             same_named,
-            running: self.running_minutes.map(Span::minutes),
             ours,
             theirs,
             on_disk: self.on_disk,
@@ -1364,12 +1491,14 @@ impl Group {
             same_release,
             kind,
             ask,
-        }
+        })
     }
+}
 
-    fn part_count(&self) -> u32 {
-        u32::try_from(self.files.len()).unwrap_or(u32::MAX)
-    }
+/// The one most of a row's Parts have, the earliest of equals.
+fn most<T: PartialEq + Clone>(of: &[T]) -> Option<T> {
+    let having = |one: &T| of.iter().filter(|other| *other == one).count();
+    (of.iter().rev()).max_by_key(|one| having(one)).cloned()
 }
 
 /// One file's facts for a row's several: the mean score and size, and the Level most have. None
@@ -1528,7 +1657,7 @@ fn judge_theirs(
     let mut beside: Vec<(&mut BowerbirdLine, String, Option<CompareSearch>)> = Vec::new();
     for entry in joined.values_mut() {
         let Some((at, theirs)) = (entry.grabs().max_by_key(|(at, _)| *at))
-            .map(|(at, line)| (at, line.release.to_lowercase()))
+            .map(|(at, line)| (at, comparable(&line.release)))
         else {
             continue;
         };
@@ -1536,7 +1665,7 @@ fn judge_theirs(
             .find(|(grabbed, _)| *grabbed == at)
             .map(|(_, search)| search.clone());
         if let Some((_, line)) = (entry.bowerbird.iter_mut()).max_by_key(|(at, _)| *at)
-            && line.release.to_lowercase() != theirs
+            && comparable(&line.release) != theirs
         {
             beside.push((line, theirs, search));
         }
@@ -1561,7 +1690,7 @@ fn judge_theirs(
     Ok(())
 }
 
-/// What each Job made of the Release it is paired with, the name lowercased. Trackers offer one
+/// What each Job made of the Release it is paired with, the name [`comparable`]. Trackers offer one
 /// Release in several copies: a copy that passed speaks for it.
 fn their_steps(
     connection: &Connection,
@@ -1577,7 +1706,7 @@ fn their_steps(
          FROM json_each(?1) AS theirs CROSS JOIN step_result
          WHERE job_id = json_extract(theirs.value, '$[0]')
              AND json_extract(body, '$.step') = 'rule chain'
-             AND lower(json_extract(body, '$.release_name')) = json_extract(theirs.value, '$[1]')
+             AND comparable(json_extract(body, '$.release_name')) = json_extract(theirs.value, '$[1]')
          ORDER BY step_result.id",
     )?;
     let mut rows = statement.query([serde_json::to_string(of_jobs)?])?;
@@ -1639,14 +1768,19 @@ pub(crate) fn held_parts(
     Ok(held)
 }
 
-/// Every `title.shadow_matched` from `from` on, with its time.
+/// Every `title.shadow_matched` from `from` on, and before it each whose Job still holds its
+/// choice, with its time.
 pub(crate) fn shadow_choices(
     connection: &Connection,
     from: &str,
 ) -> Result<Vec<(i64, Event)>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, happened_at, payload FROM event
-         WHERE name = 'title.shadow_matched' AND happened_at >= ?1 ORDER BY seq",
+         WHERE name = 'title.shadow_matched'
+             AND (happened_at >= ?1 OR json_extract(payload, '$.job_id') IN (
+                 SELECT id FROM job WHERE json_extract(body, '$.state') = 'running'
+                     AND json_extract(body, '$.shadowed_at') IS NOT NULL))
+         ORDER BY seq",
     )?;
     let rows = statement
         .query_map([from], |row| {
@@ -1802,7 +1936,7 @@ struct LookedUp<'a> {
     key: Key,
     part: &'a Wanted,
     title: &'a Title,
-    /// Lowercased.
+    /// As [`comparable`] writes it.
     name: String,
     grab: &'a TheirLine,
     at: i64,
@@ -1908,7 +2042,7 @@ fn why_nothing(
                 key: (*key).clone(),
                 part,
                 title,
-                name: grab.release.to_lowercase(),
+                name: comparable(&grab.release),
                 grab,
                 at,
                 search: (entry.searched.iter())
@@ -2077,13 +2211,13 @@ impl Unscored {
         let Some(title) = &self.title else {
             return false;
         };
-        let judge = |release: &ReleaseInput, held: Vec<OnDisk>| {
+        let judge = |named: &Named, held: Vec<OnDisk>| {
             bowerbird_profiles::judge(
                 profile,
                 chain,
                 (title, &self.same_named),
-                self.running,
-                std::slice::from_ref(release),
+                &|_| named.running,
+                std::slice::from_ref(&named.release),
                 &HeldFiles::Named(held),
             )
             .into_iter()
@@ -2106,6 +2240,10 @@ impl Unscored {
                 (Ask::Reason, Some(BowerbirdNothing::RuledOut { reason, .. })) => {
                     let out = theirs.level.is_none() || theirs.decision.verdict == Verdict::Reject;
                     *reason = out.then(|| theirs.why.clone());
+                    if !out && (theirs.upgrade.as_ref()).is_some_and(|upgrade| !upgrade.better) {
+                        self.row.bowerbird.nothing =
+                            Some(BowerbirdNothing::SameAsTheirFile { job_id: None });
+                    }
                 }
                 (Ask::Verdict, Some(BowerbirdNothing::NotSeen { verdict: of, .. })) => {
                     *of = Some(Box::new(verdict(theirs, self.other_part.as_deref())));
@@ -2158,8 +2296,8 @@ fn verdict(release: &ExplainedRelease, other_part: Option<&str>) -> CompareVerdi
     }
 }
 
-/// The newest Feed reject with one of their site links, else the newest with their name,
-/// case aside. A link names the Tracker too; their indexer's name does not name ours. Only
+/// The newest Feed reject with one of their site links, else the newest with `name`,
+/// [`comparable`]. A link names the Tracker too; their indexer's name does not name ours. Only
 /// our info URL is compared: their Torznab `guid` is mostly the info URL, and our `link`
 /// is the download, with its key hidden.
 fn feed_match<'a>(
@@ -2174,7 +2312,7 @@ fn feed_match<'a>(
     (rejects.iter().find(linked)).or_else(|| {
         rejects
             .iter()
-            .find(|reject| reject.name.eq_ignore_ascii_case(name))
+            .find(|reject| comparable(&reject.name) == name)
     })
 }
 
@@ -2251,13 +2389,13 @@ fn parts(connection: &Connection, title_ids: &str) -> Result<Parts, StoreError> 
     Ok(parts)
 }
 
-/// Each (Part, Release name lowercased) a standing Refusal names.
+/// Each (Part, [`comparable`] Release name) a standing Refusal names.
 fn refused(
     connection: &Connection,
     part_ids: &str,
 ) -> Result<HashSet<(PartId, String)>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT part_id, lower(json_extract(body, '$.release_name')) FROM refusal
+        "SELECT part_id, comparable(json_extract(body, '$.release_name')) FROM refusal
          WHERE part_id IN (SELECT value FROM json_each(?1))
            AND json_extract(body, '$.link.ended') IS NOT TRUE",
     )?;
@@ -2399,7 +2537,7 @@ impl Judged {
         }
         if self.not_upgrade {
             return BowerbirdNothing::SameAsTheirFile {
-                job_id: self.job_id.clone(),
+                job_id: Some(self.job_id.clone()),
             };
         }
         BowerbirdNothing::RuledOut {
@@ -2408,19 +2546,19 @@ impl Judged {
             },
             judged_at: self.judged_at.clone(),
             reason: self.rejected.then(|| self.reason.clone()),
-            beaten_by: (self.took.clone()).filter(|took| !took.eq_ignore_ascii_case(name)),
+            beaten_by: (self.took.clone()).filter(|took| comparable(took) != name),
         }
     }
 }
 
-/// The latest judgment of each (Part, name lowercased), through the Parts' Jobs.
+/// The latest judgment of each (Part, [`comparable`] name), through the Parts' Jobs.
 fn judged(
     connection: &Connection,
     part_ids: &str,
     names: &str,
 ) -> Result<HashMap<(PartId, String), Judged>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT job_part.part_id, lower(json_extract(step_result.body, '$.release_name')),
+        "SELECT job_part.part_id, comparable(json_extract(step_result.body, '$.release_name')),
              job.id, json_extract(job.body, '$.state') = 'running'
                  AND json_extract(job.body, '$.choose_at') IS NOT NULL
                  AND json_extract(job.body, '$.stage') IN ('search', 'decide'),
@@ -2436,7 +2574,7 @@ fn judged(
              JOIN step_result ON step_result.job_id = job_part.job_id
          WHERE job_part.part_id IN (SELECT value FROM json_each(?1))
              AND json_extract(step_result.body, '$.step') = 'rule chain'
-             AND lower(json_extract(step_result.body, '$.release_name'))
+             AND comparable(json_extract(step_result.body, '$.release_name'))
                  IN (SELECT value FROM json_each(?2))
          ORDER BY step_result.id",
     )?;

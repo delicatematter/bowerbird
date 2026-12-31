@@ -99,16 +99,15 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 ## Joining the two sides
 
 ### A row is joined by ids both sides hold
-**Chose:** a film joins by TMDB id; an episode by its show's TVDB id with season and episode number. A show's episodes whose two sides name the same releases fold into one row, following each other or not. A fold whose episodes were filled and bettered has no kind.
+**Chose:** a film joins by TMDB id; an episode by its show's TVDB id with season and episode number. A show's episodes for which both sides chose the same releases, for one cause, fold into one row, following each other or not. Release names compare as `comparable` writes them, everywhere here. An import takes the name of the grab it came from, by download id. Their reason for no choice is what most episodes have. A fold whose episodes were filled and bettered has no kind.
 **Over:** joining by name; one row per episode.
-**Because:** names differ between their metadata and ours, and these ids are in both stores. Folding makes a season pack one row instead of ten. A pack still fits only some episodes of its season, so a fold of neighbors alone made one pack several rows.
+**Because:** names differ between their metadata and ours, and these ids are in both stores. Folding makes a season pack one row instead of ten. A pack still fits only some episodes of its season, so a fold of neighbors alone made one pack several rows. Imports are named by their files, one per episode, and each source writes a release's dots and spaces its own way.
 **Revisit if:** a show Bowerbird follows by another id than TVDB.
 
-### A shadow choice just before the window still counts
-**Chose:** `compare_list` reads both sides from a day before `since`. A row needs a shadow choice or a grab inside the window.
+### A shadow choice before the window still counts
+**Chose:** `compare_list` reads both sides from a day before `since`, and every older shadow choice whose job still holds it. A row needs a shadow choice or a grab inside the window.
 **Over:** reading only the window.
-**Because:** a shadow choice at 23:50 and a grab at 00:10 would read as theirs alone in a window that starts at midnight.
-**Revisit if:** the two sides often pick more than a day apart.
+**Because:** a shadow choice at 23:50 and a grab at 00:10 would read as theirs alone in a window that starts at midnight. A choice a job holds is Bowerbird's answer until the job ends, so their grab weeks later is measured against it.
 
 ## What a row says
 
@@ -118,7 +117,7 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 **Because:** two groups' releases of one score are the same find, and equal names with another word in them marked rows nobody needs to look at. One number against one setting is a rule a person can check on the row. No outcome is stored: each call works it out, so changing the rule needs no mapping.
 
 ### Scores come from the judging that chose, else from one now
-**Chose:** a side's facts are those its job's `rule chain` step or Compare search kept. A release with none is judged now through `bowerbird_profiles::judge`, on its name and size, and then the row's tracker points are left out on both sides. A pack's size is spread over every episode the store has it on, not only the row's. `full_season` points are left out on every side.
+**Chose:** a side's facts are those its job's `rule chain` step or Compare search kept. A release with none is judged now through `bowerbird_profiles::judge`, on its name and size, and then the row's tracker points are left out on both sides. Its size is spread over the parts `decide` would measure it over, by `bowerbird_engine::ReleaseMeasure`, not only the row's. A grab with no size has that of the files the row imported, over the row's own parts. `full_season` points are left out on every side.
 **Over:** judging every release again at each call; leaving a row without scores.
 **Because:** a second judging can disagree with the one that chose. But their releases are often in no job, and a row with one score answers nothing. A release judged by name has no tracker, and a held file has no full season, so points for either would set the sides apart by nothing in the file.
 **Revisit if:** the sides differ by tracker points often enough that people miss them.
@@ -160,8 +159,8 @@ The first cause that holds is given. A kept search that would take nothing then 
 | 3 | Not listed | no part has the episode yet |
 | 4 | Not wanted | the want looked for nothing better than the file held at their grab |
 | 5 | Refused | one of the part's refusals names their release |
-| 6 | Ruled out, Choosing or Same file | a job judged their release |
-| 7 | Ruled out | a feed rejected their release |
+| 6 | Ruled out, Choosing or Not better | a job judged their release |
+| 7 | Ruled out or Not better | a feed rejected their release |
 | 8 | Not listed | the part was made after their grab |
 | 9 | Choosing | a job of the part still searches or chooses, or Compare's own search for the grab is due |
 | 10 | Not seen | none of the above; it carries a verdict |
@@ -187,7 +186,7 @@ The first cause that holds is given. A kept search that would take nothing then 
 **Because:** a film they do not monitor comes in locked with its file. Bowerbird did not know it at the grab, so it had not decided anything.
 
 ### Refused and Ruled out come from what is stored
-**Chose:** `compare_list` looks up their grabbed release by name, case aside, in the part's refusals and in its jobs' `rule chain` steps. Then it looks in the title's feed rejects: first by their `guid` or info URL against ours, then by name. A feed's match gives one of these reasons:
+**Chose:** `compare_list` looks up their grabbed release by name in the part's refusals and in its jobs' `rule chain` steps. Then it looks in the title's feed rejects: first by their `guid` or info URL against ours, then by name. A feed's match gives one of these reasons:
 - Its tracker is not used for the title (`passed_over`), the source did not list the episode (`not_listed`), or its media path was not loaded (`not_loaded`): judged when the feed showed it.
 - Any other: `release_explain`'s answer now, but only when that answer turns the release down.
 
@@ -207,7 +206,7 @@ The first cause that holds is given. A kept search that would take nothing then 
 **Because:** the store keeps no listing time, and a new field would be empty on every part already stored. A title made after their grab, as after the first read mostly, is judged instead: Bowerbird did not know it then. The cost: a part made again under a new id reads the newer time.
 
 ### A Not seen row carries a verdict on their release
-**Chose:** `compare_list` judges each Not seen row's release through `bowerbird_profiles::judge`, the path `release_explain` uses. It gives the stored title with its aliases and tags, the other titles of the same name, their grab's size, the row's part count and the file held at their grab. It judges every such row, off the store.
+**Chose:** `compare_list` judges each Not seen row's release through `bowerbird_profiles::judge`, the path `release_explain` uses. It gives the stored title with its aliases and tags, the other titles of the same name, their grab's size, the parts it is measured over and the file held at their grab. It judges every such row, off the store.
 **Over:** a judge of Compare's own; judging only the rows served; asking a tracker.
 **Because:** one path keeps one set of rules. The held file is measured by `bowerbird_engine::held_measured`, `decide`'s measure: a multi-episode file's bytes split across its parts, over its own running time when its container gives one.
 **Revisit if:** a verdict and `decide` disagree.

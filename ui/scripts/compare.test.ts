@@ -21,7 +21,7 @@ import {
 } from "../src/compare.ts";
 import { inShadow } from "../src/nav.ts";
 import type { BowerbirdLine, BowerbirdNothing, CompareRow, Facts, Point, TheirLine } from "../src/types.ts";
-import { COMPARE_WHY, GRABBED_FROM_WORDS, NOTHING, NOTHING_YET, NOT_SCORED, SEARCH_FAILURE_WORDS, chosenWords, gapWords, ruledOutWords } from "../src/words.ts";
+import { COMPARE_WHY, GRABBED_FROM_WORDS, NOTHING, NOTHING_YET, NOT_SCORED, SEARCH_FAILURE_WORDS, chosenWords, gapWords, packApart, ruledOutWords } from "../src/words.ts";
 import { numbersIn } from "./numbers-in.ts";
 
 const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): BowerbirdLine => ({
@@ -249,9 +249,21 @@ test("a side that took nothing shows its file's score, and Diff is Bowerbird's l
   assert.deepEqual([none.bowerbird.words, none.diff], [NOTHING, undefined]);
   const choosing = sidesOf(against({ theirs: high, nothing: { cause: "choosing", job_id: "job_1" } }));
   assert.equal(choosing.bowerbird.words, NOTHING_YET);
+  // A file held is said so, whether anything scores it or not.
+  const lowest = scored({}, { level: null, score: null });
+  for (const { theirs, bowerbird } of [sidesOf(against({ theirs: high, file: lowest, nothing: unseen })), sidesOf(against({ ours: high, file: lowest }))]) {
+    const kept = theirs.score == null ? theirs : bowerbird;
+    assert.deepEqual([kept.words, kept.kept], [NOT_SCORED, true]);
+  }
+  assert.equal(sidesOf(against({ theirs: high, file: { ...lowest, incomplete: true }, nothing: unseen })).bowerbird.words, NOTHING, "a file cut short is none");
   // A release that meets no level has no score, whatever file is held.
   const below = sidesOf({ ...against({ theirs: high, ours: low, file: low }), theirs: { lines: [grab], facts: null, not_scored: null, nothing: null } });
   assert.deepEqual([below.theirs.words, below.theirs.kept, below.diff], [NOT_SCORED, false, undefined]);
+});
+
+test("a job's score reads as its row's, the points for a whole season apart", () => {
+  const { score, pack } = packApart(scored({ level: 5000, full_season: 1000, on_target: 600 }).score!);
+  assert.deepEqual([score.total, score.parts.map((part) => part.point), pack.map((part) => part.points)], [5600, ["level", "on_target"], [1000]]);
 });
 
 test("only a row where Bowerbird did worse is unexpected", () => {
@@ -261,6 +273,7 @@ test("only a row where Bowerbird did worse is unexpected", () => {
     ["lower, but within the threshold", against({ theirs: high, ours: low, outcome: "matched" }), false],
     ["it took nothing and holds no file", against({ theirs: low, nothing: unseen }), true],
     ["it kept a file that scores lower", against({ theirs: high, file: low, nothing: unseen }), true],
+    ["it kept a file below every level", against({ theirs: low, file: scored({}, { level: null, score: null }), nothing: unseen }), true],
     ["it kept a file that scores higher", against({ theirs: low, file: high, nothing: { cause: "same_as_their_file", job_id: "job_1" } }), false],
     ["it kept that file and ruled theirs out", against({ theirs: low, file: high, nothing: ruledOut }), true],
     ["it ruled theirs out and chose a better one", against({ theirs: low, ours: high, nothing: ruledOut }), false],

@@ -9,6 +9,7 @@ use std::time::Duration;
 use bowerbird_automations::{ReleaseValues, Trigger};
 use bowerbird_core::condition::Known;
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::missed::{SAME_FILE, SAME_FILE_ASKED};
 use bowerbird_core::part;
 use bowerbird_core::plugin::{EpisodeOrder, NameChecks, PartMetadata, ReleaseDates};
 use bowerbird_core::reading::{Named, Orders, Reading};
@@ -745,8 +746,8 @@ pub(crate) fn ruling_rule(judged: &Judged) -> Option<&str> {
 pub(crate) fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
     let ruled_out = judged.ruled_out?;
     let words = match ruled_out {
-        RuledOut::NotUpgrade if judged.held_file() => "Same file",
-        RuledOut::NotUpgrade if judged.maybe_held() => "Same file?",
+        RuledOut::NotUpgrade if judged.held_file() => SAME_FILE,
+        RuledOut::NotUpgrade if judged.maybe_held() => SAME_FILE_ASKED,
         // Only a pick tells a cancel from other Refusals: it may still take a blocked one.
         RuledOut::Refused if blocked(judged, subject) => "Blocked",
         RuledOut::NoLevel => {

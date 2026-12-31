@@ -330,7 +330,7 @@ export const HINTS: Record<string, string> = {
   "column.function": "The script function the answer came from.",
   "column.name_order": "The first one that matches names the file.",
   "column.per_hour": "Its size for each hour of running time.",
-  "column.score": "Its points added up, those of its level included.",
+  "column.score": "Its points added up, those for a full season left out.",
   "column.report_state": "The relay did not answer, so an agent can send it again.",
   "column.seeding": "When Bowerbird removes its downloads, if it does at all.",
   "column.used_by": "The trackers that use this adapter.",

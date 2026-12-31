@@ -616,14 +616,15 @@ pub enum StepDetail {
         /// without a `per_hour`.
         #[serde(default)]
         running_assumed: bool,
-        /// How many parts it holds: more than one is a season pack or multi-episode file.
+        /// How many parts `size` is each one's of, so the two multiplied are the whole release:
+        /// more than one is a season pack or multi-episode file. On a step an older build stored,
+        /// those the job wanted of it.
         parts: usize,
         /// 2 and up for a PROPER or REPACK.
         revision: u8,
         /// Absent when the indexer did not say.
         seeders: Option<u32>,
-        /// Bytes per part it holds, the whole release when it holds none; absent when the
-        /// indexer did not say.
+        /// Bytes per part; absent when the indexer did not say.
         size: Option<u64>,
         /// Absent when accepted.
         ruled_out: Option<RuledOut>,
@@ -4206,6 +4207,7 @@ mod tests {
                         },
                         audio: vec![bowerbird_core::Language::Original],
                         quality: Quality::default(),
+                        sized_over: 1,
                         measured: bowerbird_profiles::Measured {
                             bytes: None,
                             running: bowerbird_profiles::Running::known(120),

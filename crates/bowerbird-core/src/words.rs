@@ -222,7 +222,7 @@ pub fn fact_cell(fact: Fact, side: &Facts) -> String {
             (side.tracker.as_ref()).map_or_else(|| UNKNOWN.to_owned(), |t| t.to_string())
         }
         Fact::Score => {
-            (side.score.as_ref()).map_or_else(|| UNKNOWN.to_owned(), |s| s.total.to_string())
+            (side.score.as_ref()).map_or_else(|| "Not scored".to_owned(), |s| s.total.to_string())
         }
     }
 }

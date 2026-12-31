@@ -163,7 +163,16 @@ impl Missed {
     }
 }
 
+/// [`RuledOut::NotUpgrade`] of the file held itself, and of one that reads as it.
+pub const SAME_FILE: &str = "Same file";
+pub const SAME_FILE_ASKED: &str = "Same file?";
+
 impl RuledOut {
+    /// `words` say [`Self::NotUpgrade`], in any of its ways.
+    pub fn is_not_upgrade(words: &str) -> bool {
+        [Self::NotUpgrade.short(None), SAME_FILE, SAME_FILE_ASKED].contains(&words)
+    }
+
     /// Why it was ruled out, in a word or two, as a pill: `No seeders`. `rule` is the Rule
     /// that turned it down, when `self` is `Rules`.
     pub fn short(self, rule: Option<&str>) -> &'static str {

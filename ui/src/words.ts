@@ -949,7 +949,7 @@ export function factCell(fact: Fact, side: Facts, tracker: (id: string) => strin
     case "tracker":
       return side.tracker ? tracker(side.tracker) : UNKNOWN_FACT;
     case "score":
-      return side.score ? `${side.score.total}` : UNKNOWN_FACT;
+      return side.score ? `${side.score.total}` : NOT_SCORED;
   }
 }
 
@@ -991,7 +991,14 @@ const SCORED: Point[] = ["level", "on_target", "full_season", "hdr", "dolby_visi
 export const pointKey = ({ point, language }: ScorePart) => (language ? choiceWords(language) : (SCORED as string[]).includes(point) ? `scoring.${point}` : point);
 
 /** "scoring.level +5000 · Original +100 · scoring.hdr +200": a score's parts, signed. */
-export const scoreParts = (score: Score) => dotJoined(score.parts.map((part) => `${pointKey(part)} ${part.points > 0 ? "+" : ""}${part.points}`));
+export const scoreParts = (parts: ScorePart[]) => dotJoined(parts.map((part) => `${pointKey(part)} ${part.points > 0 ? "+" : ""}${part.points}`));
+
+/** A score but for its points for a whole season, and those: they choose between packs and episodes and say nothing of the video. */
+export function packApart(score: Score): { score: Score; pack: ScorePart[] } {
+  const pack = score.parts.filter((part) => part.point === "full_season");
+  const points = pack.reduce((sum, part) => sum + part.points, 0);
+  return { score: { total: score.total - points, parts: score.parts.filter((part) => !pack.includes(part)) }, pack };
+}
 
 /** "1250 points". */
 export const pointsLabel = (points: number) => `${points} ${points === 1 || points === -1 ? "point" : "points"}`;

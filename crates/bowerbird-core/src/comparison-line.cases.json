@@ -7,7 +7,7 @@
       "parts": null
     },
     "line": "held_incomplete · Level 2, 1080p, incomplete → Level 2, 1080p",
-    "cells": { "level": ["Level 2, 1080p, incomplete", "Level 2, 1080p"], "source": ["WEB-DL", "Blu-ray"], "hdr": ["SDR", "SDR"], "size": ["4GB/h", "9GB/h"], "language": ["original", "original"], "tracker": ["unknown", "tracker-a"], "score": ["unknown", "unknown"] }
+    "cells": { "level": ["Level 2, 1080p, incomplete", "Level 2, 1080p"], "source": ["WEB-DL", "Blu-ray"], "hdr": ["SDR", "SDR"], "size": ["4GB/h", "9GB/h"], "language": ["original", "original"], "tracker": ["unknown", "tracker-a"], "score": ["Not scored", "Not scored"] }
   },
   {
     "comparison": {
@@ -17,7 +17,7 @@
       "parts": null
     },
     "line": "held_pre_release · CAM → Blu-ray upscaled",
-    "cells": { "level": ["Level 1, 2160p", "Level 1, 2160p"], "source": ["CAM", "Blu-ray upscaled"], "hdr": ["SDR", "Dolby Vision + HDR10"], "size": ["4.2GB/h", "10.2GB/h"], "language": ["original", "original"], "tracker": ["tracker-a", "tracker-a"], "score": ["unknown", "unknown"] }
+    "cells": { "level": ["Level 1, 2160p", "Level 1, 2160p"], "source": ["CAM", "Blu-ray upscaled"], "hdr": ["SDR", "Dolby Vision + HDR10"], "size": ["4.2GB/h", "10.2GB/h"], "language": ["original", "original"], "tracker": ["tracker-a", "tracker-a"], "score": ["Not scored", "Not scored"] }
   },
   {
     "comparison": {
@@ -37,7 +37,7 @@
       "parts": null
     },
     "line": "language_down · french and another → original",
-    "cells": { "level": ["Level 2, 1080p", "Level 2, 1080p"], "source": ["Blu-ray", "WEBRip"], "hdr": ["unread", "HDR10+"], "size": ["2.35GB/h", "4.98GB/h"], "language": ["french and another", "original"], "tracker": ["unknown", "unknown"], "score": ["unknown", "unknown"] }
+    "cells": { "level": ["Level 2, 1080p", "Level 2, 1080p"], "source": ["Blu-ray", "WEBRip"], "hdr": ["unread", "HDR10+"], "size": ["2.35GB/h", "4.98GB/h"], "language": ["french and another", "original"], "tracker": ["unknown", "unknown"], "score": ["Not scored", "Not scored"] }
   },
   {
     "comparison": {
@@ -47,7 +47,7 @@
       "parts": "S01E01"
     },
     "line": "held_no_level · Below → Level 1, 720p · S01E01",
-    "cells": { "level": ["Below", "Level 1, 720p"], "source": ["unknown", "TV"], "hdr": ["SDR", "Dolby Vision"], "size": ["unknown", "700MB/h"], "language": ["original", "original"], "tracker": ["unknown", "unknown"], "score": ["unknown", "unknown"] }
+    "cells": { "level": ["Below", "Level 1, 720p"], "source": ["unknown", "TV"], "hdr": ["SDR", "Dolby Vision"], "size": ["unknown", "700MB/h"], "language": ["original", "original"], "tracker": ["unknown", "unknown"], "score": ["Not scored", "Not scored"] }
   },
   {
     "comparison": {
@@ -57,7 +57,7 @@
       "parts": "S02E04, S02E06"
     },
     "line": "picked · S02E04, S02E06",
-    "cells": { "level": ["Level 1, 2160p", "Level 1, 2160p"], "source": ["Blu-ray", "Blu-ray"], "hdr": ["HLG", "Dolby Vision + HLG"], "size": ["20GB/h", "21GB/h"], "language": ["original", "original"], "tracker": ["unknown", "unknown"], "score": ["unknown", "unknown"] }
+    "cells": { "level": ["Level 1, 2160p", "Level 1, 2160p"], "source": ["Blu-ray", "Blu-ray"], "hdr": ["HLG", "Dolby Vision + HLG"], "size": ["20GB/h", "21GB/h"], "language": ["original", "original"], "tracker": ["unknown", "unknown"], "score": ["Not scored", "Not scored"] }
   },
   {
     "comparison": {

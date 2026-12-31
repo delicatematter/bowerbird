@@ -138,7 +138,7 @@ impl ProfileCheck {
             profile,
             &settings,
             (title, same_named),
-            None,
+            &|parts| Running::assumed_for(kind, parts),
             std::slice::from_ref(&given),
             &HeldFiles::Named(Vec::new()),
         );
