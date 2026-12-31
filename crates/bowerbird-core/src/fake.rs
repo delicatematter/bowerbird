@@ -40,7 +40,8 @@ pub struct FakeMetadataSource {
 }
 
 impl MetadataSource for FakeMetadataSource {
-    /// Same Kind, name equal ignoring ASCII case, and the year when the query has one.
+    /// Same Kind, name equal ignoring ASCII case, and the year when the query has one: a
+    /// film's own or its premiere's, as TMDB searches.
     fn search<'a>(
         &'a self,
         query: &'a TitleQuery,
@@ -51,7 +52,9 @@ impl MetadataSource for FakeMetadataSource {
             .filter(|t| {
                 t.kind == query.kind
                     && t.name.eq_ignore_ascii_case(&query.name)
-                    && query.year.is_none_or(|year| t.year == Some(year))
+                    && query.year.is_none_or(|year| {
+                        t.year == Some(year) || t.facts.premiere_year == Some(year)
+                    })
             })
             .cloned()
             .collect();

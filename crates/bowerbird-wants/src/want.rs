@@ -8011,6 +8011,7 @@ impl TitleRecord {
             rating: self.rating,
             original_language: (self.facts.as_ref()).and_then(|facts| facts.said.own_language()),
             language_names: self.language_names.clone(),
+            premiere_year: (self.facts.as_ref()).and_then(|facts| facts.said.premiere_year),
         }
     }
 }

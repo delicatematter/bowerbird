@@ -1746,8 +1746,7 @@ impl Engine {
             .lookup(current.title.kind, &current.title.ids)
             .await?;
         let (store, title_id) = (&self.inner.store, &current.title.id);
-        let metadata =
-            bowerbird_metadata::with_tmdb_specials(source, store, title_id, metadata).await?;
+        let metadata = bowerbird_metadata::completed(source, store, title_id, metadata).await?;
         let matched = bowerbird_metadata::with_namesakes(source, metadata).await?;
         let (bus, id) = (self.inner.bus.clone(), want_id.clone());
         let adopt_kept_of = media_file::adopt_kept_of(self.inner.library_config.clone());
@@ -1906,6 +1905,7 @@ impl Engine {
             genre: metadata.facts.genre(),
             rating: metadata.facts.rating,
             original_language: metadata.facts.own_language(),
+            premiere_year: None,
             language_names: metadata.language_names.clone(),
         };
         let mut running = HashMap::new();

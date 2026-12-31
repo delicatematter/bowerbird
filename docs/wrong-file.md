@@ -27,6 +27,7 @@ A refusal at stages 1 to 3 leaves the held file as it was, and the next release 
 | Another film, with that film's id | before download | the id (4.2) |
 | Another film, with this film's id | before download | the name (4.2) |
 | A remake with its year in the name | before download | the year (4.2) |
+| Another film of the name, from the year this one premiered | before download | that year counts only when no other film of the name has it (4.2) |
 | A remake with no year, when the library has both films | before download | the name fits two films, so it is taken for neither (4.2) |
 | Extras or a bonus disc, named so | before download | the name (4.53) |
 | An OVA or a creditless opening, named so with no season and episode number | before download | the name (4.53) |
@@ -49,6 +50,7 @@ These are known and accepted. A check strict enough to stop them would refuse go
 
 - **A wrong film of about the right length**, when its name and id both fit. The same goes for one with no id whose name a metadata source lists, wrongly, as this film's title in a language that counts. Nothing left to read tells them apart.
 - **A remake with no year in its name**, when the library does not know the other film and the lengths are close. Some trackers strip the year, so a missing one is not refused.
+- **A film with another main title, released under this film's name in the year of this film's premiere**, with no id. The search that checks that year does not list other titles (4.2).
 - **A first copy that is too long.** There is no held file to compare with, and long cuts exist. It is placed, and a film at half again its listed time or more gets a warning (8.1).
 - **A wrong episode under the right episode's name.** Episodes of a show run alike, so length proves nothing (5.4).
 - **A special whose name does not say so in a word Bowerbird knows**, like `Harbor - 01 SP`. It reads as episode 1 of an anime (4.53).

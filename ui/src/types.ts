@@ -5151,6 +5151,11 @@ export type Title = {
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
+   * The earlier year a film was first shown in at a festival, when its source knows no other
+   * film of its name with that year. As of the last match or refresh.
+   */
+  premiere_year?: number | null;
+  /**
    * What it is looked for and upgraded with. A want sets it and it stays after the want
    * is gone; `None` for a title only adopted from disk, whose files nothing replaces.
    */
@@ -5183,6 +5188,11 @@ export type TitleFacts = {
   name_languages: number | null;
   /** ISO 639-1, e.g. `en`. */
   original_language: string | null;
+  /**
+   * A film's, when its first festival screening was in an earlier year than its own: some
+   * releases are named by it.
+   */
+  premiere_year?: number | null;
   /** The metadata source's users' score out of 10, to a tenth. */
   rating: number | null;
   /** A show's; see ShowType. */

@@ -540,6 +540,7 @@ mod tests {
             genre: Some("Science Fiction".into()),
             rating: Rating::out_of_ten(7.8, 100),
             original_language: Some(crate::language::Language::English),
+            premiere_year: Some(2020),
             ..title.clone()
         }
     }

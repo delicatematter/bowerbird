@@ -62,7 +62,8 @@ pub const METADATA_UNREFRESHED_LIMIT: i64 = 150 * DAY;
 /// The fields of a [`Title`] by which a Metadata source describes it, as serialized. Its
 /// id, Kind, name, year and ids name it and stay; these go from an Event past
 /// [`METADATA_UNREFRESHED_LIMIT`] and from a Title as `want::forget_described` says.
-pub const DESCRIBED: [&str; 8] = [
+pub const DESCRIBED: [&str; 9] = [
+    "premiere_year",
     "poster",
     "aliases",
     "language_names",
@@ -125,6 +126,10 @@ pub struct Title {
     /// not say, or names one Bowerbird does not know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_language: Option<Language>,
+    /// The earlier year a film was first shown in at a festival, when its source knows no other
+    /// film of its name with that year. As of the last match or refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub premiere_year: Option<u16>,
 }
 
 /// Where the metadata source placed a title among the results sharing its kind, name and
@@ -166,6 +171,7 @@ impl Title {
             genre: None,
             rating: None,
             original_language: None,
+            premiere_year: None,
         }
     }
 
@@ -212,6 +218,11 @@ impl Title {
             (None, None) => true,
             (wanted, named) => wanted == Some(year) || named == Some(year),
         }
+    }
+
+    /// Whether `year` is this film's only as the year of its premiere.
+    pub fn premiered_in(&self, year: u16) -> bool {
+        self.premiere_year == Some(year) && !self.has_year(year)
     }
 }
 

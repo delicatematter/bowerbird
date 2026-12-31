@@ -27,9 +27,9 @@ use crate::adopted::find_for_adopted;
 use crate::attempt::leave_adopted_unmatched;
 use crate::by_id::{self, SearchedId};
 use crate::by_name;
+use crate::completed::completed;
 use crate::local::{Query, SearchedCache, found_of, local, rank_answer, remember, searched_cache};
 use crate::pick::{self, Fit, Matched, find_for_want};
-use crate::specials::with_tmdb_specials;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
@@ -484,6 +484,7 @@ impl Operation for MetadataLookup {
             genre: title.facts.genre(),
             rating: title.facts.rating,
             original_language: title.facts.own_language(),
+            premiere_year: None,
             language_names: Vec::new(),
         };
         let metadata = title.clone();
@@ -682,7 +683,7 @@ impl TitleRefresh {
             namesakes,
         } = matched;
         let source = self.source.as_ref();
-        let metadata = with_tmdb_specials(source, &self.store, &want.title.id, metadata).await?;
+        let metadata = completed(source, &self.store, &want.title.id, metadata).await?;
         let bus = self.bus.clone();
         let adopt_kept_of = media_file::adopt_kept_of(self.library_config.clone());
         let (title_id, added) = self
@@ -851,7 +852,7 @@ async fn refresh_one(
     today: &str,
 ) -> Result<RefreshedTitle, OperationError> {
     let metadata = source.lookup(title.kind, &title.ids).await?;
-    let metadata = with_tmdb_specials(source, store, &title.id, metadata).await?;
+    let metadata = completed(source, store, &title.id, metadata).await?;
     let (today, bus_, id) = (today.to_owned(), bus.clone(), title.id.clone());
     let refreshed = store
         .call(move |c| want::refresh_title(c, &bus_, &id, &metadata, &today))

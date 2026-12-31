@@ -52,6 +52,7 @@ fn facts() -> TitleFacts {
         rating: Rating::out_of_ten(7.8, 120),
         votes: Some(120),
         name_languages: None,
+        premiere_year: None,
     }
 }
 

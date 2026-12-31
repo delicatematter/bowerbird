@@ -43,9 +43,11 @@ struct Source {
 
 impl Source {
     fn lists(&self, title: TitleMetadata) {
-        *self.answer.lock().unwrap() = Arc::new(FakeMetadataSource {
-            titles: vec![title],
-        });
+        self.lists_all(vec![title]);
+    }
+
+    fn lists_all(&self, titles: Vec<TitleMetadata>) {
+        *self.answer.lock().unwrap() = Arc::new(FakeMetadataSource { titles });
     }
 
     fn now(&self) -> Arc<FakeMetadataSource> {
@@ -617,6 +619,63 @@ async fn a_film_is_searched_once_its_premiere_or_its_year_is_past() {
         life.run().await;
         assert_eq!(life.word().await, word, "{case}");
         assert_eq!(life.feed.searches() > 0, searched, "{case}");
+    }
+}
+
+/// BEHAVIORS.md 4.2: a Release named by the year of a film's premiere is taken, unless the
+/// source lists another film of the name with that year. A refresh asks again.
+#[tokio::test(start_paused = true)]
+async fn a_release_named_by_the_premiere_year_is_taken_when_no_other_film_has_it() {
+    let shown_early = || {
+        let mut film = heron();
+        film.name = "Saltmere".into();
+        film.facts.premiere_year = Some(2018);
+        film
+    };
+    let other = || TitleMetadata {
+        year: Some(2018),
+        ids: ExternalIds {
+            tmdb_id: Some(900_777),
+            ..ExternalIds::default()
+        },
+        name: "Saltmere".into(),
+        ..heron()
+    };
+    let named = "Saltmere.2018.1080p.WEB-DL-GRP";
+    for (case, matched, refreshed, taken) in [
+        ("alone", vec![shown_early()], None, true),
+        ("another", vec![shown_early(), other()], None, false),
+        (
+            "another since",
+            vec![shown_early()],
+            Some(vec![shown_early(), other()]),
+            false,
+        ),
+        (
+            "learned since",
+            vec![TitleMetadata {
+                name: "Saltmere".into(),
+                ..heron()
+            }],
+            Some(vec![shown_early()]),
+            true,
+        ),
+    ] {
+        let asked = json!({"kind": "film", "name": "Saltmere", "year": 2019, "profile_id": "hd"});
+        let mut life = Life::new(asked).await;
+        life.source.lists_all(matched);
+        life.run().await;
+        if let Some(titles) = refreshed {
+            life.source.lists_all(titles);
+            let id = serde_json::from_value(life.title_id.clone()).unwrap();
+            let bus = bowerbird_core::EventBus::default();
+            bowerbird_metadata::refresh_cached(life.source.as_ref(), &life.store, &bus, id)
+                .await
+                .unwrap();
+        }
+        life.feed(&[named]).await;
+        let expected: &[&str] = if taken { &[named] } else { &[] };
+        assert_eq!(life.taken(), expected, "{case}");
     }
 }
 

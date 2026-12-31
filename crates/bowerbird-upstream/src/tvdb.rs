@@ -325,6 +325,7 @@ fn facts(
         rating: None,
         votes: None,
         name_languages: languages(name_languages),
+        premiere_year: None,
     }
 }
 

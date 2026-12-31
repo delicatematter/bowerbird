@@ -2554,13 +2554,9 @@ impl Engine {
                 metadata,
                 namesakes,
             }) => {
-                let metadata = bowerbird_metadata::with_tmdb_specials(
-                    source,
-                    &self.inner.store,
-                    &title_id,
-                    metadata,
-                )
-                .await?;
+                let metadata =
+                    bowerbird_metadata::completed(source, &self.inner.store, &title_id, metadata)
+                        .await?;
                 let bus = self.inner.bus.clone();
                 let today = date::date(now.div_euclid(86_400));
                 let (id, title) = (want_id.clone(), title_id.clone());
@@ -2847,8 +2843,7 @@ impl Engine {
             }
         };
         let store = &self.inner.store;
-        let metadata =
-            bowerbird_metadata::with_tmdb_specials(source, store, &title_id, metadata).await?;
+        let metadata = bowerbird_metadata::completed(source, store, &title_id, metadata).await?;
         let today = date::today();
         let (id, bus) = (title_id.clone(), self.inner.bus.clone());
         let refreshed = self

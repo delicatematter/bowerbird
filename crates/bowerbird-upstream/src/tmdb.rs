@@ -190,6 +190,7 @@ impl About {
                 .and_then(|score| Rating::out_of_ten(score, self.vote_count.unwrap_or(0))),
             votes: self.vote_count,
             name_languages: None,
+            premiere_year: None,
         }
     }
 }
@@ -381,7 +382,9 @@ pub struct MovieExternalIds {
     pub imdb_id: Option<String>,
 }
 
-// TMDB's release types. 1 (premiere: festivals) and 6 (TV) are left out.
+// TMDB's release types. 6 (TV) is left out.
+/// Festivals: it gives a film's `premiere_year` and no release date.
+const PREMIERE: u8 = 1;
 const THEATRICAL_LIMITED: u8 = 2;
 const THEATRICAL: u8 = 3;
 const DIGITAL: u8 = 4;
@@ -426,6 +429,7 @@ impl Movie {
             physical: earliest(&[PHYSICAL]),
             air: None,
         };
+        let premiere_year = earliest(&[PREMIERE]).as_deref().and_then(year);
         let imdb_id = self
             .external_ids
             .and_then(|ids| non_empty(ids.imdb_id))
@@ -457,6 +461,7 @@ impl Movie {
             overview: non_empty(self.overview),
             ..film(self.title, aliases, ids, dates, non_empty(self.poster_path))
         };
+        metadata.facts.premiere_year = premiere_year.filter(|first| Some(*first) < metadata.year);
         if let Some(film) = metadata.parts.first_mut() {
             film.running_minutes = running_minutes;
         }
@@ -633,6 +638,29 @@ mod tests {
         assert_eq!(dates.cinema.as_deref(), Some("2021-03-10"));
         assert_eq!(dates.digital.as_deref(), Some("2021-06-01"));
         assert_eq!(dates.physical.as_deref(), Some("2021-08-10"));
+    }
+
+    #[test]
+    fn a_premiere_counts_only_in_an_earlier_year() {
+        for (premieres, expected) in [
+            (vec!["2025-11-02", "2025-09-23"], Some(2025)),
+            (vec!["2026-01-20"], None),
+            (vec!["2027-01-20"], None),
+            (vec![], None),
+        ] {
+            let mut dates = vec![serde_json::json!({"release_date": "2026-02-13", "type": 3})];
+            for day in &premieres {
+                dates.push(serde_json::json!({"release_date": day, "type": 1}));
+            }
+            let movie: Movie = serde_json::from_value(serde_json::json!({
+                "id": 1, "title": "Lantern Bay", "release_date": "2026-02-13",
+                "release_dates": {"results": [{"release_dates": dates}]}
+            }))
+            .unwrap();
+            let film = movie.into_metadata();
+            assert_eq!(film.year, Some(2026), "{premieres:?}");
+            assert_eq!(film.facts.premiere_year, expected, "{premieres:?}");
+        }
     }
 
     #[test]
