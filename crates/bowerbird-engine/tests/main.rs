@@ -44,6 +44,7 @@ mod held_picks;
 mod held_season_upgrade;
 mod held_side;
 mod held_tracks;
+mod hung_disk;
 mod hunt_trackers;
 mod imported;
 mod in_library_reason;

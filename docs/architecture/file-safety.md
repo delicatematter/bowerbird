@@ -118,7 +118,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Remove a job's unpack folder:** `remove_unpack_folder`, `Engine::remove_unpack_folders` → `confined::remove_dir_all`
 - **Starts from:** before a processor runs (what a cut-short run left), the end of `process` and `place`, and the job worker's start.
 - **Can touch:** `.bowerbird-unpack-<job id>` at a media path's root.
-- **Held by:** `confined`: strictly inside the media path once resolved, and a symlink is removed as a link. Only that exact name, which holds a job id. Nothing in it is a media file until `place` moves it out.
+- **Held by:** `confined`: strictly inside the media path once resolved, and a symlink is removed as a link. Only that exact name, which holds a job id. A media path whose disk does not answer is passed over until the next start, since a removal that ends late could take a running job's folder. Nothing in it is a media file until `place` moves it out.
 
 **Unpack:** `confined::remove_file` of a nested archive, `File::create` of each member
 - **Starts from:** the unpack processor.
@@ -171,7 +171,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **A placing file:** `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>`, and `Engine::remove_placing_leftovers`
 - **Starts from:** each placement, which first removes one the same job left there. Also the job worker's start, before it places anything, for what a crash left.
 - **Can touch:** that file, or the paths in table `placing`.
-- **Held by:** `confined` to the file's folder. Only a file, not a folder, whose name is exactly the recorded id's placing name ([why it is recorded first](#a-placing-file-is-named-for-its-job-and-recorded-before-it-is-written)).
+- **Held by:** `confined` to the file's folder. Only a file, not a folder, whose name is exactly the recorded id's placing name ([why it is recorded first](#a-placing-file-is-named-for-its-job-and-recorded-before-it-is-written)). One on a disk that does not answer stays recorded for the next start.
 
 ### Bowerbird's own folders
 

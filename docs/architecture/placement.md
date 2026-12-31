@@ -125,6 +125,11 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Because:** only a placement finds what two mounts, two datasets or an old kernel refuse.
 **Revisit if:** a check of a slow disk is ever unwelcome.
 
+### A probe or copy check of a hung disk is given up
+**Chose:** the media path loop waits 30 s for each, as for a look at a disk that may sleep, and goes on to the next media path. It asks that disk nothing more until what it gave up on ends (`Engine::on_disk`). The removal of a crash's leftovers first asks whether the disk answers, and is never given up.
+**Over:** a task for each media path; recording a failed probe.
+**Because:** a call to a hung mount cannot be stopped, so asking again would leave one more stuck thread each round. A probe that ends late removes its own files, while a late removal could take what a job writes by then.
+
 ### Room is checked before a download, and followed by the media path loop
 **Chose:** Fetch compares the release's size with the free space that running downloads leave, by what the copy check found: once for a hard link or shared blocks, once on each filesystem for a copy between two, twice for a copy within one. The 30 s media path loop alone lets a waiting job go on, and starts a job for a kept download whose file fits now. That job judges the kept release again and places it from the client.
 **Over:** the free space alone, which two downloads that start together both count; storing what each download set aside; a schedule of its own; a retry at every round.
