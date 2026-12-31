@@ -272,6 +272,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; files?: bo
   token_list: (): TokenListOutput => ({ mcp_url: "https://bowerbird.example.com/mcp", tokens: [{ id: "token_1", name: "Agent", user: USER.email, added_at: AGO, expires_at: LATER, scopes: ["read", "request"] }] }),
   tracker_list: (): TrackerListOutput => ({
     trackers: [{ id: "example", name: "Example", rate_limit: RATE, seeding: { enabled: false }, standing: "working" }],
+    left_out: [],
   }),
   user_list: (): UserListOutput => ({ users: [USER] }),
   warning_list: (): WarningListOutput => ({ items: WARNINGS, next_offset: null, total: WARNINGS.length }),

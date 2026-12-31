@@ -5,10 +5,11 @@ import { configApplied, type LiveMessage } from "./live";
 import { Link } from "./router";
 import type { AdapterListOutput, TrackerListOutput } from "./types";
 
-// The `feed` Nudge too: a poll that signs in or has its key answered moves the Tracker's standing.
+// The `feed` Nudge too: a poll that signs in or has its key answered moves the Tracker's standing. A Prowlarr
+// read may name other sites left out and change no Tracker.
 const trackerChanged = (change: LiveMessage) =>
   (change.kind === "event" && ["config.updated", "tracker.auth_hold_cleared"].includes(change.event.name)) ||
-  (change.kind === "nudge" && change.nudge.name === "feed");
+  (change.kind === "nudge" && (change.nudge.name === "feed" || (change.nudge.name === "schedule" && change.nudge.schedule_id === "prowlarr_sync" && !change.nudge.running)));
 
 export const useTrackerList = () => useLoad("tracker_list", () => call<TrackerListOutput>("tracker_list"), trackerChanged);
 

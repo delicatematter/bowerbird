@@ -9,6 +9,7 @@ import type {
   IndexerLeftOut,
   NameLeftOut,
   RuleLeftOut,
+  SiteLeftOut,
   SourceNameKind,
   NotDeleted,
   NotSearched,
@@ -206,6 +207,12 @@ export const INDEXER_LEFT_OUT: Record<IndexerLeftOut, string> = {
   usenet: "Not imported: Usenet",
   kind: "Not imported: not a Torznab site",
   address: "Not imported: no address a tracker can use",
+};
+
+/** Why one of Prowlarr's sites is no tracker here. */
+export const SITE_LEFT_OUT: Record<SiteLeftOut, string> = {
+  usenet: INDEXER_LEFT_OUT.usenet,
+  categories: "Not imported: no films or shows",
 };
 
 /** Radarr's and Sonarr's names for folders and files. */

@@ -22,6 +22,7 @@ use crate::adapter_contract::{AdapterContract, ShippedAdapter, shipped_adapters}
 use crate::adapter_fixture::{AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove};
 use crate::indexers::Indexers;
 use crate::listing::{Checked, ListingReport};
+use crate::prowlarr::{self, SiteNotUsed};
 use crate::recent_responses::RecentResponse;
 use crate::sign_in::{Standing, StandingDetail};
 use crate::sign_in_hold::SignInHold;
@@ -79,6 +80,8 @@ pub fn register(
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TrackerListOutput {
     pub trackers: Vec<ListedTracker>,
+    /// The sites switched on in the connected Prowlarr that cannot be trackers, and why.
+    pub left_out: Vec<SiteNotUsed>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -211,7 +214,10 @@ impl Operation for TrackerList {
                 seeding: item.seeding_rule(),
             });
         }
-        Ok(TrackerListOutput { trackers })
+        let left_out = (self.indexers.store())
+            .call(|connection| prowlarr::left_out(connection))
+            .await?;
+        Ok(TrackerListOutput { trackers, left_out })
     }
 }
 

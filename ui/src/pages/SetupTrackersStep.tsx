@@ -28,7 +28,7 @@ import { trackersFailing } from "../tracker-confirm";
 import { at } from "../tree";
 import { Named, useAdapterList, useNames, useTrackerList } from "../tracker-names";
 import type { ConfigListOutput, FeedListOutput, ImportOffers, ProwlarrTestOutput, SaveFieldError, ScheduleListOutput, SettingsSaveInput, TrackerListOutput } from "../types";
-import { trackerTroubleWord, INDEXER_LEFT_OUT, KEY_AGAIN, NO_API_KEY, REQUIRED, trackerOn, trackerState } from "../words";
+import { trackerTroubleWord, INDEXER_LEFT_OUT, SITE_LEFT_OUT, KEY_AGAIN, NO_API_KEY, REQUIRED, trackerOn, trackerState } from "../words";
 import { importRunChanged, loadImport } from "./ImportStep";
 import { RemoveItem, useSettings } from "./SettingsBlocks";
 import { NewSite, trackerAsked } from "./TrackerPage";
@@ -362,6 +362,7 @@ function Trackers({ onTyped, onGiven, offers, loading, answers, ask, forget, lis
   // Once Next saved the list, what it brought in is not drawn twice, and a Prowlarr's sites not at all.
   const listsProwlarr = list.some(({ id }) => id === PICKED_PROWLARR);
   const saved = (stored ?? []).filter((file) => !list.some(({ id }) => id === file.id) && !(listsProwlarr && throughProwlarr(file.item)));
+  const leftOut = listed.status === "ready" && !listsProwlarr ? listed.value.left_out : [];
   const edited = draft.changes > 0;
   const typed = edited || found.rows.some((row) => !found.lineOf(row) || found.edited(row));
   useEffect(onTyped, [typed]);
@@ -404,9 +405,16 @@ function Trackers({ onTyped, onGiven, offers, loading, answers, ask, forget, lis
     draft.cancel();
     setPicked(undefined);
   };
+  // The same form: `useKeyColumn` watches the one it first saw.
+  if (listed.status === "loading" || configured.status === "loading")
+    return (
+      <form ref={form} onKeyDown={enterStays}>
+        <Loading />
+      </form>
+    );
   return (
     <form ref={form} noValidate onKeyDown={enterStays} onSubmit={(event) => event.preventDefault()}>
-      {saved.length + inForm.length > 0 && (
+      {saved.length + inForm.length + leftOut.length > 0 && (
         <ColumnTable columns={SAVED_COLUMNS} className="stack">
           <thead>
             <TableRow rowStyle="head">
@@ -440,6 +448,15 @@ function Trackers({ onTyped, onGiven, offers, loading, answers, ask, forget, lis
                 </TableRow>
               );
             })}
+            {leftOut.map(({ name, left_out }) => (
+              <TableRow rowStyle="off" key={`${left_out} ${name}`}>
+                <td className="row-name">{name}</td>
+                <td data-label="Adapter">{PROWLARR}</td>
+                <td className="row-actions">
+                  <span className="tag type-small tone-bad">{SITE_LEFT_OUT[left_out]}</span>
+                </td>
+              </TableRow>
+            ))}
             {inForm.map(({ id, input }) => {
               const item = input.config?.[0]?.item;
               const given = at(item, "name");

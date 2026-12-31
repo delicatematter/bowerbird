@@ -1811,13 +1811,8 @@ async fn an_adapter_names_its_saver_and_one_placed_at_setup_has_none() {
     );
     // The Adapters moved to `adapter_list`.
     let trackers = call(&app, "tracker_list", json!({})).await;
-    assert_eq!(
-        trackers
-            .as_object()
-            .map(|output| output.keys().collect::<Vec<_>>()),
-        Some(vec![&"trackers".to_owned()]),
-        "{trackers}"
-    );
+    assert!(trackers["trackers"].is_array(), "{trackers}");
+    assert!(trackers.get("adapters").is_none(), "{trackers}");
 }
 
 /// The listed Adapters by id.

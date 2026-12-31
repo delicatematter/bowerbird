@@ -13,6 +13,7 @@ import { Named, namesOf, useAdapterList, useTrackerList, type Names } from "../t
 import { type Tone } from "../states";
 import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedTracker } from "../types";
 import {
+  SITE_LEFT_OUT,
   holdWords,
   seedingWords,
   TRACKER_STATE_WORDS,
@@ -50,7 +51,7 @@ export const useFeeds = () =>
 
 export const TrackersHead = () => <PageHead title="Trackers" actions={<ButtonPrimary onClick={() => navigate(trackerPage())}>Add tracker</ButtonPrimary>} />;
 
-/** Each Tracker in Config as a row. */
+/** Each Tracker in Config as a row, then each site of Prowlarr's that is none. */
 export function Trackers() {
   const listed = useTrackerList();
   const adapterList = useAdapterList();
@@ -60,16 +61,16 @@ export function Trackers() {
   if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
   if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready") return <Loading />;
-  const { trackers } = listed.value;
+  const { trackers, left_out } = listed.value;
   const names = namesOf(listed.value, adapterList.value);
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
-  const stated = saved.some((file) => statedOf(file, listedOf(file.id), feedOf(file.id)));
+  const stated = left_out.length > 0 || saved.some((file) => statedOf(file, listedOf(file.id), feedOf(file.id)));
   return (
     <section>
       <TrackersHead />
-      {saved.length === 0 ? (
+      {saved.length + left_out.length === 0 ? (
         <Empty title="No trackers" />
       ) : (
         <table className="stack">
@@ -86,6 +87,18 @@ export function Trackers() {
           <tbody>
             {saved.map((file) => (
               <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} stated={stated} names={names} />
+            ))}
+            {left_out.map(({ name, left_out }) => (
+              <TableRow rowStyle="off" key={`${left_out} ${name}`}>
+                <td className="row-name">{name}</td>
+                <td data-label="State">
+                  <span className="tag type-small tone-bad">{SITE_LEFT_OUT[left_out]}</span>
+                </td>
+                <td data-label="Adapter">{PROWLARR}</td>
+                <td />
+                <td />
+                <td />
+              </TableRow>
             ))}
           </tbody>
         </table>

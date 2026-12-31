@@ -4519,7 +4519,16 @@ export type SinkStatus = {
   sent_at: string | null;
 };
 
+/** Why a site switched on in Prowlarr is no tracker here. */
+export type SiteLeftOut = "usenet" | "categories";
+
 export type SiteMethod = "GET" | "POST";
+
+/** A site switched on in Prowlarr that is no tracker here. */
+export type SiteNotUsed = {
+  left_out: SiteLeftOut;
+  name: string;
+};
 
 /**
  * What an adapter asks Bowerbird to send. Secret markers stand wherever a value goes;
@@ -7577,6 +7586,8 @@ export type TokenSetOutput = {
 };
 
 export type TrackerListOutput = {
+  /** The sites switched on in the connected Prowlarr that cannot be trackers, and why. */
+  left_out: SiteNotUsed[];
   trackers: ListedTracker[];
 };
 

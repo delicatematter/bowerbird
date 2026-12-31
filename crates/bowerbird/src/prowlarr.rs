@@ -313,10 +313,19 @@ async fn trackers_follow_the_prowlarr_connected() {
     let read = "INSERT OR REPLACE INTO feed (indexer_id, body) VALUES ('harbor', '{}')";
     let stored = app.store.call(move |c| Ok(c.execute(read, [])?));
     assert_eq!(stored.await.unwrap(), 1);
-    prowlarr.lock().unwrap().indexers = json!([indexer(2, "Lantern"), indexer(3, "Quay")]);
+    let mut news = indexer(4, "News");
+    news["protocol"] = json!("usenet");
+    prowlarr.lock().unwrap().indexers = json!([indexer(2, "Lantern"), indexer(3, "Quay"), news]);
     let run = sync(&app).await;
     assert_eq!(run["outcome"], "2 trackers, 1 added, 1 removed", "{run}");
     assert_eq!(trackers(&app).await, ["Lantern", "Quay"]);
+    let left_out = async || call(&app, "tracker_list", json!({})).await["left_out"].clone();
+    let news = json!([{"name": "News", "left_out": "usenet"}]);
+    assert_eq!(left_out().await, news);
+    prowlarr.lock().unwrap().broken = Some(StatusCode::NOT_FOUND);
+    assert_eq!(sync(&app).await["failed"], true);
+    assert_eq!(left_out().await, news, "no list says nothing");
+    prowlarr.lock().unwrap().broken = None;
     let kept = "SELECT count(*) FROM feed WHERE indexer_id = 'harbor'";
     let kept = (app.store).call(move |c| Ok(c.query_row(kept, [], |r| r.get::<_, u32>(0))?));
     assert_eq!(kept.await.unwrap(), 1);
@@ -343,6 +352,7 @@ async fn trackers_follow_the_prowlarr_connected() {
     )
     .await;
     assert_eq!(synced(&app).await["outcome"], "0 trackers, 2 removed");
+    assert_eq!(left_out().await, json!([]));
     assert_eq!(trackers(&app).await, Vec::<String>::new());
     assert_eq!(secrets().await, Vec::<String>::new());
 }

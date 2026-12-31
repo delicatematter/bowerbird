@@ -706,4 +706,9 @@ CREATE TABLE feedback (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 INSERT INTO feedback VALUES('feedback_0VeZr4kWp7tNdQm2X','{"sent_at":"2026-12-26T12:00:00Z","unconfirmed":false,"about":"title_search","kind":"show","happened":"A made-up report."}');
+CREATE TABLE prowlarr_left_out (
+    site TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO prowlarr_left_out VALUES('4','{"name":"Tin Harbour News","left_out":"usenet"}');
 COMMIT;

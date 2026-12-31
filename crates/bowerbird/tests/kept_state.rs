@@ -1540,6 +1540,8 @@ async fn the_hand_edits_keep_the_trackers_secrets_and_sessions() {
         .map(|tracker| &tracker["standing"])
         .collect();
     assert_eq!(standings, ["none", "none"], "{listed}");
+    let left_out = json!([{"name": "Tin Harbour News", "left_out": "usenet"}]);
+    assert_eq!(listed["left_out"], left_out);
 
     // Its only save is an `indexer_script` Event, which no build reads as an Adapter's.
     let adapters = bowerbird.call("adapter_list", json!({})).await;
