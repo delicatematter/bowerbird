@@ -2265,7 +2265,7 @@ impl Engine {
         }
     }
 
-    /// Deletes the runs that ended more than 30 days before `now`.
+    /// Deletes the Tasks that ended more than 30 days before `now`.
     pub async fn prune_tasks(&self, now: i64) {
         let kinds = self.kinds();
         if let Err(error) = self.inner.store.call(move |c| prune(c, &kinds, now)).await {
@@ -2383,7 +2383,7 @@ fn list(
     now: i64,
 ) -> Result<TaskListOutput, StoreError> {
     let mut listed = list_shown(connection, kinds, input, now)?;
-    if input.without_background || input.in_progress {
+    if input.without_background || input.in_progress || input.waiting || input.ended {
         return Ok(listed);
     }
     let Some((run, _)) = newest_run(connection, kinds, true)? else {
@@ -2497,26 +2497,44 @@ fn list_shown(
     let ended = done + failed + canceled;
     let ended_shown = ended_shown(connection, kinds, &run, now)?;
     let progress = progress(connection, kinds, &run, (running, ended), &ended_shown, now)?;
-    // Running, then queued oldest first, then ended last queued first; each part an index walk,
-    // but with `waiting` the queued ones are sorted by start, null first.
+    // Running, then queued oldest first, then ended last queued first; each part an index walk.
+    // `waiting` and `ended` leave out the rest, and sort: by start, null first, and last ended first.
+    let whole = !input.waiting && !input.ended;
     let by_start = format!("{STARTS}, coalesce(json_extract(body, '$.run_now'), 0) DESC, id");
     let running_records = in_state(connection, kinds, &run, TaskState::Running, i64::MAX)?;
     let (from, mut left) = (offset.get() as usize, limit.get() as usize);
-    let mut records: Vec<TaskRecord> = (running_records.iter().skip(from).take(left))
+    let before = if input.in_progress || whole {
+        running_records.as_slice()
+    } else {
+        &[]
+    };
+    let mut records = before
+        .iter()
+        .skip(from)
+        .take(left)
         .cloned()
-        .collect();
+        .collect::<Vec<_>>();
     left -= records.len();
-    let from = from.saturating_sub(running_records.len());
-    let queued_count = usize::try_from(queued).unwrap_or_default();
+    let from = from.saturating_sub(before.len());
+    let queued_part = "json_extract(body, '$.state') = 'queued'";
     let parts = if !input.in_progress {
-        vec![
-            (
-                "json_extract(body, '$.state') = 'queued'",
-                if input.waiting { &by_start } else { "id" },
+        let mut parts = Vec::new();
+        let mut from = from;
+        if input.waiting || whole {
+            let order = if input.waiting { &by_start } else { "id" };
+            parts.push((queued_part, order, from));
+            from = from.saturating_sub(usize::try_from(queued).unwrap_or_default());
+        }
+        if input.ended {
+            parts.push((
+                ENDED,
+                "json_extract(body, '$.ended_at') DESC, id DESC",
                 from,
-            ),
-            (ENDED, "id DESC", from.saturating_sub(queued_count)),
-        ]
+            ));
+        } else if whole {
+            parts.push((ENDED, "id DESC", from));
+        }
+        parts
     } else if progress.is_some() {
         vec![(ended_shown.as_str(), "id DESC", from)]
     } else {
@@ -2580,8 +2598,10 @@ fn list_shown(
     };
     let total = if input.in_progress {
         progress.as_ref().map_or(0, |progress| progress.total)
-    } else {
+    } else if whole {
         count(queued + running + ended)
+    } else {
+        count(i64::from(input.waiting) * queued + i64::from(input.ended) * ended)
     };
     Ok(TaskListOutput {
         queued: count(queued),
@@ -2786,9 +2806,12 @@ pub struct TaskListInput {
     /// Only those running and just ended, as `progress` counts.
     #[serde(default)]
     pub in_progress: bool,
-    /// Also `waiting`, and the queued ones first to start first.
+    /// Only the queued ones, first to start first, and `waiting`.
     #[serde(default)]
     pub waiting: bool,
+    /// Only the ended ones, last ended first.
+    #[serde(default)]
+    pub ended: bool,
     /// Leave out the `background` ones.
     #[serde(default)]
     pub without_background: bool,
@@ -2810,7 +2833,7 @@ pub struct TaskListOutput {
     pub waiting: Option<TasksWaiting>,
     /// With `titles`; else empty.
     pub titles: Vec<TitleTasks>,
-    /// In the order queued.
+    /// Running, queued, then ended.
     #[serde(flatten)]
     pub page: Page<Task>,
 }
@@ -4138,6 +4161,67 @@ mod tests {
                 assert_eq!(waiting.titles, 2, "a scan is of no title");
                 let untitled = waiting.untitled.iter().map(|of| (&of.kind[..], of.tasks));
                 assert_eq!(untitled.collect::<Vec<_>>(), [(SCAN_PROBE, 2)]);
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// While one Task waits and one runs, `waiting` and `ended` each page their own part, the last
+    /// ended first, and an ended one goes 30 days after its end. The run's first Task stays.
+    #[tokio::test]
+    async fn waiting_and_ended_tasks_page_apart_and_ended_ones_go_after_30_days() {
+        const DAY: i64 = 24 * 60 * 60;
+        let probed = probed().await;
+        let kinds = probed.engine().kinds();
+        let now = date::now_seconds();
+        let title = probed.title("Amber").await;
+        (probed.held.store)
+            .call(move |c| {
+                let task = |state, ended: Option<i64>| TaskRecord {
+                    state,
+                    ended_at: ended.map(|days| date::timestamp(now - days * DAY)),
+                    not_before: (state == Queued).then(|| date::timestamp(now + DAY)),
+                    ..TaskRecord::new(
+                        TaskChange {
+                            kind: PROBE.into(),
+                            title_id: Some(title.clone()),
+                            fields: Map::new(),
+                        },
+                        "ada",
+                    )
+                };
+                let failed = TaskState::Failed;
+                let tasks = [
+                    task(Done, Some(40)),
+                    task(Done, Some(1)),
+                    task(failed, Some(31)),
+                    task(Done, Some(29)),
+                    task(Queued, None),
+                    task(Running, None),
+                ];
+                for one in &tasks {
+                    insert(c, &tasks[0].id, one)?;
+                }
+                let read = |c: &Connection, waiting, ended, offset: u32| {
+                    let input = serde_json::from_value(serde_json::json!({
+                        "waiting": waiting, "ended": ended, "offset": offset, "limit": 2,
+                    }))?;
+                    let page = list(c, &kinds, &input, now)?.page;
+                    let places: Vec<Option<usize>> = (page.items.iter())
+                        .map(|one| tasks.iter().position(|task| task.id == one.id))
+                        .collect();
+                    Ok::<_, StoreError>((places, page.total))
+                };
+                assert_eq!(read(c, true, false, 0)?, (vec![Some(4)], 1), "waiting");
+                assert_eq!(read(c, false, true, 0)?, ([1, 3].map(Some).to_vec(), 4));
+                assert_eq!(read(c, false, true, 2)?, ([2, 0].map(Some).to_vec(), 4));
+                assert_eq!(read(c, false, false, 0)?, ([5, 4].map(Some).to_vec(), 6));
+
+                prune(c, &kinds, now)?;
+                assert_eq!(read(c, false, true, 0)?, ([1, 3].map(Some).to_vec(), 3));
+                assert_eq!(read(c, false, true, 2)?, (vec![Some(0)], 3));
+                assert_eq!(read(c, true, false, 0)?, (vec![Some(4)], 1), "waits on");
                 Ok(())
             })
             .await

@@ -181,6 +181,7 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 | Events | after `pruning.keep_activity` (`365d`) | the newest; one naming an open want, open warning or a refusal's job; any from the lowest sink cursor on |
 | Finished jobs, with their parts and steps | after `pruning.keep_jobs` (`90d`) | running, seeding or seeding out; with a cross-seed's own folder; of a title with an open want or warning; refused; with a placing file; a part's latest |
 | A part's latest job's judged-release steps | after `pruning.keep_jobs` | its search, choose, download client, placer, refuse and guard steps |
+| Ended tasks | 30 days after they ended | queued or running; the first of a run in which one still waits |
 | Seen release ids | at each feed poll, after 14 days | |
 | Feed rejects | after 14 days; past 200 for a title, the oldest at once | |
 | Reports sent (Feedback) | after `pruning.keep_activity` | |

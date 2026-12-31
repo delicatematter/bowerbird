@@ -79,7 +79,7 @@ A job's unpack and placement keep [their own limit of one](engine.md#process-and
 
 The task records the file's identity when queued, and the identity of what it placed before the rename. So a run after a restart reads its progress from the disk. The files the store holds as the title's own go last, and until they move the title is listed where it was (`NEWEST_FILE_MEDIA_PATH`).
 
-Tables `task_counts` and `task_title_counts` hold the counts of each run and title. They are written in the transaction that changes a task. The next task is read through index `task_state`. Runs that ended more than 30 days ago are deleted (`KEPT_SECONDS`).
+Tables `task_counts` and `task_title_counts` hold the counts of each run and title. They are written in the transaction that changes a task. The next task is read through index `task_state`. Ended tasks are deleted after 30 days (`KEPT_SECONDS`): a whole run once it ended, or one by one while a task of the run waits.
 **Over:** a Move to job that copies the whole folder, then renames once; counting a run by reading its tasks.
 **Because:** a restart mid-move leaves one file in question, and each task says which files moved and which are left. Reading a run of 20,000 tasks whole for each next one is quadratic.
 **Revisit if:** a title with tens of thousands of files makes a task per file slower than one copy of the folder.

@@ -32,7 +32,7 @@ import { runsOf } from "../runs";
 import { TrackerName, useNames, useTrackerList } from "../tracker-names";
 import { ColumnTable, type Columns } from "../columns";
 import { TableRow } from "../table-row";
-import { Tasks, useTaskRun } from "../task-bar";
+import { openTasks, Tasks, useTaskRun } from "../task-bar";
 import { useItemName } from "./Automations";
 import { Cleanup, useCleanupWaiting } from "./Cleanup";
 import { Replaced } from "./TitleHistory";
@@ -270,7 +270,7 @@ export function Activity() {
     ["jobs", "Jobs", jobs.value.running.length + jobs.value.endedTotal],
     ["events", "Events", total],
     ...(titleId ? [] : ([
-          ["tasks", "Tasks", tasks.status === "ready" ? tasks.value.total : undefined],
+          ["tasks", "Tasks", tasks.status === "ready" ? openTasks(tasks.value) : undefined],
           ["feeds", "Feeds", undefined],
           ["cleanup", "Cleanup", cleanupWaiting],
         ] as [string, string, number | undefined][])),

@@ -5,7 +5,7 @@ import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { ColumnTable, type Columns } from "./columns";
 import { Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, When, Why } from "./common";
-import { MoreOnScroll, usePagedList } from "./paged-list";
+import { MoreOnScroll, ScrollBox, usePagedList } from "./paged-list";
 import { configApplied, type LiveMessage, useNow } from "./live";
 import { ListHead } from "./page-head";
 import { Progress } from "./progress";
@@ -23,7 +23,7 @@ const tasksChanged = (change: LiveMessage) => configApplied(change) || (change.k
 
 export const TASKS_PATH = "/activity?tab=tasks";
 
-/** The run's counts, with its first Task. */
+/** The run's counts. */
 export const useTaskRun = () => useLoad("task_list:bar", () => call<TaskListOutput>("task_list", { limit: 1, without_background: true }), tasksChanged);
 
 export function TaskBar() {
@@ -69,21 +69,22 @@ export function TaskBar() {
   );
 }
 
-const PAGE = 200;
+/** How many Tasks wait or run: every page's count of them. */
+export const openTasks = ({ queued, running }: TaskListOutput): number => queued + running.length;
 
-/** `inProgress`: only what the bar counts. */
-const useTasks = (inProgress: boolean) =>
+/** `in_progress`: only what the bar counts. */
+const useTasks = (part: "in_progress" | "waiting" | "ended") =>
   usePagedList<Task, TaskListOutput>({
-    key: inProgress ? "task_list:in_progress" : "task_list",
-    page: PAGE,
-    read: (offset, limit) => call<TaskListOutput>("task_list", { offset, limit, in_progress: inProgress, waiting: !inProgress, without_background: true }),
+    key: `task_list:${part}`,
+    page: 40,
+    read: (offset, limit) => call<TaskListOutput>("task_list", { offset, limit, [part]: true, without_background: true }),
     rereadOn: tasksChanged,
     idOf: (task) => task.id,
   });
 
 function TaskMenu() {
   const box = useRef<HTMLDivElement>(null);
-  const list = useTasks(true);
+  const list = useTasks("in_progress");
   if (!list.items) return null;
   return (
     <div ref={box} className="task-scroll">
@@ -95,25 +96,28 @@ function TaskMenu() {
 
 /** Activity's Tasks tab: the Tasks in progress, those that wait by the day they start, and the ended ones. */
 export function Tasks() {
-  const list = useTasks(false);
-  if (!list.items) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
-  const running = list.items.filter((task) => task.state === "running");
-  const queued = list.items.filter((task) => task.state === "queued");
-  const ended = list.items.filter((task) => task.state !== "running" && task.state !== "queued");
-  const waiting = list.last?.waiting;
+  const queued = useTasks("waiting");
+  const ended = useTasks("ended");
+  const error = queued.error ?? ended.error;
+  if (!queued.items || !ended.items) return error ? <ErrorBox error={error} /> : <Loading />;
+  const running = queued.last?.running ?? [];
+  const waiting = queued.last?.waiting;
   return (
     <>
-      {list.error && <ErrorBox error={list.error} />}
-      {list.items.length === 0 && <Empty title="No tasks" />}
+      {error && <ErrorBox error={error} />}
+      {running.length + queued.items.length + ended.items.length === 0 && <Empty title="No tasks" />}
       {running.length > 0 && <Section title="In progress" tasks={running} />}
-      {waiting && queued.length > 0 && (
+      {waiting && queued.items.length > 0 && (
         <>
           <WaitingHead waiting={waiting} />
-          <WaitingDays tasks={queued} />
+          {/* In its box before any has ended too, so the first that ends moves no row (rule 34). */}
+          <ScrollBox list={queued.scroll}>
+            <WaitingDays tasks={queued.items} />
+          </ScrollBox>
         </>
       )}
-      {ended.length > 0 && <Section title="Ended" tasks={ended} />}
-      <MoreOnScroll list={list.scroll} />
+      {ended.items.length > 0 && <Section title="Ended" tasks={ended.items} />}
+      <MoreOnScroll list={ended.scroll} />
     </>
   );
 }

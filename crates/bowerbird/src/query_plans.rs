@@ -233,8 +233,13 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             walks: TASKS,
         },
         Screen {
-            name: "Every task, by when it starts",
+            name: "Tasks that wait, by when each starts",
             run: Run::Operation("task_list", json!({"waiting": true})),
+            walks: TASKS,
+        },
+        Screen {
+            name: "Ended tasks",
+            run: Run::Operation("task_list", json!({"ended": true})),
             walks: TASKS,
         },
         Screen {
