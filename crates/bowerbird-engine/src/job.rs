@@ -18,7 +18,7 @@ use bowerbird_core::{
 use bowerbird_core::{DecidedBy, FileComparison, Library};
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
-use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
+use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::{file_warnings, in_flight};
 use bowerbird_profiles::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
@@ -938,6 +938,8 @@ pub(crate) struct Transition {
     pub placed_in: Option<PathBuf>,
     /// The Parts with a new file the disk did not confirm, each with why: their old files stay.
     pub unconfirmed: BTreeMap<PartId, String>,
+    /// The held files `media_files` were judged against: no other is deleted for them.
+    pub judged: JudgedFiles,
     /// Recorded with the rest; also forgets the Job's Download, so the next Fetch adds
     /// another.
     pub refused: Option<NewRefusal>,
@@ -1749,6 +1751,14 @@ fn apply_transition(
                     Clearance::Refused(format!("{}: its media path changed meanwhile", old.path))
                 }
             };
+            // Taken in or rewritten since the new file was judged: it stays, listed beside it for a
+            // person to choose, as a second copy is. Left live, the next upgrade would delete it.
+            if let Clearance::Delete(cleared) = &clearance
+                && !transition.judged.holds(&old.id, cleared)
+            {
+                media_file::let_go(transaction, &old)?;
+                continue;
+            }
             let clearance = match (clearance, transition.unconfirmed.get(&file.part_id)) {
                 (Clearance::Delete(_), Some(why)) => {
                     Clearance::Refused(format!("{}: {why}", old.path))
@@ -3685,6 +3695,7 @@ mod tests {
             retire: false,
             placed_in: None,
             unconfirmed: BTreeMap::new(),
+            judged: JudgedFiles::default(),
             refused: None,
             let_go: false,
             collect: None,

@@ -33,7 +33,7 @@ use bowerbird_core::{
     Size, Spoken, Title, TitleFlag, Want, Warning, WarningKind, date,
 };
 use bowerbird_library::copy_checks::CopyCheck;
-use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
+use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles, Overwrite};
 use bowerbird_library::media_file::{Header, PartOnDisk};
 use bowerbird_library::{
     FEATURE_LENGTH, FileMatch, LibraryConfig, LibraryScan, LibraryScanInput, MediaFile,
@@ -8914,16 +8914,18 @@ impl Engine {
         let parts = all_parts.clone();
         let wanted_ids: Vec<PartId> = wanted.iter().map(|part| part.id.clone()).collect();
         let title_id = title.id.clone();
+        let judging = library.clone();
         let read = self
             .inner
             .store
             .call(move |c| {
                 let inputs = decide_inputs(c, &parts)?;
                 let lengths = Lengths::read(c, &title_id, &wanted_ids)?;
-                Ok((inputs, lengths))
+                let judged = JudgedFiles::read(c, &judging, &wanted_ids)?;
+                Ok((inputs, lengths, judged))
             })
             .await;
-        let (inputs, lengths) = match read {
+        let (inputs, lengths, judged) = match read {
             Ok(read) => read,
             Err(error) => {
                 steps.push(NewStepResult::failed(Stage::Place, "store", error.into()));
@@ -9329,7 +9331,13 @@ impl Engine {
                 }
             };
             let retiring = match self
-                .overwrite(&guard, &media_path_id, &placed_path, title, &parts, &path)
+                .overwrite(
+                    &guard,
+                    (&media_path_id, &placed_path),
+                    title,
+                    (&parts, &judged),
+                    &path,
+                )
                 .await
             {
                 Overwrite::Free => None,
@@ -9524,6 +9532,7 @@ impl Engine {
                 media_files,
                 placed_in: Some(media_path.path),
                 unconfirmed,
+                judged,
                 ..ended(
                     Stage::Place,
                     JobState::Succeeded,
@@ -9589,6 +9598,7 @@ impl Engine {
                     media_files,
                     placed_in: Some(media_path.path),
                     unconfirmed,
+                    judged,
                     ..ended(Stage::Place, JobState::Failed, PartState::Missing, steps)
                 };
                 if unmatched {
@@ -10104,20 +10114,22 @@ impl Engine {
     async fn overwrite(
         &self,
         guard: &Guard,
-        media_path_id: &MediaPathId,
-        placed_path: &LibraryPath,
+        (media_path_id, placed_path): (&MediaPathId, &LibraryPath),
         title: &Title,
-        parts: &[&Part],
+        (parts, judged): (&[&Part], &JudgedFiles),
         source: &Path,
     ) -> Overwrite {
         let (guard, id, at) = (guard.clone(), media_path_id.clone(), placed_path.clone());
         let title_id = title.id.clone();
         let parts: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-        let source = source.to_owned();
+        let (judged, source) = (judged.clone(), source.to_owned());
         let checked = self
             .inner
             .store
-            .call(move |c| guard::overwrite(c, &guard, &id, &at, &title_id, &parts, &source))
+            .call(move |c| {
+                let own = (&parts[..], &judged);
+                guard::overwrite(c, &guard, &id, &at, &title_id, own, &source)
+            })
             .await;
         checked
             .unwrap_or_else(|error| Overwrite::Refused(format!("checking {placed_path}: {error}")))
@@ -12497,6 +12509,7 @@ pub(crate) fn ended(
         retire: false,
         placed_in: None,
         unconfirmed: BTreeMap::new(),
+        judged: JudgedFiles::default(),
         refused: None,
         let_go: false,
         collect: None,

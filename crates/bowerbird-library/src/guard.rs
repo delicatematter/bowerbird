@@ -5,7 +5,7 @@
     reason = "the one place that deletes a library file"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
@@ -111,7 +111,7 @@ pub struct Cleared {
     /// Resolved: no symlink in its folders.
     path: PathBuf,
     media_path: PathBuf,
-    identity: Identity,
+    version: Version,
     media_path_id: MediaPathId,
     looks: Looks,
 }
@@ -175,6 +175,80 @@ impl From<&Metadata> for Identity {
     }
 }
 
+/// A file as one look found it. Rewritten in place, as `cp` does, it keeps its [`Identity`] and is
+/// another Version: what was decided about the old bytes does not hold for the new ones.
+#[derive(Debug, Clone, Copy)]
+pub struct Version {
+    pub identity: Identity,
+    pub bytes: u64,
+    /// In nanoseconds since the Unix epoch; none in a record made before it was kept, which
+    /// then goes by the rest.
+    pub modified: Option<i64>,
+}
+
+impl Version {
+    /// Whether the file is still as this look found it.
+    pub fn is(&self, now: &Metadata) -> bool {
+        self.matches(&Self::from(now))
+    }
+
+    fn matches(&self, now: &Self) -> bool {
+        self.identity == now.identity
+            && self.bytes == now.bytes
+            && (self.modified.is_none() || self.modified == now.modified)
+    }
+}
+
+impl From<&Metadata> for Version {
+    fn from(metadata: &Metadata) -> Self {
+        let seconds = metadata.mtime().saturating_mul(1_000_000_000);
+        Self {
+            identity: Identity::from(metadata),
+            bytes: metadata.len(),
+            modified: Some(seconds.saturating_add(metadata.mtime_nsec())),
+        }
+    }
+}
+
+/// The held files a placement judged its new file against, each as it was then: the only ones it
+/// may delete or replace. A scan can take in another while the new file is copied.
+#[derive(Debug, Clone, Default)]
+pub struct JudgedFiles(HashMap<MediaFileId, Version>);
+
+impl JudgedFiles {
+    /// The live files of `parts`, read with what they are judged by. One that is not its recorded
+    /// size is left out: the record tells of other bytes. Blocks on file I/O.
+    pub fn read(
+        connection: &Connection,
+        library: &Library,
+        parts: &[PartId],
+    ) -> Result<Self, StoreError> {
+        let mut judged = HashMap::new();
+        for part_id in parts {
+            for file in media_file::live(connection, part_id)? {
+                let version = library
+                    .media_path(&file.media_path_id)
+                    .and_then(|m| fs::symlink_metadata(m.path.join(file.path.as_str())).ok())
+                    .map(|metadata| Version::from(&metadata))
+                    .filter(|version| version.bytes == file.bytes);
+                if let Some(version) = version {
+                    judged.insert(file.id, version);
+                }
+            }
+        }
+        Ok(Self(judged))
+    }
+
+    /// Whether the file cleared for the row `id` is one of these, unchanged.
+    pub fn holds(&self, id: &MediaFileId, cleared: &Cleared) -> bool {
+        self.has(id, &cleared.version)
+    }
+
+    fn has(&self, id: &MediaFileId, now: &Version) -> bool {
+        self.0.get(id).is_some_and(|judged| judged.matches(now))
+    }
+}
+
 /// Checks, in the caller's transaction and before it marks the row, that the live row
 /// `file_id` of `part_id` may have its file deleted: its Media path not refused, inside it once
 /// symlinks and `..` are resolved, a regular file, and not the file of a live row of another
@@ -224,7 +298,7 @@ pub fn clear(
     if let Some(reason) = not_a_file(&path, &metadata) {
         return Ok(Clearance::Refused(reason));
     }
-    let identity = Identity::from(&metadata);
+    let version = Version::from(&metadata);
     let mut excluded = going.to_vec();
     excluded.push(file_id.clone());
     let mut shared = false;
@@ -233,7 +307,7 @@ pub fn clear(
         connection,
         library,
         &path,
-        identity,
+        version.identity,
         &excluded,
         std::slice::from_ref(part_id),
     )? {
@@ -250,7 +324,7 @@ pub fn clear(
     Ok(Clearance::Delete(Cleared {
         path: located.path,
         media_path: located.media_path,
-        identity,
+        version,
         media_path_id: media_path_id.clone(),
         looks: guard.looks.clone(),
     }))
@@ -406,14 +480,14 @@ fn sync(at: &Path) -> io::Result<()> {
 }
 
 /// After a move has recorded a copied file in its new place: whether the old file at `path`
-/// may be deleted. Only while it is still the file copied (`identity`), a regular file inside
-/// its Media path, and the file of no live row.
+/// may be deleted. Only while it is still the file copied, a regular file inside its Media path,
+/// and the file of no live row.
 pub fn clear_copied(
     connection: &Connection,
     guard: &Guard,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
-    identity: Identity,
+    copied: Version,
 ) -> Result<Clearance, StoreError> {
     let located = match locate(guard, media_path_id, path) {
         Ok(located) => located,
@@ -427,14 +501,16 @@ pub fn clear_copied(
     if let Some(reason) = not_a_file(path, &metadata) {
         return Ok(Clearance::Refused(reason));
     }
-    if Identity::from(&metadata) != identity {
+    let version = Version::from(&metadata);
+    if !copied.matches(&version) {
         return Ok(Clearance::Refused(format!(
             "{path} changed since it was copied"
         )));
     }
-    if let Some((_, holder)) = same_file(connection, &guard.library, path, identity, &[], &[])?
-        .into_iter()
-        .next()
+    if let Some((_, holder)) =
+        same_file(connection, &guard.library, path, version.identity, &[], &[])?
+            .into_iter()
+            .next()
     {
         return Ok(Clearance::Refused(format!(
             "{path} is the file of {holder}"
@@ -443,7 +519,7 @@ pub fn clear_copied(
     Ok(Clearance::Delete(Cleared {
         path: located.path,
         media_path: located.media_path,
-        identity,
+        version,
         media_path_id: media_path_id.clone(),
         looks: guard.looks.clone(),
     }))
@@ -469,10 +545,11 @@ pub fn clear_unrecorded(
     if let Some(reason) = not_a_file(path, &metadata) {
         return Ok(Clearance::Refused(reason));
     }
-    let identity = Identity::from(&metadata);
-    if let Some((_, holder)) = same_file(connection, &guard.library, path, identity, &[], &[])?
-        .into_iter()
-        .next()
+    let version = Version::from(&metadata);
+    if let Some((_, holder)) =
+        same_file(connection, &guard.library, path, version.identity, &[], &[])?
+            .into_iter()
+            .next()
     {
         return Ok(Clearance::Refused(format!(
             "{path} is the file of {holder}"
@@ -481,7 +558,7 @@ pub fn clear_unrecorded(
     Ok(Clearance::Delete(Cleared {
         path: located.path,
         media_path: located.media_path,
-        identity,
+        version,
         media_path_id: media_path_id.clone(),
         looks: guard.looks.clone(),
     }))
@@ -530,21 +607,21 @@ fn still_there(cleared: &Cleared) -> io::Result<bool> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error),
     };
-    if !metadata.is_file() || Identity::from(&metadata) != cleared.identity {
+    if !metadata.is_file() || !cleared.version.is(&metadata) {
         return Err(changed());
     }
     Ok(true)
 }
 
 /// What placing `source` at `path` in the Media path finds there. Only the Parts' own file may
-/// be retired; a copy of `source` itself is already placed.
+/// be retired, as `judged` holds it; a copy of `source` itself is already placed.
 pub fn overwrite(
     connection: &Connection,
     guard: &Guard,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
     title_id: &TitleId,
-    parts: &[PartId],
+    (parts, judged): (&[PartId], &JudgedFiles),
     source: &Path,
 ) -> Result<Overwrite, StoreError> {
     let located = match locate(guard, media_path_id, path) {
@@ -559,8 +636,15 @@ pub fn overwrite(
     if let Some(reason) = not_a_file(path, &metadata) {
         return Ok(Overwrite::Refused(reason));
     }
-    let identity = Identity::from(&metadata);
-    let holders = same_file(connection, &guard.library, path, identity, &[], parts)?;
+    let version = Version::from(&metadata);
+    let holders = same_file(
+        connection,
+        &guard.library,
+        path,
+        version.identity,
+        &[],
+        parts,
+    )?;
     for (holder_title, holder) in &holders {
         if holder_title != title_id || !parts.contains(&holder.part_id) {
             return Ok(Overwrite::Refused(format!(
@@ -575,10 +659,15 @@ pub fn overwrite(
         });
     }
     if !holders.is_empty() {
+        if !(holders.iter()).all(|(_, holder)| judged.has(&holder.id, &version)) {
+            return Ok(Overwrite::Refused(format!(
+                "{path} changed since the new file was compared with it, and was kept"
+            )));
+        }
         return Ok(Overwrite::Retire(Cleared {
             path: located.path,
             media_path: located.media_path,
-            identity,
+            version,
             media_path_id: media_path_id.clone(),
             looks: guard.looks.clone(),
         }));
@@ -861,6 +950,7 @@ fn same_file(
             found.push((
                 title_id,
                 Holder {
+                    id,
                     part_id,
                     media_path_id,
                     path: other,
@@ -872,6 +962,7 @@ fn same_file(
 }
 
 struct Holder {
+    id: MediaFileId,
     part_id: PartId,
     media_path_id: MediaPathId,
     path: LibraryPath,
@@ -1050,7 +1141,7 @@ mod tests {
             fs::write(&path, b"old").unwrap();
             fs::write(&with, b"new").unwrap();
             let cleared = Cleared {
-                identity: Identity::of(&path).unwrap(),
+                version: Version::from(&fs::symlink_metadata(&path).unwrap()),
                 path: fs::canonicalize(&path).unwrap(),
                 media_path: fs::canonicalize(&films).unwrap(),
                 media_path_id: MediaPathId::new("films"),

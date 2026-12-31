@@ -17,7 +17,7 @@ use bowerbird_core::{
     CallContext, Caller, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError,
     Page, PartState, Span, TokenScope, ToolClass, date, text_enum,
 };
-use bowerbird_library::guard::Identity;
+use bowerbird_library::guard::{Identity, Version};
 use bowerbird_wants::want;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
@@ -152,11 +152,25 @@ pub(crate) struct TaskFile {
     pub media_path_id: MediaPathId,
     pub bytes: u64,
     pub identity: Identity,
+    /// See [`Version::modified`]; none in a Task queued before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<i64>,
     pub method: MoveMethod,
     /// What a move renames into place, stored before the rename: found at the destination
     /// after a restart, it is this Task's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placed: Option<Identity>,
+}
+
+impl TaskFile {
+    /// The file as it was when queued.
+    pub(crate) fn version(&self) -> Version {
+        Version {
+            identity: self.identity,
+            bytes: self.bytes,
+            modified: self.modified,
+        }
+    }
 }
 
 /// A Task as stored, its run in its row's `run` column: the first Task of those queued while
@@ -3222,6 +3236,7 @@ mod tests {
                         media_path_id: MediaPathId::new("films"),
                         bytes: 1,
                         identity: serde_json::from_value(json!({"dev": 1, "ino": 1})).unwrap(),
+                        modified: None,
                         method: MoveMethod::Rename,
                         placed: None,
                     });
