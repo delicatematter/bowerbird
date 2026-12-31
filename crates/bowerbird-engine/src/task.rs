@@ -1865,6 +1865,16 @@ pub(crate) fn set_placed(
     write(connection, &task)
 }
 
+/// The move's file Task copies its file from now on.
+pub(crate) fn copy_instead(connection: &Connection, id: &TaskId) -> Result<(), StoreError> {
+    let (_, mut task) = read(connection, id)?;
+    if let Some(file) = &mut task.file {
+        file.method = MoveMethod::Copy;
+        file.placed = None;
+    }
+    write(connection, &task)
+}
+
 /// Deletes the runs that ended more than [`KEPT_SECONDS`] before `now`, with their Tasks. A run in
 /// the background, or one with a webhook no receiver takes, may never end, so the Tasks of a run that
 /// waits go one by one.

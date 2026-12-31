@@ -1,3 +1,4 @@
+use std::io;
 use std::path::Path;
 
 /// The filesystem under `path`, or under its nearest existing ancestor: a destination
@@ -80,9 +81,166 @@ pub fn zfs_pool_of(_: &Path) -> Option<String> {
     None
 }
 
+/// Whether a rename moves a file between `a` and `b`: one disk, reached through one mount. Linux
+/// refuses a rename between two mounts of one filesystem too. True where the kernel names no
+/// mount (before 5.8): a move copies a file whose rename is refused after all.
+pub fn renames_between(a: &Path, b: &Path) -> io::Result<bool> {
+    let apart = mount_of(a).zip(mount_of(b)).is_some_and(|(a, b)| a != b);
+    Ok(same_device(a, b)? && !apart && shares_room(a, b))
+}
+
+/// Whether `a` and `b` draw on the same free space: one ZFS pool, or [`one_disk`].
+pub fn shares_room(a: &Path, b: &Path) -> bool {
+    match (zfs_pool_of(a), zfs_pool_of(b)) {
+        (None, None) => one_disk(a, b, blocks_of),
+        (a, b) => a == b,
+    }
+}
+
+/// The blocks of a filesystem, as `statvfs` gives them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Blocks {
+    pub total: u64,
+    pub free: u64,
+}
+
+fn blocks_of(path: &Path) -> Option<Blocks> {
+    let stat = rustix::fs::statvfs(path).ok()?;
+    Some(Blocks {
+        total: stat.f_blocks,
+        free: stat.f_bfree,
+    })
+}
+
+/// Reads of a disk being written to, before giving up on two that agree.
+const READS: usize = 10;
+
+/// Whether `a` and `b` are on one disk: one device number, and the same `blocks`. The number
+/// alone does not tell: Docker on a Mac shares every disk of it under one. `b` is read between
+/// two reads of `a`, since a disk that is written to changes from one read to the next. False
+/// where it cannot tell, as for two full disks: a download that waits costs less than a file
+/// deleted on the wrong disk.
+pub fn one_disk(a: &Path, b: &Path, blocks: impl Fn(&Path) -> Option<Blocks>) -> bool {
+    if !same_device(a, b).unwrap_or(false) {
+        return false;
+    }
+    let Some(mut before) = blocks(a) else {
+        return false;
+    };
+    for _ in 0..READS {
+        let (Some(there), Some(after)) = (blocks(b), blocks(a)) else {
+            return false;
+        };
+        if there == before {
+            return there.free > 0;
+        }
+        if before == after {
+            return false;
+        }
+        before = after;
+    }
+    false
+}
+
+fn same_device(a: &Path, b: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(std::fs::metadata(a)?.dev() == std::fs::metadata(b)?.dev())
+}
+
+/// The id of the mount `path` is reached through.
+#[cfg(target_os = "linux")]
+fn mount_of(path: &Path) -> Option<u64> {
+    use rustix::fs::{AtFlags, CWD, StatxFlags, statx};
+    let stat = statx(CWD, path, AtFlags::empty(), StatxFlags::MNT_ID).ok()?;
+    (stat.stx_mask & StatxFlags::MNT_ID.bits() != 0).then_some(stat.stx_mnt_id)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn mount_of(_: &Path) -> Option<u64> {
+    None
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::cell::RefCell;
+
     use super::*;
+
+    /// [`one_disk`] of two folders with one device number, each giving its reads one after
+    /// another, and the last again and again.
+    fn told(a: &[Option<(u64, u64)>], b: &[Option<(u64, u64)>]) -> bool {
+        let folder = tempfile::TempDir::new().unwrap();
+        let paths = ["a", "b"].map(|name| folder.path().join(name));
+        for path in &paths {
+            std::fs::create_dir(path).unwrap();
+        }
+        let reads = RefCell::new([a.to_vec(), b.to_vec()]);
+        one_disk(&paths[0], &paths[1], |path| {
+            let reads = &mut reads.borrow_mut()[usize::from(path == paths[1])];
+            let last = reads.len() == 1;
+            let read = if last { reads[0] } else { reads.remove(0) };
+            read.map(|(total, free)| Blocks { total, free })
+        })
+    }
+
+    #[test]
+    fn two_disks_of_one_device_number_are_told_apart() {
+        let at = |free| Some((100, free));
+        for (name, a, b, one) in [
+            ("one disk", vec![at(40)], vec![at(40)], true),
+            ("two sizes", vec![at(40)], vec![Some((900, 40))], false),
+            ("one size, two rooms", vec![at(40)], vec![at(41)], false),
+            (
+                "one disk, written before b is read",
+                vec![at(40), at(38)],
+                vec![at(38)],
+                true,
+            ),
+            (
+                "one disk, written all the while",
+                vec![at(40), at(38), at(36)],
+                vec![at(39), at(38)],
+                true,
+            ),
+            (
+                "two disks, one written for a while",
+                vec![at(40), at(38), at(37), at(37)],
+                vec![at(90)],
+                false,
+            ),
+            (
+                "two disks, one written without end",
+                (0..50).map(|n| at(90 - n)).collect(),
+                vec![at(99)],
+                false,
+            ),
+            (
+                "two disks, the other written until it reads the same",
+                vec![at(40)],
+                vec![at(45), at(40)],
+                false,
+            ),
+            ("both full", vec![at(0)], vec![at(0)], false),
+            ("a not read", vec![None], vec![at(40)], false),
+            ("b not read", vec![at(40)], vec![None], false),
+            ("a not read again", vec![at(40), None], vec![at(40)], false),
+        ] {
+            assert_eq!(told(&a, &b), one, "{name}");
+        }
+    }
+
+    /// The real reads: two folders here share their room, and a rename goes between them.
+    #[test]
+    fn two_folders_of_one_disk_are_one_disk() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let (a, b) = (folder.path().join("a"), folder.path().join("b"));
+        std::fs::create_dir(&a).unwrap();
+        std::fs::create_dir(&b).unwrap();
+        assert!(shares_room(&a, &b));
+        assert!(renames_between(&a, &b).unwrap());
+        assert!(renames_between(&a, &folder.path().join("gone")).is_err());
+        assert!(!shares_room(&a, &folder.path().join("gone")));
+    }
 
     // Hand-written in /proc/self/mountinfo's format.
     pub(crate) const MOUNTINFO: &str = "\

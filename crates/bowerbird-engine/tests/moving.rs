@@ -478,6 +478,55 @@ async fn a_move_to_another_filesystem_copies_checks_deletes_and_is_no_arrival() 
     assert_eq!(lib.recently_added().await, ADDED_ORDER, "replaced on disk");
 }
 
+/// The plan read one filesystem, and the disk refuses the rename as to another: the file is
+/// copied and checked instead, and a copy that differs loses nothing. On Linux alone, which has
+/// a second filesystem to write to.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_rename_the_disk_refuses_is_made_as_a_copy() {
+    for differ in [false, true] {
+        let shm = tempfile::TempDir::new_in("/dev/shm").unwrap();
+        let archive = shm.path().join("archive");
+        let world = World::with_media_paths(|dir| {
+            vec![("films", dir.join("films")), ("archive", archive.clone())]
+        });
+        let device = |path: &Path| std::fs::metadata(path).unwrap().dev();
+        assert_ne!(device(&world.path("films")), device(&archive), "two disks");
+        let placer = Across {
+            reads_as_one: true,
+            differ,
+            ..Across::default()
+        };
+        let lib = held(world, Arc::new(placer)).await;
+        let plan = lib.plan("archive").await;
+        assert_eq!(plan["copies"], json!(false), "the plan reads one disk");
+        lib.apply("archive", &plan).await.unwrap();
+
+        let states: Vec<String> = (lib.tasks().await.into_iter())
+            .map(|(state, _)| state)
+            .collect();
+        let copied = "SELECT count(*) FROM task WHERE json_extract(body, '$.file.method') = 'copy'";
+        assert_eq!(lib.count(copied).await, 2, "a restart copies too");
+        let left: Vec<_> = (std::fs::read_dir(&archive).unwrap())
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        if differ {
+            assert_eq!(states, ["failed", "failed"]);
+            assert_eq!(read(&lib.path(format!("films/{FILM}"))), VIDEO);
+            assert_eq!(read(&lib.path(format!("films/{SUBTITLE}"))), TEXT);
+            assert_eq!(lib.files().await, [format!("films:{FILM}")]);
+            assert!(left.is_empty(), "{left:?}");
+        } else {
+            assert_eq!(states, ["done", "done"]);
+            assert_eq!(read(&archive.join(FILM)), VIDEO);
+            assert_eq!(read(&archive.join(SUBTITLE)), TEXT);
+            assert!(!lib.path(format!("films/{FOLDER}")).exists());
+            assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+            assert_eq!(left, [FOLDER], "the copy's own folder went");
+        }
+    }
+}
+
 /// A copy that reads back different deletes no old file, removes the copy, and the Title
 /// stays where it was.
 #[tokio::test]

@@ -18,6 +18,8 @@ use bowerbird_core::{
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
+use super::filesystem;
+
 /// The Placer: each file by the first of the given methods that works.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FilePlacer;
@@ -40,10 +42,12 @@ impl Placer for FilePlacer {
         async move { Ok(placement.place_retiring(retire).await?) }.boxed()
     }
 
+    fn renames_between(&self, a: &Path, b: &Path) -> io::Result<bool> {
+        filesystem::renames_between(a, b)
+    }
+
     fn shares_room(&self, a: &Path, b: &Path) -> bool {
-        use crate::placer::filesystem::zfs_pool_of;
-        self.same_filesystem(a, b).unwrap_or(false)
-            || zfs_pool_of(a).is_some_and(|pool| zfs_pool_of(b) == Some(pool))
+        filesystem::shares_room(a, b)
     }
 
     fn free_bytes(&self, dir: &Path) -> Option<u64> {

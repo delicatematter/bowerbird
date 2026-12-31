@@ -85,7 +85,7 @@ Tables `task_counts` and `task_title_counts` hold the counts of each run and tit
 **Revisit if:** a title with tens of thousands of files makes a task per file slower than one copy of the folder.
 
 ### Moves are checked for room together
-**Chose:** every move's plan (`task_add`, `title_move`, `title_update`) adds up the copies per destination filesystem or ZFS pool. It counts first what the queued and running tasks have left to copy, then its own list in order. Each move that does not fit beside those before it is refused with `no_room`. A copy within one pool is left out.
+**Chose:** every move's plan (`task_add`, `title_move`, `title_update`) adds up the copies per destination disk ([what one disk is](placement.md#one-disk-is-one-device-number-and-the-same-free-space)). It counts first what the queued and running tasks have left to copy, then its own list in order. Each move that does not fit beside those before it is refused with `no_room`. A copy within one pool is left out.
 **Over:** refusing the whole list; counting the room that the list's own moves and removals free.
 **Because:** each plan alone reads all the free space, so copies that fit only one by one all passed, and the later ones failed while running. Within one pool each old file is deleted before the next copy starts, so a sum would refuse moves that work. Freed room is not sure, since a download or a snapshot may hold it.
 **Revisit if:** btrfs subvolumes hold media paths. They read as separate filesystems, so copies between them are added up.

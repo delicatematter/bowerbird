@@ -31,7 +31,7 @@ use serde_json::json;
 const HELD: &str = "Glass Harbour (2020)/Season 01/Glass Harbour - S01E01.mkv";
 const FOUND: &str = "Glass.Harbour.S01E02.1080p.WEB-DL-GROUP";
 
-/// The file Placer, but the first `same_filesystem` after `armed` runs `then` first: inside a
+/// The file Placer, but the first `renames_between` after `armed` runs `then` first: inside a
 /// move's plan, once its walk has listed the files.
 #[derive(Default)]
 struct InThePlan {
@@ -59,13 +59,13 @@ impl Placer for InThePlan {
         FilePlacer.probe(dir)
     }
 
-    fn same_filesystem(&self, a: &Path, b: &Path) -> std::io::Result<bool> {
+    fn renames_between(&self, a: &Path, b: &Path) -> std::io::Result<bool> {
         if self.armed.swap(false, Ordering::SeqCst)
             && let Some(then) = self.then.get()
         {
             then();
         }
-        FilePlacer.same_filesystem(a, b)
+        FilePlacer.renames_between(a, b)
     }
 }
 

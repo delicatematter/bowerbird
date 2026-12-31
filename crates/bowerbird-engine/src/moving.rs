@@ -31,9 +31,9 @@ use crate::task_handlers::FILE_MOVE;
 bowerbird_core::text_enum! {
     /// How a file gets to the other media path.
     pub enum MoveMethod ("move method") {
-        /// Same filesystem: hard links kept.
+        /// Same filesystem and mount: hard links kept.
         Rename = "rename",
-        /// Another filesystem: checked byte for byte, then the old file is deleted.
+        /// Another filesystem or mount: checked byte for byte, then the old file is deleted.
         Copy = "copy",
     }
 }
@@ -104,7 +104,7 @@ pub struct TitleMoveOutput {
     /// The title's folder, the same name in both. Null when it has no file: nothing moves, and
     /// its next file goes to `to`.
     pub folder: Option<LibraryPath>,
-    /// Another filesystem: each file is copied, checked, then deleted from `from`.
+    /// Another filesystem or mount: each file is copied, checked, then deleted from `from`.
     pub copies: bool,
     /// Every file still in the folder at `from` with a UTF-8 name.
     pub files: Vec<MoveFile>,
@@ -188,6 +188,13 @@ enum Found {
     Placed,
     /// At `from`, as queued.
     Ready(PathBuf),
+}
+
+/// What came of a rename to the other Media path.
+enum Renamed {
+    Done(Option<Box<LoggedEvent>>),
+    /// The disk refused it as from one disk or mount to another. Nothing changed.
+    OtherDisk,
 }
 
 impl Engine {
@@ -351,7 +358,7 @@ impl Engine {
             self.with_guard(move |_, guard| Ok(find(guard, &from, &to, &file)))
                 .await??
         };
-        let moved = Moved {
+        let mut moved = Moved {
             task_id: task_id.clone(),
             title_id: title_id.clone(),
             from: file.media_path_id.clone(),
@@ -359,7 +366,7 @@ impl Engine {
             path: file.path.clone(),
             by: by.to_owned(),
             copied: file.method == MoveMethod::Copy,
-            folders: (from_dir, to_dir.clone()),
+            folders: (from_dir, to_dir),
         };
         let logged = match found {
             Found::Placed => {
@@ -367,21 +374,19 @@ impl Engine {
                 self.with_guard(move |c, _| record(c, &moved)).await?
             }
             Found::Ready(source) => {
-                let into_place = match file.method {
-                    MoveMethod::Rename => (source, file.identity),
-                    MoveMethod::Copy => {
-                        let staged = self.copy(task_id, &moved, &source).await?;
-                        let identity = Identity::of(&staged)
-                            .map_err(|error| format!("{}: {error}", staged.display()))?;
-                        (staged, identity)
-                    }
+                let renamed = if moved.copied {
+                    Renamed::OtherDisk
+                } else {
+                    let into_place = (source.clone(), file.identity);
+                    self.rename_into_place(&moved, into_place).await?
                 };
-                let renamed = self.rename_into_place(&moved, into_place).await;
-                if moved.copied {
-                    self.remove_copy(&to_dir, &to_dir.join(move_folder_name(task_id)))
-                        .await;
+                match renamed {
+                    Renamed::Done(logged) => logged.map(|logged| *logged),
+                    Renamed::OtherDisk => {
+                        moved.copied = true;
+                        self.copy_into_place(&moved, &source).await?
+                    }
                 }
-                renamed?
             }
         };
         let kept = if moved.copied {
@@ -417,13 +422,36 @@ impl Engine {
             .map_err(|error| error.to_string())
     }
 
+    /// Copies the file, then renames the copy into place.
+    async fn copy_into_place(
+        &self,
+        moved: &Moved,
+        source: &Path,
+    ) -> Result<Option<LoggedEvent>, String> {
+        let staged = self.copy(&moved.task_id, moved, source).await?;
+        let identity =
+            Identity::of(&staged).map_err(|error| format!("{}: {error}", staged.display()))?;
+        let renamed = self.rename_into_place(moved, (staged, identity)).await;
+        let to_dir = &moved.folders.1;
+        self.remove_copy(to_dir, &to_dir.join(move_folder_name(&moved.task_id)))
+            .await;
+        match renamed? {
+            Renamed::Done(logged) => Ok(logged.map(|logged| *logged)),
+            Renamed::OtherDisk => Err(format!(
+                "renaming {}: its folder at the destination is on another disk",
+                moved.path
+            )),
+        }
+    }
+
     /// Stores what is about to be renamed into place, renames it and records the file there,
-    /// in one store call: no scan commits between the rename and its record.
+    /// in one store call: no scan commits between the rename and its record. A file on another
+    /// disk after all is left as it is, and its Task copies it, after a restart too.
     async fn rename_into_place(
         &self,
         moved: &Moved,
         (from, identity): (PathBuf, Identity),
-    ) -> Result<Option<LoggedEvent>, String> {
+    ) -> Result<Renamed, String> {
         let moved = moved.clone();
         self.with_guard(move |c, guard| {
             let transaction = c.transaction()?;
@@ -434,12 +462,16 @@ impl Engine {
             transaction.commit()?;
             if let Err(error) = guard::move_file(guard, &from, &moved.to, &moved.path) {
                 in_flight::forget(c, moved.task_id.as_str())?;
+                if error.kind() == io::ErrorKind::CrossesDevices {
+                    task::copy_instead(c, &moved.task_id)?;
+                    return Ok(Ok(Renamed::OtherDisk));
+                }
                 return Ok(Err(match error.kind() {
                     io::ErrorKind::Unsupported => NO_SAFE_MOVE.to_owned(),
                     _ => format!("renaming {}: {error}", moved.path),
                 }));
             }
-            record(c, &moved).map(Ok)
+            record(c, &moved).map(|logged| Ok(Renamed::Done(logged.map(Box::new))))
         })
         .await?
     }
@@ -706,7 +738,7 @@ impl Engine {
                     .collect();
                 (files, taken)
             });
-            let same = placer.same_filesystem(&dir, &to_dir);
+            let same = placer.renames_between(&dir, &to_dir);
             Ok::<_, String>((walked, same, folder_taken, free))
         })
         .await
