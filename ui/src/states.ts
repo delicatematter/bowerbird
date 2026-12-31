@@ -11,7 +11,7 @@ export type Tone = "trouble" | "off" | undefined;
 export type Said = { word: string; tone?: Tone };
 
 /** A name two of the server's lists share reads the same in both. */
-export type State = PartState | WantState | DownloadState | StuckKind | Stage | NotSearched | "seeding" | "checking" | "stopping" | "unconfirmed";
+export type State = PartState | WantState | DownloadState | StuckKind | Stage | NotSearched | "seeding" | "checking" | "stopping" | "unconfirmed" | "received";
 
 /** In the order the server decides a Want's one state. */
 const WANT: Record<WantState, Said> = {
@@ -47,6 +47,8 @@ export const STATES: Record<State, Said> = {
   ...WANT,
   /** An agent's report that no answer came for. */
   unconfirmed: { word: "No relay answer", tone: "trouble" },
+  /** One the relay answered. */
+  received: { word: "Received" },
   skipped: { word: "Not wanted", tone: "off" },
   quota_spent: { word: "Quota spent" },
   rate_limited: { word: "Waiting" },

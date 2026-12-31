@@ -52,7 +52,7 @@ export function FeedbackSent({ list }: { list: ReturnType<typeof useFeedbackSent
                 <td data-label="Sent">
                   <When at={report.sent_at} />
                 </td>
-                {stated && <td data-label="State">{report.unconfirmed && <StatePill state="unconfirmed" />}</td>}
+                {stated && <td data-label="State"><StatePill state={report.unconfirmed ? "unconfirmed" : "received"} /></td>}
                 <td data-label="Kind">{report.kind && <KindTag kind={report.kind} />}</td>
                 <td data-label="About">{report.about}</td>
                 <td>

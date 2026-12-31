@@ -3,7 +3,7 @@ import { Th } from "../columns";
 import { useState } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
-import { sourceLine, type CheckResult } from "../adapter-check";
+import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
 import { SourceEditor } from "../source-editor";
 import { Empty, ErrorBox, Loading, When, toOperationError, useAction, useLoad, type Loaded } from "../common";
 import { NotFound } from "../not-found";
@@ -30,7 +30,7 @@ import type {
   Field,
   IndexerResponseOutput,
 } from "../types";
-import { ADAPTER_CHECK_FAILS, HOSTS_ADDED, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
+import { ADAPTER_CHECK_FAILS, ADAPTER_CHECK_PASSES, HOSTS_ADDED, NOT_READ_LABEL, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
 import { ItemErrors, RemovePageItem, useItemAccess } from "./SettingsBlocks";
 import { ADAPTERS_LIST, trackerPage, useConfigList } from "./Trackers";
 
@@ -243,7 +243,7 @@ function Fixtures(props: { adapter: AdapterId; fixtures: Loaded<AdapterFixtureLi
           </thead>
           <tbody>
             {rows.map((fixture) => (
-              <FixtureRow key={fixture.name} adapter={props.adapter} fixture={fixture} problem={problemOf(result, fixture)} failing={failing} />
+              <FixtureRow key={fixture.name} adapter={props.adapter} fixture={fixture} problem={problemOf(result, fixture)} passes={fixturePasses(result, fixture.name)} failing={failing} />
             ))}
           </tbody>
         </table>
@@ -254,8 +254,8 @@ function Fixtures(props: { adapter: AdapterId; fixtures: Loaded<AdapterFixtureLi
 
 const problemOf = (result: CheckResult, fixture: AdapterFixture) => result.problems.find((problem) => problem.fixture === fixture.name);
 
-/** `failing`: some fixture fails, so each row keeps the column. */
-function FixtureRow({ adapter, fixture, problem, failing }: { adapter: AdapterId; fixture: AdapterFixture; problem?: AdapterProblem; failing: boolean }) {
+/** `failing`: some fixture fails, so each row says its result. */
+function FixtureRow({ adapter, fixture, problem, passes, failing }: { adapter: AdapterId; fixture: AdapterFixture; problem?: AdapterProblem; passes?: boolean; failing: boolean }) {
   return (
     <TableRow rowStyle="plain" data-fixture={fixture.name}>
       <td className="row-name">
@@ -267,7 +267,7 @@ function FixtureRow({ adapter, fixture, problem, failing }: { adapter: AdapterId
       <td data-label="Expects">{fixtureExpectWords(fixture.expect)}</td>
       {failing && (
         <td data-label="Result">
-          {problem && <span className={pillClass("trouble")}>{ADAPTER_CHECK_FAILS}</span>}
+          <span className={pillClass(problem && "trouble")}>{problem ? ADAPTER_CHECK_FAILS : passes ? ADAPTER_CHECK_PASSES : NOT_READ_LABEL}</span>
           {problem?.got && <span className="muted"> {problem.got}</span>}
         </td>
       )}

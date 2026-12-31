@@ -60,13 +60,14 @@ export function Trackers() {
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;
   if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
-  if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready") return <Loading />;
+  // Without its feed, a Tracker that works would read Not checked.
+  if (feeds.status === "failed") return <ErrorBox error={feeds.error} />;
+  if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || feeds.status !== "ready") return <Loading />;
   const { trackers, left_out } = listed.value;
   const names = namesOf(listed.value, adapterList.value);
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
-  const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
-  const stated = left_out.length > 0 || saved.some((file) => statedOf(file, listedOf(file.id), feedOf(file.id)));
+  const feedOf = (id: string) => feeds.value.feeds.find((f) => f.indexer_id === id);
   return (
     <section>
       <TrackersHead />
@@ -77,7 +78,7 @@ export function Trackers() {
           <thead>
             <TableRow rowStyle="head">
               <th>Name</th>
-              {stated && <th>State</th>}
+              <th>State</th>
               <th>Adapter</th>
               <Th tip="column.seeding">Seeding</Th>
               <Th tip="column.feed">Feed</Th>
@@ -86,7 +87,7 @@ export function Trackers() {
           </thead>
           <tbody>
             {saved.map((file) => (
-              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} stated={stated} names={names} />
+              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} names={names} />
             ))}
             {left_out.map(({ name, left_out }) => (
               <TableRow rowStyle="off" key={`${left_out} ${name}`}>
@@ -107,9 +108,8 @@ export function Trackers() {
   );
 }
 
-/** `stated`: some row has a state to show, so each keeps the column. */
-function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; stated: boolean; names: Names }) {
-  const { file, listed, feed, stated, names } = props;
+function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; names: Names }) {
+  const { file, listed, feed, names } = props;
   const to = trackerPage(file.id);
   const feedOn = at(file.item, "check_new_releases") !== false;
   // Not running, its switch is faded: on in its file, but nothing to call.
@@ -121,7 +121,9 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; st
           <Named id={file.id} name={names.tracker(file.id)} />
         </Link>
       </td>
-      {stated && <td data-label="State">{statedOf(file, listed, feed) && <StateWord file={file} listed={listed} feed={feed} held />}</td>}
+      <td data-label="State">
+        <StateWord file={file} listed={listed} feed={feed} held />
+      </td>
       <td data-label="Adapter">
         <AdapterOf item={file.item} names={names} />
       </td>
@@ -168,7 +170,7 @@ export function stateAsked(state: TrackerState, feed: Feed | undefined): Asked |
   return { ok: false, reason: (state === "failing" ? feed?.failing : feed?.error) ?? TRACKER_STATE_WORDS[state] };
 }
 
-/** Whether a Tracker's state is one to show beside its switch: Off repeats the switch, and one that works or was never called has nothing to say. */
+/** Whether a Tracker's own page says its state in a word: its Connect's check says that it works, its switch that it is off, and no mark that it was never called. */
 export const statedOf = (file: Pick<Item, "item" | "errors">, listed: ListedTracker | undefined, feed: Feed | undefined): boolean =>
   trackerTroubleWord(file) !== null || !["working", "not_read", "off"].includes(trackerState(listed, feed, switchedOn(file.item)));
 
@@ -177,7 +179,6 @@ export function StateWord({ file, listed, feed, held, brief }: { file: Pick<Item
   // Left out by Config, Invalid is its one state word (BEHAVIORS 9.31).
   if (trackerTroubleWord(file)) return <ItemTrouble file={file} brief={brief} />;
   const state = trackerState(listed, feed, switchedOn(file.item));
-  if (state === "working" || state === "not_read") return null;
   const hold = state === "sign_in_held" ? listed?.sign_in_hold : null;
   const why = hold ? hold.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
   return (

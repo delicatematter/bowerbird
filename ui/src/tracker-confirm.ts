@@ -4,7 +4,7 @@ import type { TrackerState } from "./words";
 export type TrackerNow = { id: string; state: TrackerState; /** Read from a Prowlarr. */ prowlarr: boolean };
 
 /**
- * Asks each Tracker that is not Working yet, one after another, and gives those that failed. A person's own are
+ * Asks each Tracker that is not Connected yet, one after another, and gives those that failed. A person's own are
  * all asked. Of a Prowlarr's, which may be dozens, one that works is enough. One turned off is left alone.
  */
 export async function trackersFailing(trackers: TrackerNow[], works: (id: string) => Promise<boolean>): Promise<string[]> {

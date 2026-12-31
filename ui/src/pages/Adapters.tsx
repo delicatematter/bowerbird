@@ -79,7 +79,7 @@ export function Adapters() {
   const prowlarrs = new Set((trackers.value.kinds[0]?.items ?? []).filter((tracker) => throughProwlarr(tracker.item)).map((tracker) => tracker.id));
   // A file Config refused runs as no Adapter, so `adapter_list` lacks it; its row still offers Remove.
   const refused = (configured.value.kinds[0]?.items ?? []).filter((file) => !adapters.some((adapter) => adapter.id === file.id));
-  // A column empty for every row is not drawn.
+  // Used by and Saved are not drawn when empty for every row, nor Check while every one passes.
   const columns = { check: refused.length > 0 || adapters.some((adapter) => !adapter.check.passes), usedBy: adapters.some((adapter) => adapter.used_by.length > 0), saved: adapters.some((adapter) => adapterSavedWords(adapter, Date.now()) !== null) };
   // A width with no column still takes room: with none of the three, only Name and the bin are left.
   const widths = Object.values(columns).some(Boolean) ? ADAPTER_COLUMNS.widths : ADAPTER_COLUMNS.widths.slice(0, 2);
@@ -187,7 +187,7 @@ function AdapterRow({ adapter, name, prowlarrs, columns }: { adapter: ListedAdap
           )}
         </td>
       )}
-      {columns.check && <td data-label="Check">{!adapter.check.passes && <span className={pillClass("trouble")}>{adapterCheckWords(adapter.check)}</span>}</td>}
+      {columns.check && <td data-label="Check"><span className={pillClass(adapter.check.passes ? undefined : "trouble")}>{adapterCheckWords(adapter.check)}</span></td>}
       {columns.saved && (
         <td className="muted" data-label="Saved">
           {adapterSavedWords(adapter, Date.now())}
