@@ -256,7 +256,7 @@ A media path that is not loaded is a mistake, never a deletion. Until it is back
 
 An upgrade does the same with each file it placed, or found placed before a restart. A part with an unconfirmed file [keeps both files](#a-refusal-keeps-both-files). So does one whose old file another episode shares: that file would go with the other episode. Where the new file takes the old one's name, `guard::replace` syncs it before the rename, as a hard link of a download may not be written yet. The folder needs no sync there: until it is written, the name holds the old file.
 
-Where a sync is refused as unsupported, a plain `fsync` is asked instead. A Mac's SMB mount refuses the full sync of every folder. Linux SMB and NFS mounts, and a Mac's NFS mount, answer it.
+`disk::sync` asks for a plain `fsync`, which must succeed. On a Mac it then asks for the full sync too, which also empties the drive's own cache. A mount that refuses the full one has given all it can; only an I/O error from it counts. A Mac's SMB mount refuses it for every folder, and for files too unless the server offers Time Machine. Linux SMB and NFS mounts, and a Mac's NFS mount, answer every sync.
 **Over:** syncing without looking at the answer; a start that looks for a last copy in a move folder before it removes the folder.
 **Because:** two disks write at their own times. After a power cut the delete could be on one disk and the rename not on the other. The only copy was then in the move folder, which the start removes. An upgrade's download is most often still there, but its client may have removed it, and the library would have lost the film all the same.
 **Revisit if:** a disk that never confirms a folder is seen: each move or upgrade on it keeps the old file.

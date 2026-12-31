@@ -12,6 +12,7 @@ use crate::{
 use bowerbird_core::EventBus;
 use bowerbird_core::config::{ChangedValue, changed_values, foreign_secrets, nests};
 use bowerbird_core::confined;
+use bowerbird_core::disk;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
@@ -1941,7 +1942,7 @@ fn write_atomically(path: &Path, text: &str) -> Result<(), ConfigError> {
     let mut file = confined::create_private(&temporary).map_err(io_error)?;
     file.write_all(text.as_bytes()).map_err(io_error)?;
     // Else a power loss can leave the new name pointing at an empty file.
-    file.sync_all().map_err(io_error)?;
+    disk::sync(&file).map_err(io_error)?;
     confined::rename(folder, &temporary, path).map_err(io_error)
 }
 

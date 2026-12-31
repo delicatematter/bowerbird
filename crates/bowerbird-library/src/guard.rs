@@ -14,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{Library, LibraryPath, NO_SAFE_MOVE, no_safe_rename};
+use bowerbird_core::{Library, LibraryPath, NO_SAFE_MOVE, disk, no_safe_rename};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::absent::{self, Looks};
@@ -487,14 +487,8 @@ pub fn confirm(root: &Path, file: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Waits until the disk has written the file or folder. A Mac's full sync, which `sync_all` asks
-/// for, is refused by an SMB mount for every folder, and there a plain one is the most it gives.
 fn sync(at: &Path) -> io::Result<()> {
-    let file = File::open(at)?;
-    match file.sync_all() {
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => Ok(rustix::fs::fsync(&file)?),
-        synced => synced,
-    }
+    disk::sync(&File::open(at)?)
 }
 
 /// After a move has recorded a copied file in its new place: whether the old file at `path`

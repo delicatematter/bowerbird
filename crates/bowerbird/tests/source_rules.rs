@@ -1229,6 +1229,24 @@ fn removals_are_allowed_only_in_the_guards_and_tests() {
     }
 }
 
+/// On a Mac an SMB share refuses std's own sync, so what calls it cannot write there.
+#[test]
+fn every_sync_goes_through_disk() {
+    let mut stray = Vec::new();
+    for (relative, text) in sources(&["src"]) {
+        let calls = [".sync_all(", ".sync_data("];
+        if relative != "crates/bowerbird-core/src/disk.rs"
+            && calls.iter().any(|call| text.contains(call))
+        {
+            stray.push(relative);
+        }
+    }
+    assert!(
+        stray.is_empty(),
+        "use bowerbird_core::disk::sync: {stray:?}"
+    );
+}
+
 /// Lines that can reach an Indexer's host outside its Rate limit. `self.send(` is
 /// `ScriptProtocol::send`, which takes the turn; `Client::new(` is refused unless it is
 /// `HttpClient::new(`.
