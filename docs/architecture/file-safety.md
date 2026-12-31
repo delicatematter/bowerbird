@@ -146,10 +146,10 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** that move folder. It is removed through `confined` on any failure, a byte that differs, a copy that wrote nothing for 10 minutes, or the start after a crash.
 - **Held by:** the copy is read back byte for byte before anything old is touched. Only that exact name, which holds a task id.
 
-**Delete a moved file's old copy:** `guard::clear_copied`, `guard::delete`
+**Delete a moved file's old copy:** `guard::confirm`, `guard::clear_copied`, `guard::delete`
 - **Starts from:** the end of a copying file task, or that task run again after a restart.
 - **Can touch:** the old file.
-- **Held by:** it still has the identity recorded when it was queued, and no live row holds it.
+- **Held by:** the disk has confirmed the new file and each folder down to it ([why](#a-moved-files-old-copy-goes-only-once-the-disk-confirmed-the-new-one)). The old file still has the identity recorded when it was queued, and no live row holds it.
 
 **Remove the folders a failed move made:** `guard::move_file`
 - **Starts from:** a rename into place that fails, or a folder for it that cannot be made.
@@ -238,6 +238,12 @@ A media path that is not loaded is a mistake, never a deletion. Until it is back
 **Over:** deleting inside the transaction.
 **Because:** a crash after the commit leaves the old file on disk with its row replaced, so at least one file is always there. The next scan adopts it as a new file beside the upgrade's, as it does a file the guard keeps because another row of the title shares it. A crash before the commit runs `place` again, which finds its own file at the destination.
 **Revisit if:** old files are seen left behind in practice.
+
+### A moved file's old copy goes only once the disk confirmed the new one
+**Chose:** after a copy is renamed out of its move folder, `guard::confirm` syncs the file and every folder from it up to the media path. Only then is the file recorded in its new place, and the old one deleted. An error keeps the old file, and the task names it. A task run again after a restart confirms too.
+**Over:** syncing without looking at the answer, as a placement does; a start that looks for a last copy in a move folder before it removes the folder.
+**Because:** two disks write at their own times. After a power cut the delete could be on one disk and the rename not on the other. The only copy was then in the move folder, which the start removes. A placement still has the download.
+**Revisit if:** a disk that never confirms a folder is seen: each move to it keeps the old file.
 
 ### The same file is found by inode, among rows of the same name or part
 **Chose:** before deleting, every live row whose file name matches, ignoring ASCII case, is stat'ed, and every live row of the same part. One with the same inode of another title refuses the delete; one of the same title keeps the file.
