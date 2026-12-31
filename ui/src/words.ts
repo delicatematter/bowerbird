@@ -2222,6 +2222,9 @@ export const SEARCH_FAILURE_WORDS: Record<SearchFailure, string> = {
   failed: TEST_FAILED,
 };
 
+/** What leads a failed read's error. */
+export const LOADING_FAILED = "Loading failed";
+
 /** What a search came to: "12 Releases", or why it failed. */
 export const cameTo = ({ failed, releases }: Pick<SearchTerms, "failed" | "releases">) => (failed ? SEARCH_FAILURE_WORDS[failed] : countOf(releases, "release"));
 
@@ -2902,6 +2905,7 @@ export const COMPARE_WHY = {
   ruledOut: (app: string) => `${app}'s release ruled out`,
   refused: "Refused",
   notKept: "Reason not kept",
+  noProfile: "No profile",
   sizeUnknown: "Size unknown",
   otherPart: (named: string) => `Another episode in its name: ${named}`,
 };

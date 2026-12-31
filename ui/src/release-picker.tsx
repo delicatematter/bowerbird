@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
-import { type Loaded, toOperationError } from "./common";
+import { type FailedRead, type Loaded, toOperationError } from "./common";
 import { onChange } from "./live";
 import { trackerAnswers } from "./tracker-answers";
 import { TrackerName } from "./tracker-names";
@@ -57,7 +57,15 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
     const show = (loaded: Loaded<Listing>) => current && setGot({ key, loaded });
     call<TitleListReleasesOutput>("title_list_releases", { ...of, ...at, progress: true, follow }).then(
       (list) => show({ status: "ready", value: packsOnly(list, at) }),
-      (error: unknown) => show({ status: "failed", error: toOperationError(error) }),
+      (error: unknown) => {
+        const retry = () => {
+          opened.current = undefined;
+          setGot({ key, loaded: { status: "failed", error: { ...failed, retrying: true } } });
+          setTick((n) => n + 1);
+        };
+        const failed: FailedRead = { ...toOperationError(error), retry };
+        show({ status: "failed", error: failed });
+      },
     );
     return () => {
       current = false;

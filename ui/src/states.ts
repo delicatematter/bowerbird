@@ -6,7 +6,7 @@
 import type { DownloadState, NotSearched, PartState, Stage, StuckKind, WantState } from "./types";
 
 /** A state word is its own signal; only trouble and off color its pill. */
-export type Tone = "trouble" | "off" | undefined;
+export type Tone = "trouble" | "difference" | "off" | undefined;
 
 export type Said = { word: string; tone?: Tone };
 

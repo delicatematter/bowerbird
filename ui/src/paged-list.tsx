@@ -1,7 +1,7 @@
 // Every list read a page at a time loads its next page by itself near its end.
-import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { MAX_PAGE, type OperationError } from "./api";
-import { remember, remembered, rereader, toOperationError } from "./common";
+import { ErrorBox, type FailedRead, Retry, remember, remembered, rereader, toOperationError } from "./common";
 import { FieldError } from "./fields";
 import type { LiveMessage } from "./live";
 import { onChange } from "./live";
@@ -17,7 +17,8 @@ export type MoreList = {
   /** How many are left to read. */
   left: number;
   loading: boolean;
-  error?: OperationError;
+  /** `retrying`: `more` runs again, and the error stays until it is done. */
+  error?: OperationError & Pick<FailedRead, "retrying">;
   more: () => void;
 };
 
@@ -42,7 +43,8 @@ export function usePagedList<T, P extends Paged<T>>(options: {
   if (held.current.key !== key) held.current = { key, list: remembered(cacheKey) };
   const [, redraw] = useState(0);
   const [loading, setLoading] = useState(held.current.list === undefined);
-  const [error, setError] = useState<OperationError>();
+  const [error, setError] = useState<FailedRead>();
+  const [moreError, setMoreError] = useState<MoreList["error"]>();
   const latest = useRef(options);
   latest.current = options;
   // Bumped by a new key and by `more`, so an answer for what was shown before is dropped.
@@ -65,26 +67,33 @@ export function usePagedList<T, P extends Paged<T>>(options: {
         const tail = fresh.items.length === limit ? (held.current.list?.items ?? []).slice(limit) : [];
         keep({ items: unique([...fresh.items, ...tail], latest.current.idOf), last: fresh });
         setError(undefined);
+        setMoreError(undefined);
       },
       (e: unknown) => {
-        if (generation.current === started) setError(toOperationError(e));
+        if (generation.current === started) setError({ ...toOperationError(e), retry: load });
       },
     );
   };
+  const load = () => {
+    const started = generation.current;
+    setError((shown) => shown && { ...shown, retrying: true });
+    void reread(started).finally(() => generation.current === started && setLoading(false));
+  };
 
   useEffect(() => {
-    const started = ++generation.current;
+    generation.current++;
     reading.current = false;
     setLoading(held.current.list === undefined);
     setError(undefined);
-    void reread(started).finally(() => generation.current === started && setLoading(false));
-    const again = rereader(() => void reread(generation.current));
+    setMoreError(undefined);
+    load();
+    const later = rereader(() => void reread(generation.current));
     const off = onChange((change) => {
       const items = held.current.list?.items;
-      if (items && (change.kind === "reload" || latest.current.rereadOn(change, items))) again.soon(change.kind === "nudge" ? 1000 : undefined);
+      if (items && (change.kind === "reload" || latest.current.rereadOn(change, items))) later.soon(change.kind === "nudge" ? 1000 : undefined);
     });
     return () => {
-      again.stop();
+      later.stop();
       off();
     };
   }, [key]);
@@ -97,7 +106,7 @@ export function usePagedList<T, P extends Paged<T>>(options: {
     const started = ++generation.current;
     reading.current = true;
     setLoading(true);
-    setError(undefined);
+    setMoreError(retrying);
     latest.current
       .read(count, page)
       .then((next) => {
@@ -105,8 +114,9 @@ export function usePagedList<T, P extends Paged<T>>(options: {
         const before = held.current.list?.items ?? [];
         const items = unique([...before, ...next.items], latest.current.idOf);
         keep({ items, last: next, ended: items.length === before.length });
+        setMoreError(undefined);
       })
-      .catch((e: unknown) => generation.current === started && setError(toOperationError(e)))
+      .catch((e: unknown) => generation.current === started && setMoreError(toOperationError(e)))
       .finally(() => {
         if (generation.current !== started) return;
         reading.current = false;
@@ -119,6 +129,7 @@ export function usePagedList<T, P extends Paged<T>>(options: {
     last: list?.last,
     total,
     loading,
+    /** Of the first page or a re-read; the next page's is `scroll`'s. */
     error,
     more,
     /** For `MoreOnScroll`. */
@@ -126,7 +137,7 @@ export function usePagedList<T, P extends Paged<T>>(options: {
       count,
       left: total === undefined || list?.ended ? 0 : Math.max(0, total - count),
       loading,
-      error,
+      error: moreError,
       more,
     } satisfies MoreList,
   };
@@ -146,12 +157,15 @@ function unique<T>(items: T[], idOf: (item: T) => string): T[] {
 /** How far below the window the end of a list is when its next page is asked for. */
 const AHEAD = "0px 0px 800px 0px";
 
+/** A failed next page's error while `more` runs again. */
+export const retrying = (shown: MoreList["error"]) => shown && { ...shown, retrying: true };
+
 /**
  * At the end of a list: asks for the next page as it nears the window, or the end of `root`
  * for a list in its own box, shows a small sign while it loads, and nothing once the list is
- * whole. A failed read waits for Retry.
+ * whole. A failed read shows its error there and waits for Retry; `plain`: without the box.
  */
-export function MoreOnScroll({ list, root }: { list: MoreList; root?: RefObject<HTMLElement | null> }) {
+export function MoreOnScroll({ list, root, plain }: { list: MoreList; root?: RefObject<HTMLElement | null>; plain?: boolean }) {
   const sign = useRef<HTMLDivElement>(null);
   const more = useRef(list.more);
   more.current = list.more;
@@ -169,15 +183,12 @@ export function MoreOnScroll({ list, root }: { list: MoreList; root?: RefObject<
     observer.observe(element);
     return () => observer.disconnect();
   }, [waiting, list.count]);
+  const failed = useMemo(() => list.error && { ...list.error, retry: () => more.current() }, [list.error]);
   if (list.left === 0) return null;
   return (
     <div ref={sign} className="more-on-scroll" aria-busy={list.loading}>
-      {list.loading && <span className="loading">Loading…</span>}
-      {list.error && !list.loading && (
-        <button type="button" onClick={list.more}>
-          Retry
-        </button>
-      )}
+      {list.loading && !list.error && <span className="loading">Loading…</span>}
+      {list.error && (plain ? <Retry read={{ retry: list.more, retrying: list.error.retrying }} /> : failed && <ErrorBox error={failed} />)}
     </div>
   );
 }

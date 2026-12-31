@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { MAX_PAGE, type OperationError, call } from "../api";
+import { MAX_PAGE, call } from "../api";
 import { PageHead } from "../page-head";
 import { Segment, Segmented } from "../segmented";
 import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName, StatePill, Waiting } from "../common";
@@ -25,7 +25,7 @@ import type {
 } from "../types";
 import { CancelDownload } from "../cancel-download";
 import { ChosenReason } from "../chosen-why";
-import { FilterBar, FilterChips, MoreOnScroll } from "../paged-list";
+import { FilterBar, FilterChips, type MoreList, MoreOnScroll, retrying } from "../paged-list";
 import { eventList } from "../event-list";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
@@ -143,9 +143,9 @@ export function Activity() {
   const [older, setOlder] = useState<Older>();
   const [olderJobs, setOlderJobs] = useState<OlderJobs>();
   const [reading, setReading] = useState(false);
-  const [readError, setReadError] = useState<OperationError>();
+  const [readError, setReadError] = useState<MoreList["error"]>();
   const [readingJobs, setReadingJobs] = useState(false);
-  const [jobsError, setJobsError] = useState<OperationError>();
+  const [jobsError, setJobsError] = useState<MoreList["error"]>();
   if (jobs.status === "loading" || read.status === "loading") return <Loading />;
   if (jobs.status === "failed") return <ErrorBox error={jobs.error} />;
   if (read.status === "failed") return <ErrorBox error={read.error} />;
@@ -164,16 +164,17 @@ export function Activity() {
     const last = events[events.length - 1];
     if (!last) return;
     setReading(true);
-    setReadError(undefined);
+    setReadError(retrying);
     call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, names, before: last.id })
-      .then((page) =>
+      .then((page) => {
+        setReadError(undefined);
         setOlder({
           key: eventsKey,
           events: [...events, ...page.items],
           callers: { ...callers, ...page.callers },
           left: page.total - page.items.length,
-        }),
-      )
+        });
+      })
       .catch((error: unknown) => setReadError(toOperationError(error)))
       .finally(() => setReading(false));
   };
@@ -192,16 +193,17 @@ export function Activity() {
   const readOlderJobs = () => {
     const offset = jobsBelow?.offset ?? RECENT;
     setReadingJobs(true);
-    setJobsError(undefined);
+    setJobsError(retrying);
     call<JobListOutput>("job_list", { title_id: titleId, offset, limit: RECENT })
-      .then((page) =>
+      .then((page) => {
+        setJobsError(undefined);
         setOlderJobs({
           key: jobsKey,
           jobs: [...(jobsBelow?.jobs ?? []), ...page.items.filter((job) => job.state !== "running")],
           offset: offset + RECENT,
           end: page.next_offset === null || page.items.length === 0,
-        }),
-      )
+        });
+      })
       .catch((error: unknown) => setJobsError(toOperationError(error)))
       .finally(() => setReadingJobs(false));
   };
@@ -259,7 +261,6 @@ export function Activity() {
           </tbody>
         </table>
       )}
-      {readError && <ErrorBox error={readError} />}
     </>
   );
   const chips = <FilterChips chips={title ? [{ key: "title", label: title.name, remove: () => redirect(addressOf(tab, undefined, filter)) }] : []} />;
@@ -294,7 +295,6 @@ export function Activity() {
       {tab === "jobs" && (
         <>
           {jobsAll}
-          {jobsError && <ErrorBox error={jobsError} />}
           <MoreOnScroll list={moreJobs} />
         </>
       )}

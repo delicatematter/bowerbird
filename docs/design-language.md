@@ -423,7 +423,7 @@ These break a rule by design, and nothing else may cite them:
 - **Switch to active** (D2, rules 34 and 36) says under each choice what happens to the files afterwards: without that, Lock and Skip read as if downloads stop. All three buttons switch, so each names only what it does with the titles listed. A title given a profile it meets leaves the list at once, so list and counts agree. A refused profile adds its line to its own row, since hundreds of rows cannot each hold that room.
 - **Choose and Change match** (D1, D9) show what refused the press above their buttons, where every other dialog has it under them, except on a phone. Their list mostly fills the window, and the box takes its room from the list. Under the buttons it would push them up (rule 34). Add film and Add show do the same while Choose lists the releases.
 - **Compare** (D1, D5, rules 11, 24, 51 and 73) is read in passing, so each row is one line and a fault stands out:
-  - Result is always there. Matched or Differed is the answer the page is for, and only a fault colors it.
+  - Result is always there. Matched or Differed is the answer the page is for. Differed has the attention color, a fault is red, and Matched is gray.
   - The two score columns are named after whose score they hold, as the columns of a comparison are.
   - Why is one short reason beside the two scores and Diff. An opened row names both releases, a line each, in place of a table.
   - An opened row stays on its own ground: the rows where Bowerbird did worse open by themselves, and a second ground would make them look like other rows.

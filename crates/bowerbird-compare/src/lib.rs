@@ -13,7 +13,7 @@ mod their_nothing;
 pub use compare_list::{
     BowerbirdCell, BowerbirdLine, BowerbirdNothing, ChoiceKind, CompareConnected, CompareCounts,
     CompareListInput, CompareListOutput, CompareOutcome, CompareRead, CompareReads, CompareRow,
-    CompareVerdict, RuledOutBy, TheirCell, TheirLine,
+    CompareVerdict, FailedTracker, RuledOutBy, TheirCell, TheirLine, UpgradeThreshold,
 };
 pub use compare_record::{CompareRecord, ComparedPart, GrabbedFrom, LinkHash, RecordKind, list};
 pub use compare_search::{CompareSearch, Taken, searches};

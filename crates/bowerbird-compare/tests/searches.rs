@@ -8,6 +8,7 @@ use crate::common;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use bowerbird_compare::import::ImportSource;
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::{DownloadLink, ExternalIds, Nudge, Release, date};
 use bowerbird_library::onboarding;
@@ -361,6 +362,11 @@ async fn a_search_no_tracker_answered_does_not_read_not_seen() {
     setup.stand_in.set(2);
     poller.round(1).await;
     assert_eq!(setup.world.tracker.searches(), 1, "the search was made");
+    let kept = (setup.world.store)
+        .call(|c| bowerbird_compare::searches(c, ImportSource::Radarr))
+        .await
+        .unwrap();
+    assert!(kept[0].1.terms[0].failed.is_some(), "{kept:?}");
     let row = setup.row().await;
     assert_eq!(row["outcome"], "differed", "{row}");
     assert_ne!(row["bowerbird"]["nothing"]["cause"], "not_seen", "{row}");

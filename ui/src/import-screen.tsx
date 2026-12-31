@@ -158,9 +158,7 @@ export function ImportScreen({ setup, also, onListed }: { setup?: { onTaking: (n
         <TextFilter label="Filter by name" value={name} onChange={(next) => redirect(`${path}?${withImportName(query, next)}`)} />
       </div>
       {suggested.error && (
-        <ErrorBox error={suggested.error}>
-          <ButtonSecondary onClick={suggested.again}>Try again</ButtonSecondary>
-        </ErrorBox>
+        <ErrorBox error={suggested.error} />
       )}
       {every.length === 0 && !also?.count && <Empty title="Nothing to import" />}
       {every.length > 0 && (

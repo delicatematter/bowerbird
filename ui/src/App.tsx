@@ -79,7 +79,13 @@ export function App() {
     if (setupNeeded === false && path === SETUP_PAGE) redirect("/");
   }, [setupNeeded, path]);
   if (loaded.status === "loading") return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  if (loaded.status === "failed") {
+    return (
+      <main>
+        <ErrorBox error={loaded.error} />
+      </main>
+    );
+  }
   const state = loaded.value;
   if (state.setup) return <Setup state={state} onDone={recheck} />;
   if (!state.user && !pageAt(movedTo(path) ?? path) && path !== SIGN_IN_PAGE && path !== AUTHORIZE_PAGE) {

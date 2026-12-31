@@ -6,6 +6,7 @@ import type {
   CompareReads,
   CompareRow,
   Facts,
+  FailedTracker,
   ImportSource,
   Point,
   TheirLine,
@@ -17,10 +18,12 @@ import {
   NOTHING,
   NOTHING_YET,
   NOT_SCORED,
+  SEARCH_FAILURE_WORDS,
   YOUR_FILE,
   YOUR_FILES,
   capitalized,
   chosenWords,
+  countOf,
   dotJoined,
   gapWords,
   momentLabel,
@@ -168,11 +171,25 @@ function gap(ours: Facts | null | undefined, theirs: Facts | null | undefined): 
   return gapWords(most.point, higher, has, (higher ? ours : theirs).target);
 }
 
-/** The row's reason, in one line; empty where the scores say it all. */
-export function whyOf(row: CompareRow): string {
+/** Why the side with no score has none: Bowerbird's first, as its choice is what the page judges. */
+function notScored(row: CompareRow): string {
+  const why = row.bowerbird.not_scored ?? row.theirs.not_scored;
+  return why ? ruledOutWords(why) : row.title_id ? COMPARE_WHY.noProfile : COMPARE_WHY.notInBowerbird;
+}
+
+/** The one Tracker that failed and why, or how many did, so the row stays one line. */
+function failedLine(failed: FailedTracker[], tracker: (id: string) => string): string {
+  const [one, ...others] = failed;
+  if (!one) return "";
+  return others.length > 0 ? `${countOf(failed.length, "tracker")} failed` : `${tracker(one.indexer_id)}: ${SEARCH_FAILURE_WORDS[one.failed]}`;
+}
+
+/** The row's reason, in one line; empty where the scores say it all. `tracker` names one by its id. */
+export function whyOf(row: CompareRow, tracker: (id: string) => string): string {
   const { theirs, bowerbird } = sidesOf(row);
   const { nothing, lines } = row.bowerbird;
   const app = appOf(row);
+  const neverSaw = () => dotJoined([COMPARE_WHY.neverSaw(app), nothing?.cause === "not_seen" && failedLine(nothing.failed, tracker)]);
   if (latestGrab(row) == null) {
     const line = lines[lines.length - 1];
     const over = line?.compared.find((comparison) => comparison.better)?.reason;
@@ -185,7 +202,7 @@ export function whyOf(row: CompareRow): string {
   if (lines.length > 0) {
     if (row.outcome === "matched") return "";
     const lower = bowerbird.score == null || theirs.score == null || bowerbird.score < theirs.score;
-    return lower && nothing?.cause === "not_seen" ? COMPARE_WHY.neverSaw(app) : (gap(bowerbird.facts, theirs.facts) ?? "");
+    return lower && nothing?.cause === "not_seen" ? neverSaw() : (gap(bowerbird.facts, theirs.facts) ?? notScored(row));
   }
   switch (nothing?.cause) {
     case "not_matched":
@@ -201,7 +218,7 @@ export function whyOf(row: CompareRow): string {
     case "ruled_out":
       return nothing.beaten_by ? COMPARE_WHY.lost : dotJoined([COMPARE_WHY.ruledOut(app), COMPARE_WHY.notKept]);
     case "not_seen":
-      return nothing.verdict?.verdict === "turned_down" ? COMPARE_WHY.notBetter : COMPARE_WHY.neverSaw(app);
+      return nothing.verdict?.verdict === "turned_down" ? COMPARE_WHY.notBetter : neverSaw();
   }
   return "";
 }

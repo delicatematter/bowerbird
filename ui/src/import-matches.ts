@@ -1,7 +1,7 @@
 // The match the metadata source suggests for each row of the Import screen, asked a few at a time.
 import { useEffect, useRef, useState } from "react";
-import { call, type OperationError } from "./api";
-import { toOperationError } from "./common";
+import { call } from "./api";
+import { toOperationError, type FailedRead } from "./common";
 import { asked, clues, hasId, heldFiles, inLibrary, matchOf, rowId, type Listed, type Match } from "./import-rows";
 import type { TitleReadOutput, MetadataLookupOutput, MetadataSearchOutput } from "./types";
 
@@ -67,19 +67,19 @@ async function found(row: Listed): Promise<Match> {
   return kind === "film" && year === null && match.sure === "yes" ? { ...match, sure: "no" } : match;
 }
 
-/** `left`: rows still to be answered. A source that does not answer stops it, until `again`. */
-export function useMatches(rows: Listed[]): { of: (row: Listed) => Match; left: number; error?: OperationError; again: () => void } {
+/** `left`: rows still to be answered. A source that does not answer stops it, until its Retry. */
+export function useMatches(rows: Listed[]): { of: (row: Listed) => Match; left: number; error?: FailedRead } {
   useState(forgetHeld);
   const [, draw] = useState(0);
   const [ended, setEnded] = useState(0);
-  const [error, setError] = useState<OperationError>();
+  const [error, setError] = useState<FailedRead>();
   const [tries, setTries] = useState(0);
   const latest = useRef(rows);
   latest.current = rows;
   const waiting = rows.filter((row) => !isAnswered(keyOf(row))).length;
 
   useEffect(() => {
-    if (waiting === 0) return;
+    if (waiting === 0) return setError(undefined);
     let stopped = false;
     const taken = new Set<string>();
     const next = () =>
@@ -97,16 +97,18 @@ export function useMatches(rows: Listed[]): { of: (row: Listed) => Match; left: 
         } catch (failed) {
           if (stopped) return;
           stopped = true;
-          setError(toOperationError(failed));
+          setError({ ...toOperationError(failed), retry: () => setTries((n) => n + 1) });
         }
       }
     };
-    setError(undefined);
+    setError((shown) => shown && { ...shown, retrying: true });
     const drawing = setInterval(() => draw((n) => n + 1), DRAWN_EVERY_MS);
     void Promise.all(Array.from({ length: AT_ONCE }, work)).then(() => {
       clearInterval(drawing);
       // Rows that came meanwhile are asked by the next round.
-      if (!stopped) setEnded((n) => n + 1);
+      if (stopped) return;
+      setError(undefined);
+      setEnded((n) => n + 1);
     });
     return () => {
       stopped = true;
@@ -118,6 +120,5 @@ export function useMatches(rows: Listed[]): { of: (row: Listed) => Match; left: 
     of: (row) => answers.get(keyOf(row)) ?? {},
     left: waiting,
     error,
-    again: () => setTries(tries + 1),
   };
 }

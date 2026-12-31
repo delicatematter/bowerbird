@@ -9,7 +9,7 @@ use bowerbird_core::id::{IndexerId, PartId, TitleId};
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{
     ChosenWhy, Comparison, Event, ExternalIds, Facts, Kind, OperationError, Part, PartState,
-    RuledOut, Size, WantState, date,
+    RuledOut, SearchTerms, Size, WantState, date,
 };
 use bowerbird_engine::{TitleListReleasesInput, TitleListReleasesOutput};
 use bowerbird_library::media_file;
@@ -48,6 +48,9 @@ pub struct CompareSearch {
     /// older build kept.
     #[serde(default)]
     pub their_facts: Option<Facts>,
+    /// What each Tracker's search came to; none on a search an older build kept.
+    #[serde(default)]
+    pub terms: Vec<SearchTerms>,
 }
 
 /// The Release a search would have taken, as Best judged it.
@@ -82,6 +85,7 @@ impl CompareSearch {
                 seen: None,
                 their_ruled_out: None,
                 their_facts: None,
+                terms: Vec::new(),
             };
         };
         let best = list.releases.iter().find(|release| release.best);
@@ -106,6 +110,7 @@ impl CompareSearch {
             seen,
             their_ruled_out: found.and_then(|release| release.ruled_out.clone()),
             their_facts: found.and_then(|release| release.facts.clone()),
+            terms: list.terms,
         }
     }
 }

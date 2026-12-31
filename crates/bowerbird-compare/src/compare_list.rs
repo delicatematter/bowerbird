@@ -15,7 +15,7 @@ use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
     CallContext, ChosenWhy, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind,
     LanguagePoints, Limit, Offset, Operation, OperationError, Page, Part, PartState, Point,
-    Quality, Score, ScorePart, Span, Title, date,
+    Quality, Score, ScorePart, SearchFailure, SearchTerms, Span, Title, date,
 };
 use bowerbird_library::media_file::{self, WasOnDisk};
 use bowerbird_profiles::{
@@ -111,7 +111,17 @@ pub enum BowerbirdNothing {
     NotSeen {
         /// Absent with no grab of theirs, or no profile to judge by.
         verdict: Option<Box<CompareVerdict>>,
+        /// Trackers that failed in the last search for it: the one that lists their release
+        /// alone, when it is one of Bowerbird's.
+        failed: Vec<FailedTracker>,
     },
+}
+
+/// A tracker whose every search failed, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct FailedTracker {
+    pub indexer_id: IndexerId,
+    pub failed: SearchFailure,
 }
 
 /// Bowerbird's verdict on their release, judged now as `release_explain` judges a name, with
@@ -188,6 +198,12 @@ bowerbird_core::text_enum! {
 const LEVEL: &str = "level";
 /// The verdict's `by` for a name not better than the file held.
 const UPGRADE: &str = "upgrade";
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct UpgradeThreshold {
+    pub films: i64,
+    pub shows: i64,
+}
 
 /// Each source, true when its connection is stored.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -419,6 +435,8 @@ pub struct TheirCell {
     pub lines: Vec<TheirLine>,
     /// Their latest grab's as Bowerbird judges it; absent when it meets no level.
     pub facts: Option<Facts>,
+    /// Why that grab has no score, as `ruled_out` says it; absent with one, and with no profile.
+    pub not_scored: Option<String>,
     /// Why they chose nothing; only when Bowerbird chose and they grabbed nothing.
     pub nothing: Option<TheirNothing>,
 }
@@ -429,6 +447,8 @@ pub struct BowerbirdCell {
     pub lines: Vec<BowerbirdLine>,
     /// Its latest choice's.
     pub facts: Option<Facts>,
+    /// Why that choice has no score, as for theirs. One kept by its name alone has no size.
+    pub not_scored: Option<String>,
     /// Why it did not choose their latest release; absent when it did, when they grabbed
     /// nothing, and when it judged theirs beside its choice and ranked it lower.
     pub nothing: Option<BowerbirdNothing>,
@@ -436,6 +456,8 @@ pub struct BowerbirdCell {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CompareListOutput {
+    /// Points apart from which two scores differ.
+    pub upgrade_threshold: UpgradeThreshold,
     pub counts: CompareCounts,
     /// Warnings not dismissed now.
     pub warnings: u32,
@@ -527,6 +549,11 @@ impl Operation for CompareList {
             .await?;
         // Parses and judges what no Job judged: CPU work, off the store.
         let profiles = profiles.clone();
+        let (_, scoring) = profiles.saved();
+        let upgrade_threshold = UpgradeThreshold {
+            films: scoring.upgrade_threshold(Kind::Film),
+            shows: scoring.upgrade_threshold(Kind::Show),
+        };
         let found = bowerbird_core::blocking(move || score_rows(&profiles, &chain, found)).await?;
         let (mut titles, mut differed) = (HashSet::new(), HashSet::new());
         for row in &found {
@@ -553,6 +580,7 @@ impl Operation for CompareList {
         let limit = usize::try_from(input.limit.get()).unwrap_or(usize::MAX);
         let items = rows.into_iter().skip(start).take(limit).collect();
         Ok(CompareListOutput {
+            upgrade_threshold,
             counts,
             warnings,
             connected,
@@ -720,7 +748,11 @@ impl Joined {
             return None;
         }
         match search.seen? {
-            false => Some(BowerbirdNothing::NotSeen { verdict: None }),
+            // Every Tracker answered.
+            false => Some(BowerbirdNothing::NotSeen {
+                verdict: None,
+                failed: Vec::new(),
+            }),
             true => Some(BowerbirdNothing::RuledOut {
                 by: RuledOutBy::Search,
                 judged_at: date::timestamp(search.at),
@@ -1020,7 +1052,7 @@ fn compare(
         };
         let known = why.entry((*key).clone()).or_default();
         if !matches!(cause, BowerbirdNothing::NotSeen { .. })
-            || !matches!(known.why, Some(WhyNothing::Unseen))
+            || !matches!(known.why, Some(WhyNothing::Unseen(_)))
         {
             known.why = Some(WhyNothing::Known(Box::new(cause)));
         }
@@ -1109,7 +1141,7 @@ fn compare(
     let mut rows = Vec::with_capacity(groups.len());
     for group in groups {
         let same = match (&group.why, &group.joined.title) {
-            (Some(WhyNothing::Unseen | WhyNothing::Feed(_)), Some(title)) => {
+            (Some(WhyNothing::Unseen(_) | WhyNothing::Feed(_)), Some(title)) => {
                 match same_named.entry(title.id.clone()) {
                     Entry::Occupied(kept) => kept.get().clone(),
                     Entry::Vacant(slot) => slot
@@ -1253,9 +1285,12 @@ impl Group {
             .and_then(|line| line.named.clone());
         let nothing = self.why.map(|why| match why {
             WhyNothing::Known(cause) => *cause,
-            WhyNothing::Unseen => {
+            WhyNothing::Unseen(failed) => {
                 ask = Ask::Verdict;
-                BowerbirdNothing::NotSeen { verdict: None }
+                BowerbirdNothing::NotSeen {
+                    verdict: None,
+                    failed,
+                }
             }
             WhyNothing::Feed(reject) => {
                 // Passed over first: such a Release was never judged.
@@ -1304,6 +1339,7 @@ impl Group {
             theirs: TheirCell {
                 lines: their_lines,
                 facts: self.theirs,
+                not_scored: None,
                 nothing: self.their_nothing,
             },
             bowerbird: BowerbirdCell {
@@ -1311,6 +1347,7 @@ impl Group {
                     .map(|(_, line)| line)
                     .collect(),
                 facts: self.ours,
+                not_scored: None,
                 nothing,
             },
             your_file: mean(self.files),
@@ -1746,7 +1783,7 @@ struct Wanted {
 enum WhyNothing {
     Known(Box<BowerbirdNothing>),
     Feed(Box<FeedReject>),
-    Unseen,
+    Unseen(Vec<FailedTracker>),
 }
 
 /// What a key Bowerbird passed their latest grab over on says.
@@ -1769,6 +1806,8 @@ struct LookedUp<'a> {
     name: String,
     grab: &'a TheirLine,
     at: i64,
+    /// Compare's own search for the grab.
+    search: Option<&'a CompareSearch>,
 }
 
 /// Each cause of a key whose latest grab Bowerbird passed over: one read of Wants, Refusals and
@@ -1872,8 +1911,16 @@ fn why_nothing(
                 name: grab.release.to_lowercase(),
                 grab,
                 at,
+                search: (entry.searched.iter())
+                    .find(|(grabbed, _)| *grabbed == at)
+                    .map(|(_, search)| search),
             }),
-            (None, _, _) => into.why = known(BowerbirdNothing::NotSeen { verdict: None }),
+            (None, _, _) => {
+                into.why = known(BowerbirdNothing::NotSeen {
+                    verdict: None,
+                    failed: Vec::new(),
+                });
+            }
         }
     }
     let part_ids: Vec<&PartId> = looked_up.iter().map(|it| &it.part.part_id).collect();
@@ -1883,6 +1930,7 @@ fn why_nothing(
     let refused = refused(connection, &part_ids)?;
     let judged = judged(connection, &part_ids, &names)?;
     let at_work = at_work(connection, &part_ids)?;
+    let last_searches = last_searches(connection, &part_ids)?;
     // Read once per Title, not per key: a missed season is one read.
     let mut rejects: HashMap<&TitleId, Vec<FeedReject>> = HashMap::new();
     for it in looked_up {
@@ -1915,7 +1963,16 @@ fn why_nothing(
                     Some(job_id) => known(BowerbirdNothing::Choosing {
                         job_id: Some(job_id.clone()),
                     }),
-                    None => Some(WhyNothing::Unseen),
+                    None => {
+                        let terms = match it.search {
+                            Some(search) => Some(&search.terms),
+                            None => last_searches.get(&it.part.part_id),
+                        };
+                        Some(WhyNothing::Unseen(failed_trackers(
+                            terms.map_or(&[], Vec::as_slice),
+                            it.grab.indexer.as_deref(),
+                        )))
+                    }
                 },
             }
         };
@@ -2037,9 +2094,11 @@ impl Unscored {
             .and_then(|theirs| judge(theirs, self.on_disk.iter().cloned().collect()));
         if let Some(ours) = &ours {
             self.row.bowerbird.facts = ours.facts().cloned();
+            self.row.bowerbird.not_scored = ours.facts().is_none().then(|| ours.why.clone());
         }
         if let Some(theirs) = &theirs {
             self.row.theirs.facts = theirs.facts().cloned();
+            self.row.theirs.not_scored = theirs.facts().is_none().then(|| theirs.why.clone());
             match (self.ask, &mut self.row.bowerbird.nothing) {
                 // None when today's Rules take it: Decide turned it down for what this does not
                 // weigh, such as the Releases it lost to, and a winner's words must not read as a
@@ -2048,7 +2107,7 @@ impl Unscored {
                     let out = theirs.level.is_none() || theirs.decision.verdict == Verdict::Reject;
                     *reason = out.then(|| theirs.why.clone());
                 }
-                (Ask::Verdict, Some(BowerbirdNothing::NotSeen { verdict: of })) => {
+                (Ask::Verdict, Some(BowerbirdNothing::NotSeen { verdict: of, .. })) => {
                     *of = Some(Box::new(verdict(theirs, self.other_part.as_deref())));
                 }
                 _ => {}
@@ -2215,7 +2274,7 @@ fn choosing_until_searched(
     missed: &[(&Key, &Joined)],
     why: &mut HashMap<Key, Passed>,
 ) -> Result<(), StoreError> {
-    let unseen = |passed: &Passed| matches!(passed.why, Some(WhyNothing::Unseen));
+    let unseen = |passed: &Passed| matches!(passed.why, Some(WhyNothing::Unseen(_)));
     if !why.values().any(unseen) {
         return Ok(());
     }
@@ -2250,6 +2309,71 @@ fn at_work(connection: &Connection, part_ids: &str) -> Result<HashMap<PartId, Jo
         .query_map([part_ids], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
     Ok(rows)
+}
+
+/// What each Tracker answered in the Part's newest Job that asked any, without the terms sent:
+/// a pack's episodes fold on it.
+fn last_searches(
+    connection: &Connection,
+    part_ids: &str,
+) -> Result<HashMap<PartId, Vec<SearchTerms>>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT job_part.part_id, job_part.job_id,
+             json_extract(step_result.body, '$.detail.indexer_ids[0]'),
+             json_extract(step_result.body, '$.outcome') = 'ok',
+             json_extract(step_result.body, '$.detail.failed')
+         FROM job_part JOIN step_result ON step_result.job_id = job_part.job_id
+         WHERE job_part.part_id IN (SELECT value FROM json_each(?1))
+             AND json_extract(step_result.body, '$.step') LIKE 'indexer %'
+             AND json_extract(step_result.body, '$.detail.name') = 'searched'
+             AND json_extract(step_result.body, '$.detail.indexer_ids[0]') IS NOT NULL
+         ORDER BY job_part.job_id, step_result.id",
+    )?;
+    let mut rows = statement.query([part_ids])?;
+    let mut last: HashMap<PartId, (JobId, Vec<SearchTerms>)> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let job_id: JobId = row.get(1)?;
+        // An older build kept no cause.
+        let failed = (!row.get::<_, bool>(3)?).then(|| {
+            (row.get_ref(4).ok())
+                .and_then(|cause| cause.as_str().ok()?.parse().ok())
+                .unwrap_or(SearchFailure::Failed)
+        });
+        let (of, terms) = (last.entry(row.get(0)?)).or_insert_with(|| (job_id.clone(), Vec::new()));
+        // Ids sort by when they were made.
+        if *of != job_id {
+            (*of, *terms) = (job_id, Vec::new());
+        }
+        terms.push(SearchTerms {
+            indexer_id: IndexerId::new(row.get::<_, String>(2)?),
+            terms: None,
+            releases: 0,
+            failed,
+        });
+    }
+    Ok((last.into_iter())
+        .map(|(part_id, (_, terms))| (part_id, terms))
+        .collect())
+}
+
+/// The Trackers of `terms` whose every search failed. Of those that are `theirs`, their
+/// indexer: another's failure does not say why their Release was not seen.
+fn failed_trackers(terms: &[SearchTerms], theirs: Option<&str>) -> Vec<FailedTracker> {
+    let mut asked: BTreeMap<&IndexerId, Option<SearchFailure>> = BTreeMap::new();
+    for one in terms {
+        let failed = asked.entry(&one.indexer_id).or_insert(one.failed);
+        *failed = failed.and(one.failed);
+    }
+    let theirs = theirs.and_then(|theirs| tracker_named(asked.keys().copied(), theirs));
+    (asked.iter())
+        .filter(|(id, _)| theirs.is_none_or(|theirs| theirs == **id))
+        .filter_map(|(id, failed)| {
+            Some(FailedTracker {
+                indexer_id: (*id).clone(),
+                failed: (*failed)?,
+            })
+        })
+        .collect()
 }
 
 /// A Job's latest `rule chain` step about one Release.
@@ -2374,6 +2498,50 @@ mod tests {
             let ours: Vec<_> = ours.iter().map(|id| IndexerId::new(*id)).collect();
             let found = tracker_named(ours.iter(), theirs);
             assert_eq!(found.map(IndexerId::as_str), named, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_tracker_failed_when_each_of_its_searches_did_and_theirs_speaks_alone() {
+        let (refused, down) = (SearchFailure::Refused, SearchFailure::Unanswered);
+        for (case, terms, theirs, named) in [
+            (
+                "theirs failed, another too",
+                &[("moth-lane", Some(refused)), ("fern", Some(down))][..],
+                Some("Moth Lane (Prowlarr)"),
+                &["moth-lane"][..],
+            ),
+            (
+                "theirs answered, another failed",
+                &[("moth-lane", None), ("fern", Some(down))],
+                Some("Moth Lane"),
+                &[],
+            ),
+            (
+                "theirs is none of ours",
+                &[("moth-lane", None), ("fern", Some(down))],
+                Some("Elsewhere"),
+                &["fern"],
+            ),
+            ("no name", &[("fern", Some(down))], None, &["fern"]),
+            (
+                "one of its searches answered",
+                &[("fern", Some(down)), ("fern", None), ("fern", Some(down))],
+                None,
+                &[],
+            ),
+        ] {
+            let terms: Vec<_> = (terms.iter())
+                .map(|(id, failed)| SearchTerms {
+                    indexer_id: IndexerId::new(*id),
+                    terms: None,
+                    releases: 0,
+                    failed: *failed,
+                })
+                .collect();
+            let failed = failed_trackers(&terms, theirs);
+            let ids: Vec<_> = failed.iter().map(|one| one.indexer_id.as_str()).collect();
+            assert_eq!(ids, named, "{case}");
         }
     }
 }
