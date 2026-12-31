@@ -180,6 +180,51 @@ async fn a_removed_downloads_own_folder_goes_once_it_is_empty() {
     }
 }
 
+/// A person removes a Download with its files in the client itself.
+#[tokio::test]
+async fn a_download_removed_in_the_client_by_hand_leaves_no_empty_folder() {
+    let torrent = torrent_of("movie.avi", FILM);
+    for (case, placed, theirs) in [
+        ("still downloading", false, false),
+        ("placed and seeding", true, false),
+        ("a file of a person in it", true, true),
+    ] {
+        let o = owned();
+        o.rig.client.go_by_hash();
+        o.ask("Dune", DUNE, &torrent).await;
+        let id = ClientDownloadId::from(hash_of(&torrent));
+        let folder = o.rig.client.added_to()[0].clone();
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("movie.avi");
+        fs::write(&path, FILM).unwrap();
+        if placed {
+            let file = DownloadFile {
+                path: path.clone(),
+                bytes: FILM.len() as u64,
+            };
+            o.rig.client.complete(&id, vec![file]);
+            o.rig.client.set_save_path(&id, folder.clone());
+        }
+        o.rig.tick().await;
+        assert_eq!(o.library().len(), usize::from(placed), "{case}");
+        assert!(folder.exists(), "{case}: still in the client");
+
+        o.rig.client.forget(&id);
+        fs::remove_file(&path).unwrap();
+        if theirs {
+            fs::write(folder.join("notes.txt"), b"of a person").unwrap();
+        }
+        o.rig.tick().await;
+        assert_eq!(folder.exists(), theirs, "{case}");
+        assert_eq!(o.rig.client.removed(), [], "{case}: not by Bowerbird");
+        assert_eq!(
+            o.library().len(),
+            usize::from(placed),
+            "{case}: the film stays"
+        );
+    }
+}
+
 /// An add the client turned down can leave the folder. One of a later add stays, empty as it is.
 #[tokio::test]
 async fn a_folder_is_left_by_a_failed_add_and_taken_again_by_the_next() {

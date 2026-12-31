@@ -670,12 +670,14 @@ fn feedback_refused(
     reason = "tests set up and remove their own files"
 )]
 mod tests {
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicI64, AtomicUsize};
+    use std::sync::{Arc, Mutex};
 
     use axum::Router;
     use axum::routing::get;
     use serde_json::json;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::sync::Notify;
 
     use crate::{INSTALL_HEADER, VERSION_HEADER};
 
@@ -806,52 +808,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A stand-in edge that freezes a connection once it has sent `limit` bytes: an answer
-    /// past that sends part of itself and then nothing. The count of connections it took.
-    async fn freezing_edge(limit: usize) -> (String, Arc<AtomicUsize>) {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    /// A stand-in edge that goes silent at one request.
+    struct Edge {
+        url: String,
+        /// The connection each request came on, by the order they were opened. One that carried no
+        /// request is not here: the client can open one it then does not need.
+        requests: Arc<Mutex<Vec<usize>>>,
+        silent: Arc<Notify>,
+    }
+
+    /// Silent at the `nth` request, from 1: before any answer, or part way in once it `begins` one.
+    async fn edge_silent_at(nth: usize, begins: bool) -> Edge {
+        // More than the sockets between them can hold, so once it is written the client has read
+        // some of the answer.
+        const PART: usize = 12_000_000;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let connections = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&connections);
-        let body = format!("\"{}\"", "x".repeat(100));
-        let answer = format!(
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
-            body.len()
-        );
+        let edge = Edge {
+            url: format!("http://{}", listener.local_addr().unwrap()),
+            requests: Arc::default(),
+            silent: Arc::default(),
+        };
+        let (requests, silent) = (Arc::clone(&edge.requests), Arc::clone(&edge.silent));
+        let head = |length: usize| format!("HTTP/1.1 200 OK\r\ncontent-length: {length}\r\n\r\n");
+        let answer = format!("{}\"{}\"", head(102), "x".repeat(100));
+        let part = format!("{}{}", head(PART + 1), " ".repeat(PART));
         tokio::spawn(async move {
+            let mut connection = 0;
             loop {
                 let (mut socket, _) = listener.accept().await.unwrap();
-                counted.fetch_add(1, Ordering::SeqCst);
-                let answer = answer.clone();
+                connection += 1;
+                let (requests, silent) = (Arc::clone(&requests), Arc::clone(&silent));
+                let (answer, part) = (answer.clone(), part.clone());
                 tokio::spawn(async move {
-                    let (mut sent, mut read) = (0, Vec::new());
-                    let mut buffer = [0; 1024];
-                    loop {
-                        let Ok(n @ 1..) = socket.read(&mut buffer).await else {
-                            return;
-                        };
+                    let (mut read, mut buffer) = (Vec::new(), [0; 1024]);
+                    while let Ok(n @ 1..) = socket.read(&mut buffer).await {
                         read.extend_from_slice(&buffer[..n]);
-                        if !read.windows(4).any(|w| w == b"\r\n\r\n") {
+                        if !read.ends_with(b"\r\n\r\n") {
                             continue;
                         }
                         read.clear();
-                        let room = limit.saturating_sub(sent).min(answer.len());
-                        socket.write_all(&answer.as_bytes()[..room]).await.unwrap();
-                        sent += room;
-                        if room < answer.len() {
-                            std::future::pending::<()>().await;
+                        let asked = {
+                            let mut requests = requests.lock().unwrap();
+                            requests.push(connection);
+                            requests.len()
+                        };
+                        if asked != nth {
+                            socket.write_all(answer.as_bytes()).await.unwrap();
+                            continue;
                         }
+                        if begins {
+                            socket.write_all(part.as_bytes()).await.unwrap();
+                        }
+                        silent.notify_one();
+                        std::future::pending::<()>().await;
                     }
                 });
             }
         });
-        (url, connections)
+        edge
     }
 
-    fn giving_up_after(timeout: Duration) -> HttpClient {
-        let timeout = crate::RequestTimeout::new(move || timeout);
-        HttpClient::new().unwrap().timing_out_after(timeout)
+    /// What `asked` gives when its time is up as soon as the edge is silent.
+    async fn timing_out<T>(edge: &Edge, asked: impl Future<Output = T>) -> T {
+        let time_is_up = async {
+            edge.silent.notified().await;
+            tokio::time::pause();
+            tokio::time::advance(crate::DEFAULT_REQUEST_TIMEOUT).await;
+            tokio::time::resume();
+        };
+        tokio::join!(asked, time_is_up).0
     }
 
     #[tokio::test]
@@ -859,31 +884,28 @@ mod tests {
         let dir = tempfile_dir("bowerbird-relay-silent");
         let caches = Caches::new(dir.clone());
         let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
-        // One answer fits on a connection; a second on it freezes.
-        let (url, connections) = freezing_edge(300).await;
-        let http = giving_up_after(Duration::from_secs(2));
+        let edge = edge_silent_at(2, true).await;
         let clock: crate::Clock = Arc::new(|| 0);
-        let address = RelayAddress::new(&url, &http, clock, install()).unwrap();
+        let http = HttpClient::new().unwrap();
+        let address = RelayAddress::new(&edge.url, &http, clock, install()).unwrap();
         let client = MetadataClient::relayed(cache, Arc::new(address));
 
         for id in 1..=4 {
             let path = format!("/movie/{id}");
             let asked = client.get::<String>(&path, &[], None);
-            let answer = asked
-                .await
-                .unwrap_or_else(|error| panic!("answer {id}: {error}"));
+            let answer = match id {
+                2 => timing_out(&edge, asked).await,
+                _ => asked.await,
+            };
+            let answer = answer.unwrap_or_else(|error| panic!("answer {id}: {error}"));
             assert_eq!(answer.len(), 100, "answer {id}");
         }
-        assert_eq!(
-            connections.load(Ordering::SeqCst),
-            4,
-            "the first, the silent one's retry, and one each after"
-        );
-        assert_eq!(
-            client.requests_sent(),
-            5,
-            "the silent answer was asked twice"
-        );
+        let requests = edge.requests.lock().unwrap().clone();
+        assert_eq!(requests.len(), 5, "the silent answer was asked twice");
+        for (after, connection) in requests.iter().enumerate().skip(2) {
+            let before = &requests[..after];
+            assert!(!before.contains(connection), "a new one each: {requests:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -893,17 +915,17 @@ mod tests {
         let dir = tempfile_dir("bowerbird-relay-no-answer");
         let caches = Caches::new(dir.clone());
         let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
-        let (url, connections) = freezing_edge(0).await;
-        let http = giving_up_after(Duration::from_millis(200));
+        let edge = edge_silent_at(1, false).await;
         let clock: crate::Clock = Arc::new(|| 0);
-        let address = RelayAddress::new(&url, &http, clock, install()).unwrap();
+        let http = HttpClient::new().unwrap();
+        let address = RelayAddress::new(&edge.url, &http, clock, install()).unwrap();
         let client = MetadataClient::relayed(cache, Arc::new(address));
 
-        let error = client.get::<String>("/movie/1", &[], None).await;
-        let error = error.unwrap_err();
+        let asked = client.get::<String>("/movie/1", &[], None);
+        let error = timing_out(&edge, asked).await.unwrap_err();
         assert!(error.message.starts_with("timed_out"), "{error}");
         assert_eq!(client.requests_sent(), 1);
-        assert_eq!(connections.load(Ordering::SeqCst), 1);
+        assert_eq!(edge.requests.lock().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1061,7 +1083,7 @@ mod tests {
     /// The relay's edge caches by the literal URL.
     #[tokio::test]
     async fn a_relay_query_goes_out_in_one_order_whatever_the_callers() {
-        let queries = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let queries = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&queries);
         let app = Router::new().fallback(move |uri: axum::http::Uri| {
             let seen = Arc::clone(&seen);
@@ -1133,7 +1155,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_relay_call_names_the_version_and_install_and_a_direct_call_names_no_install() {
-        let headers = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let headers = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&headers);
         let app =
             Router::new().fallback(move |uri: axum::http::Uri, sent: axum::http::HeaderMap| {

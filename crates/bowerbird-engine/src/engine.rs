@@ -2203,6 +2203,7 @@ impl Engine {
                     None => {
                         tracing::debug!(%job_id, "seeding download gone from the client");
                         self.stop_seeding(&job_id, &id, hold, None).await;
+                        self.left_by_hand(&id).await;
                         continue;
                     }
                 },
@@ -8002,10 +8003,14 @@ impl Engine {
                 };
                 let removed = client.remove(id, leaving.files).await;
                 self.client_said(&removed).await;
-                if removed.is_ok() {
-                    if let Some(save_path) = leaving.save_path.clone() {
-                        self.left_folder(save_path).await;
+                let not_found = |error: &OperationError| error.kind == ErrorKind::NotFound;
+                if removed.as_ref().err().is_none_or(not_found) {
+                    match leaving.save_path.clone() {
+                        Some(save_path) => self.left_folder(save_path).await,
+                        None => self.left_by_hand(id).await,
                     }
+                }
+                if removed.is_ok() {
                     let ended = leaving.clone();
                     // Of no use to anyone: its failure is logged.
                     let _ = tokio::task::spawn_blocking(move || ended.delete_begun()).await;

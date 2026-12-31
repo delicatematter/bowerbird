@@ -111,8 +111,8 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Held by:** all of the entry above. Then the torrent's label, asked again right before. A path that leaves the download folder, by its name or through a symlink, deletes nothing at all. `confined` checks each file again and removes a symlink as a link. A folder goes only by `remove_dir`, which fails while anything is in it, and never the download folder. Only names go: a hard link in the library keeps the data.
 
 **Remove a download's own folder, left empty:** `Engine::remove_left_folders` → `confined::remove_empty_dirs`
-- **Starts from:** a download Bowerbird removed from the client, or an add that failed. Tried each round for an hour, since a client answers before it deletes the files.
-- **Can touch:** the folder the client saved that download in, when an info hash names it, and nothing above it.
+- **Starts from:** a download Bowerbird removed from the client, one that a person removed there, or an add that failed. Tried each round for an hour, since a client answers before it deletes the files.
+- **Can touch:** the folder the client saved that download in, when an info hash names it, and nothing above it. After a person removed it, the client no longer says where that was: then the folder named by the download's id in each media path's download folder.
 - **Held by:** `remove_dir`, which fails while anything is in it. An add into the folder takes it off the list first.
 
 **Remove a job's unpack folder:** `remove_unpack_folder`, `Engine::remove_unpack_folders` → `confined::remove_dir_all`

@@ -390,6 +390,9 @@ struct FakeDownloads {
     kind: DownloadClientKind,
     address: String,
     added: Vec<Release>,
+    /// The id of each of `added` that goes by its info hash, not by `fake-1`.
+    hashes: HashMap<usize, ClientDownloadId>,
+    ids_are_hashes: bool,
     statuses: HashMap<ClientDownloadId, FakeDownload>,
     /// Those under another program's category.
     not_ours: HashSet<ClientDownloadId>,
@@ -498,6 +501,11 @@ impl FakeDownloadClient {
     /// No path mapping gives the client this folder: an `add` into it fails.
     pub fn unmap(&self, folder: Option<PathBuf>) {
         lock(&self.downloads).unmapped = folder;
+    }
+
+    /// Downloads added from now on go by their info hash, as in a real client.
+    pub fn go_by_hash(&self) {
+        lock(&self.downloads).ids_are_hashes = true;
     }
 
     /// The client no longer has the Download, as when someone removed it there.
@@ -673,10 +681,15 @@ impl FakeDownloadClient {
 }
 
 impl FakeDownloads {
-    /// `fake-1` is the first Release added.
+    /// Of the `nth` Release added, from 1.
+    fn id_of(&self, nth: usize) -> ClientDownloadId {
+        let hash = self.hashes.get(&nth).cloned();
+        hash.unwrap_or_else(|| ClientDownloadId::new(format!("fake-{nth}")))
+    }
+
     fn release_of(&self, id: &ClientDownloadId) -> Option<&Release> {
-        let index: usize = id.as_str().strip_prefix("fake-")?.parse().ok()?;
-        self.added.get(index.checked_sub(1)?)
+        let nth = (1..=self.added.len()).find(|nth| self.id_of(*nth) == *id)?;
+        self.added.get(nth - 1)
     }
 
     /// Named after the Release added, unless `name` gave it another.
@@ -765,7 +778,7 @@ impl DownloadClient for FakeDownloadClient {
     fn add<'a>(
         &'a self,
         release: &'a Release,
-        _: FetchedLink,
+        fetched: FetchedLink,
         folder: &'a Path,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         let mut downloads = lock(&self.downloads);
@@ -802,7 +815,14 @@ impl DownloadClient for FakeDownloadClient {
         }
         let id = match downloads.removed.iter().find(same) {
             Some(removed) => removed.clone(),
-            None => ClientDownloadId::new(format!("fake-{}", downloads.added.len())),
+            None => {
+                let nth = downloads.added.len();
+                if downloads.ids_are_hashes {
+                    let hash = hash_of(release, &fetched);
+                    downloads.hashes.insert(nth, hash);
+                }
+                downloads.id_of(nth)
+            }
         };
         if downloads.adds_unlisted {
             return future::ready(Ok(id)).boxed();
@@ -957,7 +977,7 @@ impl DownloadClient for FakeDownloadClient {
             return future::ready(Err(error.clone())).boxed();
         }
         let listed = (1..=downloads.added.len())
-            .map(|index| ClientDownloadId::new(format!("fake-{index}")))
+            .map(|nth| downloads.id_of(nth))
             .filter(|id| !downloads.not_ours.contains(id))
             .filter_map(|id| downloads.listed(&id))
             .collect();
