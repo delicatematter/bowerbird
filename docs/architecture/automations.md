@@ -151,12 +151,12 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 **Because:** nobody has to judge which value is one.
 
 ### The signature is a detached JWS that names its time and address
-**Chose:** compact JWS with ES256, its payload left out, in `X-BB-Sig`. The protected header has `kid`, `iat` and `url`.
-**Over:** an HMAC with a shared secret; a signature format of our own; an unencoded payload (RFC 7797), which few libraries read.
+**Chose:** compact JWS with ES384, its payload left out, in `X-BB-Sig`. The protected header has `kid`, `iat` and `url`.
+**Over:** ES256, whose security margin is smaller; an HMAC with a shared secret; a signature format of our own; an unencoded payload (RFC 7797), which few libraries read.
 **Because:** any JOSE library checks it, and a receiver holds no secret. `iat` and `url` are signed, so a request cannot be sent again later or to another receiver.
 
 ### One key for the install, and Rotate replaces it at once
-**Chose:** the secret `webhook.signing_key`, made at a start that finds none. `webhook_key_rotate` writes a new one, and no old one is kept.
+**Chose:** the secret `webhook.signing_key`, made at a start that finds none, or one on P-256 from an older build. `webhook_key_rotate` writes a new one, and no old one is kept.
 **Over:** a key for each automation; two keys for a while.
 **Because:** people rotate a key that leaked, and it must not sign then.
 **Revisit if:** a receiver cannot take a new key without a gap.

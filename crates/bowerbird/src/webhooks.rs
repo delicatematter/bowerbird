@@ -39,10 +39,15 @@ pub(crate) fn own_secret() -> (SecretName, &'static str) {
     (key_name(), USE)
 }
 
-/// Gives an install that has no key its own.
+/// Gives an install its own key when it has none, or one on P-256 from an older build.
 pub(crate) fn make_key(secrets: &Secrets) -> anyhow::Result<()> {
-    if !secrets.is_set(&key_name()) {
-        secrets.set_blocking(&key_name(), &WebhookKey::generate()?)?;
+    let name = key_name();
+    let older = (secrets.peek(&name)).is_some_and(|kept| WebhookKey::read(&kept).is_err());
+    if older || !secrets.is_set(&name) {
+        secrets.set_blocking(&name, &WebhookKey::generate()?)?;
+    }
+    if older {
+        tracing::info!("webhook signing key replaced: receivers need the new public key");
     }
     Ok(())
 }
@@ -744,14 +749,23 @@ mod tests {
         }
     }
 
-    /// A start keeps the key it finds.
+    /// A start keeps the key it finds, unless an older build made it on P-256.
     #[test]
     fn a_key_is_made_once() {
-        let (_dir, secrets) = bowerbird_secrets::testing::secrets();
-        make_key(&secrets).unwrap();
-        let made = secrets.peek(&key_name());
-        make_key(&secrets).unwrap();
-        assert!(made.is_some());
-        assert_eq!(secrets.peek(&key_name()), made);
+        // Made for this test.
+        let older = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg3XD95e3n8H9n9UegOdZBgLXmJAhnNHlV9-7fAo-BWn2hRANCAARV-0WmjcPxShhokErQhOBEtXu0ykhvZt9cZrOEImtPoEQqaPs5VO3PeQ5vo3Lemr3GFZrWIuTETu4Ed_7lu8R7";
+        for kept in [None, Some(older)] {
+            let (_dir, secrets) = bowerbird_secrets::testing::secrets();
+            if let Some(kept) = kept {
+                let kept = Plaintext::new(kept.to_owned());
+                secrets.set_blocking(&key_name(), &kept).unwrap();
+            }
+            make_key(&secrets).unwrap();
+            let made = secrets.peek(&key_name());
+            let public = key(&secrets).unwrap().public().unwrap();
+            assert_eq!(public.jwk.crv, "P-384", "{kept:?}");
+            make_key(&secrets).unwrap();
+            assert_eq!(secrets.peek(&key_name()), made, "{kept:?}");
+        }
     }
 }

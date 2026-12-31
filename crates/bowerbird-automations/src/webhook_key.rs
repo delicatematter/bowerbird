@@ -3,7 +3,7 @@ use std::fmt;
 use aws_lc_rs::digest::{SHA256, digest};
 use aws_lc_rs::encoding::{AsDer as _, PublicKeyX509Der};
 use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
+use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use bowerbird_secrets::Plaintext;
@@ -13,7 +13,7 @@ use serde::Serialize;
 /// The header a request's signature is in.
 pub const SIGNATURE_HEADER: &str = "x-bb-sig";
 
-/// This install's key over every webhook: ECDSA on P-256.
+/// This install's key over every webhook: ECDSA on P-384.
 pub struct WebhookKey(EcdsaKeyPair);
 
 impl fmt::Debug for WebhookKey {
@@ -67,34 +67,34 @@ impl WebhookKey {
     /// A new key, as its Secret keeps it.
     pub fn generate() -> Result<Plaintext, KeyError> {
         let made =
-            EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
+            EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &SystemRandom::new())
                 .map_err(|_| KeyError::Crypto)?;
         Ok(Plaintext::new(URL_SAFE_NO_PAD.encode(made.as_ref())))
     }
 
     pub fn read(kept: &Plaintext) -> Result<Self, KeyError> {
         let bytes = (URL_SAFE_NO_PAD.decode(kept.expose())).map_err(|_| KeyError::Unreadable)?;
-        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &bytes)
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &bytes)
             .map(Self)
             .map_err(|_| KeyError::Unreadable)
     }
 
     pub fn public(&self) -> Result<PublicKey, KeyError> {
         let key = self.0.public_key();
-        // 0x04, then x and y of 32 bytes each.
+        // 0x04, then x and y of 48 bytes each.
         let point = key.as_ref().get(1..).unwrap_or_default();
-        let (x, y) = point.split_at_checked(32).ok_or(KeyError::Crypto)?;
+        let (x, y) = point.split_at_checked(48).ok_or(KeyError::Crypto)?;
         let (x, y) = (URL_SAFE_NO_PAD.encode(x), URL_SAFE_NO_PAD.encode(y));
         let der: PublicKeyX509Der<'_> = key.as_der().map_err(|_| KeyError::Crypto)?;
         let kid = thumbprint(&x, &y);
         Ok(PublicKey {
             jwk: Jwk {
                 kty: "EC".to_owned(),
-                crv: "P-256".to_owned(),
+                crv: "P-384".to_owned(),
                 x,
                 y,
                 kid: kid.clone(),
-                alg: "ES256".to_owned(),
+                alg: "ES384".to_owned(),
                 usage: "sig".to_owned(),
             },
             kid,
@@ -107,7 +107,7 @@ impl WebhookKey {
     pub fn sign(&self, url: &str, at: i64, body: &str) -> Result<String, KeyError> {
         let kid = self.public()?.kid;
         let protected = Protected {
-            alg: "ES256",
+            alg: "ES384",
             kid: &kid,
             iat: at,
             url,
@@ -126,7 +126,7 @@ impl WebhookKey {
 
 /// RFC 7638: the required members in the order of their names, with no space.
 fn thumbprint(x: &str, y: &str) -> String {
-    let members = format!(r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#);
+    let members = format!(r#"{{"crv":"P-384","kty":"EC","x":"{x}","y":"{y}"}}"#);
     URL_SAFE_NO_PAD.encode(digest(&SHA256, members.as_bytes()))
 }
 

@@ -229,7 +229,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; files?: bo
     ],
     functions: [],
   }),
-  webhook_key_get: (): WebhookKeyGetOutput => ({ kid: "k3Jx0Qmvb7sR1tYpLw9eNzUd5oFhCg2aViT8yKqXjMs", pem: "", jwk: { alg: "ES256", crv: "P-256", kid: "k3Jx0Qmvb7sR1tYpLw9eNzUd5oFhCg2aViT8yKqXjMs", kty: "EC", use: "sig", x: "", y: "" } }),
+  webhook_key_get: (): WebhookKeyGetOutput => ({ kid: "k3Jx0Qmvb7sR1tYpLw9eNzUd5oFhCg2aViT8yKqXjMs", pem: "", jwk: { alg: "ES384", crv: "P-384", kid: "k3Jx0Qmvb7sR1tYpLw9eNzUd5oFhCg2aViT8yKqXjMs", kty: "EC", use: "sig", x: "", y: "" } }),
   automation_list: (): AutomationListOutput => ({ automations: [{ id: "family-films", ...FAMILY, last_run: { at: AGO } }, { id: "long-shows", ...LONG_SHOWS, last_run: null }] }),
   config_list: ({ kind }): ConfigListOutput => ({
     kinds: [{ kind: kind ?? "", folder: kind ?? "", items: Object.entries(ITEMS[kind ?? ""] ?? {}).map(([id, item]) => ({ id, item, errors: [] })) }],
