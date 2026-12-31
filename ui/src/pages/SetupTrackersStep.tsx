@@ -420,7 +420,7 @@ function Trackers({ onTyped, onGiven, offers, loading, answers, ask, forget, lis
                           <StateWord file={file} listed={tracker} feed={feed} />
                         </span>
                       )}
-                      {throughProwlarr(file.item) ? <BinButton what={`tracker ${name}`} onDelete={() => undefined} disabled /> : <RemoveItem kind="tracker" id={file.id} name={name} onDeleted={() => forget([file.id])} />}
+                      {throughProwlarr(file.item) ? <BinButton what={`tracker ${name}`} onDelete={() => undefined} off={{ tip: "tracker.from_prowlarr" }} /> : <RemoveItem kind="tracker" id={file.id} name={name} onDeleted={() => forget([file.id])} />}
                     </ConnectButton>
                   </td>
                 </TableRow>

@@ -275,4 +275,4 @@ export const placeholderOf = (field: Field) => (defaultOf(field) !== undefined ?
 
 /** An address, a path or a name format, by its key, example or default, never by what is typed: its input is long (rule 44). */
 export const isLong = (field: Field) =>
-  field.key.split(".").at(-1) === "url" || field.key.startsWith("naming.") || [field.example, field.default].some((text) => typeof text === "string" && /[/\\]/.test(text));
+  ["url", "proxy"].includes(field.key.split(".").at(-1) ?? "") || field.key.startsWith("naming.") || [field.example, field.default].some((text) => typeof text === "string" && /[/\\]/.test(text));

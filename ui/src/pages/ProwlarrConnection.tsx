@@ -8,12 +8,14 @@ import { DraftProvider, SecretNamesUnder } from "../fields";
 import { DraftDialog } from "../form";
 import { Help, HintScope } from "../help";
 import { ListHead } from "../page-head";
-import { PROWLARR, PROWLARR_KEYS, PROWLARR_REMOVED, prowlarrUrl } from "../prowlarr";
+import { PROWLARR, PROWLARR_KEYS, PROWLARR_REMOVED, prowlarrUrl, throughProwlarr } from "../prowlarr";
 import { askRow, reachedAsked, useReachTest } from "../reach";
 import { saveSettings } from "../settings-save";
 import { TableRow } from "../table-row";
+import { useNames } from "../tracker-names";
 import type { ProwlarrTestOutput } from "../types";
 import { SettingRows, fieldAt, useSettings } from "./SettingsBlocks";
+import { useConfigList } from "./Trackers";
 
 /** Its address and key, as the add form and Edit ask for them. */
 export function ProwlarrFields() {
@@ -28,6 +30,11 @@ export function ProwlarrFields() {
 
 /** Takes the connection off, and with it its Trackers. */
 export function ProwlarrBin() {
+  const saved = useConfigList("tracker");
+  const names = useNames();
+  const goes = saved.status === "ready" ? (saved.value.kinds[0]?.items ?? []).filter(({ item }) => throughProwlarr(item)).map(({ id }) => names.tracker(id)) : undefined;
+  // Not all read yet, they go unnamed.
+  const words = goes?.every(Boolean) ? goes.join(", ") : "its trackers";
   return (
     <BinButton
       what={`${PROWLARR} connection`}
@@ -35,7 +42,7 @@ export function ProwlarrBin() {
         await saveSettings(PROWLARR_REMOVED);
         announceChange();
       }}
-      text="Also deletes its trackers"
+      text={words && `Also deletes ${words}`}
     />
   );
 }

@@ -1,10 +1,10 @@
 // A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new`.
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, When, announceChange, toOperationError, useLoad, useMediaPaths } from "../common";
 import { NotFound } from "../not-found";
 import { BinButton } from "../bin";
-import { type Access, DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, Input, type InputProps, PlainRow, SecretNamesUnder, useDraft, useSecretList } from "../fields";
+import { type Access, DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, Input, type InputProps, LockedWhy, PlainRow, SecretNamesUnder, useDraft, useSecretList } from "../fields";
 import { RateLimitRows } from "../rate-limit-rows";
 import { same, saveInput } from "../draft";
 import { DraftPage } from "../form";
@@ -16,7 +16,7 @@ import { CONDITIONS, type Condition, checked, enabled, NEEDS_CONDITION, needsCon
 import { useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
 import { RULE_KINDS, kindsWord, tagsOf, tagsText } from "../placement-rules";
-import { readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from "../search-for";
+import { onlyKind, readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from "../search-for";
 import { Checkbox } from "../checkbox";
 import { ConnectButton } from "../connect-button";
 import { TagsBox } from "../tags-box";
@@ -137,15 +137,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const known = stateAsked(state, feed);
   // The rest its Connect's mark says, or its want of one.
   const summary = file && !known && statedOf(file, tracker, feed) && (
-    <>
-      <StateWord file={file} listed={tracker} feed={feed} brief />
-      {tracker?.refused_until && (
-        <>
-          {" "}
-          back <When at={tracker.refused_until} due />
-        </>
-      )}
-    </>
+    <StateWord file={file} listed={tracker} feed={feed} brief />
   );
   const edited = draft.changes > 0;
   const side = (clearSave: () => void) => (
@@ -191,7 +183,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       remove={
         !adding && (
           // Prowlarr would bring its own back.
-          <RemovePageItem kind="tracker" id={id} name={title} to={TRACKERS} disabled={prowlarrs} text={TRACKER_SECRETS_GO} />
+          <RemovePageItem kind="tracker" id={id} name={title} to={TRACKERS} off={prowlarrs ? { tip: "tracker.from_prowlarr" } : undefined} text={TRACKER_SECRETS_GO} />
         )
       }
     >
@@ -262,7 +254,10 @@ const siteRows = (fields: Field[], adapter: ListedAdapter | undefined, item: unk
           : // Left empty, these two are its Adapter's.
             field.key === "name" || field.key === "hit_and_run_threshold"
             ? { ...field, example: adapter?.[field.key] ?? null }
-            : field,
+            : // An example there would read as a proxy in use.
+              field.key === "proxy"
+              ? { ...field, example: null }
+              : field,
     })),
   ...variableRows(fields, adapter?.variables ?? [], item),
 ];
@@ -403,7 +398,7 @@ function AdapterPick({ adapters, picked, value, disabled, describedBy, onChange 
       </select>
       {picked && (
         <Link to={adapterPage(picked.id)} className="button">
-          Open
+          Open adapter
         </Link>
       )}
       {picked && <AdapterSaved adapter={picked} />}
@@ -441,9 +436,10 @@ function SearchForRow(props: { field: Field; access: Access; tags: string[]; ada
 function SearchForSwitches({ field, access, tags, served, said }: { field: Field; access: Access; tags: string[]; served: readonly string[]; said: SearchFor }) {
   const read = access.read(field.key);
   const changed = !same(read.value ?? [], read.original ?? []);
-  const [known, leave] = useRefusal(changed ? searchForRefusal(said) : undefined, read.value);
+  const [known, leave] = useRefusal(changed ? searchForRefusal(said, served) : undefined, read.value);
   const error = known ?? access.errorOf(field.key) ?? access.errorsUnder(field.key)[0]?.message;
   const name = `${BASE}.${field.key}`;
+  const only = onlyKind(served);
   const write = (next: SearchFor) => access.write(field.key, writeSearchFor(next, served));
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
@@ -454,15 +450,18 @@ function SearchForSwitches({ field, access, tags, served, said }: { field: Field
         {RULE_KINDS.map((kind) => {
           const word = capitalized(kindsWord(kind));
           return (
-            <label key={kind} className="switch-word">
-              <Checkbox type="switch"
-                on={said.on.includes(kind)}
-                label={word}
-                disabled={access.disabled || !served.includes(kind)}
-                onChange={(on) => write({ ...said, on: RULE_KINDS.filter((other) => (other === kind ? on : said.on.includes(other))) })}
-              />
-              {word}
-            </label>
+            <Fragment key={kind}>
+              <label className="switch-word">
+                <Checkbox type="switch"
+                  on={said.on.includes(kind)}
+                  label={word}
+                  disabled={access.disabled || !served.includes(kind)}
+                  onChange={(on) => write({ ...said, on: RULE_KINDS.filter((other) => (other === kind ? on : said.on.includes(other))) })}
+                />
+                {word}
+              </label>
+              {only && !served.includes(kind) && <LockedWhy>Its adapter searches for {only} only</LockedWhy>}
+            </Fragment>
           );
         })}
         <label className="switch-word">

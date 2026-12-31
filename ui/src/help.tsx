@@ -64,7 +64,7 @@ function blank(text: ReactNode): boolean {
  * Level's size for a file, read out as `label` where its own text does not say enough; with `off` too, it is a button that cannot act, and the tip says why. With `id`, a field's input names the tip in `aria-describedby` too. Nothing to show, no mark.
  * The tip takes no pointer (style.css), so a control under it stays in reach, and it closes as the pointer leaves the mark.
  */
-export function Help(props: { tip?: string; fill?: Record<string, string>; text?: ReactNode; about: string; id?: string; details?: boolean; head?: ReactNode; label?: string; off?: boolean }) {
+export function Help(props: { tip?: string; fill?: Record<string, string>; text?: ReactNode; about: string; id?: string; details?: boolean; head?: ReactNode; label?: string; off?: boolean; /** Of an `off` button. */ className?: string }) {
   const own = useId();
   const tipId = props.id ?? own;
   const mark = useRef<HTMLButtonElement>(null);
@@ -137,7 +137,7 @@ export function Help(props: { tip?: string; fill?: Record<string, string>; text?
       <button
         ref={mark}
         type="button"
-        className={props.head === undefined ? "help-mark" : props.off ? undefined : "tip-value"}
+        className={props.head === undefined ? "help-mark" : props.off ? props.className : "tip-value"}
         aria-disabled={props.off || undefined}
         aria-label={props.head === undefined ? `${props.details ? "Details of" : "About"} ${props.about}` : props.label}
         aria-describedby={tipId}

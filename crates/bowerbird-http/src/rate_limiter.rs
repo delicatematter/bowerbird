@@ -166,7 +166,8 @@ impl RateLimitKey {
 impl fmt::Display for RateLimitKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Indexer(id) => write!(f, "Tracker {id}"),
+            // Its messages stand under its Tracker's name.
+            Self::Indexer(_) => f.write_str("The site"),
             Self::Metadata(source) => f.write_str(source.label()),
             Self::Import(source) => f.write_str(source),
             Self::Relay(address) => write!(f, "The relay at {address}"),
@@ -1105,7 +1106,7 @@ mod tests {
         second.unwrap();
         assert_eq!(
             third.unwrap_err().to_string(),
-            "Tracker a: the next free turn is 2 mins away, past the 1 min 30 secs a call waits"
+            "The site: the next free turn is 2 mins away, past the 1 min 30 secs a call waits"
         );
     }
 
@@ -1374,7 +1375,7 @@ mod tests {
         limiter.wait_turn(&a).await.unwrap();
         assert_eq!(
             limiter.wait_turn(&a).await.unwrap_err().to_string(),
-            "Tracker a: daily quota of 2 spent, resets in 3 hrs 1 min"
+            "The site: daily quota of 2 spent, resets in 3 hrs 1 min"
         );
         limiter.wait_turn(&key("b")).await.unwrap();
     }

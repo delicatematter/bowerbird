@@ -78,6 +78,7 @@ import {
   shownError,
   sizeLabel,
   priorityWords,
+  NOT_YET,
 } from "../words";
 
 const RECENT = 40;
@@ -1238,16 +1239,16 @@ function Feeds() {
                     <span>
                       Tried <When at={feed.polled_at} />
                     </span>
+                  ) : feed.polled_at ? (
+                    <Joined
+                      parts={[
+                        <When at={feed.polled_at} />,
+                        countOf(feed.seen ?? 0, "new release"),
+                        `${feed.matched ?? 0} wanted`,
+                      ]}
+                    />
                   ) : (
-                    feed.polled_at && (
-                      <Joined
-                        parts={[
-                          <When at={feed.polled_at} />,
-                          countOf(feed.seen ?? 0, "new release"),
-                          `${feed.matched ?? 0} wanted`,
-                        ]}
-                      />
-                    )
+                    NOT_YET
                   )}
                 </span>
                 {feed.gap_open && (

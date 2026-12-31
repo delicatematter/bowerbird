@@ -1,7 +1,8 @@
 // A Tracker's `search_for` as its page's Switches edit it. The Draft holds what a save refuses too: a rule with no
 // `kind` is both Kinds off, and one with an empty `tags` waits for its first Tag.
-import { RULE_KINDS, type RuleKind } from "./placement-rules.ts";
+import { RULE_KINDS, kindsWord, type RuleKind } from "./placement-rules.ts";
 import type { PlacementRule } from "./types";
+import { capitalized } from "./words.ts";
 
 export type SearchFor = { on: RuleKind[]; tags?: string[] };
 
@@ -24,5 +25,15 @@ export function writeSearchFor({ on, tags }: SearchFor, served: readonly string[
   return on.length > 0 ? on.map((kind) => ({ kind, ...need })) : [{ ...need }];
 }
 
+/** The one Kind an Adapter serves, in words; undefined where it serves both. */
+export const onlyKind = (served: readonly string[]) => {
+  const kinds = RULE_KINDS.filter((kind) => served.includes(kind));
+  return kinds.length === 1 ? kindsWord(kinds[0]) : undefined;
+};
+
 /** What the row refuses, in words; the save waits for it. */
-export const searchForRefusal = ({ on, tags }: SearchFor) => (on.length === 0 ? "films, shows or both" : tags?.length === 0 ? "at least one tag" : undefined);
+export function searchForRefusal({ on, tags }: SearchFor, served: readonly string[]) {
+  const only = onlyKind(served);
+  if (on.length === 0) return only ? `turn on ${capitalized(only)}` : "films, shows or both";
+  return tags?.length === 0 ? "at least one tag" : undefined;
+}

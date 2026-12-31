@@ -3505,6 +3505,11 @@ tr.invalid > :first-child {
   box-shadow: inset 2px 0 0 var(--red);
 }
 @media (max-width: 45rem) {
+  .head-summary {
+    flex-shrink: 1;
+    white-space: normal;
+  }
+
   /* A stacked row paints its own padding. */
   .stack > tbody > tr {
     background: var(--row-paint);
@@ -8492,9 +8497,12 @@ button.bin-button {
   color: var(--dim);
 }
 
-button.bin-button:hover,
-button.bin-button:active {
+button.bin-button:not(:disabled, [aria-disabled="true"]):is(:hover, :active) {
   color: var(--error);
+}
+
+button.bin-button:is(:disabled, [aria-disabled="true"]):hover {
+  background: none;
 }
 
 .spinner {
