@@ -8654,9 +8654,9 @@ export type TitleSetProfileInput = {
 export type TitleUpdateInput = {
   /**
    * Keep the film or show marked for cleanup: its marks end, no automation marks it again, and
-   * it is wanted, a show by the seasons that have files. For good.
+   * it is wanted, a show by the seasons that have files. For good: false is refused.
    */
-  keep?: boolean;
+  keep?: boolean | null;
   /**
    * True: only file.replace replaces a held file, and no scan changes the profile; missing
    * parts are still fetched. False searches for better files, and an import then leaves it as
