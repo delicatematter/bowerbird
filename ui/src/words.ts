@@ -248,7 +248,7 @@ export const ADDING_LABEL = "Adding…";
 /** The save button while what it would do is asked. */
 export const CHECKING_LABEL = "Checking…";
 
-/** A Radarr or Sonarr on setup's Import step: it answered, then its films and shows came in. */
+/** A Tracker or an app that answered; on setup's Import step its films and shows then come in. */
 export const CONNECTED_LABEL = "Connected";
 export const IMPORTED_LABEL = "Imported";
 
@@ -2163,8 +2163,8 @@ export const NOT_SET = "Not set";
 /** A Config item the running process leaves out. */
 export const INVALID = "Invalid";
 
-/** One that works or was never called has no word. `unset`, which lacks its key or password, was never checked; `down` and `refused` say what `CLIENT_STATE_WORDS` says. */
-export const TRACKER_STATE_WORDS: Record<Exclude<TrackerState, "working" | "not_read">, string> = {
+/** `unset`, which lacks its key or password, was never checked either; `down` and `refused` say what `CLIENT_STATE_WORDS` says. */
+export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
   unset: NOT_READ_LABEL,
   ignored: INVALID,
   off: "Off",
@@ -2173,13 +2173,15 @@ export const TRACKER_STATE_WORDS: Record<Exclude<TrackerState, "working" | "not_
   paused: "Paused",
   failing: "Failing",
   down: "Not answering",
+  working: CONNECTED_LABEL,
+  not_read: NOT_READ_LABEL,
 };
 
 /**
  * Invalid when `tracker_list` lacks it because Config leaves its item out, unset when it lacks it otherwise; else the first that holds: switched
  * off (its item's `enabled`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
- * cause, its polls and searches unanswered, a Site session, a key the site answered, no answer yet. Working says a
- * call worked, so a Tracker never answered is not Working.
+ * cause, its polls and searches unanswered, a Site session, a key the site answered, no answer yet. `working` says a
+ * call worked, so a Tracker never answered is not that.
  */
 export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined, on: boolean, ignored = false): TrackerState {
   if (!listed) return ignored ? "ignored" : "unset";
@@ -2230,9 +2232,10 @@ export const failedWords = (terms: SearchTerms[], tracker: (id: string) => strin
 /** Bowerbird calls it: unset, ignored, off, sign_in_held and paused it does not. */
 export const trackerOn = (state: TrackerState) => !["unset", "ignored", "off", "sign_in_held", "paused"].includes(state);
 
-/** An Adapter's failed check on its fixtures (vocabulary.md, Adapter check), with its problem count. One that passes says nothing. */
+/** An Adapter's failed check on its fixtures (vocabulary.md, Adapter check), with its problem count, and one that passes. */
 export const ADAPTER_CHECK_FAILS = "Fails";
-export const adapterCheckWords = (check: ListedCheck): string => `${ADAPTER_CHECK_FAILS} ${check.total}`;
+export const ADAPTER_CHECK_PASSES = "Passes";
+export const adapterCheckWords = (check: ListedCheck): string => (check.passes ? ADAPTER_CHECK_PASSES : `${ADAPTER_CHECK_FAILS} ${check.total}`);
 
 /** What a fixture should yield: a page by default, else a named failure or a least count of Listings. */
 export function fixtureExpectWords(expect: FixtureExpect | null | undefined): string {

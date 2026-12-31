@@ -13,8 +13,8 @@ The same thing looks, reads and sits the same on every page.
 
 Text or a number earns its place when a person can do something with it.
 
-- **Means:** A tracker's state shows only when it needs attention. A `?` holds the tip, and a key that explains itself has none. A dismissed question leaves the page.
-- **Not:** A label that says all is well. A sentence that repeats what the page already shows. A disclaimer.
+- **Means:** A tracker's own page says a fault in words, and the check beside its Connect says that it works. A `?` holds the tip, and a key that explains itself has none. A dismissed question leaves the page.
+- **Not:** A label that says all is well, except in a State column, where an empty cell reads as unknown. A sentence that repeats what the page already shows. A disclaimer.
 
 ## D3. Everything shown is real
 
