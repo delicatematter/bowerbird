@@ -1,3 +1,4 @@
+use bowerbird_core::ValidationError;
 use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use bowerbird_settings::SettingsSection;
@@ -38,4 +39,42 @@ impl Default for TmdbSettings {
 
 impl SettingsSection for TmdbSettings {
     const KEY: &'static str = "tmdb";
+
+    fn validate_save(&self, was: &Self) -> Vec<ValidationError> {
+        RateLimit::check_saved(
+            "tmdb.rate_limit",
+            Some(self.rate_limit),
+            Some(was.rate_limit),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use bowerbird_settings::testing::{save, started};
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_save_refuses_a_tmdb_limit_of_zero_and_a_start_does_not() {
+        let refused = |rate_limit: RateLimit, at_once: u32| {
+            let (_dir, saved, _live) = started(&TmdbSettings {
+                rate_limit,
+                ..TmdbSettings::default()
+            });
+            save(&saved, json!({"tmdb.api_key": "tmdb.api_key"}));
+            let set = BTreeMap::from([("tmdb.rate_limit.at_once".to_owned(), json!(at_once))]);
+            let errors = saved.prepare(set, Vec::new()).err().unwrap_or_default();
+            (errors.into_iter())
+                .map(|error| error.field)
+                .collect::<Vec<_>>()
+        };
+        let usual = RateLimit::per_minute(120, 20);
+        assert_eq!(refused(usual, 0), ["tmdb.rate_limit.at_once"]);
+        let zero = RateLimit::per_minute(120, 0);
+        assert_eq!(refused(zero, 5), [""; 0]);
+    }
 }

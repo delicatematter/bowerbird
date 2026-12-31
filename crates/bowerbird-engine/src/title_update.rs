@@ -74,9 +74,9 @@ pub struct TitleUpdateInput {
     #[serde(default)]
     pub new_episodes: Option<bool>,
     /// Keep the film or show marked for cleanup: its marks end, no automation marks it again, and
-    /// it is wanted, a show by the seasons that have files. For good.
+    /// it is wanted, a show by the seasons that have files. For good: false is refused.
     #[serde(default)]
-    pub keep: bool,
+    pub keep: Option<bool>,
     /// Seasons marked for cleanup to keep: each is wanted, and never marked again.
     #[serde(default)]
     pub seasons_kept: BTreeSet<u32>,
@@ -92,6 +92,9 @@ impl TitleUpdateInput {
     fn check(&self) -> Result<(), OperationError> {
         let invalid = |message: &str| Err(OperationError::new(ErrorKind::InvalidInput, message));
         Tag::check_added(&self.tags_added)?;
+        if self.keep == Some(false) {
+            return invalid("keep: false is not supported: Keep stays for good");
+        }
         if self.match_ids.as_ref().is_some_and(ExternalIds::is_empty) {
             return invalid("match_ids: give tmdb_id, tvdb_id or imdb_id");
         }
@@ -957,7 +960,7 @@ fn keep(
     title_id: &TitleId,
     by: &str,
 ) -> Result<(Vec<String>, Vec<LoggedEvent>, bool), StoreError> {
-    let title = input.keep.then_some(None);
+    let title = (input.keep == Some(true)).then_some(None);
     let (mut said, mut logged, mut anew) = (Vec::new(), Vec::new(), false);
     for season in title
         .into_iter()

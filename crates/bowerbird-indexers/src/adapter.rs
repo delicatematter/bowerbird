@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 use crate::script::{ScriptFunction, ScriptHost};
-use crate::tracker::{Tracker, check_limit, check_threshold, rename_key};
+use crate::tracker::{Tracker, check_threshold, rename_key};
 use crate::variable::{self, Variable};
 use bowerbird_core::id::AdapterId;
 use bowerbird_core::{
@@ -374,7 +374,11 @@ pub(crate) fn missing_functions(defined: &[ScriptFunction], adapter: &Adapter) -
 
 /// For `Config::kind_checked`.
 pub fn check_saved_adapter(adapter: &Adapter, was: Option<&Adapter>) -> Vec<ValidationError> {
-    check_limit(adapter.rate_limit, was.and_then(|was| was.rate_limit))
+    RateLimit::check_saved(
+        "rate_limit",
+        adapter.rate_limit,
+        was.and_then(|was| was.rate_limit),
+    )
 }
 
 /// For `Config::kind_checked`.
