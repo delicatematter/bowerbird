@@ -58,6 +58,20 @@ impl Engine {
         }
     }
 
+    /// A person took the Download `id` out of the client, which no longer says where it was
+    /// saved: its folder is looked for in every download folder set now. A hybrid torrent's is
+    /// not found in qBittorrent, whose id for it is not the v1 hash that names the folder.
+    pub(crate) async fn left_by_hand(&self, id: &ClientDownloadId) {
+        let Some(library) = self.inner.library_config.library() else {
+            return;
+        };
+        for media_path in &library.media_paths {
+            if let Some(folder) = media_path.own_download_folder() {
+                self.left_folder(folder.join(id.as_str())).await;
+            }
+        }
+    }
+
     /// Removes each folder left, once nothing is in it.
     pub(crate) async fn remove_left_folders(&self) {
         // Held to the end: an add into one waits.
