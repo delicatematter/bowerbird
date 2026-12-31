@@ -5,9 +5,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use bowerbird_core::id::{IndexerId, JobId, PartId};
-use bowerbird_core::plugin::{Candidate, NameChecks, Parser, Verdict};
+use bowerbird_core::id::{IndexerId, JobId, PartId, TitleId};
+use bowerbird_core::plugin::{Candidate, EpisodeOrder, NameChecks, Parser, Verdict};
 use bowerbird_core::reading::{Evidence, Named, Orders, PackReading, Reading};
+use bowerbird_core::store::StoreError;
+use bowerbird_core::want::PartActivity;
 use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
     PartState, Quality, Release, SearchTerms, Spoken, Title, language_words,
@@ -17,7 +19,8 @@ use bowerbird_profiles::{
     ChainDecision, CompiledProfile, Fit, Measured, OnDisk, Provenance, Rank, Running, Scored,
     TrackerOrder, Unmet,
 };
-use bowerbird_wants::want::TrackerOrderOf;
+use bowerbird_wants::want::{self, TrackerOrderOf};
+use rusqlite::Connection;
 
 use crate::job::{Collect, Collected, Ranking, RuledOut, StepOutcome};
 use crate::plugins::Indexers;
@@ -56,6 +59,8 @@ pub(crate) struct Judged {
     pub audio: Vec<Language>,
     /// Size per Part it is measured over; with none, the whole Release.
     pub quality: Quality,
+    /// How many Parts `quality`'s size is each one's of.
+    pub sized_over: usize,
     /// Its whole size against the running time of every Part it holds.
     pub measured: Measured,
     /// Against each held file it would replace, Parts that share a verdict as one.
@@ -731,27 +736,31 @@ pub(crate) fn judge_offered(
             tracker: order.points(tracker.as_ref()),
         })
     };
-    let refused = |release: Release, reason: String, ruled_out, held, quality, measured| Judged {
-        release,
-        outcome: StepOutcome::Rejected,
-        reason,
-        ruled_out: Some(ruled_out),
-        decision: None,
-        held,
-        readings: Vec::new(),
-        fit: None,
-        unmet: None,
-        lacked: None,
-        revision: parsed.revision.version,
-        spoken,
-        audio: audio.clone(),
-        quality,
-        measured,
-        compared: Vec::new(),
-        score: score_of(&quality, profile.fit(&quality, measured), measured),
-        several_seasons,
-        waits: false,
-        same: SameParts::default(),
+    let refused = |release: Release, reason: String, ruled_out, held, sized| {
+        let (quality, sized_over, measured): (Quality, usize, Measured) = sized;
+        Judged {
+            release,
+            outcome: StepOutcome::Rejected,
+            reason,
+            ruled_out: Some(ruled_out),
+            decision: None,
+            held,
+            readings: Vec::new(),
+            fit: None,
+            unmet: None,
+            lacked: None,
+            revision: parsed.revision.version,
+            spoken,
+            audio: audio.clone(),
+            quality,
+            sized_over,
+            measured,
+            compared: Vec::new(),
+            score: score_of(&quality, profile.fit(&quality, measured), measured),
+            several_seasons,
+            waits: false,
+            same: SameParts::default(),
+        }
     };
     let decision = ChainDecision::of(&Candidate {
         release: &release,
@@ -773,8 +782,7 @@ pub(crate) fn judge_offered(
             reason,
             RuledOut::Rules,
             Vec::new(),
-            quality,
-            measured,
+            (quality, 1, measured),
         );
         judged.decision = Some(decision);
         return judged;
@@ -803,7 +811,13 @@ pub(crate) fn judge_offered(
         Err((ruled_out, reason)) => {
             let quality = parsed.quality.with_size(release.bytes);
             let measured = own_measure(&parsed, wanted, release.bytes);
-            let mut judged = refused(release, reason, ruled_out, Vec::new(), quality, measured);
+            let mut judged = refused(
+                release,
+                reason,
+                ruled_out,
+                Vec::new(),
+                (quality, 1, measured),
+            );
             if let (Named::Unsure(readings), Some(RuledOut::Unsure)) = (&named, judged.ruled_out) {
                 judged.readings = (wanted.job_parts.iter())
                     .filter(|id| (readings.iter()).any(|r| r.part().is_some_and(|p| &p.id == *id)))
@@ -813,10 +827,10 @@ pub(crate) fn judge_offered(
             return judged;
         }
     };
-    let parts = over.len().max(1) as u64;
+    let sized_over = over.len().max(1);
     let quality = parsed
         .quality
-        .with_size(release.bytes.map(|bytes| bytes / parts));
+        .with_size(release.bytes.map(|bytes| bytes / sized_over as u64));
     let measured = Measured {
         bytes: release.bytes,
         running: wanted.running_of(&over),
@@ -830,15 +844,16 @@ pub(crate) fn judge_offered(
         refused.iter().find(|refused| refused.is(&release))
     });
     if let Some(refusal) = refusal {
+        let sized = (quality, sized_over, measured);
         // A pack's file list read Unsure at Fetch: held as Decide holds an Unsure name.
         if refusal.unsure {
             let reason = refusal.reason.clone();
-            return refused(release, reason, RuledOut::Unsure, held, quality, measured);
+            return refused(release, reason, RuledOut::Unsure, held, sized);
         }
         let reason = format!("refused before: {}", refusal.reason);
         return Judged {
             same: same.clone(),
-            ..refused(release, reason, RuledOut::Refused, held, quality, measured)
+            ..refused(release, reason, RuledOut::Refused, held, sized)
         };
     }
     let fit = profile.fit(&quality, measured);
@@ -861,6 +876,7 @@ pub(crate) fn judge_offered(
         spoken,
         audio: audio.clone(),
         quality,
+        sized_over,
         measured,
         compared: Vec::new(),
         score: score.clone(),
@@ -1413,6 +1429,47 @@ pub(crate) fn measured_over(
         return job_parts.to_vec();
     }
     measured.into_iter().map(|part| part.id.clone()).collect()
+}
+
+/// The Parts a Release's size is not measured over: those that do not count.
+pub(crate) fn uncounted(activity: &HashMap<PartId, PartActivity>) -> HashSet<PartId> {
+    (activity.iter())
+        .filter(|(_, activity)| !activity.counts)
+        .map(|(part_id, _)| part_id.clone())
+        .collect()
+}
+
+/// Measures a Title's Releases by name alone, over the Parts Decide does: for Compare, of one no
+/// Job judged.
+pub struct ReleaseMeasure {
+    kind: Kind,
+    parts: Vec<Part>,
+    orders: Vec<EpisodeOrder>,
+    running: HashMap<PartId, u32>,
+    uncounted: HashSet<PartId>,
+}
+
+impl ReleaseMeasure {
+    pub fn read(connection: &Connection, title_id: &TitleId) -> Result<Self, StoreError> {
+        let (title, orders) = want::title_and_orders(connection, title_id)?;
+        Ok(Self {
+            kind: title.kind,
+            parts: want::parts(connection, title_id)?,
+            orders,
+            running: want::running_minutes(connection, title_id)?,
+            uncounted: uncounted(&want::activity(connection, title_id)?),
+        })
+    }
+
+    /// How many Parts `release_name` is measured over when `held` came of it, and their running
+    /// time together.
+    pub fn of(&self, release_name: &str, held: &[PartId]) -> (usize, Running) {
+        let parsed = bowerbird_profiles::parser::for_kind(self.kind).parse(release_name);
+        let orders = Orders::new(&self.orders, &self.parts);
+        let named = named(&parsed, None, &self.parts, &orders, &[]);
+        let over = measured_over(&named, held, &self.uncounted);
+        (over.len(), running_of(self.kind, &self.running, &over))
+    }
 }
 
 /// A season pack's Parts (`Named::Pack`): its aired season's first, else the first other
@@ -2250,6 +2307,13 @@ mod tests {
         assert_eq!(other.measured.bytes_per_hour(), Some(4 * GB));
         assert_eq!(other.measured, aired.measured);
         assert_eq!(other.quality, aired.quality);
+        let whole = |judged: &Judged| {
+            judged
+                .quality
+                .size
+                .map(|size| size * judged.sized_over as u64)
+        };
+        assert_eq!((whole(&other), other.sized_over), (Some(40 * GB), 10));
         assert_eq!(other.fit.map(|fit| fit.level), Some(1));
         assert_eq!(other.outcome, StepOutcome::Accepted);
         assert_eq!(other.held, aired.held);

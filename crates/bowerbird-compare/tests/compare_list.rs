@@ -434,6 +434,11 @@ impl World {
             their_facts: None,
             terms: Vec::new(),
         };
+        self.keep_search(source, search).await;
+    }
+
+    /// `search`, kept for `source`'s latest record.
+    async fn keep_search(&self, source: ImportSource, search: bowerbird_compare::CompareSearch) {
         self.with(move |c| {
             c.execute(
                 "INSERT INTO compare_search (source, id, body)
@@ -3228,4 +3233,213 @@ async fn a_film_that_came_with_the_grabbed_file_never_reads_not_wanted() {
 
     let list = world.list(json!({})).await;
     assert_eq!(causes(&list), ["not_seen", "not_wanted"], "{list}");
+}
+
+/// A pack stays one row over what tells its episodes apart and not the choice: each import is
+/// named by its file, and a file held may meet Sonarr's cutoff or not. The row says what most of
+/// its episodes have.
+#[tokio::test]
+async fn a_pack_is_one_row_over_its_imports_and_over_why_they_took_nothing() {
+    let mut world = World::new(true).await;
+    world.show("Slate Harbour", 64, 3).await;
+    world.download_id = Some("DOWNLOAD0001");
+    let pack = "Slate.Harbour.S02.1080p.WEB-DL-GRP";
+    for number in 1..=3 {
+        world.grab(3.0, episode(64, number), pack).await;
+        let file = format!("Slate.Harbour.S02E0{number}.The.Tide.1080p.WEB-DL-GRP");
+        let kind = RecordKind::Imported;
+        world
+            .theirs(
+                ImportSource::Sonarr,
+                2.0,
+                kind,
+                episode(64, number),
+                &file,
+                None,
+            )
+            .await;
+    }
+    let (show, parts) = world.show("Quiet Harbor", 65, 3).await;
+    let ours = "Quiet.Harbor.S02.1080p.WEB-DL-GRP";
+    world.choose(5.0, &show, &parts, ours).await;
+    world
+        .with(|c| {
+            c.execute(
+                "INSERT INTO compare_cutoff_read (source, read_at)
+                 VALUES ('sonarr', '2026-12-01T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+            for (number, met) in [(1, false), (2, true), (3, true)] {
+                c.execute(
+                    "INSERT INTO compare_cutoff (source, part, met) VALUES ('sonarr', ?1, ?2)",
+                    (serde_json::to_string(&episode(65, number)).unwrap(), met),
+                )
+                .unwrap();
+            }
+        })
+        .await;
+
+    let list = world.list(json!({})).await;
+
+    assert_eq!(list["total"], 2, "{list}");
+    let (theirs, ours) = (&list["items"][0], &list["items"][1]);
+    assert_eq!(theirs["parts"], "S02E01–E03", "{theirs}");
+    for line in theirs["theirs"]["lines"].as_array().unwrap() {
+        assert_eq!(line["release"], pack, "{theirs}");
+    }
+    assert_eq!(ours["parts"], "S02E01–E03", "{ours}");
+    assert_eq!(ours["theirs"]["nothing"], "met", "{ours}");
+}
+
+/// A pack no Job kept a score of is measured over every episode it holds, each by its own
+/// running time, though its row holds fewer: Decide measures it so.
+#[tokio::test]
+async fn a_pack_nothing_scored_is_measured_over_every_episode_it_holds() {
+    let mut world = World::new(true).await;
+    let (show, parts) = world.show("Iron Lake", 71, 4).await;
+    world
+        .with(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.running_minutes',
+                     iif(json_extract(body, '$.number') = 1, 60, 20)) WHERE title_id = ?1",
+                [&show.id],
+            )
+            .unwrap();
+        })
+        .await;
+    let show = parts[0].title_id.clone();
+    let show = world.with(move |c| want::title(c, &show).unwrap()).await;
+    // 6 GB over two hours.
+    world.bytes = Some(6 * GB);
+    let pack = "Iron.Lake.S02.1080p.WEB-DL";
+    world
+        .choose_sized(
+            3.0,
+            &show,
+            &parts[2..],
+            &format!("{pack}-OURS"),
+            Some(6 * GB),
+        )
+        .await;
+    for number in 1..=4 {
+        world
+            .grab(2.0, episode(71, number), &format!("{pack}-THEM"))
+            .await;
+    }
+
+    let list = world.list(json!({})).await;
+
+    let rows = list["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{list}");
+    for row in rows {
+        assert_eq!(row["theirs"]["facts"]["bytes_per_hour"], 3 * GB, "{row}");
+    }
+    let ours = rows
+        .iter()
+        .find(|row| row["parts"] == "S02E03–E04")
+        .unwrap();
+    assert_eq!(
+        ours["bowerbird"]["facts"]["bytes_per_hour"],
+        3 * GB,
+        "{ours}"
+    );
+}
+
+/// A Shadow choice its Job still holds stands, however old: their grab of the same Release
+/// matches it. One let go is no side.
+#[tokio::test]
+async fn a_choice_older_than_the_window_stands_while_its_job_holds_it() {
+    let world = World::new(true).await;
+    let nine_days = 9.0 * 24.0;
+    let name = |id: u64| format!("Amber.Coast.{id}.2024.1080p.WEB-DL-GRP");
+    for (id, state, outcome) in [
+        (1, "running", "matched"),
+        (2, "canceled", "bowerbird_nothing"),
+    ] {
+        let (title, part) = world.film("Amber Coast", id).await;
+        let parts = [part];
+        let job = world.choose(nine_days, &title, &parts, &name(id)).await;
+        world.holds(&job, &title, &parts).await;
+        world
+            .with(move |c| {
+                c.execute(
+                    "UPDATE job SET body = json_set(body, '$.state', ?2,
+                         '$.shadowed_at', '2026-12-01T00:00:00Z') WHERE id = ?1",
+                    (&job, state),
+                )
+                .unwrap();
+            })
+            .await;
+        // A standing choice alone is no row: neither side chose in the window.
+        let before = world.list(json!({})).await;
+        assert_eq!(before["total"], id - 1, "{state}: {before}");
+        world.grab(2.0, film(id), &name(id)).await;
+        let list = world.list(json!({})).await;
+        let row = (list["items"].as_array().unwrap().iter())
+            .find(|row| row["ids"]["tmdb_id"] == id)
+            .unwrap();
+        assert_eq!(word(row), outcome, "{state}: {row}");
+    }
+}
+
+/// Each source writes one Release's dots, spaces and case its own way.
+#[tokio::test]
+async fn one_release_written_two_ways_is_one_release() {
+    let world = World::new(true).await;
+    let dots = "Countess.of.Static.2024.1080p.WEB-DL.DDP5.1.H.264-STAT";
+    let spaces = "Countess of Static 2024 1080p WEB-DL DDP5 1 H 264-STAT";
+    let (title, part) = world.film("Countess of Static", 1).await;
+    world.choose(3.0, &title, &[part], dots).await;
+    world.grab(2.0, film(1), spaces).await;
+    let (_, part) = world.film("Countess of Static", 2).await;
+    world.judged(&part, dots, "rejected", Judged::ENDED).await;
+    world.grab(1.0, film(2), spaces).await;
+
+    let list = world.list(json!({})).await;
+
+    let (judged, chosen) = (&list["items"][0], &list["items"][1]);
+    assert_eq!(chosen["outcome"], "matched", "{chosen}");
+    let nothing = &judged["bowerbird"]["nothing"];
+    assert_eq!(nothing["cause"], "ruled_out", "{judged}");
+    assert_eq!(nothing["reason"], "too few seeders", "{judged}");
+}
+
+/// Compare's own search and a feed that found their Release no better than the file held ruled
+/// nothing out.
+#[tokio::test]
+async fn a_release_no_better_than_the_file_held_is_not_ruled_out() {
+    let mut world = World::new(true).await;
+    world.bytes = Some(4 * GB);
+    let name = |id: u64| format!("Amber.Coast.{id}.2024.1080p.WEB-DL-GRP");
+    let words = ["Not better", "Same file", "Same file?"];
+    for (id, words) in (1..).zip(words) {
+        world.film("Amber Coast", id).await;
+        world.grab(2.0, film(id), &name(id)).await;
+        let search = bowerbird_compare::CompareSearch {
+            at: world.ago(1.0),
+            took: None,
+            taken: None,
+            seen: Some(true),
+            their_ruled_out: Some(words.to_owned()),
+            their_facts: None,
+            terms: Vec::new(),
+        };
+        world.keep_search(ImportSource::Radarr, search).await;
+    }
+    let (title, part) = world.film("Paper Lanterns", 4).await;
+    let lanterns = "Paper.Lanterns.2024.1080p.WEB-DL-GRP";
+    world.file(&part, Resolution::P1080, 5, 10.0).await;
+    world
+        .feed_reject(3.0, &title, lanterns, "https://tracker.example/t/4")
+        .await;
+    world.grab(2.0, film(4), lanterns).await;
+
+    let list = world.list(json!({})).await;
+
+    assert_eq!(list["total"], 4, "{list}");
+    for row in list["items"].as_array().unwrap() {
+        let nothing = &row["bowerbird"]["nothing"];
+        assert_eq!(nothing["cause"], "same_as_their_file", "{row}");
+    }
 }

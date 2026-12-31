@@ -793,7 +793,7 @@ test("a score's parts read by their keys, signed, a language by its name", () =>
     { point: "language", language: "original", points: 100 },
     { point: "tracker", points: -20 },
   ];
-  assert.equal(scoreParts({ total: 5080, parts }), "scoring.level +5000 · Original +100 · tracker -20");
+  assert.equal(scoreParts(parts), "scoring.level +5000 · Original +100 · tracker -20");
 });
 
 test("one dense line per track, languages by name, unknown facts left out", () => {

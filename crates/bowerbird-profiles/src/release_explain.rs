@@ -256,12 +256,13 @@ impl Operation for ReleaseExplain {
         };
         // Parses and judges every Release: CPU work.
         bowerbird_core::blocking(move || {
+            let running = each_running(title.kind, input.running);
             let title = (&title, &same_named[..]);
             let releases = judge(
                 &compiled,
                 &settings,
                 title,
-                input.running,
+                &running,
                 &input.releases,
                 &held,
             );
@@ -361,6 +362,12 @@ fn on_disk(input: &ReleaseExplainInput) -> HeldFiles {
     HeldFiles::Named(on_disk.into_iter().collect())
 }
 
+/// The running time of so many Parts together, each of `running`.
+fn each_running(kind: Kind, running: Option<Span>) -> impl Fn(usize) -> Running {
+    let minutes = running.map(Running::minutes_of);
+    move |parts| Running::of(kind, std::iter::repeat_n(minutes, parts))
+}
+
 /// A Title that exists only for an explanation, never stored.
 pub(crate) fn explained_title(
     kind: Kind,
@@ -396,24 +403,18 @@ pub(crate) fn explained_title(
 
 /// Judges and ranks `releases` for `title`: its names, aliases, ids and Tags count, and
 /// the Titles of the same name. Each says whether it betters the `held` files, or what
-/// Decide makes of it for a stored Title.
+/// Decide makes of it for a stored Title. `running` is that of so many Parts together.
 /// `release_explain`'s one path, which Compare also judges a Release of theirs by.
 pub fn judge(
     profile: &CompiledProfile,
     settings: &ChainSettings,
     (title, same_named): (&Title, &[Title]),
-    running: Option<Span>,
+    running: &dyn Fn(usize) -> Running,
     releases: &[ReleaseInput],
     held: &HeldFiles,
 ) -> Vec<ExplainedRelease> {
     let kind = title.kind;
     let parser = crate::parser::for_kind(kind);
-    let running = |parts: usize| {
-        Running::of(
-            kind,
-            std::iter::repeat_n(running.map(Running::minutes_of), parts.max(1)),
-        )
-    };
     let languages = Languages::new(&settings.languages, title);
     let mut explained = Vec::with_capacity(releases.len());
     for (index, given) in releases.iter().enumerate() {
@@ -650,7 +651,7 @@ mod tests {
                 names: NameChecks::default(),
             },
             (&title, &[]),
-            input.running,
+            &each_running(title.kind, input.running),
             &input.releases,
             &held,
         )

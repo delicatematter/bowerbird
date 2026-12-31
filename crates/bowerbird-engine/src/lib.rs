@@ -56,7 +56,7 @@ mod verify;
 mod webhook_task;
 
 pub use cleanup_settings::CleanupSettings;
-pub use decide::tracker_order_of;
+pub use decide::{ReleaseMeasure, tracker_order_of};
 pub use download_settings::DownloadSettings;
 pub use engine::{Engine, held_facts, held_measured, judged_of, looks_for_better};
 pub use engine_settings::{EngineSettings, chain_settings_of, languages_of};

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use crate::import::ImportSource;
 use bowerbird_core::id::{IndexerId, PartId, TitleId};
 use bowerbird_core::store::{StoreError, record};
+use bowerbird_core::title::comparable;
 use bowerbird_core::{
     ChosenWhy, Comparison, Event, ExternalIds, Facts, Kind, OperationError, Part, PartState,
     RuledOut, SearchTerms, Size, WantState, date,
@@ -68,7 +69,7 @@ pub struct Taken {
 impl CompareSearch {
     /// `their_ruled_out`, but for a file held: then the scores tell.
     pub(crate) fn ruled_out(&self) -> Option<String> {
-        (self.their_ruled_out.clone()).filter(|words| words != RuledOut::NotUpgrade.short(None))
+        (self.their_ruled_out.clone()).filter(|words| !RuledOut::is_not_upgrade(words))
     }
 
     /// `answer`'s top choice, and how it saw `theirs`, their Release's name.
@@ -90,7 +91,7 @@ impl CompareSearch {
         };
         let best = list.releases.iter().find(|release| release.best);
         let found =
-            (list.releases.iter()).find(|release| release.name.eq_ignore_ascii_case(theirs));
+            (list.releases.iter()).find(|release| comparable(&release.name) == comparable(theirs));
         let seen = match found {
             Some(_) => Some(true),
             None if list.out && list.unsearched.is_empty() => Some(false),
@@ -145,8 +146,7 @@ pub(crate) fn due(
         if compared_from(connection, source)?.is_none_or(|from| grab.at < from) {
             continue;
         }
-        let download =
-            (grab.download_id.clone()).unwrap_or_else(|| grab.release_name.to_lowercase());
+        let download = (grab.download_id.clone()).unwrap_or_else(|| comparable(&grab.release_name));
         let (show_or_film, season) = match grab.part {
             ComparedPart::Film { tmdb_id } => (tmdb_id, None),
             ComparedPart::Episode {

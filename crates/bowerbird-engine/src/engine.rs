@@ -11214,10 +11214,7 @@ pub(crate) fn decide_inputs_at(
     let (title, orders) = want::title_and_orders(connection, &first.title_id)?;
     let kind = title.kind;
     let activity = want::activity(connection, &first.title_id)?;
-    let uncounted = (activity.iter())
-        .filter(|(_, activity)| !activity.counts)
-        .map(|(part_id, _)| part_id.clone())
-        .collect();
+    let uncounted = decide::uncounted(&activity);
     let by = if want::is_held_scope(connection, &first.title_id)? {
         decide::LeftOut::ByNobody
     } else {
@@ -12403,7 +12400,7 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
             .bytes_per_hour()
             .map(|bytes| profile.per_hour(judged.level(), bytes)),
         running_assumed: judged.measured.bytes.is_some() && judged.measured.running.assumed,
-        parts: judged.held.len(),
+        parts: judged.sized_over,
         revision: judged.revision,
         seeders: judged.release.seeders,
         size: judged.quality.size,

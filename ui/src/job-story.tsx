@@ -19,6 +19,7 @@ import {
   countOf,
   dotJoined,
   mediaPathWords,
+  packApart,
   pointsLabel,
   scoreParts,
   sizeLabel,
@@ -89,6 +90,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
   const chosen = chosenStep?.detail as Chosen | undefined;
   const choosingStep = steps.find((step) => step.detail?.name === "collecting")?.detail as ChoosingStep | undefined;
   const missed = steps.find((step) => step.detail?.name === "missed")?.detail as MissedStep | undefined;
+  const scored = chosen?.score && packApart(chosen.score);
   const picked = chosenStep && offered.find((o) => sameRelease(o.name, chosenStep.release_name));
   // Decide's own failures, then Fetch, Process and Place.
   const rest = steps.filter(
@@ -160,8 +162,9 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
                   <td data-label="Size" className="num">{picked ? sizeWords(picked.judged) : "–"}</td>
                   <td data-label="Size per hour" className="num">{picked ? perHourWords(picked.judged) : "–"}</td>
                   <td data-label="Score" className="num">
-                    {chosen.score ? pointsLabel(chosen.score.total) : "–"}
-                    {chosen.score && chosen.score.parts.length > 0 && <div className="muted">{scoreParts(chosen.score)}</div>}
+                    {scored ? pointsLabel(scored.score.total) : "–"}
+                    {scored && scored.score.parts.length > 0 && <div className="score-parts muted">{scoreParts(scored.score.parts)}</div>}
+                    {scored && scored.pack.length > 0 && <div className="score-parts muted">{scoreParts(scored.pack)}</div>}
                   </td>
                   <td data-label="Seeders" className="num">{picked?.judged.seeders ?? "–"}</td>
                   <td data-label="Why chosen">{chosenWords(chosen)}</td>
@@ -176,7 +179,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
   );
 }
 
-/** The whole Release: the size per Part times the Parts it holds. */
+/** The whole Release: the size per Part times the Parts it is over. */
 const sizeWords = (judged: Judged) =>
   judged.size == null ? "–" : sizeLabel(judged.size * Math.max(judged.parts, 1));
 

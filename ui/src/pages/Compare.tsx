@@ -270,7 +270,7 @@ function Opened({ row, why, steps }: { row: CompareRow; why: string; steps: bool
         )}
         {held && (
           <Line label={yourFileWords(row)}>
-            <Joined parts={present([perHour(held), held.score && `${FACT_LABEL.score} ${factCell("score", held)}`])} />
+            <Joined parts={present([perHour(held), held.score ? `${FACT_LABEL.score} ${factCell("score", held)}` : held.level == null && factCell("level", held)])} />
           </Line>
         )}
       </dl>

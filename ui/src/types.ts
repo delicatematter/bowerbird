@@ -677,7 +677,8 @@ export type BowerbirdNothing = {
   job_id: JobId | null;
 } | {
   cause: "same_as_their_file";
-  job_id: JobId;
+  /** Absent for a feed's release and Compare's own search. */
+  job_id: JobId | null;
 } | {
   cause: "not_seen";
   /**
@@ -4761,7 +4762,11 @@ export type StepDetail = {
   level_name: string | null;
   name: "judged";
   on_target: boolean;
-  /** How many parts it holds: more than one is a season pack or multi-episode file. */
+  /**
+   * How many parts `size` is each one's of, so the two multiplied are the whole release:
+   * more than one is a season pack or multi-episode file. On a step an older build stored,
+   * those the job wanted of it.
+   */
   parts: number;
   /**
    * A rate, `17.5GB/h`, to the places its level's ends have; absent when the size is
@@ -4786,10 +4791,7 @@ export type StepDetail = {
   running_assumed: boolean;
   /** Absent when the indexer did not say. */
   seeders: number | null;
-  /**
-   * Bytes per part it holds, the whole release when it holds none; absent when the
-   * indexer did not say.
-   */
+  /** Bytes per part; absent when the indexer did not say. */
   size: number | null;
   /**
    * Why it meets no level, in the few words of the release list: `Too big for its

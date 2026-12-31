@@ -103,12 +103,14 @@ export function appOf(row: CompareRow): string {
 export const yourFileWords = (row: CompareRow) => (/[–,]/.test(row.parts ?? "") ? YOUR_FILES : YOUR_FILE);
 
 /** What a row shows of one side: its score, or its file's where it took nothing. */
-export type Side = { facts?: Facts | null; score?: number; /** Its file's score, the side having taken nothing. */ kept: boolean; words: string };
+export type Side = { facts?: Facts | null; score?: number; /** Its file's, the side having taken nothing. */ kept: boolean; words: string };
 
 function sideOf(row: CompareRow, took: boolean, facts: Facts | null, nothing: string): Side {
   const shown = took ? facts : row.your_file;
   const score = shown?.score?.total;
-  return { facts: shown, score, kept: !took && score != null, words: score != null ? `${score}` : took ? NOT_SCORED : nothing };
+  // A file held that nothing scores is still a file held.
+  const kept = !took && shown != null && (score != null || !shown.incomplete);
+  return { facts: shown, score, kept, words: score != null ? `${score}` : took || kept ? NOT_SCORED : nothing };
 }
 
 /** Bowerbird is not done with it: its nothing is not its answer yet. */
