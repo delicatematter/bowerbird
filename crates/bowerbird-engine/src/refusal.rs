@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use bowerbird_core::id::{IndexerId, JobId, PartId, RefusalId, ReleaseId, TitleId};
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::{Event, FileComparison, LoggedEvent, PartState, Release, date};
+use bowerbird_core::{Event, FileComparison, LoggedEvent, PartState, RefusalCause, Release, date};
 use bowerbird_wants::want;
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
@@ -26,6 +26,9 @@ pub struct Refusal {
     /// The download's id in the client, a torrent's info hash; absent when it never got one.
     pub client_download_id: Option<ClientDownloadId>,
     pub reason: String,
+    /// Absent when an older build stored it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<RefusalCause>,
     /// RFC 3339, UTC.
     pub refused_at: String,
     /// Blocked: who canceled its download, or picked another over it; `bowerbird` when stuck. Best skips it
@@ -83,6 +86,7 @@ pub(crate) struct NewRefusal {
     pub release_name: String,
     pub client_download_id: Option<ClientDownloadId>,
     pub reason: String,
+    pub cause: RefusalCause,
     pub blocked_by: Option<String>,
     pub unsure: bool,
     pub compared: Option<FileComparison>,
@@ -95,6 +99,7 @@ pub(crate) struct NewRefusal {
 pub(crate) struct Refused {
     pub release_name: String,
     pub reason: String,
+    pub cause: Option<RefusalCause>,
     /// Its Download was canceled, stuck, or picked over: a pick may still take it.
     pub blocked: bool,
     /// Its file list is Unsure: a pick may still take it.
@@ -107,6 +112,10 @@ impl Refused {
     pub fn is(&self, release: &Release) -> bool {
         self.release_name.eq_ignore_ascii_case(&release.name)
             && (self.link_of.as_ref()).is_none_or(|tracker| *tracker == release.indexer_id)
+    }
+
+    pub fn overruled_by_pick(&self) -> bool {
+        self.blocked || self.unsure || self.cause.is_some_and(RefusalCause::overruled_by_pick)
     }
 }
 
@@ -124,6 +133,7 @@ pub(crate) fn record(
             release_name: refusal.release_name.clone(),
             client_download_id: refusal.client_download_id.clone(),
             reason: refusal.reason.clone(),
+            cause: Some(refusal.cause),
             refused_at: date::timestamp(date::now_seconds()),
             blocked_by: refusal.blocked_by.clone(),
             unsure: refusal.unsure,
@@ -188,6 +198,7 @@ pub(crate) fn refused(
         let read = Refused {
             release_name: refusal.release_name,
             reason: refusal.reason,
+            cause: refusal.cause,
             blocked: refusal.blocked_by.is_some(),
             unsure: refusal.unsure,
             link_of: refusal.link.map(|link| link.indexer_id),
@@ -296,7 +307,7 @@ pub(crate) fn clear(
 mod tests {
     use super::*;
 
-    /// A Refusal stored by an older build has no `blocked_by` and no `link`, and one not Unsure
+    /// A Refusal stored by an older build has no `blocked_by`, no `cause` and no `link`, and one not Unsure
     /// omits `unsure`: refused on every Tracker, neither blocked nor Unsure.
     #[test]
     fn a_refusal_without_blocked_by_reads_as_not_blocked() {
@@ -309,6 +320,7 @@ mod tests {
         assert_eq!(refusal.blocked_by, None);
         assert!(!refusal.unsure);
         assert_eq!(refusal.link, None);
+        assert_eq!(refusal.cause, None);
     }
 
     /// A season pack canceled while it brought E01 stays blocked when E02 is missing later. A
@@ -332,6 +344,7 @@ mod tests {
                 release_name: release_name.to_owned(),
                 client_download_id: None,
                 reason: String::new(),
+                cause: RefusalCause::Canceled,
                 blocked_by,
                 unsure: false,
                 compared: None,

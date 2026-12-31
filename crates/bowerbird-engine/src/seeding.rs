@@ -58,6 +58,7 @@ pub(crate) fn complete_when_refused(cause: RefusalCause) -> bool {
         | RefusalCause::Verify
         | RefusalCause::Sample
         | RefusalCause::BelowClaim
+        | RefusalCause::NotBetter
         | RefusalCause::NoVideo
         | RefusalCause::NotMedia
         | RefusalCause::HoldsProgram

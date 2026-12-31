@@ -61,6 +61,13 @@ fn sound() -> Track {
     }
 }
 
+fn hungarian() -> Track {
+    Track {
+        language: Some("hun"),
+        ..sound()
+    }
+}
+
 fn commentary() -> Track {
     Track {
         commentary: Some(true),
@@ -179,6 +186,20 @@ async fn paper_harbor(held: Option<u32>) -> Library {
 /// The same film, nothing held.
 async fn missing() -> Library {
     film(PAPER_HARBOR, Some(60), None).await
+}
+
+/// [`paper_harbor`], wanted in English.
+async fn english() -> Library {
+    let library = paper_harbor(Some(3_525)).await;
+    let id = library.title.clone();
+    (library.store)
+        .call(move |c| {
+            tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    library
 }
 
 /// `mark` is what follows [`WRONG`] in the video's file name.
@@ -364,6 +385,65 @@ async fn a_picked_file_of_another_length_or_with_only_commentary_is_placed() {
     }
 }
 
+/// What Bowerbird refused by itself for a check a pick skips is taken and placed once picked. A
+/// film under half its length is refused for a pick too, so it stays refused (4.8).
+#[tokio::test(start_paused = true)]
+async fn a_pick_takes_a_release_refused_before_for_what_it_overrules() {
+    let hd = Video {
+        seconds: 3_525,
+        width: 1920,
+        height: 1080,
+        ..Video::uhd()
+    };
+    let hd = testing::matroska_tracks(hd, None, &[sound()]);
+    for (cause, library, file, placed) in [
+        (
+            "other_length",
+            paper_harbor(Some(3_525)).await,
+            video(5_700, &[sound()]),
+            Some("2160p"),
+        ),
+        (
+            "no_audio",
+            missing().await,
+            video(3_525, &[commentary()]),
+            Some("2160p"),
+        ),
+        (
+            "wrong_language",
+            english().await,
+            video(3_525, &[hungarian()]),
+            Some("2160p"),
+        ),
+        // It meets no Level.
+        ("below_claim", missing().await, hd, Some("1080p")),
+        ("verify", missing().await, video(1_500, &[sound()]), None),
+    ] {
+        library.search().await;
+        let ran = library.deliver(0, file).await;
+        assert_eq!(ran.refused.len(), 1, "{cause}: {:?}", ran.refused);
+        assert_eq!(ran.refused[0].0, cause);
+        assert_eq!(library.taken(), [WRONG, RIGHT], "{cause}");
+
+        let input = json!({ "title_id": library.title });
+        let listed = library.call("title_list_releases", input).await;
+        let row = (listed["releases"].as_array().unwrap().iter())
+            .find(|row| row["name"] == WRONG)
+            .unwrap();
+        assert_eq!(row["ruled_out"], "Refused", "{cause}: {row}");
+        assert_eq!(row["pickable"], placed.is_some(), "{cause}: {row}");
+        let Some(resolution) = placed else { continue };
+        library.pick().await;
+        // The next Release's Download goes, then the one the client still holds is placed.
+        for _ in 0..3 {
+            library.tick().await;
+        }
+        let folder = library.folder;
+        let placed = format!("films:{folder}/{folder} [WEBDL-{resolution}].mkv");
+        assert_eq!(library.live().await, [placed], "{cause}: picked");
+    }
+}
+
 /// The audio check runs on a first download too. With nothing held, the Refusal has no
 /// held side; its audio decided.
 #[tokio::test(start_paused = true)]
@@ -446,21 +526,9 @@ async fn what_a_switch_refuses_is_placed_with_it_off() {
 /// row deciding.
 #[tokio::test(start_paused = true)]
 async fn a_film_in_another_language_is_decided_by_its_audio() {
-    let library = paper_harbor(Some(3_525)).await;
-    let id = library.title.clone();
-    (library.store)
-        .call(move |c| {
-            tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
-            Ok(())
-        })
-        .await
-        .unwrap();
+    let library = english().await;
     library.search().await;
-    let hungarian = Track {
-        language: Some("hun"),
-        ..sound()
-    };
-    let ran = library.deliver(0, video(3_525, &[hungarian])).await;
+    let ran = library.deliver(0, video(3_525, &[hungarian()])).await;
     assert_eq!(ran.refused[0].0, "wrong_language", "{:?}", ran.refused);
     let compared = library.compared().await;
     assert_eq!(compared["decided"], "audio");

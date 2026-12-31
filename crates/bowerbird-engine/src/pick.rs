@@ -49,13 +49,14 @@ const KEPT_FOR: Duration = Duration::from_secs(30 * 60);
 /// Lists kept at most: every Title a person is picking for at once.
 const KEPT_LISTS: usize = 32;
 
+/// The season and episode a list is for; none of either for a film.
+type AtPart = (Option<u32>, Option<u32>);
+
 /// The Trackers' answers to one list.
 struct Kept {
     of: ListOf,
-    /// The Parts it was listed for, of a stored Title; none for one not added yet.
-    asked: Vec<PartId>,
-    /// The season and episode asked; none for a film or a pick's own search.
-    at_part: Option<(Option<u32>, Option<u32>)>,
+    /// `None` for a pick's own search.
+    at_part: Option<AtPart>,
     answers: Answers,
 }
 
@@ -123,8 +124,7 @@ impl ListOf {
 struct Open {
     list: u64,
     of: ListOf,
-    asked: Vec<PartId>,
-    at_part: (Option<u32>, Option<u32>),
+    at_part: AtPart,
     so_far: SoFar,
     /// Why the search ended with no answers; the next ask takes it.
     failed: Option<OperationError>,
@@ -149,11 +149,7 @@ pub(crate) struct PickLists {
 
 impl PickLists {
     /// The open list for the Title and the season and episode asked.
-    fn so_far(
-        &mut self,
-        of: &ListOf,
-        at_part: (Option<u32>, Option<u32>),
-    ) -> Result<Option<SoFar>, OperationError> {
+    fn so_far(&mut self, of: &ListOf, at_part: AtPart) -> Result<Option<SoFar>, OperationError> {
         let Some(at) = (self.open.iter()).position(|one| one.at_part == at_part && one.of.is(of))
         else {
             return Ok(None);
@@ -165,18 +161,11 @@ impl PickLists {
         Ok(Some(self.open[at].so_far.clone()))
     }
 
-    fn open(
-        &mut self,
-        of: ListOf,
-        asked: Vec<PartId>,
-        at_part: (Option<u32>, Option<u32>),
-        so_far: SoFar,
-    ) -> u64 {
+    fn open(&mut self, of: ListOf, at_part: AtPart, so_far: SoFar) -> u64 {
         self.opened += 1;
         self.open.push(Open {
             list: self.opened,
             of,
-            asked,
             at_part,
             so_far,
             failed: None,
@@ -184,7 +173,7 @@ impl PickLists {
         self.opened
     }
 
-    fn is_open(&self, of: &ListOf, at_part: (Option<u32>, Option<u32>)) -> bool {
+    fn is_open(&self, of: &ListOf, at_part: AtPart) -> bool {
         (self.open.iter()).any(|one| one.of.is(of) && one.at_part == at_part)
     }
 
@@ -219,7 +208,6 @@ impl PickLists {
                 let one = self.open.remove(at);
                 self.keep(Kept {
                     of: one.of,
-                    asked: one.asked,
                     at_part: Some(one.at_part),
                     answers,
                 });
@@ -238,7 +226,7 @@ impl PickLists {
     }
 
     /// The newest list still good for the Title and the season and episode asked.
-    fn answers(&self, of: &ListOf, at_part: (Option<u32>, Option<u32>)) -> Option<Answers> {
+    fn answers(&self, of: &ListOf, at_part: AtPart) -> Option<Answers> {
         let now = Instant::now();
         (self.kept.iter().rev())
             .find(|kept| {
@@ -250,14 +238,15 @@ impl PickLists {
     }
 
     /// Every copy named `name` in the newest list still good for the Title, an open one first,
-    /// and the Parts that list was for.
-    fn copies(&self, of: &ListOf, name: &str) -> Option<(Vec<Release>, Vec<PartId>)> {
+    /// and what that list was for, as [`Kept::at_part`].
+    fn copies(&self, of: &ListOf, name: &str) -> Option<(Vec<Release>, Option<AtPart>)> {
         let now = Instant::now();
-        let open = (self.open.iter().rev()).map(|one| (&one.of, &one.asked, &one.so_far.answers));
+        let open =
+            (self.open.iter().rev()).map(|one| (&one.of, Some(one.at_part), &one.so_far.answers));
         let kept = (self.kept.iter().rev())
             .filter(|kept| now.duration_since(kept.answers.at) < KEPT_FOR)
-            .map(|kept| (&kept.of, &kept.asked, &kept.answers));
-        open.chain(kept).find_map(|(listed, asked, answers)| {
+            .map(|kept| (&kept.of, kept.at_part, &kept.answers));
+        open.chain(kept).find_map(|(listed, at_part, answers)| {
             if !listed.is(of) {
                 return None;
             }
@@ -265,7 +254,7 @@ impl PickLists {
                 .filter(|release| release.name.eq_ignore_ascii_case(name))
                 .cloned()
                 .collect();
-            (!copies.is_empty()).then(|| (copies, asked.clone()))
+            (!copies.is_empty()).then_some((copies, at_part))
         })
     }
 }
@@ -367,8 +356,8 @@ pub struct ListedRelease {
     /// Null when `ruled_out` is null, and for Running and Not wanted.
     pub reason: Option<String>,
     /// A pick may overrule the profile and the rules on seeders, dubs and subtitles, but not a
-    /// disc image not placed, other episodes, a release refused before or a shared file. Only a
-    /// person's may take one read as another film or show, or as extras.
+    /// disc image not placed, other episodes, a release refused before for a fault or a shared
+    /// file. Only a person's may take one read as another film or show, or as extras.
     pub pickable: bool,
     /// A held file of a part asked for came from it. False when unknown, as for an adopted
     /// file.
@@ -514,6 +503,23 @@ impl Subject {
                 part.state = PartState::Missing;
             }
         }
+    }
+
+    /// The Parts a pick of `name` asks for, and those its search asks by: what the list it was
+    /// picked from was for ([`Kept::at_part`]), else what [`named`] reads. Read from the season
+    /// and episode, as the list can be older than the stored Title.
+    fn asked_by_pick(
+        &self,
+        name: &str,
+        at_part: Option<AtPart>,
+    ) -> Result<(Vec<PartId>, Vec<PartId>), OperationError> {
+        if let Some((season, episode)) = at_part {
+            let asked = asked(&self.title, &self.parts, season, episode)?;
+            if !asked.is_empty() {
+                return Ok((asked.clone(), asked));
+            }
+        }
+        named(&self.title, &self.parts, &self.inputs.orders, name)
     }
 
     pub(crate) fn of(&self, ids: &[PartId]) -> Vec<Part> {
@@ -662,7 +668,7 @@ fn not_pickable(
     }
     match judged.ruled_out {
         Some(why @ RuledOut::Parts) => return Some(why.short(None)),
-        Some(why @ RuledOut::Refused) if !blocked(judged, subject) => {
+        Some(why @ RuledOut::Refused) if !refusals_overruled(judged, subject) => {
             return Some(why.short(None));
         }
         _ => {}
@@ -681,7 +687,7 @@ fn is_whole_refused(judged: &Judged) -> bool {
 }
 
 /// The Refusal for `parts` that Decide did not read, as it reads nothing more of a Release of
-/// another Title or of extras. None for one Blocked or Unsure, which a pick may take.
+/// another Title or of extras. None for one a pick overrules.
 fn unread_refusal<'a>(
     judged: &Judged,
     subject: &'a Subject,
@@ -693,18 +699,27 @@ fn unread_refusal<'a>(
     (parts.iter())
         .filter_map(|part| subject.inputs.refused.get(part))
         .flatten()
-        .find(|refused| refused.is(&judged.release) && !refused.blocked && !refused.unsure)
+        .find(|refused| refused.is(&judged.release) && !refused.overruled_by_pick())
 }
 
 /// Refused only because a person canceled its Download or picked another over it, for every
 /// Part it holds.
 fn blocked(judged: &Judged, subject: &Subject) -> bool {
+    every_refusal(judged, subject, |refused| refused.blocked)
+}
+
+/// Refused only for what a pick overrules, for every Part it holds.
+fn refusals_overruled(judged: &Judged, subject: &Subject) -> bool {
+    every_refusal(judged, subject, Refused::overruled_by_pick)
+}
+
+fn every_refusal(judged: &Judged, subject: &Subject, is: impl Fn(&Refused) -> bool) -> bool {
     let mut refusals = (judged.held.iter())
         .filter_map(|part| subject.inputs.refused.get(part))
         .flatten()
         .filter(|refused| refused.is(&judged.release))
         .peekable();
-    refusals.peek().is_some() && refusals.all(|refused| refused.blocked)
+    refusals.peek().is_some() && refusals.all(is)
 }
 
 /// The first Rule that rejects it, when Rules rule it out.
@@ -1172,7 +1187,6 @@ impl Engine {
         input: TitleListReleasesInput,
         held_at: Option<String>,
     ) -> Result<TitleListReleasesOutput, OperationError> {
-        let stored = input.title_id.is_some();
         let by_person = caller.is_some_and(Caller::is_person);
         let (mut subject, asked, covered, out, profile_id) = match (input.title_id, input.kind) {
             (Some(title_id), None) => {
@@ -1279,7 +1293,6 @@ impl Engine {
                 Some(so_far) => so_far,
                 None => {
                     self.check_searchable(&subject.title)?;
-                    let parts = if stored { asked.clone() } else { Vec::new() };
                     let so_far = match &asking {
                         Some((kept, again)) => SoFar {
                             asking: again.clone(),
@@ -1290,7 +1303,7 @@ impl Engine {
                             answers: Answers::none(),
                         },
                     };
-                    let list = lists.open(of.clone(), parts, at_part, so_far.clone());
+                    let list = lists.open(of.clone(), at_part, so_far.clone());
                     self.search_open(list, subject.clone(), asked.clone(), asking.clone());
                     so_far
                 }
@@ -1311,7 +1324,6 @@ impl Engine {
                 let answers = self.ask_trackers(&subject, &asked, None, asking).await?;
                 self.inner.pick_lists.lock().await.keep(Kept {
                     of,
-                    asked: if stored { asked.clone() } else { Vec::new() },
                     at_part: Some(at_part),
                     answers: answers.clone(),
                 });
@@ -1488,38 +1500,17 @@ impl Engine {
         subject.title.locked = false;
         let of = ListOf::of(&subject);
         let kept = self.inner.pick_lists.lock().await.copies(&of, &name);
-        let (copies, asked) = match kept {
-            Some((copies, asked)) => {
-                subject.unskip_asked(&asked);
-                (copies, asked)
-            }
-            None => {
-                let orders = &subject.inputs.orders;
-                let (asked, search) = named(&subject.title, &subject.parts, orders, &name)?;
-                // Before `chosen`: `job_parts` leaves Skipped Parts out.
-                subject.unskip_asked(&asked);
-                let (copies, _) = self.search_copies(&subject, &search, &asked, &name).await?;
-                (copies, asked)
-            }
+        let (copies, at_part) = kept.unzip();
+        let (asked, search) = subject.asked_by_pick(&name, at_part.flatten())?;
+        // Before `chosen`: `job_parts` leaves Skipped Parts out.
+        subject.unskip_asked(&asked);
+        let copies = match copies {
+            Some(copies) => copies,
+            None => self.search_copies(&subject, &search, &name).await?.0,
         };
         let profile_id = self.profile_of(&subject.title, Some(caller)).await?;
         let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
-        // A list of a Title not yet added keeps no Parts asked: the name says them.
-        let named_parts = match named(
-            &subject.title,
-            &subject.parts,
-            &subject.inputs.orders,
-            &name,
-        ) {
-            Ok((named, _)) if asked.is_empty() => named,
-            _ => asked.clone(),
-        };
-        let replacing = subject.free_for_pick(&named_parts, Some(&name))?;
-        let asked = if replacing.is_some() {
-            named_parts
-        } else {
-            asked
-        };
+        let replacing = subject.free_for_pick(&asked, Some(&name))?;
         let by_person = caller.is_person();
         let (chosen, parts) = chosen(self, &subject, &profile, &asked, copies, &name, by_person)?;
         let mut steps = vec![judged_step(&chosen, &profile)];
@@ -1690,29 +1681,24 @@ impl Engine {
                         || part.number.is_some_and(|n| parsed.numbers.contains(&n)))
             })
             .await?;
-        let (asked, search) = named(
-            &subject.title,
-            &subject.parts,
-            &subject.inputs.orders,
-            &name,
-        )?;
-        if !any_out(&subject, &asked) {
-            return Ok(want::PickAnswer::BestRelease);
-        }
-        // Judged as `pick` judges it: the pick reopens what the Want leaves out.
-        subject.unskip_asked(&asked);
         let by_ids = ListOf {
             kind,
             ids,
             title_id: None,
         };
-        let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
         let kept = self.inner.pick_lists.lock().await.copies(&by_ids, &name);
-        let copies = match kept {
-            Some((copies, _)) => copies,
+        let (copies, at_part) = kept.unzip();
+        let (asked, search) = subject.asked_by_pick(&name, at_part.flatten())?;
+        if !any_out(&subject, &asked) {
+            return Ok(want::PickAnswer::BestRelease);
+        }
+        // Judged as `pick` judges it: the pick reopens what the Want leaves out.
+        subject.unskip_asked(&asked);
+        let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
+        let copies = match copies {
+            Some(copies) => copies,
             None => {
-                let (copies, releases) =
-                    self.search_copies(&subject, &search, &asked, &name).await?;
+                let (copies, releases) = self.search_copies(&subject, &search, &name).await?;
                 // A wrong name never becomes another Release; nothing to pick is Best.
                 if copies.is_empty()
                     && !any_pickable(self, &subject, &profile, &asked, releases, by_person)
@@ -1726,13 +1712,12 @@ impl Engine {
             .map(|_| want::PickAnswer::Take)
     }
 
-    /// One more search, by `search`'s numbers, kept for the next pick of `asked`: the copies
+    /// One more search, by `search`'s numbers, kept for the next pick: the copies
     /// named `name`, and every Release found.
     async fn search_copies(
         &self,
         subject: &Subject,
         search: &[PartId],
-        asked: &[PartId],
         name: &str,
     ) -> Result<(Vec<Release>, Vec<Release>), OperationError> {
         let answers = self.ask_trackers(subject, search, None, None).await?;
@@ -1743,11 +1728,6 @@ impl Engine {
             .collect();
         self.inner.pick_lists.lock().await.keep(Kept {
             of: ListOf::of(subject),
-            asked: if subject.saved {
-                asked.to_vec()
-            } else {
-                Vec::new()
-            },
             at_part: None,
             answers,
         });

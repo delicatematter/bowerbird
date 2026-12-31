@@ -2376,8 +2376,8 @@ export type ListedRelease = {
   per_hour: string | null;
   /**
    * A pick may overrule the profile and the rules on seeders, dubs and subtitles, but not a
-   * disc image not placed, other episodes, a release refused before or a shared file. Only a
-   * person's may take one read as another film or show, or as extras.
+   * disc image not placed, other episodes, a release refused before for a fault or a shared
+   * file. Only a person's may take one read as another film or show, or as extras.
    */
   pickable: boolean;
   quality: Quality;
@@ -3860,6 +3860,8 @@ export type Refusal = {
    * for the whole title, and a pick may still take it.
    */
   blocked_by?: string | null;
+  /** Absent when an older build stored it. */
+  cause?: RefusalCause | null;
   /** The download's id in the client, a torrent's info hash; absent when it never got one. */
   client_download_id: ClientDownloadId | null;
   /**
@@ -3892,7 +3894,7 @@ export type Refusal = {
  * Why a release was refused, as one word: what `bowerbird_refusals_total` counts by.
  * The refusal's reason says the rest.
  */
-export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "larger_than_listed" | "processor" | "verify" | "sample" | "below_claim" | "no_video" | "not_media" | "holds_program" | "wrong_video" | "wrong_language" | "other_length" | "no_audio" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled" | "unsure" | "ruled_out" | "bettered";
+export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "larger_than_listed" | "processor" | "verify" | "sample" | "below_claim" | "not_better" | "no_video" | "not_media" | "holds_program" | "wrong_video" | "wrong_language" | "other_length" | "no_audio" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled" | "unsure" | "ruled_out" | "bettered";
 
 /** A `refusal_` id. */
 export type RefusalId = string;

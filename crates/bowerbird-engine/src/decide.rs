@@ -3003,6 +3003,7 @@ mod tests {
             let refused = names.iter().map(|name| Refused {
                 release_name: name.to_ascii_lowercase(),
                 reason: "stalled: no data for 20 minutes".into(),
+                cause: None,
                 blocked: false,
                 unsure: false,
                 link_of: None,
