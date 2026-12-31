@@ -193,6 +193,12 @@ The workflows run in the old image until the second one merges. ci.yml then only
 - The dnf source has `repo_gpgcheck=1` and `gpgcheck=0`: the signed list holds each package's checksum. With `gpgcheck=1`, dnf 4 refuses packages signed with a new subkey, because rpm keeps the root key as it first saw it.
 - dnf keeps its own copy of the public key, so `after-install.sh` renews that too.
 
+### A failed release is done again from the start
+**Chose:** `release.sh` counts from the last published release, and each of its steps can be repeated. It tries an image tag up to ten times, until the tag reads back.
+**Over:** counting from the newest `v` tag, which stays after a failed publish, so the next run would find nothing to release; resuming a half-made release, which needs a record of how far it got.
+**Because:** the daily run has nobody watching. The next one finishes what it left.
+**What it takes:** a run that fails between the tag and the publishing leaves its draft, which only maintainers see. It is not deleted, because a lost answer can hide that it was published, and a deleted release's tag cannot be used again.
+
 ### Old images are deleted by a rule of our own
 **Chose:** `.github/prune-images.sh`, each day in prune-images.yml. `image-keep.jq` holds the rule, and `image-keep-test.sh` tests it. [release.md](../release.md#how-long-an-image-stays) says what stays.
 **Over:** `actions/delete-package-versions`, which does not know that an index is made of untagged versions, and would delete the platforms' images of a kept one.
