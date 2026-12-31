@@ -8,8 +8,9 @@ use crate::common;
 use crate::download_folders::{FILMS, film, own_folders};
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource, torrent_of_files};
@@ -30,6 +31,7 @@ use bowerbird_wants::{want, warning};
 use common::{Rig, World, hd, levels, now, release_from};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 fn probe(read_only: bool) -> StorageProbe {
     StorageProbe {
@@ -594,10 +596,19 @@ async fn a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot
 
 /// Every folder is on one disk with `free` bytes, and a file it has no room for fails as a full
 /// disk's does.
+#[derive(Default)]
 struct Filling {
     free: AtomicU64,
     /// No file fits, whatever is `free`, as under a quota.
     quota: AtomicBool,
+    hung: Mutex<Option<Hung>>,
+}
+
+/// The free space of `path` does not answer until the other end of `until` is dropped.
+struct Hung {
+    path: PathBuf,
+    until: Arc<Mutex<mpsc::Receiver<()>>>,
+    asked: Arc<Notify>,
 }
 
 /// Unpacks a `.rar` to a file of its size, on [`Filling`]'s disk.
@@ -666,7 +677,14 @@ impl Placer for Filling {
         Box::pin(std::future::ready(Ok(PlacedAs::HardLink)))
     }
 
-    fn free_bytes(&self, _: &Path) -> Option<u64> {
+    fn free_bytes(&self, path: &Path) -> Option<u64> {
+        let hung = (self.hung.lock().unwrap().as_ref())
+            .filter(|hung| hung.path == path)
+            .map(|hung| (hung.until.clone(), hung.asked.clone()));
+        if let Some((until, asked)) = hung {
+            asked.notify_one();
+            let _ = until.lock().unwrap().recv();
+        }
         Some(self.free.load(Ordering::SeqCst))
     }
 }
@@ -682,7 +700,7 @@ async fn a_full_media_path_has_one_warning_until_the_file_has_room() {
         .collect();
     let placer = Arc::new(Filling {
         free: AtomicU64::new(5),
-        quota: AtomicBool::new(false),
+        ..Filling::default()
     });
     let rig = Rig::with(World::new(), hd(), |plugins| {
         plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
@@ -743,7 +761,7 @@ async fn a_release_with_no_room_waits_until_there_is() {
     };
     let placer = Arc::new(Filling {
         free: AtomicU64::new(15),
-        quota: AtomicBool::new(false),
+        ..Filling::default()
     });
     for (case, checked, short, enough) in [
         ("not known: a copy", false, 9, 10),
@@ -803,6 +821,76 @@ async fn a_release_with_no_room_waits_until_there_is() {
     }
 }
 
+/// 5.49: a Media path whose disk hangs keeps what waits on it, and a Download that waits for room
+/// on another goes on. A read that hangs is not started again.
+#[tokio::test]
+async fn a_hung_media_path_holds_back_no_other() {
+    let named = |film: &str| format!("{film}.2021.1080p.WEB-DL-GROUP");
+    let found = vec![
+        release_from("tracker", &named("Dune")),
+        Release {
+            bytes: Some(10),
+            ..release_from("tracker", &named("Arrival"))
+        },
+    ];
+    let placer = Arc::new(Filling {
+        free: AtomicU64::new(5),
+        ..Filling::default()
+    });
+    let rig = Rig::with(own_folders(), hd(), |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+        plugins.placer = placer.clone();
+    });
+    let state = PartState::Missing;
+
+    // Downloaded for `films`, where it does not fit.
+    let (dune, _) = rig.matched_film("Dune", 2021, "hd", state, None).await;
+    rig.engine.search(dune.id).await.unwrap();
+    rig.tick().await;
+    let path = rig.path("dune.mkv");
+    std::fs::write(&path, [0; 8]).unwrap();
+    let file = DownloadFile { path, bytes: 8 };
+    (rig.client).complete(&ClientDownloadId::new("fake-1"), vec![file]);
+    rig.tick().await;
+
+    let (arrival, _) = rig.matched_film("Arrival", 2021, "hd", state, None).await;
+    let vault = json!({"title_id": arrival.title.id, "media_path_id": "vault"});
+    rig.call("title_update", vault).await;
+    rig.engine.search(arrival.id).await.unwrap();
+    rig.tick().await;
+    assert_eq!(rig.taken(), [named("Dune")], "the other waits");
+    let open = rig.open_warnings(WarningKind::MediaPathFull).await;
+    assert_eq!(open.len(), 2, "both are full");
+
+    let (_answers, until) = mpsc::channel();
+    let asked = Arc::new(Notify::new());
+    *placer.hung.lock().unwrap() = Some(Hung {
+        path: rig.path("films"),
+        until: Arc::new(Mutex::new(until)),
+        asked: asked.clone(),
+    });
+    placer.free.store(100, Ordering::SeqCst);
+    let look = async || {
+        let looked = tokio::time::timeout(Duration::from_secs(10), rig.engine.follow_room());
+        looked.await.expect("the look ends").unwrap();
+    };
+    tokio::join!(look(), async {
+        asked.notified().await;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(3)).await;
+        tokio::time::resume();
+    });
+    rig.tick().await;
+    assert_eq!(rig.taken(), [named("Dune"), named("Arrival")], "it goes on");
+    let open = rig.open_warnings(WarningKind::MediaPathFull).await;
+    let open = Vec::from_iter(open.into_iter().map(|w| w.media_path_id.unwrap()));
+    assert_eq!(open, [MediaPathId::new("films")], "only the hung one stays");
+
+    look().await;
+    let again = tokio::time::timeout(Duration::ZERO, asked.notified()).await;
+    assert!(again.is_err(), "not read again while it hangs");
+}
+
 /// 5.49: once a torrent's own size is known, it needs room for that and not for the size listed.
 /// Known from its torrent file, it is not added; a magnet leaves the client. Its link is asked for
 /// once before the wait and once after it.
@@ -830,7 +918,7 @@ async fn a_torrent_needs_room_for_its_own_size_once_that_is_known() {
             // Room for the size listed.
             let placer = Arc::new(Filling {
                 free: AtomicU64::new(11),
-                quota: AtomicBool::new(false),
+                ..Filling::default()
             });
             let mut rig = Rig::with(World::new(), hd(), |plugins| {
                 plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
@@ -902,7 +990,7 @@ async fn a_running_magnet_needs_room_for_what_is_left_of_it() {
         };
         let placer = Arc::new(Filling {
             free: AtomicU64::new(10),
-            quota: AtomicBool::new(false),
+            ..Filling::default()
         });
         let rig = Rig::with(World::new(), hd(), |plugins| {
             let tracker = FakeFeed::finding(vec![release]);
@@ -950,7 +1038,7 @@ async fn two_downloads_never_count_the_same_room() {
         });
         let placer = Arc::new(Filling {
             free: AtomicU64::new(9),
-            quota: AtomicBool::new(false),
+            ..Filling::default()
         });
         let rig = Rig::with(World::new(), hd(), |plugins| {
             let tracker = FakeFeed::finding(found.to_vec());
@@ -1024,7 +1112,7 @@ async fn a_kept_download_is_placed_once_its_file_has_room() {
         let tracker = FakeFeed::finding(vec![release_from("tracker", name)]);
         let placer = Arc::new(Filling {
             free: AtomicU64::new(5),
-            quota: AtomicBool::new(false),
+            ..Filling::default()
         });
         let profile = json!({"hd": levels(&["1080p", "720p"])});
         let mut rig = Rig::with(World::new(), profile, |plugins| {

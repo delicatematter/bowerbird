@@ -1478,8 +1478,6 @@ impl Engine {
         (bytes, done): (Option<u64>, u64),
         claims: Arc<Claims>,
     ) -> Room {
-        /// A hung mount never holds up the worker's round.
-        const WAIT: Duration = Duration::from_secs(2);
         let Some(bytes) = bytes else {
             return Room::Fits;
         };
@@ -1488,32 +1486,27 @@ impl Engine {
         };
         let (media_path_id, placed) = (route.media_path_id, route.placed);
         let (path, folder) = (route.path, route.folder);
-        let placer = self.inner.plugins.placer.clone();
-        let read = tokio::task::spawn_blocking(move || {
-            let left = |dir: &Path| {
-                let free = placer.free_bytes(dir)?;
-                Some(free.saturating_sub(claims.at(dir)))
-            };
-            Some((left(&folder)?.saturating_add(done), left(&path)?))
-        });
-        match tokio::time::timeout(WAIT, read).await {
-            Ok(Ok(Some(all))) => match room_short(bytes, placed, all) {
-                Some(free) => Room::Short(NoRoom {
-                    media_path_id,
-                    needs: bytes,
-                    free,
-                }),
-                None => Room::Fits,
-            },
-            _ => Room::Unknown,
+        let left = async |dir: PathBuf| {
+            let claimed = claims.at(&dir);
+            Some(self.free_bytes(Some(dir)).await?.saturating_sub(claimed))
+        };
+        let (Some(downloads), Some(library)) = tokio::join!(left(folder), left(path)) else {
+            return Room::Unknown;
+        };
+        match room_short(bytes, placed, (downloads.saturating_add(done), library)) {
+            Some(free) => Room::Short(NoRoom {
+                media_path_id,
+                needs: bytes,
+                free,
+            }),
+            None => Room::Fits,
         }
     }
 
     /// What the room there is now allows: a Job waiting for it goes on, and a Download kept
     /// because its file did not fit is placed again. Then closes the `media_path_full` of each
     /// Media path that left the Library, or where neither is short and the file that did not fit
-    /// has room. Where the free space cannot be read all stays. Never in the worker's round: a
-    /// hung mount would hold it.
+    /// has room. Where the free space cannot be read all stays.
     pub async fn follow_room(&self) -> Result<(), StoreError> {
         // Shadow downloads and places nothing.
         let shadow = self.inner.mode.is_shadow();
@@ -1622,10 +1615,12 @@ impl Engine {
         Ok(())
     }
 
+    /// `None` too on a hung mount: it holds up neither the worker's round nor the look at the
+    /// other Media paths.
     async fn free_bytes(&self, path: Option<PathBuf>) -> Option<u64> {
-        let (path, placer) = (path?, self.inner.plugins.placer.clone());
-        let read = tokio::task::spawn_blocking(move || placer.free_bytes(&path));
-        read.await.ok().flatten()
+        let placer = self.inner.plugins.placer.clone();
+        let read = move |path: &Path| placer.free_bytes(path);
+        self.inner.statting.one(path?, read).await
     }
 
     async fn not_placed(

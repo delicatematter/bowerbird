@@ -1701,11 +1701,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   With too little room, the download waits. The film or show page and Activity say why in one line, such as "No room on media path films: needs 20 GB, has 12 GB". The media path's Full warning opens (5.6).
 
-  Bowerbird looks at the free space every 30 seconds. Once there is room:
+  Bowerbird looks at the free space every 30 seconds. A disk that does not answer holds back only what waits for room on it. Once there is room:
   - A download that waited starts.
   - A finished download whose file did not fit, or whose archive had no room to be unpacked, is placed from the download client, for films and episodes alike. No tracker is asked, and nothing is downloaded again. The profile must still allow the release, unless you picked it. If it does not fit after all, Bowerbird waits until more is free.
   - The warning closes when nothing on that media path waits for room any more.
-  - Tests: `a_copy_needs_room_in_both_folders`, `downloads_underway_claim_room_only_in_their_own_folders`; `a_release_with_no_room_waits_until_there_is`, `two_downloads_never_count_the_same_room`, `a_torrent_needs_room_for_its_own_size_once_that_is_known`, `a_running_magnet_needs_room_for_what_is_left_of_it`, `a_kept_download_is_placed_once_its_file_has_room`
+  - Tests: `a_copy_needs_room_in_both_folders`, `downloads_underway_claim_room_only_in_their_own_folders`; `a_release_with_no_room_waits_until_there_is`, `a_hung_media_path_holds_back_no_other`, `two_downloads_never_count_the_same_room`, `a_torrent_needs_room_for_its_own_size_once_that_is_known`, `a_running_magnet_needs_room_for_what_is_left_of_it`, `a_kept_download_is_placed_once_its_file_has_room`
 - **5.50** The form of an automation (5.52) has conditions and actions. It does its actions when its conditions hold for a film or show.
   - A condition tests one fact: film or show, genre, keyword, studio, network, country, original language, show type, status, year, rating, number of votes, a list it is on (1.43), or a tag it has. A form needs all of its conditions, or any one of them, as you choose. A form with no condition holds for every film and show.
   - A fact the source does not give meets only a condition that says "is not".

@@ -364,7 +364,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Revisit if:** a media path's parent is itself a mount point that may be missing.
 
 ### Free space is read when asked, and never totaled
-**Chose:** `media_path_list` and `/metrics` read each media path's free and total bytes through one `statvfs` read (`gauges::spaces`) on every call, waiting 2 s at most. A path whose earlier read still hangs is skipped (`Statting`, one per process). Nothing is stored. `held` totals titles, files and bytes, never free space.
+**Chose:** `media_path_list` and `/metrics` read each media path's free and total bytes through one `statvfs` read (`gauges::spaces`) on every call, waiting 2 s at most. A path whose earlier read still hangs is skipped (`Statting`, one per process, which the room check shares). Nothing is stored. `held` totals titles, files and bytes, never free space.
 **Over:** storing the last reading; a total of free space.
 **Because:** a stored reading is stale the moment a download lands, and a hung mount must not hang the page. Two media paths on one filesystem or one ZFS pool report the same free bytes, and datasets have different filesystem ids, so a sum would count the room twice.
 **Revisit if:** people want one free figure for the library; it needs the pool, not the path.
