@@ -626,10 +626,6 @@ impl Placer for Filling {
         Box::pin(std::future::ready(Ok(PlacedAs::HardLink)))
     }
 
-    fn shares_room(&self, _: &Path, _: &Path) -> bool {
-        true
-    }
-
     fn free_bytes(&self, _: &Path) -> Option<u64> {
         Some(self.free.load(Ordering::SeqCst))
     }
@@ -697,8 +693,8 @@ async fn a_full_media_path_has_one_warning_until_the_file_has_room() {
     assert_eq!(open().await, shown, "full again");
 }
 
-/// 5.49: a Release waits at Fetch, across a restart, until its Media path has room for it, counted
-/// twice while it is not known that files there are hard links. The Media path loop lets it go on.
+/// 5.49: a Release waits at Fetch, across a restart, until there is room for it, whether its files
+/// are copied or hard links. The Media path loop lets it go on.
 #[tokio::test]
 async fn a_release_with_no_room_waits_until_there_is() {
     let release = Release {
@@ -710,7 +706,7 @@ async fn a_release_with_no_room_waits_until_there_is() {
         quota: AtomicBool::new(false),
     });
     for (case, checked, short, enough) in [
-        ("not known: a copy", false, 19, 20),
+        ("not known: a copy", false, 9, 10),
         ("a hard link", true, 9, 10),
     ] {
         placer.free.store(short, Ordering::SeqCst);
@@ -906,7 +902,7 @@ async fn two_downloads_never_count_the_same_room() {
     // The free space with room for one of 10 bytes, and once 5 are there, for the other or not.
     for (case, checked, one, short, enough) in [
         ("hard links", true, 19, 14, 15),
-        ("copies", false, 39, 34, 35),
+        ("copies", false, 19, 19, 20),
     ] {
         let found = films.map(|film| Release {
             bytes: Some(10),

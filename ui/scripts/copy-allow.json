@@ -296,12 +296,12 @@
   },
   {
     "file": "src/words.ts",
-    "text": "Another disk or mount, so each file is copied",
+    "text": "Each file is copied",
     "reason": "The words of the agreed title page design."
   },
   {
     "file": "src/words.ts",
-    "text": "Same disk, so nothing is copied",
+    "text": "Nothing is copied",
     "reason": "The words of the agreed title page design."
   },
   {

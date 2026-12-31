@@ -68,16 +68,19 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Because:** a refused method costs one system call, and the saved filesystem was wrong as soon as the disk under the path changed, or was never saved.
 **Revisit if:** a refused method is ever slow.
 
-### One disk is one device number and the same free space
-**Chose:** `shares_room` says whether two folders draw on the same free space: one ZFS pool by the mount table, else one device number and the same total and free blocks from `statvfs` (`one_disk`). `renames_between` asks for one mount as well, by `statx`. Cleanup, the room for a download and Move to all ask these two.
-**Over:** the device number alone; writing a file on one and watching the free space of the other; trying a rename in the plan of a move.
-**Because:** Docker on a Mac shares every disk through one filesystem with one device number, also inside one mount, while `statvfs` and `rename` go through to the real disk. With the number alone, Cleanup deleted films from a disk with room. Two bind mounts of one Linux disk have one number too, and `rename` between them fails with `EXDEV`. A plan writes nothing, so it cannot try.
-- A disk that is written to reads differently each time. So one folder is read between two reads of the other, up to ten times, 1 ms apart. Without the pause, one ext4 disk read as two in 2% of calls during a download at 100 MB/s and in 22% under a writer at full speed, because a burst of writes outlasts ten reads in a row. With it, none of 2,400 calls or more did in either case. Two sizes end it at the first look.
-- What cannot be told is two disks: Cleanup then deletes nothing, and a download waits.
-- Two disks of one size with the same free space to the block still read as one.
-- A rename refused after all, as before Linux 5.8, which names no mount, becomes a copy.
+### Nothing asks whether two folders are one disk
+**Chose:** each question goes to the filesystem, about the folder it concerns.
+- A move tries the rename and copies on `EXDEV`. Its plan shows which by renaming a name that does not exist (`renames_between`), which answers `EXDEV` or `ENOENT` and writes nothing.
+- A download needs room in each folder it is written to, by that folder's own free space.
+- Cleanup deletes only where free space reads low: at the media path and in the file's own folder, since a disk can be mounted between the two. `Placer::settle` (`syncfs`) runs before that read and after each delete, because btrfs gives the room back only at its next commit, 20 to 35 s later.
 
-**Revisit if:** Docker gives each shared disk its own device number.
+**Over:** comparing device numbers, sizes and free space, and reading the ZFS pool from the mount table.
+**Because:** no such comparison is right everywhere, and Cleanup deletes files by it. Docker on a Mac gives every disk one device number, and two btrfs subvolumes of one disk have two. Two empty disks of one size read as one.
+- Two media paths on one disk are not added up. Downloads for both can start together and fill it. A copy that does not fit fails, and the old file stays.
+- The plan's rename answers `ENOENT` between two disks of a Mac, two btrfs subvolumes in one mount, and two disks that Docker on a Mac shares in one mount. The dialog then says that nothing is copied, and the move copies.
+- Where a file is held by a snapshot or a second hard link, a delete frees nothing. `cleanup.delete_at_most` bounds what goes.
+
+**Revisit if:** a system call names the disk under a folder on every filesystem.
 
 ### A typed folder is checked by the real probe
 **Chose:** `media_path_check` runs the media path probe on a folder not saved yet and records nothing. It is no read-only tool, because it writes test files. In shadow it does not probe, and only the copy check writes there.

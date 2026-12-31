@@ -8,7 +8,7 @@ use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::ShowStatus;
 use bowerbird_core::store::{StoreError, event_log, record};
 use bowerbird_core::want::{Announced, SeasonChange};
-use bowerbird_core::{Event, LoggedEvent, Scope, Title, date, text_enum};
+use bowerbird_core::{Event, LibraryPath, LoggedEvent, Scope, Title, date, text_enum};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -127,7 +127,8 @@ pub struct Approved {
     /// RFC 3339, UTC: when its newest file came.
     pub added_at: String,
     pub bytes: u64,
-    pub media_paths: BTreeSet<MediaPathId>,
+    /// Each file's Media path and its path there.
+    pub files: BTreeSet<(MediaPathId, LibraryPath)>,
 }
 
 /// Everything approved, the one added first on top. An approved show is its seasons.
@@ -169,8 +170,11 @@ pub fn approved(connection: &Connection) -> Result<Vec<Approved>, StoreError> {
                 approved_at,
                 added_at: added_at.to_owned(),
                 bytes: bytes_of(files.iter().copied()),
-                media_paths: (files.iter())
-                    .map(|file| MediaPathId::new(file.path.0.clone()))
+                files: (files.iter())
+                    .map(|file| {
+                        let (media_path_id, path) = file.path.clone();
+                        (MediaPathId::new(media_path_id), LibraryPath::new(path))
+                    })
                     .collect(),
             });
         }
@@ -1709,7 +1713,7 @@ pub(crate) mod tests {
                         approved_at: NOW,
                         added_at: String::new(),
                         bytes: 1 + random(40),
-                        media_paths: BTreeSet::new(),
+                        files: BTreeSet::new(),
                     };
                     (one, random(3) == 0)
                 })

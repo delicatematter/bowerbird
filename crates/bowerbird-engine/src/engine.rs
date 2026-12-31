@@ -448,10 +448,8 @@ pub(crate) enum Room {
 
 /// A Media path with too little free for a Release.
 pub(crate) struct NoRoom {
-    media_path_id: MediaPathId,
-    /// Those short: its download folder, the Media path, or both.
-    pub(crate) folders: Vec<PathBuf>,
-    needs: u64,
+    pub(crate) media_path_id: MediaPathId,
+    pub(crate) needs: u64,
     free: u64,
 }
 
@@ -494,47 +492,25 @@ impl Claims {
         }
     }
 
-    /// What they take of the free space `dir` draws on.
-    fn at(&self, dir: &Path, shares: impl Fn(&Path, &Path) -> bool) -> u64 {
-        (self.0.iter())
-            .filter(|(other, _)| *other == dir || shares(other, dir))
-            .fold(0, |sum, (_, takes)| sum.saturating_add(*takes))
+    /// What they take of the free space of `dir`.
+    fn at(&self, dir: &Path) -> u64 {
+        self.0.get(dir).copied().unwrap_or_default()
     }
 }
 
-/// What a Release of `bytes` needs, and what is free there, when that is too little: the
-/// Download's own size, and once more where placing it makes a copy. `shares`: the download
-/// folder and the library draw on the same free space.
+/// What is free for a Release of `bytes` where that is too little: in the download folder, and in
+/// the Media path too where placing it makes a copy.
 fn room_short(
     bytes: u64,
     placed: Option<PlacedAs>,
-    shares: bool,
     (downloads, library): (u64, u64),
-) -> Option<(u64, u64)> {
-    let (needs, free) = match (one_file(placed), shares) {
-        (true, _) => (bytes, downloads),
-        (false, true) => (bytes.saturating_mul(2), downloads),
-        (false, false) => (bytes, downloads.min(library)),
+) -> Option<u64> {
+    let free = if one_file(placed) {
+        downloads
+    } else {
+        downloads.min(library)
     };
-    (free < needs).then_some((needs, free))
-}
-
-/// Which of the download folder and the Media path has less than `needs`. The Media path counts
-/// only for a copy; where they `share` a disk the download folder stands for both.
-fn short_folders(
-    needs: u64,
-    (one_file, share): (bool, bool),
-    (folder, path): (PathBuf, PathBuf),
-    (downloads, library): (u64, u64),
-) -> Vec<PathBuf> {
-    let mut short = Vec::new();
-    if downloads < needs {
-        short.push(folder);
-    }
-    if !one_file && !share && library < needs {
-        short.push(path);
-    }
-    short
+    (free < bytes).then_some(free)
 }
 
 /// How much has to be exceeded for a file that did not fit to be tried again. Full with more
@@ -1497,22 +1473,18 @@ impl Engine {
         let (media_path_id, placed) = (route.media_path_id, route.placed);
         let (path, folder) = (route.path, route.folder);
         let placer = self.inner.plugins.placer.clone();
-        let at = (folder.clone(), path.clone());
         let read = tokio::task::spawn_blocking(move || {
-            let shares = |a: &Path, b: &Path| placer.shares_room(a, b);
             let left = |dir: &Path| {
                 let free = placer.free_bytes(dir)?;
-                Some(free.saturating_sub(claims.at(dir, shares)))
+                Some(free.saturating_sub(claims.at(dir)))
             };
-            let downloads = left(&folder)?.saturating_add(done);
-            Some((shares(&folder, &path), (downloads, left(&path)?)))
+            Some((left(&folder)?.saturating_add(done), left(&path)?))
         });
         match tokio::time::timeout(WAIT, read).await {
-            Ok(Ok(Some((shares, all)))) => match room_short(bytes, placed, shares, all) {
-                Some((needs, free)) => Room::Short(NoRoom {
+            Ok(Ok(Some(all))) => match room_short(bytes, placed, all) {
+                Some(free) => Room::Short(NoRoom {
                     media_path_id,
-                    folders: short_folders(needs, (one_file(placed), shares), at, all),
-                    needs,
+                    needs: bytes,
                     free,
                 }),
                 None => Room::Fits,
@@ -1666,7 +1638,6 @@ impl Engine {
         let free = self.free_on(media_path_id).await;
         let no_room = NoRoom {
             media_path_id: media_path_id.clone(),
-            folders: Vec::new(),
             needs,
             free: free.unwrap_or_default(),
         };
@@ -12934,77 +12905,54 @@ mod tests {
     }
 
     /// 5.49: a Download underway takes what is left of it where it is saved, and its size again
-    /// where it is copied to, from each folder on the same disk and from no other.
+    /// where it is copied to, and nothing of another folder.
     #[test]
-    fn downloads_underway_claim_room_only_on_their_own_disks() {
+    fn downloads_underway_claim_room_only_in_their_own_folders() {
         let route = |placed| Route {
             media_path_id: MediaPathId::new("films"),
             path: "/media/films".into(),
-            folder: "/fast/downloads".into(),
+            folder: "/media/downloads".into(),
             placed,
         };
-        let one_disk = |a: &Path, b: &Path| a.iter().nth(1) == b.iter().nth(1);
-        for (placed, fast, media) in [
-            (Some(PlacedAs::HardLink), 4, 0),
-            (Some(PlacedAs::Copy), 4, 10),
-            (None, 4, 10),
+        for (placed, copied) in [
+            (Some(PlacedAs::HardLink), 0),
+            (Some(PlacedAs::Copy), 10),
+            (None, 10),
         ] {
             let mut claims = Claims::default();
             claims.add(route(placed), 10, 4);
-            let at = |dir: &str| claims.at(Path::new(dir), one_disk);
-            assert_eq!(
-                at("/fast/downloads"),
-                fast,
-                "{placed:?}: its download folder"
-            );
-            assert_eq!(at("/fast/other"), fast, "{placed:?}: on the same disk");
-            assert_eq!(at("/media/tv"), media, "{placed:?}: its media path's disk");
-            assert_eq!(at("/third/tv"), 0, "{placed:?}: another disk");
+            for (dir, takes) in [
+                ("/media/downloads", 4),
+                ("/media/films", copied),
+                ("/media/shows", 0),
+            ] {
+                assert_eq!(claims.at(Path::new(dir)), takes, "{placed:?}: {dir}");
+            }
+            claims.add(route(placed), 10, 4);
+            assert_eq!(claims.at(Path::new("/media/downloads")), 8, "{placed:?}");
         }
     }
 
-    /// The disk a delete has to free, for a Release of 10 bytes.
+    /// 5.49: a Release of 10 bytes needs them in the download folder, and in the Media path too
+    /// for a copy. What is free where it is short.
     #[test]
-    fn the_folders_short_of_room_are_named() {
-        let at = |one_file, share, free| {
-            let folders = (PathBuf::from("/downloads"), PathBuf::from("/media"));
-            let needs = if one_file || !share { 10 } else { 20 };
-            (short_folders(needs, (one_file, share), folders, free).iter())
-                .map(|path| path.display().to_string())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            at(true, false, (9, 0)),
-            ["/downloads"],
-            "a link takes no more"
-        );
-        assert_eq!(at(false, true, (19, 19)), ["/downloads"]);
-        assert_eq!(at(false, false, (9, 30)), ["/downloads"]);
-        assert_eq!(at(false, false, (30, 9)), ["/media"]);
-        assert_eq!(at(false, false, (9, 9)), ["/downloads", "/media"]);
-        assert!(at(false, false, (10, 10)).is_empty());
-    }
-
-    /// 5.49: what a Release of 10 bytes needs, and what is free where it is short.
-    #[test]
-    fn room_counts_a_copy_twice_where_the_folders_share_a_disk() {
+    fn a_copy_needs_room_in_both_folders() {
         let (link, shared, copy) = (PlacedAs::HardLink, PlacedAs::Shared, PlacedAs::Copy);
-        for (placed, shares, downloads, library, short) in [
-            (Some(link), true, 10, 10, None),
-            (Some(link), true, 9, 9, Some((10, 9))),
-            (Some(shared), false, 10, 0, None),
-            (Some(copy), true, 20, 20, None),
-            (Some(copy), true, 19, 19, Some((20, 19))),
-            (Some(copy), false, 10, 10, None),
-            (Some(copy), false, 9, 30, Some((10, 9))),
-            (Some(copy), false, 30, 9, Some((10, 9))),
-            (None, true, 19, 19, Some((20, 19))),
-            (None, false, 30, 9, Some((10, 9))),
+        for (placed, downloads, library, short) in [
+            (Some(link), 10, 0, None),
+            (Some(link), 9, 30, Some(9)),
+            (Some(shared), 10, 0, None),
+            (Some(shared), 9, 30, Some(9)),
+            (Some(copy), 10, 10, None),
+            (Some(copy), 9, 30, Some(9)),
+            (Some(copy), 30, 9, Some(9)),
+            (None, 10, 10, None),
+            (None, 30, 9, Some(9)),
         ] {
             assert_eq!(
-                room_short(10, placed, shares, (downloads, library)),
+                room_short(10, placed, (downloads, library)),
                 short,
-                "{placed:?}, shares {shares}, {downloads} and {library}"
+                "{placed:?}, {downloads} and {library}"
             );
         }
     }
