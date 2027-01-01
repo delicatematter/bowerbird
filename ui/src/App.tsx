@@ -255,10 +255,7 @@ function useTheme() {
 
 /** Where an address that is no page of its own leads. */
 function movedTo(path: string): string | undefined {
-  if (path === "/settings") return FIRST_SETTINGS;
-  // Warnings lived at /warnings before they moved under Settings.
-  const old = /^\/warnings(\/.*)?$/.exec(path);
-  return old ? WARNINGS_PATH + (old[1] ?? "") : undefined;
+  return path === "/settings" ? FIRST_SETTINGS : undefined;
 }
 
 type PageProps = {

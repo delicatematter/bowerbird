@@ -191,24 +191,6 @@ fn the_secret_command_sets_lists_and_removes() {
     assert!(folders.start().served, "the key still opens the rest");
 }
 
-/// An instance sealed with age starts with those Secrets unset, and says so once.
-#[test]
-fn files_sealed_with_age_are_counted_and_left_unread() {
-    let folders = Folders::new();
-    std::fs::write(folders.path("key").join("key.txt"), "AGE-SECRET-KEY-1").unwrap();
-    std::fs::write(folders.path("secrets").join("a.age"), "age").unwrap();
-    let started = folders.start();
-    assert!(started.served, "{}", started.log);
-    let warned: Vec<_> = started
-        .log
-        .lines()
-        .filter(|line| line.contains("Secrets sealed with age: unread"))
-        .collect();
-    assert_eq!(warned.len(), 1, "{}", started.log);
-    assert!(warned[0].contains("\"files\":2"), "{}", warned[0]);
-    assert!(folders.key().exists(), "no key beside key.txt");
-}
-
 #[test]
 fn secrets_without_their_key_refuse_naming_both_and_make_no_key() {
     let folders = Folders::new();

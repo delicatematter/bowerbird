@@ -40,7 +40,6 @@ export class Installs {
     const kept: Record<string, string> = JSON.parse(String(row?.sketches ?? "{}"));
     for (const [version, text] of Object.entries(kept)) this.#versions.set(version, Sketch.fromText(text));
     this.#dropPastSketches();
-    this.#dropIds(now);
   }
 
   /** Counts the install that `headers` of an answered request name; one without both in shape is not counted. */
@@ -89,26 +88,6 @@ export class Installs {
   /** A past day needs only its counts. */
   #dropPastSketches(): void {
     this.#sql.exec("UPDATE installs SET sketches = NULL WHERE day < ? AND sketches IS NOT NULL", this.#day);
-  }
-
-  /** An older Worker kept the day's ids in `seen`, and past days' counts in `days` and `versions`. */
-  #dropIds(now: number): void {
-    const sql = this.#sql;
-    if (sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'seen'").toArray().length === 0) return;
-    const past = new Map<string, { total: number; versions: Record<string, number> }>();
-    const totals = "SELECT day, installs FROM days UNION ALL SELECT day, count(DISTINCT id) FROM seen WHERE day < ? GROUP BY day";
-    for (const row of sql.exec(totals, this.#day).toArray()) past.set(String(row.day), { total: Number(row.installs), versions: {} });
-    const versions = "SELECT day, version, installs FROM versions UNION ALL SELECT day, version, count(DISTINCT id) FROM seen WHERE day < ? GROUP BY day, version";
-    for (const row of sql.exec(versions, this.#day).toArray()) {
-      const day = past.get(String(row.day));
-      if (day) day.versions[String(row.version)] = Number(row.installs);
-    }
-    for (const [day, { total, versions }] of past) {
-      sql.exec("INSERT OR IGNORE INTO installs (day, total, versions) VALUES (?, ?, ?)", day, total, JSON.stringify(versions));
-    }
-    for (const row of sql.exec("SELECT id, version FROM seen WHERE day = ?", this.#day).toArray()) this.#add(String(row.version), String(row.id));
-    if (this.#unwritten) this.#write(now);
-    for (const table of ["seen", "days", "versions"]) sql.exec(`DROP TABLE ${table}`);
   }
 }
 

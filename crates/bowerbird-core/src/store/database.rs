@@ -412,7 +412,7 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     Ok(connection)
 }
 
-/// Makes the database its owner's alone, one an older build made included. SQLite gives the
+/// Makes the database its owner's alone, one put back from a copy included. SQLite gives the
 /// `-wal` and `-shm` files it makes the database's own mode.
 fn make_private(path: &Path) -> io::Result<()> {
     fs::OpenOptions::new()

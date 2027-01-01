@@ -57,8 +57,7 @@ impl RelayCall {
 /// The shortest `keep_secs` taken: the document is fetched outside the Rate limit.
 const MIN_KEEP: i64 = 60;
 
-/// The relay's config document at `/about`. A relay from an older build serves `upstreams`
-/// alone; each missing field is the built-in default.
+/// The relay's config document at `/about`. Each missing field is the built-in default.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct RelayConfig {
     #[serde(default)]
@@ -85,7 +84,7 @@ pub struct ServedUpstream {
     pub link: String,
     #[serde(skip_serializing)]
     #[schemars(skip)]
-    pub paths: Option<Vec<PathRule>>,
+    pub paths: Vec<PathRule>,
 }
 
 /// One path the relay serves, as its router matches it: the longest `prefix` a path is
@@ -134,16 +133,12 @@ impl RelayConfig {
         served.is_some_and(|served| Version::parse(version).is_none_or(|own| own < served))
     }
 
-    /// `None` from a relay that serves no paths: every path is taken as served.
+    /// `None` with no document read: every path is taken as served.
     fn paths(&self) -> Option<Vec<&PathRule>> {
-        if self.upstreams.iter().all(|served| served.paths.is_none()) {
+        if self.upstreams.is_empty() {
             return None;
         }
-        Some(
-            (self.upstreams.iter())
-                .flat_map(|u| u.paths.iter().flatten())
-                .collect(),
-        )
+        Some(self.upstreams.iter().flat_map(|u| &u.paths).collect())
     }
 }
 
@@ -520,16 +515,6 @@ mod tests {
             serde_json::to_value(served.document()).unwrap(),
             json!({"upstreams": [{"name": "tmdb", "attribution": "A", "terms": "T",
                 "link": "L"}]})
-        );
-    }
-
-    #[test]
-    fn a_relay_that_serves_no_paths_takes_every_path() {
-        let old = address(json!({"upstreams": [{"name": "tmdb", "attribution": "",
-            "terms": "", "link": ""}]}));
-        assert!(
-            old.serves("/search/show", &[("q", "a".to_owned())]),
-            "paths unknown"
         );
     }
 

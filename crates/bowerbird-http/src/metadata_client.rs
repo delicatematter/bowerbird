@@ -643,7 +643,7 @@ fn feedback_refused(
     );
     let message = match (status, reason) {
         (StatusCode::UPGRADE_REQUIRED, _) => return too_old(host),
-        // A relay from before it took reports.
+        // A relay with no Worker in front of it takes no reports.
         (StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED, _) => {
             "the relay does not take feedback yet; try again another day".to_owned()
         }

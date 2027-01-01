@@ -160,7 +160,6 @@ The workflows run in the old image until the second one merges. ci.yml then only
 **Chose:** image.yml's two builds run only on main, and every later job needs them. A run started by hand on a branch skips every job. relay.yml and pages.yml do the same. On a branch, ci-image.yml [builds without pushing](#a-change-to-the-image-takes-two-pull-requests), and release.yml and prune-images.yml only do a dry run.
 **Over:** building Bowerbird on a branch without the push, which still leaves binaries to download from the run.
 **Because:** what people can download was reviewed and passed CI.
-**Watch for:** a branch runs its own copy of the workflow. One from before this rule still publishes until it is rebased.
 
 ### One image tag for amd64 and arm64
 **Chose:** image.yml builds a binary per architecture in its own job. A third job joins them under one OCI index with crane. Every tag, and the digest on the `Image:` line, is the index's.

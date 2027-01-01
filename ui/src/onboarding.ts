@@ -24,8 +24,8 @@ export const ASKED = STEPS.map(({ step }) => step).filter((step) => step !== "co
 export type StepsDone = Partial<Record<OnboardingStep, boolean>>;
 
 /**
- * A step has its setting, or a person went on from it. Going on from any step passes Import too: the steps' line and an
- * address kept from an older build open a later one first.
+ * A step has its setting, or a person went on from it. Going on from any step passes Import too: the steps' line opens a
+ * later one first.
  */
 const settled = (step: OnboardingStep, done: StepsDone, passed: ReadonlySet<Step>) => !!done[step] || (step === "import" ? passed.size > 0 : passed.has(step));
 

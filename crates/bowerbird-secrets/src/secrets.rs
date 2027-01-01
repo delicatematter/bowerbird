@@ -16,9 +16,6 @@ use crate::{LastUse, Plaintext, SecretName, SecretUse};
 pub const KEY_FILE: &str = "key";
 const KEY_BYTES: usize = 32;
 const EXTENSION: &str = "sealed";
-/// What an instance sealed with `age` left: never read (secrets.md).
-const AGE_KEY_FILE: &str = "key.txt";
-const AGE_EXTENSION: &str = "age";
 const TAG_LEN: usize = 16;
 
 #[derive(Debug, thiserror::Error)]
@@ -98,8 +95,6 @@ struct Inner {
     made_key: bool,
     /// Files in the folder that are not Secrets.
     skipped: Vec<PathBuf>,
-    /// Files an instance sealed with `age` left, which are not read.
-    age_files: usize,
     last_uses: Mutex<HashMap<SecretName, LastUse>>,
     /// Unix seconds now.
     clock: fn() -> i64,
@@ -158,14 +153,12 @@ impl Secrets {
                 found: bytes.len(),
             }
         })?;
-        let age_files = found.age_files + usize::from(key_folder.join(AGE_KEY_FILE).exists());
         let inner = Inner {
             folder: folder.to_owned(),
             key_path,
             key,
             made_key,
             skipped: found.skipped,
-            age_files,
             last_uses: Mutex::default(),
             clock,
         };
@@ -190,13 +183,6 @@ impl Secrets {
         }
         for path in &self.0.skipped {
             tracing::warn!(path = %path.display(), "not a secret");
-        }
-        if self.0.age_files > 0 {
-            tracing::warn!(
-                files = self.0.age_files,
-                read = "docs/architecture/secrets.md#secrets-sealed-with-age",
-                "Secrets sealed with age: unread"
-            );
         }
     }
 
@@ -398,11 +384,10 @@ fn text(mut opened: Zeroizing<Vec<u8>>) -> Result<Plaintext, ()> {
     }
 }
 
-/// `<name>.sealed` in `folder`, by name; `.age` files counted; anything else is not read.
+/// `<name>.sealed` in `folder`, by name; anything else is not read.
 struct Found {
     sealed: BTreeMap<SecretName, PathBuf>,
     skipped: Vec<PathBuf>,
-    age_files: usize,
 }
 
 fn sealed_files(folder: &Path) -> Result<Found, SecretsError> {
@@ -413,7 +398,6 @@ fn sealed_files(folder: &Path) -> Result<Found, SecretsError> {
     let mut found = Found {
         sealed: BTreeMap::new(),
         skipped: Vec::new(),
-        age_files: 0,
     };
     for entry in fs::read_dir(folder).map_err(io)? {
         let path = entry.map_err(io)?.path();
@@ -421,10 +405,6 @@ fn sealed_files(folder: &Path) -> Result<Found, SecretsError> {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        if file_name.ends_with(&format!(".{AGE_EXTENSION}")) {
-            found.age_files += 1;
-            continue;
-        }
         let Some(stem) = file_name.strip_suffix(&format!(".{EXTENSION}")) else {
             found.skipped.push(path);
             continue;
@@ -438,8 +418,7 @@ fn sealed_files(folder: &Path) -> Result<Found, SecretsError> {
     Ok(found)
 }
 
-/// A new key at `key`, mode 600, when its folder is empty and writable. An old
-/// `key.txt` there does not count: its Secrets are not read.
+/// A new key at `key`, mode 600, when its folder is empty and writable.
 fn create_key(folder: &Path, key: &Path) -> Result<Zeroizing<Vec<u8>>, SecretsError> {
     let refused = |why| SecretsError::NoKeyFolder {
         key: key.to_owned(),
@@ -460,9 +439,7 @@ fn create_key(folder: &Path, key: &Path) -> Result<Zeroizing<Vec<u8>>, SecretsEr
     };
     // A fresh ext4 volume holds lost+found.
     let other = |entry: io::Result<fs::DirEntry>| {
-        entry.map_or(true, |entry| {
-            entry.file_name() != "lost+found" && entry.file_name() != AGE_KEY_FILE
-        })
+        entry.map_or(true, |entry| entry.file_name() != "lost+found")
     };
     if entries.any(other) {
         return Err(refused(NoKey::NotEmpty));
@@ -633,21 +610,6 @@ mod tests {
             matches!(error, SecretsError::KeyInvalid { found: 16, .. }),
             "{error}"
         );
-    }
-
-    /// Nothing is converted: the old files stay, unread, and a new key is made beside
-    /// them.
-    #[test]
-    fn files_sealed_with_age_are_counted_not_read() {
-        let at = folders();
-        fs::write(at.key.join(AGE_KEY_FILE), "AGE-SECRET-KEY-1").unwrap();
-        fs::write(at.secrets.join("a.age"), "age").unwrap();
-        fs::write(at.secrets.join("b.age"), "age").unwrap();
-        let secrets = Secrets::open(&at.key, &at.secrets).unwrap();
-        assert_eq!(secrets.0.age_files, 3);
-        assert!(secrets.0.made_key);
-        assert!(secrets.names().is_empty());
-        assert!(!secrets.is_set(&name("a")));
     }
 
     #[test]

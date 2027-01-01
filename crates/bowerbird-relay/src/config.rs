@@ -3,7 +3,6 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 
 use crate::names::UpstreamName;
 use bowerbird_upstream::metadata_types::build::Version;
@@ -98,11 +97,6 @@ pub struct UpstreamConfig {
     /// reports.
     pub key_file: PathBuf,
     pub attach: Attach,
-    /// This and the next two do nothing: the relay's paths and lifetimes are built in. A config
-    /// written for an older relay still starts.
-    pub paths: Option<IgnoredAny>,
-    pub lifetime_secs: Option<u64>,
-    pub max_stale_secs: Option<u64>,
     pub calls_per_second: f64,
     #[serde(default = "default_burst")]
     pub burst: u32,
@@ -252,9 +246,6 @@ const KEYS: &[&str] = &[
     "mode",
     "path",
     "pin_file",
-    "paths",
-    "lifetime_secs",
-    "max_stale_secs",
     "calls_per_second",
     "timeout_secs",
     "attribution",
@@ -311,13 +302,6 @@ mod tests {
     fn the_example_config_parses() {
         let config = Startup::from_toml(include_str!("../relay.example.toml")).unwrap();
         assert_eq!(config.upstreams.len(), 2, "both upstreams");
-    }
-
-    #[test]
-    fn a_config_for_an_older_relay_still_starts() {
-        let upstream = "[[upstream]]\nname = \"u\"\nbase = \"https://example.org\"\nkey_file = \"/k\"\nattach = { mode = \"bearer\" }\ncalls_per_second = 1.0\n";
-        let older = "paths = [{ prefix = \"/a/\", query = [\"b\"] }]\nlifetime_secs = 86400\nmax_stale_secs = 604800\n";
-        Startup::from_toml(&with(&format!("{upstream}{older}"))).unwrap();
     }
 
     /// The hosted config is a second file only because Cloudflare mounts nothing: its

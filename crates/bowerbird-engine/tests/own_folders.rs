@@ -257,10 +257,10 @@ async fn a_folder_is_left_by_a_failed_add_and_taken_again_by_the_next() {
     assert!(begun.exists(), "the client saves into it");
 }
 
-/// Added by a build that saved every Download in the download folder itself: found where the
+/// Saved in the download folder itself: found where the
 /// client says it is, placed from there, and that folder stays when it is removed.
 #[tokio::test]
-async fn a_download_an_older_build_added_is_placed_from_where_it_is() {
+async fn a_download_saved_elsewhere_is_placed_from_where_it_is() {
     let zip = zip_of(&[("setup.exe", b"MZ")]);
     for refused in [false, true] {
         let o = owned();

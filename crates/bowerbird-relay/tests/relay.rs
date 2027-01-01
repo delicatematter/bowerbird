@@ -320,8 +320,6 @@ async fn a_damaged_cache_directory_drops_the_bad_entries_and_starts() {
         u64::MAX
     );
     std::fs::write(entries.join("00000000000000aa"), format!("{header}\nbody")).unwrap();
-    let older = r#"{"key":"tmdb /movie/2 ","status":200,"content_type":null,"etag":null,"last_modified":null,"stored_at":0,"fresh_until":0,"size":4}"#;
-    std::fs::write(entries.join("00000000000000ff"), format!("{older}\nbody")).unwrap();
     std::fs::write(entries.join("00000000000000bb"), b"not a header\n").unwrap();
     std::fs::write(entries.join("00000000000000cc"), b"").unwrap();
     std::fs::write(entries.join("00000000000000dd.tmp"), b"{\"key\":").unwrap();
@@ -340,7 +338,6 @@ async fn a_damaged_cache_directory_drops_the_bad_entries_and_starts() {
         "00000000000000bb",
         "00000000000000cc",
         "00000000000000dd.tmp",
-        "00000000000000ff",
     ] {
         assert!(!entries.join(bad).exists(), "{bad} is dropped");
     }

@@ -12,8 +12,8 @@ base=/tmp/bowerbird-kept-state
 db=$base/state/bowerbird.db
 url=http://127.0.0.1:7988
 rm -rf "$base"
-mkdir -p "$base/cache"
-cp -R "$here/state" "$here/secrets" "$here/key" "$base/"
+mkdir -p "$base/cache" "$base/key"
+cp -R "$here/state" "$here/secrets" "$base/"
 # Today's builds refuse to start on the retired keys in these, and cannot read the Trackers' Secrets.
 rm -r "$base/state/settings.yaml" "$base/state/config/indexers"
 sqlite3 "$db" < "$here/store.sql"

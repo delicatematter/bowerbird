@@ -3,8 +3,8 @@
 //! stand-in TMDB and TheTVDB. A door in front of it keeps every request Bowerbird sent.
 //!
 //! The door stands in for two things the real relay cannot be made to do: an edge's page in
-//! front of it ([`TestRelay::behind`] with `BLOCKED`, `DOWN` or [`unreadable_at`]), and a relay
-//! from before `/about` ([`TestRelay::without_document`]).
+//! front of it ([`TestRelay::behind`] with `BLOCKED`, `DOWN` or [`unreadable_at`]), and no
+//! config document ([`TestRelay::without_document`]).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -378,7 +378,7 @@ impl TestRelay {
         *self.door.answers_after.lock().expect("wait") = Some(wait);
     }
 
-    /// `/about` is a 404, as from a relay with no such path.
+    /// `/about` is a 404.
     fn without_document(&self) {
         self.door.no_document.store(true, Ordering::SeqCst);
     }
@@ -1205,7 +1205,7 @@ async fn with_no_document_the_built_in_defaults_hold() {
     );
     assert_eq!(relay.seen().len(), 1, "then the file cache");
     let keys = tmdb_keys.lock().expect("keys").clone();
-    assert_eq!(keys, [RELAY_TMDB_KEY], "every path served, as before");
+    assert_eq!(keys, [RELAY_TMDB_KEY], "every path served");
 }
 
 #[tokio::test]
@@ -1228,7 +1228,7 @@ fn too_old(app_warnings: &Value) -> Vec<Value> {
 }
 
 /// The relay's operator raises its `min_version` past this Bowerbird, which still holds the
-/// document from before.
+/// document it read earlier.
 async fn raise_min_version(relay: &TestRelay) {
     relay.restart(|config| min_version(config, "999.0.0")).await;
 }

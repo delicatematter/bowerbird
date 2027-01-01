@@ -1,5 +1,5 @@
-//! A new install starts in Shadow, so nothing is downloaded before setup's last step. An install
-//! from before this keeps the Active it runs in.
+//! A new install starts in Shadow, so nothing is downloaded before setup's last step. One with
+//! no saved mode runs in Active.
 
 use bowerbird_core::Mode;
 use bowerbird_settings::SETTINGS_FILE;

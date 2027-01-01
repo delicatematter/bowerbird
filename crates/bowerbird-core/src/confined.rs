@@ -9,7 +9,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Component, Path, PathBuf};
 
 /// The owner reads and writes; no one else does either.
@@ -52,27 +52,15 @@ pub fn remove_dir_all(dir: &Path, path: &Path) -> io::Result<()> {
     }
 }
 
-/// Creates `path` empty, or empties it, readable and writable by its owner alone. On a mount
-/// that refuses a mode it has the one the mount gives.
+/// Creates `path` empty, readable and writable by its owner alone, or empties the one a crash
+/// left. On a mount that refuses a mode it has the one the mount gives.
 pub fn create_private(path: &Path) -> io::Result<File> {
-    create_private_with(path, File::set_permissions)
-}
-
-fn create_private_with(
-    path: &Path,
-    set_mode: impl Fn(&File, fs::Permissions) -> io::Result<()>,
-) -> io::Result<File> {
-    let file = OpenOptions::new()
+    OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(PRIVATE)
-        .open(path)?;
-    // `mode` holds only for a file it creates: a crash can leave one from an older build.
-    if let Err(error) = set_mode(&file, fs::Permissions::from_mode(PRIVATE)) {
-        tracing::debug!(path = %path.display(), %error, "setting a private file's mode");
-    }
-    Ok(file)
+        .open(path)
 }
 
 /// Renames `from` onto `to`, both inside `dir`, replacing a file at `to` atomically.
@@ -122,6 +110,8 @@ pub fn leads_outside(root: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::symlink;
+
+    use std::os::unix::fs::PermissionsExt as _;
 
     use super::*;
 
@@ -219,27 +209,15 @@ mod tests {
     }
 
     #[test]
-    fn a_private_file_is_its_owners_alone_even_over_an_open_one() {
+    fn a_private_file_is_its_owners_alone_and_starts_empty() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a");
-        fs::write(&path, b"longer than what follows").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        create_private(&path).unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"");
-        assert_eq!(
-            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
-
-    /// Settings are saved through it, so a start would fail.
-    #[test]
-    fn a_private_file_is_made_on_a_mount_that_refuses_modes() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a");
-        let refused = |_: &File, _| Err(io::ErrorKind::PermissionDenied.into());
-        let mut file = create_private_with(&path, refused).unwrap();
-        io::Write::write_all(&mut file, b"kept").unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"kept");
+        for left in ["", "longer than what follows"] {
+            let mut file = create_private(&path).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"", "{left}");
+            io::Write::write_all(&mut file, left.as_bytes()).unwrap();
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{left}");
+        }
     }
 }

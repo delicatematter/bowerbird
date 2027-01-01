@@ -14,7 +14,7 @@ use tokio::sync::{OnceCell, Semaphore};
 
 use crate::about;
 use crate::clock::{Clock, next_day_start, next_month_start};
-use crate::config::{Startup, UpstreamConfig};
+use crate::config::Startup;
 use crate::encoding::{Unpack, accepts_gzip, gunzip};
 use crate::limit::{Cap, Egress, retry_after_secs};
 use crate::log::Log;
@@ -229,14 +229,6 @@ impl Handler {
         if damaged {
             deps.log
                 .line("egress.json is damaged: the month's egress counts from zero");
-        }
-        let ignored = |u: &UpstreamConfig| {
-            u.paths.is_some() || u.lifetime_secs.is_some() || u.max_stale_secs.is_some()
-        };
-        if config.upstreams.iter().any(ignored) {
-            deps.log.line(
-                "config: paths, lifetime_secs and max_stale_secs do nothing now, remove them",
-            );
         }
         Ok(Self {
             metrics: Metrics::new(upstreams.keys().cloned()),
