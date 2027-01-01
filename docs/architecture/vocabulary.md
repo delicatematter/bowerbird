@@ -160,7 +160,7 @@ A title has at most one want, kept for the title's whole life: never deleted, ne
 | Step | Meaning |
 |---|---|
 | Ask | `title_create`, event `title.requested`: the first ask for a title makes its want. |
-| Widen | `want::widen`, `Scope::widened`: asking again makes the want's scope the union of the old and the asked, and reopens it. `title_set_pick` answers the episodes a pick added as `widened`. |
+| Widen | `want::widen_in`, `Scope::widened`: asking again makes the want's scope the union of the old and the asked, and reopens it. `title_set_pick` answers the episodes a pick added as `widened`. |
 | Matched | `Want::matched`: a metadata source confirmed the title and added its parts. A title with no id is never matched. |
 | Needs a match | `Title::needs_pick`: several of the source's titles fit, or only a near match its files contradict. A person settles it by naming an id. |
 | Near match | `Pick::Near`: the only result that agrees with a title's name, and only by a dropped suffix, an alias or a year off. |

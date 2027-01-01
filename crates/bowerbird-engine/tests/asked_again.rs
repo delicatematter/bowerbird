@@ -316,6 +316,47 @@ async fn asking_with_another_profile_keeps_a_done_want_done() {
     assert_eq!(better().await, 1, "below uhd");
 }
 
+/// A canceled film asked for again with a show's Scope: nothing else the call names is written,
+/// whether the film is in the Library or removed.
+#[tokio::test]
+async fn a_refused_ask_again_changes_nothing() {
+    let rig = idle();
+    let dune = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "hd"});
+    let added = rig.call("title_create", dune.clone()).await;
+    let title = json!({"title_id": added["title"]["id"]});
+    let mut asked = dune;
+    asked["scope"] = seasons(&[3]);
+    asked["profile_id"] = json!("uhd");
+    asked["tags"] = json!(["kids"]);
+    for (case, stop) in [("canceled", "title_cancel"), ("removed", "title_delete")] {
+        rig.call(stop, title.clone()).await;
+        let before = rig.call("title_read", title.clone()).await;
+        let logged = events(&rig).await;
+        let refused = rig.try_call("title_create", asked.clone()).await;
+        assert_eq!(refused.unwrap_err().kind, ErrorKind::Conflict, "{case}");
+        let after = rig.call("title_read", title.clone()).await;
+        assert_eq!(after, before, "{case}");
+        assert_eq!(events(&rig).await, logged, "{case}");
+    }
+}
+
+/// A removed show asked for again on another Profile, one season held and one missing: the held
+/// one is searched under that Profile too, which with no Tracker reads `not searched`.
+#[tokio::test]
+async fn a_removed_show_back_on_another_profile_is_searched_whole() {
+    let rig = idle();
+    let done = done_season_1(&rig).await;
+    let title = json!({"title_id": done["title"]["id"]});
+    rig.call("title_delete", title).await;
+
+    let asked = harbour_lights(seasons(&[1, 2]), "uhd");
+    let back = rig.call("title_create", asked).await;
+    assert_eq!(back["title"]["profile_id"], "uhd", "{back}");
+    let change = back["change"].as_str().unwrap();
+    assert!(change.contains("profile hd → uhd"), "{change}");
+    assert!(change.contains("not searched"), "{change}");
+}
+
 /// A film's one Want, canceled and asked again with the default Scope; its Title removed and
 /// brought back by asking. The id of a Want deleted when canceled, before Wants stayed, still finds
 /// its Title.

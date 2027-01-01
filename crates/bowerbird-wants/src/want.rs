@@ -578,7 +578,7 @@ fn bring_back(
 
 /// [`add`] in the caller's transaction, logging nothing: for a caller that logs one Event
 /// for many. Asks for `title_id` when given rather than the Title `input` names. A Title
-/// with a Want widens it, as [`widen`] does.
+/// with a Want widens it, as [`widen_in`] does.
 pub fn ask_in(
     transaction: &Connection,
     input: NewWant,
@@ -721,11 +721,14 @@ pub fn title_of_ids(
     find_title(connection, &named, None, SameBy::IdOnly)
 }
 
-/// What a repeated title_create names besides the Title's Profile and Scope.
+/// What a repeated title_create names besides the Title's Scope.
 #[derive(Debug, Clone)]
 pub struct AskAgain {
     pub kind: Kind,
     pub ids: ExternalIds,
+    /// Another Profile than the Title has. Only a removed Title takes it here, since its own may
+    /// be gone; the engine gives it to one in the Library ([`AskAgainOf`]).
+    pub profile_id: Option<ProfileId>,
     pub media_path_id: Option<MediaPathId>,
     /// Each `added` or `removed`.
     pub tags: Vec<(Tag, TagOrigin)>,
@@ -733,26 +736,31 @@ pub struct AskAgain {
 
 /// Gives the Want's Title what `again` names that differs, and logs one Event for each thing
 /// changed: back in the Library if removed, as [`ask_in`] does, with its files still
-/// on disk adopted; ids it lacked (an unmatched Want then tries a match again), a Kind, a
-/// Media path, Tags added or removed. Answers the Want and the change, none when
+/// on disk adopted, and on the Profile named; ids it lacked (an unmatched Want then tries a match
+/// again), a Kind, a Media path, Tags added or removed. Answers the Want and the change, none when
 /// nothing differed: then nothing is written or logged. A new Media path is refused while
-/// it is read-only. One back in the Library fires `title.requested`.
-pub fn ask_again(
-    connection: &mut Connection,
-    bus: &EventBus,
+/// it is read-only. One back in the Library fires `title.requested`. In the caller's transaction;
+/// publish the Events after commit.
+pub fn ask_again_in(
+    transaction: &Connection,
     id: &WantId,
     again: &AskAgain,
     unplaceable_of: &UnplaceableOf,
     adopt_kept_of: &AdoptKeptOf,
     by: &str,
-) -> Result<(Want, Option<String>), StoreError> {
-    let transaction = connection.transaction()?;
-    let want = read_want(&transaction, id)?;
-    let mut title = read_title(&transaction, &want.title_id)?;
-    let back = bring_back(&transaction, adopt_kept_of, &mut title)?;
+) -> Result<(Want, Option<String>, Vec<LoggedEvent>), StoreError> {
+    let want = read_want(transaction, id)?;
+    let mut title = read_title(transaction, &want.title_id)?;
+    let back = bring_back(transaction, adopt_kept_of, &mut title)?;
     if back {
         title.needs_pick = false;
     }
+    let reprofiled = again.profile_id.as_ref().filter(|_| back).map(|to| {
+        let from = title.profile_id.as_ref().map_or("none", ProfileId::as_str);
+        let change = format!("profile {from} → {to}");
+        title.profile_id = Some(to.clone());
+        change
+    });
     let mut rematched = Vec::new();
     if title.kind != again.kind {
         rematched.push(format!("kind {} → {}", title.kind, again.kind));
@@ -787,21 +795,20 @@ pub fn ask_again(
     }
     let tagged = tags_changed(&untagged, &title.title(), &BTreeSet::new());
     if !again.ids.is_empty() {
-        note_picked(&transaction, id, by)?;
+        note_picked(transaction, id, by)?;
     }
-    // A canceled Want is looked up once it is reopened ([`widen`]).
+    // A canceled Want is looked up once it is reopened ([`widen_in`]).
     if !want.scope().is_empty() {
-        ask_look_up(&transaction, id)?;
+        ask_look_up(transaction, id)?;
     }
     if !back && rematched.is_empty() && moved.is_none() && tagged.is_empty() {
-        let want = get(&transaction, id)?;
-        transaction.commit()?;
-        return Ok((want, None));
+        let want = get(transaction, id)?;
+        return Ok((want, None, Vec::new()));
     }
-    write_title(&transaction, &title)?;
-    let changed = get(&transaction, id)?;
+    write_title(transaction, &title)?;
+    let changed = get(transaction, id)?;
     if new_media_path.is_some() {
-        refuse_unplaceable(&transaction, unplaceable_of, &changed.title)?;
+        refuse_unplaceable(transaction, unplaceable_of, &changed.title)?;
     }
     let (by, title) = (Some(by.to_owned()), changed.title.clone());
     let mut said = Vec::new();
@@ -812,6 +819,14 @@ pub fn ask_again(
             by: by.clone(),
             title: title.clone(),
             change: "back in the library".into(),
+        });
+    }
+    if let Some(change) = reprofiled {
+        said.push(change.clone());
+        events.push(Event::TitleProfileUpdated {
+            by: by.clone(),
+            title: title.clone(),
+            change,
         });
     }
     if !rematched.is_empty() {
@@ -842,18 +857,16 @@ pub fn ask_again(
         });
     }
     let mut logged = (events.iter())
-        .map(|event| event_log::append(&transaction, event))
+        .map(|event| event_log::append(transaction, event))
         .collect::<Result<Vec<_>, _>>()?;
     let changed = if back {
-        let ran = automation::fire(&transaction, Trigger::TitleRequested, &want.title_id, None)?;
+        let ran = automation::fire(transaction, Trigger::TitleRequested, &want.title_id, None)?;
         logged.extend(ran);
-        get(&transaction, id)?
+        get(transaction, id)?
     } else {
         changed
     };
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok((changed, Some(said.join(" · "))))
+    Ok((changed, Some(said.join(" · ")), logged))
 }
 
 /// What a repeated title_create does that only the engine can: with a Profile, gives the Want
@@ -3659,25 +3672,6 @@ impl Rescoped {
     }
 }
 
-/// Sets the Want's Scope to the union of what it has and `asked`, which reopens it when done or
-/// canceled. Parts only leave `skipped`, except on a canceled Want ([`set_scope`]). A person or
-/// an agent asks, so a Title not matched yet is looked up at once.
-pub fn widen(
-    connection: &mut Connection,
-    bus: &EventBus,
-    id: &WantId,
-    asked: &Scope,
-    today: &str,
-    by: &str,
-) -> Result<Rescoped, StoreError> {
-    let transaction = connection.transaction()?;
-    let (rescoped, logged) = widen_in(&transaction, id, asked, today, Some(by))?;
-    ask_look_up(&transaction, id)?;
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok(rescoped)
-}
-
 /// Which way [`apply_scope`] may move a Part. [`set_scope`] takes `Both` on a canceled Want,
 /// whatever the caller passes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3686,8 +3680,10 @@ pub(crate) enum Moves {
     Unskip,
 }
 
-/// [`widen`] in the caller's transaction, asking for no look-up, answering what it did and the Events to publish
-/// after commit: none when the Want already had that Scope and no Part moved.
+/// Sets the Want's Scope to the union of what it has and `asked`, which reopens it when done or
+/// canceled. Parts only leave `skipped`, except on a canceled Want ([`set_scope`]). In the caller's
+/// transaction, asking for no look-up ([`ask_look_up`]). Answers what it did and the Events to
+/// publish after commit: none when the Want already had that Scope and no Part moved.
 pub fn widen_in(
     transaction: &Connection,
     id: &WantId,
@@ -3965,7 +3961,7 @@ fn rescope_parts(
 }
 
 /// Its Title, if not matched yet, is looked up at once.
-fn ask_look_up(connection: &Connection, id: &WantId) -> Result<(), StoreError> {
+pub(crate) fn ask_look_up(connection: &Connection, id: &WantId) -> Result<(), StoreError> {
     let mut want = read_want(connection, id)?;
     if !want.matched(&read_title(connection, &want.title_id)?) {
         want.look_up_asked = true;

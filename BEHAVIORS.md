@@ -548,10 +548,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Every profile has a bin on the tuner. For a profile in use the bin's dialog gives the save's own reason and deletes nothing. The tuner does the same for your default profile, though the save itself does not check that.
 
-  No film or show is left on a missing profile. A film or show given a profile while a save removes that profile is refused. One you removed and ask for again keeps its profile, or takes your default profile when its own is gone.
+  No film or show is left on a missing profile. A film or show given a profile while a save removes that profile is refused. One you removed and ask for again keeps its profile, or takes your default profile when its own is gone. When that ask is refused, it stays removed and nothing about it changes.
 
   A profile file that Bowerbird cannot accept at start is no profile until it is fixed. The tuner marks it Invalid or Not valid YAML beside its name. The line under it names the wrong field and gives the reason.
-  - Tests: `removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it`, `profile_list_serves_the_refusal_the_save_gives`; "a profile offers Remove only where it works" (`ui/scripts/tuner.test.ts`); `title_create_lands_on_no_profile_removed_after_its_check`; `a_removed_title_asked_for_again_is_on_a_profile_that_exists`
+  - Tests: `removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it`, `profile_list_serves_the_refusal_the_save_gives`; "a profile offers Remove only where it works" (`ui/scripts/tuner.test.ts`); `title_create_lands_on_no_profile_removed_after_its_check`; `a_removed_title_asked_for_again_is_on_a_profile_that_exists`; `a_refused_ask_again_changes_nothing`, `a_removed_show_back_on_another_profile_is_searched_whole`
 - **2.18** Settings > Tuner is where you set the profiles, the points and each tracker's points. Its head shows how many films and shows in Fitting would get another pick (2.19), then Preview (2.20). The page has these parts, in this order:
   - Scoring: each kind of points (4.3) and the two upgrade thresholds (2.3).
   - Tracker Priority: each tracker's points for films and for shows. Languages stands beside it, with each language and its points.

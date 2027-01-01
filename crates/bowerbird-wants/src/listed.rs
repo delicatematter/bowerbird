@@ -514,10 +514,11 @@ mod tests {
         let again = want::AskAgain {
             kind: Kind::Film,
             ids: film("Salt", 1).ids,
+            profile_id: None,
             media_path_id: None,
             tags: Vec::new(),
         };
-        want::ask_again(c, &bus, &held, &again, &places, &adopts, "a").unwrap();
+        want::ask_again_in(c, &held, &again, &places, &adopts, "a").unwrap();
         assert_eq!(told(c), 4, "asked for again");
 
         tell(c, "title.requested", "fn run(event) { oops() }");
