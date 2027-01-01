@@ -42,7 +42,7 @@ async fn reads(quality: &str, gb: u64, mark: &str) -> (Value, Value, bool) {
     std::fs::write(&on_disk, b"").unwrap();
     let release_name = format!("Arrow.Lake.2019.{quality}-GROUP");
     let (resolution, _) = quality.split_once('.').unwrap();
-    let quality = json!({ "source": "web_dl", "resolution": resolution }).to_string();
+    let quality = json!({ "source": "web_dl", "resolution": resolution, "three_d": false, "interlaced": false }).to_string();
     let (id, dropped) = (title_id.clone(), mark == "dropped");
     rig.store
         .call(move |c| {

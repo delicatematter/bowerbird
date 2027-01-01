@@ -145,7 +145,7 @@ impl Page {
                     .unwrap();
                 want::set_part_state(c, &part.id, PartState::Available)?;
                 let path = path.strip_prefix("shows/").unwrap();
-                common::hold(c, &part.id, "shows", path, 40, r#"{"resolution":"1080p"}"#)?;
+                common::hold(c, &part.id, "shows", path, 40, r#"{"resolution":"1080p","three_d":false,"interlaced":false}"#)?;
                 // Cleanup lists by it: from the clock, a second that turns between two files
                 // would put season 1 above its show.
                 c.execute(

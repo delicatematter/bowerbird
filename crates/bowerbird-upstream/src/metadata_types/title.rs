@@ -41,8 +41,7 @@ struct GivenIds {
     tvdb_id: Option<u64>,
 }
 
-/// Each id is read to its one stored form or left out, whatever a remote service sent or an
-/// older build stored: a later use can put one in a path. Not `serde(from)`, which would put
+/// Each id is read to its one stored form or left out, whatever a remote service sent: a later use can put one in a path. Not `serde(from)`, which would put
 /// [`GivenIds`] in the schema.
 impl<'de> Deserialize<'de> for ExternalIds {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

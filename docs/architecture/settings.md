@@ -95,7 +95,7 @@ A start builds each crate's section from the file and the defaults. A save does 
 **Because:** a person who learned one switch knows them all.
 
 ### A renamed key has no alias
-**Chose:** a key has one name. A release that renames one gives the file a patch whose `migrate` moves the value ([config.md](config.md#a-release-changes-a-file-by-a-patch)). Stored records are read by `was` in `text_enum!` and `#[serde(alias)]`.
+**Chose:** a key has one name. A release that renames one gives the file a patch whose `migrate` moves the value ([config.md](config.md#a-release-changes-a-file-by-a-patch)).
 **Over:** aliases in config; a table of old names.
 **Because:** an alias is a second name everyone must know forever. A `migrate` keeps the values a person set.
 

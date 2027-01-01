@@ -51,7 +51,7 @@ async fn title_read_counts_held_files_a_better_release_would_replace() {
                 (&parts[3], "web_dl", "480p"),
             ] {
                 let quality = format!(
-                    r#"{{"source":"{source}","resolution":"{resolution}","modifier":null}}"#
+                    r#"{{"source":"{source}","resolution":"{resolution}","modifier":null,"three_d":false,"interlaced":false}}"#
                 );
                 let path = format!("Ferrowind/{}.mkv", part.id);
                 common::hold(c, &part.id, "films", &path, 4, &quality)?;
@@ -184,7 +184,7 @@ async fn with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_
         .store
         .call(move |c| {
             let part = &want::parts(c, &title_id)?[0];
-            let quality = r#"{"source":"web_dl","resolution":"480p","modifier":null}"#;
+            let quality = r#"{"source":"web_dl","resolution":"480p","modifier":null,"three_d":false,"interlaced":false}"#;
             common::hold(c, &part.id, "films", "Ferrowind/e1.mkv", 4, quality)?;
             Ok(())
         })

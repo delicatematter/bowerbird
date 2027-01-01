@@ -199,7 +199,6 @@ mod tests {
         area: "test",
         sql: "CREATE TABLE IF NOT EXISTS thing (id TEXT PRIMARY KEY) STRICT;
               CREATE TABLE IF NOT EXISTS other (id TEXT PRIMARY KEY) STRICT;",
-        at_open: None,
     };
 
     fn opened(dir: &TempDir) -> Store {

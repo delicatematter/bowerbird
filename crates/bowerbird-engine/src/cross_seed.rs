@@ -67,10 +67,8 @@ pub(crate) struct CrossSeedCandidate {
     /// Its link holds Secret markers, never a key.
     pub release: Release,
     /// Unix seconds: its Tracker did not answer or the client did not add it, so not before then.
-    #[serde(default)]
     pub not_before: i64,
     /// Seconds of that wait. The next is twice as long, up to a day.
-    #[serde(default)]
     pub waits: i64,
     /// Only a setting of the client's kept it out ([`DownloadClient::refuses_partial`]): looked at
     /// again once that is changed.
@@ -287,8 +285,8 @@ fn waiting(connection: &Connection) -> Result<Vec<Next>, StoreError> {
     Ok(next)
 }
 
-/// The placed Jobs whose own Download still seeds, but those from before cross-seeding and those
-/// of removed Titles.
+/// The placed Jobs whose own Download still seeds, but those that chose no cross-seeds and
+/// those of removed Titles.
 fn placed(connection: &Connection) -> Result<Vec<JobRecord>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, body FROM job WHERE json_extract(body, '$.client_download_id') IS NOT NULL

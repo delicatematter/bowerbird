@@ -181,7 +181,7 @@ impl Lib {
                     &media_path,
                     &path,
                     bytes,
-                    r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
+                    r#"{"source":"web_dl","resolution":"720p","modifier":null,"three_d":false,"interlaced":false}"#,
                 )
             })
             .await
@@ -2495,13 +2495,12 @@ async fn a_second_copy_a_person_names_is_listed_and_survives_the_upgrade() {
     }
 }
 
-/// A second copy an older build recorded beside the held file: a scan takes it off the film and
-/// lists it, and an upgrade before any scan deletes only the film's first file and takes its
-/// folder.
+/// A second copy recorded beside the held file: an upgrade deletes only the film's first file and
+/// takes its folder.
 #[tokio::test]
-async fn a_second_copy_recorded_by_an_older_build_is_never_deleted_by_an_upgrade() {
-    for (scan_first, by_hand) in [(true, true), (false, true), (false, false)] {
-        let case = format!("scan_first {scan_first}, by_hand {by_hand}");
+async fn a_second_copy_recorded_is_never_deleted_by_an_upgrade() {
+    for by_hand in [true, false] {
+        let case = format!("by_hand {by_hand}");
         let lib = films();
         let (title, part) = lib.dune_at(OLD_PATH).await;
         let copy = "Dune.mkv";
@@ -2520,10 +2519,6 @@ async fn a_second_copy_recorded_by_an_older_build_is_never_deleted_by_an_upgrade
             })
             .await
             .unwrap();
-        if scan_first {
-            assert_eq!(extras(&lib.scan().await), [copy], "{case}");
-            assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")], "{case}");
-        }
 
         let (job, steps) = lib.upgrade_dune(&title).await;
         assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");

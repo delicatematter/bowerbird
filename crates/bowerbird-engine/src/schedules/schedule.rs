@@ -162,7 +162,6 @@ pub struct ScheduleRun {
     pub cause: Option<RunCause>,
     /// RFC 3339, UTC: when the first tracker's spent daily quota that kept it waiting resets;
     /// absent when none did. Waiting is no failure.
-    #[serde(default)]
     pub quota_resets_at: Option<String>,
 }
 
@@ -180,7 +179,6 @@ struct ScheduleRecord {
     #[serde(with = "date::stored_option")]
     next_run_at: Option<i64>,
     /// The last run said it waits until `next_run_at`: nothing moves that but a run.
-    #[serde(default)]
     promised: bool,
 }
 
@@ -935,20 +933,11 @@ fn read_schedule(c: &Connection, id: &ScheduleId) -> Result<Option<ScheduleRecor
     record::get(c, "schedule", "id", id.as_str())
 }
 
-/// By the parsed name: a Store keeps the word an older build stored.
 fn read_schedule_named(
     c: &Connection,
     name: ScheduleName,
 ) -> Result<Option<ScheduleRecord>, StoreError> {
-    let mut rows = c.prepare("SELECT id, name, body FROM schedule")?;
-    let mut rows = rows.query([])?;
-    while let Some(row) = rows.next()? {
-        if row.get::<_, String>(1)?.parse() == Ok(name) {
-            let (id, body): (String, String) = (row.get(0)?, row.get(2)?);
-            return record::decode("schedule", &id, &body).map(Some);
-        }
-    }
-    Ok(None)
+    record::get(c, "schedule", "name", name.as_str())
 }
 
 /// Whether `name` runs by itself, and how often: its default, and what a person set.

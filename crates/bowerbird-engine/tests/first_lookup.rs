@@ -68,7 +68,7 @@ impl Lookups {
                     let (id, _) = found.unwrap();
                     let part = want::film_part(c, &id)?;
                     let path = format!("{name} (2019)/{name}.mkv");
-                    let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+                    let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#;
                     crate::common::hold(c, &part, "films", &path, 4, quality)?;
                     return Ok(id);
                 }

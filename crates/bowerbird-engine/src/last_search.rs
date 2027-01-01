@@ -166,8 +166,8 @@ fn no_link() -> DownloadLink {
     DownloadLink::marked("", &Access::default())
 }
 
-/// The Title's rows, newest first. One another build wrote that does not read, or of the
-/// Title's match before, is no search.
+/// The Title's rows, newest first. One that does not read, or of the Title's match
+/// before, is no search.
 pub(crate) fn of_title(
     connection: &Connection,
     title_id: &TitleId,

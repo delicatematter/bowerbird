@@ -12,7 +12,7 @@ use bowerbird_core::title::name_and_year;
 use bowerbird_core::want::SearchWait;
 use bowerbird_core::{
     CallContext, Caller, ComparisonReason, ErrorKind, Operation, OperationError, PartState,
-    Release, SearchTerms, TokenScope, ToolClass, Word, date,
+    Release, SearchTerms, TokenScope, ToolClass, date,
 };
 use bowerbird_profiles::CompiledProfile;
 use bowerbird_wants::want;
@@ -42,24 +42,18 @@ struct LibrarySearchRecord {
     /// The last one's time, RFC 3339, UTC.
     changed_at: String,
     /// Set while it searches, or waits for Apply.
-    #[serde(default)]
     started_at: Option<String>,
 }
 
 /// A row of `library_search_title`.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct TitleSearched {
-    #[serde(default)]
     done: bool,
-    #[serde(default)]
     not_searched: Option<String>,
-    /// The searches of the Trackers that failed; none in a row an older build wrote.
-    #[serde(default)]
+    /// The searches of the Trackers that failed.
     failed: Vec<SearchTerms>,
-    #[serde(default)]
     found: Vec<Found>,
     /// Unix seconds: the oldest answer `found` was judged from.
-    #[serde(default)]
     answered_at: i64,
 }
 
@@ -68,7 +62,7 @@ struct TitleSearched {
 struct Found {
     group: Vec<PartId>,
     parts: Option<String>,
-    reason: Option<Word<ComparisonReason>>,
+    reason: Option<ComparisonReason>,
     held: Option<RankedRelease>,
     release: RankedRelease,
 }
@@ -130,7 +124,7 @@ pub struct FoundRelease {
     /// `S03E07–E09`; null for a film.
     pub parts: Option<String>,
     /// Why it betters the held file; null for what is missing.
-    pub reason: Option<Word<ComparisonReason>>,
+    pub reason: Option<ComparisonReason>,
     /// Null for what is missing.
     pub held: Option<RankedRelease>,
     pub release: RankedRelease,
@@ -759,7 +753,7 @@ impl Engine {
                 found.push(Found {
                     group,
                     parts: parts_label(&subject, &pick.held),
-                    reason: against.map(|against| against.reason.clone()),
+                    reason: against.map(|against| against.reason),
                     held,
                     release: ranked_row(&pick, &profile, &subject, true, false),
                 });

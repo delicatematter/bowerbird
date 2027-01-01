@@ -182,8 +182,6 @@ text_enum! {
         Create = "create",
         Update = "update",
         Delete = "delete",
-        /// Stored by older builds: a delete of a Profile saved over a built-in one.
-        Reset = "reset",
     }
 }
 
@@ -220,11 +218,10 @@ pub struct ConfigChange {
     /// What a deleted item was called, where its kind has a `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create,
-    /// delete or reset. `None` in older events, on a first save over a built-in item. Kept beside `values` so events logged by an older build still read.
+    /// `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create or
+    /// delete.
     pub changed: Option<Vec<String>>,
-    /// `changed` with each field's value before and after. Empty in events logged by an older build.
-    #[serde(default)]
+    /// `changed` with each field's value before and after.
     pub values: Vec<ChangedValue>,
 }
 

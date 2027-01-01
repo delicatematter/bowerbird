@@ -11,7 +11,7 @@ use crate::parsed_release::{Hdr, HdrFrom, Resolution, Source};
 use crate::plugin::{AudioTrack, Container};
 use crate::points::Score;
 use crate::size::{Percent, Rate};
-use crate::{Word, text_enum};
+use crate::text_enum;
 
 text_enum! {
     /// Why a release betters, or does not better, the file it would replace (BEHAVIORS 2.3).
@@ -26,19 +26,11 @@ text_enum! {
         LevelDown = "level_down",
         /// The Release's language is not on `engine.languages`.
         LanguageUnlisted = "language_unlisted",
-        /// Removed: the language is the score's `language_place` row.
-        /// Older events still read.
-        LanguageUp = "language_up",
-        /// Removed, as `LanguageUp`.
-        LanguageDown = "language_down",
         /// The score is higher than the file's by at least `scoring`'s upgrade threshold for the
         /// Title's Kind.
         ScoreUp = "score_up",
         /// The score is not higher than the file's by `scoring`'s upgrade threshold.
         ScoreShort = "score_short",
-        /// The Want was done and the language not better. Removed: a done Want replaces by
-        /// points alone. Older events still read.
-        Done = "done",
         /// The Release is the file held, from whichever Tracker.
         SameFile = "same_file",
         /// The Release looks like the file held, and its file list is not read yet.
@@ -48,7 +40,7 @@ text_enum! {
         /// A person picked the file's Release.
         Picked = "picked",
         /// The Title is Locked.
-        Locked = "locked" (was "never_upgrade"),
+        Locked = "locked",
     }
 }
 
@@ -59,9 +51,6 @@ text_enum! {
         Only = "only",
         /// A better Level of the Profile.
         Level = "level",
-        /// Earlier on `engine.languages`, removed: the language is the score's
-        /// `language_place` row, and older events still read.
-        Language = "language",
         /// A higher score.
         Score = "score",
         /// Larger, at an equal score.
@@ -70,9 +59,6 @@ text_enum! {
         Revision = "revision",
         /// More seeders, by order of magnitude.
         Seeders = "seeders",
-        /// From the Tracker with the lower `searching.priority`, removed: no ranking
-        /// gives it, and older events still read.
-        Indexer = "indexer",
         /// Equal on every rung: the lower Release id, so the same Releases give the same pick.
         Tie = "tie",
     }
@@ -99,7 +85,6 @@ impl ComparisonReason {
                 | Self::HeldNoLevel
                 | Self::HeldIncomplete
                 | Self::LevelUp
-                | Self::LanguageUp
                 | Self::ScoreUp
         )
     }
@@ -108,12 +93,10 @@ impl ComparisonReason {
     pub fn decided(self) -> Option<Fact> {
         match self {
             Self::HeldPreRelease => Some(Fact::Source),
-            Self::HeldNoLevel
-            | Self::HeldIncomplete
-            | Self::LevelUp
-            | Self::LevelDown
-            | Self::Done => Some(Fact::Level),
-            Self::LanguageUnlisted | Self::LanguageUp | Self::LanguageDown => Some(Fact::Language),
+            Self::HeldNoLevel | Self::HeldIncomplete | Self::LevelUp | Self::LevelDown => {
+                Some(Fact::Level)
+            }
+            Self::LanguageUnlisted => Some(Fact::Language),
             Self::ScoreUp | Self::ScoreShort => Some(Fact::Score),
             Self::SameFile
             | Self::MaybeSameFile
@@ -165,7 +148,6 @@ pub struct Facts {
     pub bytes_per_hour_up_to: Option<u64>,
     pub language: Language,
     /// Its name states another language too.
-    #[serde(default)]
     pub beside_another: bool,
     /// Absent when not known: an adopted file's, and `release_explain`'s.
     #[serde(default)]
@@ -192,11 +174,10 @@ pub struct Target {
 }
 
 /// A release held against a file it would replace.
-#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Comparison {
     /// Set through `new` or `with_reason` only, which keep `better` and `decided` in step.
-    // A retired one keeps the `better` and `decided` its build stored.
-    pub reason: Word<ComparisonReason>,
+    pub reason: ComparisonReason,
     pub better: bool,
     /// The row that decided; absent for `same_file`, `maybe_same_file`, `file_shared`, `picked` and `locked`.
     pub decided: Option<Fact>,
@@ -206,7 +187,7 @@ pub struct Comparison {
     #[serde(default)]
     pub parts: Option<String>,
     /// The score increase `score_up` and `score_short` were judged by; absent on other
-    /// reasons and on one an older build stored.
+    /// reasons.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_increase: Option<i64>,
 }
@@ -214,7 +195,7 @@ pub struct Comparison {
 impl Comparison {
     pub fn new(reason: ComparisonReason, held: Facts, release: Facts) -> Self {
         Self {
-            reason: Word::Known(reason),
+            reason,
             better: false,
             decided: None,
             held,
@@ -228,7 +209,7 @@ impl Comparison {
     /// The one way to set `reason`: `better` and `decided` follow from it.
     pub fn with_reason(self, reason: ComparisonReason) -> Self {
         Self {
-            reason: Word::Known(reason),
+            reason,
             better: reason.better(),
             decided: reason.decided(),
             min_increase: (self.min_increase).filter(|_| {
@@ -260,48 +241,6 @@ impl Comparison {
                 (Ok(s), Ok(first), Ok(last)) => s == season && (first..=last).contains(&number),
                 _ => false,
             }
-        })
-    }
-}
-
-/// A comparison as stored: one an older build wrote holds the held side's target beside the
-/// facts.
-#[derive(Deserialize)]
-struct Stored {
-    reason: Word<ComparisonReason>,
-    better: bool,
-    decided: Option<Fact>,
-    held: Facts,
-    release: Facts,
-    #[serde(default)]
-    target: Option<Target>,
-    #[serde(default)]
-    parts: Option<String>,
-    #[serde(default)]
-    min_increase: Option<i64>,
-}
-
-impl<'de> Deserialize<'de> for Comparison {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let Stored {
-            reason,
-            better,
-            decided,
-            mut held,
-            release,
-            target,
-            parts,
-            min_increase,
-        } = Stored::deserialize(deserializer)?;
-        held.target = held.target.or(target);
-        Ok(Self {
-            reason,
-            better,
-            decided,
-            held,
-            release,
-            parts,
-            min_increase,
         })
     }
 }
@@ -408,15 +347,6 @@ pub fn episode_span(season: u32, first: u32, last: u32) -> String {
 mod tests {
     use super::*;
 
-    /// A decision an older build stored as `never_upgrade` reads Locked and is served
-    /// as `locked`.
-    #[test]
-    fn an_old_stored_reason_reads_locked() {
-        let read: ComparisonReason = serde_json::from_str(r#""never_upgrade""#).unwrap();
-        assert_eq!(read, ComparisonReason::Locked);
-        assert_eq!(serde_json::to_string(&read).unwrap(), r#""locked""#);
-    }
-
     #[test]
     fn a_comparison_covers_the_episodes_its_runs_name() {
         let label = episode_runs(vec![(3, 11), (3, 7), (3, 8), (3, 9), (10, 100)]);
@@ -451,31 +381,5 @@ mod tests {
             .collect();
         assert_eq!(covered, [(3, 7), (3, 9), (3, 11), (10, 100)]);
         assert!(!pack.covers(None, None));
-    }
-
-    /// A comparison an older build stored with one target beside the facts reads it as
-    /// the held side's; the Release side's reads none.
-    #[test]
-    fn a_comparison_stored_with_one_target_reads_it_as_the_held_sides() {
-        let side = serde_json::json!({
-            "level": 2, "resolution": "1080p", "source": "web_dl", "hdr": "sdr",
-            "bytes_per_hour": 4_500_000_000_u64, "language": "original", "tracker": null,
-        });
-        let stored = serde_json::json!({
-            "reason": "level_up", "better": true, "decided": "level",
-            "held": side, "release": side,
-            "target": { "rate": "3GB/h", "tolerance": "20%" },
-            "parts": "S01E01",
-        });
-        let read: Comparison = serde_json::from_value(stored).unwrap();
-        let held = read
-            .held
-            .target
-            .map(|t| (t.rate.to_string(), t.tolerance.to_string()));
-        assert_eq!(held, Some(("3GB/h".into(), "20%".into())));
-        assert_eq!(read.release.target, None);
-        let served = serde_json::to_value(&read).unwrap();
-        assert!(served.get("target").is_none(), "{served}");
-        assert_eq!(served["held"]["target"]["rate"], "3GB/h");
     }
 }

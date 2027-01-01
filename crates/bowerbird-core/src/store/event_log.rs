@@ -37,13 +37,12 @@ pub fn append(connection: &Connection, event: &Event) -> Result<LoggedEvent, Sto
 }
 
 /// Drops [`DESCRIBED`] from each Title the payload holds, wherever an Event kind keeps one:
-/// [`TITLE_ID`]'s paths and `warning.titles`. True when any field went.
-fn forget_described(payload: &mut Value) -> bool {
-    let mut forgot = false;
-    let mut forget = |title: Option<&mut Value>| {
+/// [`TITLE_ID`]'s paths and `warning.titles`.
+fn forget_described(payload: &mut Value) {
+    let forget = |title: Option<&mut Value>| {
         if let Some(Value::Object(fields)) = title {
             for field in DESCRIBED {
-                forgot |= fields.remove(field).is_some();
+                fields.remove(field);
             }
         }
     };
@@ -55,72 +54,6 @@ fn forget_described(payload: &mut Value) -> bool {
             forget(Some(title));
         }
     }
-    forgot
-}
-
-/// Rewrites without their Titles' [`DESCRIBED`] fields up to `limit` Events after `seq`
-/// logged before `before` (Unix seconds): those logged by an older build hold them. Answers how
-/// [`Forgot`].
-///
-/// The log refuses updates, so each row goes and comes back with its id, `seq` and time: a
-/// Sink's cursor and a Live stream's `after` still find it.
-pub fn forget_described_before(
-    connection: &mut Connection,
-    before: i64,
-    seq: i64,
-    limit: u32,
-) -> Result<Forgot, StoreError> {
-    // A cheap filter; `forget_described` decides.
-    let holds = DESCRIBED.map(|field| format!("payload LIKE '%\"{field}\":%'"));
-    let transaction = connection.transaction()?;
-    let rows: Vec<(i64, String, String, String, String)> = transaction
-        .prepare(&format!(
-            "SELECT seq, id, happened_at, name, payload FROM event
-             WHERE seq > ?1 AND happened_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?2, 'unixepoch')
-               AND ({})
-             ORDER BY seq LIMIT ?3",
-            holds.join(" OR ")
-        ))?
-        .query_map((seq, before, limit), |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
-        })?
-        .collect::<Result<_, _>>()?;
-    let mut rewritten = 0;
-    for (seq, id, happened_at, name, payload) in &rows {
-        // One that does not decode is skipped by every reader already.
-        let Ok(mut payload) = serde_json::from_str::<Value>(payload) else {
-            continue;
-        };
-        if !forget_described(&mut payload) {
-            continue;
-        }
-        transaction.execute("DELETE FROM event WHERE seq = ?1", [seq])?;
-        transaction.execute(
-            "INSERT INTO event (id, seq, happened_at, name, payload) VALUES (?1, ?2, ?3, ?4, ?5)",
-            (id, seq, happened_at, name, payload.to_string()),
-        )?;
-        rewritten += 1;
-    }
-    transaction.commit()?;
-    let more = rows.len() == limit as usize;
-    Ok(Forgot {
-        rewritten,
-        next_seq: rows.last().filter(|_| more).map(|row| row.0),
-    })
-}
-
-/// What one [`forget_described_before`] batch did.
-#[derive(Debug)]
-pub struct Forgot {
-    pub rewritten: u64,
-    /// The last `seq` read, while there may be more.
-    pub next_seq: Option<i64>,
 }
 
 /// The Title an Event is about, wherever its kind keeps it. `event_title` in tables.sql
@@ -128,9 +61,6 @@ pub struct Forgot {
 /// `titleIdOf` in Activity.tsx and [`forget_described`] read the same three paths.
 const TITLE_ID: &str = "coalesce(json_extract(payload, '$.title.id'), \
     json_extract(payload, '$.want.title.id'), json_extract(payload, '$.warning.title.id'))";
-
-/// The Events a list shows: a name without a dot is an older build's, which no Event has now.
-const SHOWN: &str = "instr(name, '.') > 0";
 
 #[derive(Debug, Clone, Default)]
 pub struct Recent {
@@ -152,7 +82,7 @@ pub struct Recent {
 /// log does not hold (pruned, or never logged) is `NotFound`; a Sink's [`after`] only
 /// resumes.
 pub fn recent(connection: &Connection, query: &Recent) -> Result<Page<LoggedEvent>, StoreError> {
-    let mut filter = format!(" FROM event WHERE {SHOWN}");
+    let mut filter = String::from(" FROM event WHERE true");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
     if !query.names.is_empty() {
         let marks = vec!["?"; query.names.len()].join(", ");
@@ -208,11 +138,8 @@ pub fn recent(connection: &Connection, query: &Recent) -> Result<Page<LoggedEven
 
 /// When the oldest Event [`recent`] can list was logged; `None` while there is none.
 pub fn oldest_at(connection: &Connection) -> Result<Option<String>, StoreError> {
-    let oldest = connection.query_row(
-        &format!("SELECT min(happened_at) FROM event WHERE {SHOWN}"),
-        [],
-        |row| row.get(0),
-    )?;
+    let oldest =
+        connection.query_row("SELECT min(happened_at) FROM event", [], |row| row.get(0))?;
     Ok(oldest)
 }
 
@@ -273,7 +200,7 @@ pub fn config_updated_by(
 }
 
 /// Each item of Config `kind` by id, from the newest `config.updated` Event that changed it.
-/// An item whose newest change deleted or reset it is left out, as is one whose Event Retention
+/// An item whose newest change deleted it is left out, as is one whose Event Retention
 /// pruned.
 pub fn config_saved(
     connection: &Connection,
@@ -304,7 +231,7 @@ pub fn config_saved(
             ConfigAction::Create | ConfigAction::Update => {
                 saved.insert(id, by);
             }
-            ConfigAction::Delete | ConfigAction::Reset => {}
+            ConfigAction::Delete => {}
         }
     }
     Ok(saved)
@@ -432,35 +359,6 @@ mod tests {
             (vec![&later.id], None),
             "a reader following `after` reads past a page of them"
         );
-    }
-
-    /// Counted, they would leave the Events tab asking for a next page that never comes.
-    #[test]
-    fn an_older_builds_names_are_neither_read_nor_counted() {
-        let connection = Connection::open_in_memory().unwrap();
-        connection
-            .execute_batch(include_str!("tables.sql"))
-            .unwrap();
-        connection
-            .execute(
-                "INSERT INTO event (id, seq, happened_at, name, payload)
-                 VALUES (?1, 1, '2026-12-01T00:00:00Z', 'want_added', '{\"name\":\"want_added\"}')",
-                [EventId::generate()],
-            )
-            .unwrap();
-        assert_eq!(oldest_at(&connection).unwrap(), None);
-        let new = append(&connection, &skipped("user_a")).unwrap();
-        let query = Recent {
-            limit: 1,
-            ..Recent::default()
-        };
-        let page = recent(&connection, &query).unwrap();
-        let ids: Vec<&EventId> = page.items.iter().map(|logged| &logged.id).collect();
-        assert_eq!(
-            (ids, page.total, page.next_offset),
-            (vec![&new.id], 1, None)
-        );
-        assert_eq!(oldest_at(&connection).unwrap(), Some(new.happened_at));
     }
 
     #[test]
@@ -695,8 +593,6 @@ mod tests {
         for (id, action) in [
             ("created", ConfigAction::Create),
             ("updated", ConfigAction::Update),
-            ("reset", ConfigAction::Update),
-            ("reset", ConfigAction::Reset),
             ("deleted", ConfigAction::Create),
             ("deleted", ConfigAction::Delete),
         ] {

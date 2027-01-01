@@ -114,7 +114,14 @@ async fn gap() -> Gap {
             let parts = want::parts(c, &id)?;
             let s01e01 = parts[0].id.clone();
             want::set_part_state(c, &s01e01, PartState::Available)?;
-            common::hold(c, &s01e01, "films", HELD, 17, r#"{"resolution":"720p"}"#)?;
+            common::hold(
+                c,
+                &s01e01,
+                "films",
+                HELD,
+                17,
+                r#"{"resolution":"720p","three_d":false,"interlaced":false}"#,
+            )?;
             Ok(parts[1].id.clone())
         })
         .await

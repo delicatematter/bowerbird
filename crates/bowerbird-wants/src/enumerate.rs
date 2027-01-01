@@ -425,19 +425,6 @@ mod tests {
         });
     }
 
-    /// A row an older build wrote says nothing of what was not played.
-    #[test]
-    fn plays_of_an_older_build_are_not_known() {
-        with(|c| {
-            let id = held_show(c);
-            let row = (id.as_str(), r#"{"at": "2025-01-01T00:00:00Z", "parts": 2}"#);
-            c.execute("INSERT INTO watched (title_id, body) VALUES (?1, ?2)", row)
-                .unwrap();
-            let held = title_facts(c, &id).held;
-            assert_eq!((held.episodes_played, held.days_since_played), (None, None));
-        });
-    }
-
     #[test]
     fn each_trigger_marks_its_own() {
         with(|c| {

@@ -81,7 +81,16 @@ impl Lib {
     async fn hold(&self, part: &PartId, path: String) {
         let part = part.clone();
         self.store
-            .call(move |c| common::hold(c, &part, "films", &path, 4, r#"{"resolution":"720p"}"#))
+            .call(move |c| {
+                common::hold(
+                    c,
+                    &part,
+                    "films",
+                    &path,
+                    4,
+                    r#"{"resolution":"720p","three_d":false,"interlaced":false}"#,
+                )
+            })
             .await
             .unwrap();
     }

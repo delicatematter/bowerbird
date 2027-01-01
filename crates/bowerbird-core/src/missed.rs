@@ -67,18 +67,16 @@ pub struct Missed {
     /// Indexers that could not be searched, so `releases` may be short.
     pub unsearched: Vec<IndexerId>,
     /// The parts every release that held them held only as unsure: their page says Unsure.
-    #[serde(default)]
     pub unsure: Vec<PartId>,
     /// Why none was taken, in a few words: `3 found, outside the profile, 1 with no seeders`.
-    // Rewritten on every read, so older steps get it.
+    // Worked out on every read.
     #[serde(default, skip_deserializing)]
     pub lead: String,
     /// What each search asked and how many releases it brought, so an empty site reads
     /// apart from a query it does not understand.
-    #[serde(default)]
     pub terms: Vec<SearchTerms>,
     /// What the search came to: `failed` when no tracker answered.
-    // Rewritten on every read, like `lead`.
+    // Worked out on every read, like `lead`.
     #[serde(default, skip_deserializing)]
     pub outcome: Option<JobOutcome>,
 }
@@ -107,11 +105,8 @@ pub struct SearchTerms {
     /// none.
     pub terms: Option<String>,
     /// The releases it brought.
-    // Terms stored by an older build were kept only for a search that found nothing.
-    #[serde(default)]
     pub releases: usize,
     /// Absent when it was answered.
-    // An older build stored none that failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<SearchFailure>,
 }
@@ -252,8 +247,7 @@ pub struct BestMissed {
     /// hand: `32.9GB/h, max 28GB/h`.
     #[serde(default)]
     pub lacked: Option<String>,
-    /// A file the title holds came from this release, by what the import stored. Absent on a
-    /// step stored by an older build.
+    /// A file the title holds came from this release, by what the import stored.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
 }
@@ -262,13 +256,13 @@ pub struct BestMissed {
 mod tests {
     use super::*;
 
-    /// A closest Release stored by the fixture's first build has no `held`.
+    /// A closest Release not held leaves `held` out.
     #[test]
-    fn a_best_stored_without_held_still_reads() {
-        let stored = r#"{"release_name":"Salt.Meridian.2021.480p-GRP","quality":{"source":"web_dl","resolution":"1080p","modifier":null,"codec":null,"hdr":null,"audio":null,"size":4000000000},"ruled_out":"no_level","rule":"level","reason":"meets no level","lacked":"1080p"}"#;
-        let old: BestMissed = serde_json::from_str(stored).expect("a stored best reads");
-        assert!(!old.held);
-        assert!(!serde_json::to_string(&old).unwrap().contains("held"));
+    fn a_best_not_held_leaves_held_out() {
+        let stored = r#"{"release_name":"Salt.Meridian.2021.480p-GRP","quality":{"source":"web_dl","resolution":"1080p","modifier":null,"codec":null,"hdr":null,"audio":null,"three_d":false,"interlaced":false,"size":4000000000},"ruled_out":"no_level","rule":"level","reason":"meets no level","lacked":"1080p"}"#;
+        let missed: BestMissed = serde_json::from_str(stored).expect("a stored best reads");
+        assert!(!missed.held);
+        assert!(!serde_json::to_string(&missed).unwrap().contains("held"));
         let held = stored.replace(r#""lacked":"1080p""#, r#""lacked":"1080p","held":true"#);
         assert!(serde_json::from_str::<BestMissed>(&held).unwrap().held);
     }
@@ -406,14 +400,5 @@ mod tests {
             missed.write_words();
             assert_eq!(missed.lead, lead);
         }
-    }
-
-    /// Terms stored before `releases` existed still read.
-    #[test]
-    fn stored_terms_without_releases_read_as_none_brought() {
-        let terms: SearchTerms =
-            serde_json::from_str(r#"{"indexer_id":"site","terms":"tt0000042"}"#)
-                .expect("an older body reads");
-        assert_eq!(terms.releases, 0);
     }
 }

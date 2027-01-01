@@ -674,25 +674,6 @@ impl LibraryScan {
         self.leave_out_same_files(media_path_id, &walked, &live, &mut known, &mut awaiting)
             .await?;
         let id = media_path_id.clone();
-        let undated = self
-            .store
-            .call(move |connection| media_file::undated(connection, &id))
-            .await?;
-        let times: Vec<_> = (undated.into_iter())
-            .filter_map(|path| modified.get(&path).map(|at| (path.clone(), *at)))
-            .collect();
-        for times in times.chunks(CHUNK) {
-            let (id, times) = (media_path_id.clone(), times.to_vec());
-            self.store
-                .call(move |connection| {
-                    let transaction = connection.transaction()?;
-                    media_file::date_all(&transaction, &id, &times)?;
-                    transaction.commit()?;
-                    Ok(())
-                })
-                .await?;
-        }
-        let id = media_path_id.clone();
         let read_modified = modified.clone();
         let mut to_read = self
             .store
@@ -1569,21 +1550,6 @@ fn record_scan(
             walked.shows.extend(shows);
         }
     }
-    let copies = media_file::split_second_copies(&transaction, media_path_id)?;
-    if !copies.is_empty() {
-        tracing::info!(media_path = %media_path_id, ?copies,
-            "second copies taken off the films and episodes they were recorded for");
-        // Walked as known files. One no name joins again is listed: `still_beside` says what
-        // it lies beside.
-        let named: HashSet<LibraryPath> = walked.sizes().map(|(path, _)| path).collect();
-        walked.known_unplaced.retain(|path| !copies.contains(path));
-        walked.resized.retain(|path, _| !copies.contains(path));
-        let unnamed = copies.into_iter().filter(|path| !named.contains(path));
-        walked.unmatched.extend(unnamed.map(|path| Unmatched {
-            path,
-            reason: Unmatchable::NoTitle,
-        }));
-    }
     leave_out_settled(&transaction, media_path_id, &mut walked)?;
     let (in_place, replaced) =
         record_resized(&transaction, media_path_id, media_path, &mut walked)?;
@@ -1677,7 +1643,7 @@ fn record_scan(
         known: adoption.known,
         unmatched: counted(&adoption.unmatched),
         gone: count(gone.len()),
-        files: Some(count(walked_files)),
+        files: count(walked_files),
         seconds: started.elapsed().as_secs_f64(),
         path: media_path.to_path_buf(),
     };
@@ -1752,7 +1718,7 @@ fn record_resized(
         for (old, new) in rows {
             if !replaced.iter().any(|file| file.path == old.path) {
                 replaced.push(ReplacedFile {
-                    media_path_id: Some(old.media_path_id),
+                    media_path_id: old.media_path_id,
                     path: old.path,
                     quality: old.quality,
                     bytes: old.bytes,
@@ -1854,12 +1820,7 @@ fn leave_out_settled(
         [media_path_id.as_str()],
     )?
     .into_iter()
-    .filter(|u| {
-        !matches!(
-            u.reason,
-            Unmatchable::Unscanned | Unmatchable::AutoAdoptOff | Unmatchable::NotImported
-        )
-    })
+    .filter(|u| !matches!(u.reason, Unmatchable::Unscanned | Unmatchable::NotImported))
     .map(|u| (u.path, u.reason))
     .collect();
     let mut passed = Vec::new();
@@ -3254,7 +3215,7 @@ mod tests {
             })
             .collect();
         let was = |path: &str, bytes| ReplacedFile {
-            media_path_id: Some(MediaPathId::new("films")),
+            media_path_id: MediaPathId::new("films"),
             path: LibraryPath::new(path),
             quality: bowerbird_core::Quality {
                 resolution: Some(Resolution::P1080),
@@ -5266,7 +5227,7 @@ mod tests {
         }
     }
 
-    /// Leaves every recorded file as stored before scans recorded their reads.
+    /// Forgets that a scan read the headers of every recorded file.
     async fn forget_headers_read(store: &Store) {
         store
             .call(|connection| {
@@ -5456,19 +5417,16 @@ mod tests {
             .unwrap();
     }
 
-    /// A file another header reader read is read again once, and so is one an
-    /// earlier build recorded with its version and commit.
+    /// A file another header reader read is read again once.
     #[tokio::test]
     async fn the_first_scan_by_another_header_reader_reads_every_held_file_once() {
         let dir = tempfile::tempdir().unwrap();
         let (store, media_path) = held_needing_headers(dir.path(), HELD).await;
         let reader = Counted::default();
         assert_eq!(opens(&store, &media_path, &reader).await, HELD);
-        for read_by in ["0000000000000000", bowerbird_core::build::identity()] {
-            set_read_by(&store, read_by).await;
-            assert_eq!(opens(&store, &media_path, &reader).await, HELD, "{read_by}");
-            assert_eq!(opens(&store, &media_path, &reader).await, 0, "{read_by}");
-        }
+        set_read_by(&store, "0000000000000000").await;
+        assert_eq!(opens(&store, &media_path, &reader).await, HELD);
+        assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
     /// Every deploy read the whole Library again while the record named the build.
@@ -6104,7 +6062,7 @@ mod tests {
                 files,
                 ..
             } = listed.status("restarted").last_scan.clone().unwrap();
-            assert_eq!(files, Some(3), "known or not");
+            assert_eq!(files, 3, "known or not");
             (
                 date::seconds(&at).unwrap(),
                 [adopted, known, unmatched, gone],
@@ -7785,10 +7743,10 @@ mod tests {
         assert_eq!(stood_in, [false, false, true]);
     }
 
-    /// Two films numbered `Part 1`, `Part 2` with no lengths read are not one; a
-    /// Title the old rule joined them under is split at the next scan and keeps its Profile.
+    /// Two films numbered `Part 1`, `Part 2` with no lengths read are not one; two
+    /// pieces of one film that a scan finds no longer certain are split, and the Title keeps its Profile.
     #[tokio::test]
-    async fn films_numbered_by_part_are_not_joined_and_an_old_join_is_split() {
+    async fn films_numbered_by_part_are_not_joined_and_a_join_is_split() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("films");
         let one = "Deathly Hallows (2010)/Deathly Hallows (2010) Part 1.mkv";
@@ -7810,7 +7768,7 @@ mod tests {
         assert_eq!(paths, [one], "the largest is the film");
         assert_eq!(extra(&unmatched), [two]);
 
-        // As an older build left it: both pieces of one Part.
+        // Joined: both pieces of one Part.
         let part_id = adoption.adopted[0].part_id.clone();
         let title_id = adoption.adopted[0].title_id.clone();
         store
@@ -7891,98 +7849,6 @@ mod tests {
         assert_eq!(again.known, 3, "one per file");
         assert_eq!(unmatched_again, unmatched);
         assert_eq!(files(store, first.adopted).await, before);
-    }
-
-    /// An id in a folder's name keeps a namesake apart from the plain folder, and a
-    /// new file in a folder named with an id joins the Title with that id.
-    #[tokio::test]
-    async fn an_id_in_a_folder_name_is_its_own_title() {
-        let dir = tempfile::tempdir().unwrap();
-        let media_path = dir.path().join("media");
-        let plain = "Halloween (2007)/Halloween (2007).mkv";
-        let other = "Halloween (2007) [tmdbid-900001]/Halloween (2007) [Bluray-1080p].mkv";
-        let show = "Fargo {tvdb-269613}/Season 01/Fargo.S01E01.720p.mkv";
-        touch(&media_path, plain, 2000);
-        touch(&media_path, other, 2000);
-        touch(&media_path, show, 900);
-        let bus = EventBus::default();
-        let store = store_in(dir.path());
-        let titles = |store: Store, adopted: Vec<Adopted>| async move {
-            store
-                .call(move |c| {
-                    let mut titles = Vec::new();
-                    for adopted in adopted {
-                        let title = want::title(c, &adopted.title_id)?;
-                        titles.push((adopted.path.to_string(), title));
-                    }
-                    Ok(titles)
-                })
-                .await
-                .unwrap()
-        };
-        let (adoption, _) = scan(&store, &bus, &media_path).await;
-        let titles = titles(store.clone(), adoption.adopted).await;
-        let found: Vec<(&str, &str, Option<u16>, ExternalIds)> = titles
-            .iter()
-            .map(|(path, t)| (path.as_str(), t.name.as_str(), t.year, t.ids.clone()))
-            .collect();
-        let ids = |tmdb_id, tvdb_id| ExternalIds {
-            tmdb_id,
-            tvdb_id,
-            ..ExternalIds::default()
-        };
-        assert_eq!(
-            found,
-            vec![
-                (show, "Fargo", None, ids(None, Some(269_613))),
-                (other, "Halloween", Some(2007), ids(Some(900_001), None)),
-                (plain, "Halloween", Some(2007), ExternalIds::default()),
-            ]
-        );
-
-        // In place of the old file: one beside it would be an extra video.
-        let better = "Halloween (2007) [tmdbid-900001]/Halloween (2007) [Remux-2160p].mkv";
-        fs::remove_file(media_path.join(other)).unwrap();
-        touch(&media_path, better, 9000);
-        let (again, _) = scan(&store, &bus, &media_path).await;
-        let joined: Vec<(&str, &TitleId)> = again
-            .adopted
-            .iter()
-            .map(|a| (a.path.as_str(), &a.title_id))
-            .collect();
-        assert_eq!(joined, vec![(better, &titles[1].1.id)]);
-    }
-
-    /// A plain folder added after the id folder is the source's first, not the namesake
-    /// the id folder made; a second file in it follows its folder.
-    #[tokio::test]
-    async fn a_plain_folder_never_joins_the_title_of_an_id_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let media_path = dir.path().join("media");
-        let other = "Halloween (2007) [tmdbid-900001]/Halloween (2007).mkv";
-        let plain = "Halloween (2007)/Halloween (2007).mkv";
-        let better = "Halloween (2007)/Halloween (2007) [Remux-2160p].mkv";
-        let bus = EventBus::default();
-        let store = store_in(dir.path());
-        let mut owners = Vec::new();
-        for path in [other, plain, better] {
-            // In place of the plain file: one beside it would be an extra video.
-            if path == better {
-                fs::remove_file(media_path.join(plain)).unwrap();
-            }
-            touch(&media_path, path, 2000);
-            let (adoption, _) = scan(&store, &bus, &media_path).await;
-            let joined: Vec<(String, TitleId)> = (adoption.adopted.into_iter())
-                .map(|a| (a.path.to_string(), a.title_id))
-                .collect();
-            assert_eq!(joined.len(), 1, "{path}: {joined:?}");
-            owners.extend(joined);
-        }
-        let [(_, namesake), (_, first), (_, follows)] = owners.as_slice() else {
-            panic!("{owners:?}");
-        };
-        assert_ne!(namesake, first);
-        assert_eq!(first, follows);
     }
 
     /// Holds each read until the test lets one go.

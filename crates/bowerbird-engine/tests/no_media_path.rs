@@ -163,7 +163,7 @@ async fn a_film_with_files_in_a_media_path_raises_no_warning_whatever_the_rules_
     let (_, part) = rig
         .matched_film("Dune", 2021, "hd", PartState::Available, None)
         .await;
-    let quality = r#"{"resolution": "720p"}"#;
+    let quality = r#"{"resolution": "720p", "three_d": false, "interlaced": false}"#;
     rig.store
         .call(move |c| common::hold(c, &part, "films", "Dune (2021)/Dune.mkv", 1, quality))
         .await
@@ -375,7 +375,14 @@ async fn explained_held(held_in: &'static str, tag: &str) -> (World, Value) {
         .store
         .call(move |c| {
             bowerbird_wants::tag::set(c, &id, &tag, TagOrigin::Added)?;
-            common::hold(c, &part, held_in, "Paper Lanterns (2019)/a.mkv", 40, "{}")
+            common::hold(
+                c,
+                &part,
+                held_in,
+                "Paper Lanterns (2019)/a.mkv",
+                40,
+                common::NOT_READ,
+            )
         })
         .await
         .unwrap();

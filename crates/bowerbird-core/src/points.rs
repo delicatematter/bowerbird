@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::title::Kind;
-use crate::{Language, Word, text_enum};
+use crate::{Language, text_enum};
 
 text_enum! {
     /// One row of a score.
@@ -108,8 +108,7 @@ impl Scoring {
 /// One row that applied, and what it added.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ScorePart {
-    // A retired one is a row an older build scored by.
-    pub point: Word<Point>,
+    pub point: Point,
     /// Which language a `language` row is for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<Language>,
@@ -129,7 +128,7 @@ impl Score {
         if points != 0 {
             self.total += points;
             self.parts.push(ScorePart {
-                point: point.into(),
+                point,
                 language: None,
                 points,
             });
@@ -141,7 +140,7 @@ impl Score {
         if points != 0 {
             self.total += points;
             self.parts.push(ScorePart {
-                point: Point::Language.into(),
+                point: Point::Language,
                 language: Some(language),
                 points,
             });
@@ -159,7 +158,7 @@ impl Score {
     /// The score with none of `points`' rows.
     pub fn without(mut self, points: &[Point]) -> Score {
         self.total -= points.iter().map(|point| self.of(*point)).sum::<i64>();
-        (self.parts).retain(|part| !points.iter().any(|point| part.point == *point));
+        (self.parts).retain(|part| !points.contains(&part.point));
         self
     }
 

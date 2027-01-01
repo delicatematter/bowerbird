@@ -8,7 +8,7 @@
 use bowerbird_core::id::{ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::ReleaseDates;
 use bowerbird_core::{
-    Access, DownloadLink, ExternalIds, LanguagePoints, Point, Profile, Scoring, Tag, Word,
+    Access, DownloadLink, ExternalIds, LanguagePoints, Point, Profile, Scoring, Tag,
 };
 use serde_json::{Value, json};
 
@@ -211,15 +211,15 @@ impl Choice {
         self.judged(name).score.total
     }
 
-    fn points(&self, name: &str) -> Vec<Word<Point>> {
+    fn points(&self, name: &str) -> Vec<Point> {
         let parts = &self.judged(name).score.parts;
-        parts.iter().map(|part| part.point.clone()).collect()
+        parts.iter().map(|part| part.point).collect()
     }
 
     /// Why the Release does or does not replace the held file.
-    fn upgrade(&self, name: &str) -> (bool, Word<ComparisonReason>) {
+    fn upgrade(&self, name: &str) -> (bool, ComparisonReason) {
         let compared = &self.judged(name).compared[0];
-        (compared.better, compared.reason.clone())
+        (compared.better, compared.reason)
     }
 
     /// The reason a Rule turned the Release down with.
@@ -277,7 +277,7 @@ fn a_capture_scores_300_less_and_is_taken_when_it_is_best_or_alone() {
 
     // On target or not.
     let held = film(hd()).holding(gb(capture, 10)).of(vec![gb(web, 10)]);
-    assert_eq!(held.upgrade(web), (true, ComparisonReason::ScoreUp.into()));
+    assert_eq!(held.upgrade(web), (true, ComparisonReason::ScoreUp));
 }
 
 /// Dolby Vision alone: wrong colors on a screen without it.
@@ -349,10 +349,7 @@ fn a_2160p_disc_silent_on_hdr_is_no_hdr_loss() {
     let choice = film(uhd(true))
         .holding(gb(DV_BASE, 30))
         .of(vec![gb(disc, 18)]);
-    assert_eq!(
-        choice.upgrade(disc),
-        (true, ComparisonReason::ScoreUp.into())
-    );
+    assert_eq!(choice.upgrade(disc), (true, ComparisonReason::ScoreUp));
 }
 
 /// Hot Tub Time Machine, 100 minutes, under a 4K Level that prefers HDR and a 1080p one.
@@ -402,8 +399,8 @@ fn an_upscaled_release_loses_to_any_other_4k_and_beats_1080p() {
     let scored = hot_tub().of(vec![far(upscaled), gb(uhd, 7), on_target(kc)]);
     assert_eq!((scored.score(upscaled), scored.score(uhd)), (5054, 5133));
     let points = scored.points(kc);
-    assert!(points.contains(&Point::Upscaled.into()), "{points:?}");
-    assert!(!points.contains(&Point::Hdr.into()), "{points:?}");
+    assert!(points.contains(&Point::Upscaled), "{points:?}");
+    assert!(!points.contains(&Point::Hdr), "{points:?}");
 
     for (held, offered, reason) in [
         (gb(hd, 13), far(upscaled), ComparisonReason::LevelUp),
@@ -413,11 +410,7 @@ fn an_upscaled_release_loses_to_any_other_4k_and_beats_1080p() {
     ] {
         let (was, name) = (held.name.clone(), offered.name.clone());
         let choice = hot_tub().holding(held).of(vec![offered]);
-        assert_eq!(
-            choice.upgrade(&name),
-            (true, reason.into()),
-            "{was} -> {name}"
-        );
+        assert_eq!(choice.upgrade(&name), (true, reason), "{was} -> {name}");
     }
 }
 

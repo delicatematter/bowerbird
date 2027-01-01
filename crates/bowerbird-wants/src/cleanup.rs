@@ -20,11 +20,10 @@ use crate::want::UnplaceableOf;
 /// One `cleanup` row. All default, it is not stored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Cleanup {
-    #[serde(default, with = "date::stored_option")]
+    #[serde(with = "date::stored_option")]
     marked_at: Option<i64>,
-    #[serde(default, with = "date::stored_option")]
+    #[serde(with = "date::stored_option")]
     approved_at: Option<i64>,
-    #[serde(default)]
     keep: bool,
 }
 

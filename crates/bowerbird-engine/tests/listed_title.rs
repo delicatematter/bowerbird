@@ -30,7 +30,7 @@ async fn a_film_lists_what_the_organizer_sorts_and_filters_by_from_the_store_alo
     let part = held_part.clone();
     rig.store
         .call(move |c| {
-            let quality = r#"{"source": "blu_ray", "resolution": "1080p", "hdr": "dolby_vision"}"#;
+            let quality = r#"{"source": "blu_ray", "resolution": "1080p", "hdr": "dolby_vision", "three_d": false, "interlaced": false}"#;
             let path = "Glass Harbor (2011)/a.mkv";
             common::hold(c, &part, "films", path, 7_500_000_000, quality)?;
             want::set_part_state(c, &part, PartState::Available)
@@ -64,7 +64,7 @@ async fn a_film_lists_what_the_organizer_sorts_and_filters_by_from_the_store_alo
     let title_id = held.title.id.clone();
     rig.store
         .call(move |c| {
-            let quality = r#"{"source": "blu_ray", "resolution": "1080p"}"#;
+            let quality = r#"{"source": "blu_ray", "resolution": "1080p", "three_d": false, "interlaced": false}"#;
             let path = "Paper Moon Road (1999)/a.mkv";
             common::hold(c, &wanted_part, "films", path, 7 * GB, quality)?;
             want::set_part_state(c, &wanted_part, PartState::Available)?;

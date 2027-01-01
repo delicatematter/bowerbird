@@ -154,7 +154,7 @@ const PAPER_HARBOR: &str = "Nora Quill - Paper Harbor (2018)/Nora Quill - Paper 
 /// Quill and Lantern (95 min) placed as Nora Quill: Paper Harbor (60 min listed). The Warning
 /// says both times; the file still holds its Part at its Level, Done, and no search starts.
 /// `title_read` serves it as `file_longer`. Dismissed, it stays so while its file stays as it
-/// is. A file whose headers an older build stored, with no Warning then, warns at the next
+/// is. A file whose headers are read and that has no Warning warns at the next
 /// scan by the stored running time, without a second read.
 #[tokio::test(start_paused = true)]
 async fn paper_harbor_holding_a_95_minute_film_warns_once_and_keeps_it() {
@@ -198,13 +198,9 @@ async fn paper_harbor_holding_a_95_minute_film_warns_once_and_keeps_it() {
     let reads = library.reader.0.load(Ordering::SeqCst);
     library.scan().await;
     let open = library.longer().await;
-    assert_eq!(
-        open,
-        warned(PAPER_HARBOR, false),
-        "stored by an older build"
-    );
+    assert_eq!(open, warned(PAPER_HARBOR, false), "no warning");
     let now = library.reader.0.load(Ordering::SeqCst);
-    assert_eq!(now, reads, "stored by an older build: not read again");
+    assert_eq!(now, reads, "not read again");
 }
 
 /// Kingdom of Heaven's Director's Cut: 194 minutes against 144 listed, 35% over, is an extended cut.

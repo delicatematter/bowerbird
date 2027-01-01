@@ -97,7 +97,6 @@ mod release_rules;
 mod removed_downloads;
 mod replace_checks;
 mod restarts;
-mod retired_words;
 mod same_file;
 mod saved_settings;
 mod scan_quits;

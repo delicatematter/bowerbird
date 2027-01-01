@@ -472,15 +472,14 @@ fn a_tag_an_automation_added_stays_whatever_becomes_of_it() {
 fn a_persons_tags_outlast_an_automation() {
     let source = r#"fn run(event) {
         let read = if has_tag(event.title.tags, ["mine"]) { "read" } else { "not-read" };
-        [tag_add(["mine", "gone", read]), tag_remove(["mine", "old", "older"])]
+        [tag_add(["mine", "gone", read]), tag_remove(["mine", "old"])]
     }"#;
     let on = Trigger::TitleMetadataRefreshed;
     let one = step(on, [("a", code(on, source))]);
     let mut tags = tagged(&[
         ("mine", TagOrigin::Added),
         ("gone", TagOrigin::Removed),
-        ("old", TagOrigin::Rule),
-        ("older", TagOrigin::Classifier),
+        ("old", TagOrigin::Automation),
     ]);
     changed(&one, &NOTHING, &mut tags);
     let expected = tagged(&[

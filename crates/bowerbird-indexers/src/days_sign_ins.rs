@@ -20,12 +20,8 @@ use crate::sign_in::{Jar, SignIns};
 #[derive(Serialize, Deserialize)]
 pub(crate) struct DaysSignIns {
     indexer_id: IndexerId,
-    /// An empty Jar as JSON, sealed under [`associated`]: base64. A row an older build
-    /// wrote holds its cookies, never read.
+    /// An empty Jar as JSON, sealed under [`associated`]: base64.
     sealed: String,
-    /// Zero in a row kept by an older build: its build counted in memory alone, so the row
-    /// grants no more than that build did.
-    #[serde(default)]
     sign_ins: SignIns,
 }
 

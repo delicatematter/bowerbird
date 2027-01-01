@@ -136,12 +136,12 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 
 ### A held item the source does not monitor is locked
 **Chose:** a run sets a title locked, under the mapped profile and with no want, when it holds a file and the source monitors nothing of it. A held item the source monitors that gets no want takes the profile alone: its files are ones this run cannot see (not mounted, outside, not found), or its only monitored season is monitored in part. Once the source monitors a locked item, a run asks for it and leaves it locked.
-**Because:** Locked only means no upgrades, so a title needs its profile like any other. A locked title with no profile, from an older build, stays as it is: nothing records who set it.
+**Because:** Locked only means no upgrades, so a title needs its profile like any other.
 
 ### Upgrades off at the source locks nothing
 **Chose:** an item whose quality profile has upgrades off comes in as any other: its want under the mapped profile, not locked. Only what is monitored decides Locked.
 **Over:** a switch for the whole import that locks them; Locked beside the mapped profile, following the source's switch at each run.
-**Because:** Bowerbird looks only at monitored or not. An earlier import's Locked stays, since a person may have come to rely on it; Organize unlocks many at once.
+**Because:** Bowerbird looks only at monitored or not.
 **Revisit if:** people import and are surprised by the upgrades.
 
 ### Each quality profile maps to a profile by its name, and a person confirms it

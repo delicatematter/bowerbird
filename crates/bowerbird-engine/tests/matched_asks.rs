@@ -214,7 +214,7 @@ async fn asking_for_what_the_stored_list_lacks_matches_the_want() {
     }
 }
 
-/// A Title stored before Titles kept a genre gains one at its next refresh.
+/// A Title stored with no genre gains one at its next refresh.
 #[tokio::test(start_paused = true)]
 async fn a_title_stored_with_no_genre_gains_one_at_its_refresh() {
     let h = Harness::new();

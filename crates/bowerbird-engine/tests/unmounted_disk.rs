@@ -33,7 +33,8 @@ use tokio::sync::watch;
 const HELD: &str = "films/Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
 const PLACED: &str = "films/Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
 const RELEASE: &str = "Dune.2021.1080p.WEB-DL-GROUP";
-const HD: &str = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
+const HD: &str =
+    r#"{"source":"web_dl","resolution":"720p","modifier":null,"three_d":false,"interlaced":false}"#;
 
 /// Media paths `films`, taking every Title, and `more`; a film held at 720p at [`HELD`].
 struct Disk {

@@ -345,10 +345,13 @@ impl World {
     pub async fn feed_read(&self) {
         let body = serde_json::json!({
             "indexer_id": "tracker", "failing": null, "failed_at": null, "failing_cause": null,
+            "unanswered_since": null, "unanswered_at": null, "refused_since": null,
+            "worked_at": "2026-12-16T14:49:28Z",
             "row": {
                 "cursor": null, "polled_at": "2026-12-16T14:49:28Z", "error": null,
                 "succeeded_at": "2026-12-16T14:49:28Z", "seen": 0, "matched": 0, "dropped": {},
-                "gap_opened_at": null,
+                "gap_opened_at": null, "quota_resets_at": null, "waits_until": null,
+                "missing_searched_at": null, "pages": 0,
             },
         });
         let call = move |c: &mut rusqlite::Connection| {

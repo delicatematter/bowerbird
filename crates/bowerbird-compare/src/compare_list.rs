@@ -251,13 +251,12 @@ impl CompareRead {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct BowerbirdLine {
     pub release: String,
-    /// `Level 1, 2160p`; absent when no step of the job judged it, or an older build searched.
+    /// `Level 1, 2160p`; absent when no step of the job judged it.
     pub level: Option<String>,
     /// What its name reads to: `WEB-DL 2160p`.
     pub quality: String,
     /// The HDR its name reads to; absent when it reads none.
     pub hdr: Option<Hdr>,
-    /// Absent for a search an older build kept.
     pub indexer_id: Option<IndexerId>,
     /// RFC 3339.
     pub at: String,
@@ -269,10 +268,10 @@ pub struct BowerbirdLine {
     /// Against each file held, from the job's `rule chain` step, the held level among its
     /// facts; empty when none judged it or it replaces nothing.
     pub compared: Vec<Comparison>,
-    /// Its own facts, held against a file or not; absent when an older build judged it.
+    /// Its own facts, held against a file or not.
     pub facts: Option<Facts>,
     /// What set it above the next best; absent when a feed's release took an earlier choice's
-    /// place, or an older build searched.
+    /// place.
     pub why: Option<ChosenWhy>,
     /// The release's size; absent when the tracker did not say.
     pub bytes: Option<u64>,
@@ -290,7 +289,7 @@ struct JudgedTheirs {
     ruled_out: Option<String>,
     /// RFC 3339.
     judged_at: String,
-    /// None when it meets no Level, or an older build judged it.
+    /// None when it meets no Level.
     facts: Option<Facts>,
 }
 
@@ -1599,7 +1598,6 @@ pub(crate) fn chosen_steps(
     while let Some(row) = rows.next()? {
         let name: String = row.get(1)?;
         let id: String = row.get(4)?;
-        // A step from an older build has none.
         let compared = match row.get::<_, Option<String>>(2)? {
             Some(json) => {
                 let Some(compared) = record::decode_listed("step_result", &id, &json) else {
@@ -2334,16 +2332,15 @@ fn wants(
     // both together.
     let mut statement = connection.prepare(&format!(
         "SELECT want.title_id,
-             coalesce(json_extract(want.body, '$.future'), 0) = 0
+             json_extract(want.body, '$.future') = 0
              AND coalesce(json_array_length(want.body, '$.selection.seasons'), 1) = 0
              AND coalesce(json_extract(want.body, '$.selection.seasonless'), 0) = 0,
              {},
              -- The patch drops absent fields, so the Scope's defaults fill them. `->`, not
              -- json_extract: its JSON subtype keeps a chosen selection an object.
-             -- An absent `future` reads false, as in the wants crate.
              json_patch('{{}}', json_object(
                  'selection', want.body -> '$.selection',
-                 'future', coalesce(want.body -> '$.future', json('false')),
+                 'future', want.body -> '$.future',
                  'specials', want.body -> '$.specials'
              ))
          FROM want JOIN title ON title.id = want.title_id
@@ -2471,7 +2468,6 @@ fn last_searches(
     let mut last: HashMap<PartId, (JobId, Vec<SearchTerms>)> = HashMap::new();
     while let Some(row) = rows.next()? {
         let job_id: JobId = row.get(1)?;
-        // An older build kept no cause.
         let failed = (!row.get::<_, bool>(3)?).then(|| {
             (row.get_ref(4).ok())
                 .and_then(|cause| cause.as_str().ok()?.parse().ok())

@@ -39,10 +39,9 @@ pub struct CompareRecord {
 }
 
 /// A link of theirs, only to tell whether it equals one of ours: a key can sit anywhere in a
-/// link, so the link itself is never stored. A row an older build stored holds the link, which
-/// becomes its hash as it is read.
+/// link, so the link itself is never stored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "String")]
+#[serde(transparent)]
 pub struct LinkHash(String);
 
 impl LinkHash {
@@ -57,16 +56,6 @@ impl LinkHash {
             let _ = write!(hash, "{byte:02x}");
         }
         Self(hash)
-    }
-}
-
-impl From<String> for LinkHash {
-    fn from(stored: String) -> Self {
-        if stored.starts_with(Self::PREFIX) {
-            Self(stored)
-        } else {
-            Self::of(&stored)
-        }
     }
 }
 
@@ -423,17 +412,5 @@ mod tests {
         );
         // An `@` after the host is no user-info.
         assert_ne!(hash("https://t.example/a@b"), hash("https://b"));
-    }
-
-    /// A row stored before links were hashed reads as the same record stored now.
-    #[test]
-    fn a_row_holding_a_link_still_reads() {
-        let link = "https://t.example/details?id=5001";
-        let mut old = serde_json::to_value(grabbed(link)).unwrap();
-        old["guid"] = link.into();
-        old["info_url"] = link.into();
-        old["download_url"] = link.into();
-        let read: CompareRecord = serde_json::from_value(old).unwrap();
-        assert_eq!(read, grabbed(link));
     }
 }

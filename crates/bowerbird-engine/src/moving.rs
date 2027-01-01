@@ -1623,7 +1623,9 @@ pub(crate) mod testing {
                         media_path_id: MediaPathId::new("films"),
                         path: LibraryPath::new(FILM),
                         bytes: 8,
-                        quality: serde_json::from_str(r#"{"resolution":"720p"}"#)?,
+                        quality: serde_json::from_str(
+                            r#"{"resolution":"720p","three_d":false,"interlaced":false}"#,
+                        )?,
                         revision: Revision::default(),
                         resolution: Err(bowerbird_core::plugin::Unchecked::Unreadable),
                         unchecked: None,
@@ -1773,24 +1775,18 @@ mod tests {
         );
     }
 
-    /// The old file goes, for a Task queued before `modified` was kept too. One rewritten in place
-    /// since, here to the same size, was never copied: it stays.
+    /// The old file goes. One rewritten in place since, here to the same size, was never copied:
+    /// it stays.
     #[tokio::test]
     async fn a_start_after_a_copy_was_renamed_into_place_deletes_only_the_file_copied() {
-        for (older_task, rewritten) in [(false, false), (true, false), (false, true)] {
-            let case = format!("older task {older_task}, rewritten {rewritten}");
+        for rewritten in [false, true] {
+            let case = format!("rewritten {rewritten}");
             let crashed = crashed(MoveMethod::Copy).await;
             let old = crashed.path(&format!("films/{FILM}"));
             let copy = crashed.path(&format!("archive/{FILM}"));
             std::fs::create_dir_all(crashed.path(&format!("archive/{FOLDER}"))).unwrap();
             std::fs::copy(&old, &copy).unwrap();
             crashed.placing(&format!("archive/{FILM}")).await;
-            if older_task {
-                let forget = "UPDATE task SET body = json_remove(body, '$.file.modified')";
-                (crashed.store.call(move |c| Ok(c.execute(forget, [])?)))
-                    .await
-                    .unwrap();
-            }
             if rewritten {
                 std::fs::write(&old, b"new film").unwrap();
                 let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);

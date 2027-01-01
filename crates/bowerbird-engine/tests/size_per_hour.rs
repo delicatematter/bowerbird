@@ -122,7 +122,7 @@ async fn a_pack_taken_for_two_of_ten_episodes_gives_each_file_a_tenth() {
                 let on_disk = films.join(&path);
                 std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
                 std::fs::write(on_disk, b"video").unwrap();
-                let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+                let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#;
                 common::hold(c, &part.id, "films", &path, 4 * GB, quality)?;
             }
             Ok(())

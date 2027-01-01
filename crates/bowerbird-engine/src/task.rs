@@ -152,9 +152,8 @@ pub(crate) struct TaskFile {
     pub media_path_id: MediaPathId,
     pub bytes: u64,
     pub identity: Identity,
-    /// See [`Version::modified`]; none in a Task queued before it was kept.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub modified: Option<i64>,
+    /// See [`Version::modified`].
+    pub modified: i64,
     pub method: MoveMethod,
     /// What a move renames into place, stored before the rename: found at the destination
     /// after a restart, it is this Task's.
@@ -210,8 +209,7 @@ pub(crate) struct TaskRecord {
     /// sooner. Read again as their limits end ([`Engine::wake_searches`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<TaskWait>,
-    /// RFC 3339, UTC: the worker takes it no sooner. None, as in a row stored before the field:
-    /// at once.
+    /// RFC 3339, UTC: the worker takes it no sooner. None: at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_before: Option<String>,
     /// Asked to run now: it is taken before the rest ([`first_asked`]).
@@ -3241,7 +3239,7 @@ mod tests {
                         media_path_id: MediaPathId::new("films"),
                         bytes: 1,
                         identity: serde_json::from_value(json!({"dev": 1, "ino": 1})).unwrap(),
-                        modified: None,
+                        modified: 0,
                         method: MoveMethod::Rename,
                         placed: None,
                     });

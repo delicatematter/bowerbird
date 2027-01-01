@@ -93,7 +93,7 @@ const JOBS: &[Walk] = &[walk_of("job", "FROM job WHERE 1 = 1")];
 
 /// The page and its count, newest first by `seq` up to the page's limit. Its Callers'
 /// names (a User's, a revoked Token's) are read by id.
-const EVENTS: &[Walk] = &[walk_of("event", "FROM event WHERE instr(name, '.') > 0")];
+const EVENTS: &[Walk] = &[walk_of("event", "FROM event WHERE true")];
 
 /// The page newest first by id, and its count: at most 20 rows a day, pruned with Activity.
 const FEEDBACK: &[Walk] = &[walk_of("feedback", "FROM feedback")];
@@ -581,8 +581,10 @@ async fn every_page_finds_its_rows_through_an_index() {
                     "INSERT INTO job (id, title_id, body) VALUES (?2, ?1, json_object(
                          'id', ?2, 'title_id', ?1, 'want_id', NULL, 'stage', 'decide',
                          'state', ?3, 'release', NULL, 'offered', json_array(),
-                         'take', NULL, 'client_download_id', NULL, 'seeding_since', NULL,
-                         'searches', 1, 'started_at', '2026-01-01T00:00:00Z',
+                         'picked', json('false'), 'client_download_id', NULL,
+                         'client', 'qbittorrent', 'seeding_since', NULL,
+                         'placed', json('false'), 'alternatives', json_array(), 'searches', 1,
+                         'started_at', '2026-01-01T00:00:00Z',
                          'updated_at', '2026-01-01T00:00:00Z', 'choose_at', NULL,
                          'replaced', json_array(), 'replaced_files', json_array()))",
                     (title_id.as_str(), job_id.as_str(), state),

@@ -167,8 +167,9 @@ impl Harness {
         let on_disk = self.path("films").join(&path);
         std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
         std::fs::write(&on_disk, b"").unwrap();
-        let quality =
-            format!(r#"{{"source":"web_dl","resolution":"{resolution}","modifier":null}}"#);
+        let quality = format!(
+            r#"{{"source":"web_dl","resolution":"{resolution}","modifier":null,"three_d":false,"interlaced":false}}"#
+        );
         self.store
             .call(move |c| {
                 let parts = want::parts(c, &title_id)?;

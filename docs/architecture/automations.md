@@ -193,7 +193,7 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 ## Tags
 
 ### Every tag comes from an automation or a person
-**Chose:** `TitleRecord` maps each tag to its origin, `automation`, `added` or `removed`. The record keeps the source's facts, so a run needs no lookup. `removed` hides a tag an automation would give. `classifier` and `rule` are what older builds stored, and read as an automation's.
+**Chose:** `TitleRecord` maps each tag to its origin, `automation`, `added` or `removed`. The record keeps the source's facts, so a run needs no lookup. `removed` hides a tag an automation would give.
 **Over:** a fixed classifier in code; a plain list of tags.
 **Because:** a person can read what gives a tag and turn it off, and a person's correction must outlast every refresh.
 **Revisit if:** tags need history.
@@ -207,7 +207,7 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 ### A field a title gains from the source fills at its next refresh
 **Chose:** a new `TitleRecord` field the source serves, such as `genre`, is empty on stored titles until their next match or refresh.
 **Over:** filling it at open; a lookup per stored title.
-**Because:** stored records only grow, and a read must take the old shape as it is. A lookup per title would spend a metadata call on each.
+**Because:** a lookup per title would spend a metadata call on each.
 **Except:** `facts`, which conditions read. `want::due_at_any_age` makes each title without them due once, at the pace of the other refreshes.
 **Revisit if:** a field must be there for every title at once.
 

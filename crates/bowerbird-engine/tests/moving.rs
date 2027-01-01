@@ -29,7 +29,7 @@ const FILM: &str = "Copper Harbor (2019)/Copper Harbor (2019).mkv";
 const SUBTITLE: &str = "Copper Harbor (2019)/Copper Harbor (2019).en.srt";
 const FOLDER: &str = "Copper Harbor (2019)";
 /// What no name of its files says.
-const QUALITY: &str = r#"{"resolution":"720p","source":"blu_ray","modifier":"remux"}"#;
+const QUALITY: &str = r#"{"resolution":"720p","source":"blu_ray","modifier":"remux","three_d":false,"interlaced":false}"#;
 const VIDEO: &[u8] = b"the film itself, on disk before the move";
 const TEXT: &[u8] = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n";
 

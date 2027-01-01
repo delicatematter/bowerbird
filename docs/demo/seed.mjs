@@ -29,7 +29,7 @@ function id(entity, time = now - 40 * DAY) {
 
 const tagsOf = (title) => {
   const tags = [`${Math.floor(title.year / 10) * 10}s`, title.genre.toLowerCase().replace(/ /g, "-"), title.media_path === "anime" ? "japanese" : "english"];
-  return { ...Object.fromEntries(tags.map((tag) => [tag, "classifier"])), ...(["anime", "kids"].includes(title.media_path) ? { [title.media_path]: "added" } : {}) };
+  return { ...Object.fromEntries(tags.map((tag) => [tag, "automation"])), ...(["anime", "kids"].includes(title.media_path) ? { [title.media_path]: "added" } : {}) };
 };
 
 export const configOf = (library) => ({
@@ -51,7 +51,7 @@ export function seed(database, library, lacking = {}) {
     const hash = createHash("sha1").update(name).digest("hex");
     const jobId = id("job", ended - 2_400_000);
     const release = { id: id("release", ended), indexer_id: TITLES.indexOf(title) % 3 ? "tin-harbour" : "lamp-room", name, link: `magnet:?xt=urn:btih:${hash}`, bytes: bytesOf(title.file, title.minutes) * parts.length, seeders: 64, peers: 70, published_at: iso(ended - 9_000_000), ids: { tmdb_id: null, imdb_id: null, tvdb_id: null }, info_url: null, info_hash: hash };
-    insert("job", jobId, titleId, { id: jobId, title_id: titleId, want_id: wantId, stage: "place", state: "succeeded", release, offered: [], take: null, client_download_id: hash, grabbed_at: iso(ended - 2_300_000), seeding_since: null, placed: true, searches: 1, started_at: iso(ended - 2_400_000), updated_at: iso(ended), choose_at: null, replaced: [], replaced_files: [], alternatives: [] });
+    insert("job", jobId, titleId, { id: jobId, title_id: titleId, want_id: wantId, stage: "place", state: "succeeded", release, offered: [], picked: false, client_download_id: hash, client: "qbittorrent", grabbed_at: iso(ended - 2_300_000), seeding_since: null, placed: true, searches: 1, started_at: iso(ended - 2_400_000), updated_at: iso(ended), choose_at: null, replaced: [], replaced_files: [], alternatives: [] });
     for (const part of parts) insert("job_part", jobId, part.id);
   }
 
@@ -65,7 +65,7 @@ export function seed(database, library, lacking = {}) {
       id: titleId, kind: title.kind, name: title.name, year: title.year,
       ids: { tmdb_id: 9_900_000 + at, imdb_id: `tt99${String(at).padStart(5, "0")}`, tvdb_id: film ? null : 9_900_000 + at },
       poster: POSTERS_URL + posterFile(title), aliases: [], show_type: film ? null : title.genre === "Documentary" ? "documentary" : "scripted",
-      status: film ? null : title.airing ? "continuing" : "ended", profile_id: title.profile, never_upgrade: !!title.locked, picked_media_path_id: null,
+      status: film ? null : title.airing ? "continuing" : "ended", profile_id: title.profile, locked: !!title.locked, picked_media_path_id: null,
       removed_at: null, needs_pick: false, metadata_at: iso(now - DAY), tags: tagsOf(title), genre: title.genre, rating: title.rating,
     });
     const lacks = lacking[title.name];
@@ -98,7 +98,7 @@ export function seed(database, library, lacking = {}) {
       const added = arrived + (index - parts.length) * 1000;
       const fileId = id("media_file", added);
       const [width, height] = { "2160p": [3840, 1608], "1080p": [1920, 1080], "720p": [1280, 720] }[title.file.resolution];
-      const quality = { source: title.file.source, resolution: title.file.resolution, modifier: title.file.modifier ?? null, codec: title.file.codec, hdr: title.file.hdr ?? null, audio: title.file.audio, size: null };
+      const quality = { source: title.file.source, resolution: title.file.resolution, modifier: title.file.modifier ?? null, codec: title.file.codec, hdr: title.file.hdr ?? null, audio: title.file.audio, three_d: false, interlaced: false, size: null };
       insert("media_file", fileId, partId, title.media_path, path, {
         id: fileId, part_id: partId, media_path_id: title.media_path, path, bytes, quality, revision: { version: 1, repack: false }, unchecked: null, added_at: iso(added), piece: null,
         running_seconds: title.minutes * 60 + ((index * 17) % 50), width, height, release_name: name, indexer_id: at % 3 ? "tin-harbour" : "lamp-room", grabbed_at: iso(added - 2_400_000),
@@ -119,7 +119,7 @@ export function seed(database, library, lacking = {}) {
     if (title.added_days_ago < RECENT && held.length) addJob(title, titleId, wantId, held, arrived);
     seeded.push({ ...title, at, id: titleId, wantId, parts: saved, arrived });
   });
-  for (const path of MEDIA_PATHS) insert("library_last_scan", path.id, { at: iso(now - 7_200_000), adopted: 0, known: 0, unmatched: 0, gone: 0, seconds: 2.4, path: join(library, path.id) });
+  for (const path of MEDIA_PATHS) insert("library_last_scan", path.id, { at: iso(now - 7_200_000), adopted: 0, known: 0, unmatched: 0, gone: 0, files: 0, seconds: 2.4, path: join(library, path.id) });
   // The first Event.
   db.prepare("INSERT INTO event VALUES (?, 0, ?, 'user.added', ?)").run(id("event", now - 120 * DAY), iso(now - 120 * DAY), JSON.stringify({ name: "user.added", by: "setup", user_id: id("user", now - 120 * DAY), user: "Robin", user_name: "Robin" }));
   // Compared since before the stand-ins' grabs: an earlier grab is no row in Compare.

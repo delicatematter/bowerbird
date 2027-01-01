@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS credential (
     revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1))
 ) STRICT;
 
--- What each Token may do. One without a row, from before scopes, is refused.
+-- What each Token may do. One without a row is refused.
 CREATE TABLE IF NOT EXISTS token_scope (
     id TEXT NOT NULL REFERENCES credential (id) ON DELETE CASCADE,
     scope TEXT NOT NULL,

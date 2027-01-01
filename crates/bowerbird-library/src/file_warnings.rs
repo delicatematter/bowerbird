@@ -1,7 +1,6 @@
 //! `file_incomplete` and `file_longer`: one Warning per held file its rule finds something in,
 //! while the file stays. Both are raised where headers are read, at a scan and, for
-//! `file_longer`, at placement. A scan judges stored running times, so a file read by an older
-//! build is judged at its next scan without a second read.
+//! `file_longer`, at placement. A scan judges stored running times, without a second read.
 
 use std::collections::{BTreeSet, HashMap, HashSet, hash_map};
 

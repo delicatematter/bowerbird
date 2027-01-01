@@ -381,7 +381,7 @@ async fn replacing(
         .store
         .call(move |c| {
             want::set_part_state(c, &part, PartState::Available)?;
-            let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+            let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#;
             let id = common::hold(c, &part, "films", path, 6 * GB, quality)?;
             if let Some(indexer) = held_from {
                 c.execute(

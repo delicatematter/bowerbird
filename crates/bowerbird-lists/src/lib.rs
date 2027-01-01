@@ -16,5 +16,4 @@ pub use read::{Addresses, ReadError, Readers};
 pub const TABLES: bowerbird_core::store::Tables = bowerbird_core::store::Tables {
     area: "lists",
     sql: include_str!("../tables.sql"),
-    at_open: None,
 };

@@ -147,7 +147,7 @@ async fn film(
         let part = part.clone();
         rig.store
             .call(move |c| {
-                let quality = r#"{"source": "web_dl", "resolution": "720p"}"#;
+                let quality = r#"{"source": "web_dl", "resolution": "720p", "three_d": false, "interlaced": false}"#;
                 media_file::record(
                     c,
                     &NewMediaFile {

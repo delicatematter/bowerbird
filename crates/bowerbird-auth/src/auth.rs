@@ -135,7 +135,6 @@ struct Inner {
 pub const TABLES: bowerbird_core::store::Tables = bowerbird_core::store::Tables {
     area: "auth",
     sql: include_str!("../tables.sql"),
-    at_open: None,
 };
 
 const CONCURRENT_HASHES: usize = 2;
@@ -342,7 +341,7 @@ impl Auth {
     }
 
     /// Who a bearer Session or Token signs in as, with the Token's scopes; `None` if it is
-    /// neither, or ended. A Token without a scope is from before scopes, and no longer works.
+    /// neither, or ended. A Token without a scope does not work.
     pub async fn verify(&self, value: &TokenValue) -> Result<Option<Caller>, AuthError> {
         let Some(claims) = self.key().read(value, self.now()) else {
             return Ok(None);

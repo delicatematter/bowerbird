@@ -72,7 +72,7 @@ async fn a_download_is_saved_in_the_folder_of_its_titles_media_path() {
     let rig = rig();
     for (at, (case, set, folder)) in [
         ("the default", json!({}), "on-films"),
-        ("a rule", json!({"tags": {"kids": "classifier"}}), "on-kids"),
+        ("a rule", json!({"tags": {"kids": "automation"}}), "on-kids"),
         (
             "a pick",
             json!({"picked_media_path_id": "vault"}),
@@ -216,7 +216,7 @@ async fn a_title_with_no_folder_to_download_into_waits_and_the_others_go_on() {
         if !no_folder {
             rig.client.unmap(Some(rig.path("on-kids")));
         }
-        for (at, tags) in [json!({"kids": "classifier"}), json!({})]
+        for (at, tags) in [json!({"kids": "automation"}), json!({})]
             .into_iter()
             .enumerate()
         {

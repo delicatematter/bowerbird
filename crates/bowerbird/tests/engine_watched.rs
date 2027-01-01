@@ -125,7 +125,14 @@ async fn library(sync: bool, plex: bool) -> (Synced, BTreeMap<&'static str, Titl
                         (&title_id, value.to_string()),
                     )?;
                 }
-                common::hold(c, &part_id, "films", &format!("{name}/a.mkv"), 1, "{}")?;
+                common::hold(
+                    c,
+                    &part_id,
+                    "films",
+                    &format!("{name}/a.mkv"),
+                    1,
+                    common::NOT_READ,
+                )?;
                 Ok(())
             })
             .await
@@ -147,7 +154,7 @@ async fn library(sync: bool, plex: bool) -> (Synced, BTreeMap<&'static str, Titl
             for part in want::parts(c, &title_id)? {
                 if part.number != Some(3) {
                     let path = format!("Tin Lighthouse/{}.mkv", part.id);
-                    common::hold(c, &part.id, "films", &path, 1, "{}")?;
+                    common::hold(c, &part.id, "films", &path, 1, common::NOT_READ)?;
                 }
             }
             Ok(())

@@ -502,10 +502,7 @@ impl Engine {
         let (title, places) = (self.inner.store)
             .call(move |c| {
                 let unmatched = want::of_title(c, &id)?.is_some_and(|want| !want.matched);
-                Ok((
-                    want::title(c, &id)?,
-                    unmatched || want::needs_place(c, &id)?,
-                ))
+                Ok((want::title(c, &id)?, unmatched))
             })
             .await?;
         let source = self.inner.plugins.metadata_source.as_ref();

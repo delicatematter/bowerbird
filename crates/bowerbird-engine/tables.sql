@@ -103,13 +103,6 @@ CREATE TABLE IF NOT EXISTS placing (
     job_id TEXT NOT NULL
 ) STRICT;
 
--- No longer read or written: the backlog search it paced is gone. Kept so a store that holds it
--- opens.
-CREATE TABLE IF NOT EXISTS comb (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    body TEXT NOT NULL CHECK (json_valid(body))
-) STRICT;
-
 -- `body` is its `TaskRecord`. `run` is the first Task of its run (task.rs).
 CREATE TABLE IF NOT EXISTS task (
     id TEXT PRIMARY KEY,
@@ -165,13 +158,6 @@ CREATE TABLE IF NOT EXISTS task_title_counts (
     failed INTEGER NOT NULL,
     reason TEXT,
     PRIMARY KEY (run, title_id)
-) STRICT;
-
--- No longer read or written: `last_search_result` replaced it. Kept so a store that holds it opens.
-CREATE TABLE IF NOT EXISTS tuner_search (
-    title_id TEXT PRIMARY KEY,
-    searched_at INTEGER NOT NULL,
-    body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
 -- What the Trackers last answered for a Title, kept while the Title is (last_search.rs).

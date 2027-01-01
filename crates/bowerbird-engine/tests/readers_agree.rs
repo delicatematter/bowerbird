@@ -384,7 +384,8 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_tolerance() {
         .call(move |c| {
             let part = want::parts(c, &id)?.remove(0).id;
             want::set_part_state(c, &part, PartState::Available)?;
-            let quality = r#"{"source":"web_dl","resolution":"1080p"}"#;
+            let quality =
+                r#"{"source":"web_dl","resolution":"1080p","three_d":false,"interlaced":false}"#;
             common::hold(c, &part, "shows", on_disk, two_hours_at(30), quality)?;
             Ok(())
         })
@@ -489,7 +490,7 @@ async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
                 want::set_part_state(c, &part.id, PartState::Available)?;
                 let number = part.number.unwrap_or_default();
                 let path = format!("Glass.Harbor.S01E0{number}.{resolution}.WEB-DL-Z.mkv");
-                let quality = format!(r#"{{"source":"web_dl","resolution":"{resolution}"}}"#);
+                let quality = format!(r#"{{"source":"web_dl","resolution":"{resolution}","three_d":false,"interlaced":false}}"#);
                 common::hold(c, &part.id, "shows", &path, two_hours_at(tenths), &quality)?;
             }
             c.execute(

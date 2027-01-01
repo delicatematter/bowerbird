@@ -123,6 +123,7 @@ async fn title_list_wanted_serves_each_wants_title_as_title_list_counts_it() {
     let download = json!({
         "client_download_id": "lantern", "part_ids": [part_id], "state": "queued", "progress": 0.3,
         "message": null, "reported_state": "checkingDL", "reported_at": "2026-12-16T10:00:00Z",
+        "stopping": false,
     });
     rig.store
         .call(move |c| {

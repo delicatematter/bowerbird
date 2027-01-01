@@ -1481,41 +1481,6 @@ async fn a_torrent_larger_than_listed_past_the_tolerance_is_refused_and_the_next
     }
 }
 
-/// An old store's Part left `needs_help`, a state no longer there, goes back to work at the
-/// first round, and its next search takes a Release not refused.
-#[tokio::test]
-async fn a_part_an_old_build_stopped_after_refusals_goes_back_to_work() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        for name in offered.names {
-            let error = OperationError::new(ErrorKind::InvalidInput, "qBittorrent refused it");
-            offered.client.fail_adds_of(name, error);
-        }
-        offered.round().await;
-        assert_eq!(offered.title_list_refusals().await.len(), 2, "{of:?}");
-        let title_id = offered.title_id.clone();
-        offered
-            .store
-            .call(move |c| {
-                let sql = "UPDATE part SET body = json_set(body, '$.state', 'needs_help')
-                    WHERE title_id = ?1";
-                Ok(c.execute(sql, [title_id.as_str()])?)
-            })
-            .await
-            .unwrap();
-
-        offered.rig.restart();
-        offered.round().await;
-        assert_eq!(offered.part_state().await, PartState::Missing, "{of:?}");
-        let fresh = format!("{}-FRESH", names(of)[0]);
-        offered.feed.find(vec![release(&fresh, None)]);
-        offered.search().await;
-        offered.round().await;
-        assert_eq!(offered.taken().last(), Some(&fresh), "{of:?}");
-        assert_eq!(offered.part_state().await, PartState::Downloading);
-    }
-}
-
 /// A season pack its Profile rules out is replaced only by singles covering every episode it
 /// still owes. Singles for two of three replace nothing; once a Feed brings the third, all
 /// three start.

@@ -1,13 +1,13 @@
 # Store
 
-Everything Bowerbird must remember is in one SQLite file, and every later build must be able to read it. Read this before you change a `tables.sql`, a stored struct, an index, or anything that opens the database or keeps a cache. Without it, a small change to a table makes the next start refuse the store.
+Everything Bowerbird must remember is in one SQLite file, and a build reads only the form in which it stores a row. Read this before you change a `tables.sql`, a stored struct, an index, or anything that opens the database or keeps a cache. Without it, a small change to a table makes the next start refuse the store.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/store-dark.svg">
-  <img src="../diagrams/store-light.svg" alt="How a start opens the store. It takes the lock on the config folder, or exits when another Bowerbird holds it. It compares every table with the ones this build defines, and refuses the start when one differs. Then it adds missing tables and indexes and rewrites a few old words. After that one connection does writes and short reads, and four read-only connections do long reads.">
+  <img src="../diagrams/store-light.svg" alt="How a start opens the store. It takes the lock on the config folder, or exits when another Bowerbird holds it. It compares every table with the ones this build defines, and refuses the start when one differs. Then it adds missing tables and indexes. After that one connection does writes and short reads, and four read-only connections do long reads.">
 </picture>
 
-The start takes a lock, checks the tables, adds what is missing, and rewrites a few old words. Only then does it serve. From there on, one connection writes and four read. A row is mostly a JSON `body`, so most changes to stored data are changes to a Rust struct and touch no SQL.
+The start takes a lock, checks the tables and adds what is missing. Only then does it serve. From there on, one connection writes and four read. A row is mostly a JSON `body`, so most changes to stored data are changes to a Rust struct and touch no SQL.
 
 ## What is stored where
 
@@ -45,14 +45,13 @@ The start takes a lock, checks the tables, adds what is missing, and rewrites a 
 Each document kind has its own read and write functions, over `record::get` and `record::delete`, and `record::put` when the id is its only column. The write copies the columns from the struct, parent ids included.
 **Over:** numbered migrations; a column per field.
 **Because:** nobody should ever have to run or repair a schema migration. A field change costs no SQL, and a body cannot disagree with its columns. The cost: SQL reads a field with `json_extract`, and no database constraint covers a field inside a body.
-**Revisit if:** a needed change is one no reader rule can read.
+**Revisit if:** v1 ships: installed stores must then outlive a change of form.
 
-### A newer build keeps the stored state
-**Chose:** stored structs and `tables.sql` change only by the rules in [rust.md](../conventions/rust.md#stored-records).
-
-`crates/bowerbird/tests/kept_state.rs` guards this. It starts the current binary on the [fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md), a store an older build wrote, and reads it through REST. When it fails, the reader is wrong, not the fixture. The fixture is captured again only at a planned, announced reset.
-**Over:** a wipe at each shape change; no upgrade test.
-**Because:** an upgrade must never cost people their state. The fixture stands in for their stores: capturing it again hides the very change that would refuse them.
+### A stored form changes without code for the old one
+**Chose:** the code reads only the form in which it stores a row, by the rules in [rust.md](../conventions/rust.md#stored-records). Before v1 a form may change. The pull request then gives the SQL that brings an installed store to the new form.
+**Over:** a default or an alias for each older form, and rewrites at open.
+**Because:** each of those stays forever, every reader has to know it, and a test on an old store has to guard it. The cost: an install that skips the SQL starts with a fresh store.
+**Revisit if:** v1 ships.
 
 A key in a config file is not a stored record: [a patch](config.md#a-release-changes-a-file-by-a-patch) renames or removes it.
 
@@ -60,10 +59,9 @@ A key in a config file is not a stored record: [a patch](config.md#a-release-cha
 **Chose:** at open, the files run in a fresh in-memory database, and each table there is compared with the store's by what SQLite's pragmas report.
 
 - Compared: each column's name, type, NOT NULL, default and primary key; UNIQUE constraints; foreign keys; STRICT.
-- Not compared: indexes, triggers and CHECKs. So a changed index or trigger needs a new name, or an old store keeps the old one.
+- Not compared: indexes, triggers and CHECKs. So a changed index or trigger needs a new name, or an installed store keeps the old one.
 - The error names the first difference of each table, and each table no file defines. It says that the database is from another version, and to start that version or to put back a copy of the config folder.
-- A table that no build needs any more is in `RETIRED` (`database.rs`), and the open drops it first. Only what no build can use may go there: a copy of what is kept elsewhere, or a mark on something that no longer works.
-- The check runs before the files do. Otherwise an index on a column an older table lacks would fail first, with SQLite's message in place of ours.
+- The check runs before the files do. Otherwise an index on a column the store's table lacks would fail first, with SQLite's message in place of ours.
 
 **Over:** comparing the text in `sqlite_schema.sql`; no check.
 **Because:** a comment or whitespace edit must never refuse a start, and a changed table must never be used silently.
@@ -73,11 +71,6 @@ A key in a config file is not a stored record: [a patch](config.md#a-release-cha
 **Chose:** triggers on `event` abort every update, and every delete of an event less than a day old.
 **Over:** a convention; no delete trigger, for retention's sake.
 **Because:** it costs nothing and catches the mistake where it is made. Retention keeps at least a day (`pruning.keep_activity`), so it can still delete.
-
-### The job state `cancelled` is rewritten as `canceled` at open
-**Chose:** each open rewrites the job state `cancelled` an older build wrote.
-**Over:** an alias that takes both spellings.
-**Because:** an alias would keep two spellings of one word forever.
 
 ### No UNIQUE index on a title's external ids
 **Chose:** `find_title` and the insert run in one store call, so creating a title never doubles an external id. When a match or refresh learns an id another title holds, it takes that title in or leaves the id off ([matching.md](matching.md)).

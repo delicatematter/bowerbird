@@ -63,7 +63,7 @@ impl Routing {
         if !self.routes(MetadataSourceName::Relay) {
             warning::relay_not_too_old(connection, bus)?;
         }
-        warning::close_about_gone_sources(connection, bus)
+        Ok(())
     }
 
     /// [`Self::close_unrouted`] at start, then after each save of `metadata`.

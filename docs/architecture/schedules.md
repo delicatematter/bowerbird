@@ -103,8 +103,6 @@ Shadow's Compare poller is a loop of its own, outside the engine.
 **Over:** a schedule per tracker.
 **Because:** schedules are fixed and trackers are config. A slow tracker says so in its own rate limit.
 
-The names of three removed schedules, `ScheduleName::MissingSearch`, `TitleRefresh` and `Certificate`, stay so that stored rows and events read. `schedule_list` leaves them out.
-
 ### `enumerate` walks every title in the run itself
 **Chose:** one short transaction for each title, with no task. A restart ends the run, and the next one starts over. Its two triggers are no events, and the last runs of the automations are noted once for the whole pass.
 **Over:** a task for each title; one transaction for all.

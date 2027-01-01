@@ -259,8 +259,7 @@ fn kept_words(kept_for_feed: u32) -> String {
 /// An Indexer's Rate limit as stored, so a restart never grants a fresh burst or quota.
 /// Times are Unix seconds on Bowerbird's clock; `quota_day` counts days since 1970.
 ///
-/// Stored inside a record: a field added later must default to the limiting side, never
-/// to a free quota. A body missing a field is refused, so a missing `paused_until` never
+/// Stored inside a record. A body missing a field is refused, so a missing `paused_until` never
 /// reads as "not paused".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RateLimitState {
@@ -272,9 +271,7 @@ pub struct RateLimitState {
     pub quota_day: i64,
     /// Calls charged to `quota_day`, written ahead of those made.
     pub quota_used: u32,
-    /// Calls made on `quota_day` and known by this write. Missing reads as 0: every charged call
-    /// then reads as reserved, which grants nothing.
-    #[serde(default)]
+    /// Calls made on `quota_day` and known by this write.
     pub quota_made: u32,
 }
 

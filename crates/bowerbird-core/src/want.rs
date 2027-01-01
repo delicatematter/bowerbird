@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use schemars::JsonSchema;
-use serde::de::{Error as _, IgnoredAny};
+use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::id::{IndexerId, JobId, MediaPathId, PartId, WantId};
@@ -350,11 +350,6 @@ enum AllWord {
 struct Chosen {
     #[serde(default)]
     seasons: BTreeSet<u32>,
-    /// Single episodes, as wants and events stored before whole seasons only hold them. Read
-    /// and left out; [`Scope::asked`] refuses one asked for now.
-    #[serde(default, rename = "parts", skip_serializing)]
-    #[schemars(skip)]
-    _parts: IgnoredAny,
     #[serde(default, skip_serializing_if = "is_false")]
     seasonless: bool,
 }
@@ -366,7 +361,6 @@ impl From<SelectionText> for Selection {
             SelectionText::Chosen(Chosen {
                 seasons,
                 seasonless,
-                ..
             }) => Self::Chosen {
                 seasons,
                 seasonless,
@@ -384,7 +378,6 @@ impl From<Selection> for SelectionText {
                 seasonless,
             } => Self::Chosen(Chosen {
                 seasons,
-                _parts: IgnoredAny,
                 seasonless,
             }),
         }
@@ -548,12 +541,11 @@ impl Scope {
         }
     }
 
-    /// Deserializes a Scope asked for now, refusing the single episodes [`Selection`] reads
-    /// past in a stored one: `#[serde(deserialize_with = "Scope::asked")]`.
+    /// Deserializes a Scope a caller sent, and tells one who names single episodes to name
+    /// seasons: `#[serde(deserialize_with = "Scope::asked")]`.
     pub fn asked<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let asked = serde_json::Value::deserialize(deserializer)?;
-        let parts = asked.pointer("/selection/parts");
-        if parts.is_some_and(|parts| parts.as_array().is_none_or(|parts| !parts.is_empty())) {
+        if asked.pointer("/selection/parts").is_some() {
             return Err(D::Error::custom(
                 "a want takes whole seasons, never single episodes: name them in seasons",
             ));
@@ -747,16 +739,12 @@ pub struct WantProgress {
     /// Downloading, its download not stuck, paused or in error.
     pub downloading: u32,
     /// Downloading, its download paused in the client.
-    #[serde(default)]
     pub paused: u32,
     /// Downloading, its download stopped by the client on its own error.
-    #[serde(default)]
     pub error: u32,
     /// Downloading, its download stuck with no byte yet.
-    #[serde(default)]
     pub not_started: u32,
     /// Downloading, its download stuck with no new byte.
-    #[serde(default)]
     pub stalled: u32,
     /// Its release taken, its download not started: not sent yet, or waiting in the client's
     /// queue.
@@ -765,11 +753,9 @@ pub struct WantProgress {
     pub unreleased: u32,
     /// Of `available`, those whose file the profile wants better: below its top level, off
     /// its target, a cam, or below every level.
-    #[serde(default)]
     pub wants_better: u32,
     /// Of `wants_better`, those of a fulfilled want whose file is off its level's target: they keep
     /// it from Done.
-    #[serde(default)]
     pub off_target: u32,
     /// Of its held files that want better, the first reason in [`WantsBetterReason`]'s order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -784,8 +770,6 @@ text_enum! {
         // A cam, or a file below every Level, is below the top Level too.
         BelowTopLevel = "below_top_level",
         OffTarget = "off_target",
-        /// Never set now: only the Want in an Event an older build stored names it.
-        LanguageStanding = "language_standing",
     }
 }
 
@@ -998,9 +982,7 @@ text_enum! {
         // A Job collects Releases to choose among at its `choose_at`.
         Choosing = "choosing",
         Searching = "searching",
-        // A stored record's `shadowed` is a Shadow choice, its `stopped` a canceled
-        // Download: both read as their Part does.
-        Missing = "missing" (was "shadowed", "stopped", "needs_help"),
+        Missing = "missing",
         // Everything out is held, and a Part is not out yet or the show lists none.
         Unreleased = "unreleased",
         // Everything is held, and the Scope can still grow.
@@ -1118,21 +1100,6 @@ mod tests {
     }
 
     #[test]
-    fn progress_stored_without_the_judged_counts_reads_them_as_0() {
-        let stored = r#"{"parts": 2, "available": 2, "missing": 0, "searching": 0,
-            "choosing": 0, "downloading": 0, "queued": 0, "processing": 0, "unreleased": 0,
-            "needs_help": 0}"#;
-        let progress: WantProgress = serde_json::from_str(stored).unwrap();
-        assert_eq!(progress.wants_better, 0);
-        assert!(progress.done(true));
-        let to_upgrade = WantProgress {
-            wants_better: 1,
-            ..progress
-        };
-        assert!(to_upgrade.done(true), "quality plays no part");
-    }
-
-    #[test]
     fn a_stuck_download_counts_under_its_stuck_word_not_downloading() {
         let job = |stuck, client| RunningJob {
             stuck: Some(stuck),
@@ -1241,16 +1208,6 @@ mod tests {
         );
     }
 
-    /// The Want an older build stored in an Event still reads, though nothing sets it now.
-    #[test]
-    fn a_stored_language_standing_still_reads() {
-        let stored = serde_json::json!("language_standing");
-        assert_eq!(
-            serde_json::from_value::<WantsBetterReason>(stored).unwrap(),
-            WantsBetterReason::LanguageStanding
-        );
-    }
-
     /// A show whose files want better for several reasons reads the first, Level
     /// before target.
     #[test]
@@ -1296,8 +1253,7 @@ mod tests {
         assert!(!progress.done(true));
     }
 
-    /// A Part whose Job holds a Shadow choice counts missing, never queued, and a stored
-    /// `shadowed` reads Missing.
+    /// A Part whose Job holds a Shadow choice counts missing, never queued.
     #[test]
     fn a_shadow_choice_reads_as_its_part_would_without_it() {
         let job = RunningJob {
@@ -1313,11 +1269,6 @@ mod tests {
         }
         let held = PartActivity::new(PartState::Available, job);
         assert_eq!(held.state, PartState::Available);
-        for old in [r#""shadowed""#, r#""stopped""#, r#""needs_help""#] {
-            let stored: WantState = serde_json::from_str(old).unwrap();
-            assert_eq!(stored, WantState::Missing);
-        }
-        assert_eq!(serde_json::json!(WantState::Missing), "missing");
     }
 
     /// From Canceled up: each step makes one more row hold, and the Want reads that row.
@@ -1911,18 +1862,17 @@ mod tests {
     }
 
     #[test]
-    fn single_episodes_read_from_a_stored_scope_and_are_refused_in_an_asked_one() {
+    fn single_episodes_are_refused_in_an_asked_scope() {
         #[derive(Debug, Deserialize)]
         struct Input {
             #[serde(deserialize_with = "Scope::asked")]
             scope: Scope,
         }
         let one = r#"{"selection": {"seasons": [2], "parts": [{"season": 1, "number": 4}]}}"#;
-        assert_eq!(scope(one), chosen(&[2], true));
         let refused = serde_json::from_str::<Input>(&format!(r#"{{"scope": {one}}}"#));
         assert!(refused.unwrap_err().to_string().contains("whole seasons"));
-        let none = r#"{"scope": {"selection": {"seasons": [2], "parts": []}}}"#;
-        let asked = serde_json::from_str::<Input>(none).unwrap();
+        let seasons = r#"{"scope": {"selection": {"seasons": [2]}}}"#;
+        let asked = serde_json::from_str::<Input>(seasons).unwrap();
         assert_eq!(asked.scope, chosen(&[2], true));
     }
 

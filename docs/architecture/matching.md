@@ -59,9 +59,9 @@ A lookup is one call, and 8 covers a show listed in half a dozen countries.
 ## Titles a person asked for
 
 ### A want matched by id costs one more search
-**Chose:** after a lookup by id, `find_for_want` searches the found name and year once, to place the title among its namesakes. An adopted title skips this, except one a folder id created (`named_by_folder`). No file joins that one by name until it is placed.
-**Over:** assuming the name is not shared; searching when the folder is made; searching for every adopted title.
-**Because:** the page passes ids, so a lookup alone never sees a namesake. The less known of two would get the plain folder that belongs to the other. Other adopted titles already have a folder.
+**Chose:** after a lookup by id, `find_for_want` searches the found name and year once, to place the title among its namesakes. An adopted title skips this.
+**Over:** assuming the name is not shared; searching for every adopted title.
+**Because:** the page passes ids, so a lookup alone never sees a namesake. The less known of two would get the plain folder that belongs to the other. An adopted title already has a folder.
 **Revisit if:** many wants arrive at once, as in an import, and the extra search spends the rate limit.
 
 ### A new want on a matched title keeps its match
@@ -150,5 +150,5 @@ After a refusal, a refresh leaves the id off and the next one tries again; an ad
 ### A TheTVDB link's slug costs one call
 **Chose:** `MetadataSource::tvdb_id_by_slug` asks TheTVDB, with a key or through the relay, for the slug's number. The search then goes on as for a number. TMDB reads no slug and finds nothing.
 **Over:** storing each title's slug; searching by name instead.
-**Because:** the store is frozen, and older titles hold no slug. Slugs are unique, so this never takes a namesake.
-**Revisit if:** the relay drops TheTVDB's paths, or titles come to store the slug.
+**Because:** a search by slug is rare, and only the source knows the slug of a show not in the library. Slugs are unique, so this never takes a namesake.
+**Revisit if:** the relay drops TheTVDB's paths.

@@ -1257,16 +1257,6 @@ struct MediaPathScanChange {
     media_path_id: MediaPathId,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     confirm_gone: bool,
-    /// In tasks an older build queued.
-    #[serde(default, skip_serializing)]
-    #[schemars(skip)]
-    #[allow(dead_code, reason = "a stored task still names it")]
-    auto_adopt: Option<bool>,
-    /// In tasks an older build queued.
-    #[serde(default, skip_serializing)]
-    #[schemars(skip)]
-    #[allow(dead_code, reason = "a stored task still names it")]
-    path_changed: bool,
 }
 
 impl TaskHandler for MediaPathScanTask {

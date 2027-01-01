@@ -48,9 +48,7 @@ pub struct SourceFile {
     /// The source says its quality cutoff is met; none when it did not say.
     pub cutoff_met: Option<bool>,
     /// When the source took the file in, in Unix seconds.
-    #[serde(default)]
     pub imported_at: Option<i64>,
-    #[serde(default)]
     pub told: Told,
 }
 

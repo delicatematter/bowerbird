@@ -239,9 +239,9 @@ Bowerbird is made for a home network where the people trust each other. It is no
 | User removed | deleted | deleted |
 | Retention | deleted once expired | deleted once expired before the event log's cutoff |
 
-A token's scopes are its rows in `token_scope`, read with that lookup, so `token_set` counts at the next call. A token without a row there is from before scopes, and is refused.
+A token's scopes are its rows in `token_scope`, read with that lookup, so `token_set` counts at the next call. A token without a row there is refused.
 
-**Over:** scopes as a claim in the JWT, which a change could not reach; a column on `credential`, which an older store lacks and open refuses; a list of signed-out sessions with a cutoff per user, beside a separate table of tokens.
+**Over:** scopes as a claim in the JWT, which a change could not reach; a column on `credential`; a list of signed-out sessions with a cutoff per user, beside a separate table of tokens.
 **Because:** one mechanism ends both kinds, and the row that a list needs is also the row that ends it. A revoked token keeps its row so Activity and `event_list`'s `callers` can still name it.
 
 ### Sessions are JWTs in local storage

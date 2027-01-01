@@ -209,10 +209,9 @@ One rule for a release and a held file keeps their scores comparable.
 **Revisit if:** `release_explain` needs a tracker for the release, or a job's own parts.
 
 ### A why is a comparison, its line the refused step's reason
-**Chose:** `Upgrade` returns a `Comparison`: a `ComparisonReason` constant and both sides' facts. A refused release's step reason is its line; an accepted one's reason drops the `better: …` part. Compare reads `detail.compared`. A step stored by an older build serves none.
-**Over:** keeping the sentence beside the data; rewriting stored steps.
-**Because:** there is one wording only, and stored steps are never rewritten. Compare reads a week back, so an old step's sentence ages out. Its text still reads in `job_get`.
-**Revisit if:** a reader needs an old step's comparison.
+**Chose:** `Upgrade` returns a `Comparison`: a `ComparisonReason` constant and both sides' facts. A refused release's step reason is its line; an accepted one's reason drops the `better: …` part. Compare reads `detail.compared`.
+**Over:** keeping the sentence beside the data.
+**Because:** there is one wording only.
 
 ### Episodes read as one comparison over a held size range
 **Chose:** a pack's parts group on every fact but the held size per hour, unless size decided. The group serves the smallest and largest.

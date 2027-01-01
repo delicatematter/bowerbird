@@ -40,7 +40,6 @@ pub use headers_read::{HeadersRead, READER, resolution_read};
 pub const TABLES: Tables = Tables {
     area: "library",
     sql: include_str!("../tables.sql"),
-    at_open: None,
 };
 
 /// A film file found on disk and named.
@@ -1432,8 +1431,7 @@ pub fn modified(metadata: &std::fs::Metadata) -> Option<u64> {
 }
 
 /// Live paths of the Media path whose headers a scan reads: never read by this [`READER`],
-/// read before `color_stated` was stored, or changed since their read by their time in
-/// `modified` (a new size is a new file). A failed read leaves a file unread. A container
+/// or changed since their read by their time in `modified` (a new size is a new file). A failed read leaves a file unread. A container
 /// Bowerbird does not read is left out.
 pub fn to_read(
     connection: &Connection,
@@ -1442,8 +1440,7 @@ pub fn to_read(
 ) -> Result<HashSet<LibraryPath>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT path, json_extract(body, '$.headers_read.version'),
-             json_extract(body, '$.headers_read.modified'),
-             json_extract(body, '$.headers_read.color_stated') IS NOT NULL
+             json_extract(body, '$.headers_read.modified')
          FROM media_file
          WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
              AND json_extract(body, '$.gone_at') IS NULL",
@@ -1453,39 +1450,18 @@ pub fn to_read(
             LibraryPath::new(row.get::<_, String>(0)?),
             row.get::<_, Option<String>>(1)?,
             row.get::<_, Option<i64>>(2)?,
-            row.get::<_, bool>(3)?,
         ))
     })?;
     let mut to_read = HashSet::new();
     for row in rows {
-        let (path, version, was, color) = row?;
+        let (path, version, was) = row?;
         let read = version.as_deref() == Some(READER)
-            && color
             && was.and_then(|was| u64::try_from(was).ok()) == modified.get(&path).copied();
         if !read && unchecked_on_disk(&path).is_none() {
             to_read.insert(path);
         }
     }
     Ok(to_read)
-}
-
-/// Live paths of the Media path whose files have no [`MediaFile::arrived_at`] though Bowerbird
-/// placed none of them: an older build recorded them.
-pub fn undated(
-    connection: &Connection,
-    media_path_id: &MediaPathId,
-) -> Result<HashSet<LibraryPath>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT DISTINCT path FROM media_file
-         WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL
-             AND json_extract(body, '$.arrived_at') IS NULL
-             AND json_extract(body, '$.release_name') IS NULL",
-    )?;
-    let rows = statement.query_map([media_path_id.as_str()], |row| {
-        row.get::<_, String>(0).map(LibraryPath::new)
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Dates the adopted files at each path by its `modified` time.
@@ -1980,8 +1956,8 @@ pub struct MediaFile {
     /// read this file. A placed one had only its size held to the profile's levels; an
     /// adopted one, like every adopted file, was not checked.
     pub unchecked: Option<Unchecked>,
-    /// Why `quality` has no resolution; none when it has one, or in a record made before this
-    /// was kept, until the next scan. [`Self::set_resolution`] writes both.
+    /// Why `quality` has no resolution; none when it has one, or while its
+    /// headers are not read. [`Self::set_resolution`] writes both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub no_resolution: Option<Unchecked>,
@@ -2013,7 +1989,7 @@ pub struct MediaFile {
     #[serde(flatten)]
     pub header: Header,
     /// What its headers state of each track, as the last read of them that worked found;
-    /// none until a build that reads tracks read them.
+    /// none until then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracks: Option<Tracks>,
     /// Its headers' last read, unless that read failed. A scan reads them again only when
@@ -2066,8 +2042,7 @@ pub struct MediaFile {
     #[schemars(skip)]
     pub release_bytes: Option<u64>,
     /// The release a job placed the file from that was at this path before a scan found another
-    /// size there. None for a file that never changed, and for one that changed before this was
-    /// kept.
+    /// size there. None for a file that never changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub placed_before: Option<PlacedBefore>,
@@ -2221,7 +2196,7 @@ impl MediaFile {
     /// measured it.
     pub fn hdr_unread(&self) -> bool {
         self.quality.hdr.is_none()
-            && !(self.headers_read.as_ref()).is_some_and(|read| read.color_stated == Some(true))
+            && !(self.headers_read.as_ref()).is_some_and(|read| read.color_stated)
             && !self.verified()
     }
 
@@ -2990,31 +2965,6 @@ fn drop_row(connection: &Connection, file: &MediaFile) -> Result<(), StoreError>
     Ok(())
 }
 
-/// [`let_go`] for each second copy in the Media path that an older build recorded when a person
-/// said which film or episode it is.
-pub(crate) fn split_second_copies(
-    connection: &Connection,
-    media_path_id: &MediaPathId,
-) -> Result<Vec<LibraryPath>, StoreError> {
-    let by_hand = read(
-        connection,
-        "SELECT id, body FROM media_file
-         WHERE media_path_id = ?1 AND json_extract(body, '$.by_hand')
-             AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL",
-        [media_path_id.as_str()],
-    )?;
-    let mut split = Vec::new();
-    for file in by_hand {
-        let copies = second_copies(connection, &file.part_id, |_| true)?;
-        if copies.iter().any(|copy| copy.id == file.id) {
-            let_go(connection, &file)?;
-            split.push(file.path);
-        }
-    }
-    Ok(split)
-}
-
 /// `by` is read in the same transaction: no foreign key covers a field inside the body.
 pub fn replace(
     connection: &Connection,
@@ -3084,32 +3034,6 @@ mod tests {
     use bowerbird_wants::testing;
 
     use super::*;
-
-    /// A row stored before `not_found` existed still reads: the store is frozen at 9e687df6.
-    #[test]
-    fn a_media_file_stored_without_not_found_decodes() {
-        let body = r#"{"id":"media_file_0VdiXxKILCbPcajs4","part_id":"part_0VdiXxKH7oSf2u4qy",
-            "media_path_id":"movies","path":"Night Ferry (2003)/Night.Ferry.2003.720p.HDTV.x264-GRP.mkv",
-            "bytes":0,"quality":{"source":"tv","resolution":"720p","modifier":null,"codec":"h264",
-            "hdr":null,"audio":null,"size":null},"revision":{"version":1,"repack":false},
-            "unchecked":null,"added_at":"2026-12-13T20:45:35Z","piece":null}"#;
-        let file: MediaFile = decode("media_file", "media_file_a", body).unwrap();
-        assert!(!file.not_found);
-        assert!(
-            !file.by_hand,
-            "a row stored before by_hand reads as a scan's or a job's"
-        );
-        assert_eq!(
-            file.release_name, None,
-            "a row stored before reads as unknown"
-        );
-        assert_eq!(file.indexer_id, None, "so does its tracker");
-        assert_eq!(
-            (file.info_hash, file.info_url, file.grabbed_at),
-            (None, None, None),
-            "and where it came from"
-        );
-    }
 
     #[tokio::test]
     async fn title_list_sums_each_file_once_and_reads_unknown_as_lowest() {

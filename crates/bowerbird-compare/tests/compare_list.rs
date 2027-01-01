@@ -376,7 +376,7 @@ impl World {
     }
 
     /// Decide's accepted `rule chain` step of `job_id` for `release`, at `level`.
-    /// `compared` as Decide stores it: a step from an older build has none.
+    /// `compared` as Decide stores it.
     async fn decided(&self, job: (&JobId, &Title), release: &str, level: usize, compared: Value) {
         let step = json!({
             "stage": "decide", "step": "rule chain", "outcome": "accepted",
@@ -1617,7 +1617,7 @@ async fn one_pack_over_episodes_apart_is_one_row_and_a_show_counts_once() {
 /// One side's facts as a Job kept them, at `level` with `score` points in `parts`.
 fn facts(level: usize, score: i64, parts: Value) -> Value {
     json!({"level": level, "resolution": "1080p", "source": "web_dl", "hdr": "sdr",
-        "bytes_per_hour": 3 * GB, "language": "original",
+        "bytes_per_hour": 3 * GB, "language": "original", "beside_another": false,
         "score": {"total": score, "parts": parts}})
 }
 
@@ -1805,7 +1805,7 @@ async fn a_grab_not_seen_names_the_trackers_that_failed_in_the_last_search() {
                 "feed": false, "failed": failed}})
     };
     let jobs = [
-        ("an older one", vec![searched("fern", "failed", None)]),
+        ("the one before", vec![searched("fern", "failed", None)]),
         (
             "the newest",
             vec![
@@ -1839,7 +1839,7 @@ async fn a_grab_not_seen_names_the_trackers_that_failed_in_the_last_search() {
     assert_eq!(failed().await, own, "compare's own search");
 }
 
-/// A choice an older build kept no facts of, and a grab no Job judged, are both scored now. Their
+/// A choice stored with no facts, and a grab no Job judged, are both scored when read. Their
 /// pack is measured over all its episodes, though each stands beside one of ours.
 #[tokio::test]
 async fn releases_nothing_scored_are_judged_now() {
@@ -1983,14 +1983,14 @@ async fn a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_
     world.file(&part, Resolution::P720, 4, 10.0).await;
     let release = "Low.Tide.2024.1080p.WEB-DL-GRP";
     let job = world.choose(1.0, &film, &[part], release).await;
-    // As an older build stored it: no Comparison.
+    // Judged over no file: no Comparison.
     world.decided((&job, &film), release, 1, json!([])).await;
     let side = |level: usize, resolution: &str| {
         json!({"level": level, "resolution": resolution, "source": "web_dl", "hdr": "sdr",
-            "bytes_per_hour": 2 * GB, "language": "original"})
+            "bytes_per_hour": 2 * GB, "language": "original", "beside_another": false})
     };
     let compared = json!([{"reason": "level_up", "better": true, "decided": "level",
-        "held": side(3, "720p"), "release": side(2, "1080p"), "target": null}]);
+        "held": side(3, "720p"), "release": side(2, "1080p")}]);
     world
         .step(
             &job,
@@ -2112,7 +2112,7 @@ async fn a_kept_search_follows_bowerbirds_own_job_for_its_release() {
     assert_eq!(lines("Quiet Harbor"), [alone], "{list}");
 }
 
-/// An older build kept a search's choice by its name alone: with no size it meets no Level.
+/// A search's choice kept by its name alone has no size, so it meets no Level.
 #[tokio::test]
 async fn a_choice_with_no_score_says_why() {
     let world = World::new(true).await;
@@ -2141,10 +2141,10 @@ async fn a_bowerbird_choice_says_what_it_replaces() {
     world.file(&part, Resolution::P720, 4, 10.0).await;
     let side = |level: usize, resolution: &str| {
         json!({"level": level, "resolution": resolution, "source": "web_dl", "hdr": "sdr",
-            "bytes_per_hour": 2 * GB, "language": "original"})
+            "bytes_per_hour": 2 * GB, "language": "original", "beside_another": false})
     };
     let better = json!([{"reason": "level_up", "better": true, "decided": "level",
-        "held": side(2, "720p"), "release": side(1, "1080p"), "target": null}]);
+        "held": side(2, "720p"), "release": side(1, "1080p")}]);
     let release = "Low.Tide.2024.1080p.WEB-DL-GRP";
     let job = world
         .choose_sized(1.0, &upgraded, &[part], release, Some(9 * GB))
@@ -2160,7 +2160,7 @@ async fn a_bowerbird_choice_says_what_it_replaces() {
         .choose_sized(2.0, &same, &[part], release, Some(10 * GB))
         .await;
     let scored = json!([{"reason": "score_up", "better": true, "decided": "score",
-        "held": side(1, "1080p"), "release": side(1, "1080p"), "target": null}]);
+        "held": side(1, "1080p"), "release": side(1, "1080p")}]);
     world.decided((&job, &same), release, 1, scored).await;
     let (missing, part) = world.film("Open Field", 23).await;
     let release = "Open.Field.2024.1080p.WEB-DL-GRP";
@@ -2175,7 +2175,7 @@ async fn a_bowerbird_choice_says_what_it_replaces() {
         .choose_sized(4.0, &show, &parts, release, Some(12 * GB))
         .await;
     let held_first = json!([{"reason": "level_up", "better": true, "decided": "level",
-        "held": side(2, "720p"), "release": side(1, "1080p"), "target": null,
+        "held": side(2, "720p"), "release": side(1, "1080p"),
         "parts": "S02E01"}]);
     world.decided((&job, &show), release, 1, held_first).await;
     // Only the choice inside the window adds its bytes.
@@ -2266,10 +2266,10 @@ async fn one_jobs_pack_rows_read_one_kind_that_agrees_with_its_comparison() {
     world.file(&parts[2], Resolution::P1080, 8, 10.0).await;
     let side = |level: usize, resolution: &str| {
         json!({"level": level, "resolution": resolution, "source": "web_dl", "hdr": "sdr",
-            "bytes_per_hour": 2 * GB, "language": "original"})
+            "bytes_per_hour": 2 * GB, "language": "original", "beside_another": false})
     };
     let compared = json!([{"reason": "level_up", "better": true, "decided": "level",
-        "held": side(2, "1080p"), "release": side(1, "2160p"), "target": null,
+        "held": side(2, "1080p"), "release": side(1, "2160p"),
         "parts": "S02E01–E03"}]);
     let release = "Harbor.Lights.S02.2160p.WEB-DL-GRP";
     let job = world
@@ -2983,10 +2983,10 @@ async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_mis
     world.file(&part, Resolution::P2160, 8, 10.0).await;
     let side = |level: usize, incomplete: bool| {
         json!({"level": level, "resolution": "2160p", "source": "web_dl", "hdr": "sdr",
-            "bytes_per_hour": 4 * GB, "language": "original", "incomplete": incomplete})
+            "bytes_per_hour": 4 * GB, "language": "original", "beside_another": false, "incomplete": incomplete})
     };
     let compared = json!([{"reason": "held_incomplete", "better": true, "decided": "level",
-        "held": side(1, true), "release": side(1, false), "target": null}]);
+        "held": side(1, true), "release": side(1, false)}]);
     let release = "Attack.of.the.Clones.2024.2160p.WEB-DL-GRP";
     let job = world
         .choose_sized(1.0, &chosen, &[part], release, Some(20 * GB))

@@ -28,7 +28,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 **Retire on upgrade:** `guard::confirm`, then `job::apply` → `guard::clear`, then `guard::delete` after the commit
 - **Starts from:** Place of a job whose title has a profile.
-- **Can touch:** the file the part held first, with its pieces, and what Bowerbird placed for it. Never a second copy an older build recorded, a video listed beside a held one, nor old pieces put back beside new ones.
+- **Can touch:** the file the part held first, with its pieces, and what Bowerbird placed for it. Never a second copy recorded beside it, a video listed beside a held one, nor old pieces put back beside new ones.
 - **Held by:** the disk has confirmed the part's new files and each folder down to them ([why](#an-old-file-goes-only-once-the-disk-confirmed-the-new-one)). Then the guard, in `apply`'s transaction, before the row is marked, and the old file must be one [the new file was judged against](#an-upgrade-takes-only-the-files-it-was-judged-against), unchanged since. `delete` checks the [version](#the-same-file-means-the-same-version) and folder again.
 
 **Place under a free name:** `Placer::place` gives its placing file the destination's name

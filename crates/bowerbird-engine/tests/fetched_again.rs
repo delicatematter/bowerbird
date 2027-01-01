@@ -154,7 +154,7 @@ impl Library {
                 let (title_id, _) = want::title_for(c, kind, &name, Some(year), &ids)?.unwrap();
                 c.execute(
                     "UPDATE title SET body = json_set(body,
-                         '$.metadata_at', '2026-01-01T00:00:00Z', '$.never_upgrade', json('true'),
+                         '$.metadata_at', '2026-01-01T00:00:00Z', '$.locked', json('true'),
                          '$.profile_id', ?2, '$.ids.tmdb_id', json(?3))
                      WHERE id = ?1",
                     (&title_id, &profile, common::matched_id().to_string()),

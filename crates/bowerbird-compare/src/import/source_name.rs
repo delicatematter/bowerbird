@@ -96,11 +96,9 @@ pub struct SourceName {
     /// for shows tagged `daily` or `anime`; null while `left_out` is set.
     pub format: Option<String>,
     /// The values in `theirs` that `format` does without, as Bowerbird has no value for them.
-    #[serde(default)]
     pub without: Vec<String>,
     /// The ids in `theirs` in whose place `format` writes another service's: TMDB's for a film,
     /// TheTVDB's for a show.
-    #[serde(default)]
     pub other_ids: Vec<String>,
     /// What Bowerbird writes, where no setting changes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

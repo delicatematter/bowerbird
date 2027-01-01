@@ -76,7 +76,7 @@ pub fn change(
     }
     let (change, logged) = match origin {
         TagOrigin::Removed => (format!("tag {tag} removed"), format!("untagged {tag}")),
-        TagOrigin::Added | TagOrigin::Automation | TagOrigin::Classifier | TagOrigin::Rule => {
+        TagOrigin::Added | TagOrigin::Automation => {
             (format!("tag {tag} added"), format!("tagged {tag}"))
         }
     };

@@ -23,7 +23,7 @@ use bowerbird_core::words;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     DiskFault, Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
-    WarningAnswer, WarningItem, WarningKind, WebhookSave, Word, date,
+    WarningAnswer, WarningItem, WarningKind, WebhookSave, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -107,7 +107,7 @@ pub(crate) struct WarningRecord {
     pub kind: WarningKind,
     pub title_id: Option<TitleId>,
     pub media_path_id: Option<MediaPathId>,
-    pub metadata_source: Option<Word<MetadataSourceName>>,
+    pub metadata_source: Option<MetadataSourceName>,
     pub indexer_id: Option<IndexerId>,
     pub client: Option<ClientState>,
     pub want_id: Option<WantId>,
@@ -124,7 +124,7 @@ pub(crate) struct WarningRecord {
     pub release_id: Option<ReleaseId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_name: Option<String>,
-    /// A `not_merged`'s reason constant; rows from before it have none.
+    /// A `not_merged`'s reason constant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_apart: Option<KeptApart>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -218,7 +218,7 @@ fn insert_kept_apart(
     match &new.subject {
         Subject::Title(id) => warning.title_id = Some(id.clone()),
         Subject::MediaPath(id) => warning.media_path_id = Some(id.clone()),
-        Subject::MetadataSource(source) => warning.metadata_source = Some((*source).into()),
+        Subject::MetadataSource(source) => warning.metadata_source = Some(*source),
         Subject::Indexer(id) => warning.indexer_id = Some(id.clone()),
         Subject::DownloadClient
         | Subject::Library
@@ -410,9 +410,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         raised_at: warning.raised_at,
         dismissed: warning.dismissed,
         titles,
-        kept_apart: warning
-            .kept_apart
-            .or((warning.kind == WarningKind::NotMerged).then_some(KeptApart::KeptApart)),
+        kept_apart: warning.kept_apart,
     })
 }
 
@@ -793,38 +791,6 @@ pub fn source_available(
     source: MetadataSourceName,
 ) -> Result<bool, StoreError> {
     close_about_source(connection, bus, WarningKind::MetadataUnavailable, source)
-}
-
-/// Closes every `metadata_unavailable` about a source this build no longer has, such as
-/// Skyhook: no call goes to it, so nothing else would.
-pub fn close_about_gone_sources(
-    connection: &mut Connection,
-    bus: &EventBus,
-) -> Result<(), StoreError> {
-    let transaction = connection.transaction()?;
-    let rows = {
-        let mut statement = transaction.prepare(
-            "SELECT id, body FROM warning WHERE json_extract(body, '$.kind') = ?1
-             AND json_extract(body, '$.metadata_source') IS NOT NULL ORDER BY id",
-        )?;
-        statement
-            .query_map([WarningKind::MetadataUnavailable.as_str()], |row| {
-                Ok((row.get::<_, WarningId>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?
-    };
-    let mut logged = Vec::new();
-    for (id, body) in rows {
-        let record: WarningRecord = record::decode("warning", id.as_str(), &body)?;
-        if matches!(record.metadata_source, Some(Word::Retired(_))) {
-            logged.push(close(&transaction, &id)?);
-        }
-    }
-    transaction.commit()?;
-    for logged in logged {
-        bus.publish(logged);
-    }
-    Ok(())
 }
 
 /// A relay answered, or no call goes to it: closes `relay_too_old`, if open. Whether one was.
@@ -1272,18 +1238,6 @@ pub fn certificate(
         }
     }
     Ok(logged)
-}
-
-/// Closes the `hardlink_refused` and `metadata_expired` an older build raised, dismissed or not:
-/// nothing raises them now.
-pub(crate) fn close_no_longer_raised(connection: &Connection) -> Result<(), StoreError> {
-    for (subject, kind) in [
-        (Subject::DownloadClient, WarningKind::HardlinkRefused),
-        (Subject::Library, WarningKind::MetadataExpired),
-    ] {
-        close_all(connection, &subject, kind)?;
-    }
-    Ok(())
 }
 
 /// Makes the open `save_path_overlap` Warnings match `found` (Media path to why): raised or
@@ -2101,93 +2055,4 @@ pub fn ask_still_wanted(
         bus.publish(event);
     }
     Ok(raised)
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
-    use super::*;
-
-    /// A row stored before `title_ids` and the Release existed still reads: the store is frozen at 9e687df6.
-    #[test]
-    fn a_warning_stored_without_title_ids_decodes() {
-        let body = r#"{"id":"warning_0VdityugBYurizRqt","kind":"read_only","title_id":null,
-            "media_path_id":"films","metadata_source":null,"indexer_id":null,"client":null,
-            "want_id":null,"part_ids":[],"paths":[],"reason":null,"message":"m",
-            "raised_at":"2026-12-11T00:00:00Z","dismissed":null}"#;
-        let record: WarningRecord = record::decode("warning", "warning_a", body).unwrap();
-        assert!(record.title_ids.is_empty());
-        assert_eq!(record.release_id, None);
-        assert_eq!(record.release_name, None);
-    }
-
-    #[tokio::test]
-    async fn what_an_older_build_warned_of_and_nothing_raises_now_is_closed() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = crate::testing::store(&dir);
-        let left = store
-            .call(|c| {
-                let body = r#"{"id":"warning_0VdityugBYurizRqu","kind":"hardlink_refused",
-                    "title_id":null,"media_path_id":null,"indexer_id":null,"client":null,
-                    "want_id":null,"part_ids":[],"paths":["/films"],"reason":"copied",
-                    "message":"copied","raised_at":"2026-12-22T00:00:00Z",
-                    "dismissed":null}"#;
-                c.execute(
-                    "INSERT INTO warning (id, body) VALUES ('warning_0VdityugBYurizRqu', ?1)",
-                    [body],
-                )?;
-                let expired = r#"{"id":"warning_0VdityugBYurizRqv","kind":"metadata_expired",
-                    "title_id":null,"media_path_id":null,"indexer_id":null,"client":null,
-                    "want_id":null,"part_ids":[],"paths":[],"reason":null,"title_ids":[],
-                    "message":"expired","raised_at":"2026-12-22T00:00:00Z",
-                    "dismissed":null}"#;
-                c.execute(
-                    "INSERT INTO warning (id, body) VALUES ('warning_0VdityugBYurizRqv', ?1)",
-                    [expired],
-                )?;
-                let raised = list(c)?.len();
-                close_no_longer_raised(c)?;
-                Ok::<_, StoreError>((raised, list(c)?.len()))
-            })
-            .await
-            .unwrap();
-        assert_eq!(left, (2, 0));
-    }
-
-    /// A Warning stored about Skyhook, a source that is gone, reads, and closes; one
-    /// about a source this build has stays.
-    #[tokio::test]
-    async fn a_warning_about_a_gone_source_reads_and_closes() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = crate::testing::store(&dir);
-        let open = store
-            .call(|c| {
-                let bus = EventBus::default();
-                let (reason, message) = ("down".to_owned(), "TheTVDB: down".to_owned());
-                source_unavailable(c, &bus, MetadataSourceName::Tvdb, reason, message)?;
-                let body = r#"{"id":"warning_0VdityugBYurizRqu","kind":"metadata_unavailable",
-                    "title_id":null,"media_path_id":null,"metadata_source":"skyhook",
-                    "indexer_id":null,"client":null,"want_id":null,"part_ids":[],"paths":[],
-                    "reason":"down","message":"Skyhook: down",
-                    "raised_at":"2026-12-11T00:00:00Z","dismissed":null}"#;
-                c.execute(
-                    "INSERT INTO warning (id, body) VALUES ('warning_0VdityugBYurizRqu', ?1)",
-                    [body],
-                )?;
-                let listed = list(c)?;
-                close_about_gone_sources(c, &bus)?;
-                Ok::<_, StoreError>((listed, list(c)?))
-            })
-            .await
-            .unwrap();
-        let sources = |warnings: &[Warning]| -> Vec<String> {
-            let source = |w: &Warning| w.metadata_source.as_ref().map(ToString::to_string);
-            let mut sources: Vec<String> = warnings.iter().filter_map(source).collect();
-            sources.sort();
-            sources
-        };
-        let (before, after) = open;
-        assert_eq!(sources(&before), ["skyhook", "tvdb"]);
-        assert_eq!(sources(&after), ["tvdb"]);
-    }
 }

@@ -172,7 +172,6 @@ pub fn last_runs(connection: &Connection) -> Result<BTreeMap<AutomationId, LastR
 /// A webhook as it waits. Its address and the Automation's own headers are read as it is sent.
 #[derive(Debug, Serialize, Deserialize)]
 struct WaitingWebhook {
-    #[serde(default)]
     headers: BTreeMap<String, String>,
     /// The JSON to send, to the byte.
     content: String,

@@ -25,5 +25,4 @@ pub use their_nothing::TheirNothing;
 pub const TABLES: bowerbird_core::store::Tables = bowerbird_core::store::Tables {
     area: "compare",
     sql: include_str!("../tables.sql"),
-    at_open: None,
 };

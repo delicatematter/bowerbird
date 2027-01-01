@@ -529,10 +529,7 @@ export type AutomationRow = {
  * of the highest resolution, then the largest.
  */
 export type BestMissed = {
-  /**
-   * A file the title holds came from this release, by what the import stored. Absent on a
-   * step stored by an older build.
-   */
+  /** A file the title holds came from this release, by what the import stored. */
   held?: boolean;
   /**
    * When it met no level, why, read after its quality, with the numbers for the title in
@@ -551,10 +548,7 @@ export type BestMissed = {
 
 /** The best release one season's last search saw, or a film's, and why it was not taken. */
 export type BestSeen = {
-  /**
-   * A file the title holds came from this release, by what the import stored. Absent on a
-   * step stored by an older build.
-   */
+  /** A file the title holds came from this release, by what the import stored. */
   held?: boolean;
   /** The trackers that offered it. Empty once retention pruned its job's judgments. */
   indexers: IndexerId[];
@@ -606,11 +600,10 @@ export type BowerbirdLine = {
    * facts; empty when none judged it or it replaces nothing.
    */
   compared: Comparison[];
-  /** Its own facts, held against a file or not; absent when an older build judged it. */
+  /** Its own facts, held against a file or not. */
   facts: Facts | null;
   /** The HDR its name reads to; absent when it reads none. */
   hdr: Hdr | null;
-  /** Absent for a search an older build kept. */
   indexer_id: IndexerId | null;
   /** Absent for a search's. */
   job_id: JobId | null;
@@ -619,14 +612,14 @@ export type BowerbirdLine = {
    * has no such comparison, when the row's episodes differ in it, and for a search's.
    */
   kind: ChoiceKind | null;
-  /** `Level 1, 2160p`; absent when no step of the job judged it, or an older build searched. */
+  /** `Level 1, 2160p`; absent when no step of the job judged it. */
   level: string | null;
   /** What its name reads to: `WEB-DL 2160p`. */
   quality: string;
   release: string;
   /**
    * What set it above the next best; absent when a feed's release took an earlier choice's
-   * place, or an older build searched.
+   * place.
    */
   why: ChosenWhy | null;
 };
@@ -990,7 +983,7 @@ export type Comparison = {
   held: Facts;
   /**
    * The score increase `score_up` and `score_short` were judged by; absent on other
-   * reasons and on one an older build stored.
+   * reasons.
    */
   min_increase?: number | null;
   /** The parts with this verdict and these held facts, `S03E07–E09`; absent for a film. */
@@ -1001,7 +994,7 @@ export type Comparison = {
 };
 
 /** Why a release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
-export type ComparisonReason = "level_up" | "level_down" | "held_pre_release" | "held_no_level" | "held_incomplete" | "language_unlisted" | "language_up" | "language_down" | "score_up" | "score_short" | "done" | "same_file" | "maybe_same_file" | "file_shared" | "picked" | "locked";
+export type ComparisonReason = "level_up" | "level_down" | "held_pre_release" | "held_no_level" | "held_incomplete" | "language_unlisted" | "score_up" | "score_short" | "same_file" | "maybe_same_file" | "file_shared" | "picked" | "locked";
 
 /**
  * One test of one fact. Text is compared by its letters and digits, whatever the case or
@@ -1033,14 +1026,14 @@ export type Condition = {
   values: string[];
 };
 
-export type ConfigAction = "create" | "update" | "delete" | "reset";
+export type ConfigAction = "create" | "update" | "delete";
 
 /** One item changed by a save, with its new content (`None` once deleted). */
 export type ConfigChange = {
   action: ConfigAction;
   /**
-   * `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create,
-   * delete or reset. `None` in older events, on a first save over a built-in item. Kept beside `values` so events logged by an older build still read.
+   * `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create or
+   * delete.
    */
   changed: string[] | null;
   id: ConfigItemId;
@@ -1048,7 +1041,7 @@ export type ConfigChange = {
   kind: string;
   /** What a deleted item was called, where its kind has a `name`. */
   name?: string | null;
-  /** `changed` with each field's value before and after. Empty in events logged by an older build. */
+  /** `changed` with each field's value before and after. */
   values: ChangedValue[];
 };
 
@@ -1149,7 +1142,7 @@ export type DatedPart = {
 };
 
 /** The first rung of the ranking on which the chosen release beat the next best. */
-export type DecidedBy = "only" | "level" | "language" | "score" | "size" | "revision" | "seeders" | "indexer" | "tie";
+export type DecidedBy = "only" | "level" | "score" | "size" | "revision" | "seeders" | "tie";
 
 export type DirectOffer = {
   adapter: AdapterId;
@@ -1826,7 +1819,7 @@ export type HeldQuality = {
 };
 
 /** Why a form sign-in is held. */
-export type HoldWhy = "refused" | "unexpected" | "unanswered";
+export type HoldWhy = "refused" | "unexpected";
 
 /** What a run did, or has done so far. */
 export type ImportCounts = {
@@ -1999,10 +1992,7 @@ export type JobSummary = {
   id: JobId;
   /** The chosen release's tracker. */
   indexer_id: IndexerId | null;
-  /**
-   * Its newest step result other than the bare `needs help` marker and those of
-   * cross-seeds: what an ended job ended on, and why.
-   */
+  /** Its newest step result but those of cross-seeds: what an ended job ended on, and why. */
   last_step: StepResult | null;
   /** Why it waits at `fetch`: its media path has no room for the release. */
   no_room?: string | null;
@@ -2079,7 +2069,7 @@ export type Jwk = {
 };
 
 /** Why two titles for one film or show stay two (BEHAVIORS.md 8.17). */
-export type KeptApart = "ids_differ" | "has_profile" | "locked" | "picked_media_path" | "removed" | "has_want" | "has_download" | "has_warning" | "both_hold" | "held_twice" | "kept_apart";
+export type KeptApart = "ids_differ" | "has_profile" | "locked" | "picked_media_path" | "removed" | "has_want" | "has_download" | "has_warning" | "both_hold" | "held_twice";
 
 /** `film` or `show`. */
 export type Kind = "film" | "show";
@@ -2147,11 +2137,8 @@ export type LastScan = {
   adopted: number;
   /** RFC 3339, UTC. */
   at: string;
-  /**
-   * The films' and episodes' files it saw, however deep they lie, taken in or not. Absent
-   * from a scan of an older version.
-   */
-  files?: number | null;
+  /** The films' and episodes' files it saw, however deep they lie, taken in or not. */
+  files: number;
   gone: number;
   known: number;
   /** How long the scan took. */
@@ -2951,8 +2938,8 @@ export type LoggedEvent = {
   /** The user who allowed or made it, as `Caller` displays. */
   by: string;
   name: "token.added";
-  /** What it may do; absent when an older build logged it. */
-  scopes?: TokenScope[];
+  /** What it may do. */
+  scopes: TokenScope[];
   /** The token's name: the agent's, or as typed. */
   token: string;
   token_id: TokenId;
@@ -3946,8 +3933,7 @@ export type Refusal = {
    * for the whole title, and a pick may still take it.
    */
   blocked_by?: string | null;
-  /** Absent when an older build stored it. */
-  cause?: RefusalCause | null;
+  cause: RefusalCause;
   /** The download's id in the client, a torrent's info hash; absent when it never got one. */
   client_download_id: ClientDownloadId | null;
   /**
@@ -3980,7 +3966,7 @@ export type Refusal = {
  * Why a release was refused, as one word: what `bowerbird_refusals_total` counts by.
  * The refusal's reason says the rest.
  */
-export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "larger_than_listed" | "processor" | "verify" | "sample" | "below_claim" | "not_better" | "no_video" | "not_media" | "holds_program" | "wrong_video" | "wrong_language" | "other_length" | "no_audio" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled" | "unsure" | "ruled_out" | "bettered";
+export type RefusalCause = "not_added" | "stalled" | "vanished" | "short" | "larger_than_listed" | "processor" | "verify" | "sample" | "below_claim" | "not_better" | "no_video" | "not_media" | "holds_program" | "wrong_video" | "wrong_language" | "other_length" | "no_audio" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled" | "unsure" | "ruled_out" | "bettered";
 
 /** A `refusal_` id. */
 export type RefusalId = string;
@@ -4080,8 +4066,7 @@ export type RemoveWhen = "any" | "all";
 /** A library file a placement replaced, as it was before. */
 export type ReplacedFile = {
   bytes: number;
-  /** None: recorded by an older build, when a replaced file did not name its media path. */
-  media_path_id: MediaPathId | null;
+  media_path_id: MediaPathId;
   path: LibraryPath;
   quality: Quality;
 };
@@ -4159,7 +4144,7 @@ export type RuledOutBy = {
 };
 
 /** What started a run that neither its time nor a caller started. */
-export type RunCause = "first_tracker" | "watch_sync_on" | "watch_sync_off" | "lets_encrypt_on" | "prowlarr_saved" | "list_saved";
+export type RunCause = "watch_sync_on" | "watch_sync_off" | "prowlarr_saved" | "list_saved";
 
 /**
  * The running time a size is measured against: a film's, or the sum of the episodes a
@@ -4300,7 +4285,7 @@ export type Schedule = {
 /** A `schedule_` id. */
 export type ScheduleId = string;
 
-export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "prowlarr_sync" | "list_sync" | "enumerate" | "missing_search" | "title_refresh" | "certificate";
+export type ScheduleName = "new_releases" | "search_again" | "stuck_downloads" | "library_scan" | "metadata_refresh" | "pruning" | "watch_sync" | "prowlarr_sync" | "list_sync" | "enumerate";
 
 /** A schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -4794,7 +4779,7 @@ export type SourceNameKind = "film_folder" | "film_file" | "show_folder" | "seas
 
 export type Span = string;
 
-export type Stage = "search" | "decide" | "fetch" | "process" | "place" | "move";
+export type Stage = "search" | "decide" | "fetch" | "process" | "place";
 
 /** What Bowerbird holds of a tracker's access as it is now, without calling the site. */
 export type Standing = "none" | "signed_in" | "working" | "refused" | "sign_in_held";
@@ -4810,7 +4795,7 @@ export type StateCount = {
  * was chosen without parsing `reason`.
  */
 export type StepDetail = {
-  /** Why the search failed; absent on a step stored by an older build. */
+  /** Why the search failed; absent when it did not. */
   failed?: SearchFailure | null;
   feed: boolean;
   indexer_ids: IndexerId[];
@@ -4821,15 +4806,12 @@ export type StepDetail = {
 } | {
   /**
    * The tracker category it was listed under, as the tracker names it; absent when it
-   * gave none, and on a step stored before categories were kept.
+   * gave none.
    */
   category?: string | null;
   /** Against each held file it would replace, parts that share a verdict as one. */
   compared?: Comparison[];
-  /**
-   * Its facts, held against a file or not; absent when it meets no level, and on a step
-   * an older build stored.
-   */
+  /** Its facts, held against a file or not; absent when it meets no level. */
   facts?: Facts | null;
   indexer_id: IndexerId;
   /** The level it meets, 1 being best; absent when it meets none. */
@@ -4840,8 +4822,7 @@ export type StepDetail = {
   on_target: boolean;
   /**
    * How many parts `size` is each one's of, so the two multiplied are the whole release:
-   * more than one is a season pack or multi-episode file. On a step an older build stored,
-   * those the job wanted of it.
+   * more than one is a season pack or multi-episode file.
    */
   parts: number;
   /**
@@ -4871,7 +4852,7 @@ export type StepDetail = {
   size: number | null;
   /**
    * Why it meets no level, in the few words of the release list: `Too big for its
-   * level`; absent when it meets one, and on a step an older build stored.
+   * level`; absent when it meets one.
    */
   unmet?: string | null;
 } | {
@@ -4893,23 +4874,19 @@ export type StepDetail = {
   /** The next best's; absent when it was the only one. */
   next_score?: Score | null;
   on_target: boolean;
-  /** Absent on a step stored by an older build. */
-  score?: Score | null;
+  score: Score;
 } | {
   /** The best of them so far, and the level it meets. */
   best: string;
   /** RFC 3339, UTC. */
   choose_at: string;
   level_name: string;
-  name: "collecting";
+  name: "choosing";
   /** Distinct releases that meet a level and are better, collected so far. */
   releases: number;
 } | {
   missed: Missed;
   name: "missed";
-} | {
-  name: "needs_help";
-  release_names: string[];
 } | {
   by: string;
   name: "canceled";
@@ -5012,7 +4989,7 @@ export type Tag = string;
 export type TagFact = "kind" | "genre" | "keyword" | "studio" | "network" | "country" | "show_type" | "original_language" | "decade";
 
 /** Where a title's tag comes from. An automation changes none of a person's. */
-export type TagOrigin = "classifier" | "rule" | "automation" | "added" | "removed";
+export type TagOrigin = "automation" | "added" | "removed";
 
 /** A level's target and the tolerance around it that counts as on target. */
 export type Target = {
@@ -5238,7 +5215,7 @@ export type Title = {
   language_names?: LanguageName[];
   /**
    * Locked: no upgrades. A held file is not replaced, and what is missing is still searched
-   * for. An event stored before the rename holds it as `never_upgrade`.
+   * for.
    */
   locked: boolean;
   name: string;
@@ -5366,7 +5343,7 @@ export type TitleFile = {
   torrent_name?: string | null;
   /**
    * What its headers state of each track, as the last read of them that worked found;
-   * none until a build that reads tracks read them.
+   * none until then.
    */
   tracks?: Tracks | null;
   /**
@@ -5779,7 +5756,7 @@ export type TwoHours = {
  */
 export type Unchecked = "disc" | "container" | "cannot_open" | "unreadable" | "empty" | "cut_short";
 
-export type Unmatchable = "no_title" | "no_year" | "no_video" | "titles_below" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "leads_outside" | "not_imported" | "auto_adopt_off" | "unscanned" | "removed";
+export type Unmatchable = "no_title" | "no_year" | "no_video" | "titles_below" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "leads_outside" | "not_imported" | "unscanned" | "removed";
 
 /** A title with files that one of its profile's target quality and size would replace. */
 export type UnmetTitle = {
@@ -6049,7 +6026,7 @@ export type WantState = "needs_pick" | "not_merged" | "not_matched" | "error" | 
  * Why a held file wants better, in the order a want with several reads them: level
  * first, as a release is judged (2.3), then target.
  */
-export type WantsBetterReason = "below_top_level" | "off_target" | "language_standing";
+export type WantsBetterReason = "below_top_level" | "off_target";
 
 /**
  * Something a person should look at and decide on. Not a state of a want: it stays open
@@ -6077,7 +6054,7 @@ export type Warning = {
    * fields. Never an instruction.
    */
   message: string;
-  /** The metadata source a `metadata_unavailable` is about; a gone source's word as stored. */
+  /** The metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
   /** The parts it is about; empty for the whole title. */
   parts: Part[];
@@ -6139,7 +6116,7 @@ export type WarningDetail = {
    * fields. Never an instruction.
    */
   message: string;
-  /** The metadata source a `metadata_unavailable` is about; a gone source's word as stored. */
+  /** The metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
   /** And as this Bowerbird ships it. */
   ours?: unknown;
@@ -6198,7 +6175,7 @@ export type WarningItem = {
   name: string;
 };
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused" | "update_conflict" | "item_off" | "newer_file";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "update_conflict" | "item_off" | "newer_file";
 
 /** A title's plays, as pages read them. */
 export type WatchData = {
@@ -7837,7 +7814,7 @@ export type WarningGetOutput = {
    * fields. Never an instruction.
    */
   message: string;
-  /** The metadata source a `metadata_unavailable` is about; a gone source's word as stored. */
+  /** The metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
   /** And as this Bowerbird ships it. */
   ours?: unknown;

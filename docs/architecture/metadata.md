@@ -68,7 +68,7 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 - A held part keeps its file where its number still exists.
 - A held part the new source does not list stays. One `parts_unlisted` warning per title names those episodes and counts their files. It says "no longer lists" only of a part an earlier match or refresh listed, and "does not list" of the rest.
 - Answering `keep` marks those parts, so later refreshes stop asking. A refresh that finds some listed takes them off the warning in place, and the last one closes it.
-- The warning's `paths` are read with it, not stored, so one raised by an older build names its files too.
+- The warning's `paths` are read with it, not stored.
 
 **Over:** a second title per source; deleting parts the new source lacks; matching episodes by name.
 **Because:** wants, jobs and files hang off title and part ids. Episode names differ in punctuation between sources ("2000" and "2,000" in *Attack on Titan*), so only numbers can join a whole show.
@@ -254,7 +254,7 @@ A part is searched only once it is out. The first day (`part::out_day`) of each 
 ### Episode orders live on the title's row, not on `Title`
 **Chose:** a show's other orders (`dvd`, `absolute`, `alternate`, `regional` and the API's `altdvd` and `alttwo`) are kept on its stored row, each episode by episode id. `title_read` serves them. Only orders the show's seasons name are read, one call per 500 episodes. A match or refresh replaces them. A source that gives none keeps the last. A rematch clears them ([choosing.md](choosing.md#readings)). Each part keeps its episode id until the source stops giving one.
 **Over:** a field on `Title`; a table; a column per order on each part.
-**Because:** every event that holds a title would copy a long show's orders whole. A table needs a row in the kept-state fixture and its own delete.
+**Because:** every event that holds a title would copy a long show's orders whole. A table needs its own delete.
 **Revisit if:** reading the row for search or matching gets slow.
 
 ## What a source's facts become
@@ -325,9 +325,9 @@ A part is searched only once it is out. The first day (`part::out_day`) of each 
 **Revisit if:** a source's limit falls below 60 calls a minute.
 
 ### Text that nothing refreshes is dropped
-**Chose:** the text a source describes a title with (`title::DESCRIBED`) goes once a title is `METADATA_LIMIT` past its last refresh, or `METADATA_UNREFRESHED_LIMIT` for a removed show, which nothing refreshes. A show in the library keeps its status and episode orders. A new event never stores the text. Retention removes it from events older than `METADATA_UNREFRESHED_LIMIT`, by deleting each such event and inserting it again with its id and `seq`. A title keeps `metadata_at`, so asking for a removed one again refreshes it at the next run. `METADATA_LIMIT` is 181 days, the shortest six months: the oldest facts are due at 180, which leaves a day of runs to renew them.
-**Over:** deleting those events, which loses an open want's history; dropping the text when the title is removed; clearing `metadata_at`, after which nothing would refill a canceled want's title.
-**Because:** Activity names a title by name and year, and the rest serves no history. A show's status and orders decide whether its want is done and which episodes a pack holds, so dropping them would change what is downloaded. The log refuses updates and the store is frozen, so delete and insert is the only way.
+**Chose:** the text a source describes a title with (`title::DESCRIBED`) goes once a title is `METADATA_LIMIT` past its last refresh, or `METADATA_UNREFRESHED_LIMIT` for a removed show, which nothing refreshes. A show in the library keeps its status and episode orders. An event never stores the text. A title keeps `metadata_at`, so asking for a removed one again refreshes it at the next run. `METADATA_LIMIT` is 181 days, the shortest six months: the oldest facts are due at 180, which leaves a day of runs to renew them.
+**Over:** dropping the text when the title is removed; clearing `metadata_at`, after which nothing would refill a canceled want's title.
+**Because:** Activity names a title by name and year, and the rest serves no history. A show's status and orders decide whether its want is done and which episodes a pack holds, so dropping them would change what is downloaded.
 **Revisit if:** something that reads events needs one of those fields.
 
 ## Code and tests

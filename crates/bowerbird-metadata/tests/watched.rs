@@ -86,10 +86,7 @@ async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
     let open = store.call(|c| warning::list(c)).await.unwrap();
     assert_eq!(open.len(), 1, "one, however often it refuses");
     assert_eq!(open[0].kind, WarningKind::MetadataUnavailable);
-    assert_eq!(
-        open[0].metadata_source,
-        Some(MetadataSourceName::Tvdb.into())
-    );
+    assert_eq!(open[0].metadata_source, Some(MetadataSourceName::Tvdb));
     assert!(open[0].message.contains("refused"), "{}", open[0].message);
 
     flaky.up.store(true, Ordering::Relaxed);

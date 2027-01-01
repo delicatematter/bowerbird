@@ -10,7 +10,7 @@ export type TrackerAnswer = {
   searches: SearchTerms[];
 };
 
-/** One per Tracker, in the order asked. `unsearched`: those that failed, which an older build stored without their searches. */
+/** One per Tracker, in the order asked. `unsearched`: those that failed, of which one that broke has no search of its own. */
 export function trackerAnswers(terms: SearchTerms[], unsearched: string[] = []): TrackerAnswer[] {
   const answers = new Map<string, TrackerAnswer>();
   for (const one of terms) {

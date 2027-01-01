@@ -287,7 +287,7 @@ impl Shelf {
                         .find(|part| (part.season, part.number) == (season, number))
                         .unwrap();
                     want::set_part_state(c, &part.id, PartState::Available)?;
-                    let quality = r#"{"resolution":"1080p"}"#;
+                    let quality = r#"{"resolution":"1080p","three_d":false,"interlaced":false}"#;
                     let bytes = bytes as u64;
                     let id = common::hold(c, &part.id, media_path, &path, bytes, quality)?;
                     c.execute(

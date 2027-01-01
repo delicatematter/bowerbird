@@ -78,7 +78,7 @@ impl Harness {
                     [&part],
                 )?;
                 let quality =
-                    format!(r#"{{"source":"web_dl","resolution":"{resolution}","modifier":null}}"#);
+                    format!(r#"{{"source":"web_dl","resolution":"{resolution}","modifier":null,"three_d":false,"interlaced":false}}"#);
                 common::hold(c, &part, "films", &path, gb * GB, &quality)?;
                 // As a placement does, so no pace sees it open first.
                 let title_id = want::part(c, &part)?.title_id;
@@ -449,7 +449,7 @@ async fn no_timer_searches_a_title_with_no_want() {
             )?;
             let part = want::film_part(c, &title_id)?;
             want::set_part_state(c, &part, PartState::Available)?;
-            let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+            let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#;
             common::hold(c, &part, "films", "Arrow Lake (2019).mkv", 6 * GB, quality)?;
             assert!(want::of_title(c, &title_id)?.is_none(), "no want");
             Ok(())

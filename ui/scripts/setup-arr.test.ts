@@ -118,15 +118,14 @@ test("the ended scans say what the library holds, or what they found while it ho
 });
 
 test("a scan's reels wind only against a known total, and stand once it starts", () => {
-  const path = { media_path_id: "films", held: { bytes: 0, files: 3, titles: 0 }, scanning: true };
-  const last_scan = { at: "2026-12-23T10:00:00Z", adopted: 0, known: 0, unmatched: 0, gone: 0 };
+  const path = { media_path_id: "films", scanning: true };
+  const last_scan = { at: "2026-12-23T10:00:00Z", adopted: 0, known: 0, unmatched: 0, gone: 0, files: 116 };
   const cases: [string, Parameters<typeof scanShown>, number | undefined, number[]][] = [
     ["folders still listed", [{ ...path, progress: { files: 412 } }], 0, [412]],
     ["the total known", [{ ...path, progress: { files: 1300, done: 325 } }], 0.25, [325, 1300]],
     ["the stream is newer", [{ ...path, progress: { files: 10, done: 1 } }, { files: 10, done: 5 }], 0.5, [5, 10]],
     ["an empty folder", [{ ...path, progress: { files: 0, done: 0 } }], 0, [0, 0]],
-    ["ended", [{ ...path, scanning: false, last_scan: { ...last_scan, files: 116 } }], 1, [116]],
-    ["ended, by an older build", [{ ...path, scanning: false, last_scan }], 1, [3]],
+    ["ended", [{ ...path, scanning: false, last_scan }], 1, [116]],
     ["not started", [{ ...path, scanning: false }], undefined, []],
   ];
   for (const [name, given, share, numbers] of cases) {
@@ -138,7 +137,7 @@ test("a scan's reels wind only against a known total, and stand once it starts",
 
 test("Next on the scans waits until every media path's scan succeeded", () => {
   const at = "2026-12-23T10:00:00Z";
-  const last_scan = { at, adopted: 0, known: 0, unmatched: 0, gone: 0 };
+  const last_scan = { at, adopted: 0, known: 0, unmatched: 0, gone: 0, files: 3 };
   const refused = { cause: "unreadable" as const, reason: "permission denied", at };
   const films = { media_path_id: "films", scanning: false, last_scan };
   const shows = { media_path_id: "shows", scanning: false };

@@ -116,7 +116,7 @@ impl Harness {
             .call(move |c| {
                 let part = want::film_part(c, &id)?;
                 want::set_part_state(c, &part, PartState::Available)?;
-                let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+                let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#;
                 common::hold(c, &part, "films", "A film.mkv", 6 * GB, quality)?;
                 Ok(())
             })

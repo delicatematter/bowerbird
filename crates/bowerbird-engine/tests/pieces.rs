@@ -415,7 +415,7 @@ impl Hunt {
         let part = part.clone();
         self.store
             .call(move |c| {
-                let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
+                let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null,"three_d":false,"interlaced":false}"#;
                 let id = common::hold(c, &part, "media", path, size, quality)?;
                 let mut pieces = [(1, CD1), (2, CD2)].into_iter();
                 if let Some((number, _)) = pieces.find(|(_, cd)| *cd == path) {

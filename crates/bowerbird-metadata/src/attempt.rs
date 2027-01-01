@@ -42,7 +42,7 @@ pub struct MatchAttemptRecord {
     /// The source answered and nothing fits; otherwise the call failed.
     pub not_found: bool,
     /// The source answered and the store refused the match: another Want holds that Title,
-    /// or it is kept apart. Absent on a row an older build wrote.
+    /// or it is kept apart.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub match_refused: bool,
     /// RFC 3339, UTC.
@@ -52,7 +52,6 @@ pub struct MatchAttemptRecord {
     #[serde(with = "date::stored_option")]
     pub refused_until: Option<i64>,
     /// Tries in a row the source answered and nothing fit; a refused try keeps the count.
-    #[serde(default)]
     pub not_found_in_row: u32,
     /// The ids the last try looked up one by one, as `tmdb:693423`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -162,9 +161,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_attempt_an_older_build_stored_reads() {
+    fn an_attempt_reads_its_empty_fields_back() {
         let body = r#"{"title_id":"title_0VdnWzY1RwjrvOwBl","attempts":2,"reason":"r","candidates":[],
-            "not_found":true,"attempted_at":"2026-12-14T00:00:00Z","refused_until":null}"#;
+            "not_found":true,"attempted_at":"2026-12-14T00:00:00Z","refused_until":null,"not_found_in_row":0}"#;
         let attempt: MatchAttemptRecord = record::decode("match_attempt", "t", body).unwrap();
         assert_eq!((attempt.not_found_in_row, attempt.ids_tried.len()), (0, 0));
         assert_eq!((attempt.faults, attempt.next_at), (0, None));

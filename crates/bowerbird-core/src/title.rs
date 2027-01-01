@@ -97,8 +97,7 @@ pub struct Title {
     /// is gone; `None` for a title only adopted from disk, whose files nothing replaces.
     pub profile_id: Option<ProfileId>,
     /// Locked: no upgrades. A held file is not replaced, and what is missing is still searched
-    /// for. An event stored before the rename holds it as `never_upgrade`.
-    #[serde(alias = "never_upgrade")]
+    /// for.
     pub locked: bool,
     /// Taken out of the library: hidden from lists, and a scan does not take its files in.
     pub removed: bool,

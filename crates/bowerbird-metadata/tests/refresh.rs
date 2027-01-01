@@ -1,4 +1,4 @@
-//! A show stored without episode ids, as one read from Skyhook was, refreshed from TheTVDB
+//! A show stored without episode ids, as TMDB gives one, refreshed from TheTVDB
 //! gains its episode ids and orders and keeps its Parts, files and Want; a wrong key raises a
 //! Warning.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
@@ -204,10 +204,7 @@ async fn a_wrong_key_raises_a_warning_naming_thetvdb() {
     assert_eq!(open.len(), 1, "{open:?}");
     let raised = &open[0];
     assert_eq!(raised.kind, WarningKind::MetadataUnavailable);
-    assert_eq!(
-        raised.metadata_source,
-        Some(MetadataSourceName::Tvdb.into())
-    );
+    assert_eq!(raised.metadata_source, Some(MetadataSourceName::Tvdb));
     assert!(
         raised.message.starts_with("TheTVDB: "),
         "{}",

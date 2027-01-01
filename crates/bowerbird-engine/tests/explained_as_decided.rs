@@ -16,7 +16,7 @@ use bowerbird_wants::want;
 use common::{GB, Rig, release_gb};
 use serde_json::{Value, json};
 
-const HD: &str = r#"{"source":"web_dl","resolution":"1080p"}"#;
+const HD: &str = r#"{"source":"web_dl","resolution":"1080p","three_d":false,"interlaced":false}"#;
 
 /// A Tracker that finds `offered`, under a Profile of 2160p over 1080p.
 fn finding(offered: &Release) -> Rig {

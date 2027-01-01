@@ -52,7 +52,7 @@ async fn a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at
     let id = title_id.clone();
     rig.store
         .call(move |c| {
-            let quality = r#"{"source": "web_dl", "resolution": "480p"}"#;
+            let quality = r#"{"source": "web_dl", "resolution": "480p", "three_d": false, "interlaced": false}"#;
             common::hold(c, &part_id, "films", path, 2 * GB, quality)?;
             want::set_part_state(c, &part_id, PartState::Available)?;
             want::fulfill(c, &id)

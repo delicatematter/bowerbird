@@ -717,7 +717,7 @@ test("a comparison's Difference is release minus held, the score with the minimu
   };
   const swapped = { ...comparison, held: comparison.release, release: comparison.held };
   assert.deepEqual(numbersIn(differenceCell("score", comparison)), ["+171", "100"]);
-  assert.equal(differenceCell("score", { ...comparison, min_increase: null }), "+171 points", "stored before the minimum was kept");
+  assert.equal(differenceCell("score", { ...comparison, min_increase: null }), "+171 points", "no minimum");
   assert.equal(differenceCell("size", comparison), "+1.2 GB/h");
   assert.equal(differenceCell("size", swapped), "−1.2 GB/h");
   assert.deepEqual(numbersIn(differenceCell("level", comparison)), ["1"]);
@@ -876,17 +876,14 @@ test("a doctor finding gives what was found, then what it should be, and only a 
 });
 
 test("a stored failure reads in plain words with its host or free room, never its code; other text is as written", () => {
-  const ends = "peer closed connection without sending TLS close_notify";
   const cases = [
-    [`tracker.example through proxy 127.0.0.1:3128: error sending request: client error (SendRequest): connection error: ${ends}`, "connection_closed", "tracker.example"],
-    [`tracker.example: error decoding response body: request or response body error: error reading a body from connection: ${ends}: https://docs.rs/rustls/latest`, "connection_closed", "tracker.example"],
-    ["127.0.0.1:8080: error trying to connect: tcp connect error: Connection refused (os error 61)", "refused", "127.0.0.1:8080"],
-    ["timed_out · api.example.org", "timed_out", "api.example.org"],
-    ["unreadable_body · api.example.org", "unreadable_body", "api.example.org"],
+    ["connection_closed · tracker.example", "tracker.example"],
+    ["refused · 127.0.0.1:8080", "127.0.0.1:8080"],
+    ["timed_out · api.example.org", "api.example.org"],
+    ["unreadable_body · api.example.org", "api.example.org"],
   ];
-  const plain = cases.map(([stored, code, host]) => {
+  const plain = cases.map(([stored, host]) => {
     const said = shownError(stored);
-    assert.equal(said, shownError(`${code} · ${host}`), "a chain reads as its code does");
     assert.doesNotMatch(said, /[a-z]_[a-z]|·/);
     assert.equal(said.split(" ").at(-1), host);
     return said;
@@ -894,7 +891,7 @@ test("a stored failure reads in plain words with its host or free room, never it
   assert.equal(new Set(plain).size, 4, "each failure has its own words");
   assert.equal(shownError("disk_full · no room for 3 GB"), "no room for 3 GB");
   assert.equal(shownError("Ruled out · level"), "Ruled out · level");
-  for (const text of ["signed out", "signed out: banned", "signed out: sign-in refused: banned"]) assert.equal(shownError(text), UNAUTHORIZED, "as older builds stored it");
+  for (const text of ["signed out", "signed out: banned", "signed out: sign-in refused: banned"]) assert.equal(shownError(text), UNAUTHORIZED);
   assert.equal(shownError("signed out: the site asks for a CAPTCHA"), "the site asks for a CAPTCHA");
   assert.equal(shownError(null), undefined);
 });
@@ -912,12 +909,11 @@ test("a sign-in hold reads as its why and what the site did, past the message's 
   assert.equal(holdWords({ why: "unanswered", message: "" }), HOLD_WHY_WORDS.unanswered);
 });
 
-test("a level's number reads as its Priority, in a stored name or a reason, and a name with those words is kept; a feed's error drops its tracker lead", () => {
-  assert.equal(priorityWords("level 2, 1080p"), "Priority 2, 1080p");
+test("a level's number reads as its Priority, in its name or a reason, and a name with those words is kept; a feed's error drops its tracker lead", () => {
   assert.equal(priorityWords("Level 1, 2160p"), "Priority 1, 2160p");
   assert.equal(reasonWords("Level 2, 720p, revision 2"), "Priority 2, 720p, revision 2");
-  assert.equal(reasonWords("fits another film: level 1 Harbor"), "fits another film: level 1 Harbor");
-  for (const lead of ["The site", "Tracker example"]) assert.equal(feedError("example", `${lead}: daily quota of 100 spent`), "daily quota of 100 spent");
+  assert.equal(reasonWords("fits another film: Level 1 Harbor"), "fits another film: Level 1 Harbor");
+  assert.equal(feedError("The site: daily quota of 100 spent"), "daily quota of 100 spent");
 });
 
 test("a held file's facts on its title's page", () => {
@@ -981,7 +977,7 @@ test("why Choose recommends nothing names the score a release needs", () => {
   const said = (reason: string) => comparisonWords({ ...why(reason), parts: null });
   assert.ok(needed.includes(said("score_short")), "as every other page says it");
   assert.match(needed, /288.*304.*388/);
-  assert.doesNotMatch(noneRecommendedWords(why("score_short")), /388/, "one an older build stored");
+  assert.doesNotMatch(noneRecommendedWords(why("score_short")), /388/, "no minimum");
   assert.ok(noneRecommendedWords(why("locked", 100)).endsWith(said("locked")));
   assert.equal(noneRecommendedWords("No seeders"), "Nothing recommended: No seeders");
   assert.equal(noneRecommendedWords(null), "Nothing recommended");
