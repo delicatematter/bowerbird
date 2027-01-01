@@ -25,8 +25,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::absent::{self, Absent};
 use crate::copy_checks::CopyChecks;
-use crate::doctor::{self, FactsOf, FileAt, FileCopy};
+use crate::doctor::{self, FactsOf, FileCopy};
 use crate::file_warnings;
+use crate::files::FileAt;
 use crate::files_name::{self, FilesName};
 use crate::film_matcher::{
     self, Clues, Unmatchable, is_disc_file, is_disc_folder, is_main_video, named_folder, regex,
@@ -1851,7 +1852,11 @@ fn leave_out_settled(
         }
     }
     walked.shows.retain(|show| !show.episodes.is_empty());
-    walked.unmatched.retain(|u| !known.contains(&u.path));
+    // A gone row's file is there again: the disk did not delete it, or it was put back.
+    let live: HashSet<_> = (media_file::live_paths(connection, media_path_id)?)
+        .into_iter()
+        .collect();
+    walked.unmatched.retain(|u| !live.contains(&u.path));
     walked
         .unmatched
         .extend(passed.into_iter().map(|path| Unmatched {

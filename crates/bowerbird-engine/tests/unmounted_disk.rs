@@ -217,7 +217,7 @@ struct DiskGoes {
 }
 
 impl Placer for DiskGoes {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -239,7 +239,7 @@ impl Placer for DiskGoes {
                 retire(placing)
             })
         });
-        FilePlacer.place(source, destination, job, methods, retire)
+        FilePlacer.place_file(source, destination, job, methods, retire)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -288,7 +288,7 @@ struct AfterPlacing {
 }
 
 impl Placer for AfterPlacing {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -296,7 +296,7 @@ impl Placer for AfterPlacing {
         methods: &[PlacementMethod],
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let placing = FilePlacer.place(source, destination, job, methods, retire);
+        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
         Box::pin(async move {
             let placed = placing.await;
             self.then.get().unwrap()();
@@ -340,7 +340,7 @@ async fn a_media_path_moved_while_an_upgrade_is_placed_keeps_its_held_file() {
 struct Counting(AtomicUsize);
 
 impl Placer for Counting {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -349,7 +349,7 @@ impl Placer for Counting {
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         self.0.fetch_add(1, Ordering::Relaxed);
-        FilePlacer.place(source, destination, job, methods, retire)
+        FilePlacer.place_file(source, destination, job, methods, retire)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {

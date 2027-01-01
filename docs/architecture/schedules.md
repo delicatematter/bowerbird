@@ -12,7 +12,7 @@ A schedule is recurring work with a name, a length of time between runs, and an 
 | Schedule | Default | What it does |
 |---|---|---|
 | `new_releases` | 15m | reads every tracker's feed |
-| `search_again` | 1d | queues a `title.search` task for each title flagged `search_again` whose download is done and whose media path is loaded |
+| `search_again` | 1d | queues a `title.search` task for each title flagged `search_again` whose download is done and whose media path and profile are loaded |
 | `stuck_downloads` | 1h | cancels each [stuck](downloads.md#a-stuck-download-is-canceled-by-a-schedule) download |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
 | `enumerate` | 4h | runs the automations of `title.enumerated` and `season.enumerated` on every title and season |

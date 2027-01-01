@@ -22,7 +22,7 @@ use bowerbird_core::plugin::{ClientState, MetadataSourceName, ReleaseDates};
 use bowerbird_core::words;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
-    DiskFault, Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
+    Dismissal, Event, EventBus, FileFault, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
     WarningAnswer, WarningCause, WarningItem, WarningKind, WebhookSave, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -1325,7 +1325,7 @@ pub fn media_path_full(
         connection,
         (subject.clone(), &[]),
         kind,
-        (&format!("{} · no room for {size}", DiskFault::Full), None),
+        (&format!("{} · no room for {size}", FileFault::Full), None),
         format!("Media path {media_path_id} is full: no room for {size}"),
     )?;
     for id in open_ids(connection, &subject, kind)? {

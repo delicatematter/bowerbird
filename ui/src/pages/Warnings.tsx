@@ -525,7 +525,6 @@ function ReasonValue({ warning }: { warning: Warning }) {
 }
 
 function pathsHead(warning: Warning): string {
-  if (warning.kind === "videos_beside") return "Videos";
   return warning.kind === "file_incomplete" || warning.kind === "file_longer" ? "File" : "Paths";
 }
 

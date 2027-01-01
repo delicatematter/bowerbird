@@ -6,18 +6,18 @@ import { hasMark } from "../cleanup-state";
 import { NotFound } from "../not-found";
 import { DraftProvider } from "../fields";
 import { FormHold } from "../form-hold";
-import { FileCopies, queueKeep } from "../file-copies";
+import { Copies } from "../file-copies";
 import { Help, tipText } from "../help";
 import { named, touchesTitle, type LiveMessage } from "../live";
 import { duplicateOf } from "../organizer";
 import { isWantable } from "../rematch";
-import { Link, redirect, useLocation } from "../router";
+import { Link, navigate, redirect, useLocation } from "../router";
 import type { Before } from "../save-cancel";
 import { asks } from "../scope-adding";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
 import { TitleSizes } from "../size-slider";
 import { TableRow } from "../table-row";
-import { DeleteSeasonsDialog, MatchDialog, MoveDialog, RemoveDialog, useRoots } from "../title-dialogs";
+import { DeleteSeasonsDialog, FilesLeftDialog, MatchDialog, MoveDialog, RemoveDialog, useRoots } from "../title-dialogs";
 import { changesOf, deletesFiles, pending, seasonPicked, stillRefused, unsent, wantedAfter, type Refused as RefusedEdits, type TitleEdits } from "../title-draft";
 import { TitleName, useAttempt, useSearchPlan, type HeadPanel } from "../title-head";
 import { TitleLines } from "../title-lines";
@@ -27,8 +27,6 @@ import { SeasonTable } from "../title-seasons";
 import { Refused } from "../title-refused";
 import { TitleSide } from "../title-side";
 import type {
-  FileAt,
-  FileCopy,
   LibraryUnmatchedOutput,
   MatchAttempt,
   Title,
@@ -41,7 +39,7 @@ import type {
   WarningListOutput,
 } from "../types";
 import { AttemptPick, picksChanged } from "../unmatched";
-import { kindWord, NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, isShow, nameAndYear, shownError, spanMinutes, uncheckedLabel } from "../words";
+import { filesLeftLines, kindWord, NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, isShow, nameAndYear, shownError, spanMinutes, uncheckedLabel } from "../words";
 import { History, useHistory } from "./TitleHistory";
 import { wantableAgain } from "./Warnings";
 
@@ -66,6 +64,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     // Its Want's words follow the settings too: a Tracker added is searched.
     (change, got) => touchesTitle(change, got) || (change.kind === "event" && change.event.name === "config.updated"),
   );
+  const [left, setLeft] = useState<string[]>();
   const tab = tabOf(loaded);
   useEffect(() => {
     if (tab) onTab({ titleId, tab });
@@ -75,17 +74,22 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     if (loaded.error.kind === "not_found") return <NotFound />;
     return <ErrorBox error={loaded.error} />;
   }
-  if (loaded.value.title.removed) return <Removed got={loaded.value} />;
-  return <Opened key={titleId} got={loaded.value} />;
+  const { title } = loaded.value;
+  return (
+    <>
+      {title.removed ? <Removed got={loaded.value} /> : <Opened key={titleId} got={loaded.value} onLeft={setLeft} />}
+      {left && <FilesLeftDialog reasons={left} onClose={() => navigate("/")} />}
+    </>
+  );
 }
 
 /** Drawn once what its lines stand on is in too, so none moves as it comes. */
-function Opened({ got }: { got: TitleReadOutput }) {
+function Opened({ got, onLeft }: { got: TitleReadOutput; onLeft: (reasons: string[]) => void }) {
   const waits = anyLoading(useChoices(), useMediaPaths(), useAttempt(got.title), useSearchPlan(got.title), useHistory(got.title), useExtraVideos(got));
   // Once drawn it stays, whatever is read again.
   const drawn = useRef(false);
   drawn.current ||= !waits;
-  return drawn.current ? <Drafted got={got} /> : <Loading />;
+  return drawn.current ? <Drafted got={got} onLeft={onLeft} /> : <Loading />;
 }
 
 /** Asked for again, it comes back with the files it left (BEHAVIORS.md 1.7). */
@@ -126,13 +130,14 @@ function Removed({ got }: { got: TitleReadOutput }) {
 }
 
 /** The page over its draft: nothing is sent until Save, but for Search, Cancel…, Want it again and Remove…. */
-function Drafted({ got }: { got: TitleReadOutput }) {
+function Drafted({ got, onLeft }: { got: TitleReadOutput; onLeft: (reasons: string[]) => void }) {
   const { title, seasons, media_files: files, want } = got;
   const show = isShow(title.kind);
   const [typed, setTyped] = useState<TitleEdits>({});
   const edits = pending(got, typed);
   const [saveRefused, setRefused] = useState<RefusedEdits>({});
-  const planned = usePlanned(got, edits);
+  const [saving, setSaving] = useState(false);
+  const planned = usePlanned(got, edits, saving);
   const refused = { ...planned.refused, ...saveRefused };
   const [panel, setPanel] = useState<HeadPanel>();
   const [deleting, setDeleting] = useState<{ deleted: TitleUpdateOutput["deleted"]; answer: (go: boolean) => void }>();
@@ -164,7 +169,11 @@ function Drafted({ got }: { got: TitleReadOutput }) {
     shown();
     return new Promise<boolean>((answer) => setDeleting({ deleted: asked.deleted, answer }));
   };
-  const save = async () => {
+  const save = () => {
+    setSaving(true);
+    return send().finally(() => setSaving(false));
+  };
+  const send = async () => {
     const { saved, refused: said } = await saveTitle(got, edits);
     setRefused(said);
     // Until the page shows what was saved, letting go of an edit would show the old value again.
@@ -172,7 +181,8 @@ function Drafted({ got }: { got: TitleReadOutput }) {
     if (!saved) return false;
     // A file the server would not delete stays, and says why on its season.
     const deleted = changesOf(edits).filter((key) => key.startsWith("season.") && edits.seasons?.[Number(key.slice("season.".length))]?.delete);
-    if (saved.kept.length > 0) setRefused(Object.fromEntries(deleted.slice(0, 1).map((key) => [key, saved.kept.join(", ")])));
+    const left = filesLeftLines(saved.kept);
+    if (left.length > 0) setRefused(Object.fromEntries(deleted.slice(0, 1).map((key) => [key, `Not deleted. ${left.join(". ")}`])));
     setTyped((now) => unsent(now, typed));
     if (saved.title.id !== title.id) redirect(`/titles/${saved.title.id}`);
     return true;
@@ -291,7 +301,7 @@ function Drafted({ got }: { got: TitleReadOutput }) {
           }}
         />
       )}
-      {panel && "remove" in panel && <RemoveDialog title={title} files={files} wanted={!asks(want)} onClose={close} />}
+      {panel && "remove" in panel && <RemoveDialog title={title} files={files} wanted={!asks(want)} onLeft={onLeft} onClose={close} />}
     </article>
   );
 }
@@ -391,24 +401,7 @@ function KeptApart({ title, attempt }: { title: Title; attempt: MatchAttempt }) 
         );
       })}
       {pairs.length === 0 && refused && <p className="muted">{shownError(refused)}</p>}
-      {duplicate?.files && <KeepOne files={duplicate.files} />}
-    </>
-  );
-}
-
-/** The pair's files, Keep this queuing `file.keep` at once, as the Import tab does. */
-function KeepOne({ files }: { files: FileCopy[] }) {
-  const [kept, setKept] = useState<FileAt>();
-  const keep = useAction();
-  const choose = (file: FileCopy) => {
-    const at = { media_path_id: file.media_path_id, path: file.path };
-    setKept(at);
-    keep.run(() => queueKeep(files, at));
-  };
-  return (
-    <>
-      <FileCopies files={files} kept={kept} onKeep={choose} disabled={keep.pending} />
-      {keep.error && <ErrorBox error={keep.error} />}
+      {duplicate?.files && <Copies files={duplicate.files} />}
     </>
   );
 }

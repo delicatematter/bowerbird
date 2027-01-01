@@ -20,9 +20,12 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Map;
 
-use crate::engine::{ClearedFiles, Engine, PartsToClear, Room, let_go, parts_to_clear};
+use crate::engine::{
+    ClearedFiles, Engine, PartsToClear, Room, TAKEN_BACK, delete_not_wanted, let_go, parts_to_clear,
+};
 use crate::job;
 use crate::task::{self, OWN, TaskChange, TaskRecord};
+use crate::task_handlers::not_deleted;
 
 pub(crate) const TITLE_CLEAN_UP: &str = "title.clean_up";
 pub(crate) const SEASON_CLEAN_UP: &str = "season.clean_up";
@@ -199,21 +202,12 @@ impl Engine {
                     ended: false,
                 };
                 let id = cleaned_up::add(&transaction, &deletion)?;
-                transaction.commit()?;
+                let named = std::mem::take(&mut deletion.files);
+                let disk = &engine.inner.files;
+                let (went, stayed) =
+                    delete_not_wanted(disk, transaction, cleared, named, TAKEN_BACK)?;
+                deletion.files = went;
                 logged.extend(unselected);
-                let mut stayed = Vec::new();
-                let files = std::mem::take(&mut deletion.files);
-                for (cleared, (path, bytes)) in cleared.iter().zip(files) {
-                    match guard::delete(cleared) {
-                        Ok(true) => {
-                            tracing::info!(path = %path.display(), "cleaned up a media file");
-                            deletion.files.push((path, bytes));
-                        }
-                        // Something else took it since it was checked.
-                        Ok(false) => {}
-                        Err(error) => stayed.push(format!("{}: {error}", path.display())),
-                    }
-                }
                 deletion.bytes = deletion.files.iter().map(|(_, bytes)| bytes).sum();
                 deletion.kept.extend(stayed.iter().cloned());
                 let transaction = c.transaction()?;
@@ -230,7 +224,7 @@ impl Engine {
             self.inner.bus.publish(event);
         }
         if !stayed.is_empty() {
-            return Err(format!("not deleted: {}", stayed.join(", ")));
+            return Err(not_deleted(&stayed));
         }
         if deleted { Ok(None) } else { nothing }
     }

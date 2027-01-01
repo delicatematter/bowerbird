@@ -869,7 +869,7 @@ export function reasonWords(line: string): string {
     if (!words) return whole;
     // With no deciding fact, only the episodes follow.
     const onlyParts = reason in COMPARISON_WORDS && !rest.includes(" → ");
-    return `${before}${before ? words.charAt(0).toLowerCase() + words.slice(1) : words}${onlyParts ? ", " : ": "}${rest.replaceAll(" · ", ", ")}`;
+    return `${before}${before ? lowerFirst(words) : words}${onlyParts ? ", " : ": "}${rest.replaceAll(" · ", ", ")}`;
   });
 }
 
@@ -1337,6 +1337,9 @@ export function bitrateLabel(bitsPerSecond: number): string {
 /** qBittorrent keeps its small q, and a function and a file their names: `webhook_send()`, `config/lists.yaml`. */
 export const capitalized = (words: string) => (words.startsWith(CLIENT_NAMES.qbittorrent) || /^\w+[(/]/.test(words) ? words : words.charAt(0).toUpperCase() + words.slice(1));
 
+/** For words that go on a sentence. */
+export const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
+
 /**
  * An episode's name in the case its neighbors use: a name the source gave all in capitals ("THE LONG NIGHT") reads
  * "The Long Night". A single word is left, since it is more likely an acronym; so is a Roman numeral ("PART II").
@@ -1572,8 +1575,15 @@ const CLEANUP_REASONS: Record<CleanupReason, string> = {
   no_room_to_place: "No room to place a file",
 };
 
-/** Why Cleanup deleted, and whether some files stayed. */
-export const cleanedUpWhy = ({ reason, kept }: { reason: CleanupReason; kept: string[] }): string => CLEANUP_REASONS[reason] + (kept.length > 0 ? " · files left" : "");
+/** Why Cleanup ran, and why some files stayed. */
+export const cleanedUpWhy = (event: { reason: CleanupReason; files: string[]; kept: string[] }): string => dotJoined([CLEANUP_REASONS[event.reason], filesNotDeleted(event)]);
+
+/** That a delete failed, for all of its files or for some, and why; empty when none failed. */
+export const filesNotDeleted = ({ files, kept }: { files: string[]; kept: string[] }): string => {
+  // The first clause is the cause; the rest says what becomes of the file.
+  const causes = new Set(kept.map((reason) => keptFile(reason).why.split("; ")[0]));
+  return causes.size > 0 ? `${files.length > 0 ? "some " : ""}files not deleted: ${[...causes].join("; ")}` : "";
+};
 
 export const KEPT_FROM_CLEANUP = "Kept from cleanup";
 
@@ -1937,7 +1947,6 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   not_imported: "Not imported",
   still_wanted: "Still wanted?",
   file_gone: "File gone",
-  videos_beside: "Extra videos",
   scan_refused: "Scan refused",
   metadata_unavailable: "Not answering",
   parts_unlisted: "Not in the episode list",
@@ -2010,7 +2019,6 @@ export function findingWords(finding: Finding): string {
 export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   still_wanted: "no longer waiting",
   file_gone: "back on disk",
-  videos_beside: "closed",
   scan_refused: "no longer refused",
   metadata_unavailable: "answering again",
   parts_unlisted: "closed",
@@ -2268,14 +2276,35 @@ const NO_ANSWER_WORDS: Record<string, string> = {
   unreadable_body: "unreadable answer from",
 } satisfies Record<NoAnswer | "unreadable_body", string>;
 
-/** `DiskFault`'s words and `NO_SAFE_MOVE`'s: the text after one says it in full. */
-const DISK_FAULTS = ["disk_full", "read_only", "no_permission", "disk_error", "no_safe_move"];
+/** `FileFault`'s words: the text after one says it in full. */
+const FILE_FAULTS = [
+  "disk_full",
+  "read_only",
+  "no_permission",
+  "disk_error",
+  "not_loaded",
+  "overlap",
+  "source_unreadable",
+  "taken",
+  "changed",
+  "not_confirmed",
+  "still_needed",
+  "other_disk",
+  "no_safe_move",
+];
 
 /** The download client is off, in the banner and as a Job's reason. */
 export const NO_CLIENT = "No download client";
 
 /** The last part of an error that opens with its code: `connection_closed · tracker.example`, `disk_full · no room for 3 GB`. */
 const CODED = /(^|: )([a-z_]+) · (.+)$/s;
+
+/** The system's own text behind a file's code that says it all, and its number behind any other. */
+const SYSTEM_TEXT = / \([^()]* \(os error \d+\)\)/;
+const SAID_BY_CODE = new RegExp(`((?:disk_full|read_only|no_permission) · [^()]*)${SYSTEM_TEXT.source}`, "g");
+
+/** A file's code, also in a list of files. */
+const FILE_CODED = new RegExp(`(^|: )(?:${FILE_FAULTS.join("|")}) · `, "g");
 
 /**
  * A stored error as a person reads it, its code left to the API and MCP: "connection dropped by tracker.example",
@@ -2288,12 +2317,33 @@ export function shownError(text: string | null | undefined): string | undefined 
   if (text === "no download client configured") return NO_CLIENT;
   // A refused key or password. What is not one says it whole, without the state before it.
   text = text.replace(/^signed out: (?=the site (asks for|set no) |today's )/, "").replace(/^signed out(: .*)?$/s, UNAUTHORIZED);
-  const said = text.replace(CODED, (whole, before: string, code: string, rest: string) => {
-    if (DISK_FAULTS.includes(code)) return before + rest;
-    return NO_ANSWER_WORDS[code] && !/\s/.test(rest) ? `${before}${NO_ANSWER_WORDS[code]} ${rest}` : whole;
-  });
+  const said = text
+    .replace(SAID_BY_CODE, "$1")
+    .replace(/\((\w)([^()]*) \(os error \d+\)\)/g, (_, first: string, rest: string) => `(${first.toLowerCase()}${rest})`)
+    .replace(FILE_CODED, "$1")
+    .replace(CODED, (whole, before: string, code: string, rest: string) => (NO_ANSWER_WORDS[code] && !/\s/.test(rest) ? `${before}${NO_ANSWER_WORDS[code]} ${rest}` : whole));
   return said === text ? reasonWords(text) : said;
 }
+
+/** One file not deleted, and why. A refusal that names no path first is all why. */
+const keptFile = (reason: string): { file?: string; why: string } => {
+  const [, file, rest] = /^(.+?): ([a-z_]+ · .+)$/s.exec(reason) ?? [];
+  return { file, why: shownError(rest ?? reason) };
+};
+
+/** The files a removal or a save did not delete, those with one reason together. A refusal that names no path first stands alone. */
+export function filesLeft(kept: string[]): { why: string; files: string[] }[] {
+  const byWhy = new Map<string, string[]>();
+  for (const reason of kept) {
+    const { file, why } = keptFile(reason);
+    byWhy.set(capitalized(why), [...(byWhy.get(capitalized(why)) ?? []), ...(file ? [file] : [])]);
+  }
+  return [...byWhy].map(([why, files]) => ({ why, files }));
+}
+
+/** The same in one line each, with the files' names alone: a page says their folder. */
+export const filesLeftLines = (kept: string[]): string[] =>
+  filesLeft(kept).map(({ why, files }) => [why, files.map((path) => path.slice(path.lastIndexOf("/") + 1)).join(", ")].filter(Boolean).join(": "));
 
 export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
   refused: "Refused",
@@ -2355,7 +2405,7 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
   if (answer !== "keep") return WARNING_ANSWER_LABEL[answer];
   if (kind === "read_only") return "Keep read-only";
   if (kind === "parts_unlisted") return "Never warn again";
-  return kind === "videos_beside" ? "Keep them" : WARNING_ANSWER_LABEL.keep;
+  return WARNING_ANSWER_LABEL.keep;
 }
 
 /** A Job's one word and its tone: a running one's Stage, or in Fetch its `download`'s word; an ended one's outcome. */
@@ -2935,7 +2985,7 @@ export function ruledOutWords(line: string): string {
   if (before) {
     const words = reasonWords(before);
     // A constant's words start with a capital, and stand mid-sentence here.
-    const why = /^[a-z_]+(?: · |$)/.test(before) ? words.charAt(0).toLowerCase() + words.slice(1) : words;
+    const why = /^[a-z_]+(?: · |$)/.test(before) ? lowerFirst(words) : words;
     return `${COMPARE_WHY.refused}: ${why}`;
   }
   const spaced = spacedSizes(line);

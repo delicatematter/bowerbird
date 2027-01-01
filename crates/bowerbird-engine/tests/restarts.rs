@@ -218,7 +218,7 @@ struct Placing {
 }
 
 impl Placer for Placing {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -237,7 +237,7 @@ impl Placer for Placing {
                 self.crash.die().await;
             }
             let placed = FilePlacer
-                .place(source, destination, &job, &methods, retire)
+                .place_file(source, destination, &job, &methods, retire)
                 .await;
             if into_library && self.crash.here(Point::Placed) {
                 self.crash.die().await;
@@ -359,8 +359,8 @@ impl Show {
     /// Copies the startup steps of `Engine::start` in engine.rs: keep the two in step.
     async fn started(&self) -> Engine {
         let engine = self.engine();
-        engine.remove_placing_leftovers().await;
-        engine.remove_unpack_folders(None).await;
+        engine.remove_placing_leftovers(None).await;
+        engine.remove_unpack_folders().await;
         engine.check_client_configured().await;
         engine
     }
@@ -503,8 +503,7 @@ async fn a_restart_between_adding_and_saving_the_id_keeps_one_download() {
 /// restart's Job runs the rest again: the episode is placed once, and nothing of the cut
 /// run is left in the Library.
 ///
-/// After the rename, the Job's placer step says the file was placed before a restart, not that
-/// a repeat take found it in place. A scan before the Job's next round leaves the
+/// After the rename, the Job places its file again over the one it named. A scan before the Job's next round leaves the
 /// unrecorded file to the Job.
 #[tokio::test]
 async fn a_restart_while_unpacking_verifying_or_placing_places_the_episode_once() {
@@ -552,10 +551,6 @@ async fn a_restart_while_unpacking_verifying_or_placing_places_the_episode_once(
                 .map(|step| step.reason.as_str())
                 .collect();
             assert_eq!(placer.len(), 1, "{case}: {steps:#?}");
-            assert!(
-                placer[0].ends_with(", placed before a restart"),
-                "{case}: {steps:#?}"
-            );
         }
         restarted.tick().await.unwrap();
         s.placed_once(&format!("{case}: second round")).await;

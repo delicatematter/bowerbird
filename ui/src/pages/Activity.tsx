@@ -53,6 +53,8 @@ import {
   configItemWords,
   capitalized,
   cleanedUpWhy,
+  filesNotDeleted,
+  lowerFirst,
   countOf,
   dotJoined,
   endedReason,
@@ -823,14 +825,16 @@ function describe(event: LoggedEvent, caller: Who) {
       return (
         <>
           {who(event.by)} removed <TitleName title={event.title} />
-          {event.files_deleted ? ", files deleted" : ""}
+          {event.files.length > 0 && event.kept.length === 0 ? ", files deleted" : ""}
+          {event.kept.length > 0 && `, ${filesNotDeleted(event)}`}
         </>
       );
     case "season.deleted":
       return (
         <>
-          {who(event.by)} deleted {event.seasons.length === 1 ? "season" : "seasons"} {event.seasons.join(", ")} of{" "}
+          {who(event.by)} {event.files.length === 0 && event.kept.length > 0 ? "tried to delete" : "deleted"} {event.seasons.length === 1 ? "season" : "seasons"} {event.seasons.join(", ")} of{" "}
           <TitleName title={event.title} />
+          {event.kept.length > 0 && `, ${filesNotDeleted(event)}`}
         </>
       );
     case "title.cleanup_marked":
@@ -849,14 +853,13 @@ function describe(event: LoggedEvent, caller: Who) {
         <>
           {event.files.length > 0 ? (
             <>
-              {lead(null, "Cleaned up", who)} <CleanupOf event={event} />, {sizeLabel(event.bytes)}
+              {lead(null, "Cleaned up", who)} <CleanupOf event={event} />, {sizeLabel(event.bytes)}: {lowerFirst(cleanedUpWhy(event))}
             </>
           ) : (
             <>
-              {lead(null, "Deleted", who)} nothing of <CleanupOf event={event} />
+              {lead(null, "Tried to clean up", who)} <CleanupOf event={event} />, {filesNotDeleted(event)}
             </>
           )}
-          : {cleanedUpWhy(event).toLowerCase()}
         </>
       );
     case "title.kept":

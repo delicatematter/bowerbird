@@ -18,7 +18,7 @@ pub trait Placer: Send + Sync {
     /// gives it the destination's name without ever replacing a file there, except through
     /// `retire`, given the placing file once it is written. A file at the destination
     /// fails it with `Conflict`.
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -27,8 +27,8 @@ pub trait Placer: Send + Sync {
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>>;
 
-    /// Tries each method once with a small file it writes and removes inside `dir`: what
-    /// placing a file there can do. An error when `dir` cannot be written at all.
+    /// Writes, renames and removes a small file inside `dir`: whether Bowerbird can place files
+    /// there and move them.
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>>;
 
     /// Places a file it writes in `from` into `into`, both there already, as a Download's is
@@ -59,20 +59,16 @@ pub trait Placer: Send + Sync {
     }
 }
 
-/// Renames the given placing file over the file the Guard cleared at the destination, in
-/// one rename: a failure keeps the old file. `Ok(false)` when that file is already gone and
-/// nothing was renamed. An `AlreadyExists` error: another file is there now, and kept.
-pub type Retire = Box<dyn FnOnce(&std::path::Path) -> std::io::Result<bool> + Send>;
+/// Given the placing file, whole: renames it over the file it replaces, in one rename, or
+/// answers `Ok(false)` when there is none and nothing was renamed. An error stops the placement,
+/// and the old file stays.
+pub type Retire = Box<dyn FnOnce(&Path) -> Result<bool, OperationError> + Send>;
 
 /// What a probe of a directory found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct StorageProbe {
     /// e.g. `zfs` or `ext4`, from `statfs`; `unknown` off Linux.
     pub filesystem: String,
-    /// What worked, in the order a placement tries them.
-    pub methods: Vec<PlacementMethod>,
-    /// What did not, and why.
-    pub fell_back: Vec<Fallback>,
     /// Mounted read-only, or not writable by this process: nothing can be placed here.
     pub read_only: bool,
     /// Who owns it and whom Bowerbird runs as, when that is why it is `read_only`: not a
@@ -109,7 +105,7 @@ text_enum! {
         /// ZFS datasets with `EXDEV`.
         Reflink = "reflink",
         Hardlink = "hardlink",
-        /// A read/write loop, never `copy_file_range`, so it is a real copy to compare with.
+        /// The system's own copy, for a filesystem and a system without the others.
         Copy = "copy",
         /// Renames the source: for a file Bowerbird made in the Unpack folder, never a
         /// Download's, so no probe has it. Fails across filesystems.
@@ -120,6 +116,14 @@ text_enum! {
 impl PlacementMethod {
     /// What a Download's file is placed by: each is tried, and the first that works is used.
     pub const ORDER: [Self; 4] = [Self::Hardlink, Self::Reflink, Self::BlockShare, Self::Copy];
+    /// [`Self::ORDER`] for a file Bowerbird made in the Unpack folder.
+    pub const MADE: [Self; 5] = [
+        Self::Move,
+        Self::Hardlink,
+        Self::Reflink,
+        Self::BlockShare,
+        Self::Copy,
+    ];
     /// [`Self::ORDER`] for a file whose old name is deleted after: never a link to it.
     pub const APART: [Self; 3] = [Self::Reflink, Self::BlockShare, Self::Copy];
 }
@@ -203,6 +207,16 @@ pub fn is_placing_name(name: &OsStr, job: &JobId) -> bool {
         .and_then(|rest| rest.strip_suffix(job.as_str()))
         .and_then(|rest| rest.strip_suffix(PLACING_MARK))
         .is_some_and(|destination| !destination.is_empty())
+}
+
+/// In the name of every small file a probe or a copy check writes.
+pub const TRIAL_MARK: &str = "bowerbird-probe-";
+
+/// Whether `name` is a trial file's, or its placing file's.
+pub fn is_trial_name(name: &OsStr) -> bool {
+    (name.to_str()).is_some_and(|name| {
+        name.starts_with('.') && name.trim_start_matches('.').starts_with(TRIAL_MARK)
+    })
 }
 
 /// A method skipped because the filesystem could not do it.

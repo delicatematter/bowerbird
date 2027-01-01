@@ -36,7 +36,7 @@ impl Hanging {
 }
 
 impl Placer for Hanging {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -44,7 +44,8 @@ impl Placer for Hanging {
         methods: &[PlacementMethod],
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        self.placer.place(source, destination, job, methods, retire)
+        self.placer
+            .place_file(source, destination, job, methods, retire)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -128,8 +129,8 @@ async fn a_hung_disk_is_left_alone_until_it_answers() {
     let left =
         |media_path: &Path| [&unpack, &placing].map(|leftover| media_path.join(leftover).exists());
     let remove = async || {
-        rig.engine.remove_placing_leftovers().await;
-        rig.engine.remove_unpack_folders(None).await;
+        rig.engine.remove_placing_leftovers(None).await;
+        rig.engine.remove_unpack_folders().await;
     };
 
     ends(rig.engine.check_copies(true)).await.unwrap();

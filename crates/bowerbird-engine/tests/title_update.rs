@@ -456,6 +456,61 @@ async fn deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_seaso
     assert!(stored.contains("season.deleted"));
 }
 
+/// A folder refuses the delete of a season, then of the whole Title. The answer and the Event name
+/// each file that stays and none as deleted, and the next scan does what the answer says.
+#[tokio::test(start_paused = true)]
+async fn files_the_disk_does_not_delete_are_named_and_found_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut page = Page::new().await;
+    page.rig.world.storage.delete_files_of_removed_titles = true;
+    page.rig.restart();
+    let folder = page.path(ONE).parent().unwrap().to_owned();
+    let set = |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+    let event = async |name: &'static str| -> Value {
+        let payload: String = (page.store)
+            .call(move |c| {
+                let sql = "SELECT payload FROM event WHERE name = ?1";
+                Ok(c.query_row(sql, [name], |row| row.get(0))?)
+            })
+            .await
+            .unwrap();
+        serde_json::from_str(&payload).unwrap()
+    };
+    let held = async || page.got().await["media_files"].as_array().unwrap().len();
+
+    set(0o555);
+    let input = json!({"seasons_unwanted": [1], "seasons_deleted": [1]});
+    let saved = page.save(input).await.unwrap();
+    set(0o755);
+    assert_eq!(saved["kept"].as_array().unwrap().len(), 2, "{saved}");
+    let deleted = event("season.deleted").await;
+    assert_eq!(deleted["files"], json!([]));
+    assert_eq!(deleted["kept"], saved["kept"]);
+    assert_eq!(held().await, 1);
+    page.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(held().await, 3, "taken back");
+
+    set(0o555);
+    let removed = page
+        .call("title_delete", json!({"title_id": page.title}))
+        .await;
+    set(0o755);
+    assert_eq!(removed["kept"].as_array().unwrap().len(), 2, "{removed}");
+    let deleted = event("title.removed").await;
+    assert_eq!(deleted["files"].as_array().unwrap().len(), 1, "{deleted}");
+    assert_eq!(deleted["kept"], removed["kept"]);
+    page.engine.scan_library().await.unwrap().unwrap();
+    let listed: i64 = (page.store)
+        .call(|c| {
+            let sql = "SELECT COUNT(*) FROM library_unmatched
+                       WHERE json_extract(body, '$.reason') = 'removed'";
+            Ok(c.query_row(sql, [], |row| row.get(0))?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(listed, 2);
+}
+
 /// A canceled Want leaves its held Parts `available`; their season's files can be deleted too.
 #[tokio::test(start_paused = true)]
 async fn a_season_deleted_after_a_cancel_leaves_no_part_available_or_missing() {

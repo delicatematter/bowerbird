@@ -95,7 +95,7 @@ struct Failing {
 }
 
 impl Placer for Failing {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -106,10 +106,10 @@ impl Placer for Failing {
         let met = match self.failure {
             Failure::Full => std::io::ErrorKind::StorageFull,
             Failure::ReadOnly => std::io::ErrorKind::ReadOnlyFilesystem,
-            _ => return FilePlacer.place(source, destination, job, methods, retire),
+            _ => return FilePlacer.place_file(source, destination, job, methods, retire),
         };
         if !destination.as_path().starts_with(&self.media) {
-            return FilePlacer.place(source, destination, job, methods, retire);
+            return FilePlacer.place_file(source, destination, job, methods, retire);
         }
         let error = PlacementError::Method {
             method: PlacementMethod::Copy,

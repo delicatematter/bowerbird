@@ -254,8 +254,6 @@ async fn probed(world: &World, media_path: &str, read_only: bool) {
     let path = world.path(media_path);
     let probe = StorageProbe {
         filesystem: "zfs".into(),
-        methods: Vec::new(),
-        fell_back: Vec::new(),
         read_only,
         denied: None,
         cannot_move: None,

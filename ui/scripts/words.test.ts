@@ -42,6 +42,7 @@ import {
   deletionWords,
   keepHint,
   notDeletedWords,
+  filesNotDeleted,
   nameAndYear,
   newestFirst,
   NOT_FOUND,
@@ -74,6 +75,7 @@ import {
   SHADOWED_LABEL,
   sharedWords,
   shortQuality,
+  filesLeft,
   shownError,
   warningReason,
   sizeBytes,
@@ -891,6 +893,13 @@ test("a stored failure reads in plain words with its host or free room, never it
   });
   assert.equal(new Set(plain).size, 4, "each failure has its own words");
   assert.equal(shownError("disk_full · no room for 3 GB"), "no room for 3 GB");
+  assert.equal(shownError("not deleted: a.mkv: no_permission · read-only, b.mkv: changed · another file"), "not deleted: a.mkv: read-only, b.mkv: another file");
+  assert.equal(shownError("a.mkv: read_only · cannot write (Read-only file system (os error 30)); next"), "a.mkv: cannot write; next");
+  assert.equal(shownError("a.mkv: disk_error · could not be changed (Input/output error (os error 5))"), "a.mkv: could not be changed (input/output error)");
+  assert.deepEqual(filesLeft(["/a b.mkv: changed · differs; next", "/c.mkv: changed · differs; next", "d.mkv is also e.mkv"]), [
+    { why: "Differs; next", files: ["/a b.mkv", "/c.mkv"] },
+    { why: "D.mkv is also e.mkv", files: [] },
+  ]);
   assert.equal(shownError("Ruled out · level"), "Ruled out · level");
   for (const text of ["signed out", "signed out: banned", "signed out: sign-in refused: banned"]) assert.equal(shownError(text), UNAUTHORIZED);
   assert.equal(shownError("signed out: the site asks for a CAPTCHA"), "the site asks for a CAPTCHA");
@@ -997,6 +1006,13 @@ test("a wait of days reads in days, then in weeks, and nearer than a day in hour
   assert.deepEqual([-30, -9 * 24 - 5, -14 * 24, -36 * 24].map(away), ["1 day ago", "9 days ago", "2 weeks ago", "5 weeks ago"]);
   assert.deepEqual([24, 4 * 24 + 19, 20.5, -3].map(away), ["in 1 day", "in 5 days", "in 21 hrs", "3 hrs ago"]);
   assert.equal(daysLabel(new Date(now - 60_000).toISOString(), now, true), "now");
+});
+
+test("files not deleted give each cause once, without what comes next", () => {
+  const kept = ["/films/a.mkv: no_permission · may not (Permission denied (os error 13)); next", "/films/b.mkv: no_permission · may not; next"];
+  assert.ok(filesNotDeleted({ files: [], kept }).endsWith(": may not"));
+  assert.notEqual(filesNotDeleted({ files: ["/films/c.mkv"], kept }), filesNotDeleted({ files: [], kept }), "some or all");
+  assert.equal(filesNotDeleted({ files: ["/films/c.mkv"], kept: [] }), "");
 });
 
 test("what the limit holds back names the limit and how much of it is used", () => {

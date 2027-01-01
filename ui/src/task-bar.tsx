@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
-import { ColumnTable, type Columns } from "./columns";
+import { ColumnTable, type Columns, WHEN_WIDTH } from "./columns";
 import { Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, When, Why } from "./common";
 import { FilterBar, MoreOnScroll, useListMenu, usePagedList } from "./paged-list";
 import { configApplied, type LiveMessage, useNow } from "./live";
@@ -24,6 +24,14 @@ export const TASKS_PATH = "/activity?tab=tasks";
 
 /** The run's counts. */
 export const useTaskRun = () => useLoad("task_list:bar", () => call<TaskListOutput>("task_list", { limit: 1, without_background: true }), tasksChanged);
+
+/** The Task `id` once it ended, null before. */
+export const useEndedTask = (id: string | undefined) =>
+  useLoad(
+    `task_list:${id ?? "none"}`,
+    async () => (id && (await call<TaskListOutput>("task_list", { id })).items.find((task) => task.ended_at)) || null,
+    tasksChanged,
+  );
 
 export function TaskBar() {
   const run = useTaskRun();
@@ -131,7 +139,7 @@ function Ended({ menu }: { menu: ReactNode }) {
       <FilterBar>{menu}</FilterBar>
       {error && <ErrorBox error={error} />}
       {!items && !error && <Loading />}
-      {items && (items.length === 0 ? <Empty title="No ended tasks" /> : <TaskTable columns={QUEUE_COLUMNS} tasks={items} />)}
+      {items && (items.length === 0 ? <Empty title="No ended tasks" /> : <TaskTable columns={ENDED_COLUMNS} tasks={items} />)}
       <MoreOnScroll list={scroll} />
     </>
   );
@@ -256,6 +264,8 @@ function WaitingRow({ task, now }: { task: Task; now: number }) {
 const TASK_COLUMNS: Columns = { name: "tasks", widths: [null, "20%", "238px", "152px"] };
 /** Activity's: the last column holds When, or Run now and Cancel, so its tables line up. */
 const QUEUE_COLUMNS: Columns = { name: "queue", widths: [null, "18%", "200px", "250px"] };
+/** Ended ones: a wide State, since a reason can name files. */
+const ENDED_COLUMNS: Columns = { name: "ended", widths: ["30%", "13%", null, WHEN_WIDTH] };
 
 function TaskTable({ columns, dim, tasks }: { columns: Columns; dim?: boolean; tasks: Task[] }) {
   return (

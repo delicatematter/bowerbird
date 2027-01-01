@@ -88,7 +88,7 @@ pub use longer::Longer;
 pub use missed::{BestMissed, JobOutcome, MissCause, Missed, RuledOut, SearchFailure, SearchTerms};
 pub use mode::Mode;
 pub use operation::{
-    CallContext, Caller, DiskFault, ErrorKind, NO_SAFE_MOVE, NoInput, Operation, OperationError,
+    CallContext, Caller, ErrorKind, FileFault, NO_SAFE_MOVE, NoInput, Operation, OperationError,
     OperationSpec, Registry, RegistryError, Reply, ToolClass, blocking, no_safe_rename,
 };
 pub use page::{Limit, Offset, Page};

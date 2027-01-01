@@ -1,6 +1,6 @@
 //! Jobs and their step results, stored as records (`JobRecord`, `StepRecord`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -11,17 +11,15 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadClientKind, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
-    Comparison, ErrorKind, Event, Facts, INDEXER_STEP, JobStep, Kind, Languages, LoggedEvent,
+    Comparison, ErrorKind, Event, Facts, FileFault, INDEXER_STEP, JobStep, Kind, Languages, LoggedEvent,
     Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score, SearchFailure,
     StepName, Title, TitleFlag, date, text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison, Library};
 pub use bowerbird_core::{JobState, Stage};
-use bowerbird_library::LibraryConfig;
-use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
 use bowerbird_library::media_file::{self, MediaFile};
-use bowerbird_library::{file_warnings, in_flight};
+use bowerbird_library::{Confirmed, LibraryConfig, NewMediaFile, Why, file_warnings, in_flight};
 use bowerbird_profiles::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
@@ -153,7 +151,7 @@ pub(crate) struct JobRecord {
     /// The media files its placements replaced: what an upgrade took the place of.
     pub replaced: Vec<MediaFileId>,
     /// `replaced` as each file was before: a placement under the old file's name rewrites
-    /// its row.
+    /// its row, and one that could not be deleted is left out.
     pub replaced_files: Vec<ReplacedFile>,
     /// Downloads it let go of complete but unplaced, each left in the client until its
     /// Tracker's rule removes it.
@@ -770,7 +768,8 @@ pub(crate) struct JobRow {
     pub profile_check: Option<ProfileCheck>,
 }
 
-/// How often a Release's link failed while its Tracker had no failure itself.
+/// How often a Release's link failed while its Tracker had no failure itself, or its Title's
+/// Profile did not load once it was downloaded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LinkTries {
     /// Another Release starts from none.
@@ -884,14 +883,12 @@ pub(crate) struct Transition {
     pub parts: Option<Vec<PartId>>,
     /// Recorded with the rest, so a later `library_scan` knows the files.
     pub media_files: Vec<NewMediaFile>,
-    /// Mark each Part's other media files replaced by its new one. Only when the Profile
-    /// upgrades: otherwise a second file is kept beside the first.
-    pub retire: bool,
     /// The Media path's folder `media_files` were placed in. One saved since holds none of
     /// them, so nothing there is deleted for them.
     pub placed_in: Option<PathBuf>,
-    /// The Parts with a new file the disk did not confirm, each with why: their old files stay.
-    pub unconfirmed: BTreeMap<PartId, String>,
+    /// The new files, what an old file may go for, or why the disk did not confirm them all: then
+    /// every old file stays.
+    pub confirmed: Result<Vec<Confirmed>, String>,
     /// The held files `media_files` were judged against: no other is deleted for them.
     pub judged: JudgedFiles,
     /// Recorded with the rest; also forgets the Job's Download, so the next Fetch adds
@@ -973,10 +970,14 @@ pub const JUDGED_NOT_TAKEN: &str = "judged again: not taken";
 #[derive(Debug, Default)]
 pub(crate) struct Applied {
     pub events: Vec<LoggedEvent>,
-    /// Files of media files the new ones replaced, cleared by the Guard and still on disk.
-    pub retired: Vec<Cleared>,
-    /// The new files, when they replaced others.
-    pub upgraded: Vec<NewMediaFile>,
+    /// Files of media files the new ones replaced, cleared by the Guard and still on disk, each
+    /// with the new files.
+    pub retired: Vec<((Cleared, Why), ReplacedFile)>,
+    /// The `title.placed` of a Job with `retired` files, logged once they are deleted
+    /// ([`record_deleted`]): it names those that went.
+    pub placed: Option<Event>,
+    /// Why each old file that stays does.
+    pub kept: Vec<String>,
     /// The earlier Job this one folded in, now gone.
     pub folded: Option<JobId>,
     /// The Jobs `Transition::starts` started.
@@ -1594,7 +1595,9 @@ fn apply_transition(
         parts.clone_from(kept);
     }
     let mut retired = Vec::new();
-    let mut refused = Vec::new();
+    // Every row retired so far: a file of two episodes goes with both.
+    let mut retiring: Vec<MediaFileId> = Vec::new();
+    let mut stays = Vec::new();
     let mut replaced: Vec<ReplacedFile> = Vec::new();
     let placed_there = |library: &Library| {
         transition.placed_in.as_ref().is_none_or(|folder| {
@@ -1604,23 +1607,17 @@ fn apply_transition(
         })
     };
     let guard = match library_config {
-        Some(library_config) if transition.retire && !transition.media_files.is_empty() => {
-            library_config
-                .library()
-                .filter(placed_there)
-                .map(|library| Guard::new(transaction, library, library_config))
-                .transpose()?
-        }
+        Some(library_config) if !transition.media_files.is_empty() => library_config
+            .library()
+            .filter(placed_there)
+            .map(|library| Guard::new(transaction, library, library_config))
+            .transpose()?,
         _ => None,
     };
     let mut placed: Vec<MediaFileId> = Vec::new();
     for file in &transition.media_files {
         // A file placed under the old one's name takes over its row, so read it first.
-        let before = if transition.retire {
-            media_file::live(transaction, &file.part_id)?
-        } else {
-            Vec::new()
-        };
+        let before = media_file::live(transaction, &file.part_id)?;
         let id = match &record.release {
             Some(release) => {
                 let origin = media_file::Origin {
@@ -1633,9 +1630,6 @@ fn apply_transition(
             }
             None => media_file::record(transaction, file)?,
         };
-        if !transition.retire {
-            continue;
-        }
         // A film's pieces are placed together: none retires another, nor an old row at any
         // new file's path, whose file is now the new one and whose row it takes over.
         let mut going = media_file::retiring(transaction, &file.part_id, &id)?;
@@ -1659,51 +1653,49 @@ fn apply_transition(
                 }
             }
         }
-        let ids: Vec<MediaFileId> = going.iter().map(|old| old.id.clone()).collect();
-        let mut gone = vec![id.clone()];
+        let ids: Vec<MediaFileId> = (retiring.iter().cloned())
+            .chain(going.iter().map(|old| old.id.clone()))
+            .collect();
         // Taken over: `record` rewrote the live row at the same path.
-        if before.iter().any(|old| old.id == id) {
+        if let Some(old) = before.iter().find(|old| old.id == id) {
             record.replaced.push(id.clone());
+            add_replaced(&mut replaced, replaced_file(old));
         }
         for old in going {
-            let mut clearance = match &guard {
-                Some(guard) => guard::clear(transaction, guard, &old.id, &old.part_id, &ids)?,
+            let cleared = match &guard {
+                Some(guard) => guard::clear(transaction, guard, &old, &ids)?,
                 None => {
-                    Clearance::Refused(format!("{}: its media path changed meanwhile", old.path))
+                    let why = format!("{}: its media path changed meanwhile", old.path);
+                    Clearance::Refused(OperationError::new(ErrorKind::Conflict, why))
                 }
             };
-            // `Keep` is asked too: a double episode's file stays for the first episode, and goes
-            // with the second.
-            if let Some(guard) = &guard
-                && !matches!(clearance, Clearance::Refused(_))
-                && guard.there_beside(&old, &transition.media_files)
-            {
-                // Taken in or rewritten since the new file was judged: it stays, listed beside it
-                // for a person to choose, as a second copy is. Left live, the next upgrade would
-                // delete it.
-                if !transition.judged.holds(guard, &old) {
-                    media_file::let_go(transaction, &old)?;
-                    continue;
+            // One that stays is off its Part all the same, and the next scan lists it: left live,
+            // the next upgrade would delete it.
+            match cleared {
+                Clearance::Delete(cleared) => {
+                    if !transition.judged.holds(&old.id, &cleared) {
+                        // Taken in or rewritten since the new file was judged.
+                        let (path, id) = (cleared.path(), &cleared.at().media_path_id);
+                        let error = OperationError::file(FileFault::Changed, path, id, None);
+                        stays.push(error.message);
+                    } else {
+                        match &transition.confirmed {
+                            Ok(new) => {
+                                let why = Why::Replaced(new.clone());
+                                retired.push(((cleared, why), replaced_file(&old)));
+                            }
+                            Err(why) => stays.push(format!("{}: {why}", cleared.path().display())),
+                        }
+                    }
                 }
-                if let Some(why) = transition.unconfirmed.get(&file.part_id) {
-                    clearance = Clearance::Refused(format!("{}: {why}", old.path));
-                }
-            }
-            match clearance {
-                Clearance::Delete(cleared) => retired.push(cleared),
-                Clearance::Keep => {}
-                // Its row stays live beside the new one: both files are kept.
-                Clearance::Refused(reason) => {
-                    refused.push((old.part_id, reason));
-                    continue;
-                }
+                // A double episode's file stays for the first episode, and goes with the second.
+                Clearance::Shared(_) => {}
+                Clearance::Gone => add_replaced(&mut replaced, replaced_file(&old)),
+                Clearance::Refused(error) => stays.push(error.message),
             }
             media_file::replace(transaction, &old.id, &id)?;
-            gone.push(old.id.clone());
+            retiring.push(old.id.clone());
             record.replaced.push(old.id);
-        }
-        for old in before.iter().filter(|old| gone.contains(&old.id)) {
-            add_replaced(&mut replaced, replaced_file(old));
         }
     }
     record.replaced_files.extend(replaced.iter().cloned());
@@ -1713,11 +1705,6 @@ fn apply_transition(
         Some(collect) => self::collect(transaction, &job.id, &job.part_ids, collect)?,
         None => forget_collected(transaction, &job.part_ids)?,
     }
-    let upgraded = if transition.retire {
-        transition.media_files.clone()
-    } else {
-        Vec::new()
-    };
     for part_id in &parts {
         settle(transaction, part_id, transition.part_state)?;
     }
@@ -1737,15 +1724,6 @@ fn apply_transition(
     for step in &transition.steps {
         record_step(transaction, &job.id, step)?;
     }
-    for (_, reason) in &refused {
-        let step = NewStepResult::new(
-            transition.stage,
-            JobStep::Guard,
-            StepOutcome::Failed,
-            format!("the old file was kept: {reason}"),
-        );
-        record_step(transaction, &job.id, &step)?;
-    }
     if searched {
         want::set_searched(transaction, &job.part_ids, now)?;
     }
@@ -1760,12 +1738,17 @@ fn apply_transition(
         None
     };
     let mut events = Vec::new();
+    let mut placed_event = None;
     for mut event in transition.events {
         if let Event::TitlePlaced {
             replaced: files, ..
         } = &mut event
         {
             *files = std::mem::take(&mut replaced);
+            if !retired.is_empty() {
+                placed_event = Some(event);
+                continue;
+            }
         }
         events.push(event_log::append(transaction, &event)?);
     }
@@ -1814,7 +1797,8 @@ fn apply_transition(
     Ok(Applied {
         events,
         retired,
-        upgraded,
+        placed: placed_event,
+        kept: stays,
         folded,
         started,
         took_from,
@@ -2087,6 +2071,47 @@ pub(crate) fn answered_at_last(
         return Ok(());
     }
     want::clear_flag(connection, title_id, TitleFlag::SearchAgain, parts)
+}
+
+const OLD_FILE_KEPT: &str = "the old file was kept";
+
+/// Records what came of the old files of a Job that placed its new one: `went` are replaced, in
+/// the Job and in its `placed` Event, and each of `stayed` is a step with why. The row of one that
+/// stayed says replaced, so the next scan finds the file as a new one, beside the held file.
+pub(crate) fn record_deleted(
+    connection: &mut Connection,
+    job_id: &JobId,
+    stage: Stage,
+    placed: Option<Event>,
+    went: Vec<ReplacedFile>,
+    stayed: &[String],
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let transaction = connection.transaction()?;
+    for why in stayed {
+        let step = NewStepResult::new(
+            stage,
+            GUARD_STEP,
+            StepOutcome::Failed,
+            format!("{OLD_FILE_KEPT}: {why}"),
+        );
+        record_step(&transaction, job_id, &step)?;
+    }
+    if !went.is_empty() {
+        let mut record = read(&transaction, job_id)?;
+        let files = &mut record.replaced_files;
+        (went.iter().cloned()).for_each(|file| add_replaced(files, file));
+        write(&transaction, &record)?;
+    }
+    let logged = placed
+        .map(|mut event| {
+            if let Event::TitlePlaced { replaced, .. } = &mut event {
+                (went.into_iter()).for_each(|file| add_replaced(replaced, file));
+            }
+            event_log::append(&transaction, &event)
+        })
+        .transpose()?;
+    transaction.commit()?;
+    Ok(logged)
 }
 
 pub(crate) fn record_step(
@@ -3653,9 +3678,8 @@ mod tests {
             events: Vec::new(),
             parts: None,
             media_files: Vec::new(),
-            retire: false,
             placed_in: None,
-            unconfirmed: BTreeMap::new(),
+            confirmed: Ok(Vec::new()),
             judged: JudgedFiles::default(),
             refused: None,
             let_go: false,

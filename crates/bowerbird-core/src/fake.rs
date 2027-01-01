@@ -1136,7 +1136,7 @@ impl FakePlacer {
 }
 
 impl Placer for FakePlacer {
-    fn place(
+    fn place_file(
         &self,
         _: SourcePath,
         destination: DestinationPath,
@@ -1193,8 +1193,6 @@ impl Placer for FakePlacer {
             }
             Ok(crate::plugin::StorageProbe {
                 filesystem: "fake".into(),
-                methods: vec![PlacementMethod::Copy],
-                fell_back: Vec::new(),
                 read_only: false,
                 denied: None,
                 cannot_move: None,
@@ -1270,7 +1268,7 @@ mod tests {
         let files = download_client.files(&id).await.unwrap().files;
         let films = tempfile::tempdir().unwrap();
         placer
-            .place(
+            .place_file(
                 SourcePath::in_folder("", &files[0].path),
                 DestinationPath::new(films.path().join("Dune (2021)/Dune (2021).mkv")),
                 &JobId::generate(),

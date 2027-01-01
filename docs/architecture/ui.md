@@ -85,7 +85,7 @@ A page never works out new data from a message. It checks if the message names s
 **Because:** progress changes too often to read a page for, and a guessed bar shows something nobody reported.
 
 ### Re-reads come at most once a second, shared by key
-**Chose:** the first re-read comes 150 ms after the first change, then at most one a second while changes keep coming (`rereader`). Components with one load key share one read. The last values are kept by key, so a page you come back to draws at once. A failed re-read keeps what is shown.
+**Chose:** the first re-read comes 150 ms after the first change, then at most one a second while changes keep coming (`rereader`). Components with one load key share one read. The last values are kept by key, so a page you come back to draws at once. A failed re-read keeps what is shown. A change before the first answer asks for one more read.
 **Over:** a read per message.
 **Because:** a scan or an import sends many events in a row, and each would start a read on every open page.
 

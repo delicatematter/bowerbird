@@ -1450,12 +1450,6 @@ export type FailedTracker = {
   indexer_id: IndexerId;
 };
 
-/** A method skipped because the filesystem could not do it. */
-export type Fallback = {
-  error: string;
-  method: PlacementMethod;
-};
-
 /** An indexer's feed in `feed_list`. */
 export type Feed = {
   /**
@@ -1578,19 +1572,7 @@ export type Field = {
   shape: Shape;
 };
 
-/** A refusal a page acts on; its `message` holds the words. */
-export type FieldCause = {
-  code: "unset_secret";
-} | {
-  code: "unknown_key";
-} | {
-  code: "secret_not_sent";
-} | {
-  code: "overlaps";
-  media_path_id: MediaPathId;
-};
-
-/** One the library holds or a video beside it. */
+/** A media file, or a video beside one. */
 export type FileAt = {
   media_path_id: MediaPathId;
   path: LibraryPath;
@@ -3077,7 +3059,7 @@ export type LoggedEvent = {
   parts: Part[];
   release_id: ReleaseId;
   release_name: string;
-  /** The library files an upgrade's placement replaced. */
+  /** The library files an upgrade's placement replaced. One that could not be deleted is not listed. */
   replaced: ReplacedFile[];
   title: Title;
   /** The want the job is for; none for an upgrade of a title with no want. */
@@ -3681,8 +3663,17 @@ export type Percent = string;
 /** What became of the files a succeeded job placed. */
 export type Placed = "held" | "replaced" | "gone";
 
-/** How a file reaches its destination. */
-export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy" | "move";
+/** A kind and the tags a title needs to match it. */
+export type PlacementRule = {
+  /** Film or show. */
+  kind: Kind;
+  /**
+   * The title must have all these tags.
+   * 
+   * If none, every film, or every show.
+   */
+  tags?: Tag[];
+};
 
 /** One media path tried for a title, and what it found. */
 export type PlacementStep = {
@@ -4955,12 +4946,8 @@ export type StorageProbe = {
    * read-only mount.
    */
   denied?: string | null;
-  /** What did not, and why. */
-  fell_back: Fallback[];
   /** e.g. `zfs` or `ext4`, from `statfs`; `unknown` off Linux. */
   filesystem: string;
-  /** What worked, in the order a placement tries them. */
-  methods: PlacementMethod[];
   /** Mounted read-only, or not writable by this process: nothing can be placed here. */
   read_only: boolean;
 };
@@ -6101,8 +6088,7 @@ export type Warning = {
   parts: Part[];
   /**
    * The files it is about, relative to their media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its download when
-   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+   * `file_incomplete`'s file, in its download when `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
    * `parts_unlisted`'s files on disk now.
    */
   paths: string[];
@@ -6175,8 +6161,7 @@ export type WarningDetail = {
   parts: Part[];
   /**
    * The files it is about, relative to their media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its download when
-   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+   * `file_incomplete`'s file, in its download when `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
    * `parts_unlisted`'s files on disk now.
    */
   paths: string[];
@@ -6228,7 +6213,7 @@ export type WarningItem = {
   name: string;
 };
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "update_conflict" | "item_off" | "newer_file";
+export type WarningKind = "still_wanted" | "file_gone" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "update_conflict" | "item_off" | "newer_file";
 
 /** A title's plays, as pages read them. */
 export type WatchData = {
@@ -7568,8 +7553,8 @@ export type TitleReadOutput = {
   /** Its open `file_longer` warnings: the films that run half again their listed time. */
   file_longer?: Warning[];
   /**
-   * `search_again`: what it wants had to wait for a download to finish or for its media path
-   * to be loaded. The schedule of that name searches for it once it can be.
+   * `search_again`: what it wants had to wait for a download to finish, or for its media path
+   * or its profile to load. The schedule of that name searches for it once it can be.
    */
   flags?: TitleFlag[];
   /**
@@ -7630,6 +7615,10 @@ export type TitleReadOutput = {
   title: Title;
   /** `cut_short`, `empty` or `unreadable` when one of its files on disk is: not whole. */
   unchecked: Unchecked | null;
+  /** Each old file a move copied and could not delete, with why, until it is gone. */
+  undeleted?: string[];
+  /** Each file a move left in its old place, with why, until it is gone from there. */
+  unmoved?: string[];
   /** Each served part a running job upgrades, with that job: `upgrading`'s rule, per part. */
   upgrades: PartUpgrade[];
   /** A running job holds one of its `available` parts: an upgrade. */
@@ -7876,8 +7865,7 @@ export type WarningGetOutput = {
   parts: Part[];
   /**
    * The files it is about, relative to their media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its download when
-   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+   * `file_incomplete`'s file, in its download when `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
    * `parts_unlisted`'s files on disk now.
    */
   paths: string[];
@@ -8615,6 +8603,8 @@ export type TaskCancelInput = {
 export type TaskListInput = {
   /** Only the ended ones, last ended first. */
   ended?: boolean;
+  /** Only this one, whichever run it is of. */
+  id?: TaskId | null;
   /** Only those running and just ended, as `progress` counts. */
   in_progress?: boolean;
   /** The page's size. */

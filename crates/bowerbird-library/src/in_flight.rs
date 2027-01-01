@@ -9,32 +9,28 @@ use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 
+use crate::files::FileAt;
+
 /// Before anything is placed at `path`. `owner` is the Job's or Task's id.
-pub fn record(
-    connection: &Connection,
-    owner: &str,
-    media_path_id: &MediaPathId,
-    path: &LibraryPath,
-) -> Result<(), StoreError> {
+pub fn record(connection: &Connection, owner: &str, at: &FileAt) -> Result<(), StoreError> {
     connection.execute(
         "INSERT OR REPLACE INTO in_flight (media_path_id, path, job_id) VALUES (?1, ?2, ?3)",
-        (media_path_id.as_str(), path.as_str(), owner),
+        (at.media_path_id.as_str(), at.path.as_str(), owner),
     )?;
     Ok(())
 }
 
 /// Whether `owner` named `path` before and has not moved on since: a run of it a restart
 /// cut short.
-pub fn named_by(
+pub(crate) fn named_by(
     connection: &Connection,
     owner: &str,
-    media_path_id: &MediaPathId,
-    path: &LibraryPath,
+    at: &FileAt,
 ) -> Result<bool, StoreError> {
     Ok(connection
         .query_row(
             "SELECT 1 FROM in_flight WHERE media_path_id = ?1 AND path = ?2 AND job_id = ?3",
-            (media_path_id.as_str(), path.as_str(), owner),
+            (at.media_path_id.as_str(), at.path.as_str(), owner),
             |_| Ok(()),
         )
         .optional()?
@@ -49,7 +45,7 @@ pub fn forget(connection: &Connection, owner: &str) -> Result<(), StoreError> {
 
 /// Asked under the store's lock, where a placement's record is written and a scan's
 /// adoption decided.
-pub(crate) fn paths(
+pub fn paths(
     connection: &Connection,
     media_path_id: &MediaPathId,
 ) -> Result<HashSet<LibraryPath>, StoreError> {

@@ -20,8 +20,9 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::files::{FileAt, Identity};
 use crate::film_matcher::Unmatchable;
-use crate::guard::{self, Clearance, Cleared, Guard, Identity};
+use crate::guard::{self, Clearance, Cleared, Guard};
 use crate::library_config::LibraryConfig;
 use crate::media_file::{self, MediaFile, NewMediaFile};
 use crate::recognize::FileRead;
@@ -420,20 +421,12 @@ pub(crate) fn replace_asked_of_part(
     )?)
 }
 
-/// One the library holds or a video beside it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct FileAt {
-    pub media_path_id: MediaPathId,
-    pub path: LibraryPath,
-}
-
 /// What [`keep`] did, for its caller to finish once the transaction commits.
 #[derive(Debug, Default)]
 pub struct Kept {
     /// The kept file's Title.
     pub title_id: Option<TitleId>,
-    /// Files to delete with [`guard::delete`].
+    /// Files to delete before the commit: one that stays undoes the whole change.
     pub cleared: Vec<Cleared>,
     /// The Titles a drop left with no file, removed.
     pub removed: Vec<TitleId>,
@@ -545,17 +538,21 @@ pub fn keep(
     if let Some(guard) = guard {
         let going: Vec<MediaFileId> = dropped_rows.iter().map(|row| row.id.clone()).collect();
         for row in &dropped_rows {
-            match guard::clear(connection, guard, &row.id, &row.part_id, &going)? {
+            match guard::clear(connection, guard, row, &going)? {
                 Clearance::Delete(cleared) => done.cleared.push(cleared),
-                Clearance::Keep => {}
-                Clearance::Refused(reason) => return Ok(Err(reason)),
+                Clearance::Gone => {}
+                Clearance::Shared(error) | Clearance::Refused(error) => {
+                    return Ok(Err(error.message));
+                }
             }
         }
         for at in &unrecorded {
-            match guard::clear_unrecorded(connection, guard, &at.media_path_id, &at.path)? {
+            match guard::clear_unheld(connection, guard, at, None)? {
                 Clearance::Delete(cleared) => done.cleared.push(cleared),
-                Clearance::Keep => {}
-                Clearance::Refused(reason) => return Ok(Err(reason)),
+                Clearance::Gone => {}
+                Clearance::Shared(error) | Clearance::Refused(error) => {
+                    return Ok(Err(error.message));
+                }
             }
             unmatched::unlist(connection, &at.media_path_id, &at.path)?;
         }

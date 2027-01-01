@@ -28,7 +28,7 @@ import { pickOff, searchOff } from "./want-actions";
 import { useClientName } from "./settings";
 import { useKeep } from "./use-keep";
 import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleReadOutput, TitleMoveOutput, Warning } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, KEEP_FIRST, KEPT_FOR_GOOD, NO_UPGRADES, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, NO_MATCH_YET, REMOVED_ONCE_REPLACED, REQUIRED, RULED_OUT_LABEL, DOWNLOAD_LINE, CHECKING_LABEL, barredBy, clientSays, countOf, deletionWords, downloadLine, downloadsLine, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, KEEP_FIRST, KEPT_FOR_GOOD, NO_UPGRADES, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, NO_MATCH_YET, REMOVED_ONCE_REPLACED, REQUIRED, RULED_OUT_LABEL, DOWNLOAD_LINE, CHECKING_LABEL, barredBy, clientSays, countOf, deletionWords, downloadLine, downloadsLine, filesLeftLines, isMoving, isShow, lastSearchWord, missedLead, someSeasonWanted, troubled, wantedWords, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 export function TitleLines(props: {
@@ -83,6 +83,8 @@ export function TitleLines(props: {
       >
         <div className="setting-line-stack">
           {edits.move ? <Moved got={got} plan={edits.move} /> : <MediaPathLine title={title} files={got.media_files} />}
+          {!edits.move && filesLeftLines(got.unmoved ?? []).map((line) => <Why key={line}>{`Not moved. ${line}`}</Why>)}
+          {!edits.move && filesLeftLines(got.undeleted ?? []).map((line) => <Why key={line}>{`Not deleted. ${line}`}</Why>)}
         </div>
       </SettingLine>
       <SettingLine label="Tags" {...line("tags")} actions={tags.from.length > 0 && <WhyTags tags={tags.from} />}>

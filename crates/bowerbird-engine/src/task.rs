@@ -17,7 +17,7 @@ use bowerbird_core::{
     CallContext, Caller, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError,
     Page, PartState, Span, TokenScope, ToolClass, date, text_enum,
 };
-use bowerbird_library::guard::{Identity, Version};
+use bowerbird_library::{Identity, Version, in_flight};
 use bowerbird_wants::want;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
@@ -162,6 +162,17 @@ pub(crate) struct TaskFile {
 }
 
 impl TaskFile {
+    /// Whether the file is as it was when queued. A restart can give its disk another device
+    /// number, so that is not compared.
+    pub(crate) fn is(&self, now: &Version) -> bool {
+        let identity = self.identity.on_disk_of(&now.identity);
+        let was = Version {
+            identity,
+            ..self.version()
+        };
+        was.matches(now)
+    }
+
     /// The file as it was when queued.
     pub(crate) fn version(&self) -> Version {
         Version {
@@ -801,7 +812,8 @@ pub(crate) fn kind_has_task(
         .is_some())
 }
 
-/// Writes `task` in its new state, counting the change.
+/// Writes `task` in its new state, counting the change. Once a move's Task ended, a scan reads
+/// what is at its destination again.
 fn set_state(
     connection: &Connection,
     run: &TaskId,
@@ -811,6 +823,9 @@ fn set_state(
     write(connection, task)?;
     if task.state != from {
         counted(connection, run, task, Some(from))?;
+    }
+    if task.ended_at.is_some() && task.file.is_some() {
+        in_flight::forget(connection, task.id.as_str())?;
     }
     Ok(())
 }
@@ -2433,6 +2448,16 @@ fn list(
     now: i64,
 ) -> Result<TaskListOutput, StoreError> {
     let mut listed = list_shown(connection, kinds, input, now)?;
+    if let Some(id) = &input.id {
+        let body = connection
+            .query_row("SELECT id, body FROM task WHERE id = ?1", [id], pair)
+            .optional()?;
+        let items = (decoded(body.into_iter().map(Ok))?.into_iter())
+            .map(|task| served(connection, kinds, task))
+            .collect::<Result<Vec<_>, _>>()?;
+        listed.page = Page::new(items, 1, input.offset);
+        return Ok(listed);
+    }
     if input.without_background || input.in_progress || input.waiting || input.ended {
         return Ok(listed);
     }
@@ -2846,6 +2871,9 @@ impl Operation for TaskAdd {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TaskListInput {
+    /// Only this one, whichever run it is of.
+    #[serde(default)]
+    pub id: Option<TaskId>,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]

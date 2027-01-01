@@ -97,11 +97,13 @@ pub fn renames_between(a: &Path, b: &Path) -> io::Result<bool> {
 }
 
 /// Finishes the deletes made so far on the disk under `dir`, so that its free space counts them:
-/// btrfs gives the room back only at its next commit, up to 35 s later. An error is no reason to
-/// stop: on a full disk it is an earlier write that failed.
+/// btrfs alone gives the room back only at its next commit, up to 35 s later. An error is no
+/// reason to stop: on a full disk it is an earlier write that failed.
 #[cfg(target_os = "linux")]
 pub fn settle(dir: &Path) {
-    if let Err(error) = std::fs::File::open(dir).and_then(|dir| Ok(rustix::fs::syncfs(dir)?)) {
+    if name(dir) == "btrfs"
+        && let Err(error) = std::fs::File::open(dir).and_then(|dir| Ok(rustix::fs::syncfs(dir)?))
+    {
         tracing::warn!(dir = %dir.display(), %error, "settling a disk before its free space is read");
     }
 }

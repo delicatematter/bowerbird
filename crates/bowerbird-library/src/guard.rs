@@ -1,25 +1,22 @@
-//! The Guard: the one way a file under a Media path is deleted or overwritten. The table of
-//! every path that can is docs/architecture/file-safety.md.
-#![allow(
-    clippy::disallowed_methods,
-    reason = "the one place that deletes a library file"
-)]
+//! The Guard: answers from the records whether a media file is still needed. The table of every
+//! path that deletes or overwrites one is docs/architecture/file-safety.md.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::fs::{self, File, Metadata};
-use std::io::{self, Read, Seek, SeekFrom};
-use std::os::unix::fs::MetadataExt;
-use std::path::{Component, Path, PathBuf};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
-use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{Library, LibraryPath, NO_SAFE_MOVE, disk, no_safe_rename};
-use rusqlite::{Connection, OptionalExtension};
+use bowerbird_core::store::StoreError;
+use bowerbird_core::{FileFault, Library, LibraryPath, OperationError, PartState};
+use bowerbird_wants::want;
+use rusqlite::{Connection, Transaction};
 
-use crate::absent::{self, Looks};
+use crate::files::{self, Confirmed, FileAt, Identity, Version, Why};
 use crate::library_config::LibraryConfig;
-use crate::media_file::{self, MediaFile, NewMediaFile};
+use crate::media_file::{self, MediaFile};
+use crate::{absent, in_flight};
 
 /// The Library as the disk is now, and the Media paths nothing may be written to or deleted
 /// from: one overlapping another or one of Bowerbird's own folders (BEHAVIORS.md 8.10), and one that is
@@ -30,7 +27,6 @@ pub struct Guard {
     library: Library,
     overlaps: BTreeMap<MediaPathId, String>,
     absent: BTreeMap<MediaPathId, String>,
-    looks: Looks,
 }
 
 impl Guard {
@@ -42,7 +38,7 @@ impl Guard {
         library_config: &LibraryConfig,
     ) -> Result<Self, StoreError> {
         let overlaps = library_config.own_folders().overlaps(&library);
-        let looks = library_config.looks().clone();
+        let looks = library_config.looks();
         let mut absent = BTreeMap::new();
         for media_path in &library.media_paths {
             let id = &media_path.id;
@@ -58,7 +54,6 @@ impl Guard {
             library,
             overlaps,
             absent,
-            looks,
         })
     }
 
@@ -79,23 +74,6 @@ impl Guard {
         Some(Version::from(&metadata))
     }
 
-    /// Whether `old` is on disk, and not as another name of a file in `new`.
-    pub fn there_beside(&self, old: &MediaFile, new: &[NewMediaFile]) -> bool {
-        self.version_at(&old.media_path_id, &old.path)
-            .is_some_and(|old| {
-                !new.iter()
-                    .filter_map(|new| self.version_at(&new.media_path_id, &new.path))
-                    .any(|new| new.identity == old.identity)
-            })
-    }
-
-    /// Whether the Media path is loaded now, whatever the last answer was: asked right before a
-    /// file takes its name there. Blocks on file I/O.
-    pub fn still_loaded(&self, media_path_id: &MediaPathId) -> bool {
-        (self.library.media_path(media_path_id))
-            .is_some_and(|media_path| self.looks.still_loaded(media_path))
-    }
-
     /// Why nothing may be written to or deleted from the Media path, if so.
     pub fn refused(&self, media_path_id: &MediaPathId) -> Option<&str> {
         self.overlaps
@@ -113,29 +91,48 @@ impl Guard {
 /// What the Guard decided about deleting one media file's file.
 #[derive(Debug)]
 pub enum Clearance {
-    /// Delete it with [`delete`] once the change that retires its row has committed.
+    /// [`commit`] gives its receipt.
     Delete(Cleared),
-    /// Nothing to delete: no file there, or it is still the file of a live row of the
-    /// same Title (a multi-episode file, or the new file under another spelling).
-    Keep,
+    /// No file is there.
+    Gone,
+    /// A live row of the same Title still has the file: one of two episodes, or another spelling.
+    Shared(OperationError),
     /// Not provably this Part's file; it stays.
-    Refused(String),
+    Refused(OperationError),
 }
 
-/// A file the Guard cleared for deletion, as it was when checked.
+/// The records let this file go, once their change is committed.
 #[derive(Debug)]
 pub struct Cleared {
+    at: FileAt,
     /// Resolved: no symlink in its folders.
     path: PathBuf,
-    media_path: PathBuf,
     version: Version,
-    media_path_id: MediaPathId,
-    looks: Looks,
+    /// The rows at its path that go with it; none for a file without a row.
+    rows: Vec<(MediaFileId, PartId)>,
 }
 
 impl Cleared {
+    #[cfg(test)]
+    pub(crate) fn of(at: FileAt, path: PathBuf, version: Version) -> Self {
+        Self {
+            at,
+            path,
+            version,
+            rows: Vec::new(),
+        }
+    }
+
+    pub fn at(&self) -> &FileAt {
+        &self.at
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub(crate) fn version(&self) -> &Version {
+        &self.version
     }
 
     /// Whether the file now has `bytes`, its recorded size.
@@ -157,71 +154,10 @@ impl Cleared {
 pub enum Overwrite {
     /// Nothing there.
     Free,
-    /// A copy of the source: left by a run a restart cut short, or the held file of a
-    /// repeat take. Nothing is left to place.
-    AlreadyPlaced {
-        bytes: u64,
-    },
-    /// The Parts' own file under the same name: rename the new file over it with
-    /// [`replace`] once the new file is written.
+    /// The Parts' own file under the same name, or one this Job placed in a run cut short. The
+    /// new file takes its place once it is written ([`Files::place`](crate::Files::place)).
     Retire(Cleared),
-    Refused(String),
-}
-
-/// A file's or folder's device and inode. A move records it of each file it copies and of the
-/// folder it renames, so a later step, after a restart too, acts on that one and nothing else.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Identity {
-    dev: u64,
-    ino: u64,
-}
-
-impl Identity {
-    /// Of what is at `path` itself: a symlink is not followed.
-    pub fn of(path: &Path) -> io::Result<Self> {
-        fs::symlink_metadata(path).map(|metadata| Self::from(&metadata))
-    }
-}
-
-impl From<&Metadata> for Identity {
-    fn from(metadata: &Metadata) -> Self {
-        Self {
-            dev: metadata.dev(),
-            ino: metadata.ino(),
-        }
-    }
-}
-
-/// A file as one look found it. Rewritten in place, as `cp` does, it keeps its [`Identity`] and is
-/// another Version: what was decided about the old bytes does not hold for the new ones.
-#[derive(Debug, Clone, Copy)]
-pub struct Version {
-    pub identity: Identity,
-    pub bytes: u64,
-    /// In nanoseconds since the Unix epoch.
-    pub modified: i64,
-}
-
-impl Version {
-    /// Whether the file is still as this look found it.
-    pub fn is(&self, now: &Metadata) -> bool {
-        self.matches(&Self::from(now))
-    }
-
-    fn matches(&self, now: &Self) -> bool {
-        self.identity == now.identity && self.bytes == now.bytes && self.modified == now.modified
-    }
-}
-
-impl From<&Metadata> for Version {
-    fn from(metadata: &Metadata) -> Self {
-        let seconds = metadata.mtime().saturating_mul(1_000_000_000);
-        Self {
-            identity: Identity::from(metadata),
-            bytes: metadata.len(),
-            modified: seconds.saturating_add(metadata.mtime_nsec()),
-        }
-    }
+    Refused(OperationError),
 }
 
 /// The held files a placement judged its new file against, each as it was then: the only ones it
@@ -251,12 +187,13 @@ impl JudgedFiles {
         Ok(Self(judged))
     }
 
-    /// Whether `file` is one of these, unchanged. Asked after [`clear`]: a change since is one
-    /// [`delete`] refuses. Blocks on file I/O.
-    pub fn holds(&self, guard: &Guard, file: &MediaFile) -> bool {
-        guard
-            .version_at(&file.media_path_id, &file.path)
-            .is_some_and(|now| self.has(&file.id, &now))
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether the file of row `id` is one of these, unchanged.
+    pub fn holds(&self, id: &MediaFileId, file: &Cleared) -> bool {
+        self.has(id, &file.version)
     }
 
     fn has(&self, id: &MediaFileId, now: &Version) -> bool {
@@ -264,135 +201,137 @@ impl JudgedFiles {
     }
 }
 
-/// Checks, in the caller's transaction and before it marks the row, that the live row
-/// `file_id` of `part_id` may have its file deleted: its Media path not refused, inside it once
-/// symlinks and `..` are resolved, a regular file, and not the file of a live row of another
-/// Title under any Media path or spelling. `going` are the rows this change retires with it.
+/// Checks, in the transaction that read the live row `file` and before it marks the row, that its
+/// file may be deleted: its Media path not refused, inside it once symlinks and `..` are resolved,
+/// a regular file, and not the file of a live row of another Title under any Media path or
+/// spelling. `going` are the rows this change retires with it.
 pub fn clear(
     connection: &Connection,
     guard: &Guard,
-    file_id: &MediaFileId,
-    part_id: &PartId,
+    file: &MediaFile,
     going: &[MediaFileId],
 ) -> Result<Clearance, StoreError> {
-    let row = connection
-        .query_row(
-            "SELECT media_file.body, part.title_id
-             FROM media_file JOIN part ON part.id = media_file.part_id
-             WHERE media_file.id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
-                 AND json_extract(media_file.body, '$.gone_at') IS NULL",
-            [file_id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, TitleId>(1)?)),
-        )
-        .optional()?;
-    let Some((body, title_id)) = row else {
-        return Ok(Clearance::Refused(format!(
-            "{file_id} is not a live media file"
-        )));
+    let at = FileAt {
+        media_path_id: file.media_path_id.clone(),
+        path: file.path.clone(),
     };
-    let MediaFile {
-        part_id: owner,
-        media_path_id,
-        path,
-        ..
-    } = record::decode("media_file", file_id.as_str(), &body)?;
-    if owner != *part_id {
-        return Ok(Clearance::Refused(format!(
-            "{path} is not a file of {part_id}"
-        )));
-    }
-    let located = match locate(guard, &media_path_id, &path) {
-        Ok(located) => located,
-        Err(reason) => return Ok(Clearance::Refused(reason)),
+    let (located, version) = match found(guard, &at, FileFault::Changed) {
+        Ok(Some(found)) => found,
+        Ok(None) => return Ok(Clearance::Gone),
+        Err(error) => return Ok(Clearance::Refused(error)),
     };
-    let metadata = match fs::symlink_metadata(&located.path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Clearance::Keep),
-        Err(error) => return Ok(Clearance::Refused(format!("{path}: {error}"))),
-    };
-    if let Some(reason) = not_a_file(&path, &metadata) {
-        return Ok(Clearance::Refused(reason));
-    }
-    let version = Version::from(&metadata);
+    let title_id = want::part(connection, &file.part_id)?.title_id;
     let mut excluded = going.to_vec();
-    excluded.push(file_id.clone());
-    let mut shared = false;
-    let library = &guard.library;
-    for (other_title, other) in same_file(
+    excluded.push(file.id.clone());
+    let parts = std::slice::from_ref(&file.part_id);
+    let holders = same_file(
         connection,
-        library,
-        &path,
+        guard,
+        &at.path,
         version.identity,
         &excluded,
-        std::slice::from_ref(part_id),
-    )? {
-        if other_title != title_id {
-            return Ok(Clearance::Refused(format!(
-                "{path} is also {other}, a file of another title"
-            )));
-        }
-        shared = true;
+        parts,
+    )?;
+    let other = holders.iter().find(|(title, _)| *title != title_id);
+    if let Some((_, holder)) = other.or(holders.first()) {
+        let error = refused(FileFault::StillNeeded, &located, &at, holder);
+        return Ok(match other {
+            Some(_) => Clearance::Refused(error),
+            None => Clearance::Shared(error),
+        });
     }
-    if shared {
-        return Ok(Clearance::Keep);
-    }
+    let rows = media_file::at_path_among(connection, &at.media_path_id, &at.path, &excluded)?;
     Ok(Clearance::Delete(Cleared {
-        path: located.path,
-        media_path: located.media_path,
+        at,
+        path: located,
         version,
-        media_path_id: media_path_id.clone(),
-        looks: guard.looks.clone(),
+        rows,
     }))
 }
 
-/// Deletes a cleared file, if it is still the one cleared and still inside its Media path.
-/// `Ok(false)` when it is already gone.
-pub fn delete(cleared: &Cleared) -> io::Result<bool> {
-    if !still_there(cleared)? {
-        return Ok(false);
-    }
-    fs::remove_file(&cleared.path)?;
-    cleared.looks.deleted(&cleared.media_path_id);
-    Ok(true)
+/// A file that may be deleted now, and why. Only [`commit`] makes one.
+#[derive(Debug)]
+pub struct Receipt {
+    file: Cleared,
+    why: Why,
 }
 
-/// Renames `with` over a cleared file, if it is still the one cleared and still inside its
-/// Media path: one rename, so the path holds the old file or the new one, never neither.
-/// `Ok(false)`, renaming nothing, when the cleared file is already gone. The disk confirms `with`
-/// first: a hard link of a download may not be written yet, and a power cut would leave neither.
-pub fn replace(cleared: &Cleared, with: &Path) -> io::Result<bool> {
-    sync(with)?;
-    if !still_there(cleared)? {
-        return Ok(false);
+impl Receipt {
+    pub fn at(&self) -> &FileAt {
+        &self.file.at
     }
-    fs::rename(with, &cleared.path)?;
-    Ok(true)
+
+    pub(crate) fn parts(&self) -> (&Cleared, &Why) {
+        (&self.file, &self.why)
+    }
 }
 
-/// [`replace`] for a film's pieces: each `(cleared, with)` once the disk has confirmed every
-/// `with` and every cleared file is checked still there, so a changed or missing one renames nothing. A missing one
-/// is an `AlreadyExists` error too: a set with a piece gone is not the set checked.
-pub fn replace_all(pieces: &[(Cleared, PathBuf)]) -> io::Result<()> {
-    for (_, with) in pieces {
-        sync(with)?;
+/// Commits, then gives each file's receipt for [`Files::delete`](crate::Files), in order. Delete in
+/// the same store call: a receipt kept past a scan may name a file taken in again.
+pub fn commit(
+    transaction: Transaction<'_>,
+    files: Vec<(Cleared, Why)>,
+) -> Result<Vec<Receipt>, StoreError> {
+    let receipts = receipts(&transaction, files)?;
+    transaction.commit()?;
+    Ok(receipts)
+}
+
+/// The receipts before the commit, for a change that is undone when a file stays. An error when
+/// the records still need a cleared file, which is a bug.
+pub fn receipts(
+    connection: &Connection,
+    files: Vec<(Cleared, Why)>,
+) -> Result<Vec<Receipt>, StoreError> {
+    let mut receipts = Vec::with_capacity(files.len());
+    for (file, why) in files {
+        if !lets_go(connection, &file, &why)? {
+            let path = file.path.display();
+            let error = format!("the records still need {path}, cleared for {why:?}");
+            return Err(StoreError::Conflict(error));
+        }
+        receipts.push(Receipt { file, why });
     }
-    for (cleared, _) in pieces {
-        if !still_there(cleared)? {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                format!(
-                    "{} went since it was checked; no piece was replaced",
-                    cleared.path.display()
-                ),
-            ));
+    Ok(receipts)
+}
+
+/// Whether the records agree that the file is not needed: none of its rows is live, and each of
+/// their Parts is skipped or holds a file instead. By row id: an old row at the same path can name
+/// a replacement from years ago.
+fn lets_go(connection: &Connection, file: &Cleared, why: &Why) -> Result<bool, StoreError> {
+    match why {
+        Why::Replaced(by) if by.is_empty() => return Ok(false),
+        // Nothing to ask, in the records or on the disk.
+        Why::NotWanted if file.rows.is_empty() => return Ok(false),
+        Why::Kept(at)
+            if media_file::live_at(connection, &at.media_path_id, &at.path)?.is_empty() =>
+        {
+            return Ok(false);
+        }
+        _ => {}
+    }
+    for (id, part_id) in &file.rows {
+        let row = media_file::of_ids(connection, std::slice::from_ref(id))?.pop();
+        if let Some(row) = row
+            && (row.gone_at.is_none() && row.replaced_by.is_none()
+                || matches!(why, Why::NotWanted) && row.replaced_by.is_some())
+        {
+            return Ok(false);
+        }
+        if want::part(connection, part_id)?.state == PartState::Skipped {
+            continue;
+        }
+        let holds = (media_file::live(connection, part_id)?.iter()).any(|held| match why {
+            Why::NotWanted => true,
+            Why::Kept(at) => at.media_path_id == held.media_path_id && at.path == held.path,
+            Why::Replaced(by) => (by.iter().map(Confirmed::at))
+                .any(|new| new.media_path_id == held.media_path_id && new.path == held.path),
+        });
+        if !holds {
+            return Ok(false);
         }
     }
-    // A failed rename leaves the pieces before it replaced; the caller records none, and
-    // the next scan finds those files at their old rows' paths.
-    for (cleared, with) in pieces {
-        fs::rename(with, &cleared.path)?;
-    }
-    Ok(())
+    Ok(true)
 }
 
 /// Where `path` of a Media path is on disk, its folders resolved, while the Media path is not
@@ -402,288 +341,89 @@ pub fn path_of(
     media_path_id: &MediaPathId,
     path: &LibraryPath,
 ) -> Result<PathBuf, String> {
-    locate(guard, media_path_id, path).map(|located| located.path)
+    let at = FileAt {
+        media_path_id: media_path_id.clone(),
+        path: path.clone(),
+    };
+    locate(guard, &at).map_err(|error| error.message)
 }
 
-/// Renames the file `from` to `path` in the Media path, in one rename that never replaces
-/// anything there. `from` is a file [`path_of`] gave, or a move's copy of one. Where
-/// the filesystem has no rename that refuses to replace, nothing is renamed, and the error is
-/// `Unsupported` and says [`NO_SAFE_MOVE`]. A failure removes the folders this call made for
-/// `path`, while they are empty.
-pub fn move_file(
-    guard: &Guard,
-    from: &Path,
-    media_path_id: &MediaPathId,
-    path: &LibraryPath,
-) -> io::Result<()> {
-    move_file_with(guard, from, media_path_id, path, |from, to| {
-        use rustix::fs::{CWD, RenameFlags, renameat_with};
-        Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
-    })
-}
-
-fn move_file_with(
-    guard: &Guard,
-    from: &Path,
-    media_path_id: &MediaPathId,
-    path: &LibraryPath,
-    rename: impl Fn(&Path, &Path) -> io::Result<()>,
-) -> io::Result<()> {
-    let to = locate(guard, media_path_id, path)
-        .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
-    if !fs::symlink_metadata(from)?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{} is not a file", from.display()),
-        ));
-    }
-    let mut made = Vec::new();
-    let moved = match to.path.parent() {
-        Some(parent) => make_folders(parent, &mut made),
-        None => Ok(()),
-    }
-    .and_then(|()| rename(from, &to.path));
-    moved.map_err(|error| {
-        for folder in made.iter().rev() {
-            // `remove_dir` fails while anything is in it, and then its parents stay too.
-            if fs::remove_dir(folder).is_err() {
-                break;
-            }
-        }
-        if no_safe_rename(&error) {
-            io::Error::new(io::ErrorKind::Unsupported, NO_SAFE_MOVE)
-        } else {
-            error
-        }
-    })
-}
-
-/// Makes `folder` and the folders above it that are missing. `made` gets only those this call
-/// made, topmost first: one that something else made in the meantime is not in it.
-fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
-    let missing: Vec<&Path> = folder.ancestors().take_while(|at| !at.is_dir()).collect();
-    for at in missing.into_iter().rev() {
-        match fs::create_dir(at) {
-            Ok(()) => made.push(at.to_path_buf()),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && at.is_dir() => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
-}
-
-/// Waits until the disk has confirmed `file` and the name of every folder down to it from
-/// `root`, its Media path's folder. Until then a power cut can undo the rename that put it there,
-/// and its old file may not go. An error when the file is not there or the disk does not confirm.
-/// Blocks for as long as the disk writes: call it outside the store.
-pub fn confirm(root: &Path, file: &Path) -> io::Result<()> {
-    let (root, file) = (fs::canonicalize(root)?, fs::canonicalize(file)?);
-    for at in file.ancestors().take_while(|at| at.starts_with(&root)) {
-        sync(at)?;
-    }
-    Ok(())
-}
-
-fn sync(at: &Path) -> io::Result<()> {
-    disk::sync(&File::open(at)?)
-}
-
-/// After a move has recorded a copied file in its new place: whether the old file at `path`
-/// may be deleted. Only while it is still the file copied, a regular file inside its Media path,
-/// and the file of no live row.
-pub fn clear_copied(
+/// Whether a file no row holds may be deleted: a regular file inside its Media path and the file
+/// of no live row, and still `was` where that is given. For a move's old file once its copy is
+/// recorded, and a video beside a held one that a person dropped with `file.keep`.
+pub fn clear_unheld(
     connection: &Connection,
     guard: &Guard,
-    media_path_id: &MediaPathId,
-    path: &LibraryPath,
-    copied: Version,
+    at: &FileAt,
+    was: Option<Version>,
 ) -> Result<Clearance, StoreError> {
-    let located = match locate(guard, media_path_id, path) {
-        Ok(located) => located,
-        Err(reason) => return Ok(Clearance::Refused(reason)),
+    let (located, version) = match found(guard, at, FileFault::Changed) {
+        Ok(Some(found)) => found,
+        Ok(None) => return Ok(Clearance::Gone),
+        Err(error) => return Ok(Clearance::Refused(error)),
     };
-    let metadata = match fs::symlink_metadata(&located.path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Clearance::Keep),
-        Err(error) => return Ok(Clearance::Refused(format!("{path}: {error}"))),
-    };
-    if let Some(reason) = not_a_file(path, &metadata) {
-        return Ok(Clearance::Refused(reason));
+    let id = &at.media_path_id;
+    if was.is_some_and(|was| !was.matches(&version)) {
+        let error = OperationError::file(FileFault::Changed, &located, id, None);
+        return Ok(Clearance::Refused(error));
     }
-    let version = Version::from(&metadata);
-    if !copied.matches(&version) {
-        return Ok(Clearance::Refused(format!(
-            "{path} changed since it was copied"
-        )));
-    }
-    if let Some((_, holder)) =
-        same_file(connection, &guard.library, path, version.identity, &[], &[])?
-            .into_iter()
-            .next()
-    {
-        return Ok(Clearance::Refused(format!(
-            "{path} is the file of {holder}"
-        )));
+    let holders = same_file(connection, guard, &at.path, version.identity, &[], &[])?;
+    if let Some((_, holder)) = holders.first() {
+        let error = refused(FileFault::StillNeeded, &located, at, holder);
+        return Ok(Clearance::Refused(error));
     }
     Ok(Clearance::Delete(Cleared {
-        path: located.path,
-        media_path: located.media_path,
+        at: at.clone(),
+        path: located,
         version,
-        media_path_id: media_path_id.clone(),
-        looks: guard.looks.clone(),
+        rows: Vec::new(),
     }))
 }
 
-/// Whether a video the Library does not hold, one a person dropped with `file.keep`, may be
-/// deleted: a regular file inside its Media path, and the file of no live row.
-pub fn clear_unrecorded(
-    connection: &Connection,
-    guard: &Guard,
-    media_path_id: &MediaPathId,
-    path: &LibraryPath,
-) -> Result<Clearance, StoreError> {
-    let located = match locate(guard, media_path_id, path) {
-        Ok(located) => located,
-        Err(reason) => return Ok(Clearance::Refused(reason)),
-    };
-    let metadata = match fs::symlink_metadata(&located.path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Clearance::Keep),
-        Err(error) => return Ok(Clearance::Refused(format!("{path}: {error}"))),
-    };
-    if let Some(reason) = not_a_file(path, &metadata) {
-        return Ok(Clearance::Refused(reason));
-    }
-    let version = Version::from(&metadata);
-    if let Some((_, holder)) =
-        same_file(connection, &guard.library, path, version.identity, &[], &[])?
-            .into_iter()
-            .next()
-    {
-        return Ok(Clearance::Refused(format!(
-            "{path} is the file of {holder}"
-        )));
-    }
-    Ok(Clearance::Delete(Cleared {
-        path: located.path,
-        media_path: located.media_path,
-        version,
-        media_path_id: media_path_id.clone(),
-        looks: guard.looks.clone(),
-    }))
-}
-
-/// Removes the folder `folder` of a Media path once a move emptied it: `remove_dir`, which fails
-/// while anything is left in it. A symlink is never removed.
-pub fn remove_emptied_folder(
-    guard: &Guard,
-    media_path_id: &MediaPathId,
-    folder: &LibraryPath,
-) -> io::Result<()> {
-    let located = locate(guard, media_path_id, folder)
-        .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
-    if !fs::symlink_metadata(&located.path)?.is_dir() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{folder} is not a folder"),
-        ));
-    }
-    fs::remove_dir(&located.path)
-}
-
-/// Whether the cleared file is still there, unchanged. Anything else at its path, or its
-/// folder resolving elsewhere, is an `AlreadyExists` error: that file is kept. The placer
-/// maps that kind to `Conflict`.
-fn still_there(cleared: &Cleared) -> io::Result<bool> {
-    let changed = || {
-        io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!(
-                "{} changed since it was checked, and was kept",
-                cleared.path.display()
-            ),
-        )
-    };
-    let parent = cleared.path.parent().ok_or_else(changed)?;
-    match fs::canonicalize(parent) {
-        Ok(now) if now == parent && now.starts_with(&cleared.media_path) => {}
-        Ok(_) => return Err(changed()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error),
-    }
-    let metadata = match fs::symlink_metadata(&cleared.path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error),
-    };
-    if !metadata.is_file() || !cleared.version.is(&metadata) {
-        return Err(changed());
-    }
-    Ok(true)
-}
-
-/// What placing `source` at `path` in the Media path finds there. Only the Parts' own file may
-/// be retired, as `judged` holds it; a copy of `source` itself is already placed.
+/// What `owner`, a Job or a move's Task, finds at `at`, where it is to place a file. Only the
+/// Parts' own file may be retired, as `judged` holds it. Any other file there is one `owner` placed
+/// in a run that did not record it, if it named the path then: it names one only once nothing else
+/// is in the way.
 pub fn overwrite(
     connection: &Connection,
     guard: &Guard,
-    media_path_id: &MediaPathId,
-    path: &LibraryPath,
+    at: &FileAt,
     title_id: &TitleId,
-    (parts, judged): (&[PartId], &JudgedFiles),
-    source: &Path,
+    parts: &[PartId],
+    judged: &JudgedFiles,
+    owner: &str,
 ) -> Result<Overwrite, StoreError> {
-    let located = match locate(guard, media_path_id, path) {
-        Ok(located) => located,
-        Err(reason) => return Ok(Overwrite::Refused(reason)),
+    let (located, version) = match found(guard, at, FileFault::Taken) {
+        Ok(Some(found)) => found,
+        Ok(None) => return Ok(Overwrite::Free),
+        Err(error) => return Ok(Overwrite::Refused(error)),
     };
-    let metadata = match fs::symlink_metadata(&located.path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Overwrite::Free),
-        Err(error) => return Ok(Overwrite::Refused(format!("{path}: {error}"))),
-    };
-    if let Some(reason) = not_a_file(path, &metadata) {
-        return Ok(Overwrite::Refused(reason));
-    }
-    let version = Version::from(&metadata);
-    let holders = same_file(
-        connection,
-        &guard.library,
-        path,
-        version.identity,
-        &[],
-        parts,
-    )?;
+    let holders = same_file(connection, guard, &at.path, version.identity, &[], parts)?;
     for (holder_title, holder) in &holders {
         if holder_title != title_id || !parts.contains(&holder.part_id) {
-            return Ok(Overwrite::Refused(format!(
-                "{path} is already in the library as {holder}, which this placement does \
-                 not replace; move it, then retry"
-            )));
+            let error = refused(FileFault::Taken, &located, at, holder);
+            return Ok(Overwrite::Refused(error));
         }
     }
-    if is_copy_of(source, &located.path, &metadata) {
-        return Ok(Overwrite::AlreadyPlaced {
-            bytes: metadata.len(),
-        });
-    }
-    if !holders.is_empty() {
-        if !(holders.iter()).all(|(_, holder)| judged.has(&holder.id, &version)) {
-            return Ok(Overwrite::Refused(format!(
-                "{path} changed since the new file was compared with it, and was kept"
-            )));
-        }
+    let held = !holders.is_empty();
+    if held && (holders.iter()).all(|(_, holder)| judged.has(&holder.id, &version))
+        || in_flight::named_by(connection, owner, at)?
+    {
+        let rows = holders.into_iter().map(|(_, held)| (held.id, held.part_id));
         return Ok(Overwrite::Retire(Cleared {
-            path: located.path,
-            media_path: located.media_path,
+            at: at.clone(),
+            path: located,
             version,
-            media_path_id: media_path_id.clone(),
-            looks: guard.looks.clone(),
+            rows: rows.collect(),
         }));
     }
-    Ok(Overwrite::Refused(format!(
-        "{path} is already in the library and is not this title's file; move it, then retry"
-    )))
+    let fault = if held {
+        FileFault::Changed
+    } else {
+        FileFault::Taken
+    };
+    let error = OperationError::file(fault, &located, &at.media_path_id, None);
+    Ok(Overwrite::Refused(error))
 }
 
 /// Whether the gone row `file` of `title_id` may be live again: its Media path not refused,
@@ -696,23 +436,17 @@ pub fn still_its_file(
     file: &MediaFile,
     title_id: &TitleId,
 ) -> Result<bool, StoreError> {
-    let Ok(located) = locate(guard, &file.media_path_id, &file.path) else {
+    let at = FileAt {
+        media_path_id: file.media_path_id.clone(),
+        path: file.path.clone(),
+    };
+    let Ok(Some((_, version))) = found(guard, &at, FileFault::Changed) else {
         return Ok(false);
     };
-    let Ok(metadata) = fs::symlink_metadata(&located.path) else {
-        return Ok(false);
-    };
-    if not_a_file(&file.path, &metadata).is_some() || metadata.len() != file.bytes {
+    if version.bytes != file.bytes {
         return Ok(false);
     }
-    let holders = same_file(
-        connection,
-        &guard.library,
-        &file.path,
-        Identity::from(&metadata),
-        &[],
-        &[],
-    )?;
+    let holders = same_file(connection, guard, &at.path, version.identity, &[], &[])?;
     Ok(holders.iter().all(|(holder, _)| holder == title_id))
 }
 
@@ -827,88 +561,47 @@ fn lies_in<'a>(
     Ok(None)
 }
 
-struct Located {
-    /// Its folders resolved.
-    path: PathBuf,
-    media_path: PathBuf,
-}
-
-/// Where a Library path is on disk, if its Media path is not refused and it stays inside it.
-/// Folders that do not exist yet are fine: they cannot be symlinks.
-fn locate(
-    guard: &Guard,
-    media_path_id: &MediaPathId,
-    path: &LibraryPath,
-) -> Result<Located, String> {
-    if let Some(why) = guard.refused(media_path_id) {
-        return Err(format!("{path}: {why}"));
-    }
-    let Some(media_path) = guard.library.media_path(media_path_id) else {
-        return Err(format!(
-            "{path}: its media path {media_path_id} is not in config"
-        ));
-    };
-    let relative = Path::new(path.as_str());
-    let normal = relative
-        .components()
-        .all(|component| matches!(component, Component::Normal(_)));
-    let Some(name) = relative.file_name().filter(|_| normal) else {
-        return Err(format!("{path} is not a plain path inside a media path"));
-    };
-    let media_path_dir = fs::canonicalize(&media_path.path).map_err(|error| {
-        format!(
-            "Media path {media_path_id} at {}: {error}",
-            media_path.path.display()
-        )
-    })?;
-    let joined = media_path.path.join(relative);
-    let mut parent = joined.parent().unwrap_or(&media_path.path).to_path_buf();
-    let mut missing = Vec::new();
-    let resolved = loop {
-        match fs::canonicalize(&parent) {
-            Ok(resolved) => break resolved,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let Some(folder) = parent.file_name() else {
-                    return Err(format!("{path}: {error}"));
-                };
-                missing.push(folder.to_owned());
-                if !parent.pop() {
-                    return Err(format!("{path}: {error}"));
-                }
-            }
-            Err(error) => return Err(format!("{path}: {error}")),
+/// [`files::resolve`], if its Media path is not refused.
+fn locate(guard: &Guard, at: &FileAt) -> Result<PathBuf, OperationError> {
+    let id = &at.media_path_id;
+    for (fault, why) in [
+        (FileFault::Overlap, guard.overlaps.get(id)),
+        (FileFault::NotLoaded, guard.absent.get(id)),
+    ] {
+        if let Some(why) = why {
+            let why = io::Error::other(why.clone());
+            let path = Path::new(at.path.as_str());
+            return Err(OperationError::file(fault, path, id, Some(&why)));
         }
-    };
-    if !resolved.starts_with(&media_path_dir) {
-        return Err(format!(
-            "{path} leads out of media path {media_path_id} to {}",
-            resolved.display()
-        ));
     }
-    let mut located = resolved;
-    for folder in missing.iter().rev() {
-        located.push(folder);
-    }
-    located.push(name);
-    Ok(Located {
-        path: located,
-        media_path: media_path_dir,
-    })
+    files::resolve(&guard.library, at)
 }
 
-fn not_a_file(path: &LibraryPath, metadata: &Metadata) -> Option<String> {
-    let kind = metadata.file_type();
-    if kind.is_symlink() {
-        Some(format!(
-            "{path} is a symlink; only a file itself is replaced"
-        ))
-    } else if kind.is_dir() {
-        Some(format!("{path} is a folder"))
-    } else if !kind.is_file() {
-        Some(format!("{path} is not a regular file"))
-    } else {
-        None
+/// The regular file at `at`, if anything is there; `other` when it is something else.
+fn found(
+    guard: &Guard,
+    at: &FileAt,
+    other: FileFault,
+) -> Result<Option<(PathBuf, Version)>, OperationError> {
+    let path = locate(guard, at)?;
+    let id = &at.media_path_id;
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_file() => Ok(Some((path, Version::from(&metadata)))),
+        Ok(_) => {
+            let why = io::Error::other("it is not a plain file");
+            Err(OperationError::file(other, &path, id, Some(&why)))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => {
+            let fault = FileFault::from(&error);
+            Err(OperationError::file(fault, &path, id, Some(&error)))
+        }
     }
+}
+
+fn refused(fault: FileFault, path: &Path, at: &FileAt, holder: &Holder) -> OperationError {
+    let holder = io::Error::other(format!("it is {holder}"));
+    OperationError::file(fault, path, &at.media_path_id, Some(&holder))
 }
 
 /// A live row other than `excluded`, of any Media path, whose file is the one at `identity`:
@@ -918,7 +611,7 @@ fn not_a_file(path: &LibraryPath, metadata: &Metadata) -> Option<String> {
 /// filesystem's to say, as `É` and `é` on a Mac.
 fn same_file(
     connection: &Connection,
-    library: &Library,
+    guard: &Guard,
     path: &LibraryPath,
     identity: Identity,
     excluded: &[MediaFileId],
@@ -949,7 +642,7 @@ fn same_file(
         if excluded.contains(&id) {
             continue;
         }
-        let Some(media_path) = library.media_path(&media_path_id) else {
+        let Some(media_path) = guard.library.media_path(&media_path_id) else {
             continue;
         };
         let Ok(metadata) = fs::metadata(media_path.path.join(other.as_str())) else {
@@ -983,35 +676,6 @@ impl fmt::Display for Holder {
     }
 }
 
-/// The same file, or the same size with the same first and last bytes: a placement of
-/// `source` cut short after its rename. A hash of every byte would cost a read of the
-/// whole film for a case a restart rarely leaves.
-fn is_copy_of(source: &Path, there: &Path, metadata: &Metadata) -> bool {
-    const SPAN: u64 = 1 << 20;
-    let Ok(source_metadata) = fs::metadata(source) else {
-        return false;
-    };
-    if Identity::from(&source_metadata) == Identity::from(metadata) {
-        return true;
-    }
-    if source_metadata.len() != metadata.len() {
-        return false;
-    }
-    let read = |path: &Path, from: u64| -> io::Result<Vec<u8>> {
-        let mut file = File::open(path)?;
-        file.seek(SeekFrom::Start(from))?;
-        let mut bytes = Vec::new();
-        file.take(SPAN).read_to_end(&mut bytes)?;
-        Ok(bytes)
-    };
-    [0, metadata.len().saturating_sub(SPAN)]
-        .iter()
-        .all(|&from| match (read(source, from), read(there, from)) {
-            (Ok(a), Ok(b)) => a == b,
-            _ => false,
-        })
-}
-
 #[cfg(test)]
 #[allow(
     clippy::disallowed_methods,
@@ -1020,9 +684,14 @@ fn is_copy_of(source: &Path, there: &Path, metadata: &Metadata) -> bool {
 mod tests {
     use std::os::unix::fs::symlink;
 
+    use std::sync::Arc;
+
     use bowerbird_core::MediaPath;
+    use bowerbird_core::store::Store;
 
     use super::*;
+    use crate::files::Files;
+    use crate::media_file::NewMediaFile;
 
     fn library(media_paths: &[(&str, PathBuf)]) -> Library {
         Library {
@@ -1051,125 +720,324 @@ mod tests {
         (dir, films, file)
     }
 
-    /// As exFAT on macOS: no fallback, so the file stays where it was, whole.
-    #[test]
-    fn a_disk_without_a_noreplace_rename_moves_nothing() {
-        use rustix::io::Errno;
-        let (_dir, films, file) = setup();
-        let guard = Guard {
-            library: library(&[("films", films.clone())]),
-            overlaps: BTreeMap::new(),
-            absent: BTreeMap::new(),
-            looks: Looks::default(),
-        };
-        let (id, path) = (MediaPathId::new("films"), LibraryPath::new("Dune/dune.mkv"));
-        for (errno, unsafe_there) in [
-            (Errno::NOTSUP, true),
-            (Errno::INVAL, true),
-            (Errno::NOSYS, true),
-            (Errno::EXIST, false),
-            (Errno::IO, false),
-        ] {
-            let error =
-                move_file_with(&guard, &file, &id, &path, |_, _| Err(errno.into())).unwrap_err();
-            let said =
-                error.kind() == io::ErrorKind::Unsupported && error.to_string() == NO_SAFE_MOVE;
-            assert_eq!(said, unsafe_there, "{errno}: {error}");
-            assert_eq!(fs::read(&file).unwrap(), b"film", "{errno}");
-            assert!(!films.join("Dune/dune.mkv").exists(), "{errno}");
-        }
-        move_file(&guard, &file, &id, &path).unwrap();
-        assert_eq!(fs::read(films.join("Dune/dune.mkv")).unwrap(), b"film");
+    /// The film Dune with `old.mkv` and `new.mkv` in `films/Dune`, both recorded and live.
+    struct Dune {
+        dir: tempfile::TempDir,
+        store: Store,
+        config: LibraryConfig,
+        part: PartId,
+        rows: [MediaFileId; 2],
     }
 
-    #[test]
-    fn a_failed_move_removes_only_the_folders_it_made() {
-        let (show, season) = ("Dune", "Dune/Season 1");
-        for (case, before, arrives, left) in [
-            ("both made", &[][..], false, &[][..]),
-            ("an empty show folder was there", &[show], false, &[show]),
-            ("both were there", &[show, season], false, &[show, season]),
-            ("a file arrived meanwhile", &[], true, &[show, season]),
-        ] {
-            let (_dir, films, file) = setup();
-            let guard = Guard {
-                library: library(&[("films", films.clone())]),
-                overlaps: BTreeMap::new(),
-                absent: BTreeMap::new(),
-                looks: Looks::default(),
-            };
-            for folder in before {
-                fs::create_dir(films.join(folder)).unwrap();
+    impl Dune {
+        async fn new() -> Self {
+            let (dir, films, _) = setup();
+            fs::create_dir(films.join("Dune")).unwrap();
+            for name in ["old.mkv", "new.mkv"] {
+                fs::write(films.join("Dune").join(name), name).unwrap();
             }
-            let path = LibraryPath::new("Dune/Season 1/dune.mkv");
-            move_file_with(&guard, &file, &MediaPathId::new("films"), &path, |_, to| {
-                assert!(to.parent().unwrap().is_dir(), "{case}");
-                if arrives {
-                    fs::write(to.with_file_name("other.mkv"), b"other")?;
+            let items = BTreeMap::from([(
+                bowerbird_core::id::LibraryId::new(Library::ID),
+                library(&[("films", films)]),
+            )]);
+            let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
+            let store = bowerbird_wants::testing::store(&dir);
+            let (part, rows) = (store.call(|c| {
+                let ids = bowerbird_core::ExternalIds::default();
+                let title = want::title_for(c, bowerbird_core::Kind::Film, "Dune", None, &ids)?;
+                let part = want::film_part(c, &title.unwrap().0)?;
+                let mut rows = Vec::new();
+                for name in ["old.mkv", "new.mkv"] {
+                    let FileAt {
+                        media_path_id,
+                        path,
+                    } = at(name);
+                    let file = NewMediaFile::new(part.clone(), media_path_id, path, 7);
+                    rows.push(media_file::record(c, &file)?);
                 }
-                Err(rustix::io::Errno::NOTSUP.into())
-            })
-            .unwrap_err();
-            for folder in [show, season] {
-                let there = films.join(folder).exists();
-                assert_eq!(there, left.contains(&folder), "{case}: {folder}");
+                Ok((part, <[MediaFileId; 2]>::try_from(rows).unwrap()))
+            }))
+            .await
+            .unwrap();
+            Self {
+                config: LibraryConfig::new(receiver),
+                dir,
+                store,
+                part,
+                rows,
             }
-            let other = films.join(season).join("other.mkv");
-            assert_eq!(other.exists(), arrives, "{case}");
-            assert_eq!(fs::read(&file).unwrap(), b"film", "{case}");
         }
-    }
 
-    /// A folder that cannot be opened stands in for one the disk does not confirm.
-    #[test]
-    fn a_moved_file_is_confirmed_with_every_folder_down_to_it() {
-        use std::os::unix::fs::PermissionsExt;
-        let (_dir, films, _) = setup();
-        let season = films.join("Dune/Season 1");
-        fs::create_dir_all(&season).unwrap();
-        let file = season.join("dune.mkv");
-        assert!(confirm(&films, &file).is_err(), "no file there");
-        fs::write(&file, b"film").unwrap();
-        confirm(&films, &file).unwrap();
-        for at in [&file, &season, &films.join("Dune"), &films] {
-            let before = fs::metadata(at).unwrap().permissions();
-            fs::set_permissions(at, fs::Permissions::from_mode(0o300)).unwrap();
-            let confirmed = confirm(&films, &file);
-            fs::set_permissions(at, before).unwrap();
-            assert!(confirmed.is_err(), "{}", at.display());
+        fn folder(&self) -> PathBuf {
+            self.dir.path().join("films/Dune")
         }
-    }
 
-    /// A new file that cannot be opened stands in for one the disk does not confirm.
-    #[test]
-    fn a_new_file_the_disk_does_not_confirm_replaces_nothing() {
-        use std::os::unix::fs::PermissionsExt;
-        let (_dir, films, _) = setup();
-        let piece = |n: u8| {
-            let (path, with) = (films.join(format!("cd{n}")), films.join(format!("new{n}")));
-            fs::write(&path, b"old").unwrap();
-            fs::write(&with, b"new").unwrap();
-            let cleared = Cleared {
-                version: Version::from(&fs::symlink_metadata(&path).unwrap()),
-                path: fs::canonicalize(&path).unwrap(),
-                media_path: fs::canonicalize(&films).unwrap(),
-                media_path_id: MediaPathId::new("films"),
-                looks: Looks::default(),
+        /// Clears `old.mkv`, has `change` write the rows, commits with `why` and has `between`
+        /// happen to the disk before the delete: the fault, if any. The records' comes first.
+        async fn delete(
+            &self,
+            why: Option<&str>,
+            change: impl FnOnce(&Connection, &PartId, &[MediaFileId; 2]) -> Result<(), StoreError>
+            + Send
+            + 'static,
+            between: impl FnOnce(&Path) + Send + 'static,
+        ) -> Option<FileFault> {
+            let files = Files::of(self.config.clone());
+            let why = match why {
+                Some(new) => Why::Replaced(vec![files.confirm(&at(new)).await.unwrap()]),
+                None => Why::NotWanted,
             };
-            (cleared, with)
+            self.delete_as(why, change, between).await
+        }
+
+        async fn delete_as(
+            &self,
+            why: Why,
+            change: impl FnOnce(&Connection, &PartId, &[MediaFileId; 2]) -> Result<(), StoreError>
+            + Send
+            + 'static,
+            between: impl FnOnce(&Path) + Send + 'static,
+        ) -> Option<FileFault> {
+            let files = Files::of(self.config.clone());
+            let (config, part, rows) = (self.config.clone(), self.part.clone(), self.rows.clone());
+            let folder = self.folder();
+            let deleted = self.store.call(move |c| {
+                let transaction = c.transaction()?;
+                let guard = Guard::new(&transaction, config.library().unwrap(), &config)?;
+                let Clearance::Delete(cleared) =
+                    clear(&transaction, &guard, &row(&transaction, &rows[0]), &[])?
+                else {
+                    panic!("not cleared");
+                };
+                change(&transaction, &part, &rows)?;
+                let receipt = commit(transaction, vec![(cleared, why)])?.remove(0);
+                between(&folder);
+                Ok(files.delete(receipt))
+            });
+            match deleted.await {
+                Ok(deleted) => deleted.err().and_then(|error| error.file_fault),
+                Err(StoreError::Conflict(_)) => Some(FileFault::StillNeeded),
+                Err(error) => panic!("{error}"),
+            }
+        }
+    }
+
+    fn at(name: &str) -> FileAt {
+        FileAt {
+            media_path_id: MediaPathId::new("films"),
+            path: LibraryPath::new(format!("Dune/{name}")),
+        }
+    }
+
+    fn row(c: &Connection, id: &MediaFileId) -> MediaFile {
+        (media_file::of_ids(c, std::slice::from_ref(id)).unwrap()).remove(0)
+    }
+
+    fn mark_gone(c: &Connection, name: &str) -> Result<(), StoreError> {
+        let FileAt {
+            media_path_id,
+            path,
+        } = at(name);
+        media_file::mark_gone(c, &media_path_id, &[path]).map(drop)
+    }
+
+    type Change = fn(&Connection, &PartId, &[MediaFileId; 2]) -> Result<(), StoreError>;
+
+    #[tokio::test]
+    async fn a_file_the_records_still_need_gets_no_receipt() {
+        let replaced: Change = |c, _, [old, new]| media_file::replace(c, old, new);
+        let gone: Change = |c, _, _| mark_gone(c, "old.mkv");
+        let all_gone: Change = |c, _, _| {
+            mark_gone(c, "old.mkv")?;
+            mark_gone(c, "new.mkv")
         };
-        let pieces = [piece(1), piece(2)];
-        let (cleared, with) = &pieces[1];
-        let bytes = || [1, 2].map(|n| fs::read(films.join(format!("cd{n}"))).unwrap());
+        let skipped: Change = |c, part, _| {
+            mark_gone(c, "old.mkv")?;
+            mark_gone(c, "new.mkv")?;
+            want::set_part_state(c, part, PartState::Skipped)
+        };
+        let forgot: Change = |_, _, _| Ok(());
+        let (new, other) = (Some("new.mkv"), Some("other.mkv"));
+        for (case, why, change, goes) in [
+            ("an upgrade", new, replaced, true),
+            ("an upgrade that forgot the row", new, forgot, false),
+            (
+                "an upgrade to a file nobody recorded",
+                other,
+                replaced,
+                false,
+            ),
+            (
+                "an upgrade that says nobody wants it",
+                None,
+                replaced,
+                false,
+            ),
+            ("a removal beside another file", None, gone, true),
+            ("a removal of a skipped film", None, skipped, true),
+            ("a removal of a film still wanted", None, all_gone, false),
+            ("a removal that forgot the row", None, forgot, false),
+        ] {
+            let dune = Dune::new().await;
+            fs::write(dune.folder().join("other.mkv"), b"other").unwrap();
+            let fault = dune.delete(why, change, |_| {}).await;
+            assert_eq!(fault, (!goes).then_some(FileFault::StillNeeded), "{case}");
+            assert_eq!(dune.folder().join("old.mkv").exists(), !goes, "{case}");
+        }
+    }
 
-        fs::set_permissions(with, fs::Permissions::from_mode(0o000)).unwrap();
-        assert!(replace(cleared, with).is_err());
-        assert!(replace_all(&pieces).is_err());
-        assert_eq!(bytes(), [b"old", b"old"]);
+    #[tokio::test]
+    async fn a_file_dropped_for_a_kept_one_stays_when_it_is_the_last_copy() {
+        type Between = fn(&Path);
+        let cases: [(&str, Between, Option<FileFault>); 3] = [
+            ("nothing", |_| {}, None),
+            (
+                "kept gone",
+                |f| fs::remove_file(f.join("new.mkv")).unwrap(),
+                Some(FileFault::StillNeeded),
+            ),
+            (
+                "one file",
+                |f| {
+                    fs::remove_file(f.join("new.mkv")).unwrap();
+                    fs::hard_link(f.join("old.mkv"), f.join("new.mkv")).unwrap();
+                },
+                Some(FileFault::StillNeeded),
+            ),
+        ];
+        for (case, between, expected) in cases {
+            let dune = Dune::new().await;
+            let change: Change = |c, _, _| mark_gone(c, "old.mkv");
+            let why = Why::Kept(at("new.mkv"));
+            let fault = dune.delete_as(why, change, between).await;
+            assert_eq!(fault, expected, "{case}");
+            let old = dune.folder().join("old.mkv");
+            assert_eq!(old.exists(), expected.is_some(), "{case}");
+        }
+    }
 
-        fs::set_permissions(with, fs::Permissions::from_mode(0o600)).unwrap();
-        replace_all(&pieces).unwrap();
-        assert_eq!(bytes(), [b"new", b"new"]);
+    #[tokio::test]
+    async fn a_file_the_disk_changed_since_its_receipt_stays() {
+        fn write(name: &str) -> impl Fn(&Path) + Copy + '_ {
+            move |folder| fs::write(folder.join(name), b"rewritten").unwrap()
+        }
+        type Between = fn(&Path);
+        let new = Some("new.mkv");
+        let rows: [(&str, Option<&str>, Between, Option<FileFault>); 6] = [
+            ("nothing", new, |_| {}, None),
+            (
+                "new gone",
+                new,
+                |f| fs::remove_file(f.join("new.mkv")).unwrap(),
+                Some(FileFault::StillNeeded),
+            ),
+            (
+                "old rewritten",
+                new,
+                |f| write("old.mkv")(f),
+                Some(FileFault::Changed),
+            ),
+            (
+                "old rewritten",
+                None,
+                |f| write("old.mkv")(f),
+                Some(FileFault::Changed),
+            ),
+            (
+                "old gone",
+                None,
+                |f| fs::remove_file(f.join("old.mkv")).unwrap(),
+                None,
+            ),
+            (
+                "folder gone",
+                None,
+                |f| fs::rename(f, f.with_file_name("away")).unwrap(),
+                None,
+            ),
+        ];
+        for (case, why, between, expected) in rows {
+            let dune = Dune::new().await;
+            let change: Change = match why {
+                Some(_) => |c, _, [old, new]| media_file::replace(c, old, new),
+                None => |c, _, _| mark_gone(c, "old.mkv"),
+            };
+            let fault = dune.delete(why, change, between).await;
+            assert_eq!(fault, expected, "{case}, {why:?}");
+            let old = dune.folder().join("old.mkv");
+            assert_eq!(old.exists(), expected.is_some(), "{case}, {why:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_is_never_deleted_for_itself() {
+        let dune = Dune::new().await;
+        let replaced: Change = |c, _, [old, new]| media_file::replace(c, old, new);
+        let onto = |folder: &Path| {
+            fs::remove_file(folder.join("old.mkv")).unwrap();
+            fs::hard_link(folder.join("new.mkv"), folder.join("old.mkv")).unwrap();
+        };
+        let fault = dune.delete(Some("new.mkv"), replaced, onto).await;
+        assert!(fault.is_some());
+        assert!(dune.folder().join("old.mkv").exists());
+    }
+
+    #[tokio::test]
+    async fn without_a_row_a_file_goes_only_for_another() {
+        for (replaced, goes) in [(true, true), (false, false)] {
+            let dune = Dune::new().await;
+            fs::write(dune.folder().join("beside.mkv"), b"beside").unwrap();
+            let files = Files::of(dune.config.clone());
+            let new = files.confirm(&at("new.mkv")).await.unwrap();
+            let config = dune.config.clone();
+            let deleted = dune.store.call(move |c| {
+                let transaction = c.transaction()?;
+                let guard = Guard::new(&transaction, config.library().unwrap(), &config)?;
+                let held = clear_unheld(&transaction, &guard, &at("old.mkv"), None)?;
+                assert!(matches!(held, Clearance::Refused(_)), "a row holds it");
+                let Clearance::Delete(cleared) =
+                    clear_unheld(&transaction, &guard, &at("beside.mkv"), None)?
+                else {
+                    panic!("not cleared");
+                };
+                let why = match replaced {
+                    true => Why::Replaced(vec![new]),
+                    false => Why::NotWanted,
+                };
+                let receipt = commit(transaction, vec![(cleared, why)])?.remove(0);
+                Ok(files.delete(receipt).is_ok())
+            });
+            assert_eq!(deleted.await.unwrap_or_default(), goes);
+            assert_eq!(dune.folder().join("beside.mkv").exists(), !goes);
+        }
+    }
+
+    /// The first delete takes the file the last look found.
+    #[tokio::test]
+    async fn two_files_of_one_removal_both_go() {
+        let dune = Dune::new().await;
+        let (config, part, rows) = (dune.config.clone(), dune.part.clone(), dune.rows.clone());
+        let files = Files::of(dune.config.clone());
+        let went = dune.store.call(move |c| {
+            let transaction = c.transaction()?;
+            let guard = Guard::new(&transaction, config.library().unwrap(), &config)?;
+            let mut going = Vec::new();
+            for id in &rows {
+                match clear(&transaction, &guard, &row(&transaction, id), &rows)? {
+                    Clearance::Delete(cleared) => going.push((cleared, Why::NotWanted)),
+                    other => panic!("{other:?}"),
+                }
+            }
+            mark_gone(&transaction, "old.mkv")?;
+            mark_gone(&transaction, "new.mkv")?;
+            want::set_part_state(&transaction, &part, PartState::Skipped)?;
+            let receipts = commit(transaction, going)?.into_iter();
+            Ok(receipts
+                .map(|receipt| files.delete(receipt).is_ok())
+                .collect::<Vec<_>>())
+        });
+        assert_eq!(went.await.unwrap(), [true, true]);
+        assert_eq!(fs::read_dir(dune.folder()).unwrap().count(), 0);
     }
 
     #[test]

@@ -40,7 +40,7 @@ struct InThePlan {
 }
 
 impl Placer for InThePlan {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -50,9 +50,9 @@ impl Placer for InThePlan {
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let job = job.clone();
         let methods = methods.to_vec();
-        Box::pin(
-            async move { (FilePlacer.place(source, destination, &job, &methods, retire)).await },
-        )
+        Box::pin(async move {
+            (FilePlacer.place_file(source, destination, &job, &methods, retire)).await
+        })
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {

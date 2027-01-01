@@ -152,8 +152,8 @@ impl Lib {
         let across = Arc::new(Across::default());
         self.rig.plugins.placer = across.clone();
         self.rig.restart();
-        self.engine.remove_placing_leftovers().await;
-        self.engine.remove_unpack_folders(None).await;
+        self.engine.remove_placing_leftovers(None).await;
+        self.engine.remove_unpack_folders().await;
         self.engine.requeue_cut_short_tasks().await;
         across
     }
@@ -338,17 +338,20 @@ async fn a_running_copy_takes_only_the_room_it_has_left() {
     });
     let lib = lib(across.clone());
     let (a, b) = (lib.film("Birch Lane").await, lib.film("Cedar Glen").await);
-    let added = lib.add(moves_to_archive(&[&a])).await;
-    let task = added[0]["task_ids"][0].as_str().unwrap();
+    lib.add(moves_to_archive(&[&a])).await;
     let engine = lib.engine.clone();
     let running = tokio::spawn(async move { engine.run_tasks().await });
     across.stalled.notified().await;
     let added = lib.add(moves_to_archive(&[&b])).await;
-    assert!(!added[0]["refused"].is_null(), "nothing written yet");
-    let staged = format!("archive/.bowerbird-move-{task}/{}", a.folder);
-    let staged = lib.path(staged);
-    std::fs::create_dir_all(&staged).unwrap();
-    std::fs::write(staged.join(".half"), b"Birch ").unwrap();
+    assert!(!added[0]["refused"].is_null(), "4 bytes written");
+    let folder = std::fs::read_dir(lib.path(format!("archive/{}", a.folder))).unwrap();
+    let [copy] = &folder
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("one copy");
+    };
+    std::fs::write(copy, b"Birch ").unwrap();
     let added = lib.add(moves_to_archive(&[&b])).await;
     assert!(added[0]["refused"].is_null(), "6 bytes written: {added:?}");
     running.abort();
@@ -673,7 +676,7 @@ struct Stuck {
 }
 
 impl Placer for Stuck {
-    fn place(
+    fn place_file(
         &self,
         _: SourcePath,
         destination: DestinationPath,
@@ -701,7 +704,7 @@ impl Placer for Stuck {
 }
 
 /// A move whose copy moves no byte for 10 minutes quits on its own: its Task fails
-/// with its reason, the half-written copy is gone and the film is whole where it was. Another
+/// with its reason, the next start removes the half-written copy and the film is whole where it was. Another
 /// Title's Profile change runs beside it.
 #[tokio::test(start_paused = true)]
 async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs() {
@@ -741,7 +744,10 @@ async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_
             ),
         ]
     );
-    assert_eq!(lib.archive(), Vec::<String>::new(), "the half-written copy");
+    // Nothing is asked of a disk that does not answer: the next start removes it.
+    lib.engine.remove_placing_leftovers(None).await;
+    let left = lib.path(format!("archive/{}", a.folder));
+    assert_eq!(std::fs::read_dir(left).map_or(0, Iterator::count), 0);
     assert_eq!(
         read(&lib.path(format!("films/{0}/{0}.mkv", a.folder))),
         b"Amber Field"

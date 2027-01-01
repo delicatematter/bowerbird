@@ -247,9 +247,9 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 **Revisit if:** replacements of the same size turn up, or a page needs a file's history at one path.
 
 ### A path only replaced rows hold is not known
-**Chose:** an upgrade's replaced row keeps its path but does not make the path known. A file found there is new: adopted under a new id, or followed by a moved record. A replaced row of another part stays; one of the same part is deleted, because the table holds one row per path and part. A path that was known when the scan started and was replaced during it is left out.
+**Chose:** an upgrade's replaced row keeps its path but does not make the path known. A file found there is new: followed by a moved record, listed as Duplicate file while its part holds another, else adopted under a new id. So an old file the disk did not delete is listed too. A replaced row of another part stays; one of the same part is deleted, because the table holds one row per path and part. A path that was known when the scan started and was replaced during it is left out.
 **Over:** bringing back the replaced row under its old id; a table with two rows per path and part, which needs a migration.
-**Because:** Sonarr, Radarr or a person can put a file back where an upgrade deleted one. If it were never adopted, its part would hold a file Bowerbird did not know. A new id keeps job ids such as `shadowed_over` from taking the new file for the old one. Little is lost with the deleted row: the upgrading job's `replaced_files` and `title.placed` keep the file as it was.
+**Because:** Sonarr, Radarr or a person can put a file back where an upgrade deleted one. If it counted as known, no scan would list or adopt it. A new id keeps job ids such as `shadowed_over` from taking the new file for the old one. Little is lost with the deleted row: the upgrading job's `replaced_files` and `title.placed` keep the file as it was.
 **Revisit if:** something besides `job::replaced_after` reads replaced rows as history.
 
 ### A replaced row that is gone was of a part its job placed
@@ -261,7 +261,7 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 ### A file being placed is left to its placement
 **Chose:** a job writes each destination to table `in_flight` before it places anything there. The transaction that records the job's next transition forgets them all. A scan's commit, under the store's lock, leaves out every path in flight, and following never moves a record onto one.
 **Over:** one lock per media path; writing the media file row before the rename; a hold in memory.
-**Because:** a scan adopted a file renamed into place but not yet recorded, as a new file or as another title's. A lock would hold placements through a whole walk, and scans through a whole copy. A row before the rename records a file that may never arrive. A hold in memory ends with the process, so a scan after a restart would adopt the file a crash left unrecorded. A job that ends without placing lets the next scan have the file.
+**Because:** a scan adopted a file renamed into place but not yet recorded, as a new file or as another title's. A lock would hold placements through a whole walk, and scans through a whole copy. A row before the rename records a file that may never arrive. A hold in memory ends with the process, so a scan after a restart would adopt the file a crash left unrecorded. A job that ends without placing lets the next scan have the file. A move's task does the same and forgets its path when it ends, done or not.
 **Revisit if:** two Bowerbird processes share one library.
 
 ## Gone files
@@ -355,11 +355,11 @@ A renamed file found under its new name shows the disk is there. So does a new f
 **Because:** mounting a media path elsewhere is then a config change, not a rewrite of every row.
 **Revisit if:** a media file must live outside any media path.
 
-### A media path's missing folder is created only if it never held a file
-**Chose:** at startup and on each probe, the worker creates a missing folder when its parent exists and no media file was ever recorded in the media path. Otherwise the probe fails and the scan refuses, each logged once until it changes.
-**Over:** always creating it; never creating it.
-**Because:** a new media path on a fresh volume should just work. For one that held files, a missing folder means a disk not mounted, and creating it would fill the disk underneath with placed files.
-**Revisit if:** a media path's parent is itself a mount point that may be missing.
+### A media path's missing folder is never created
+**Chose:** a media path whose folder is missing is not loaded, and the scan refuses it, also when no media file was ever recorded there.
+**Over:** creating it while nothing was ever recorded there.
+**Because:** a missing folder can be a disk that is not mounted. Created under the mount point, it takes the next film placed or moved there, and the move then deletes the original. The dialog that adds a media path takes only a folder that is there.
+**Revisit if:** media paths are added where nobody can create a folder.
 
 ### Free space is read when asked, and never totaled
 **Chose:** `media_path_list` and `/metrics` read each media path's free and total bytes through one `statvfs` read (`gauges::spaces`) on every call, waiting 2 s at most. A path whose earlier read still hangs is skipped (`Statting`, one per process, which the room check shares). Nothing is stored. `held` totals titles, files and bytes, never free space.

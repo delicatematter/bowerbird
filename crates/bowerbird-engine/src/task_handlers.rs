@@ -15,7 +15,7 @@ use bowerbird_core::{
 use bowerbird_library::doctor;
 use bowerbird_library::gauges;
 use bowerbird_library::media_path_storage::unplaceable_of;
-use bowerbird_library::{LibraryScanInput, LibraryScanStarted, ReadCount};
+use bowerbird_library::{FileAt, LibraryScanInput, LibraryScanStarted, ReadCount};
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, Commit};
 use bowerbird_wants::warning;
@@ -527,12 +527,17 @@ impl TaskHandler for TitleDelete {
             let removal = async {
                 (engine.remove_title(removing.title_id, Commit::Apply, by, task.deletes_files))
                     .await
-                    .map(|_| None)
+                    .map(|removal| (!removal.kept.is_empty()).then(|| not_deleted(&removal.kept)))
                     .map_err(|error| error.message)
             };
             within(REMOVE_QUIT_AFTER, REMOVE_QUIT, removal).await
         })
     }
+}
+
+/// What a Task says of the files that stay on disk, each with why.
+pub(crate) fn not_deleted(stayed: &[String]) -> String {
+    format!("not deleted: {}", stayed.join(", "))
 }
 
 /// Why a cleanup quit.
@@ -899,8 +904,8 @@ struct FileKeepChange {
         reason = "stored by the plan for the queue's title counts; read hands it back"
     )]
     title_id: Option<TitleId>,
-    keep: doctor::FileAt,
-    drop: Vec<doctor::FileAt>,
+    keep: FileAt,
+    drop: Vec<FileAt>,
     /// The plan's, required to queue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[allow(dead_code, reason = "`add_tasks` compares it with the plan's")]
@@ -1306,6 +1311,7 @@ impl TaskHandler for MediaPathScanTask {
             // It searches for nothing: a file or Title it takes in waits for a Feed, and what it
             // finds missing too (BEHAVIORS 8.8).
             let reads = ReadCount::default();
+            engine.remove_placing_leftovers(Some(&media_path_id)).await;
             let scan = engine.library_scan().counting(&reads);
             match unless_quiet(&reads, scan.scan_by(input, by)).await {
                 Some(Ok(_)) => {

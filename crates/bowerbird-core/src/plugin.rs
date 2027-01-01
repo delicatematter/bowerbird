@@ -34,7 +34,7 @@ pub use metadata_source::{
 pub use parser::Parser;
 pub use placer::{
     DestinationPath, Fallback, Placed, PlacedAs, PlacementMethod, Placer, Retire, SourcePath,
-    StorageProbe, is_placing_name,
+    StorageProbe, TRIAL_MARK, is_placing_name, is_trial_name,
 };
 pub use processor::{Processed, Processor, UnpackLimits, Unread};
 pub use rule::{Candidate, Decision, NameChecks, Verdict};

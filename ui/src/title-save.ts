@@ -37,7 +37,8 @@ export type Planned = { refused: Refused; /** No answer for the newest edit yet:
 
 const NOTHING_PLANNED: Planned = { refused: {}, asking: false, search: null, canceled: [], ruled_out: [] };
 
-export function usePlanned(got: TitleReadOutput, edits: TitleEdits): Planned {
+/** What a Save of `edits` would do; while `saving`, as it stood at the press, for its own task would refuse it. */
+export function usePlanned(got: TitleReadOutput, edits: TitleEdits, saving: boolean): Planned {
   // With no Profile its line already says Required.
   const asked = changesOf(edits).length > 0 && !needsProfile(got.title, edits);
   const loaded = useLoad(
@@ -60,9 +61,11 @@ export function usePlanned(got: TitleReadOutput, edits: TitleEdits): Planned {
   // Another edit asks again: what stands is kept meanwhile, so nothing jumps.
   const last = useRef<{ of: TitleEdits; planned: Planned }>({ of: {}, planned: NOTHING_PLANNED });
   if (loaded.status === "ready") last.current = { of: edits, planned: loaded.value };
-  if (!asked) return NOTHING_PLANNED;
   const { of, planned } = last.current;
-  return { ...planned, asking: loaded.status === "loading", refused: stillRefused(planned.refused, of, edits) };
+  const now = asked ? { ...planned, asking: loaded.status === "loading", refused: stillRefused(planned.refused, of, edits) } : NOTHING_PLANNED;
+  const atPress = useRef(now);
+  if (!saving) atPress.current = now;
+  return atPress.current;
 }
 
 /** The files a Save would delete, asked at the press; a refused part refuses it whole. */

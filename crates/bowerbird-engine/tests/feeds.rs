@@ -965,7 +965,7 @@ struct Filling {
 }
 
 impl Placer for Filling {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -981,7 +981,8 @@ impl Placer for Filling {
             let error = OperationError::new(ErrorKind::Internal, "no space left on the device");
             return Box::pin(std::future::ready(Err(error)));
         }
-        self.placer.place(source, destination, job, methods, retire)
+        self.placer
+            .place_file(source, destination, job, methods, retire)
     }
 
     fn probe(

@@ -1,19 +1,16 @@
 use std::collections::VecDeque;
-use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
     DestinationPath, Fallback, Placed, PlacedAs, PlacementMethod, Placer, Retire, SourcePath,
-    StorageProbe, is_placing_name,
+    StorageProbe, TRIAL_MARK,
 };
 use bowerbird_core::{
-    DiskFault, ErrorKind, NO_SAFE_MOVE, OperationError, confined, disk, no_safe_rename,
+    ErrorKind, FileFault, NO_SAFE_MOVE, OperationError, confined, disk, no_safe_rename,
 };
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -25,7 +22,7 @@ use super::filesystem;
 pub struct FilePlacer;
 
 impl Placer for FilePlacer {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -87,13 +84,9 @@ fn free_of(blocks: u64, available: u64, block_bytes: u64) -> Option<u64> {
     (blocks > 0).then(|| available.saturating_mul(block_bytes))
 }
 
-/// Places a small file once by each method inside `dir`, removing what it wrote, and lists
-/// those that worked, sharing first: `block_share` only on ZFS, since `copy_file_range`
-/// succeeds everywhere and on ext4 is a plain copy in the kernel; `reflink` wherever
-/// `FICLONE` worked, because it shares or fails.
-/// A Media path that is mounted read-only, or that this process may not write, is found by the
-/// first write, which fails: it is `read_only`, not an error. Files a crashed probe left are
-/// removed first: only names [`is_probe_file`] gives.
+/// Writes a small file in `dir`, renames it and removes it. A Media path that is mounted
+/// read-only, or that this process may not write, is found by the write, which fails: it is
+/// `read_only`, not an error.
 pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
     probe_with(dir, rename_noreplace)
 }
@@ -103,53 +96,18 @@ fn probe_with(
     rename: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<StorageProbe> {
     let filesystem = crate::placer::filesystem::filesystem(dir);
-    remove_leftovers(dir)?;
-    // A few blocks, so a filesystem that clones only whole blocks has some.
-    let source = match trial_file(dir, &[0x42; 64 * 1024]) {
+    let source = match trial_file(dir, &[0x42]) {
         Ok(source) => source,
         Err(error) => return unwritten(dir, filesystem, error),
     };
-    let mut worked = Vec::new();
-    let mut fell_back = Vec::new();
-    for method in [
-        PlacementMethod::BlockShare,
-        PlacementMethod::Reflink,
-        PlacementMethod::Hardlink,
-        PlacementMethod::Copy,
-    ] {
-        let temp = probe_path(dir);
-        match write_temp(method, &source, &temp) {
-            Ok(()) => worked.push(method),
-            Err(error) => fell_back.push(Fallback {
-                method,
-                error: error.to_string(),
-            }),
-        }
-        let _ = confined::remove_file(dir, &temp);
-    }
     let renamed = probe_path(dir);
     let cannot_move = rename(&source, &renamed)
         .is_err_and(|error| no_safe_rename(&error))
         .then(|| NO_SAFE_MOVE.to_owned());
     let _ = confined::remove_file(dir, &renamed);
     let _ = confined::remove_file(dir, &source);
-    let zfs = filesystem == "zfs";
-    if !zfs
-        && let Some(at) = worked
-            .iter()
-            .position(|m| *m == PlacementMethod::BlockShare)
-    {
-        worked.remove(at);
-        fell_back.push(Fallback {
-            method: PlacementMethod::BlockShare,
-            error: format!("copy_file_range shares blocks only on ZFS here, not {filesystem}"),
-        });
-    }
-    // BlockShare before Reflink: FICLONE fails between ZFS datasets.
     Ok(StorageProbe {
         filesystem,
-        methods: worked,
-        fell_back,
         read_only: false,
         denied: None,
         cannot_move,
@@ -166,32 +124,17 @@ fn unwritten(dir: &Path, filesystem: String, error: io::Error) -> io::Result<Sto
     };
     Ok(StorageProbe {
         filesystem,
-        methods: Vec::new(),
-        fell_back: Vec::new(),
         read_only: true,
         denied,
         cannot_move: None,
     })
 }
 
-const PROBE_PREFIX: &str = ".bowerbird-probe-";
-
-/// When this process first asked, in nanoseconds: a container's process id is the same after
-/// each restart, so it would not tell a crash's file from one in use.
-static STARTED: LazyLock<u128> = LazyLock::new(|| {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    now.map_or(0, |since| since.as_nanos())
-});
-
-/// Hidden, unique per process and call, and shaped so the next probe knows its own
-/// leftovers from anything a person keeps there.
+/// Hidden, and unique for each call. The start removes what a crash left ([`is_trial_name`]).
+///
+/// [`is_trial_name`]: bowerbird_core::plugin::is_trial_name
 pub(super) fn probe_path(dir: &Path) -> PathBuf {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    dir.join(format!(
-        "{PROBE_PREFIX}{}-{}",
-        *STARTED,
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    ))
+    dir.join(format!(".{TRIAL_MARK}{}", JobId::generate()))
 }
 
 /// Writes a small file of Bowerbird's own in `dir`; one it cannot fill is removed.
@@ -207,42 +150,6 @@ pub(super) fn trial_file(dir: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
         return Err(error);
     }
     Ok(path)
-}
-
-/// Removes what a crashed probe or check left in `dir`, never one this process has in use.
-pub(super) fn remove_leftovers(dir: &Path) -> io::Result<()> {
-    let ours = format!("{PROBE_PREFIX}{}-", *STARTED);
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let trial = trial_name(&name);
-        let left = is_probe_file(trial) && !trial.to_string_lossy().starts_with(&ours);
-        if left && entry.file_type()?.is_file() {
-            let _ = confined::remove_file(dir, &entry.path());
-        }
-    }
-    Ok(())
-}
-
-/// The trial file a copy check was placing under this name; else the name itself.
-fn trial_name(name: &OsStr) -> &OsStr {
-    let placing = name.to_str().and_then(|name| {
-        let (_, job) = name.rsplit_once(".bowerbird-")?;
-        is_placing_name(OsStr::new(name), &job.parse().ok()?)
-            .then(|| &name[1..name.len() - ".bowerbird-".len() - job.len()])
-    });
-    placing.map_or(name, OsStr::new)
-}
-
-fn is_probe_file(name: &OsStr) -> bool {
-    let Some(rest) = name.to_str().and_then(|n| n.strip_prefix(PROBE_PREFIX)) else {
-        return false;
-    };
-    let mut numbers = rest.split('-');
-    let digits = |part: Option<&str>| {
-        part.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-    };
-    digits(numbers.next()) && digits(numbers.next()) && numbers.next().is_none()
 }
 
 /// Whether the next method is tried after `error`: each filesystem refuses one in its own way,
@@ -276,6 +183,9 @@ pub enum PlacementError {
     NoFileName(PathBuf),
     #[error("{}: {source}", path.display())]
     Io { path: PathBuf, source: io::Error },
+    /// The file to place, not the disk it goes to.
+    #[error("{}: {source}", path.display())]
+    Unreadable { path: PathBuf, source: io::Error },
     #[error("{method}: {source}")]
     Method {
         method: PlacementMethod,
@@ -285,47 +195,50 @@ pub enum PlacementError {
     Unsupported(Vec<Fallback>),
     #[error("{} is taken: a file came there after it was checked, and was kept", .0.display())]
     Taken(PathBuf),
-    #[error("retiring the file at {}: {source}", path.display())]
-    Retire { path: PathBuf, source: io::Error },
+    /// What a [`Retire`] answered.
+    #[error("{}", .0.message)]
+    Retire(Box<OperationError>),
     #[error("placement task panicked")]
     Panicked,
 }
 
 impl From<PlacementError> for OperationError {
     fn from(error: PlacementError) -> Self {
+        let error = match error {
+            PlacementError::Retire(error) => return *error,
+            error => error,
+        };
         let kind = match &error {
             PlacementError::NoMethods
             | PlacementError::NotAFile(_)
             | PlacementError::LeadsOutside(_)
             | PlacementError::NoFileName(_) => ErrorKind::InvalidInput,
-            PlacementError::Io { source, .. } if source.kind() == io::ErrorKind::NotFound => {
+            PlacementError::Io { source, .. } | PlacementError::Unreadable { source, .. }
+                if source.kind() == io::ErrorKind::NotFound =>
+            {
                 ErrorKind::NotFound
             }
             PlacementError::Unsupported(_) => ErrorKind::Unavailable,
             PlacementError::Taken(_) => ErrorKind::Conflict,
-            PlacementError::Retire { source, .. }
-                if source.kind() == io::ErrorKind::AlreadyExists =>
-            {
-                ErrorKind::Conflict
-            }
             PlacementError::Io { .. }
+            | PlacementError::Unreadable { .. }
             | PlacementError::Method { .. }
-            | PlacementError::Retire { .. }
+            | PlacementError::Retire(_)
             | PlacementError::Panicked => ErrorKind::Internal,
         };
-        let disk_fault = match &error {
-            PlacementError::Io { source, .. }
-            | PlacementError::Method { source, .. }
-            | PlacementError::Retire { source, .. }
-                if kind != ErrorKind::Conflict =>
-            {
-                Some(DiskFault::from(source))
+        let file_fault = match &error {
+            PlacementError::Io { source, .. } | PlacementError::Method { source, .. } => {
+                Some(FileFault::from(source))
             }
-            PlacementError::Unsupported(_) => Some(DiskFault::Other),
+            PlacementError::Unreadable { .. }
+            | PlacementError::NotAFile(_)
+            | PlacementError::LeadsOutside(_) => Some(FileFault::SourceUnreadable),
+            PlacementError::Unsupported(_) => Some(FileFault::Other),
+            PlacementError::Taken(_) => Some(FileFault::Taken),
             _ => None,
         };
         OperationError {
-            disk_fault,
+            file_fault,
             ..OperationError::new(kind, error.to_string())
         }
     }
@@ -397,9 +310,13 @@ impl Placement {
         let destination = self.destination.as_path();
         // Resolved so a hardlink links the file, not a symlink whose relative target
         // breaks in the Library.
-        let source =
-            fs::canonicalize(self.source.as_path()).map_err(io_error(self.source.as_path()))?;
-        let metadata = fs::metadata(&source).map_err(io_error(&source))?;
+        let given = self.source.as_path();
+        let unreadable = |source| PlacementError::Unreadable {
+            path: given.to_path_buf(),
+            source,
+        };
+        let source = fs::canonicalize(given).map_err(unreadable)?;
+        let metadata = fs::metadata(&source).map_err(unreadable)?;
         if !metadata.is_file() {
             return Err(PlacementError::NotAFile(source));
         }
@@ -411,38 +328,32 @@ impl Placement {
             Some(parent) if !parent.as_os_str().is_empty() => parent,
             _ => Path::new("."),
         };
-        fs::create_dir_all(directory).map_err(io_error(directory))?;
 
         let mut fell_back = Vec::new();
         let mut methods: VecDeque<PlacementMethod> = self.methods.iter().copied().collect();
         let mut clone_tries = 0;
         while let Some(method) = methods.pop_front() {
-            if method == PlacementMethod::BlockShare
-                && let Some(error) = across_pools(&zfs_pool, &source, directory)
-            {
-                fell_back.push(Fallback { method, error });
-                continue;
-            }
             // A crash's leftover, or the method before's: this Job's own, and it is the
             // one placing now.
             confined::remove_file(directory, &temp).map_err(io_error(&temp))?;
             // Asked at each attempt: the Download was listed long before, and a copy that
             // failed took its time.
-            let given = self.source.as_path();
-            if self.source.leads_outside()
-                || fs::canonicalize(given).map_err(io_error(given))? != source
+            if self.source.leads_outside() || fs::canonicalize(given).map_err(unreadable)? != source
             {
                 return Err(PlacementError::LeadsOutside(given.to_path_buf()));
+            }
+            // A link or a rename reads nothing. What fails once it opens is the destination's.
+            if !matches!(method, PlacementMethod::Hardlink | PlacementMethod::Move) {
+                File::open(&source).map_err(unreadable)?;
             }
             match attempt(method, &source, &temp) {
                 Ok(()) => {
                     let replaced = match retire.take().map(|retire| retire(&temp)) {
                         Some(Ok(replaced)) => replaced,
                         None => false,
-                        Some(Err(source)) => {
+                        Some(Err(error)) => {
                             let _ = confined::remove_file(directory, &temp);
-                            let path = destination.to_path_buf();
-                            return Err(PlacementError::Retire { path, source });
+                            return Err(PlacementError::Retire(Box::new(error)));
                         }
                     };
                     let published = if replaced {
@@ -462,7 +373,7 @@ impl Placement {
                     }
                     // Makes the new name durable. The file is already in place, so a
                     // failure here is not worth failing the placement over. Before an old file
-                    // goes for it, the engine asks the disk again (`guard::confirm`).
+                    // goes for it, the engine asks the disk again (`Files::confirm`).
                     let _ = File::open(directory).and_then(|d| disk::sync(&d));
                     return Ok(Placed {
                         method,
@@ -498,19 +409,6 @@ impl Placement {
         }
         Err(PlacementError::Unsupported(fell_back))
     }
-}
-
-/// Why `block_share` cannot share from `source` into `directory`: they are on two ZFS pools.
-/// ZFS clones only within a pool; across two, `copy_file_range` still succeeds, as a slow
-/// copy in the kernel.
-fn across_pools(
-    zfs_pool: impl Fn(&Path) -> Option<String>,
-    source: &Path,
-    directory: &Path,
-) -> Option<String> {
-    let from = zfs_pool(source)?;
-    let to = zfs_pool(directory)?;
-    (from != to).then(|| format!("source pool {from}, destination pool {to}"))
 }
 
 /// Whether both are known to be on the same ZFS pool.
@@ -604,10 +502,6 @@ fn link(from: &Path, to: &Path) -> io::Result<()> {
 
 /// What only some mounts refuse, so that a test can.
 trait Mount {
-    fn seek(&self, file: &File, to: rustix::fs::SeekFrom) -> rustix::io::Result<u64> {
-        rustix::fs::seek(file, to)
-    }
-
     fn set_mode(&self, file: &File, mode: fs::Permissions) -> io::Result<()> {
         file.set_permissions(mode)
     }
@@ -641,7 +535,7 @@ fn write_temp_on(
         PlacementMethod::Move => return fs::rename(source, temp),
         PlacementMethod::BlockShare => &block_share,
         PlacementMethod::Reflink => &reflink,
-        PlacementMethod::Copy => &|input, output, len| plain_copy(mount, input, output, len),
+        PlacementMethod::Copy => &plain_copy,
     };
     let input = File::open(source)?;
     let metadata = input.metadata()?;
@@ -712,57 +606,10 @@ fn reflink(_: &File, _: &File, _: u64) -> io::Result<()> {
     ))
 }
 
-/// Holes stay holes; a filesystem that cannot say where they are gets every byte.
-fn plain_copy(mount: &impl Mount, input: &File, output: &File, len: u64) -> io::Result<()> {
-    use rustix::fs::SeekFrom;
-    use rustix::io::Errno;
-    let mut buffer = vec![0; 1 << 20];
-    let mut at = 0;
-    while at < len {
-        let data = match mount.seek(input, SeekFrom::Data(at)) {
-            Ok(data) => data,
-            // ENXIO: no data from `at` on, the rest is a hole.
-            Err(Errno::NXIO) => break,
-            // A file that cannot be read fails in the copy.
-            Err(_) => {
-                copy_range(input, output, &mut buffer, at, len)?;
-                break;
-            }
-        };
-        let hole = mount
-            .seek(input, SeekFrom::Hole(data))
-            .map_or(len, |hole| hole.min(len));
-        copy_range(input, output, &mut buffer, data, hole)?;
-        at = hole;
-    }
-    output.set_len(len)
-}
-
-fn copy_range(
-    input: &File,
-    output: &File,
-    buffer: &mut [u8],
-    mut at: u64,
-    end: u64,
-) -> io::Result<()> {
-    use std::os::unix::fs::FileExt;
-    while at < end {
-        let want = usize::try_from(end - at)
-            .unwrap_or(usize::MAX)
-            .min(buffer.len());
-        let read = match input.read_at(&mut buffer[..want], at) {
-            Ok(0) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "source shrank during the copy",
-                ));
-            }
-            Ok(read) => read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        };
-        output.write_all_at(&buffer[..read], at)?;
-        at += read as u64;
+fn plain_copy(mut input: &File, mut output: &File, len: u64) -> io::Result<()> {
+    if io::copy(&mut input, &mut output)? < len {
+        let error = "source shrank during the copy";
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, error));
     }
     Ok(())
 }
@@ -789,6 +636,7 @@ mod tests {
         fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
             fs::write(dir.path().join("source"), b"film").unwrap();
+            fs::create_dir(dir.path().join("library")).unwrap();
             Self { dir }
         }
 
@@ -933,20 +781,6 @@ mod tests {
     }
 
     #[test]
-    fn between_two_zfs_pools_it_is_a_copy() {
-        // pool/downloads into vault/media/films.
-        let placed = place_across((0, 50), (0, 51));
-        assert_eq!(placed.placed_as, PlacedAs::Copy);
-        assert_eq!(placed.method, PlacementMethod::Copy);
-        let shared = placed.fell_back.last().unwrap();
-        assert_eq!(shared.method, PlacementMethod::BlockShare);
-        assert!(
-            shared.error.contains("pool") && shared.error.contains("vault"),
-            "{shared:?}"
-        );
-    }
-
-    #[test]
     fn between_datasets_of_one_pool_copy_file_range_places_it() {
         // vault/media/films and vault, the pool's root dataset.
         let placed = place_across((0, 52), (0, 51));
@@ -955,11 +789,13 @@ mod tests {
     }
 
     #[test]
-    fn a_pool_it_cannot_name_is_tried() {
-        // ext4 into ZFS: copy_file_range decides.
-        let placed = place_across((0, 21), (0, 51));
-        assert_eq!(placed.method, PlacementMethod::BlockShare);
-        assert_eq!(placed.placed_as, PlacedAs::Copy);
+    fn outside_one_pool_it_is_a_copy() {
+        // ext4 into ZFS, and pool/downloads into vault/media/films.
+        for source in [(0, 21), (0, 50)] {
+            let placed = place_across(source, (0, 51));
+            assert_eq!(placed.method, PlacementMethod::BlockShare);
+            assert_eq!(placed.placed_as, PlacedAs::Copy);
+        }
     }
 
     #[test]
@@ -1051,7 +887,7 @@ mod tests {
             .placement(&PlacementMethod::ORDER)
             .place_by(|_, _, _| Err(os_error(io::ErrorKind::ReadOnlyFilesystem)));
         let error = OperationError::from(result.unwrap_err());
-        assert_eq!(error.disk_fault, Some(DiskFault::ReadOnly), "{error}");
+        assert_eq!(error.file_fault, Some(FileFault::ReadOnly), "{error}");
         // A mount read-only by its flag refuses before any method: at the folder it would make,
         // or at a leftover it would remove.
         let before = PlacementError::Io {
@@ -1059,22 +895,17 @@ mod tests {
             source: os_error(io::ErrorKind::ReadOnlyFilesystem),
         };
         let error = OperationError::from(before);
-        assert_eq!(error.disk_fault, Some(DiskFault::ReadOnly), "{error}");
+        assert_eq!(error.file_fault, Some(FileFault::ReadOnly), "{error}");
     }
 
     /// A mount that answers these calls with an error, and does the rest.
     #[derive(Default)]
     struct Refuses {
-        map: Option<rustix::io::Errno>,
         mode: Option<rustix::io::Errno>,
         sync: Option<rustix::io::Errno>,
     }
 
     impl Mount for Refuses {
-        fn seek(&self, file: &File, to: rustix::fs::SeekFrom) -> rustix::io::Result<u64> {
-            self.map.map_or_else(|| Mounted.seek(file, to), Err)
-        }
-
         fn set_mode(&self, file: &File, mode: fs::Permissions) -> io::Result<()> {
             (self.mode).map_or_else(|| Mounted.set_mode(file, mode), |errno| Err(errno.into()))
         }
@@ -1085,14 +916,13 @@ mod tests {
     }
 
     #[test]
-    fn a_mount_without_modes_or_a_map_of_holes_gets_the_whole_file() {
+    fn a_mount_without_modes_gets_the_whole_file() {
         use rustix::io::Errno;
         for errno in [Errno::PERM, Errno::NOTSUP, Errno::INVAL, Errno::IO] {
             let dir = Dir::new();
             let film = [&b"start"[..], &[0; 3 << 20], b"end"].concat();
             fs::write(dir.path("source"), &film).unwrap();
             let mount = Refuses {
-                map: Some(errno),
                 mode: Some(errno),
                 sync: None,
             };
@@ -1120,7 +950,7 @@ mod tests {
                 .placement(&[PlacementMethod::Copy])
                 .place_by(|method, source, temp| write_temp_on(&mount, method, source, temp));
             let error = OperationError::from(result.unwrap_err());
-            assert_eq!(error.disk_fault, Some(DiskFault::Full), "{error}");
+            assert_eq!(error.file_fault, Some(FileFault::Full), "{error}");
             assert!(dir.library().is_empty(), "{errno}: {:?}", dir.library());
             assert_eq!(fs::read(dir.path("source")).unwrap(), b"film");
         }
@@ -1226,7 +1056,6 @@ mod tests {
     fn a_file_already_at_the_destination_is_never_replaced() {
         for method in [PlacementMethod::Hardlink, PlacementMethod::Copy] {
             let dir = Dir::new();
-            fs::create_dir(dir.path("library")).unwrap();
             fs::write(dir.path("library/film.mkv"), b"a person's").unwrap();
             let result = dir
                 .placement(&[method])
@@ -1273,7 +1102,6 @@ mod tests {
     #[test]
     fn with_neither_it_is_placed_and_still_never_replaces() {
         let dir = Dir::new();
-        fs::create_dir(dir.path("library")).unwrap();
         let (temp, film) = (
             dir.path("library/.film.mkv.x"),
             dir.path("library/film.mkv"),
@@ -1313,7 +1141,6 @@ mod tests {
 
     /// A held file at the destination, for an upgrade under the same name.
     fn holding(dir: &Dir) -> PathBuf {
-        fs::create_dir(dir.path("library")).unwrap();
         fs::write(dir.path("library/film.mkv"), b"old").unwrap();
         dir.path("library/film.mkv")
     }
@@ -1325,7 +1152,8 @@ mod tests {
         let retire_fails = || -> Retire {
             Box::new(|temp: &Path| {
                 assert_eq!(fs::read(temp).unwrap(), b"film", "whole first");
-                Err(io::Error::other("rename: input/output error"))
+                let why = "rename: input/output error";
+                Err(OperationError::new(ErrorKind::Internal, why))
             })
         };
 
@@ -1355,7 +1183,7 @@ mod tests {
             Some(retire_fails()),
         );
         assert!(
-            matches!(result, Err(PlacementError::Retire { .. })),
+            matches!(result, Err(PlacementError::Retire(_))),
             "{result:?}"
         );
         assert_eq!(fs::read(&held).unwrap(), b"old");
@@ -1372,7 +1200,8 @@ mod tests {
         let retire: Retire = Box::new(move |temp: &Path| {
             assert_eq!(fs::read(temp).unwrap(), b"film", "whole first");
             assert_eq!(fs::read(&at).unwrap(), b"old", "held until then");
-            fs::rename(temp, &at).map(|()| true)
+            fs::rename(temp, &at).unwrap();
+            Ok(true)
         });
         placement
             .place_with(write_temp, rename_noreplace, Some(retire))
@@ -1382,7 +1211,7 @@ mod tests {
     }
 
     /// A held file gone before the rename: placed as any new file. Another file there
-    /// now: kept, and a conflict.
+    /// now: kept.
     #[test]
     fn a_held_file_gone_or_changed_before_the_rename() {
         let dir = Dir::new();
@@ -1395,13 +1224,13 @@ mod tests {
 
         let dir = Dir::new();
         let held = holding(&dir);
-        let changed: Retire =
-            Box::new(|_: &Path| Err(io::Error::from(io::ErrorKind::AlreadyExists)));
-        let error = dir
-            .placement(&[PlacementMethod::Copy])
+        let changed: Retire = Box::new(|_: &Path| {
+            let why = "another file is there";
+            Err(OperationError::new(ErrorKind::Conflict, why))
+        });
+        dir.placement(&[PlacementMethod::Copy])
             .place_with(write_temp, rename_noreplace, Some(changed))
             .unwrap_err();
-        assert_eq!(OperationError::from(error).kind, ErrorKind::Conflict);
         assert_eq!(fs::read(&held).unwrap(), b"old");
         assert_eq!(dir.library(), ["film.mkv"]);
     }
@@ -1418,39 +1247,6 @@ mod tests {
         assert_eq!(fs::read(dir.path("source")).unwrap(), b"film");
     }
 
-    /// A copy keeps the source's holes, and its data where it was.
-    #[test]
-    fn copy_keeps_holes() {
-        use std::os::unix::fs::FileExt;
-        const LEN: u64 = 64 << 20;
-        let dir = Dir::new();
-        let source = File::create(dir.path("source")).unwrap();
-        source.set_len(LEN).unwrap();
-        source.write_all_at(b"middle", LEN / 2).unwrap();
-        source.write_all_at(b"end", LEN - 3).unwrap();
-        disk::sync(&source).unwrap();
-        let on_disk = |path: &Path| fs::metadata(path).unwrap().blocks() * 512;
-
-        let placed = dir
-            .placement(&[PlacementMethod::Copy])
-            .place_with(write_temp, rename_noreplace, None)
-            .unwrap();
-        assert_eq!((placed.method, placed.bytes), (PlacementMethod::Copy, LEN));
-        let film = dir.path("library/film.mkv");
-        assert!(on_disk(&film) < 1 << 20, "{} bytes on disk", on_disk(&film));
-        let copied = File::open(&film).unwrap();
-        let read = |at: u64, len: usize| {
-            let mut buffer = vec![0xff; len];
-            copied.read_exact_at(&mut buffer, at).unwrap();
-            buffer
-        };
-        assert_eq!(read(0, 4096), vec![0; 4096]);
-        assert_eq!(read(LEN / 2, 6), b"middle");
-        assert_eq!(read(LEN - 3, 3), b"end");
-    }
-
-    /// A crash mid-copy leaves the Job's placing file; placing again replaces it, and
-    /// leaves every look-alike that is not that Job's.
     #[test]
     fn placing_again_replaces_only_its_own_leftover() {
         let dir = Dir::new();
@@ -1464,7 +1260,6 @@ mod tests {
             format!(".film.mkv.bowerbird-{}x", placement.job),
             ".film.mkv.bowerbird-41-0-123".to_owned(),
         ];
-        fs::create_dir(dir.path("library")).unwrap();
         fs::write(dir.path(&format!("library/{ours}")), b"fi").unwrap();
         for name in &theirs {
             fs::write(dir.path(&format!("library/{name}")), name).unwrap();
@@ -1488,18 +1283,9 @@ mod tests {
     }
 
     #[test]
-    fn a_probe_leaves_nothing_and_always_copies() {
+    fn a_probe_leaves_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let probe = probe(dir.path()).unwrap();
-        assert_eq!(
-            probe.methods.last(),
-            Some(&PlacementMethod::Copy),
-            "{probe:?}"
-        );
-        assert!(
-            probe.methods.contains(&PlacementMethod::Hardlink),
-            "{probe:?}"
-        );
+        assert!(!probe(dir.path()).unwrap().read_only);
         let left: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
         assert!(left.is_empty(), "{left:?}");
         assert!(super::probe(&dir.path().join("absent")).is_err());
@@ -1536,7 +1322,7 @@ mod tests {
             return;
         }
         let probe = probe(dir.path()).unwrap();
-        assert!(probe.read_only && probe.methods.is_empty(), "{probe:?}");
+        assert!(probe.read_only, "{probe:?}");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -1554,34 +1340,6 @@ mod tests {
     }
 
     /// A crashed probe's files go at the next one; a person's never do, however alike.
-    #[test]
-    fn a_probe_removes_only_its_own_leftovers() {
-        let dir = tempfile::tempdir().unwrap();
-        let mine = [".bowerbird-probe-41-0", ".bowerbird-probe-41-3"];
-        let theirs = [
-            ".bowerbird-probe-notes",
-            ".bowerbird-probe-1-2-3",
-            ".bowerbird-probe-",
-            "bowerbird-probe-1-2",
-            ".probe.bowerbird-1-2-3",
-        ];
-        for name in mine.iter().chain(&theirs) {
-            fs::write(dir.path().join(name), name).unwrap();
-        }
-        fs::create_dir(dir.path().join(".bowerbird-probe-7-7")).unwrap();
-        let in_use = trial_file(dir.path(), b"x").unwrap();
-        probe(dir.path()).unwrap();
-        let mut left: Vec<String> = fs::read_dir(dir.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        let mut kept: Vec<&str> = theirs.to_vec();
-        kept.push(".bowerbird-probe-7-7");
-        kept.push(in_use.file_name().unwrap().to_str().unwrap());
-        kept.sort();
-        assert_eq!(left, kept);
-    }
 
     #[tokio::test]
     async fn a_real_placement_takes_the_hard_link() {

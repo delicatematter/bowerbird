@@ -140,7 +140,7 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one step. |
 | Comparison | `Comparison`, `ComparisonReason`, `Facts`, `Fact`, `HdrSeen`, `Target`, `words::comparison_line`, `words::fact_cell`; `comparisonWords`, `reasonWords`, `factCell`, `differenceCell`, `litFact`, `Comparisons`, `FactTable` (`ui/src/comparison.tsx`) | `compared`, `reason`, `better`, `decided`, `held`, `release`, `held.target`, `release.target`, `over_max`, `parts`, `bytes_per_hour_up_to`, `incomplete`, `min_increase` | A release held against a file it would replace: both sides' facts and the one `ComparisonReason` that decided. |
 | File comparison | `FileComparison`, `FileFacts`, `FileFact`, `StepDetail::FileCompared`; `FileCompared` (`ui/src/comparison.tsx`) | `compared`, `file_compared`, `decided`, `held`, `new`, `running_seconds`, `audio`, `resolution`, `bytes_per_hour` | A video refused after download held against the file it would replace, both read from their headers. |
-| Step detail | `StepDetail`, `DiskFault`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `choosing`, `missed`, `file_compared`, `not_placed`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest`, `canceled`, `category` | The typed facts of a search or decide step result, or of a person's cancel. |
+| Step detail | `StepDetail`, `FileFault`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `choosing`, `missed`, `file_compared`, `not_placed`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest`, `canceled`, `category` | The typed facts of a search or decide step result, or of a person's cancel. |
 | Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `held`, `unsearched`, `unsure`, `lead`, `terms`, `outcome` | What a `decide` that took nothing saw, and why, with its job outcome. |
 | Best seen | `BestSeen`, `WantDetail::best_seen`, `want::with_best_seen` | `best_seen`, `why`, `indexers` | With nothing held, the closest release of a film's last missed, or of each season's, with the trackers that offered it. |
 
@@ -265,7 +265,7 @@ Rust `JobState`, column `state`.
 
 **Job words** are `jobWord`, and **download words** `downloadState` (`ui/src/words.ts`, `states.ts`). A release a job gave up on reads Refused on every page, never "given up" or "failed".
 
-**Disk faults** are `DiskFault`: why a file could not be put in place.
+**File faults** are `FileFault`: why a media file was not changed. Each is a constant and one line.
 
 **Miss reasons** are `RuledOut` (`missed.rs`): why a search took nothing, in the same words on every page and in `title_read`. A last match with no candidates reads No match, never Not found, which is a media file a scan could not find.
 
@@ -328,7 +328,9 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Copy check | `Placer::check_copy`, `Engine::check_copies`, `CopyChecks`, `Nudge::CopyCheck`, `WarningKind::FilesCopied` | `copies`, `files_copied` | Placing a 1 MiB file from a media path's download folder into it, to learn whether files there are hard links, share blocks or are copies. |
 | Folder check | `Engine::check_folder`, `FolderCheck`; UI `folderAsked`, `downloadsAsked`, `FOLDER_REASON` | `media_path_check`, `folder`, `overlaps` | A probe of a typed folder before it is a media path, recorded nowhere. |
 | Folder list | `FolderList`, `FolderListOutput`; UI `BrowseFolder` | `folder_list` | The names of the folders in one folder on the server, and with `files` of its files, to pick one with Browse. |
-| Guard | `bowerbird_library::guard`, `Guard`, `Clearance`, `Overwrite` | `guard` | The one way a file under a media path is deleted or placed. [file-safety.md](file-safety.md). |
+| Files | `bowerbird_library::Files`, `Confirmed`, `FileAt`, `FileFault` | | Makes every change to a media file, and knows only the disk. Not the crate `bowerbird-files`, which has the placer and the unpacking. [file-safety.md](file-safety.md). |
+| Guard | `bowerbird_library::guard`, `Guard`, `Clearance`, `Overwrite` | `guard` | Answers from the records whether a media file is still needed. [file-safety.md](file-safety.md). |
+| Receipt | `guard::Receipt`, `guard::commit`, `Why` | | Lets `Files` delete one file, and says why it is not needed. Only a commit gives one. |
 | Own folders, overlap | `OwnFolders`, `Overlap` | `overlap` | Bowerbird's own folders, which no media path may hold or lie in. |
 | Save path overlap | `save_path_overlaps`, `WarningKind::SavePathOverlap` | `save_path_overlap` | A media path that holds a download folder, or lies inside it. `settings_save` refuses to make one, and one already there raises a warning. |
 | Placing file | `DestinationPath::placing_path`, `is_placing_name`, `bowerbird_engine` module `placing` | `placing` | The hidden `.<name>.bowerbird-<job id>` a placement writes before the file gets its final name. |
@@ -424,7 +426,6 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Placer | `Placer` | `placer` | Puts files in the library. |
 | Sink | | `sink` | Sends events out from the event log, by its own cursor. The Jellyfin sink and the Plex server are the two. |
 | Unpack folder | `Engine::remove_unpack_folders` | | The hidden `.bowerbird-unpack-<job id>` at the root of a job's media path, where its processor writes. |
-| Move folder | `moving::move_folder_name` | | The hidden `.bowerbird-move-<task id>` at the root of the destination media path, where a move task writes its copy before the rename. |
 | Unpack | `Unpack` | `unpack` | The processor that extracts videos from RAR and zip archives. |
 | Unread archive | `Unread`, `Processed::Done::unread` | | An archive the processor could not read: damaged, encrypted, or of a kind it does not know. It refuses the release only when it may hold a wanted video. [process.md](process.md). |
 | Verify | `verify` | `verify` | Checking each matched video's headers before `place`. [process.md](process.md). |

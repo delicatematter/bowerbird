@@ -174,8 +174,14 @@ The cost: the wants crate reads the engine's tables, so its tests create every a
 **Over:** `searching` and `downloading` during an upgrade.
 **Because:** the file is in the library the whole time, and a failed upgrade would otherwise send the part to `missing`.
 
+### A download is placed only once its Profile loads
+**Chose:** `profile_to_check_by` loads the title's Profile before anything is unpacked or placed. A failed load is tried again on the clock of a failed link (`LINK_TRIES`, `LINK_WAIT`): five tries, 10, 20, 40 and 80 minutes apart. The fifth refuses the release as a failed check (`verify`) and queues a search. A release a person picked is not judged by the Profile and skips this.
+**Over:** placing unchecked beside the old file; a wait of its own.
+**Because:** the Profile decides whether the new file is good enough and which file it replaces.
+**Revisit if:** Profiles fail to load for other reasons than a broken plugin.
+
 ### Retire the old file after the commit
-**Chose:** the new file is placed, then recorded, then the old one is deleted ([why](file-safety.md#retire-checks-in-the-transaction-deletes-after-the-commit)). What an upgrade deletes, and that it never deletes a second copy, is in [file-safety.md](file-safety.md#placing-and-replacing). Placing a film raises `videos_beside`, which names other videos in its folder that may be films.
+**Chose:** the new file is placed, then recorded, then the old one is deleted ([why](file-safety.md#retire-checks-in-the-transaction-deletes-after-the-commit)). What an upgrade deletes, and that it never deletes a second copy, is in [file-safety.md](file-safety.md#placing-and-replacing). Another video in the film's folder stays, and the next scan lists it as Duplicate file.
 **Over:** deleting the old file before or inside the transaction.
 **Because:** a crash leaves at worst an extra file. A video beside may be another film, so a person decides about it (BEHAVIORS.md 8.9).
 **Revisit if:** extra files from crashes show up. A sweep over replaced rows can remove them.

@@ -796,11 +796,10 @@ async fn locked_keeps_the_profile_and_the_want() {
     }
 }
 
-/// The Release a held file came from, taken again, shares its Download and places
-/// nothing. Its Job ends Done, its step says the file was already in place, and the Download
-/// reads seeding since its first Job placed it.
+/// The Release a held file came from, taken again, shares its Download and places the same file
+/// again. Its Job ends Done, and the Download reads seeding since its first Job placed it.
 #[tokio::test(start_paused = true)]
-async fn taking_the_release_a_held_file_came_from_again_places_nothing() {
+async fn taking_the_release_a_held_file_came_from_again_places_it_again() {
     let lib = lib(true).await;
     let start = now();
     lib.pick(LOW).await;
@@ -817,7 +816,7 @@ async fn taking_the_release_a_held_file_came_from_again_places_nothing() {
     for _ in 0..3 {
         lib.run(later).await;
     }
-    assert_eq!(lib.live().await, live, "nothing new is placed");
+    assert_eq!(lib.live().await, live, "the same file");
     let jobs = lib.call("job_list", json!({})).await;
     let newest = &jobs["items"][0];
     assert_eq!(newest["state"], "succeeded", "{jobs:#}");
@@ -828,7 +827,6 @@ async fn taking_the_release_a_held_file_came_from_again_places_nothing() {
         .map(|step| step["reason"].as_str().unwrap())
         .collect();
     assert_eq!(placer.len(), 1, "{got:#}");
-    assert!(placer[0].ends_with(", already in place"), "{got:#}");
 
     let listed = lib.call("download_list", json!({})).await;
     let items = listed["items"].as_array().unwrap();

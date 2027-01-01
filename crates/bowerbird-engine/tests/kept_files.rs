@@ -283,10 +283,7 @@ async fn a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced
         Ok(reason?)
     });
     let refused = refused.await.unwrap();
-    assert!(
-        refused.ends_with("is not this title's file; move it, then retry"),
-        "{refused}"
-    );
+    assert!(refused.contains(": taken · "), "{refused}");
 }
 
 impl Harness {

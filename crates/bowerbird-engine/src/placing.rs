@@ -1,5 +1,5 @@
 //! The table `placing`: a placement's placing file in the Library, recorded before it is
-//! written so a restart can remove what a crash left. See docs/architecture/file-safety.md.
+//! written so that one left behind can be removed. See docs/architecture/file-safety.md.
 
 use std::ffi::OsStr;
 use std::io;
@@ -7,15 +7,15 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::confined;
-use bowerbird_core::id::JobId;
+use bowerbird_core::id::{JobId, MediaPathId};
 use bowerbird_core::plugin::is_placing_name;
 use bowerbird_core::store::StoreError;
+use bowerbird_library::{FileAt, Files, in_flight};
 use rusqlite::Connection;
 
-/// Removes `temp` if its name is `job`'s placing file. Missing is done, unless its folder is
-/// missing too: its disk may not be mounted. A folder, or a name not of that shape, is refused
-/// and left.
-pub(crate) fn remove(job: &JobId, temp: &Path) -> io::Result<()> {
+/// Removes `temp` if its name is `job`'s placing file: false when nothing is there. A folder, or a
+/// name not of that shape, is refused and left.
+pub(crate) fn remove(job: &JobId, temp: &Path) -> io::Result<bool> {
     let refused = |why: &str| {
         io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -30,10 +30,32 @@ pub(crate) fn remove(job: &JobId, temp: &Path) -> io::Result<()> {
     }
     match std::fs::symlink_metadata(temp) {
         Ok(metadata) if metadata.is_dir() => Err(refused("is a folder")),
-        Ok(_) => confined::remove_file(folder, temp),
-        Err(error) if error.kind() == io::ErrorKind::NotFound && folder.exists() => Ok(()),
+        Ok(_) => confined::remove_file(folder, temp).map(|()| true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
     }
+}
+
+/// Whether `temp`, `job`'s placing file, belongs to a placement in flight.
+pub(crate) fn in_use(
+    connection: &Connection,
+    files: &Files,
+    media_path_id: &MediaPathId,
+    job: &JobId,
+    temp: &Path,
+) -> Result<bool, StoreError> {
+    let destinations = in_flight::paths(connection, media_path_id)?;
+    Ok(destinations.into_iter().any(|path| {
+        let media_path_id = media_path_id.clone();
+        let placing = Files::placing_name(
+            job,
+            &FileAt {
+                media_path_id,
+                path,
+            },
+        );
+        placing.and_then(|at| files.named(&at)).as_deref() == Some(temp)
+    }))
 }
 
 /// `job` names the placing file.

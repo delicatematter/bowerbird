@@ -1,30 +1,33 @@
 //! Move to: a Title's files to another Media path, only when a person asks, as one Task
 //! per file. Each path it writes or deletes is in docs/architecture/file-safety.md.
 
-use std::collections::{HashMap, HashSet};
-use std::fs::File;
-use std::io::{self, Read};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::id::{JobId, MediaPathId, TaskId, TitleId};
-use bowerbird_core::plugin::{DestinationPath, PlacementMethod, Placer, SourcePath};
+use bowerbird_core::plugin::{Placer, SourcePath};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    ErrorKind, Event, Library, LibraryPath, LoggedEvent, NO_SAFE_MOVE, OperationError, Title,
-    confined, date, words,
+    ErrorKind, Event, FileFault, Library, LibraryPath, LoggedEvent, OperationError, Title,
+    blocking, confined, date, words,
 };
-use bowerbird_library::guard::{self, Clearance, Guard, Identity, Version};
-use bowerbird_library::{in_flight, media_file, media_path_choice, media_path_storage};
+use bowerbird_library::guard::{self, Clearance, Guard, JudgedFiles, Overwrite};
+use bowerbird_library::{
+    Confirmed, FileAt, Files, Identity, Source, To, Version, Why, in_flight, media_file,
+    media_path_choice, media_path_storage,
+};
 use bowerbird_wants::want::{self, Commit, TitleMediaPaths};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use crate::engine::Engine;
+use crate::engine::{Engine, LISTED_BESIDE, commit_and_delete};
 use crate::job::{self, Stage};
+use crate::placing;
 use crate::task::{self, TaskChange, TaskFile, TaskRecord, TaskState, handled};
 use crate::task_handlers::FILE_MOVE;
 
@@ -137,19 +140,6 @@ pub(crate) fn refusal_words(refused: &[MoveRefusal]) -> Option<String> {
     (!reasons.is_empty()).then(|| reasons.join("; "))
 }
 
-/// A copy's own folder at the destination's root; hidden, so a scan never adopts from it.
-const MOVE_MARK: &str = ".bowerbird-move-";
-
-pub(crate) fn move_folder_name(task: &TaskId) -> String {
-    format!("{MOVE_MARK}{task}")
-}
-
-pub(crate) fn is_move_folder_name(name: &std::ffi::OsStr) -> bool {
-    name.to_str()
-        .and_then(|name| name.strip_prefix(MOVE_MARK))
-        .is_some_and(|task| task.parse::<TaskId>().is_ok())
-}
-
 pub(crate) struct Planned {
     pub(crate) output: TitleMoveOutput,
     /// Each of `output.files` as the walk found it, in its order.
@@ -186,13 +176,14 @@ enum Reading {
 enum Found {
     /// At the destination, this Task's own: a restart cut it short after the rename.
     Placed,
-    /// At `from`, as queued.
-    Ready(PathBuf),
+    /// At `from`, as queued, and where it goes: over what a run of this Task that a crash cut
+    /// short left there.
+    Ready(PathBuf, Version, To),
 }
 
 /// What came of a rename to the other Media path.
 enum Renamed {
-    Done(Option<Box<LoggedEvent>>),
+    Done(Box<Option<LoggedEvent>>),
     /// The disk refused it as to another disk. Nothing changed.
     OtherDisk,
 }
@@ -353,8 +344,9 @@ impl Engine {
             return Err("a media path of the move left the config".into());
         };
         let found = {
-            let (from, to, file) = (file.media_path_id.clone(), to.clone(), file.clone());
-            self.with_guard(move |_, guard| Ok(find(guard, &from, &to, &file)))
+            let (id, title_id, to) = (task_id.clone(), title_id.clone(), to.clone());
+            let file = file.clone();
+            self.with_guard(move |c, guard| find(c, guard, &id, &title_id, &to, &file))
                 .await??
         };
         let mut moved = Moved {
@@ -367,24 +359,27 @@ impl Engine {
             copied: file.method == MoveMethod::Copy,
             folders: (from_dir, to_dir),
         };
+        let mut old = file.version();
         let mut logged = match found {
             Found::Placed if moved.copied => None,
             Found::Placed => {
                 let moved = moved.clone();
-                self.with_guard(move |c, _| record(c, &moved)).await?
+                self.in_store(move |c| record(c, &moved)).await?
             }
-            Found::Ready(source) => {
+            Found::Ready(source, version, at) => {
+                old = version;
                 let renamed = if moved.copied {
                     Renamed::OtherDisk
                 } else {
-                    let into_place = (source.clone(), file.identity);
-                    self.rename_into_place(&moved, into_place).await?
+                    let at = moved.at(&moved.from);
+                    self.rename_into_place(&moved, at, version).await?
                 };
                 match renamed {
-                    Renamed::Done(logged) => logged.map(|logged| *logged),
+                    Renamed::Done(logged) => *logged,
                     Renamed::OtherDisk => {
                         moved.copied = true;
-                        self.copy_into_place(&moved, &source).await?;
+                        self.copy_into_place(&moved, &source, version.bytes, at)
+                            .await?;
                         None
                     }
                 }
@@ -393,12 +388,12 @@ impl Engine {
         let mut kept = None;
         if moved.copied {
             // Before the record: a power cut until here leaves the file recorded where it is.
-            let unconfirmed = self.unconfirmed(&moved).await;
+            let confirmed = self.confirm_copy(&moved).await;
             let recorded = moved.clone();
-            logged = self.with_guard(move |c, _| record(c, &recorded)).await?;
-            kept = match unconfirmed {
-                None => self.delete_old(&moved, file.version()).await?,
-                why => why,
+            logged = self.in_store(move |c| record(c, &recorded)).await?;
+            kept = match confirmed {
+                Ok(new) => self.delete_old(&moved, old, new).await?,
+                Err(why) => Some(why),
             };
         }
         self.remove_emptied_folders(&moved).await;
@@ -419,198 +414,172 @@ impl Engine {
             .library()
             .ok_or_else(|| "no library in config".to_owned())?;
         let library_config = self.inner.library_config.clone();
-        self.inner
-            .store
-            .call(move |c| {
-                let guard = Guard::new(c, library, &library_config)?;
-                work(c, &guard)
-            })
-            .await
-            .map_err(|error| error.to_string())
+        self.in_store(move |c| {
+            let guard = Guard::new(c, library, &library_config)?;
+            work(c, &guard)
+        })
+        .await
     }
 
-    /// Copies the file, then renames the copy into place.
-    async fn copy_into_place(&self, moved: &Moved, source: &Path) -> Result<(), String> {
-        let staged = self.copy(&moved.task_id, moved, source).await?;
-        let identity =
-            Identity::of(&staged).map_err(|error| format!("{}: {error}", staged.display()))?;
-        let renamed = self.rename_into_place(moved, (staged, identity)).await;
-        let to_dir = &moved.folders.1;
-        self.remove_copy(to_dir, &to_dir.join(move_folder_name(&moved.task_id)))
-            .await;
-        match renamed? {
-            Renamed::Done(_) => Ok(()),
-            Renamed::OtherDisk => Err(format!(
-                "renaming {}: its folder at the destination is on another disk",
-                moved.path
-            )),
+    async fn in_store<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<T, String> {
+        let done = self.inner.store.call(work).await;
+        done.map_err(|error| error.to_string())
+    }
+
+    /// Copies the file to the destination, as a Download's file is placed ([`Files::place`]). A
+    /// failure leaves nothing there.
+    async fn copy_into_place(
+        &self,
+        moved: &Moved,
+        source: &Path,
+        bytes: u64,
+        over: To,
+    ) -> Result<(), String> {
+        let (files, to) = (self.inner.files.clone(), moved.at(&moved.to));
+        let job = JobId::generate();
+        let writing = (Files::placing_name(&job, &to))
+            .and_then(|at| files.named(&at))
+            .ok_or_else(|| "a media path of the move left the config".to_owned())?;
+        // A scan leaves the copy to the Task until it ends. One left behind is removed by
+        // `remove_placing_leftovers`.
+        let (task_id, at, temp, id) = (moved.task_id.clone(), to, writing.clone(), job.clone());
+        self.in_store(move |c| {
+            in_flight::record(c, task_id.as_str(), &at)?;
+            placing::record(c, &id, &temp)
+        })
+        .await?;
+        let from = Source::Moved(SourcePath::in_folder(&moved.folders.0, source));
+        let placing = files.place(&job, from, over);
+        match unless_stalled(placing, writing.clone(), bytes).await {
+            Some(Ok(_)) => {
+                let copy = Identity::of(&moved.folders.1.join(moved.path.as_str()))
+                    .map_err(|error| format!("{}: {error}", moved.path))?;
+                let task_id = moved.task_id.clone();
+                let stored = self.in_store(move |c| task::set_placed(c, &task_id, copy));
+                stored.await?;
+                self.forget_placing(writing).await;
+                Ok(())
+            }
+            Some(Err(error)) => {
+                let line = self.fault_line(&moved.to, source, &error).await;
+                tracing::warn!(path = %moved.path, media_path = %moved.to, %error, "copying a file");
+                Err(line.unwrap_or_else(|| format!("copying {}: {}", moved.path, error.message)))
+            }
+            // Nothing is asked of a disk that does not answer.
+            None => Err(COPY_STALLED.to_owned()),
         }
     }
 
     /// Stores what is about to be renamed into place, renames it and records the file there,
-    /// in one store call: no scan commits between the rename and its record. A copy is recorded
-    /// later: its old file is still there for a scan to find. A file on another
+    /// in one store call: no scan commits between the rename and its record. A file on another
     /// disk after all is left as it is, and its Task copies it, after a restart too.
     async fn rename_into_place(
         &self,
         moved: &Moved,
-        (from, identity): (PathBuf, Identity),
+        from: FileAt,
+        was: Version,
     ) -> Result<Renamed, String> {
-        let moved = moved.clone();
-        self.with_guard(move |c, guard| {
+        let (moved, files) = (moved.clone(), self.inner.files.clone());
+        let renamed = (self.inner.store).call(move |c| {
             let transaction = c.transaction()?;
-            task::set_placed(&transaction, &moved.task_id, identity)?;
+            task::set_placed(&transaction, &moved.task_id, was.identity)?;
             // A scan after a crash between the rename and its record leaves the file to the
             // Task.
-            in_flight::record(&transaction, moved.task_id.as_str(), &moved.to, &moved.path)?;
+            in_flight::record(&transaction, moved.task_id.as_str(), &moved.at(&moved.to))?;
             transaction.commit()?;
-            if let Err(error) = guard::move_file(guard, &from, &moved.to, &moved.path) {
-                in_flight::forget(c, moved.task_id.as_str())?;
-                if error.kind() == io::ErrorKind::CrossesDevices {
-                    task::copy_instead(c, &moved.task_id)?;
-                    return Ok(Ok(Renamed::OtherDisk));
-                }
-                return Ok(Err(match error.kind() {
-                    io::ErrorKind::Unsupported => NO_SAFE_MOVE.to_owned(),
-                    _ => format!("renaming {}: {error}", moved.path),
-                }));
+            if let Err(error) = files.rename_to(&from, &was, &moved.at(&moved.to)) {
+                return Ok(match error.file_fault {
+                    Some(FileFault::OtherDisk) => {
+                        task::copy_instead(c, &moved.task_id)?;
+                        Ok(Renamed::OtherDisk)
+                    }
+                    Some(fault @ FileFault::NoSafeMove) => Err(fault.line(&moved.to)),
+                    _ => Err(error.message),
+                });
             }
-            if moved.copied {
-                return Ok(Ok(Renamed::Done(None)));
-            }
-            record(c, &moved).map(|logged| Ok(Renamed::Done(logged.map(Box::new))))
+            record(c, &moved).map(|logged| Ok(Renamed::Done(Box::new(logged))))
+        });
+        renamed.await.map_err(|error| error.to_string())?
+    }
+
+    /// The copy in its place, once the disk confirmed it, or why its old file may not go yet.
+    async fn confirm_copy(&self, moved: &Moved) -> Result<Confirmed, String> {
+        let at = moved.at(&moved.to);
+        self.inner.files.confirm(&at).await.map_err(|error| {
+            let old = moved.folders.0.join(moved.path.as_str());
+            let why = error.message;
+            format!("{}: {why}; {LISTED_BESIDE}", old.display())
         })
-        .await?
-    }
-
-    /// Copies the file into the Task's own folder at the destination and reads both through:
-    /// any difference fails it, and the copy is removed. The copy's path.
-    async fn copy(
-        &self,
-        task_id: &TaskId,
-        moved: &Moved,
-        source: &Path,
-    ) -> Result<PathBuf, String> {
-        let library = self
-            .inner
-            .library_config
-            .library()
-            .ok_or_else(|| "no library in config".to_owned())?;
-        let to = library
-            .media_path(&moved.to)
-            .ok_or_else(|| "a media path of the move left the config".to_owned())?;
-        let to_dir = to.path.clone();
-        let staging = to_dir.join(move_folder_name(task_id));
-        // What a run a restart cut short left; the start's sweep removes it too.
-        if tokio::fs::symlink_metadata(&staging).await.is_ok() {
-            self.remove_copy(&to_dir, &staging).await;
-        }
-        let copy = staging.join(moved.path.as_str());
-        // The placing name lives in the Task's own folder, removed whole: any id names it.
-        let job = JobId::generate();
-        let destination = DestinationPath::new(copy.clone());
-        let writing = destination.placing_path(&job);
-        let placing = self.inner.plugins.placer.place(
-            SourcePath::in_folder(&moved.folders.0, source),
-            destination,
-            &job,
-            &PlacementMethod::APART,
-            None,
-        );
-        let Some(placed) = unless_stalled(placing, writing).await else {
-            self.remove_copy(&to_dir, &staging).await;
-            return Err(COPY_STALLED.into());
-        };
-        if let Err(error) = placed {
-            self.remove_copy(&to_dir, &staging).await;
-            let Some(line) = self.disk_fault_line(&moved.to, source, &error).await else {
-                return Err(format!("copying {}: {}", moved.path, error.message));
-            };
-            tracing::warn!(path = %moved.path, media_path = %moved.to, %error, "copying a file");
-            return Err(line);
-        }
-        let (source, checking, path) = (source.to_path_buf(), copy.clone(), moved.path.clone());
-        let checked = tokio::task::spawn_blocking(move || match same_bytes(&source, &checking) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(format!("the copy of {path} differs from it")),
-            Err(error) => Err(format!("checking the copy of {path}: {error}")),
-        })
-        .await
-        .unwrap_or_else(|_| Err("checking the copy panicked".into()));
-        if let Err(reason) = checked {
-            self.remove_copy(&to_dir, &staging).await;
-            return Err(reason);
-        }
-        Ok(copy)
-    }
-
-    async fn remove_copy(&self, to_dir: &Path, staging: &Path) {
-        let (to_dir, staging) = (to_dir.to_path_buf(), staging.to_path_buf());
-        let removed =
-            tokio::task::spawn_blocking(move || confined::remove_dir_all(&to_dir, &staging)).await;
-        if !matches!(removed, Ok(Ok(()))) {
-            tracing::warn!("removing a move's copy folder; the next start removes it");
-        }
-    }
-
-    /// Why the old file of a copy in its place may not go yet: the disk did not confirm the new
-    /// one. None once it has.
-    async fn unconfirmed(&self, moved: &Moved) -> Option<String> {
-        let (from, to) = &moved.folders;
-        let old = from.join(moved.path.as_str());
-        let (root, new) = (to.clone(), to.join(moved.path.as_str()));
-        let error = tokio::task::spawn_blocking(move || guard::confirm(&root, &new))
-            .await
-            .unwrap_or_else(|_| Err(io::Error::other("the check panicked")))
-            .err()?;
-        Some(format!(
-            "{}: not deleted, as the disk did not confirm the new file: {error}",
-            old.display()
-        ))
     }
 
     /// After the copy is confirmed and recorded: deletes the old file if the Guard clears it.
     /// What stays is said, never an error.
-    async fn delete_old(&self, moved: &Moved, copied: Version) -> Result<Option<String>, String> {
-        let moved = moved.clone();
+    async fn delete_old(
+        &self,
+        moved: &Moved,
+        copied: Version,
+        new: Confirmed,
+    ) -> Result<Option<String>, String> {
+        let old = moved.at(&moved.from);
+        let files = self.inner.files.clone();
         self.with_guard(move |c, guard| {
-            Ok(
-                match guard::clear_copied(c, guard, &moved.from, &moved.path, copied)? {
-                    Clearance::Delete(file) => guard::delete(&file)
-                        .err()
-                        .map(|error| format!("{}: {error}", file.path().display())),
-                    Clearance::Keep => None,
-                    Clearance::Refused(reason) => Some(reason),
-                },
-            )
+            let transaction = c.transaction()?;
+            let cleared = match guard::clear_unheld(&transaction, guard, &old, Some(copied))? {
+                Clearance::Delete(cleared) => cleared,
+                Clearance::Gone => return Ok(None),
+                Clearance::Shared(error) | Clearance::Refused(error) => {
+                    return Ok(Some(error.message));
+                }
+            };
+            let going = vec![(cleared, Why::Replaced(vec![new]))];
+            let (_, stayed) =
+                commit_and_delete(&files, transaction, going, vec![()], LISTED_BESIDE)?;
+            Ok(stayed.into_iter().next())
         })
         .await
     }
 
-    /// Removes each folder above the moved file at `from` that is now empty, deepest first.
-    async fn remove_emptied_folders(&self, moved: &Moved) {
-        let moved = moved.clone();
-        let removed = self
-            .with_guard(move |_, guard| {
-                let mut at = moved.path.as_str();
-                while let Some((parent, _)) = at.rsplit_once('/') {
-                    let folder = LibraryPath::new(parent);
-                    match guard::remove_emptied_folder(guard, &moved.from, &folder) {
-                        Ok(()) => {}
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                        Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => break,
-                        Err(error) => {
-                            tracing::warn!(%error, %folder, "removing a moved file's folder");
-                            break;
-                        }
-                    }
-                    at = parent;
+    /// Those of `left` still in their old place. One on a Media path that is not loaded, or whose
+    /// disk does not answer, counts as there.
+    pub(crate) async fn still_left(&self, left: Vec<Left>) -> Result<Vec<Left>, StoreError> {
+        let Some(library) = self.inner.library_config.library() else {
+            return Ok(left);
+        };
+        if left.is_empty() {
+            return Ok(left);
+        }
+        let not_loaded = self.not_loaded(&library).await?;
+        let mut still = Vec::new();
+        for file in left {
+            let media_path = (library.media_path(&file.media_path_id))
+                .filter(|media_path| !not_loaded.contains(&media_path.id));
+            if let Some(media_path) = media_path {
+                let at = media_path.path.join(file.path.as_str());
+                let look = async move { tokio::fs::symlink_metadata(at).await };
+                let found = self.on_disk(&media_path.path, look).await;
+                if matches!(found, Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound)
+                {
+                    continue;
                 }
-                Ok(())
-            })
-            .await;
+            }
+            still.push(file);
+        }
+        Ok(still)
+    }
+
+    /// Removes each folder above the moved file's old place that is now empty.
+    async fn remove_emptied_folders(&self, moved: &Moved) {
+        let (root, file) = (moved.folders.0.clone(), moved.path.clone());
+        let Some((folder, _)) = file.as_str().rsplit_once('/') else {
+            return;
+        };
+        let folder = root.join(folder);
+        let removed = blocking(move || confined::remove_empty_dirs(&root, &folder)).await;
         if let Err(error) = removed {
-            tracing::warn!(%error, "removing a moved file's folders");
+            tracing::error!(%error, "removing a moved file's folders");
         }
     }
 
@@ -735,6 +704,8 @@ impl Engine {
             ));
         };
         let to = &to;
+        // What is left of an earlier copy is not a file in the way.
+        self.remove_placing_leftovers(Some(to)).await;
         let placer = self.inner.plugins.placer.clone();
         let walking = (guard, from.clone(), folder.clone(), to_dir.clone(), seeding);
         let walked = tokio::task::spawn_blocking(move || {
@@ -785,7 +756,8 @@ impl Engine {
                     }),
                 }
                 free_bytes = free;
-                if folder_taken {
+                // A move that runs is filling it.
+                if folder_taken && busy.is_none() {
                     refused.push(MoveRefusal {
                         cause: MoveRefused::Taken,
                         reason: format!("Media path {to} already holds {folder}"),
@@ -961,14 +933,16 @@ fn written(library: &Library, to: &str, task: &TaskRecord, file: &TaskFile) -> u
     }) {
         return file.bytes;
     }
-    // The copy, under its placing name or its own.
-    let staged = to.path.join(move_folder_name(&task.id)).join(path);
-    (staged.parent().and_then(|dir| std::fs::read_dir(dir).ok()))
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok()?.metadata().ok())
-        .filter(std::fs::Metadata::is_file)
-        .map(|metadata| metadata.len())
+    // The copy, under its placing name.
+    let at = to.path.join(path);
+    let (Some(folder), Some(name)) = (at.parent(), at.file_name()) else {
+        return 0;
+    };
+    let placing = format!(".{}.bowerbird-", name.to_string_lossy());
+    (std::fs::read_dir(folder).into_iter().flatten())
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&placing))
+        .filter_map(|entry| Some(entry.metadata().ok()?.len()))
         .sum()
 }
 
@@ -1024,37 +998,58 @@ struct Moved {
     folders: (PathBuf, PathBuf),
 }
 
-/// Where the Task's file is: at the destination as its own, or at `from` as queued. Anything
-/// else at the destination refuses: a move never replaces a file.
+impl Moved {
+    fn at(&self, media_path_id: &MediaPathId) -> FileAt {
+        FileAt {
+            media_path_id: media_path_id.clone(),
+            path: self.path.clone(),
+        }
+    }
+}
+
+/// Where the Task's file is: at the destination as its own, or at `from` as queued. A file at the
+/// destination that the Task did not name refuses: a move replaces only its own.
 fn find(
+    connection: &Connection,
     guard: &Guard,
-    from: &MediaPathId,
+    task_id: &TaskId,
+    title_id: &TitleId,
     to: &MediaPathId,
     file: &TaskFile,
-) -> Result<Found, String> {
+) -> Result<Result<Found, String>, StoreError> {
     let path = &file.path;
-    let destination = guard::path_of(guard, to, path)?;
-    match std::fs::symlink_metadata(&destination) {
-        Ok(found) if file.placed == Some(Identity::from(&found)) => return Ok(Found::Placed),
-        Ok(_) => {
-            return Err(format!(
-                "{}: media path {to} already holds {path}",
-                MoveRefused::Taken
-            ));
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("{path}: {error}")),
+    let at = FileAt {
+        media_path_id: to.clone(),
+        path: path.clone(),
+    };
+    let there = guard::path_of(guard, to, path).ok();
+    let now = there.and_then(|there| Identity::of(&there).ok());
+    if (file.placed.zip(now)).is_some_and(|(placed, now)| placed.on_disk_of(&now) == now) {
+        return Ok(Ok(Found::Placed));
     }
-    let source = guard::path_of(guard, from, path)?;
+    let (judged, owner) = (JudgedFiles::default(), task_id.as_str());
+    let to = match guard::overwrite(connection, guard, &at, title_id, &[], &judged, owner)? {
+        Overwrite::Free => To::New(at),
+        Overwrite::Retire(cleared) => To::Over(cleared),
+        Overwrite::Refused(error) => return Ok(Err(error.message)),
+    };
+    Ok(source_of(guard, file).map(|(source, version)| Found::Ready(source, version, to)))
+}
+
+/// The Task's file at its old place, as queued.
+fn source_of(guard: &Guard, file: &TaskFile) -> Result<(PathBuf, Version), String> {
+    let path = &file.path;
+    let source = guard::path_of(guard, &file.media_path_id, path)?;
     let metadata =
         std::fs::symlink_metadata(&source).map_err(|error| format!("{path}: {error}"))?;
-    if !metadata.is_file() || !file.version().is(&metadata) {
+    let version = Version::from(&metadata);
+    if !metadata.is_file() || !file.is(&version) {
         return Err(format!(
             "{}: {path} changed since it was queued",
             MoveRefused::Changed
         ));
     }
-    Ok(Found::Ready(source))
+    Ok((source, version))
 }
 
 /// Records the file at the destination, and the destination as the Title's pick. The Task
@@ -1069,7 +1064,6 @@ fn record(connection: &mut Connection, moved: &Moved) -> Result<Option<LoggedEve
         &moved.to,
     )?;
     want::pick_media_path(&transaction, &moved.title_id, &moved.to)?;
-    in_flight::forget(&transaction, moved.task_id.as_str())?;
     let mut logged = None;
     if rows > 0 && !media_file::title_has_file_in(&transaction, &moved.title_id, &moved.from)? {
         let folder = moved
@@ -1366,7 +1360,7 @@ fn walk(
 }
 
 /// Whether the folder `dir`, at `folder` of its Media path, is missing or holds nothing but
-/// `placed`: what an earlier part of this move put there.
+/// `placed`, what an earlier part of this move put there.
 fn holds_only(dir: &Path, folder: &LibraryPath, placed: &HashMap<LibraryPath, Identity>) -> bool {
     let mut folders = vec![(dir.to_path_buf(), folder.as_str().to_owned())];
     while let Some((at, relative)) = folders.pop() {
@@ -1396,37 +1390,6 @@ fn holds_only(dir: &Path, folder: &LibraryPath, placed: &HashMap<LibraryPath, Id
     true
 }
 
-/// Whether the two files hold the same bytes, read through.
-fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
-    let (mut a, mut b) = (File::open(a)?, File::open(b)?);
-    if a.metadata()?.len() != b.metadata()?.len() {
-        return Ok(false);
-    }
-    let (mut left, mut right) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
-    loop {
-        let read = read_full(&mut a, &mut left)?;
-        if read != read_full(&mut b, &mut right)? || left[..read] != right[..read] {
-            return Ok(false);
-        }
-        if read == 0 {
-            return Ok(true);
-        }
-    }
-}
-
-fn read_full(file: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
-    let mut filled = 0;
-    while filled < buffer.len() {
-        match file.read(&mut buffer[filled..]) {
-            Ok(0) => break,
-            Ok(read) => filled += read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(filled)
-}
-
 /// How long a copy may write no byte before its move quits.
 const COPY_STALLED_AFTER: Duration = Duration::from_secs(10 * 60);
 
@@ -1436,16 +1399,15 @@ const COPY_CHECK_EVERY: Duration = Duration::from_secs(60);
 /// Why a move quit its copy.
 const COPY_STALLED: &str = "the copy moved no bytes for 10 mins";
 
-/// `placing`, unless `writing` grows by no byte for [`COPY_STALLED_AFTER`]: then None, and
-/// `placing` is dropped. A copy stuck in the kernel cannot be stopped: its blocking thread
-/// writes on into a file whose folder is removed.
+/// `placing`, unless `writing` stays short of `whole` bytes and grows by none for
+/// [`COPY_STALLED_AFTER`]: then None, and `placing` is dropped. A whole one is read back, which
+/// takes as long as the copy. A copy stuck in the kernel cannot be stopped: its blocking thread
+/// removes what it wrote once the disk answers.
 async fn unless_stalled<T>(
     placing: impl Future<Output = T>,
-    writing: Option<PathBuf>,
+    writing: PathBuf,
+    whole: u64,
 ) -> Option<T> {
-    let Some(writing) = writing else {
-        return Some(placing.await);
-    };
     let mut check = tokio::time::interval_at(Instant::now() + COPY_CHECK_EVERY, COPY_CHECK_EVERY);
     let (mut bytes, mut moved_at) = (0, Instant::now());
     tokio::pin!(placing);
@@ -1457,7 +1419,7 @@ async fn unless_stalled<T>(
                 let read = tokio::task::spawn_blocking(move || std::fs::metadata(reading));
                 // A read that hangs, as on a stuck mount, counts as no byte moved.
                 if let Ok(Ok(Ok(metadata))) = tokio::time::timeout(COPY_CHECK_EVERY, read).await
-                    && metadata.len() != bytes
+                    && (metadata.len() != bytes || metadata.len() >= whole)
                 {
                     (bytes, moved_at) = (metadata.len(), Instant::now());
                 } else if moved_at.elapsed() >= COPY_STALLED_AFTER {
@@ -1483,6 +1445,61 @@ pub(crate) fn moving(connection: &Connection, title_id: &TitleId) -> Result<bool
         )
         .optional()?
         .is_some())
+}
+
+/// A file a move left in its old place.
+#[derive(Debug, Clone)]
+pub(crate) struct Left {
+    media_path_id: MediaPathId,
+    path: LibraryPath,
+    /// Names the file.
+    pub why: String,
+    /// Its copy is in the new place; else it did not move.
+    pub moved: bool,
+}
+
+/// Each file the Title's moves left in its old place. Whether it is still there is for
+/// [`Engine::still_left`].
+pub(crate) fn left_behind(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<Left>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT id, body FROM task WHERE json_extract(body, '$.change.title_id') = ?1 AND {}
+         ORDER BY id",
+        handled(2)
+    ))?;
+    let rows = statement.query_map(params![title_id.as_str(), file_move()], task::pair)?;
+    let mut last = BTreeMap::new();
+    for task in task::decoded(rows)? {
+        let Some(file) = task.file else { continue };
+        let moved = match task.state {
+            TaskState::Failed => Some(false),
+            TaskState::Done => Some(true),
+            _ => None,
+        };
+        last.insert((file.media_path_id, file.path), moved.zip(task.reason));
+    }
+    let mut left = Vec::new();
+    for ((media_path_id, path), why) in last {
+        let Some((moved, why)) = why else { continue };
+        // Moved back since: the Title's own file.
+        if moved && media_file::titles_at(connection, &media_path_id, &path)?.contains(title_id) {
+            continue;
+        }
+        let why = if why.contains(path.as_str()) {
+            why
+        } else {
+            format!("{path}: {why}")
+        };
+        left.push(Left {
+            media_path_id,
+            path,
+            why,
+            moved,
+        });
+    }
+    Ok(left)
 }
 
 fn file_move() -> String {
@@ -1702,9 +1719,11 @@ mod tests {
             self.dir.path().join(relative)
         }
 
-        /// What is about to be renamed into place, stored as the Task does before the rename.
+        /// What is about to be renamed into place, stored as the Task does before the rename. The
+        /// start gives its disk another device number.
         async fn placing(&self, relative: &str) {
-            let identity = Identity::of(&self.path(relative)).unwrap();
+            let other = Identity::of(Path::new("/dev")).unwrap();
+            let identity = (Identity::of(&self.path(relative)).unwrap()).on_disk_of(&other);
             let id = self.task.id.clone();
             (self.store.call(move |c| task::set_placed(c, &id, identity)))
                 .await
@@ -1713,6 +1732,9 @@ mod tests {
 
         /// A start's answer: the Task's state, and where the Title's live files are recorded.
         async fn started(&self) -> (String, Vec<String>) {
+            // A start has no earlier look at the disk.
+            let looks = self.engine.inner.library_config.looks();
+            looks.age(bowerbird_library::STANDS * 2);
             self.engine.requeue_cut_short_tasks().await;
             self.engine.run_tasks().await;
             let listed = (self.engine)
@@ -1731,6 +1753,19 @@ mod tests {
                 .await
                 .unwrap();
             (listed.page.items[0].state.to_string(), files)
+        }
+    }
+
+    /// A whole copy is read back, and its bytes do not grow meanwhile.
+    #[tokio::test(start_paused = true)]
+    async fn only_a_copy_that_is_not_whole_stalls() {
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("copy");
+        std::fs::write(&copy, b"film").unwrap();
+        for (whole, ends) in [(4, true), (5, false)] {
+            let placing = tokio::time::sleep(COPY_STALLED_AFTER * 3);
+            let placed = unless_stalled(placing, copy.clone(), whole).await;
+            assert_eq!(placed.is_some(), ends, "{whole}");
         }
     }
 
@@ -1790,7 +1825,7 @@ mod tests {
             if rewritten {
                 std::fs::write(&old, b"new film").unwrap();
                 let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
-                (File::options().write(true).open(&old).unwrap())
+                (std::fs::File::options().write(true).open(&old).unwrap())
                     .set_modified(later)
                     .unwrap();
             }
@@ -1806,31 +1841,5 @@ mod tests {
                 assert!(!folder.exists(), "{case}");
             }
         }
-    }
-
-    /// The power went before the disk confirmed the copy's new name, so the copy is back in its
-    /// move's folder. `archive` holds nothing else, and nothing is recorded there yet.
-    #[tokio::test]
-    async fn a_start_after_the_rename_of_a_copy_was_lost_copies_it_again() {
-        let crashed = crashed(MoveMethod::Copy).await;
-        let staging = format!("archive/{}", move_folder_name(&crashed.task.id));
-        std::fs::create_dir_all(crashed.path(&format!("{staging}/{FOLDER}"))).unwrap();
-        std::fs::copy(
-            crashed.path(&format!("films/{FILM}")),
-            crashed.path(&format!("{staging}/{FILM}")),
-        )
-        .unwrap();
-        crashed.placing(&format!("{staging}/{FILM}")).await;
-
-        crashed.engine.remove_unpack_folders(None).await;
-        assert!(!crashed.path(&staging).exists());
-        let (state, files) = crashed.started().await;
-        assert_eq!(state, "done");
-        assert_eq!(files, [format!("archive:{FILM}")]);
-        assert!(!crashed.path(&format!("films/{FOLDER}")).exists());
-        assert_eq!(
-            std::fs::read(crashed.path(&format!("archive/{FILM}"))).unwrap(),
-            b"the film"
-        );
     }
 }
