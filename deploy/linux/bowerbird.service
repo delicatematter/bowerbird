@@ -1,5 +1,5 @@
-# Bowerbird as a systemd service. The deb and rpm packages install it. The archive has it with
-# /usr/local/bin, for /etc/systemd/system/. Media folders go in a drop-in: `systemctl edit bowerbird` (README.md, Install).
+# Bowerbird as a systemd service. The deb and rpm packages install it, and the archive has
+# it for /etc/systemd/system/. Media folders go in a drop-in: `systemctl edit bowerbird` (README.md, Install).
 #   /var/lib/bowerbird/config   the database, the settings, and passwords and API keys, encrypted
 #   /var/lib/bowerbird/key      the key that opens the secrets
 #   /var/cache/bowerbird        copies of answers from other services
@@ -14,7 +14,8 @@ After=network-online.target remote-fs.target
 [Service]
 # `systemctl start` then fails if the program did not start.
 Type=exec
-ExecStart=/usr/bin/bowerbird --listen 0.0.0.0:7979 \
+# No folder: the packages put it in /usr/bin and the archive's steps in /usr/local/bin. systemd looks in both.
+ExecStart=bowerbird --listen 0.0.0.0:7979 \
   --config-folder /var/lib/bowerbird/config \
   --key-folder /var/lib/bowerbird/key \
   --cache-folder /var/cache/bowerbird

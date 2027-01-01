@@ -9,10 +9,8 @@ output=$(cd "$4" && pwd)
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# The archive's steps put the binary where no package does.
-sed 's#^ExecStart=/usr/bin/#ExecStart=/usr/local/bin/#' deploy/linux/bowerbird.service >"$work/bowerbird.service"
 tar --owner=0 --group=0 --numeric-owner -czf "$output/bowerbird-linux-$arch.tgz" \
-  -C "$built" bowerbird THIRD-PARTY-NOTICES -C "$work" bowerbird.service
+  -C "$built" bowerbird THIRD-PARTY-NOTICES -C "$PWD/deploy/linux" bowerbird.service
 
 # The public key, where the README's apt and dnf steps put it: an update brings the renewed one.
 mkdir "$work/deb" "$work/rpm"

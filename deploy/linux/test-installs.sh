@@ -206,6 +206,16 @@ nsenter -t $(pid) -m -S 1000 -G 1000 ln $2/one $1/one
 [ $2/one -ef $1/one ]
 END
 }
+# The drop-in's lines for another address, with their # taken off.
+listens() {
+  on <<'END' && answers && on <<<'! curl -fsS -m 5 -o /dev/null "$(cat /tmp/outside)"'
+echo "http://$(getent hosts "$HOSTNAME" | cut -d ' ' -f 1):7979/" >/tmp/outside
+curl -fsS -o /dev/null "$(cat /tmp/outside)"
+sed -i 's/^# \(ExecStart=\)/\1/; s/^#   --/  --/' /etc/systemd/system/bowerbird.service.d/override.conf
+systemctl daemon-reload
+systemctl restart bowerbird
+END
+}
 updates() {
   local before
   before=$(pid)
@@ -235,6 +245,7 @@ run() {
   check "films: write and hardlink" hardlinks /mnt/films /mnt/downloads/films || true
   check "shows: write and hardlink" hardlinks /mnt/shows /mnt/downloads/shows || true
   check "a folder not named is refused" places /srv/films /mnt/downloads/films '.found.read_only == true or .error != null' || true
+  check "another listen address" listens || true
   if [ "$mode" = local ]; then
     check "update, with a restart" updates || true
     check "the page answers after it" answers || true

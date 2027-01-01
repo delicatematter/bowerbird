@@ -137,8 +137,8 @@
           <code>1000:1000</code> to that user's ids, which <code>id</code> prints, here and in <code>user:</code> or
           <code>--user</code> below.
         </p>
-        <pre tabindex="0"><code>mkdir state secrets cache key
-sudo chown -R 1000:1000 state secrets cache key
+        <pre tabindex="0"><code>mkdir config cache key
+sudo chown -R 1000:1000 config cache key
 </code></pre>
         <p>
           Bowerbird needs every library folder and every download folder, where qBittorrent, Transmission, Deluge or rTorrent saves. In
@@ -278,7 +278,7 @@ BindPaths=/mnt
 # Only to change where it listens: the unit's ExecStart, with another address. On a server on
 # the internet, 127.0.0.1:7979 with an SSH tunnel, Tailscale or Cloudflare Tunnel.
 # ExecStart=
-# ExecStart=/usr/bin/bowerbird --listen 127.0.0.1:7979 \
+# ExecStart=bowerbird --listen 127.0.0.1:7979 \
 #   --config-folder /var/lib/bowerbird/config \
 #   --key-folder /var/lib/bowerbird/key \
 #   --cache-folder /var/cache/bowerbird
@@ -308,7 +308,7 @@ BindPaths=/mnt
       <p>
         qBittorrent, Transmission (4.0 or later), Deluge (2.0 or later, with its Label plugin on) or rTorrent (0.9.8
         or later, with a web server for its XML-RPC) must already run beside Bowerbird. Bowerbird must be able to
-        write every folder you give it: its own four, each media path and each download folder. The simplest is one
+        write every folder you give it: its own three, each media path and each download folder. The simplest is one
         user that owns your media and runs the client too.
       </p>
       <p>Then open <code>http://&lt;machine&gt;:7979</code>, create your account and walk through setup.</p>
