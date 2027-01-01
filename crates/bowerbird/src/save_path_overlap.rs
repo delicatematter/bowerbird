@@ -85,7 +85,7 @@ fn download_folder_refusals(
     for of in &next.media_paths {
         let key = || format!("media_paths.{}.download_folder", of.id);
         let Some(folder) = of.own_download_folder() else {
-            // Of two an older build saved without, each is given one in a save of its own.
+            // Of two written by hand without, each is given one in a save of its own.
             if edited(of) {
                 refuse(key(), "required".to_owned());
             }
@@ -258,7 +258,7 @@ mod tests {
         std::fs::write(base.join("state/settings.yaml"), text).expect("settings.yaml");
     }
 
-    /// A Library an older build saved, or a person wrote by hand.
+    /// A Library a person wrote by hand.
     fn library_file(base: &Path, media_paths: &Value) {
         let config = folder(base, "state/config/library");
         // JSON is YAML.
@@ -480,7 +480,7 @@ mod tests {
     }
 
     /// No save takes a new or edited Media path without a download folder, a client set or not. Of
-    /// two an older build saved without, each is given one, and either removed, on its own.
+    /// two written by hand without, each is given one, and either removed, on its own.
     #[tokio::test]
     async fn a_media_path_saves_only_with_a_download_folder() {
         let dir = tempfile::tempdir().expect("temp dir");

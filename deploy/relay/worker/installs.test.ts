@@ -108,27 +108,6 @@ test("only versions in shape count, and past the cap the rest are other", () => 
   assert.equal(versions["1.0.0"], 2, "a version already counted goes on");
 });
 
-test("an older Worker's days keep their counts, today goes on, and its ids are gone", () => {
-  const { db, sql, rows, stored } = memory();
-  db.exec(`CREATE TABLE seen (day TEXT, id TEXT, version TEXT);
-    CREATE TABLE days (day TEXT PRIMARY KEY, installs INTEGER);
-    CREATE TABLE versions (day TEXT, version TEXT, installs INTEGER);
-    INSERT INTO days VALUES ('2026-12-16', 7);
-    INSERT INTO versions VALUES ('2026-12-16', '1.0.0', 7);
-    INSERT INTO seen VALUES ('2026-12-17', '${ONE}', '1.0.0'), ('2026-12-17', '${ONE}', '1.1.0'), ('2026-12-18', '${ONE}', '1.1.0')`);
-  const installs = new Installs(sql, DAY_TWO);
-  installs.count(from(ONE, "1.1.0"), DAY_TWO);
-  installs.count(from(TWO, "1.1.0"), DAY_TWO);
-  quiet();
-  assert.deepEqual(rows(), [
-    { day: "2026-12-16", total: 7, versions: { "1.0.0": 7 }, counting: false },
-    { day: "2026-12-17", total: 1, versions: { "1.0.0": 1, "1.1.0": 1 }, counting: false },
-    { day: "2026-12-18", total: 2, versions: { "1.1.0": 2 }, counting: true },
-  ]);
-  assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name), ["installs"]);
-  assert.ok(!stored().includes(ONE));
-});
-
 test("the container gets the version and never the install's id", () => {
   const request = new Request("https://relay.example/film/tmdb/1", { headers: from(ONE, "1.0.0") });
 

@@ -627,7 +627,7 @@ fn values_in_group(
 const OTHER: &str = "*";
 
 /// The Field `name` holds its value under. A switch, a list or a group is never a value of
-/// [`OTHER`]'s: an older build's key, so it is unknown.
+/// [`OTHER`]'s, so its key is unknown.
 fn field_of<'a>(fields: &'a [Field], own: &str, name: &str, value: &Value) -> Option<&'a Field> {
     let at = |name: &str| fields.iter().find(|field| field.key == join(own, name));
     at(name).filter(|_| name != OTHER).or_else(|| {

@@ -1,6 +1,6 @@
 # Kept-state fixture
 
-`store.sql` (a `sqlite3 .dump` of `bowerbird.db`), `state/`, `secrets/` and `key/` are what 9e687df6 (where the store is frozen) wrote, with made-up data. `tests/kept_state.rs` checks the fixture holds a row of every table, then starts the current binary on a copy and reads every row back through the operations pages use.
+`store.sql` (a `sqlite3 .dump` of `bowerbird.db`), `state/` and `secrets/` are what 9e687df6 (where the store is frozen) wrote, with made-up data. `tests/kept_state.rs` checks the fixture holds a row of every table, then starts the current binary on a copy and reads every row back through the operations pages use.
 
 A failing `kept_state` test means the reader is wrong, not the fixture: fix it by the reader rules ([rust.md](../../../../../docs/conventions/rust.md#stored-records)). When stored records may be reset: [store.md](../../../../../docs/architecture/store.md).
 
@@ -9,7 +9,7 @@ The folders and the store were made in two parts, both 9e687df6's own code. 4d7c
 - Its binary, driven through its operations: one user and a second, three media paths (`standup` is never made), titles adopted from empty files, a want, tags, an ignore, every config kind, secrets, a retimed schedule and one saved setting. Every url is `127.0.0.1`, where nothing answers.
 - Its crates' own writes, so serde wrote each row as that build does, for what no operation writes without a download client or a site that answers: jobs with their steps, refusal, collected releases and placing file, a seen release, a sign-in hold, a refused scan, tokens, and the event kinds left.
 
-`key/` is a throwaway key made then. Its secrets are sealed with age, which a later build does not read: `kept_state.rs` seals them again as a move by hand would ([secrets.md](../../../../../docs/architecture/secrets.md#secrets-sealed-with-age)). No session signing key: `serve` makes a new one and the user signs in again.
+No file in `secrets/` opens: `kept_state.rs` makes a key and seals its own. No session signing key: `serve` makes a new one and the user signs in again.
 
 ## Add a row
 

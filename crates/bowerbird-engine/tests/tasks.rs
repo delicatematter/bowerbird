@@ -739,17 +739,20 @@ async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_
     );
 }
 
-/// `task_add` takes only a kind with a handler: an old word is never read as a new one. A
+/// `task_add` takes only a kind with a handler. A
 /// file with a queued or running Task gets no second one: not from a second move in the same
 /// list, nor from a later list. Once it ended, a move of it queues again.
 #[tokio::test]
 async fn task_add_takes_no_unknown_kind_and_no_second_move_of_a_waiting_file() {
     let lib = lib(Arc::new(FilePlacer));
     let film = lib.film("Birch Lane").await;
-    let old =
-        json!({"changes": [{"kind": "move", "title_id": film.id, "media_path_id": "archive"}]});
-    assert!(lib.try_call("task_add", old).await.is_err(), "old word");
-    assert_eq!(lib.tasks().await, [], "old word");
+    let unknown =
+        json!({"changes": [{"kind": "file", "title_id": film.id, "media_path_id": "archive"}]});
+    assert!(
+        lib.try_call("task_add", unknown).await.is_err(),
+        "no handler"
+    );
+    assert_eq!(lib.tasks().await, [], "no handler");
 
     let to = |media_path: &str| json!({"kind": "file.move", "title_id": film.id, "media_path_id": media_path});
     let added = lib.add(json!([to("archive"), to("archive")])).await;

@@ -362,8 +362,7 @@ struct ProbeFailure {
 /// [`FolderCheck::error`] where there is none.
 const NO_FOLDER: &str = "no folder there";
 
-/// Why a Title's download waits: only a Library an older build saved, or a hand-written one, has
-/// such a Media path.
+/// Why a Title's download waits: only a hand-written Library has such a Media path.
 const NO_DOWNLOAD_FOLDER: &str = "The media path has no download folder";
 
 /// What [`Engine::check_folder`] found at a path.

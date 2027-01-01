@@ -156,7 +156,7 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 **Because:** any JOSE library checks it, and a receiver holds no secret. `iat` and `url` are signed, so a request cannot be sent again later or to another receiver.
 
 ### One key for the install, and Rotate replaces it at once
-**Chose:** the secret `webhook.signing_key`, made at a start that finds none, or one on P-256 from an older build. `webhook_key_rotate` writes a new one, and no old one is kept.
+**Chose:** the secret `webhook.signing_key`, made at a start that finds none. `webhook_key_rotate` writes a new one, and no old one is kept.
 **Over:** a key for each automation; two keys for a while.
 **Because:** people rotate a key that leaked, and it must not sign then.
 **Revisit if:** a receiver cannot take a new key without a gap.

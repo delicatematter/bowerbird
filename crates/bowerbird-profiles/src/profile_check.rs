@@ -286,7 +286,7 @@ mod tests {
         check.call(context, input).await.unwrap().level
     }
 
-    /// The running time is a Span, to the nearest minute; the old key is refused.
+    /// The running time is a Span, to the nearest minute.
     #[tokio::test]
     async fn a_running_time_is_a_span() {
         let context = CallContext {

@@ -1,7 +1,7 @@
 //! Each Download is saved in a folder of its own, `<download folder>/<info hash>`: two torrents
 //! that name the same file then never write one. The hash is the v1 one, or the v2 one cut to 40
-//! characters for a torrent with no other. One added by an older build stays where it is: the
-//! client says where that is.
+//! characters for a torrent with no other. One saved elsewhere stays there: the client says where
+//! that is.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

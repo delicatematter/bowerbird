@@ -110,8 +110,8 @@ impl MediaPath {
     /// A `path` its empty field shows, and its refusal names.
     pub const EXAMPLE: &'static str = "/media/films";
 
-    /// Its `download_folder`; `None` when empty, as an older build or a person by hand may have
-    /// written it: no save takes one without.
+    /// Its `download_folder`; `None` when empty, as a person may have written it by hand: no save
+    /// takes one without.
     pub fn own_download_folder(&self) -> Option<&Path> {
         (self.download_folder.as_deref()).filter(|folder| !folder.as_os_str().is_empty())
     }

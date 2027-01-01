@@ -136,17 +136,3 @@ A token also gives a tracker's secrets again when its save lets the tracker reac
 **Over:** refusing only query parameters whose names look secret; dropping the setting and starting without it.
 **Because:** a site names its key as it likes, and no address Bowerbird is given needs a query. A dropped setting would start Bowerbird without a download client or sign-in, and only the log would say so.
 **Revisit if:** a service's address needs a query. That field then says why and checks its own.
-
-## Secrets sealed with age
-
-An install from before `.sealed` files holds `<key>/key.txt` and `<secrets>/<name>.age`. Bowerbird does not read them: the start logs one warning with their count and leaves those secrets unset. Move each with the `age` tool. The value never touches a disk or a terminal:
-
-```sh
-for file in /secrets/*.age; do
-  name=$(basename "$file" .age)
-  age -d -i /key/key.txt "$file" | bowerbird secret set "$name" && rm "$file"
-done
-rm /key/key.txt
-```
-
-With a container, run `age` on the host and pipe into `docker exec -i <container> /bowerbird secret set "$name"`. Run `bowerbird secret` as the user that `serve` runs as, because its files are mode 600.

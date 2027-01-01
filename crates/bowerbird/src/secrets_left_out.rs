@@ -20,8 +20,7 @@ pub(crate) struct SecretsLeftOut {
 }
 
 impl SecretsLeftOut {
-    /// Raises one for each found and closes each no longer found, one an older build raised
-    /// for a file's key included.
+    /// Raises one for each found and closes every other.
     async fn check(&self) -> anyhow::Result<()> {
         let running = self.saved.running();
         let found: BTreeSet<String> = (running.secrets_in_environment.keys())

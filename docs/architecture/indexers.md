@@ -79,7 +79,7 @@ An adapter only converts. It turns a question into a site request, and a site re
 - A changed one in a later version is not written over the old. `differs_from_shipped` says that they differ, and Restore default puts the shipped one back.
 
 **Over:** read-only definitions that the binary keeps beside config; a copy that names its source and its hash; an update on upgrade of each one never edited.
-**Because:** built in means only that setup added it. An older install gets the ones it lacks by the same rule, so its trackers keep running. An update by itself would change how a tracker reads its site, with no save to show for it.
+**Because:** built in means only that setup added it. An update by itself would change how a tracker reads its site, with no save to show for it.
 **Revisit if:** sites change so often that people miss a fixed adapter. Then say so on its row.
 
 ### Agents add adapters through operations alone

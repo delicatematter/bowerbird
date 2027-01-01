@@ -110,9 +110,7 @@ test("in shadow the header shows Compare and not Activity; in active the reverse
 test("a count filters the rows, All clears it, and the address reads back the same", () => {
   const read = (address: string) => filterOf(new URL(address, "http://x").searchParams);
   assert.deepEqual(read("/compare?outcome=differed"), { outcome: "differed" });
-  assert.deepEqual(read("/compare?outcome=missed"), { outcome: null }, "no old word");
-  assert.equal(addressOf(read("/compare?differs=their_nothing")), "/compare", "an old differs filter shows All");
-  assert.equal(addressOf(read("/compare?since=2026-12-07")), "/compare", "an old Since date too");
+  assert.deepEqual(read("/compare?outcome=other"), { outcome: null }, "no outcome of that name");
   for (const address of ["/compare", "/compare?outcome=matched"]) {
     assert.equal(addressOf(read(address)), address);
   }

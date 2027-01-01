@@ -69,9 +69,8 @@ pull_request() {
 
 files() {
   local found code=0
-  # The first is a made-up key; the second spells its samples.
-  found=$(git grep -alE -e "$secret" -- . \
-    ':!crates/bowerbird/tests/fixtures/kept_state/key/key.txt' ':!.github/leak-check-test.sh') || code=$?
+  # It spells its samples.
+  found=$(git grep -alE -e "$secret" -- . ':!.github/leak-check-test.sh') || code=$?
   [ "$code" -le 1 ] || exit "$code"
   [ -z "$found" ] || { failed=1; sed 's/$/ holds a secret/' <<<"$found" >&2; }
 }

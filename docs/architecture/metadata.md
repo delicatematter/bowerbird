@@ -192,7 +192,7 @@ Query parameters go to the relay sorted by name, because its edge caches by the 
 **Revisit if:** a long show's answer grows too large for one request, or a page needs another field in a search row.
 
 ### The model types live in the crate the relay links
-**Chose:** `bowerbird_upstream::metadata_types` holds `TitleMetadata`, `Kind`, `ExternalIds`, `Language`, the name helpers and `text_enum!`. `bowerbird-core` re-exports each at its old path. `bowerbird-upstream` never depends on core. `JsonSchema` sits behind its `schemars` feature.
+**Chose:** `bowerbird_upstream::metadata_types` holds `TitleMetadata`, `Kind`, `ExternalIds`, `Language`, the name helpers and `text_enum!`. `bowerbird-core` re-exports each. `bowerbird-upstream` never depends on core. `JsonSchema` sits behind its `schemars` feature.
 **Over:** a core feature that drops its runtime half; a copy of the types in the relay.
 **Because:** the relay links 20 crates this way instead of 95. Core's runtime parts run through most of its modules, so a feature would gate half the crate.
 **Revisit if:** the mapping needs a type that holds an internal id, a tag or anything else of core's.

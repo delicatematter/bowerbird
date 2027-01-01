@@ -2271,21 +2271,6 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
     }
 }
 
-/// The old kind is gone, with no alias.
-#[tokio::test]
-async fn the_old_indexer_kind_is_unknown() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let app = start(dir.path());
-    let (mut old, _) = form_tracker();
-    old["kind"] = json!("indexer");
-    let answer = call(&app, "settings_save", json!({"config": [old]})).await;
-    let message = answer["errors"][0]["message"].as_str().unwrap_or_default();
-    assert!(
-        message.starts_with("unknown config kind indexer;"),
-        "{answer}"
-    );
-}
-
 /// A key names no unit; a length of time is a Span, a size per hour a Rate,
 /// a share a Percent and a count per time a Frequency.
 #[tokio::test]

@@ -90,8 +90,8 @@ impl RateLimit {
         }
     }
 
-    /// Refuses a count of 0, which would act as 1, at its key under `key`. A limit an older
-    /// build saved with one stays.
+    /// Refuses a count of 0, which would act as 1, at its key under `key`. An unchanged
+    /// limit is not checked.
     pub fn check_saved(key: &str, limit: Option<Self>, was: Option<Self>) -> Vec<ValidationError> {
         let Some(limit) = limit.filter(|_| limit != was) else {
             return Vec::new();

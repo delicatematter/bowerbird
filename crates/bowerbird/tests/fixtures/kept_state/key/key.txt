@@ -1,3 +1,0 @@
-# Bowerbird's key: it opens every Secret.
-# public key: age1smkwp74g03sv5m4gfzm5y3zns2fuuwnw7r6xnn0rcjgqnq2md5wq4zjlpk
-AGE-SECRET-KEY-1M8WXDFDJHUA9RRQF94G483JVD30TE02HAZ3HR4XYK3QFRMMT2PLQ2P2EXY

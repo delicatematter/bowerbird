@@ -240,9 +240,10 @@ fn hand_edited(dir: &Path) {
 /// The fixture's folders and store, as the older build left them.
 fn old_names_copy() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    for folder in ["state", "secrets", "key"] {
+    for folder in ["state", "secrets"] {
         copy(&fixture().join(folder), &dir.path().join(folder));
     }
+    std::fs::create_dir(dir.path().join("key")).unwrap();
     let dump = std::fs::read_to_string(fixture().join("store.sql")).unwrap();
     let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
     db.execute_batch(&moved_library(dir.path(), &dump)).unwrap();
@@ -297,8 +298,8 @@ fn lay_out(dir: &Path, db: &rusqlite::Connection) {
     }
 }
 
-/// The fixture's Secrets are sealed with age, which this build does not read: a person
-/// moves them by hand (secrets.md), under the names their Config holds after its first start.
+/// The fixture holds no Secret that opens: seals one for each name its Config holds after its
+/// first start.
 fn seal_moved_secrets(dir: &Path) {
     let secrets = bowerbird_secrets::Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
     for name in [

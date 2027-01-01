@@ -334,7 +334,7 @@ impl AuthSettings {
         (self.allowed_emails.iter()).filter_map(|email| email.parse().ok())
     }
 
-    /// A public one, stored by an older build, lets nobody in.
+    /// A public one, written by hand, lets nobody in.
     fn domains(&self) -> impl Iterator<Item = String> {
         (self.allowed_domains.iter())
             .map(|domain| compared(domain))

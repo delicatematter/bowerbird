@@ -74,8 +74,6 @@ def read_webhook(signature: str, body: bytes) -> dict:
 
 Rotate in Settings > Advanced makes a new key. Bowerbird signs with it from then on, and the old one is gone. Give each receiver the new public key. The protected header's `kid` names the key: the RFC 7638 thumbprint of its JWK, which is the `kid` in the JWK you download.
 
-Older builds signed with ES256, on P-256. At its first start after the update, Bowerbird replaces such a key with one on P-384, as Rotate would. Give each receiver the new public key, and have it accept `ES384`.
-
 ## What to answer
 
 Answer with a 2xx status within 10 seconds. Anything else counts as failed, a redirect too. The automation then shows Failed, and a warning says why. Bowerbird sends the same webhook again after 5 minutes, then after 10, and so on up to an hour apart, until your receiver takes it or the next try would come an hour or more after the first. Then it is given up and never sent again. With that hour it is tried five times, the last about 50 minutes after the first. To give a receiver longer, raise `webhook.max_retry_duration` in Settings > Advanced.
