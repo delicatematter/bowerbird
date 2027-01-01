@@ -1307,6 +1307,56 @@ async fn a_torrent_with_a_program_or_no_video_is_never_added() {
     }
 }
 
+/// A Release refused before reads so in Choose and in `release_explain` given the Title, with
+/// one reason: refused for a fault, which no pick takes, or blocked as its download was
+/// canceled, which one does.
+#[tokio::test]
+async fn a_refused_release_reads_refused_in_every_reader() {
+    for of in BOTH {
+        for fault in [true, false] {
+            let offered = offered(of, World::new(), None).await;
+            let [first, second] = offered.names;
+            if fault {
+                let torrent = torrent_of_files("Brasswick", &[("a.exe", b"a")], 16_384);
+                let torrent = (first.to_owned(), torrent);
+                offered.feed.torrents.lock().unwrap().extend([torrent]);
+            }
+            offered.round().await;
+            let title = json!({ "title_id": offered.title_id });
+            if !fault {
+                offered.cancel_download(user().caller).await.unwrap();
+                offered.round().await;
+            }
+            let mut list = title.clone();
+            if matches!(of, Of::Episode) {
+                list["season"] = json!(1);
+            }
+            let list = offered.call("title_list_releases", list).await;
+            let listed = (list["releases"].as_array().unwrap().iter())
+                .find(|row| row["name"] == first)
+                .unwrap_or_else(|| panic!("{of:?}: not listed: {list:#}"));
+            assert_eq!(listed["pickable"], !fault, "{of:?}: {listed:#}");
+
+            let mut input = title;
+            input["profile_id"] = json!("up");
+            input["releases"] = json!([{ "name": first }, { "name": second }]);
+            let explained = offered.call("release_explain", input).await;
+            let [best, refused] = [0, 1].map(|at| &explained["releases"][at]);
+            assert_eq!(
+                (&best["name"], &best["verdict"]),
+                (&json!(second), &json!("accept")),
+                "{of:?}: {explained:#}"
+            );
+            assert_eq!(refused["verdict"], "reject", "{of:?}: {refused:#}");
+            assert_eq!(
+                refused["rules"][0],
+                json!({"rule": "refused", "verdict": "reject", "reason": listed["reason"]}),
+                "{of:?}"
+            );
+        }
+    }
+}
+
 /// A magnet's files are known only once its Download runs: refused then, and removed at once.
 /// Files that may be a release's are asked for no more.
 #[tokio::test]

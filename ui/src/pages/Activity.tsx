@@ -30,7 +30,7 @@ import { eventList } from "../event-list";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
 import { TrackerName, useNames, useTrackerList } from "../tracker-names";
-import { ColumnTable, type Columns } from "../columns";
+import { ColumnTable, type Columns, WHEN_WIDTH } from "../columns";
 import { TableRow } from "../table-row";
 import { openTasks, Tasks, useTaskRun } from "../task-bar";
 import { useItemName } from "./Automations";
@@ -561,7 +561,7 @@ function jobPhrase(job: JobSummary, tracker: (id: string) => string): string {
 }
 
 /** One look for every Job: a row, its story under it once opened. */
-const JOB_COLUMNS: Columns = { name: "jobs", widths: ["130px", "36%", null, "150px"] };
+const JOB_COLUMNS: Columns = { name: "jobs", widths: ["130px", "34%", null, WHEN_WIDTH] };
 
 function Jobs({ jobs }: { jobs: JobSummary[] }) {
   return (

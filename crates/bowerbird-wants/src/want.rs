@@ -922,6 +922,8 @@ pub struct PickCheck {
     /// The rules', taken off.
     pub tags_removed: Vec<Tag>,
     pub name: String,
+    /// What the Want will then want; none for one that stays as it is.
+    pub scope: Option<Scope>,
     /// A person's pick takes what an agent's may not (BEHAVIORS.md 4.8).
     pub by_person: bool,
 }

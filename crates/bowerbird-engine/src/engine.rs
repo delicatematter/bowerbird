@@ -2425,7 +2425,7 @@ impl Engine {
     }
 
     /// When each Title's next search starts at `now`, Unix seconds: the sooner of the due
-    /// search, paced as `search_due` paces it, and its first in the staggered search. None for a
+    /// search, paced as `search_due` paces it, and its first in the queue. None for a
     /// Title no Job may start for, or with no search to come: its Feeds bring it. A Title whose every Tracker waits for its limits starts when the
     /// first takes a search again; those are the second answer.
     async fn search_starts(
@@ -2459,11 +2459,8 @@ impl Engine {
             sooner(title_id, at);
         }
         let kinds = self.kinds();
-        let staggered = self
-            .inner
-            .store
-            .read(move |c| task::missing_starts(c, &kinds));
-        for (title_id, at) in staggered.await? {
+        let queued = (self.inner.store).read(move |c| task::search_starts(c, &kinds));
+        for (title_id, at) in queued.await? {
             sooner(title_id, at.max(now));
         }
         let held = (spent.iter())
@@ -3006,13 +3003,25 @@ impl Engine {
             .collect()
     }
 
+    /// The Trackers whose last call, under [`RETRY_SECONDS`] ago, got no answer.
+    async fn silent_trackers(&self) -> Result<BTreeMap<IndexerId, SearchWait>, StoreError> {
+        let now = self.now();
+        let feeds = self.inner.store.read(|c| feed::all(c)).await?;
+        Ok((feeds.into_iter())
+            .filter_map(|feed| Some((feed.indexer_id, asked_again(feed.unanswered_at?))))
+            .filter(|(_, wait)| wait.until > now)
+            .collect())
+    }
+
     /// Until when each of the queued `title.search` Tasks waits, by its Title and what it owes;
-    /// none for one with a Tracker to ask now.
+    /// none for one with a Tracker to ask now. A Tracker that gave no answer holds back only the
+    /// searches that name it: one of every Tracker asks it at once.
     pub(crate) async fn search_waits(
         &self,
         tasks: &[(TitleId, Vec<OwedSearch>)],
     ) -> Result<Vec<Option<SearchWait>>, StoreError> {
-        let waits = self.tracker_waits().await;
+        let mut waits = self.silent_trackers().await?;
+        waits.extend(self.tracker_waits().await);
         if waits.is_empty() {
             return Ok(vec![None; tasks.len()]);
         }
@@ -3447,6 +3456,11 @@ impl Engine {
                     }
                     if let Some(job_id) = &search.job_id {
                         job::answered_later(&transaction, job_id, &answered)?;
+                        let trackers = &search.trackers;
+                        // With none named, the Job started below asks them all.
+                        if !trackers.is_empty() && trackers.iter().all(|id| answered.contains(id)) {
+                            job::answered_at_last(&transaction, job_id, &title, &part_ids)?;
+                        }
                     }
                     if let Some(again) = found.again {
                         task::owe(&transaction, &kinds, &title, vec![again.search], again.wait)?;
@@ -3474,7 +3488,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Asks the Trackers whose limits held back `search` for its Parts.
+    /// Asks the Trackers still to ask of `search` for its Parts.
     async fn ask_owed(
         &self,
         title_id: &TitleId,
@@ -3508,13 +3522,13 @@ impl Engine {
                 Asker::Owed(&trackers),
             )
             .await;
-        let again = (gathered.held.values().min_by_key(|wait| wait.until)).map(|wait| Owed {
+        let again = gathered.to_ask_again().map(|(trackers, wait)| Owed {
             search: OwedSearch {
-                trackers: gathered.held.keys().cloned().collect(),
+                trackers,
                 since: date::now_seconds(),
                 ..search.clone()
             },
-            wait: *wait,
+            wait,
         });
         Ok(FoundOwed {
             releases: gathered.found.into_iter().filter_map(Result::ok).collect(),
@@ -4556,6 +4570,7 @@ impl Engine {
         let mut unsearched = Vec::new();
         let mut asked = BTreeSet::new();
         let mut held_back = BTreeMap::new();
+        let mut again = None;
         let Some(profile_id) = &title.profile_id else {
             steps.push(NewStepResult::new(
                 Stage::Decide,
@@ -4682,6 +4697,7 @@ impl Engine {
                     },
                 )
                 .await;
+            again = gathered.to_ask_again();
             asked = gathered.answered;
             held_back = gathered.held;
             gathered.found.into_iter().for_each(|found| match found {
@@ -4715,16 +4731,16 @@ impl Engine {
             return waits(steps, Owed { search, wait });
         }
         // The Trackers that answered are judged now; the rest are asked once they take a search.
-        let owed = (held_back.values().min_by_key(|wait| wait.until)).map(|wait| Owed {
+        let owed = again.map(|(trackers, wait)| Owed {
             search: OwedSearch {
                 part_ids: job.part_ids.clone(),
-                trackers: held_back.keys().cloned().collect(),
+                trackers,
                 job_id: Some(job.id.clone()),
                 followed_only: running.followed_only,
                 missing_only: false,
                 since: date::now_seconds(),
             },
-            wait: *wait,
+            wait,
         });
         if judging == Judging::NewProfile {
             steps.push(NewStepResult::new(
@@ -5135,7 +5151,7 @@ impl Engine {
             _ => HashSet::new(),
         };
         let mut answered = BTreeSet::new();
-        let mut held_back = BTreeMap::new();
+        let (mut held_back, mut unanswered) = (BTreeMap::new(), BTreeMap::new());
         let searched_at = self.now();
         let asking = Asking {
             title,
@@ -5163,7 +5179,13 @@ impl Engine {
         let asked = futures::future::join_all(asked).await;
         for (id, (tracker_steps, releases, wait)) in indexers.keys().zip(asked) {
             steps.extend(tracker_steps);
-            held_back.extend(wait.map(|wait| (id.clone(), wait)));
+            if let Some(wait) = wait {
+                if wait.why == NotSearched::Unanswered {
+                    unanswered.insert(id.clone(), wait);
+                } else {
+                    held_back.insert(id.clone(), wait);
+                }
+            }
             let Some(releases) = releases else {
                 found.push(Err(id.clone()));
                 continue;
@@ -5227,6 +5249,7 @@ impl Engine {
             found,
             answered,
             held: held_back,
+            unanswered,
         }
     }
 
@@ -5257,8 +5280,8 @@ impl Engine {
 
     /// One search of `indexer` for `query` with its Search `terms`, recorded as a Search
     /// step. `Err` when it failed, with the wait when the Tracker's limits, or its own ask to
-    /// slow down, held it back: no failure of the Tracker's. With a `line`, it waits its turn
-    /// there first.
+    /// slow down, held it back: no failure of the Tracker's; or when the Tracker gave no answer.
+    /// With a `line`, it waits its turn there first.
     async fn search_on(
         &self,
         id: &IndexerId,
@@ -5293,7 +5316,8 @@ impl Engine {
                 Ok(releases)
             }
             Err(error) => {
-                let wait = held_back(indexer, &error).await;
+                let mut wait = held_back(indexer, &error).await;
+                let failed = Some(search_failure(&error, wait.as_ref()));
                 if wait.is_none() {
                     count_search(id);
                     metrics::counter!("bowerbird_indexer_search_failures_total", "indexer" => id.to_string())
@@ -5308,11 +5332,11 @@ impl Engine {
                         }
                         None if unanswered(&error) => {
                             self.tracker_unanswered(id, &error.message, now).await;
+                            wait = Some(asked_again(self.now()));
                         }
                         _ => {}
                     }
                 }
-                let failed = Some(search_failure(&error, wait.as_ref()));
                 let mut step = NewStepResult::failed(Stage::Search, step, error);
                 step.detail = Some(Box::new(StepDetail::Searched {
                     indexer_ids: vec![id.clone()],
@@ -5458,8 +5482,9 @@ impl Engine {
     /// A Feed poll or search at `now` went unanswered with `error`: raises the Tracker's
     /// `tracker_unavailable` once none has answered for [`UNANSWERED_FOR`].
     pub(crate) async fn tracker_unanswered(&self, indexer_id: &IndexerId, error: &str, now: i64) {
+        let at = self.now();
         self.tracker_silent(indexer_id, error, move |c, id| {
-            let since = feed::unanswered(c, id, now)?;
+            let since = feed::unanswered(c, id, now, at)?;
             Ok((now.saturating_sub(since) >= UNANSWERED_FOR).then_some(since))
         })
         .await;
@@ -7103,6 +7128,7 @@ impl Engine {
             found,
             answered,
             held: held_back,
+            ..
         } = self
             .gather(
                 title,
@@ -10697,6 +10723,14 @@ async fn held_back(indexer: &dyn IndexerProtocol, error: &OperationError) -> Opt
     })
 }
 
+/// The wait of a search the Tracker gave no answer to at `at`.
+fn asked_again(at: i64) -> SearchWait {
+    SearchWait {
+        why: NotSearched::Unanswered,
+        until: at.saturating_add(RETRY_SECONDS),
+    }
+}
+
 fn every_second() -> tokio::time::Interval {
     let mut every_second = tokio::time::interval(Duration::from_secs(1));
     every_second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -11041,6 +11075,19 @@ pub(crate) struct Gathered {
     pub answered: BTreeSet<IndexerId>,
     /// Those whose limits held back a search.
     pub held: BTreeMap<IndexerId, SearchWait>,
+    /// Those that gave their search no answer.
+    pub unanswered: BTreeMap<IndexerId, SearchWait>,
+}
+
+impl Gathered {
+    /// Those to ask again, and the first of their waits to end.
+    fn to_ask_again(&self) -> Option<(Vec<IndexerId>, SearchWait)> {
+        let waits = || self.held.iter().chain(&self.unanswered);
+        let first = waits()
+            .map(|(_, wait)| *wait)
+            .min_by_key(|wait| wait.until)?;
+        Some((waits().map(|(id, _)| id.clone()).collect(), first))
+    }
 }
 
 /// What every Tracker of one search is asked from.
@@ -11059,7 +11106,7 @@ struct Asking<'a> {
 
 impl Asking<'_> {
     /// One Tracker's queries, in turn, with their Search steps; `None` when the first failed.
-    /// Last, the wait that held one back.
+    /// Last, the wait that held one back; a later one that got no answer is not asked again.
     async fn ask(
         &self,
         engine: &Engine,
@@ -11116,7 +11163,7 @@ impl Asking<'_> {
                 .search_on(id, indexer, asked, (&step, self.line), &mut steps, self.now)
                 .await;
             let mut more = more.unwrap_or_else(|wait| {
-                held_back = held_back.or(wait);
+                held_back = held_back.or(wait.filter(|w| w.why != NotSearched::Unanswered));
                 Vec::new()
             });
             // A Tracker that ignores the episode tag answers the same twice.

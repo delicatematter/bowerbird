@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { call } from "../api";
 import { ACTIONS, AUTOMATION, automationPage, filledAutomation, importedFrom, inRunOrder, movedAutomations, NEW, opensIn, orderSave, outcomeOf, TRIGGER_WORDS, trimmedForm, type Automation, type AutomationOf } from "../automations";
 import { ButtonPrimary, ButtonSecondary } from "../button";
-import { ColumnTable, type Columns } from "../columns";
+import { ColumnTable, type Columns, WHEN_WIDTH } from "../columns";
 import { anyLoading, Empty, ErrorBox, ItemTrouble, Loading, readBack, Spinner, toOperationError, useLoad, When, type Loaded } from "../common";
 import { DraftProvider, useDraft } from "../fields";
 import { Help } from "../help";
@@ -95,7 +95,7 @@ export function LastRunAt({ loading, run }: { loading: boolean; run?: LastRun | 
   return run ? <When at={run.at} /> : null;
 }
 
-const COLUMNS: Columns = { name: "automations", widths: ["76px", "164px", "222px", null, "244px", "158px", "70px"], narrow: ["76px", "150px", "150px", null, "220px", "120px", "70px"] };
+const COLUMNS: Columns = { name: "automations", widths: ["76px", "164px", "222px", null, "244px", WHEN_WIDTH, "70px"], narrow: ["76px", "150px", "150px", null, "220px", "120px", "70px"] };
 
 export function Automations() {
   const loaded = useAutomationItems();

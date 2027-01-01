@@ -1,7 +1,7 @@
 // Settings > Metadata: every report an agent sent about Bowerbird, whole.
 import { Fragment } from "react";
 import { call } from "../api";
-import { ColumnTable, Th, type Columns } from "../columns";
+import { ColumnTable, Th, type Columns, WHEN_WIDTH } from "../columns";
 import { Empty, ErrorBox, KindTag, Loading, StatePill, When } from "../common";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { TableRow } from "../table-row";
@@ -9,8 +9,8 @@ import type { FeedbackListOutput, FeedbackSent as Report } from "../types";
 
 const PAGE = 50;
 
-const COLUMNS: Columns = { name: "feedback", widths: ["130px", "90px", "180px", null], narrow: ["120px", "80px", "120px", null] };
-const STATED_COLUMNS: Columns = { name: "feedback-stated", widths: ["130px", "160px", "90px", "180px", null], narrow: ["120px", "150px", "80px", "120px", null] };
+const COLUMNS: Columns = { name: "feedback", widths: [WHEN_WIDTH, "90px", "180px", null], narrow: ["120px", "80px", "120px", null] };
+const STATED_COLUMNS: Columns = { name: "feedback-stated", widths: [WHEN_WIDTH, "160px", "90px", "180px", null], narrow: ["120px", "150px", "80px", "120px", null] };
 
 /** The texts of a report, in the order they are filled in. */
 const TEXTS = [

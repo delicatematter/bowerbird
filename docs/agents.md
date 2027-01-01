@@ -252,13 +252,30 @@ A download that was added in active finishes in shadow and is placed. A switch t
 
 ### Add a film or show
 
-1. `metadata_search` with the name. Several can share a name, so compare the year. `known` says Bowerbird already has it.
+1. `metadata_search` with the name. Several can share a name, so compare the year. `known` is set for a title Bowerbird has or had. `held: true` is one with files in the library. `want_id` is one that is asked for. `removed: true` is one that was taken out: `title_create` brings it back, with any of its files still on disk.
 2. `metadata_lookup` with its ids. Check the episodes and the media path.
 3. `profile_list`, if the person wants a certain quality.
-4. `title_create`. In active this leads to a download. A show with no `scope` is wanted whole: every season except the specials, and every episode announced later. For season 1 alone, send `scope: {"selection": {"seasons": [1]}, "future": false}`.
+4. `title_create`. In active this leads to a download. A show with no `scope` is wanted whole: every season except the specials, and every episode announced later. For season 1 alone, send `scope: {"selection": {"seasons": [1]}, "future": false}`. `tags` adds tags, and `tags_removed` takes off tags that automations would add. `release_name` takes one release, as in the next job.
 5. `title_read` to follow it.
 
 To undo it, stop wanting it as under "Remove a title".
+
+### Choose a release by hand
+
+Bowerbird picks the best release by itself. Do this only when the person wants a certain one.
+
+1. `title_list_releases` with `title_id`, or with `kind`, `ids` and `profile_id` for a title not added yet. A show also needs `season`, and `episode` for one episode. It searches every tracker, so call it once.
+2. Read the rows. `best` is the one Bowerbird would take. `ruled_out` and `reason` say what speaks against a release. One with `pickable: false` cannot be taken.
+3. For a title in the library or asked for, `title_set_pick` with `title_id` and `release_name`. For any other, `title_create` with the same `ids` and `release_name`. When you send `scope`, it must name every season the release holds.
+4. `title_read` to follow it.
+
+The answers are kept for half an hour, and a pick in that time searches nothing. The file replaces the held one and stays until the person searches again, picks another or changes the profile.
+
+### Change a title's tags
+
+1. `title_list_tags` shows each tag and where it came from.
+2. `title_update` with `plan: true`, and `tags_added` or `tags_removed`. A tag can change the media path for the next file, and which trackers are searched.
+3. Send it again without `plan`.
 
 ### Change a title's profile
 

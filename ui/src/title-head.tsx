@@ -8,6 +8,7 @@ import { FieldError } from "./fields";
 import { useHold } from "./form-hold";
 import { Help } from "./help";
 import { named } from "./live";
+import { sameMisses } from "./missed-groups";
 import { MissedWords } from "./missed-words";
 import { TrackerAnswers } from "./tracker-answers-table";
 import { hasTag, TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong, typedTag } from "./placement-rules";
@@ -172,11 +173,11 @@ export function ChangeMatch({ title, want, onOpen }: { title: Title; want: Want 
   return <ButtonSecondary onClick={onOpen}>Change match…</ButtonSecondary>;
 }
 
-/** Why its missing Parts are not on their way: each last search that took nothing, on a line. */
+/** Why its missing Parts are not on their way: each last search that took nothing, on a line; those that came to the same share one. */
 export function missedLines(want: WantDetail, parts: Part[]): ReactNode[] {
   const show = isShow(want.title.kind);
   const label = (ids: Part["id"][]) =>
-    show ? episodesLabel(partNumbers(ids.flatMap((id) => parts.find((part) => part.id === id) ?? []))) : "";
+    show ? episodesLabel(partNumbers(ids.flatMap((id) => parts.find((part) => part.id === id) ?? [])).sort((a, b) => a.season - b.season || a.number - b.number)) : "";
   if (!want.matched) return [];
   if (want.not_searched === "no_tracker") {
     const missing = parts.filter((part) => part.state === "missing");
@@ -193,8 +194,9 @@ export function missedLines(want: WantDetail, parts: Part[]): ReactNode[] {
   // The row's word says Nothing found yet; a miss's lead would say it twice. Where no Tracker answered, the lead names those the table lists.
   const leadSaid = (missed: Missed) =>
     (want.last_attempt?.outcome === "nothing_found_yet" && missed.outcome === "nothing_found") || (missed.asked === 0 && missed.releases === 0 && missed.unsearched.length > 0);
-  return want.missed.flatMap((missed) => {
-    const which = label(missed.part_ids);
+  return sameMisses(want.missed).flatMap((same) => {
+    const [missed] = same;
+    const which = label(same.flatMap((one) => one.part_ids));
     const more = !leadSaid(missed) || !!missed.best;
     // A show's line still names which episodes found nothing.
     if (!more && !which && missed.terms.length + missed.unsearched.length === 0) return [];
@@ -204,8 +206,9 @@ export function missedLines(want: WantDetail, parts: Part[]): ReactNode[] {
         {which && more && " · "}
         {more && <MissedWords missed={missed} leadSaid={leadSaid(missed)} />}
         {/* A block of its own: a " · " before it would end the line above. */}
-        {missed.best && <ReleaseName name={missed.best.release_name} />}
-        <TrackerAnswers terms={missed.terms} unsearched={missed.unsearched} />
+        {missed.best && same.length === 1 && <ReleaseName name={missed.best.release_name} />}
+        {/* What was asked differs by episode: a shared line leaves it to Activity. */}
+        <TrackerAnswers terms={same.length === 1 ? missed.terms : missed.terms.map((one) => ({ ...one, terms: null }))} unsearched={missed.unsearched} />
       </span>,
     ];
   });

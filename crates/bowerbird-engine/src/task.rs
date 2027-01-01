@@ -268,7 +268,7 @@ impl From<SearchWait> for TaskWait {
     }
 }
 
-/// A search its Trackers' limits held back.
+/// A search its Trackers' limits held back, or that a Tracker gave no answer to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct OwedSearch {
     pub part_ids: Vec<PartId>,
@@ -1474,14 +1474,19 @@ pub(crate) fn after_last<'a>(
     last.map_or(now, |last| last.saturating_add(spacing).max(now))
 }
 
-/// When each Title's next `title.search_missing` starts, Unix seconds.
-pub(crate) fn missing_starts(
+/// When each Title's next `title.search_missing` starts, or the `title.search` that waits for
+/// its Trackers, Unix seconds.
+pub(crate) fn search_starts(
     connection: &Connection,
     kinds: &Kinds,
 ) -> Result<HashMap<TitleId, i64>, StoreError> {
     let mut starts: HashMap<TitleId, i64> = HashMap::new();
-    for task in waiting_tasks(connection, kinds, TITLE_SEARCH_MISSING)? {
-        let at = task.not_before.as_deref().and_then(date::seconds);
+    let staggered = (waiting_tasks(connection, kinds, TITLE_SEARCH_MISSING)?.into_iter())
+        .map(|task| (task.not_before.clone(), task));
+    let held_back = (waiting_tasks(connection, kinds, TITLE_SEARCH)?.into_iter())
+        .filter_map(|task| Some((Some(task.waits.as_ref()?.until.clone()), task)));
+    for (at, task) in staggered.chain(held_back) {
+        let at = at.as_deref().and_then(date::seconds);
         if let (Some(title_id), Some(at)) = (task.change.title_id, at) {
             let start = starts.entry(title_id).or_insert(at);
             *start = (*start).min(at);

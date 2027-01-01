@@ -384,7 +384,8 @@ async fn a_film_placed_right_after_an_upgrade_is_copied_once() {
 /// With `films` not loaded, a Feed's Release for a Title there is passed over and noted, and a
 /// search asked for is refused, while a Title in `more` gets its Release. The `search_again`
 /// Schedule leaves the Title passed over alone until a scan finds the disk back, which starts no
-/// search itself. It then searches for it until its Tracker has answered, and not again.
+/// search itself. It then queues one search, which waits until its Tracker has answered, and not
+/// again.
 #[tokio::test(start_paused = true)]
 async fn a_title_passed_over_is_searched_again_once_its_disk_is_back() {
     let disk = Disk::new().await;
@@ -418,13 +419,14 @@ async fn a_title_passed_over_is_searched_again_once_its_disk_is_back() {
     disk.scanned().await;
     assert_eq!(disk.feed.searches(), 0, "a scan searches nothing");
     *disk.feed.down.lock().unwrap() = true;
-    for run in 1..=2 {
-        assert_eq!(disk.search_again().await, 1, "down: {run}");
+    for (run, queued) in [(1, 1), (2, 0)] {
+        assert_eq!(disk.search_again().await, queued, "down: {run}");
         disk.tick().await;
         assert_eq!(disk.flags().await, flagged, "down: {run}");
     }
     *disk.feed.down.lock().unwrap() = false;
-    assert_eq!(disk.search_again().await, 1, "answers");
+    tokio::time::advance(std::time::Duration::from_secs(601)).await;
+    assert_eq!(disk.search_again().await, 0, "answers");
     disk.tick().await;
     assert!(disk.taken().contains(&RELEASE.to_owned()));
     assert_eq!(disk.flags().await, Value::Null, "answered");

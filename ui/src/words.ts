@@ -450,9 +450,9 @@ export function soughtWords(show: boolean, { missing, better, seeks }: Pick<Save
   return `${countOf(missing, "missing episode")} wanted${better > 0 ? `, and ${word} files for ${better}` : ""}`;
 }
 
-/** Why a search would start nothing until a person acts; undefined while one may, or waits only for its Trackers' limits. */
+/** Why a search would start nothing until a person acts; undefined while one may, or waits only for its Trackers. */
 export const barredBy = (why: NotSearched | null | undefined): NotSearched | undefined =>
-  why && why !== "quota_spent" && why !== "rate_limited" && why !== "canceled" ? why : undefined;
+  why && why !== "quota_spent" && why !== "rate_limited" && why !== "unanswered" && why !== "canceled" ? why : undefined;
 
 /** Whether a better file is looked for in this one's place: never while its Title is Locked. */
 export const seeksBetter = (title: Pick<TitleReadOutput["title"], "locked">, file: Pick<TitleFile, "wants_better">): boolean => file.wants_better && !title.locked;
@@ -2851,9 +2851,9 @@ export const LIBRARY_SEARCH_WORDS = {
   done: "Library search is done",
   doneHolds: "Apply or cancel it to edit these values",
   notSearched: NOT_SEARCHED,
-  /** Why the rest waits: a daily limit used up, or a pause a site asked for. */
+  /** Why the rest waits: a daily limit used up, no answer, or a pause a site asked for. */
   waitsFor: (trackers: string[], why: NotSearched) =>
-    `${trackers.join(" and ")}${why === "quota_spent" ? `'s daily search limit is used up` : " asked for a pause"}`,
+    `${trackers.join(" and ")}${why === "quota_spent" ? `'s daily search limit is used up` : why === "unanswered" ? " not answering" : " asked for a pause"}`,
 };
 
 /** "Waiting until 00:00", the day named when it is not today. */

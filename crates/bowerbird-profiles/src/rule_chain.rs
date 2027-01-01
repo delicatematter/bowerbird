@@ -1,3 +1,4 @@
+use bowerbird_core::RuledOut;
 use bowerbird_core::plugin::{Candidate, Decision, Verdict};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -46,7 +47,8 @@ pub const RULE_CHAIN: [(&str, Rule); 8] = [
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ChainDecision {
     pub verdict: Verdict,
-    /// One per rule, in chain order.
+    /// One per rule, in chain order. Before them, for a title in the library, what rules the
+    /// release out whatever the rules say, such as `refused` or `left_out`.
     pub rules: Vec<RuleDecision>,
 }
 
@@ -73,6 +75,16 @@ impl ChainDecision {
             Verdict::Accept
         };
         Self { verdict, rules }
+    }
+
+    /// Rejects it for what Decide reads before the Rules.
+    pub(crate) fn reject_first(&mut self, by: RuledOut, reason: &str) {
+        let rule = RuleDecision {
+            rule: by.as_str().to_owned(),
+            decision: Decision::reject(reason),
+        };
+        self.rules.insert(0, rule);
+        self.verdict = Verdict::Reject;
     }
 
     pub fn rejections(&self) -> impl Iterator<Item = &RuleDecision> {

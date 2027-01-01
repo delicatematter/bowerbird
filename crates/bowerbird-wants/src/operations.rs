@@ -233,20 +233,20 @@ impl Operation for TitleCreate {
         let asked_pick = pick.is_some();
         let pick = match pick {
             Some(name) => {
-                // A Title with no Profile, as one set Locked, takes the caller's New
-                // Want Profile in `again`: check the pick under it.
-                let held = match (&input.profile_id, &named) {
-                    (Some(profile_id), _) => Some(profile_id.clone()),
-                    (None, Some(want_id)) => {
-                        let id = want_id.clone();
-                        self.store
-                            .call(move |c| want::get(c, &id))
-                            .await?
-                            .title
-                            .profile_id
-                    }
+                let known = match named.clone() {
+                    Some(id) => Some(self.store.call(move |c| want::get(c, &id)).await?),
+                    None => None,
+                };
+                let scope = match (&input.scope, &known) {
+                    (Some(scope), _) => Some(scope.clone()),
+                    // As `again` reopens it.
+                    (None, Some(want)) => want.scope.is_empty().then(Scope::default),
                     (None, None) => None,
                 };
+                // A Title with no Profile, as one set Locked, takes the caller's New
+                // Want Profile in `again`: check the pick under it.
+                let held = (input.profile_id.clone())
+                    .or_else(|| known.and_then(|want| want.title.profile_id));
                 let profile_id = match held {
                     Some(profile_id) => profile_id,
                     None => self.new_want_profile(&context).await?,
@@ -258,6 +258,7 @@ impl Operation for TitleCreate {
                     tags: input.tags.clone(),
                     tags_removed: input.tags_removed.clone(),
                     name: name.clone(),
+                    scope,
                     by_person: context.caller.is_person(),
                 };
                 match (self.pick_of.listed)(check).await? {
