@@ -31,7 +31,7 @@ function Block({ block: { of, lines }, about }: { block: DiffBlock; about?: stri
     <div>
       <div className="tone-info">
         {about && `${about}, `}
-        {/* A field's key has no space; "level 2160p" names an entry of a list. */}
+        {/* A field's key has no space; "levels 2160p" names an entry of a list. */}
         {of.includes(" ") ? of : <code>{of}</code>}
         {lines.length === 0 && " changed"}
       </div>

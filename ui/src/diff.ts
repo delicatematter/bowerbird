@@ -4,7 +4,7 @@ import type { ChangedValue } from "./types";
 /** A line gone or new, or "…" where lines between two changes are left out. */
 export type DiffLine = { sign: "−" | "+" | "…"; text: string };
 
-/** What changed in one field, or in one entry of a list: `source`, `level 2160p`. */
+/** What changed in one field, or in one entry of a list: `source`, `levels 2160p`. */
 export type DiffBlock = { of: string; lines: DiffLine[] };
 
 /** A URL's `user:password@` is dropped: it is in no secret field. */
@@ -88,10 +88,9 @@ function entriesOf(value: unknown): Map<string, { name: string; item: unknown }>
 export function fieldDiff(key: string, from: unknown, to: unknown): DiffBlock[] {
   const [before, after] = [entriesOf(from), entriesOf(to)];
   if (before && after) {
-    const one = key.slice(key.lastIndexOf(".") + 1).replace(/s$/, "").replace(/_/g, " ");
     const blocks = [...new Set([...before.keys(), ...after.keys()])]
       .map((id) => ({
-        of: [one, (after.get(id) ?? before.get(id))?.name].filter(Boolean).join(" "),
+        of: [key, (after.get(id) ?? before.get(id))?.name].filter(Boolean).join(" "),
         lines: diffLines(valueLines(before.get(id)?.item), valueLines(after.get(id)?.item)),
       }))
       .filter(({ lines }) => lines.length > 0);

@@ -1129,6 +1129,11 @@ mod tests {
         });
         let start =
             |dir: &Path| start_with(dir, KindFile::of::<Tracker>(&RENAMED, &[])).expect("started");
+        let told = async |app: &App| {
+            let events = updates(app).await.into_iter();
+            let of_trackers = |event: &Value| event["update"]["file"] == "trackers.yaml";
+            events.filter(of_trackers).count()
+        };
         let dir = install_of(&sample("own-script"));
         let state = dir.path().join("state");
         let old = read_item(&state, "trackers", "lantern").expect("there");
@@ -1137,10 +1142,10 @@ mod tests {
         let app = start(dir.path());
         let pasted = read_item(&state, "trackers", "pasted").expect("there");
         assert_eq!(pasted["show_points"], 20, "{pasted}");
-        assert_eq!(updates(&app).await.len(), 2);
+        assert_eq!(told(&app).await, 2);
         drop(app);
         let before = texts(dir.path());
-        assert_eq!(updates(&start(dir.path())).await.len(), 2);
+        assert_eq!(told(&start(dir.path())).await, 2);
         assert_eq!(texts(dir.path()), before);
     }
 

@@ -11,10 +11,11 @@ test("a field's diff names what changed and shows only those lines", () => {
     ["a value", ["tolerance", "20%", "25%"], [["tolerance", "− 20%", "+ 25%"]]],
     ["a value set for the first time", ["tolerance", null, "25%"], [["tolerance", "+ 25%"]]],
     ["a value no longer set", ["enabled", false, null], [["enabled", "− false"]]],
-    ["one key of a level", ["levels", [level("2160p", "23GB/h"), level("1080p", "9GB/h")], [level("2160p", "25GB/h"), level("1080p", "9GB/h")]], [["level 2160p", "− max: 23GB/h", "+ max: 25GB/h"]]],
-    ["the second of two levels of one name", ["levels", [level("sd", "1GB/h"), level("sd", "2GB/h")], [level("sd", "1GB/h"), level("sd", "3GB/h")]], [["level sd", "− max: 2GB/h", "+ max: 3GB/h"]]],
-    ["a level more", ["levels", [], [level("sd", "1GB/h")]], [["level sd", "+ resolution: sd", "+ min: 3GB/h", "+ max: 1GB/h"]]],
+    ["one key of a level", ["levels", [level("2160p", "23GB/h"), level("1080p", "9GB/h")], [level("2160p", "25GB/h"), level("1080p", "9GB/h")]], [["levels 2160p", "− max: 23GB/h", "+ max: 25GB/h"]]],
+    ["the second of two levels of one name", ["levels", [level("sd", "1GB/h"), level("sd", "2GB/h")], [level("sd", "1GB/h"), level("sd", "3GB/h")]], [["levels sd", "− max: 2GB/h", "+ max: 3GB/h"]]],
+    ["a level more", ["levels", [], [level("sd", "1GB/h")]], [["levels sd", "+ resolution: sd", "+ min: 3GB/h", "+ max: 1GB/h"]]],
     ["two places in a script", ["source", "a\nb\nc\nd\n", "A\nb\nc\nD\n"], [["source", "− a", "+ A", "… ", "− d", "+ D"]]],
+    ["a condition, which has no name", ["conditions", [], [{ fact: "year", test: "to", values: ["1960"] }]], [["conditions", "+ fact: year", "+ test: to", "+ values:", "+   - 1960"]]],
     ["a list of words", ["engine.languages", ["english"], ["english", "german"]], [["engine.languages", "+ - german"]]],
   ];
   for (const [name, given, wanted] of cases) assert.deepEqual(read(fieldDiff(...given)), wanted, name);
