@@ -308,8 +308,8 @@ async fn onboarding_says_whether_a_tracker_is_set() {
     )
     .await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    let state = dir.path().join("state");
-    bowerbird_settings::testing::write_item(&state, "trackers", "broken", "adapter: [1]");
+    let config = dir.path().join("config");
+    bowerbird_settings::testing::write_item(&config, "trackers", "broken", "adapter: [1]");
     let state = call(registry, "onboarding_get", json!({})).await;
     assert_eq!(state["trackers"], 1, "only the one that loads: {state}");
 }
@@ -518,7 +518,7 @@ async fn the_download_client_step_saves_a_secret_and_its_test_answers() {
     assert_eq!(test().await["client"], "ready");
     let file = dir
         .path()
-        .join("state")
+        .join("config")
         .join(bowerbird_settings::SETTINGS_FILE);
     let written = std::fs::read_to_string(file).unwrap();
     assert!(

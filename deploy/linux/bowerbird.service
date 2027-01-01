@@ -1,9 +1,8 @@
 # Bowerbird as a systemd service. The deb and rpm packages install it. The archive has it with
 # /usr/local/bin, for /etc/systemd/system/. Media folders go in a drop-in: `systemctl edit bowerbird` (README.md, Install).
-#   /var/lib/bowerbird/state     the database and the settings
-#   /var/lib/bowerbird/secrets   passwords and API keys, encrypted
-#   /var/lib/bowerbird/key       the key that opens the secrets
-#   /var/cache/bowerbird         copies of answers from other services
+#   /var/lib/bowerbird/config   the database, the settings, and passwords and API keys, encrypted
+#   /var/lib/bowerbird/key      the key that opens the secrets
+#   /var/cache/bowerbird        copies of answers from other services
 
 [Unit]
 Description=Bowerbird, a media library manager
@@ -16,15 +15,14 @@ After=network-online.target remote-fs.target
 # `systemctl start` then fails if the program did not start.
 Type=exec
 ExecStart=/usr/bin/bowerbird \
-  --state-folder /var/lib/bowerbird/state \
-  --secrets-folder /var/lib/bowerbird/secrets \
+  --config-folder /var/lib/bowerbird/config \
   --key-folder /var/lib/bowerbird/key \
   --cache-folder /var/cache/bowerbird
 Environment=BOWERBIRD_SERVER__LISTEN=0.0.0.0:7979
 User=bowerbird
 Group=bowerbird
-# At a start systemd makes these four and gives them to User=, also after a drop-in changes it.
-StateDirectory=bowerbird/state bowerbird/secrets bowerbird/key
+# At a start systemd makes these three and gives them to User=, also after a drop-in changes it.
+StateDirectory=bowerbird/config bowerbird/key
 StateDirectoryMode=0700
 CacheDirectory=bowerbird
 CacheDirectoryMode=0700

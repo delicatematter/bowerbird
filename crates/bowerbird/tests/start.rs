@@ -10,9 +10,9 @@
 use std::io::{BufRead as _, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
-const FOLDERS: [&str; 4] = ["state", "secrets", "cache", "key"];
+const FOLDERS: [&str; 3] = ["config", "cache", "key"];
 const MADE: &str = "made a key for secrets";
 /// `serve` makes it before it binds, so every first start leaves one Secret.
 const SIGNING_KEY: &str = "auth.session_signing_key.sealed";
@@ -91,8 +91,25 @@ impl Folders {
         Started { served, log }
     }
 
+    /// `bowerbird secret <args>` with `input` on standard input.
+    fn secret(&self, args: &[&str], input: &str) -> Output {
+        let mut child = self
+            .command()
+            .arg("secret")
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        child.wait_with_output().unwrap()
+    }
+
     fn signing_key(&self) -> PathBuf {
-        self.path("secrets").join(SIGNING_KEY)
+        self.path("config/secrets").join(SIGNING_KEY)
     }
 }
 
@@ -152,24 +169,7 @@ fn help_touches_no_folder() {
 fn the_secret_command_sets_lists_and_removes() {
     let folders = Folders::new();
     assert!(folders.start().served);
-    let secret = |args: &[&str], input: &str| {
-        let mut child = folders
-            .command()
-            .arg("secret")
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
-    };
+    let secret = |args: &[&str], input: &str| folders.secret(args, input);
     let set = secret(&["set", "tracker.x.api_key"], "from a pipe\n");
     assert!(set.status.success(), "{set:?}");
     let listed = secret(&["ls"], "");
@@ -178,7 +178,8 @@ fn the_secret_command_sets_lists_and_removes() {
         "auth.session_signing_key\ntracker.x.api_key\nwebhook.signing_key\n"
     );
     let secrets =
-        bowerbird_secrets::Secrets::open(&folders.path("key"), &folders.path("secrets")).unwrap();
+        bowerbird_secrets::Secrets::open(&folders.path("key"), &folders.path("config/secrets"))
+            .unwrap();
     let name = bowerbird_secrets::SecretName::try_new("tracker.x.api_key").unwrap();
     assert!(secrets.peek(&name).unwrap().expose() == "from a pipe");
 
@@ -188,6 +189,30 @@ fn the_secret_command_sets_lists_and_removes() {
     assert!(removed.status.success(), "{removed:?}");
     assert!(!secrets.is_set(&name));
     assert!(folders.start().served, "the key still opens the rest");
+}
+
+#[test]
+fn a_secret_set_before_the_first_start_is_kept_by_it() {
+    let folders = Folders::new();
+    let set = folders.secret(&["set", "tmdb.api_key"], "early\n");
+    assert!(set.status.success(), "{set:?}");
+    let first = folders.start();
+    assert!(first.served, "{}", first.log);
+    let listed = folders.secret(&["ls"], "");
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    assert!(listed.contains("tmdb.api_key"), "{listed}");
+}
+
+/// Else every secret would be gone with nothing said.
+#[test]
+fn a_database_without_its_secrets_folder_refuses_naming_it() {
+    let folders = Folders::new();
+    assert!(folders.start().served);
+    let secrets = folders.path("config/secrets");
+    std::fs::rename(&secrets, folders.media_path.join("moved")).unwrap();
+    refused(&folders.start(), &[&secrets]);
+    assert!(!folders.secret(&["ls"], "").status.success());
+    assert!(!secrets.exists(), "made an empty one");
 }
 
 #[test]

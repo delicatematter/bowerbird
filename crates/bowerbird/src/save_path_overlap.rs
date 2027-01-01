@@ -262,7 +262,7 @@ mod tests {
         // JSON is YAML.
         let library = json!({"media_paths": media_paths}).to_string();
         bowerbird_settings::testing::write_item(
-            &base.join("state"),
+            &base.join("config"),
             "library",
             "library",
             &library,

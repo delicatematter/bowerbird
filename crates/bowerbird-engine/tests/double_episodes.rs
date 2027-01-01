@@ -51,7 +51,7 @@ impl Show {
     /// Moss Lane, `numbers` of season 2, wanted under 2160p, 1080p then 720p.
     async fn new(numbers: &[u32]) -> Self {
         let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
-        let own_folders = OwnFolders::state(world.dir.path())
+        let own_folders = OwnFolders::config(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
         world.library_config = world.library_config.clone().with_own_folders(own_folders);
         let episode = |number: u32| PartMetadata {

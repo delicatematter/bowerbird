@@ -19,7 +19,10 @@ pub(crate) fn run(folders: &Folders, command: SecretCommand) -> anyhow::Result<(
     let _ = tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .try_init();
-    let secrets = Secrets::open(&folders.key, &folders.secrets)?;
+    if folders.is_new_install()? {
+        folders.make_secrets()?;
+    }
+    let secrets = Secrets::open(&folders.key, &folders.secrets())?;
     secrets.log_opened();
     let named = |name: String| SecretName::try_new(name).map_err(anyhow::Error::msg);
     match command {

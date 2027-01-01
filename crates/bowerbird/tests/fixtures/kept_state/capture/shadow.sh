@@ -5,10 +5,10 @@
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 base=/tmp/bowerbird-kept-state
-db=$base/state/bowerbird.db
+db=$base/config/bowerbird.db
 lib=$base/library
 rm -rf "$base"
-mkdir -p "$base/state" "$lib/movies/The Quiet Orchard (1995)" "$lib/movies/Paper Lanterns (2016)" \
+mkdir -p "$base/config" "$lib/movies/The Quiet Orchard (1995)" "$lib/movies/Paper Lanterns (2016)" \
   "$lib/movies/Night Ferry (2003)"
 # The fixture's films where a scan finds them, so it adopts only the new file.
 : > "$lib/movies/The Quiet Orchard (1995)/The.Quiet.Orchard.1995.1080p.BluRay.x264-GRP.mkv"

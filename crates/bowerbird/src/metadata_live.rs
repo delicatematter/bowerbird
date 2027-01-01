@@ -28,7 +28,7 @@ async fn first_show(source: &dyn MetadataSource, name: &str) -> String {
 async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     let dir = tempfile::tempdir().unwrap();
     let folders = Folders::under(dir.path());
-    let secrets = Secrets::open(&folders.key, &folders.secrets).unwrap();
+    let secrets = Secrets::open(&folders.key, &folders.secrets()).unwrap();
     let keys = [
         ("tmdb.one", "first-key"),
         ("tmdb.two", "second-key"),
@@ -62,15 +62,15 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
         project_relay: Some("http://127.0.0.1:9".to_owned()),
         ..Default::default()
     };
-    bowerbird_settings::testing::write_settings(&folders.state, "");
-    let files = bowerbird_settings::testing::settings_files(&folders.state);
+    bowerbird_settings::testing::write_settings(&folders.config, "");
+    let files = bowerbird_settings::testing::settings_files(&folders.config);
     let mut settings = Settings::load(&files);
     let http = HttpClient::new().unwrap();
     let (source, _, _) = crate::metadata_source(
         &mut settings,
         &http,
         &bowerbird_http::cache::Caches::new(folders.cache.clone()),
-        &Store::open(folders.state.join("bowerbird.db"), crate::AREAS).unwrap(),
+        &Store::open(folders.config.join("bowerbird.db"), crate::AREAS).unwrap(),
         &EventBus::default(),
         &secrets,
         sources,

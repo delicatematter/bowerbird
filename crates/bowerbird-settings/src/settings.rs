@@ -21,8 +21,8 @@ use crate::field::{
     own_in_group, text_errors,
 };
 
-/// In the state folder: the one settings file, read at start and rewritten by `settings_save`.
-pub const SETTINGS_FILE: &str = "config/settings.yaml";
+/// In the config folder: the one settings file, read at start and rewritten by `settings_save`.
+pub const SETTINGS_FILE: &str = "settings.yaml";
 const ENV_PREFIX: &str = "BOWERBIRD_";
 const ENV_SEPARATOR: &str = "__";
 
@@ -224,7 +224,7 @@ impl Origin {
     fn place(&self) -> String {
         match self {
             Self::Default => "default".to_owned(),
-            Self::File(_) => SETTINGS_FILE.to_owned(),
+            Self::File(_) => format!("config/{SETTINGS_FILE}"),
             Self::Environment(name) | Self::Flag(name) => name.clone(),
         }
     }
@@ -932,12 +932,12 @@ mod tests {
         const KEY: &'static str = "server";
     }
 
-    const FILE: &str = "/state/config/settings.yaml";
+    const FILE: &str = "/config/settings.yaml";
 
     fn settings(file: &str, env: &[(&str, &str)]) -> Settings {
         let env = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
         let files = KindFile::settings(&[], json!({}));
-        let files = ConfigFiles::new("/state/config".into(), vec![files]);
+        let files = ConfigFiles::new("/config".into(), vec![files]);
         let file = match read_yaml(file).unwrap() {
             Value::Object(sections) => sections,
             _ => Map::new(),

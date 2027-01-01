@@ -244,17 +244,17 @@ mod tests {
     async fn with_files_every_file_comes_after_the_folders() {
         let dir = tempfile::tempdir().unwrap();
         let at = |name: &str| dir.path().join(name);
-        for folder in ["live", "state/config"] {
+        for folder in ["live", "config/secrets"] {
             fs::create_dir_all(at(folder)).unwrap();
         }
-        for file in ["privkey.pem", "Chain.pem", "locked.pem", "state/own.db"] {
+        for file in ["privkey.pem", "Chain.pem", "locked.pem", "config/own.db"] {
             fs::write(at(file), "a file").unwrap();
         }
         symlink(at("Chain.pem"), at("cert.pem")).unwrap();
-        symlink(at("state/own.db"), at("to-own.db")).unwrap();
+        symlink(at("config/own.db"), at("to-own.db")).unwrap();
         symlink(at("gone"), at("to-nothing")).unwrap();
         fs::set_permissions(at("locked.pem"), fs::Permissions::from_mode(0o000)).unwrap();
-        let own = OwnFolders::state(at("state"));
+        let own = OwnFolders::config(at("config"));
 
         let input = json!({"path": dir.path(), "files": true});
         let listed = list_beside(own.clone(), input).await.unwrap();
@@ -266,9 +266,9 @@ mod tests {
         let paged = list_beside(own.clone(), paged).await.unwrap();
         assert_eq!(paged["items"], json!(["cert.pem"]), "{paged}");
         assert_eq!(paged["folders"], 1, "of all, on every page");
-        let inside = json!({"path": at("state"), "files": true});
+        let inside = json!({"path": at("config"), "files": true});
         let inside = list_beside(own, inside).await.unwrap();
-        assert_eq!(inside["items"], json!(["config"]), "none of its own files");
+        assert_eq!(inside["items"], json!(["secrets"]), "none of its own files");
 
         let top = list(json!({"path": "/", "files": true})).await.unwrap();
         let top = top["items"].as_array().unwrap();
@@ -305,22 +305,22 @@ mod tests {
             "cache",
             "elsewhere",
             "films/cache",
-            "state/config",
-            "state/shows",
+            "config/secrets",
+            "config/shows",
         ] {
             fs::create_dir_all(at(folder)).unwrap();
         }
-        symlink(at("elsewhere"), at("secrets")).unwrap();
-        symlink(at("state"), at("to-state")).unwrap();
-        let own = OwnFolders::state(at("state"))
+        symlink(at("elsewhere"), at("key")).unwrap();
+        symlink(at("config"), at("to-config")).unwrap();
+        let own = OwnFolders::config(at("config"))
             .with("the cache folder", at("cache"))
-            .with("the secrets folder", at("secrets"))
-            .with("the key folder", at("not-made-yet"))
-            .with("the config folder", at("state/config"));
+            .with("the secrets folder", at("config/secrets"))
+            .with("the key folder", at("key"))
+            .with("the database", at("not-made-yet"));
         for (case, path, items) in [
             ("links to one too", dir.path().into(), json!(["films"])),
             ("only the name is the same", at("films"), json!(["cache"])),
-            ("what stands beside them", at("state"), json!(["shows"])),
+            ("what stands beside them", at("config"), json!(["shows"])),
         ] {
             let listed = list_beside(own.clone(), json!({"path": path})).await;
             assert_eq!(listed.unwrap()["items"], items, "{case}");

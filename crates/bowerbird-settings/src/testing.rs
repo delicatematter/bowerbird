@@ -14,18 +14,18 @@ use crate::config::{Config, ConfigFiles, KindFile};
 use crate::settings::read_sections;
 use crate::{Live, SETTINGS_FILE, SavedSettings, Settings, SettingsSection};
 
-/// The config files of the state folder `state`, when a test needs only the settings.
-pub fn settings_files(state: &Path) -> ConfigFiles {
+/// The config files of the config folder `config`, when a test needs only the settings.
+pub fn settings_files(config: &Path) -> ConfigFiles {
     let settings = KindFile::settings(&[], json!({}));
-    ConfigFiles::new(state.join("config"), vec![settings])
+    ConfigFiles::new(config.to_owned(), vec![settings])
 }
 
-/// The config files of the state folder `state` with the settings and `kinds`, each written as a
+/// The config files of the config folder `config` with the settings and `kinds`, each written as a
 /// new install has it where it is missing.
-pub fn config_files(state: &Path, kinds: impl IntoIterator<Item = KindFile>) -> ConfigFiles {
+pub fn config_files(config: &Path, kinds: impl IntoIterator<Item = KindFile>) -> ConfigFiles {
     let settings = KindFile::settings(&[], json!({}));
     let kinds = [settings].into_iter().chain(kinds).collect();
-    let files = ConfigFiles::new(state.join("config"), kinds);
+    let files = ConfigFiles::new(config.to_owned(), kinds);
     files.write_missing().expect("written");
     files
 }
@@ -60,30 +60,30 @@ pub(crate) fn sample_items(name: &str, file: &str) -> Map<String, Value> {
     std::mem::take(items)
 }
 
-/// Writes `item`, YAML, as `id` in `config/<file>.yaml` of the state folder `state`, beside those
+/// Writes `item`, YAML, as `id` in `<file>.yaml` of the config folder `config`, beside those
 /// there.
-pub fn write_item(state: &Path, file: &str, id: &str, item: &str) {
+pub fn write_item(config: &Path, file: &str, id: &str, item: &str) {
     let item = crate::settings::read_yaml(item).expect("YAML");
-    edit_items(state, file, |items| {
+    edit_items(config, file, |items| {
         items.insert(id.to_owned(), item);
     });
 }
 
-pub fn remove_item(state: &Path, file: &str, id: &str) {
-    edit_items(state, file, |items| {
+pub fn remove_item(config: &Path, file: &str, id: &str) {
+    edit_items(config, file, |items| {
         items.remove(id);
     });
 }
 
-/// Item `id` as `config/<file>.yaml` of the state folder `state` has it.
-pub fn read_item(state: &Path, file: &str, id: &str) -> Option<Value> {
+/// Item `id` as `<file>.yaml` of the config folder `config` has it.
+pub fn read_item(config: &Path, file: &str, id: &str) -> Option<Value> {
     let mut found = None;
-    edit_items(state, file, |items| found = items.get(id).cloned());
+    edit_items(config, file, |items| found = items.get(id).cloned());
     found
 }
 
-fn edit_items(state: &Path, file: &str, edit: impl FnOnce(&mut Map<String, Value>)) {
-    let path = state.join("config").join(format!("{file}.yaml"));
+fn edit_items(config: &Path, file: &str, edit: impl FnOnce(&mut Map<String, Value>)) {
+    let path = config.join(format!("{file}.yaml"));
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let before = crate::settings::read_yaml(&text).expect("YAML");
     let mut top = before.as_object().cloned().unwrap_or_default();
@@ -100,16 +100,16 @@ fn edit_items(state: &Path, file: &str, edit: impl FnOnce(&mut Map<String, Value
     }
     let after = Value::Object(top);
     if after != before {
-        std::fs::create_dir_all(state.join("config")).expect("the config folder");
+        std::fs::create_dir_all(config).expect("the config folder");
         let text = serde_saphyr::to_string(&after).expect("YAML");
         std::fs::write(path, text).expect("written");
     }
 }
 
-/// Writes `sections`, YAML or JSON, as the settings of the state folder `state`.
-pub fn write_settings(state: &Path, sections: &str) {
-    let file = state.join(SETTINGS_FILE);
-    std::fs::create_dir_all(state.join("config")).expect("the config folder");
+/// Writes `sections`, YAML or JSON, as the settings of the config folder `config`.
+pub fn write_settings(config: &Path, sections: &str) {
+    let file = config.join(SETTINGS_FILE);
+    std::fs::create_dir_all(config).expect("the config folder");
     std::fs::write(file, format!("version: 1\n{sections}")).expect("written");
 }
 
@@ -123,9 +123,9 @@ pub fn started<S: SettingsSection>(value: &S) -> (TempDir, SavedSettings, Live<S
     (dir, saved, live)
 }
 
-/// `S` as a start in the state folder `state` reads it, with no environment.
-pub fn restarted<S: SettingsSection>(state: &Path) -> (SavedSettings, Live<S>) {
-    let files = settings_files(state);
+/// `S` as a start in the config folder `config` reads it, with no environment.
+pub fn restarted<S: SettingsSection>(config: &Path) -> (SavedSettings, Live<S>) {
+    let files = settings_files(config);
     let sections = read_sections(&files).expect("the file");
     let mut settings = Settings::from_sources(&files, sections, []);
     let live = settings.section::<S>();

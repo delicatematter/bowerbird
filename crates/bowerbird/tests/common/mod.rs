@@ -11,16 +11,16 @@ use serde_json::Value;
 
 const WITHIN: Duration = Duration::from_secs(20);
 
-pub const FOLDERS: [&str; 4] = ["state", "secrets", "cache", "key"];
+pub const FOLDERS: [&str; 3] = ["config", "cache", "key"];
 
-/// The four folders under `dir`, with a `settings.yaml` serving on a port the system picks,
+/// The three folders under `dir`, with a `settings.yaml` serving on a port the system picks,
 /// plus the `server` keys in `more`, as `, key: value`.
 pub fn write_settings(dir: &Path, more: &str) {
     for folder in FOLDERS {
         std::fs::create_dir_all(dir.join(folder)).unwrap();
     }
     bowerbird_settings::testing::write_settings(
-        &dir.join("state"),
+        &dir.join("config"),
         &format!("server: {{listen: '127.0.0.1:0', mode: active{more}}}\n"),
     );
 }
@@ -28,7 +28,7 @@ pub fn write_settings(dir: &Path, more: &str) {
 /// Each URL the process logs as `serving`, in order; closed once its stderr is.
 pub type Serving = tokio::sync::mpsc::UnboundedReceiver<String>;
 
-/// Runs `command` on the four folders under `dir` and waits for the URL it serves on, read
+/// Runs `command` on the three folders under `dir` and waits for the URL it serves on, read
 /// from its log: port 0, as a free port picked here could be taken before Bowerbird binds it.
 pub async fn serve(
     mut command: Command,

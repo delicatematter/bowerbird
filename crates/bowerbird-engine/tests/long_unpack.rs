@@ -75,7 +75,7 @@ impl std::ops::Deref for Films {
 fn films() -> Films {
     let mut world = World::new();
     let own_folders =
-        OwnFolders::state(world.dir.path()).with("the cache folder", world.path("cache"));
+        OwnFolders::config(world.dir.path()).with("the cache folder", world.path("cache"));
     world.library_config = world.library_config.clone().with_own_folders(own_folders);
     world.storage.allow_unchecked_files = false;
     let found = [PACKED, LOOSE].map(|name| common::release_from("fake", name));

@@ -62,7 +62,7 @@ try {
       writeConfig(folder, "library", { library: configOf(media) });
       writeConfig(folder, "trackers", { trackers: { "tin-harbour": tracker("Tin Harbour", others.tin), "lamp-room": tracker("The Lamp Room", others.lamp) } });
     }
-    const titles = fresh ? [] : seed(join(folder, "state/bowerbird.db"), media, mode === "shadow" ? LACKING : {});
+    const titles = fresh ? [] : seed(join(folder, "config/bowerbird.db"), media, mode === "shadow" ? LACKING : {});
     const app = await startApp(resolve(given.app), folder, fresh ? undefined : { server: { mode }, qbittorrent: { url: others.qbittorrent }, ...(mode === "shadow" && { compare: Object.fromEntries(["radarr", "sonarr"].map((app) => [app, { url: others[app], api_key: `compare.${app}.api_key` }])) }) });
     running.push({ close: app.stop });
     // What a page says of this machine is said of a server instead.

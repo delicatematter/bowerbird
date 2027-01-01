@@ -238,7 +238,7 @@ jobs:
       - name: the hardened restart
         run: |
           root="$RUNNER_TEMP/root"
-          mkdir -p "$root"/{state,secrets,cache,key}
+          mkdir -p "$root"/{config,cache,key}
           strip -o "$root/bowerbird" "target/$CARGO_BUILD_TARGET/debug/bowerbird"
           chmod 0755 "$root/bowerbird"
           jq -n '{config: {Entrypoint: ["/bowerbird"], User: "65534:65534", Env: [

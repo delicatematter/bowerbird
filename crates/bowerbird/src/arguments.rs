@@ -61,7 +61,7 @@ impl Command {
     fn about(self) -> &'static str {
         match self {
             Self::Start => "Finds, fetches and files media: serves REST, MCP and the UI over HTTP.",
-            Self::Secret => "Sets, removes or lists secrets in the secrets folder",
+            Self::Secret => "Sets, removes or lists secrets",
             Self::Set => "Seals the value on standard input as the secret NAME",
             Self::Remove => "Removes the secret NAME",
             Self::List => "Lists every secret's name",
@@ -219,14 +219,9 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, Stop> {
             return Err(command.refuse("NAME is required"));
         }
     };
-    let [state, secrets, cache, key] = paths;
+    let [config, cache, key] = paths;
     Ok(Arguments {
-        folders: Folders {
-            state,
-            secrets,
-            cache,
-            key,
-        },
+        folders: Folders { config, cache, key },
         log_level,
         secret,
     })
@@ -285,8 +280,7 @@ mod tests {
     #[test]
     fn no_arguments_start_it_on_the_fixed_folders() {
         let arguments = read(&[]).unwrap();
-        assert_eq!(arguments.folders.state, PathBuf::from("/state"));
-        assert_eq!(arguments.folders.secrets, PathBuf::from("/secrets"));
+        assert_eq!(arguments.folders.config, PathBuf::from("/config"));
         assert_eq!(arguments.folders.cache, PathBuf::from("/cache"));
         assert_eq!(arguments.folders.key, PathBuf::from("/key"));
         assert_eq!((arguments.log_level, arguments.secret), (None, None));
@@ -295,11 +289,11 @@ mod tests {
     #[test]
     fn a_value_follows_its_flag_or_an_equals_sign() {
         for line in [
-            &["--state-folder", "/a=b", "--log-level", "debug"][..],
-            &["--log-level=debug", "--state-folder=/a=b"],
+            &["--config-folder", "/a=b", "--log-level", "debug"][..],
+            &["--log-level=debug", "--config-folder=/a=b"],
         ] {
             let arguments = read(line).unwrap();
-            assert_eq!(arguments.folders.state, PathBuf::from("/a=b"), "{line:?}");
+            assert_eq!(arguments.folders.config, PathBuf::from("/a=b"), "{line:?}");
             assert_eq!(arguments.log_level.as_deref(), Some("debug"), "{line:?}");
         }
     }
@@ -321,11 +315,11 @@ mod tests {
             "secret",
             "set",
             "a.b",
-            "--state-folder=/s",
+            "--config-folder=/s",
         ]);
         let set = set.unwrap();
         assert_eq!(set.folders.key, PathBuf::from("/k"));
-        assert_eq!(set.folders.state, PathBuf::from("/s"));
+        assert_eq!(set.folders.config, PathBuf::from("/s"));
         let name = || "a.b".to_owned();
         assert_eq!(set.secret, Some(SecretCommand::Set { name: name() }));
         let removed = read(&["secret", "rm", "a.b"]).unwrap().secret;
@@ -366,11 +360,11 @@ mod tests {
             (&["secret", "--log-level", "info", "ls"], "'--log-level'"),
             (&["secret", "--version"], "'--version'"),
             (&["help", "bogus"], "'bogus'"),
-            (&["--state-folder"], "'--state-folder'"),
-            (&["--state-folder="], "'--state-folder'"),
+            (&["--config-folder"], "'--config-folder'"),
+            (&["--config-folder="], "'--config-folder'"),
             (
-                &["--state-folder", "--log-level", "info"],
-                "'--state-folder'",
+                &["--config-folder", "--log-level", "info"],
+                "'--config-folder'",
             ),
             (&["--log-level=a", "--log-level=b"], "multiple times"),
         ] {

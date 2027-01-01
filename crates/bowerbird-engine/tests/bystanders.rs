@@ -189,7 +189,7 @@ impl Lib {
     fn new() -> Self {
         let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
         let libraries = common::library(&[("media", world.path("media"))]);
-        let own_folders = OwnFolders::state(world.dir.path())
+        let own_folders = OwnFolders::config(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
         world.library_config =
             LibraryConfig::new(watch::channel(libraries).1).with_own_folders(own_folders);

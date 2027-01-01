@@ -133,7 +133,7 @@
       </fieldset>
       <section class="docker">
         <p>
-          Make four folders for Bowerbird first, then give them to the user that owns your media. Change
+          Make three folders for Bowerbird first, then give them to the user that owns your media. Change
           <code>1000:1000</code> to that user's ids, which <code>id</code> prints, here and in <code>user:</code> or
           <code>--user</code> below.
         </p>
@@ -165,10 +165,8 @@ sudo chown -R 1000:1000 state secrets cache key
       - "7979:7979"
     # What Bowerbird keeps, and your media.
     volumes:
-      # The database and your settings. Back it up.
-      - ./state:/state
-      # Your passwords and API keys, encrypted. Back it up.
-      - ./secrets:/secrets
+      # The database, your settings, and your passwords and API keys, encrypted. Back it up.
+      - ./config:/config
       # Copies of answers from other services. Safe to delete.
       - ./cache:/cache
       # The key that opens the secrets. Back it up apart from them.
@@ -185,8 +183,7 @@ sudo chown -R 1000:1000 state secrets cache key
   --cap-drop ALL \
   --security-opt no-new-privileges \
   -p 7979:7979 \
-  -v "$PWD/state:/state" \
-  -v "$PWD/secrets:/secrets" \
+  -v "$PWD/config:/config" \
   -v "$PWD/cache:/cache" \
   -v "$PWD/key:/key" \
   -v /mnt:/mnt \
@@ -285,10 +282,9 @@ BindPaths=/mnt
         <p>Then start it, now and at each boot:</p>
         <pre tabindex="0"><code>sudo systemctl enable --now bowerbird
 </code></pre>
-        <p>Bowerbird's own four folders stay when you update it or remove it:</p>
+        <p>Bowerbird's own three folders stay when you update it or remove it:</p>
         <ul>
-          <li><code>/var/lib/bowerbird/state</code>: the database and your settings. Back it up.</li>
-          <li><code>/var/lib/bowerbird/secrets</code>: your passwords and API keys, encrypted. Back it up.</li>
+          <li><code>/var/lib/bowerbird/config</code>: the database, your settings, and your passwords and API keys, encrypted. Back it up.</li>
           <li><code>/var/cache/bowerbird</code>: copies of answers from other services. Safe to delete.</li>
           <li><code>/var/lib/bowerbird/key</code>: the key that opens the secrets. Back it up apart from them.</li>
         </ul>

@@ -33,7 +33,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Because:** core stays free of axum and rmcp, so the domain crates compile without them.
 
 ### The binary only serves
-**Chose:** `bowerbird` starts the server. Its flags are the four folders, `--log-level`, `--help` and `--version`; every other setting comes from `settings.yaml` or the environment. The one other command is `bowerbird secret set|rm|ls`, for secrets on the host ([secrets.md](secrets.md)). Agents call REST or MCP with a token.
+**Chose:** `bowerbird` starts the server. Its flags are the three folders, `--log-level`, `--help` and `--version`; every other setting comes from `settings.yaml` or the environment. The one other command is `bowerbird secret set|rm|ls`, for secrets on the host ([secrets.md](secrets.md)). Agents call REST or MCP with a token.
 **Over:** a CLI generated from the operation list, run in-process or against a server; MCP over stdio.
 **Because:** agents call the API themselves, and a second process that opens the store needs locks and checks between processes. The cost: a forgotten password cannot be reset from the host. With one account and no other way in, the store is wiped.
 **Revisit if:** people need a way back in from the host.

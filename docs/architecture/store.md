@@ -4,7 +4,7 @@ Everything Bowerbird must remember is in one SQLite file, and every later build 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/store-dark.svg">
-  <img src="../diagrams/store-light.svg" alt="How a start opens the store. It takes the lock on the state folder, or exits when another Bowerbird holds it. It compares every table with the ones this build defines, and refuses the start when one differs. Then it adds missing tables and indexes and rewrites a few old words. After that one connection does writes and short reads, and four read-only connections do long reads.">
+  <img src="../diagrams/store-light.svg" alt="How a start opens the store. It takes the lock on the config folder, or exits when another Bowerbird holds it. It compares every table with the ones this build defines, and refuses the start when one differs. Then it adds missing tables and indexes and rewrites a few old words. After that one connection does writes and short reads, and four read-only connections do long reads.">
 </picture>
 
 The start takes a lock, checks the tables, adds what is missing, and rewrites a few old words. Only then does it serve. From there on, one connection writes and four read. A row is mostly a JSON `body`, so most changes to stored data are changes to a Rust struct and touch no SQL.
@@ -25,7 +25,7 @@ The start takes a lock, checks the tables, adds what is missing, and rewrites a 
 ### No backups of its own
 **Chose:** whatever backs up the machine backs up Bowerbird (BEHAVIORS.md 9.5).
 
-- The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm`, `config/` and the settings files. The cache folder can be lost.
+- The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm`, the config files and `secrets/`. The cache folder can be lost.
 - A snapshot (ZFS, btrfs, LVM) must take all three database files at one instant.
 
 **Over:** a `backup` schedule and its operations.
@@ -61,7 +61,7 @@ A key in a config file is not a stored record: [a patch](config.md#a-release-cha
 
 - Compared: each column's name, type, NOT NULL, default and primary key; UNIQUE constraints; foreign keys; STRICT.
 - Not compared: indexes, triggers and CHECKs. So a changed index or trigger needs a new name, or an old store keeps the old one.
-- The error names the first difference of each table, and each table no file defines. It says that the database is from another version, and to start that version or to put back a copy of the state folder.
+- The error names the first difference of each table, and each table no file defines. It says that the database is from another version, and to start that version or to put back a copy of the config folder.
 - A table that no build needs any more is in `RETIRED` (`database.rs`), and the open drops it first. Only what no build can use may go there: a copy of what is kept elsewhere, or a mark on something that no longer works.
 - The check runs before the files do. Otherwise an index on a column an older table lacks would fail first, with SQLite's message in place of ours.
 
@@ -88,10 +88,10 @@ A key in a config file is not a stored record: [a patch](config.md#a-release-cha
 ## Opening and connections
 
 ### One process opens the store
-**Chose:** `serve` takes an exclusive system lock on `bowerbird.lock` in the state folder before it touches anything there. A second `serve` on the folder exits at once. The database is opened and checked at start, so a bad path or an outdated store fails the start. There is no busy timeout and no `IMMEDIATE` open.
+**Chose:** `serve` takes an exclusive system lock on `bowerbird.lock` in the config folder before it touches anything there. A second `serve` on the folder exits at once. The database is opened and checked at start, so a bad path or an outdated store fails the start. There is no busy timeout and no `IMMEDIATE` open.
 **Over:** a pid file, which is stale after a crash; waiting for the lock; a lock inside SQLite.
 **Because:** two Bowerbirds on one folder would both take tasks, run schedules and write the database. The system drops the lock when the process dies.
-**Revisit if:** the state folder sits on a network file system whose locks do not hold across machines.
+**Revisit if:** the config folder sits on a network file system whose locks do not hold across machines.
 
 ### One writer connection, and four readers for long reads
 **Chose:** all calls run on the blocking pool, on one of three paths:
@@ -129,9 +129,9 @@ A key in a config file is not a stored record: [a patch](config.md#a-release-cha
 
 ### SQLite's temporary storage is in memory
 **Chose:** `PRAGMA temp_store = MEMORY`, so sorts, temporary tables and statement journals never touch a file.
-**Over:** a temporary folder inside the state folder, cleaned at start and named through `SQLITE_TMPDIR`.
+**Over:** a temporary folder inside the config folder, cleaned at start and named through `SQLITE_TMPDIR`.
 **Because:** the scratch image has no `/var/tmp`, `/usr/tmp` or `/tmp`, and `/` is not writable, so a spill to a file fails the statement. The largest spill is an index build at open, tens of MB. Nothing runs VACUUM.
-**Revisit if:** a statement sorts or rewrites a whole large table (an export, a VACUUM). Then point `SQLITE_TMPDIR` at a folder inside the state folder.
+**Revisit if:** a statement sorts or rewrites a whole large table (an export, a VACUUM). Then point `SQLITE_TMPDIR` at a folder inside the config folder.
 
 ## Indexes
 

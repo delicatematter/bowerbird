@@ -151,7 +151,7 @@ impl Bowerbird {
         }
         check(&|| "/metrics".to_owned(), &metrics);
         let db = rusqlite::Connection::open_with_flags(
-            self.dir.join("state/bowerbird.db"),
+            self.dir.join("config/bowerbird.db"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
         .unwrap();
@@ -238,9 +238,11 @@ async fn a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password() {
     assert!(body.contains("tmdb.api_key"), "{body}");
 
     // The Session key as Bowerbird holds it, read the way it reads it.
-    let secrets =
-        bowerbird_secrets::Secrets::open(&dir.path().join("key"), &dir.path().join("secrets"))
-            .unwrap();
+    let secrets = bowerbird_secrets::Secrets::open(
+        &dir.path().join("key"),
+        &dir.path().join("config/secrets"),
+    )
+    .unwrap();
     let name = bowerbird_secrets::SecretName::try_new("auth.session_signing_key").unwrap();
     let base64 = secrets.peek(&name).unwrap().expose().to_owned();
     let key = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -496,9 +498,9 @@ async fn the_environment_sets_no_secret_and_one_sealed_before_keeps_working() {
     const TYPED: &str = "typed-into-the-environment-c0ffee";
     let dir = tempfile::tempdir().unwrap();
     write_settings(dir.path(), &format!(", public_url: '{PUBLIC_URL}'"));
-    let secrets =
-        bowerbird_secrets::Secrets::open(&dir.path().join("key"), &dir.path().join("secrets"))
-            .unwrap();
+    let folder = dir.path().join("config/secrets");
+    std::fs::create_dir(&folder).unwrap();
+    let secrets = bowerbird_secrets::Secrets::open(&dir.path().join("key"), &folder).unwrap();
     let name = bowerbird_secrets::SecretName::try_new("auth.oidc.client_secret").unwrap();
     let value = bowerbird_secrets::Plaintext::new(SECRET.to_owned());
     secrets.set_blocking(&name, &value).unwrap();

@@ -175,7 +175,7 @@ fn fixture_copy() -> tempfile::TempDir {
 /// match leaves; with no id a Want is not matched. Each gets an id, so its rows still
 /// read in the states the capture made.
 fn shadow_ids(dir: &Path) {
-    let store = rusqlite::Connection::open(dir.join("state/bowerbird.db")).unwrap();
+    let store = rusqlite::Connection::open(dir.join("config/bowerbird.db")).unwrap();
     for (tmdb_id, name) in [
         (900_101, "Lantern Harbor"),
         (900_102, "Quiet Meadow"),
@@ -194,14 +194,12 @@ fn shadow_ids(dir: &Path) {
 
 fn copied() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    for folder in ["state", "secrets"] {
-        copy(&fixture().join(folder), &dir.path().join(folder));
-    }
+    copy(&fixture().join("config"), &dir.path().join("config"));
     std::fs::create_dir(dir.path().join("key")).unwrap();
     let dump = std::fs::read_to_string(fixture().join("store.sql")).unwrap();
-    let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    let db = rusqlite::Connection::open(dir.path().join("config/bowerbird.db")).unwrap();
     db.execute_batch(&moved_library(dir.path(), &dump)).unwrap();
-    let library = dir.path().join("state/config/library.yaml");
+    let library = dir.path().join("config/library.yaml");
     let yaml = std::fs::read_to_string(&library).unwrap();
     std::fs::write(&library, moved_library(dir.path(), &yaml)).unwrap();
     lay_out(dir.path(), &db);
@@ -253,7 +251,8 @@ fn lay_out(dir: &Path, db: &rusqlite::Connection) {
 /// The fixture holds no Secret that opens: seals one for each name its Config holds after its
 /// first start.
 fn seal_moved_secrets(dir: &Path) {
-    let secrets = bowerbird_secrets::Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
+    let secrets =
+        bowerbird_secrets::Secrets::open(&dir.join("key"), &dir.join("config/secrets")).unwrap();
     for name in [
         "tracker.alpha.access.api_key",
         "tracker.example.access.username",
@@ -319,7 +318,7 @@ fn old_title(id: &str, kind: &str, name: &str, tags: &str) -> String {
 #[tokio::test]
 async fn old_kinds_start_as_show_with_the_tag() {
     let dir = fixture_copy();
-    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    let store = rusqlite::Connection::open(dir.path().join("config/bowerbird.db")).unwrap();
     let old = [
         (
             "title_0Vdgmkd00000Daily",
@@ -343,7 +342,7 @@ async fn old_kinds_start_as_show_with_the_tag() {
             .unwrap();
     }
     drop(store);
-    let library = dir.path().join("state/config/library.yaml");
+    let library = dir.path().join("config/library.yaml");
     let mut yaml = std::fs::read_to_string(&library).unwrap();
     for held in ["daily", "anime"] {
         let path = format!(
@@ -445,7 +444,7 @@ async fn a_start_spells_cancelled_as_canceled() {
 #[tokio::test]
 async fn the_first_start_gives_each_title_one_want_or_none() {
     let dir = fixture_copy();
-    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    let store = rusqlite::Connection::open(dir.path().join("config/bowerbird.db")).unwrap();
     // A matched, held film a fulfilled Want left with a Profile, which the fixture lacks.
     store
         .execute(
@@ -1077,7 +1076,7 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
     let dir = fixture_copy();
     // No Tracker: a waiting pick asks none, and searches that wait on a Rate limit would hold
     // up the rounds this test waits for.
-    let trackers = dir.path().join("state/config/trackers.yaml");
+    let trackers = dir.path().join("config/trackers.yaml");
     std::fs::write(trackers, "version: 1\ntrackers: {}\n").unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
     let shadow = [("BOWERBIRD_SERVER__MODE", "shadow")];
@@ -1190,7 +1189,7 @@ async fn decisions_stored_before_the_points_ranking_read() {
 #[tokio::test]
 async fn tasks_stored_under_an_old_kind_word_are_ignored_and_a_move_still_plans() {
     let dir = fixture_copy();
-    let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    let db = rusqlite::Connection::open(dir.path().join("config/bowerbird.db")).unwrap();
     let id: String = (db.query_row("SELECT id FROM task", [], |row| row.get(0))).unwrap();
     let body = |db: &rusqlite::Connection| -> String {
         db.query_row("SELECT body FROM task WHERE id = ?1", [&id], |row| {
@@ -1222,6 +1221,6 @@ async fn tasks_stored_under_an_old_kind_word_are_ignored_and_a_move_still_plans(
         "plan": true});
     let plan = bowerbird.call("title_move", plan).await;
     assert_eq!(plan["to"], "standup", "{plan}");
-    let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    let db = rusqlite::Connection::open(dir.path().join("config/bowerbird.db")).unwrap();
     assert_eq!(body(&db), stored);
 }

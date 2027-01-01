@@ -44,7 +44,7 @@ impl io::Write for Log {
 
 /// Each kind wired as `main` wires it.
 fn config(dir: &Path, store: &Store) -> Config {
-    let secrets = Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
+    let secrets = Secrets::open(&dir.join("key"), &dir.join("config/secrets")).unwrap();
     let config_dir = dir.join("config");
     let kinds = vec![
         KindFile::of::<bowerbird_core::Profile>(&[], &[]),
@@ -56,8 +56,8 @@ fn config(dir: &Path, store: &Store) -> Config {
     let files = ConfigFiles::new(config_dir.clone(), kinds);
     files.write_missing().unwrap();
     let mut config = Config::new(files, store.clone(), EventBus::default(), secrets);
-    let own_folders =
-        bowerbird_library::OwnFolders::state(dir).with("the config folder", config_dir);
+    let own_folders = bowerbird_library::OwnFolders::config(&config_dir)
+        .with("the secrets folder", config_dir.join("secrets"));
     config.kind::<bowerbird_core::Profile>().unwrap();
     config
         .kind_checked(
@@ -128,7 +128,7 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
         (
             "library",
             "library",
-            library(&format!("[{{id: a, path: '{config}/{TYPED}'}}]")),
+            library(&format!("[{{id: a, path: '{config}/secrets/{TYPED}'}}]")),
         ),
         (
             "library",
@@ -227,14 +227,14 @@ async fn a_refused_items_typed_value_is_never_shown_back() {
 
     for index in 0..cases(Path::new("/")).len() {
         let dir = TempDir::new().unwrap();
-        for name in ["config", "key", "secrets"] {
+        for name in ["config/secrets", "key"] {
             fs::create_dir_all(dir.path().join(name)).unwrap();
         }
         let (kind, id, text) = cases(dir.path()).swap_remove(index);
         let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
 
         // At load: the file on disk.
-        write_item(dir.path(), file(kind), id, &text);
+        write_item(&dir.path().join("config"), file(kind), id, &text);
         let config = config(dir.path(), &store);
         let listed = config.list(Some(kind)).unwrap();
         let item = listed[0]
@@ -249,7 +249,7 @@ async fn a_refused_items_typed_value_is_never_shown_back() {
         assert!(!answered.contains(NUMBER), "{text}\n{answered}");
 
         // At save: the same item through the operation's path.
-        remove_item(dir.path(), file(kind), id);
+        remove_item(&dir.path().join("config"), file(kind), id);
         let item: Value = serde_saphyr::from_str(&text).unwrap();
         let refused = config
             .save(

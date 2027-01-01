@@ -12,15 +12,15 @@ const freePort = () =>
     });
   });
 
-export const FOLDERS = ["state", "secrets", "cache", "key"];
+export const FOLDERS = ["config", "cache", "key"];
 /** Nothing answers here. */
 export const NOWHERE = "http://127.0.0.1:9";
 export const WHO = { email: "robin@example.com", display_name: "Robin", password: "a made-up demo password" };
 
-/** Writes `state/config/<name>.yaml`; JSON is YAML too. */
+/** Writes `config/<name>.yaml`; JSON is YAML too. */
 export function writeConfig(folder, name, items) {
-  mkdirSync(join(folder, "state/config"), { recursive: true });
-  writeFileSync(join(folder, `state/config/${name}.yaml`), JSON.stringify({ version: 1, ...items }, null, 2));
+  mkdirSync(join(folder, "config"), { recursive: true });
+  writeFileSync(join(folder, `config/${name}.yaml`), JSON.stringify({ version: 1, ...items }, null, 2));
 }
 
 export async function startApp(binary, folder, settings) {
