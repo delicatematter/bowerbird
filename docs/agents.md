@@ -139,7 +139,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `secret_remove` | Settings | `manage` | Deletes a secret. Refused while something uses it. | No. A person must give it again. | `secret_list` |
 | `task_cancel` | Settings | `request` | Cancels queued tasks. `all: true` cancels every one but the `background` ones. | Queue them again | `task_list` |
 | `user_set` | Settings | `manage` | Changes a user. A token can change only the display name. | Set the old name | `user_list` |
-| `warning_dismiss` | Settings | `request` | Sets a warning aside. It stays open. | `undo: true` | `warning_get` |
+| `warning_dismiss` | Settings | `request` | Sets a warning aside. It stays open. An `update_conflict` is answered with `yours`. | `undo: true` | `warning_get` |
 | `webhook_key_rotate` | Settings | `manage` | Signs webhooks with a new key from now on. Every receiver must take the new public key. The old key is lost. | No | `webhook_key_get` |
 | `token_add` | Person | `manage` | Makes a token. Refused to an agent. | `token_remove` | `token_list` |
 | `token_set` | Person | `manage` | Changes a token's scopes. Refused to an agent. | Set the old ones | `token_list` |

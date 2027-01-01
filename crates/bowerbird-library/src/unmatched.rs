@@ -240,9 +240,11 @@ impl LibraryAdopt {
         let parsed = bowerbird_profiles::parser::for_kind(input.kind).parse_file(&file_name);
         let by = context.caller.to_string();
         let bus = self.bus.clone();
+        let profiles = self.profiles.clone();
         self.store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
+                bowerbird_wants::recheck_profile(&profiles, &input.profile_id)?;
                 let media_path_id = &input.media_path_id;
                 if !media_file::live_at(&transaction, media_path_id, &input.path)?.is_empty() {
                     return Err(StoreError::Conflict(format!(
@@ -368,9 +370,11 @@ impl LibraryAdopt {
         }
         let by = context.caller.to_string();
         let bus = self.bus.clone();
+        let profiles = self.profiles.clone();
         self.store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
+                bowerbird_wants::recheck_profile(&profiles, &input.profile_id)?;
                 let media_path_id = &input.media_path_id;
                 let (title_id, created) = picked(&transaction, &input)?;
                 if let Some(numbering) = stored.numbering().tag().filter(|_| created) {

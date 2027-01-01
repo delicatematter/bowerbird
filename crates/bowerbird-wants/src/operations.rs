@@ -6,8 +6,8 @@ use bowerbird_core::title::title_name;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartState,
-    Registry, RegistryError, Scope, Span, Tag, TagOrigin, ToolClass, Want, WantDetail, WantState,
-    Warning, WarningDetail, date,
+    Registry, RegistryError, Scope, Span, Tag, TagOrigin, Title, ToolClass, Want, WantDetail,
+    WantState, Warning, WarningDetail, date,
 };
 use bowerbird_profiles::{LanguagesOf, ProfileSummary, Profiles};
 use bowerbird_settings::config::ConfigFiles;
@@ -250,7 +250,7 @@ impl Operation for TitleCreate {
                 // A Title with no Profile, as one set Locked, takes the caller's New
                 // Want Profile in `again`: check the pick under it.
                 let held = (input.profile_id.clone())
-                    .or_else(|| known.and_then(|want| want.title.profile_id));
+                    .or_else(|| known.and_then(|want| self.held_profile(&want.title).cloned()));
                 let profile_id = match held {
                     Some(profile_id) => profile_id,
                     None => self.new_want_profile(&context).await?,
@@ -336,6 +336,11 @@ impl TitleCreate {
     /// `no_tracker` and `not_matched` are left to say.
     fn not_searched(&self, want: &Want) -> Option<NotSearched> {
         NotSearched::of((self.served.is_searched)(&want.title), want.matched, None)
+    }
+
+    /// The Profile of `title` while it exists: one only removed Titles have can be deleted.
+    fn held_profile<'a>(&self, title: &'a Title) -> Option<&'a ProfileId> {
+        (title.profile_id.as_ref()).filter(|id| self.profiles.get(id).is_ok())
     }
 
     async fn new_want_profile(&self, context: &CallContext) -> Result<ProfileId, StoreError> {
@@ -458,10 +463,11 @@ impl TitleCreate {
             joined = !widened.unskipped.is_empty();
             want = widened.want;
         }
+        let held = self.held_profile(&want.title);
         let new_profile = match input.profile_id {
-            Some(to) => Some(to).filter(|to| want.title.profile_id.as_ref() != Some(to)),
+            Some(to) => Some(to).filter(|to| held != Some(to)),
             // A canceled Want's Title may since have been set Locked.
-            None if want.title.profile_id.is_none() => Some(self.new_want_profile(context).await?),
+            None if held.is_none() => Some(self.new_want_profile(context).await?),
             None => None,
         };
         // Asking is the sign it is wanted now: a reopened Want's held files its Profile wants
@@ -984,10 +990,10 @@ pub struct WarningDismiss {
 
 impl Operation for WarningDismiss {
     const NAME: &'static str = "warning_dismiss";
-    const DESCRIPTION: &'static str = "Dismiss a warning: it leaves the warnings count, but \
+    const DESCRIPTION: &'static str = "Dismiss a warning: it leaves the count, but \
         stays open and can still be answered. Raising it again (its condition back, or another \
         of its kind about the same title or media path) clears this. One already as asked stays \
-        as it was.";
+        as is. An `update_conflict` takes `yours`.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = WarningDismissInput;
     type Output = WarningDismissOutput;

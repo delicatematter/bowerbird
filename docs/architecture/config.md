@@ -129,7 +129,7 @@ Bowerbird ships no trackers, lists, servers or media paths, so in those files an
 |---|---|
 | Keep yours | the warning closes |
 | Use ours | the field gets the shipped value by an ordinary save, and the warning closes. A value that would fail is refused with its error |
-| Dismiss, or nothing | theirs stays in use |
+| nothing | theirs stays in use |
 
 A later release that changes the field again asks again.
 **Over:** ours first, with a way back.
@@ -148,6 +148,8 @@ So a `migrate` has to be safe on an item in any format:
 
 A value never changes its meaning under the same key: that is a new key. The name of a key that is gone is not used again in the same place. Otherwise the next start would convert a value that is already right.
 
+A secret stays in its section: a settings secret's name starts with the key of its section, so one that moves is dropped at the start.
+
 `move_key` does all of this for one key that becomes another, with a conversion. An item whose `migrate` returns an error stays as it was, and has failed its own check with that error. [What is refused and what is off](#what-is-refused-and-what-is-off) then decides.
 **Over:** running a `migrate` only on an older file; a mark per item.
 **Because:** an item in an old format gets into a new file: pasted from a backup or a forum, or saved by an older Bowerbird. The version of the file says nothing about it.
@@ -163,20 +165,33 @@ To change a field of a shipped item:
 1. Edit the item in its crate: a profile in `bowerbird-profiles/profiles/`, an adapter in `bowerbird-indexers/adapters/`, an automation in `bowerbird-automations/shipped/`.
 2. Add a `ConfigPatch` at the end of `PATCHES` beside it. `from` is the value before your edit, and `to` the value after it.
 
+3. Add or renew the folder `new-install` under the version of the release that comes ([Samples](#patches-are-tested-on-whole-config-folders)): start this Bowerbird on an empty folder and copy its `state/config/`.
+
 To add an item, add its file and a patch with `Changed::NewItem`. To stop shipping one, delete its file, with no patch.
+
+A shipped automation has more rules, since a person's `conditions` and `enabled` decide what it does to their library:
+
+- A patch does not change `enabled`. One the person turned off would be on again.
+- A patch does not switch it between conditions and code. Code runs in place of the conditions, a person's too.
+- A patch gives it no new action. The action would run on the person's conditions.
+- It does not come back under a new id. The new one would be on beside the one the person turned off.
+
+Ship another automation instead, for something else.
 
 To rename or remove a key, or to give its value a new form:
 
 1. Change the struct. Give the key a new name.
 2. Change the shipped items to the new format.
 3. Add a `ConfigPatch` with a `migrate`, with `move_key` where that is enough.
-4. Add a folder of samples in the new format, under the version of the release ([Samples](#patches-are-tested-on-whole-config-folders)). Do not edit those of a released version.
+4. Add a whole folder of samples in the new format, under the version of the release that comes.
+
+To drop a choice or tighten a limit, add a `migrate` that gives an item with the old value a new one. Without it, an install that has the value does not start, or its item is off.
 
 To add a config file, add its kind to `kind_files` in `start.rs`. An older install gets it at its next start, as any missing file.
 
 To add a key, give it a default. To change the default of a setting, add a patch with only a `note`.
 
-A released patch is never edited or removed.
+A released patch is never edited, moved or removed, and neither is a sample of a released version. A new patch goes after the released ones, also when git merges two branches.
 
 ### Patches are tested on whole config folders
 **Chose:** `crates/bowerbird-settings/tests/fixtures/config/<version>/` holds config folders with all nine files, in the format of that version. Every test of the patches starts from one.
@@ -185,6 +200,8 @@ A released patch is never edited or removed.
 |---|---|
 | `new-install` | what a new install has, with no edit |
 | `full` | every key set |
+| `lowest`, `highest` | each limit at its lowest and at its highest value |
+| `choices-1` to `choices-3` | every choice of a field that no other sample picks |
 | `minimal` | as few keys as possible |
 | `tuned` | changed levels, tolerance and points |
 | `own-script` | an adapter of the person's own, an edited one, and trackers |
@@ -197,7 +214,10 @@ A released patch is never edited or removed.
 - a value of the person is gone. One that a `migrate` converts is named in `REPLACED`;
 - the second start changes an item;
 - `new-install` does not end as what ships: a shipped item edited with no patch, a wrong `from`, a misspelled id;
-- the schema has a key that no sample sets.
+- a secret of the settings is dropped;
+- the schema has a key that no sample sets, a choice that none picks, or a limit that none is at. A limit that only `validate` knows is not in the schema: put both of its ends in `lowest` and `highest` by hand.
+
+`the_newest_version_of_each_file_has_a_new_install_sample` fails when a patch is added without a `new-install` folder. That folder is how a later edit of a released patch, or a change in their order, is found: it then ends with other values than what ships.
 
 **Over:** configs made up in each test; code that still reads an old format.
 **Because:** a made-up config has only what its author thought of. The folders are what a person has on disk, and each goes through every patch that comes after it.
@@ -249,7 +269,7 @@ Across items:
 | Check | Refuses |
 |---|---|
 | `files_are_readable` | a required file that is missing, and any file that is empty, not valid YAML or without the key of its kind (`trackers:`). A key with nothing under it holds no items |
-| `settings_are_valid` | a wrong value in `settings.yaml` or the environment, and `server.mode` missing |
+| `settings_are_valid` | a wrong value or an unknown key in `settings.yaml` or the environment, and `server.mode` missing |
 | `required_items_are_valid` | a library or a profile that fails its own check |
 | `titles_have_a_profile` | a title on a profile that is not there |
 | `trackers_have_an_adapter` | a tracker on an adapter that is not there |
@@ -279,7 +299,7 @@ A file that cannot be written ends the start too, with the system's error.
 **Chose:** kinds load, are checked and reach their receivers in the order the binary claims them.
 
 - A check reads the receivers of kinds claimed earlier, and the items of those kinds in the same save (`SaveItems`). So a tracker and its adapter save in one call.
-- A save also checks again every item of each kind claimed after one it changes. It is refused if one would break: an adapter a saved tracker needs cannot be deleted.
+- A save also checks again every item of each kind claimed after one it changes. It is refused if one would break. An adapter that any tracker in the file names cannot be deleted, whether that tracker is on or off.
 
 **Over:** each kind declaring which kinds it names; checking the save twice; checking again only the items that name a changed one.
 **Because:** the claim order in `main.rs` already had to put the named kind first for a load to pass. The cost: a kind claimed in the wrong order is checked against old items, and only a test shows it. The extra pass per save is cheap for items people write.

@@ -7,7 +7,7 @@ use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, Nudge, Operation, OperationError, Registry,
+    CallContext, Caller, ErrorKind, Event, EventBus, Nudge, Operation, OperationError, Registry,
     RegistryError, ToolClass, date,
 };
 use bowerbird_engine::Indexers;
@@ -1481,10 +1481,21 @@ impl Shared {
         let paths = outside.iter().take(LISTED);
         let paths: Vec<String> = paths.map(|f| f.path.display().to_string()).collect();
         let files_outside = count(outside.len());
+        let profiles = self.profiles.clone();
         let brought = self
             .store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
+                // Renamed or deleted since the run read it.
+                let profile_id = match profiles.get(&profile_id) {
+                    Ok(_) => profile_id,
+                    Err(_) => match by.as_deref().and_then(|by| by.parse().ok()) {
+                        Some(user) => {
+                            want::new_want_profile(&transaction, &profiles, &Caller::User(user))?
+                        }
+                        None => profiles.default_profile(),
+                    },
+                };
                 let brought = import_item(
                     &transaction,
                     &item,

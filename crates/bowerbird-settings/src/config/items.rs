@@ -948,8 +948,18 @@ impl Config {
         let after_first_changed = (self.kinds.iter())
             .position(|(key, _)| seen.iter().any(|(kind, _)| kind == key))
             .map_or(self.kinds.len(), |at| at + 1);
+        let mut only_deleted = SaveItems::default();
+        for (kind, id) in &deletes {
+            if let Some((key, _)) = self.kinds.iter().find(|(key, _)| key == kind) {
+                only_deleted.insert(key, id, InSave::Deleted);
+            }
+        }
         for (key, any) in self.kinds.iter().skip(after_first_changed) {
-            for (id, invalid) in any.recheck(&save_items) {
+            let mut invalid = any.recheck(&save_items);
+            if !deletes.is_empty() {
+                invalid.extend(any.recheck_off(&only_deleted, self.written(any.as_ref())?));
+            }
+            for (id, invalid) in invalid {
                 if !seen.contains(&((*key).to_owned(), id.clone())) {
                     errors.push(ItemError {
                         kind: (*key).to_owned(),
@@ -1499,6 +1509,13 @@ pub(super) trait AnyKind: Send + Sync {
     /// The kind's extra check, run on each item its receiver holds against `save_items`. Only
     /// the extra check: those items already passed `K::validate` at load or save.
     fn recheck(&self, save_items: &SaveItems) -> Vec<(ConfigItemId, ValidationError)>;
+    /// The kind's extra check on each item of `written` its receiver does not hold: what
+    /// `only_deleted` adds to why it is off. A start refuses a Tracker with no Adapter, off or not.
+    fn recheck_off(
+        &self,
+        only_deleted: &SaveItems,
+        written: Vec<(ConfigItemId, Value)>,
+    ) -> Vec<(ConfigItemId, ValidationError)>;
     fn publish(&self, items: &[(ConfigItemId, Value)]);
 }
 
@@ -1732,6 +1749,29 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             for error in (self.validate)(item, save_items) {
                 errors.push((id.clone(), error));
             }
+        }
+        errors
+    }
+
+    fn recheck_off(
+        &self,
+        only_deleted: &SaveItems,
+        written: Vec<(ConfigItemId, Value)>,
+    ) -> Vec<(ConfigItemId, ValidationError)> {
+        let loaded = Arc::clone(&self.sender.borrow());
+        let mut errors = Vec::new();
+        for (id, mut item) in written {
+            if loaded.contains_key(&K::Id::from(id.clone())) {
+                continue;
+            }
+            drop_unknown(&self.fields, "", &mut item);
+            // As `on_disk`, which the start reads.
+            let Ok(item) = serde_json::from_value::<K>(item) else {
+                continue;
+            };
+            let was = (self.validate)(&item, &SaveItems::default());
+            let now = (self.validate)(&item, only_deleted).into_iter();
+            errors.extend(now.filter(|e| !was.contains(e)).map(|e| (id.clone(), e)));
         }
         errors
     }

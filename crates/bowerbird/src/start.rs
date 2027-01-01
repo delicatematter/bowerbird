@@ -176,7 +176,7 @@ pub(crate) fn check(
     config.hold_back_what_breaks();
     let (upgrades, files) = config.files().upgrades();
     let off = config.failed();
-    let unknown = settings.unknown_in_file();
+    let unknown = settings.unknown();
     let from = Sources {
         files: &files,
         settings: settings.errors().iter().chain(&unknown).collect(),
@@ -290,7 +290,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt as _;
 
     use bowerbird_core::id::UserId;
-    use bowerbird_core::{CallContext, Caller};
+    use bowerbird_core::{CallContext, Caller, Percent, Size, Span};
     use bowerbird_settings::config::{Changed, ConfigPatch, Migrate, move_key};
     use bowerbird_settings::testing::{
         read_item, remove_item, sample, sample_releases, write_item,
@@ -703,7 +703,29 @@ mod tests {
         values
     }
 
-    /// The keys of `fields`, and of those under them, that none of `items` sets.
+    /// Those of a whole number's type, which no release changes.
+    const TYPE_LIMITS: [f64; 4] = [0.0, i32::MIN as f64, i32::MAX as f64, u32::MAX as f64];
+
+    /// Choices that `validate` refuses: a name rule is by Tag alone, and a dub is in a language.
+    const REFUSED_CHOICES: [&str; 3] = [
+        "settings naming naming.rules  conditions ",
+        "adapter added_dub to \"original\"",
+        "adapter added_dub to \"not_english\"",
+    ];
+
+    /// `value` in the unit its field's limits are in.
+    fn number(shape: &str, value: &Value) -> Option<f64> {
+        let text = value.as_str().unwrap_or_default();
+        match shape {
+            "span" => Some(text.parse::<Span>().ok()?.seconds() as f64),
+            "size" => Some(text.parse::<Size>().ok()?.bytes() as f64),
+            "percent" => Some(text.parse::<Percent>().ok()?.value()),
+            _ => value.as_f64(),
+        }
+    }
+
+    /// The keys of `fields`, and of those under them, that none of `items` sets, and each choice
+    /// and limit that none sets one to.
     fn unset(whose: &str, fields: &Value, items: &[&Value]) -> Vec<String> {
         let mut missing = Vec::new();
         for field in fields.as_array().expect("fields") {
@@ -718,6 +740,18 @@ mod tests {
             if set.is_empty() {
                 missing.push(whose);
                 continue;
+            }
+            let shape = field["shape"].as_str().unwrap_or_default();
+            let choices = field["choices"].as_array().into_iter().flatten();
+            let choices = choices.filter(|choice| !set.contains(choice));
+            missing.extend(choices.map(|choice| format!("{whose} to {choice}")));
+            for limit in ["minimum", "maximum"] {
+                if let Some(end) = field[limit].as_f64()
+                    && !TYPE_LIMITS.contains(&end)
+                    && !set.iter().any(|set| number(shape, set) == Some(end))
+                {
+                    missing.push(format!("{whose} to its {limit} {end}"));
+                }
             }
             missing.extend(unset(&whose, &field["fields"], items));
             if field["item"].is_object() {
@@ -735,8 +769,8 @@ mod tests {
 
     /// Starts on each sample of each release with the `files` of a later one, then again with the
     /// version of each file set back. Answers each refused start, item that is off, value of the
-    /// person that is gone, item that the second start changes, key that no sample sets and item
-    /// of an install nobody edited that is not as shipped.
+    /// person that is gone, secret that is dropped, item that the second start changes, key, choice
+    /// or limit that no sample sets and item of an install nobody edited that is not as shipped.
     async fn faults_on_the_samples(files: fn(&Path) -> ConfigFiles) -> Vec<String> {
         let (mut faults, mut all, mut fields) = (Vec::new(), Vec::new(), json!({}));
         let folders = |folder: &Path| {
@@ -768,6 +802,8 @@ mod tests {
                     let open = warnings(&app).await.into_iter();
                     let off = open.filter(|open| open["kind"] == "item_off");
                     faults.extend(off.map(|open| format!("{name}: {}", open["message"])));
+                    let lost = app.saved.running().not_secret_names.keys();
+                    faults.extend(lost.map(|key| format!("{name}: {key} lost its secret")));
                     started.push(items_in(&files));
                     fields = call(&app, "config_schema", json!({})).await["fields"].take();
                     fields["settings"] =
@@ -810,6 +846,8 @@ mod tests {
             let items = all.iter().filter(|((of, _), _)| of == kind);
             let items: Vec<&Value> = items.map(|(_, item)| item).collect();
             let missing = unset(kind, fields, &items).into_iter();
+            let missing =
+                missing.filter(|key| !REFUSED_CHOICES.iter().any(|one| key.starts_with(one)));
             faults.extend(missing.map(|key| format!("no sample sets {key}")));
         }
         faults
@@ -819,6 +857,32 @@ mod tests {
     async fn every_older_config_starts_and_keeps_what_the_person_set() {
         let files = |dir: &Path| config_files(&dir.join("state"));
         assert_eq!(faults_on_the_samples(files).await, Vec::<String>::new());
+    }
+
+    /// It is how a later edit of a released patch is found, or a change in their order: the install
+    /// at that version then ends with other values than what ships.
+    #[test]
+    fn the_newest_version_of_each_file_has_a_new_install_sample() {
+        let version = |path: &Path| {
+            let text = std::fs::read_to_string(path).expect("text");
+            let line = text.lines().find_map(|line| line.strip_prefix("version: "));
+            line.and_then(|version| version.parse::<u32>().ok())
+        };
+        let dir = tempfile::tempdir().expect("temp dir");
+        let files = config_files(dir.path());
+        files.write_missing().expect("written");
+        for file in files.names() {
+            let releases = std::fs::read_dir(sample_releases()).expect("a folder");
+            let sampled = releases.map(|release| {
+                let release = release.expect("one").path();
+                version(&release.join("new-install").join(format!("{file}.yaml")))
+            });
+            assert_eq!(
+                sampled.max().flatten(),
+                version(&files.path(file)),
+                "{file}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -835,6 +899,8 @@ mod tests {
         let want = [
             "by-hand: settings settings lost 90s",
             "full: settings settings lost 45s",
+            "highest: settings settings lost 5m",
+            "lowest: settings settings lost 10s",
             "no sample sets settings http",
         ];
         assert_eq!(found, want);
@@ -906,7 +972,7 @@ mod tests {
     #[tokio::test]
     async fn a_conflict_keeps_yours_until_ours_is_picked_and_each_update_asks_again() {
         const MINE: &str = "18GB/h";
-        for answer in ["yours", "ours"] {
+        for answer in ["yours", "ours", "dismiss all"] {
             let dir = install_of(&sample("tuned"));
             let app = start_shipping(dir.path(), &PATCHES[..1], LEVELS[1]).expect("started");
             assert_eq!(max(dir.path()), MINE, "{answer}");
@@ -920,7 +986,6 @@ mod tests {
             let field = json!({"kind": "profile", "id": PROFILE, "name": PROFILE,
                 "field": "levels", "warning_id": id});
             assert_eq!(*held, json!([field]));
-            call(&app, "warning_dismiss", json!({})).await;
             let shown = call(&app, "warning_get", json!({"warning_id": id})).await;
             assert_eq!(shown["yours"][0]["max"], MINE, "{shown}");
             assert_eq!(shown["ours"][0]["max"], MAX[1], "{shown}");
@@ -930,11 +995,13 @@ mod tests {
             let app = start_shipping(dir.path(), &PATCHES[..1], LEVELS[1]).expect("started");
             let open = warnings(&app).await;
             assert_eq!(open.len(), 1, "{answer}");
-            assert!(open[0]["dismissed"].is_object(), "{open:?}");
-            assert_eq!(max(dir.path()), MINE, "dismissed: yours stays");
+            assert_eq!(max(dir.path()), MINE, "no answer: yours stays");
 
             let pick = json!({"warning_id": id, "answer": answer});
-            call(&app, "warning_answer", pick).await;
+            match answer {
+                "dismiss all" => call(&app, "warning_dismiss", json!({})).await,
+                _ => call(&app, "warning_answer", pick).await,
+            };
             assert_eq!(warnings(&app).await, Vec::<Value>::new(), "{answer}");
             let kept = if answer == "ours" { MAX[1] } else { MINE };
             assert_eq!(max(dir.path()), kept, "{answer}");

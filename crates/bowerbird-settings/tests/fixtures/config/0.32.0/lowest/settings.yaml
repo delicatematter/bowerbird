@@ -1,0 +1,40 @@
+# Bowerbird rewrites this file on every settings save and keeps no comments.
+# BOWERBIRD_<SECTION>__<KEY> environment variables win over it.
+version: 1
+edited_at: 2027-01-01T12:00:00Z
+server:
+  mode: active
+  log_level: fatal
+appearance:
+  theme: reel_cans
+auth:
+  provider: aws
+  aws:
+    load_balancer: arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/example/50dc6c495c0c9188
+  password:
+    tries: 1/m
+    hourly_tries: 1/h
+  token_lifetime: 1s
+cleanup:
+  delete_at_most: 0GB/d
+  free_space_below: 0GB
+downloads:
+  least_daily_progress: 0%
+  stuck_after: 1s
+engine:
+  languages:
+  - {language: original, points: 0}
+http:
+  request_timeout: 10s
+pruning:
+  keep_activity: 1d
+  keep_jobs: 0s
+scoring:
+  films_upgrade_threshold: 1
+  shows_upgrade_threshold: 1
+security:
+  listed_size_tolerance: 0%
+  max_archive_entries: 1
+  max_partial_download: 1B
+  max_partial_piece_size: 1B
+  max_unpacked_size: 100%

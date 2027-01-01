@@ -203,7 +203,9 @@ pub(crate) fn set_field(item: &mut Map<String, Value>, field: &str, ours: Option
 }
 
 /// Panics on a `from` or `to` that is not YAML, and on a last `to` that is not what ships. One
-/// that a `migrate` runs after is in an older format, and is not compared.
+/// that a `migrate` runs after is in an older format, and is not compared. Panics too on what no
+/// patch of an Automation does (docs/architecture/config.md): change `enabled`, or switch between
+/// conditions and code.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn assert_shipped(
     patches: &[ConfigPatch],
@@ -226,6 +228,14 @@ pub(crate) fn assert_shipped(
             assert!(
                 yaml(from).is_some() && yaml(to).is_some(),
                 "{item}.{field}: not YAML"
+            );
+            assert!(
+                *field != "enabled",
+                "{item}.enabled: a person's off is on again"
+            );
+            assert!(
+                *field != "code" || !(from.is_empty() || to.is_empty()),
+                "{item}.code: code runs in place of a person's conditions"
             );
             let Some(ours) = shipped.get(*item) else {
                 continue;
@@ -530,6 +540,27 @@ mod tests {
         let mut shipped = shipped();
         shipped["any"]["above"] = json!("9%");
         assert_shipped(PATCHES, &shipped, &read);
+    }
+
+    #[test]
+    fn a_patch_that_takes_over_an_automation_is_found() {
+        static REFUSED: [[Changed; 1]; 3] = [
+            [field("mine", "enabled", "false", "true")],
+            [field("mine", "code", "", "fn run(event) { [] }")],
+            [field("mine", "code", "fn run(event) { [] }", "")],
+        ];
+        for (at, changed) in REFUSED.iter().enumerate() {
+            let found = std::panic::catch_unwind(|| {
+                let (note, migrate) = ("", None);
+                let patches = [ConfigPatch {
+                    note,
+                    changed,
+                    migrate,
+                }];
+                assert_shipped(&patches, &Items::new(), &Value::clone);
+            });
+            assert!(found.is_err(), "{at}");
+        }
     }
 
     #[test]

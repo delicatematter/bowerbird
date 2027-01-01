@@ -1,0 +1,7 @@
+version: 1
+automations:
+  mine:
+    code: fn run(event) { [] }
+    name: Mine
+    triggers:
+    - title.requested

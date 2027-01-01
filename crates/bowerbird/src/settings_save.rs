@@ -1356,6 +1356,35 @@ async fn a_used_adapter_cannot_be_removed() {
     );
 }
 
+/// So is that of a Tracker a wrong value turned off, which no start without its Adapter takes.
+#[tokio::test]
+async fn the_adapter_of_a_tracker_with_a_wrong_value_cannot_be_removed() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let saved = json!([{"kind": "adapter", "id": "example", "item": adapter("Example")}]);
+    call(&app, "settings_save", json!({"config": saved})).await;
+    drop(app);
+    let tracker = "{name: Site, adapter: example, url: 'http://127.0.0.1:1/', pages_per_search: 0}";
+    bowerbird_settings::testing::write_item(&dir.path().join("state"), "trackers", "off", tracker);
+
+    let app = start(dir.path());
+    let listed = call(&app, "tracker_list", json!({})).await;
+    assert!(
+        !listed.to_string().contains("127.0.0.1"),
+        "it is off: {listed}"
+    );
+    let removed = json!([{"kind": "adapter", "id": "example", "item": null}]);
+    let answer = call(&app, "settings_save", json!({"config": removed})).await;
+    assert_eq!(
+        answer["errors"],
+        json!([{"kind": "tracker", "id": "off", "field": "adapter",
+            "message": "uses example, which this save removes"}]),
+        "{answer}"
+    );
+    drop(app);
+    start(dir.path());
+}
+
 /// An Adapter whose `parse` gives `listings` Listings on any page.
 fn giving(listings: usize) -> Value {
     let listing = "#{ name: \"Lantern.Harbor.2022.1080p.WEB-DL-GRP\", \
@@ -1956,6 +1985,35 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     let answer = save(Value::Null).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     assert_eq!(answer["config"][0]["action"], "delete", "{answer}");
+}
+
+/// A removed Title holds on to no Profile, so its own can be gone once it is asked for again.
+#[tokio::test]
+async fn a_removed_title_asked_for_again_is_on_a_profile_that_exists() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = crate::onboarding_steps::app_with_a_media_path(dir.path()).await;
+    let save = async |item: Value| {
+        let change = json!({"kind": "profile", "id": "gone", "item": item});
+        let answer = call(&app, "settings_save", json!({"config": [change]})).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+    };
+    save(json!({"levels": [{"resolution": "1080p"}]})).await;
+    let film = json!({"kind": "film", "name": "A Film", "year": 2001});
+    let mut first = film.clone();
+    first["profile_id"] = json!("gone");
+    let title = call(&app, "title_create", first).await["title"].take();
+    call(&app, "title_delete", json!({"title_id": title["id"]})).await;
+    save(Value::Null).await;
+
+    let again = call(&app, "title_create", film).await;
+    assert_eq!(again["title"]["id"], title["id"], "{again}");
+    let listed = call(&app, "profile_list", json!({})).await;
+    assert_eq!(
+        again["title"]["profile_id"], listed["new_want_profile_id"],
+        "{again}"
+    );
+    drop(app);
+    start(dir.path());
 }
 
 /// A renamed Profile keeps its Titles and stays the caller's default, through a restart.

@@ -130,11 +130,11 @@ fn a_fresh_start_makes_the_key_once_and_a_restart_loads_it() {
 }
 
 #[test]
-fn a_variable_no_setting_has_starts_and_the_log_names_it() {
+fn a_variable_no_setting_has_refuses_the_start() {
     let folders = Folders::new();
     let started = folders.start_with(&[("BOWERBIRD_SERVER__LISTENS", "127.0.0.1:0")]);
-    assert!(started.served, "{}", started.log);
-    let named = started.log.contains("server.listens");
+    assert!(!started.served, "{}", started.log);
+    let named = started.log.contains("BOWERBIRD_SERVER__LISTENS");
     assert!(named, "{}", started.log);
 }
 

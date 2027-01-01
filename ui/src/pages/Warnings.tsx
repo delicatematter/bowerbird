@@ -129,6 +129,9 @@ const PAGE = 50;
 const PATH = WARNINGS_PATH;
 const DISMISSED = "dismissed";
 
+/** Keep yours is the Dismiss of an update's conflict. */
+const canDismiss = (warning: Warning) => warning.kind !== "update_conflict";
+
 /** Open Warnings the navigation counts, or with the filter the dismissed ones. */
 export function Warnings() {
   const { query } = useLocation();
@@ -201,9 +204,11 @@ export function Warnings() {
                           Restore
                         </button>
                       ) : (
-                        <button type="button" aria-label={`Dismiss ${words}`} onClick={() => send([one.id], { warning_id: one.id })}>
-                          Dismiss
-                        </button>
+                        canDismiss(one) && (
+                          <button type="button" aria-label={`Dismiss ${words}`} onClick={() => send([one.id], { warning_id: one.id })}>
+                            Dismiss
+                          </button>
+                        )
                       )
                     }
                   />
@@ -444,9 +449,11 @@ export function WarningItem({ warning }: { warning: WarningDetail }) {
         <div className="warning-row-actions">
           {warning.dismissed && <span className="pill">Dismissed</span>}
           {answers && !answers.panel && answers.buttons}
-          <button type="button" disabled={pending} onClick={() => void run(() => call("warning_dismiss", { warning_id: warning.id, undo: !!warning.dismissed }))}>
-            {warning.dismissed ? "Restore" : "Dismiss"}
-          </button>
+          {canDismiss(warning) && (
+            <button type="button" disabled={pending} onClick={() => void run(() => call("warning_dismiss", { warning_id: warning.id, undo: !!warning.dismissed }))}>
+              {warning.dismissed ? "Restore" : "Dismiss"}
+            </button>
+          )}
         </div>
       </div>
       <dl className="facts">

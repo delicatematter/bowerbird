@@ -434,9 +434,9 @@ fn offered(
 }
 
 /// Sets a Warning aside, or every open one when `id` is `None`, recording who and when; they
-/// stay open. With `undo`, restores dismissed ones. Logs `warning.dismissed` or
-/// `warning.restored` for each that changed, and answers those; one already as asked changes
-/// nothing.
+/// stay open. An `update_conflict` is answered with `yours` instead, and closes. With `undo`,
+/// restores dismissed ones. Logs each that changed, and answers those; one already as asked
+/// changes nothing.
 pub fn dismiss(
     connection: &mut Connection,
     bus: &EventBus,
@@ -461,14 +461,24 @@ pub fn dismiss(
         if record.dismissed.is_some() != undo {
             continue;
         }
-        record.dismissed = (!undo).then(|| Dismissal {
-            by: by.to_owned(),
-            at: date::timestamp(date::now_seconds()),
-        });
-        write(&transaction, &record)?;
+        let keeps_yours = record.kind == WarningKind::UpdateConflict && !undo;
+        if !keeps_yours {
+            record.dismissed = (!undo).then(|| Dismissal {
+                by: by.to_owned(),
+                at: date::timestamp(date::now_seconds()),
+            });
+            write(&transaction, &record)?;
+        }
         let warning = get(&transaction, id)?;
         let (by, shown) = (by.to_owned(), warning.clone());
-        let event = if undo {
+        let event = if keeps_yours {
+            record::delete(&transaction, "warning", "id", id.as_str())?;
+            Event::WarningAnswered {
+                by,
+                warning: shown,
+                answer: WarningAnswer::Yours,
+            }
+        } else if undo {
             Event::WarningRestored { by, warning: shown }
         } else {
             Event::WarningDismissed { by, warning: shown }

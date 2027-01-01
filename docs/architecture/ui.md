@@ -342,7 +342,7 @@ The search is never narrower than its placeholder. A long account name gives way
 **Because:** every other change of a warning is an event, and pages already re-read on those. A dismissal kept in one browser would show the warning again on the next device.
 
 ### Dismiss all is one call
-**Chose:** `warning_dismiss` without `warning_id` dismisses every open warning, and `undo: true` restores them. Each warning logs its own event. The page has a Dismissed filter.
+**Chose:** `warning_dismiss` without `warning_id` dismisses every open warning, and `undo: true` restores them. Each warning logs its own event. An `update_conflict` has no Dismiss and is answered with `yours` instead, as setting it aside would change nothing for the person. The page has a Dismissed filter.
 **Over:** a list of ids from the page; one call per warning; one event for them all.
 **Because:** the page reads one part of the list at a time, so its ids would leave the rest. A loop can stop halfway. The cost: a warning raised just before the click is dismissed unseen, and only the Dismissed filter shows it.
 **Revisit if:** the page gets a narrower filter; then the call takes it too.

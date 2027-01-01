@@ -1,0 +1,95 @@
+# Bowerbird rewrites this file on every settings save and keeps no comments.
+# BOWERBIRD_<SECTION>__<KEY> environment variables win over it.
+version: 1
+edited_at: 2027-01-01T12:00:00Z
+server:
+  mode: active
+  log_level: debug
+appearance:
+  theme: screening_room
+auth:
+  provider: google_iap
+  google_iap:
+    audience: /projects/1/global/backendServices/2
+downloads:
+  client: transmission
+transmission:
+  category: mine
+  password: transmission.password
+  path_mappings:
+  - path_in_bowerbird: /data/downloads
+    path_in_client: /downloads
+  url: http://transmission:9091
+  username: mine
+metadata:
+  films: relay
+  shows: tmdb
+tmdb:
+  api_key: tmdb.api_key
+engine:
+  languages:
+  - {language: afrikaans, points: 0}
+  - {language: albanian, points: 1}
+  - {language: arabic, points: 2}
+  - {language: bengali, points: 3}
+  - {language: bulgarian, points: 4}
+  - {language: catalan, points: 5}
+  - {language: chinese, points: 6}
+  - {language: croatian, points: 7}
+  - {language: czech, points: 8}
+  - {language: danish, points: 9}
+  - {language: dutch, points: 10}
+  - {language: english, points: 11}
+  - {language: estonian, points: 12}
+  - {language: finnish, points: 13}
+  - {language: flemish, points: 14}
+  - {language: french, points: 15}
+  - {language: georgian, points: 16}
+  - {language: german, points: 17}
+  - {language: greek, points: 18}
+  - {language: hebrew, points: 19}
+  - {language: hindi, points: 20}
+  - {language: icelandic, points: 21}
+  - {language: indonesian, points: 22}
+  - {language: irish, points: 23}
+  - {language: italian, points: 24}
+  - {language: japanese, points: 25}
+  - {language: kannada, points: 26}
+  - {language: korean, points: 27}
+  - {language: latvian, points: 28}
+  - {language: lithuanian, points: 29}
+  - {language: malayalam, points: 30}
+  - {language: marathi, points: 31}
+  - {language: mongolian, points: 32}
+  - {language: norwegian, points: 33}
+  - {language: persian, points: 34}
+  - {language: polish, points: 35}
+  - {language: portuguese, points: 36}
+  - {language: portuguese_br, points: 37}
+  - {language: romanian, points: 38}
+  - {language: romansh, points: 39}
+  - {language: russian, points: 40}
+  - {language: serbian, points: 41}
+  - {language: slovak, points: 42}
+  - {language: spanish, points: 43}
+  - {language: spanish_latino, points: 44}
+  - {language: swedish, points: 45}
+  - {language: tagalog, points: 46}
+  - {language: tamil, points: 47}
+  - {language: telugu, points: 48}
+  - {language: thai, points: 49}
+  - {language: turkish, points: 50}
+  - {language: ukrainian, points: 51}
+  - {language: urdu, points: 52}
+  - {language: vietnamese, points: 53}
+  - {language: original, points: 54}
+  - {language: not_english, points: 55}
+  - {language: hungarian, points: 56}
+naming:
+  rules:
+  - kind: film
+    match: all
+    conditions:
+    - {fact: tag, test: is_not, values: [anime]}
+    - {fact: tag, test: contains, values: [film]}
+    format: '{title} ({year}) {quality}'

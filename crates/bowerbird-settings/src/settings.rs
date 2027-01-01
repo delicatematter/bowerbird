@@ -384,10 +384,10 @@ impl Settings {
         &self.errors
     }
 
-    /// Each key of the file that no section has, once all are claimed. A start with one is refused.
-    pub fn unknown_in_file(&self) -> Vec<SettingsError> {
+    /// Each key no section has, once all are claimed, by key alone: it may hold a value. A start
+    /// with one is refused.
+    pub fn unknown(&self) -> Vec<SettingsError> {
         (self.unknown_keys().into_iter())
-            .filter(|(_, origin)| matches!(origin, Origin::File(_)))
             .map(|(unknown, origin)| SettingsError::Invalid {
                 message: unknown.message(),
                 key: unknown.key,
@@ -561,8 +561,6 @@ impl Settings {
 
     /// Fixes the settings once every section is claimed.
     pub fn finish(mut self) -> Effective {
-        let mut unknown = self.unknown_keys();
-        unknown.retain(|(_, origin)| !matches!(origin, Origin::File(_)));
         let mut origins = self.origins();
         origins.retain(|key, _| {
             !under_any(key, &self.secrets_in_environment) && !under_any(key, &self.not_secret_names)
@@ -613,7 +611,6 @@ impl Settings {
             restarts,
             secrets_in_environment: self.secrets_in_environment,
             not_secret_names: self.not_secret_names,
-            unknown,
             needs,
             sections,
             sources: self.sources,
@@ -751,8 +748,6 @@ pub struct Effective {
     /// in (invariant 6). Logged at start by key alone and left out; the next save writes the
     /// file without them.
     pub not_secret_names: BTreeMap<String, Origin>,
-    /// Those no section has, of the environment: logged at start.
-    pub unknown: Vec<(UnknownKey, Origin)>,
     /// What each section's features that are on lack.
     pub needs: Vec<Need>,
     /// Each section built, paths resolved: what [`Self::publish`] sends.
@@ -788,7 +783,7 @@ impl Effective {
                 errors.append(&mut more);
             }
         }
-        errors.append(&mut settings.unknown_in_file());
+        errors.append(&mut settings.unknown());
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -1109,18 +1104,7 @@ mod tests {
     fn unknown(file: &str, env: &[(&str, &str)]) -> Vec<String> {
         let mut s = settings(file, env);
         s.section::<ServerSettings>();
-        let mut errors: Vec<_> = s
-            .unknown_in_file()
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        let others = s.finish().unknown;
-        errors.extend(
-            others.iter().map(|(unknown, origin)| {
-                format!("{origin}: {}: {}", unknown.key, unknown.message())
-            }),
-        );
-        errors
+        s.unknown().iter().map(ToString::to_string).collect()
     }
 
     #[test]
@@ -1176,14 +1160,14 @@ mod tests {
             assert_eq!(
                 unknown("", &[(name, "0.0.0.0:1")]),
                 [format!(
-                    "environment {name}: {key}: unknown key, did you mean \
+                    "{name}: {key}: unknown key, did you mean \
                      `BOWERBIRD_SERVER__LISTEN`?"
                 )]
             );
         }
         assert_eq!(
             unknown("", &[("BOWERBIRD_STORE__PATH", "x")]),
-            ["environment BOWERBIRD_STORE__PATH: store.path: unknown key"]
+            ["BOWERBIRD_STORE__PATH: store.path: unknown key"]
         );
     }
 

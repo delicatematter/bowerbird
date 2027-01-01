@@ -1,0 +1,168 @@
+version: 1
+edited_at: 2027-01-01T12:00:00Z
+adapters:
+  mine: {source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  afrikaans: {added_dub: afrikaans, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  albanian: {added_dub: albanian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  arabic: {added_dub: arabic, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  bengali: {added_dub: bengali, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  bulgarian: {added_dub: bulgarian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  catalan: {added_dub: catalan, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  chinese: {added_dub: chinese, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  croatian: {added_dub: croatian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  czech: {added_dub: czech, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  danish: {added_dub: danish, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  dutch: {added_dub: dutch, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  english: {added_dub: english, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  estonian: {added_dub: estonian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  finnish: {added_dub: finnish, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  flemish: {added_dub: flemish, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  french: {added_dub: french, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  georgian: {added_dub: georgian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  german: {added_dub: german, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  greek: {added_dub: greek, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  hebrew: {added_dub: hebrew, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  hindi: {added_dub: hindi, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  icelandic: {added_dub: icelandic, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  indonesian: {added_dub: indonesian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  irish: {added_dub: irish, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  italian: {added_dub: italian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  japanese: {added_dub: japanese, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  kannada: {added_dub: kannada, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  korean: {added_dub: korean, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  latvian: {added_dub: latvian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  lithuanian: {added_dub: lithuanian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  malayalam: {added_dub: malayalam, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  marathi: {added_dub: marathi, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  mongolian: {added_dub: mongolian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  norwegian: {added_dub: norwegian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  persian: {added_dub: persian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  polish: {added_dub: polish, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  portuguese: {added_dub: portuguese, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  portuguese-br: {added_dub: portuguese_br, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  romanian: {added_dub: romanian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  romansh: {added_dub: romansh, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  russian: {added_dub: russian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  serbian: {added_dub: serbian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  slovak: {added_dub: slovak, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  spanish: {added_dub: spanish, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  spanish-latino: {added_dub: spanish_latino, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  swedish: {added_dub: swedish, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  tagalog: {added_dub: tagalog, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  tamil: {added_dub: tamil, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  telugu: {added_dub: telugu, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  thai: {added_dub: thai, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  turkish: {added_dub: turkish, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  ukrainian: {added_dub: ukrainian, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  urdu: {added_dub: urdu, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
+  vietnamese: {added_dub: vietnamese, source: 'fn feed_request(feed) { #{ url: feed.url } }
+
+      fn parse(response) { #{ listings: [] } }'}
