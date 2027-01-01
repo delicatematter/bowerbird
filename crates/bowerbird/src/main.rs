@@ -65,7 +65,6 @@ mod search_by_id;
 mod secret_command;
 #[cfg(test)]
 mod secret_values;
-mod secrets_left_out;
 mod serve;
 #[cfg(test)]
 mod settings_homes;
@@ -116,7 +115,7 @@ use bowerbird_settings::config::ConfigFiles;
 use bowerbird_settings::{Live, Settings};
 use bowerbird_wants::Retention;
 
-use crate::arguments::{Arguments, LOG_LEVEL};
+use crate::arguments::Arguments;
 pub(crate) use crate::folders::Folders;
 
 /// A crate with tables adds its `TABLES` here.
@@ -150,7 +149,6 @@ struct App {
     /// What MCP's tool list says in place of an embedded Config item.
     config_pointers: bowerbird::mcp::ConfigPointers,
     feedback: bowerbird::feedback::Feedback,
-    secrets_left_out: secrets_left_out::SecretsLeftOut,
     save_path_overlap: save_path_overlap::SavePathOverlap,
     password_sign_in: password_sign_in::PasswordSignIn,
     settings_needed: settings_needed::SettingsNeeded,
@@ -655,11 +653,6 @@ fn app(
         store: store.clone(),
         bus: bus.clone(),
     };
-    let secrets_left_out = secrets_left_out::SecretsLeftOut {
-        saved: Arc::clone(&saved),
-        store: store.clone(),
-        bus: bus.clone(),
-    };
     let config_warnings = config_warnings::ConfigWarnings {
         config,
         store: store.clone(),
@@ -678,7 +671,6 @@ fn app(
         compare,
         config_pointers,
         feedback,
-        secrets_left_out,
         save_path_overlap,
         password_sign_in,
         settings_needed,
@@ -905,7 +897,7 @@ async fn run() -> anyhow::Result<Exit> {
     // Help and version exit here, before any folder is touched.
     let Arguments {
         folders,
-        log_level,
+        listen,
         secret,
     } = arguments::from_command_line();
     if let Some(secret) = secret {
@@ -926,12 +918,7 @@ async fn run() -> anyhow::Result<Exit> {
             .await??;
     let (reading_from, reading) = (files.clone(), secrets.clone());
     let Loaded { server, settings } = tokio::task::spawn_blocking(move || {
-        let mut settings = Settings::load(&reading_from).with_secrets(reading);
-        if let Some(level) = log_level {
-            let flag = format!("--{LOG_LEVEL}");
-            settings.set_by_flag(&flag, "server.log_level", level);
-        }
-        Loaded::new(settings)
+        Loaded::new(Settings::load(&reading_from).with_secrets(reading))
     })
     .await?;
     let observability =
@@ -955,7 +942,6 @@ async fn run() -> anyhow::Result<Exit> {
         compare,
         config_pointers,
         feedback,
-        secrets_left_out,
         save_path_overlap,
         password_sign_in,
         settings_needed,
@@ -977,8 +963,6 @@ async fn run() -> anyhow::Result<Exit> {
         }
     })
     .await??;
-    warn_left_out(saved.running());
-    secrets_left_out.start().await;
     save_path_overlap.start();
     password_sign_in.start().await;
     settings_needed.start().await;
@@ -1004,7 +988,7 @@ async fn run() -> anyhow::Result<Exit> {
             custom_certificate,
             webhooks,
         },
-        server.get().listen,
+        listen,
         &saved,
         &observability,
     )
@@ -1074,7 +1058,7 @@ pub(crate) fn try_app_on(
         testing::new_install(dir);
     }
     let loaded = Loaded::new(Settings::load(&files).with_secrets(secrets.clone()));
-    let app = app(
+    app(
         loaded.settings,
         files,
         &folders,
@@ -1082,9 +1066,7 @@ pub(crate) fn try_app_on(
         sources,
         &loaded.server,
         bowerbird_core::date::now_seconds(),
-    )?;
-    warn_left_out(app.saved.running());
-    Ok(app)
+    )
 }
 
 /// The run a `schedule_run` answer started, once it ends.
@@ -1096,13 +1078,6 @@ pub(crate) async fn ended(app: &App, started: &serde_json::Value) -> serde_json:
     // A test runs no Task worker: the Tasks the run queued run here.
     app.engine.run_tasks().await;
     serde_json::to_value(run).expect("a run serializes")
-}
-
-/// Each Secret the environment tried to set, by key alone.
-fn warn_left_out(settings: &bowerbird_settings::Effective) {
-    for (key, origin) in &settings.secrets_in_environment {
-        tracing::warn!(key, %origin, "the environment sets no secret; left out");
-    }
 }
 
 /// How the process ends: `serve` restarts to apply saved settings.

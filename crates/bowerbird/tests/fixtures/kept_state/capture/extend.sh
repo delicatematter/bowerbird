@@ -17,9 +17,7 @@ cp -R "$here/config" "$base/"
 sqlite3 "$db" < "$here/store.sql"
 seq=$(sqlite3 "$db" 'SELECT max(seq) FROM event')
 
-# TMDB with no key refuses before calling, so no real metadata service is asked.
-BOWERBIRD_SERVER__LISTEN="${url#http://}" BOWERBIRD_METADATA__FILMS=tmdb BOWERBIRD_METADATA__SHOWS=tmdb \
-  "$bin" --config-folder "$base/config" \
+"$bin" --listen "${url#http://}" --config-folder "$base/config" \
   --cache-folder "$base/cache" --key-folder "$base/key" 2> "$base/serve.log" &
 pid=$!
 trap 'kill $pid 2>/dev/null || true' EXIT

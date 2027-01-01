@@ -131,13 +131,13 @@ test("an import reads as in once it finished, also when a restart forgot the run
 });
 
 test("Shadow follows Import: on with a Radarr or Sonarr, off without", () => {
-  const of = { given: false, kept: false, shadow: true, pinned: false, ended: false };
+  const of = { given: false, kept: false, shadow: true, ended: false };
   assert.equal(modeAfterImport(of), "active", "skipped");
   assert.equal(modeAfterImport({ ...of, kept: true }), undefined, "skipped with one kept");
   assert.equal(modeAfterImport({ ...of, given: true }), undefined, "a new install is in shadow already");
   assert.equal(modeAfterImport({ ...of, given: true, shadow: false }), "shadow", "given after a Skip");
   assert.equal(modeAfterImport({ ...of, given: true, shadow: false, kept: true }), undefined, "turned off on Complete, then back");
-  for (const given of [true, false]) for (const shadow of [true, false]) for (const stays of [{ pinned: true }, { ended: true }]) assert.equal(modeAfterImport({ ...of, given, shadow, ...stays }), undefined);
+  for (const given of [true, false]) for (const shadow of [true, false]) assert.equal(modeAfterImport({ ...of, given, shadow, ended: true }), undefined);
 });
 
 test("setup shows what is missing before a tracker starts a search for it", () => {

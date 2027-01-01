@@ -14,7 +14,7 @@ use bowerbird_lists::List;
 use bowerbird_settings::config::{
     Config, ConfigFiles, FailedItem, FileError, FileProblem, KindFile, REQUIRED, Upgrade,
 };
-use bowerbird_settings::{Field, Origin, Settings, SettingsError};
+use bowerbird_settings::{Field, Settings, SettingsError};
 use bowerbird_wants::warning::{self, AboutItem};
 use rusqlite::Connection;
 use serde_json::json;
@@ -96,21 +96,12 @@ fn files_are_readable(from: &Sources<'_>) -> Vec<StartError> {
 }
 
 fn settings_are_valid(from: &Sources<'_>) -> Vec<StartError> {
-    let unread = (from.files.iter()).any(|error| error.name == "settings");
-    let in_file = |error: &SettingsError| {
-        matches!(
-            error,
-            SettingsError::File(_)
-                | SettingsError::Invalid {
-                    origin: Origin::File(_),
-                    ..
-                }
-        )
-    };
-    (from.settings.iter())
-        .filter(|error| !(unread && in_file(error)))
-        .map(|error| StartError(error.to_string()))
-        .collect()
+    // `files_are_readable` says why, and each missing key follows from it.
+    if from.files.iter().any(|error| error.name == "settings") {
+        return Vec::new();
+    }
+    let errors = from.settings.iter();
+    errors.map(|error| StartError(error.to_string())).collect()
 }
 
 /// Any other item is off.
@@ -178,7 +169,7 @@ pub(crate) fn check(
     config.hold_back_what_breaks();
     let (upgrades, files) = config.files().upgrades();
     let off = config.failed();
-    let unknown = settings.unknown();
+    let unknown = settings.unknown_keys();
     let from = Sources {
         files: &files,
         settings: settings.errors().iter().chain(&unknown).collect(),
@@ -467,8 +458,10 @@ mod tests {
                 &["config/trackers.yaml: btn: no adapter named btnn"],
             ),
             (
-                |dir| write_settings(dir, "server: {mode: active, lisen: x}"),
-                &["config/settings.yaml: server.lisen: unknown key, did you mean `server.listen`?"],
+                |dir| write_settings(dir, "server: {mode: active, log_levle: x}"),
+                &[
+                    "config/settings.yaml: server.log_levle: unknown key, did you mean `server.log_level`?",
+                ],
             ),
             (
                 |dir| {
@@ -833,7 +826,7 @@ mod tests {
                         let open = warnings(&app).await.into_iter();
                         let off = open.filter(|open| open["kind"] == "item_off");
                         faults.extend(off.map(|open| format!("{name}: {}", open["message"])));
-                        let lost = app.saved.running().not_secret_names.keys();
+                        let lost = app.saved.running().not_secret_names.iter();
                         faults.extend(lost.map(|key| format!("{name}: {key} lost its secret")));
                         started.push(items_in(&files));
                         fields = call(&app, "config_schema", json!({})).await["fields"].take();

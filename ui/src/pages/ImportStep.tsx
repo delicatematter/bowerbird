@@ -12,7 +12,7 @@ import { Help } from "../help";
 import { restarted, type LiveMessage } from "../live";
 import { enterStays } from "../modal";
 import { inShadow } from "../nav";
-import { canTickName, namesSave, nameTicked, sourceExample, usedInstead } from "../naming";
+import { namesSave, nameTicked, sourceExample, usedInstead } from "../naming";
 import { importDone, importGiven, importShare, modeAfterImport, readUntil } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { Progress } from "../progress";
@@ -28,7 +28,7 @@ import type { CompareTestOutput, ImportCheckOutput, ImportGetOutput, Mode, SaveF
 import { canTick, listNote, listsInput, listsShown, listTicked } from "../lists";
 import { choiceWords, IMPORTED_LABEL, listAdvice, listFolder, listLeftOut, NAME_LEFT_OUT, REQUIRED, RULE_LEFT_OUT, SOURCE_NAME } from "../words";
 import { ConnectionField } from "./CompareConnections";
-import { fieldAt, useSettings } from "./SettingsBlocks";
+import { useSettings } from "./SettingsBlocks";
 import { useAutomations } from "./Automations";
 
 export const ARR_SOURCES: { source: Source; name: string; titles: string }[] = [
@@ -182,7 +182,7 @@ const Name = ({ text }: { text: string }) =>
   );
 
 /** An app's names for folders and files, each with a tick and what it becomes here, or why it stays out. */
-function TheirNames(props: { app: string; names: SourceName[]; instead: (name: SourceName) => string; ticked: (name: SourceName) => boolean; can: (name: SourceName) => boolean; onTick: (name: string, on: boolean) => void }) {
+function TheirNames(props: { app: string; names: SourceName[]; instead: (name: SourceName) => string; ticked: (name: SourceName) => boolean; onTick: (name: string, on: boolean) => void }) {
   return (
     <ColumnTable columns={NAME_COLUMNS} className="stack">
       <thead>
@@ -212,7 +212,7 @@ function TheirNames(props: { app: string; names: SourceName[]; instead: (name: S
                 {one.without.length > 0 && <span className="cell-note">Left out: <code><Name text={one.without.join(" ")} /></code></span>}
               </td>
               <td data-label="Import">
-                {!one.left_out && <Checkbox type="inside-table-row" on={props.ticked(one)} disabled={!props.can(one)} label={`Import ${props.app}: ${SOURCE_NAME[one.name]}`} onChange={(on) => props.onTick(one.name, on)} />}
+                {!one.left_out && <Checkbox type="inside-table-row" on={props.ticked(one)} label={`Import ${props.app}: ${SOURCE_NAME[one.name]}`} onChange={(on) => props.onTick(one.name, on)} />}
               </td>
             </TableRow>
           );
@@ -284,7 +284,6 @@ export function ImportStep(props: {
   const keptOf = (source: Source) => (settings.status === "ready" && secrets.status === "ready" ? keptConnection(settings.value.values, secrets.value.secrets, source) : undefined);
   const fields = settings.status === "ready" ? settings.value.fields : [];
   const shadow = inShadow(mode);
-  const pinned = fieldAt(fields, "server.mode")?.pinned != null;
   const state = run.value;
   const kept = ARR_SOURCES.some(({ source }) => keptOf(source));
   const typed = ARR_SOURCES.some(({ source }) => typedOver(arr, source, !!keptOf(source)));
@@ -372,7 +371,7 @@ export function ImportStep(props: {
         await keepRules();
       });
     const from = onlyOf(arr, apps);
-    const turned = modeAfterImport({ given: true, kept, shadow, pinned, ended });
+    const turned = modeAfterImport({ given: true, kept, shadow, ended });
     const connections = connectionsSave(from.given);
     setEdited(true);
     const started = await save.run(async () => {
@@ -392,7 +391,7 @@ export function ImportStep(props: {
   };
   const without = async () => {
     if (!busy) onArr((was) => ({ ...was, found: undefined }));
-    const turned = modeAfterImport({ given: false, kept: kept || importDone(state, false), shadow, pinned, ended });
+    const turned = modeAfterImport({ given: false, kept: kept || importDone(state, false), shadow, ended });
     if (turned) await settle({ values: { "server.mode": turned } });
   };
   return (
@@ -480,7 +479,6 @@ export function ImportStep(props: {
                   names={held.names}
                   instead={(one) => usedInstead(settings.value, one)}
                   ticked={(one) => nameTicked(arr, settings.value, source, one, state.found)}
-                  can={(one) => canTickName(settings.value, one)}
                   onTick={(one, on) => onArr({ ...arr, names: { ...arr.names, [source]: { ...arr.names?.[source], [one]: on } } })}
                 />
               )}

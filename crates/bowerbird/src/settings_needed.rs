@@ -1,5 +1,5 @@
 //! One `setting_needed` Warning per setting that a feature which is on lacks. The feature stays
-//! off and Bowerbird starts: the environment may have set it before.
+//! off and Bowerbird starts: a person can edit the settings file.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -107,9 +107,8 @@ mod tests {
         keys
     }
 
-    /// What a settings file holds once the environment that set the rest is gone: each starts,
-    /// with the feature off and a Warning per setting it lacks. A save about something else goes
-    /// through.
+    /// What a settings file edited by hand holds: each starts, with the feature off and a Warning
+    /// per setting it lacks. A save about something else goes through.
     #[tokio::test]
     async fn a_start_goes_on_without_a_setting_a_feature_needs_and_names_it() {
         const ISSUER: &str = "issuer: 'https://id.example.com'";

@@ -23,14 +23,14 @@ export function writeConfig(folder, name, items) {
   writeFileSync(join(folder, `config/${name}.yaml`), JSON.stringify({ version: 1, ...items }, null, 2));
 }
 
-export async function startApp(binary, folder, settings) {
+export async function startApp(binary, folder, settings = { server: { mode: "shadow" } }) {
   for (const name of FOLDERS) mkdirSync(join(folder, name), { recursive: true });
-  if (settings) writeConfig(folder, "settings", settings);
+  writeConfig(folder, "settings", { ...settings, metadata: { relay_url: NOWHERE } });
   const port = await freePort();
   const log = openSync(join(folder, "log"), "a");
-  const child = spawn(binary, FOLDERS.flatMap((name) => [`--${name}-folder`, join(folder, name)]), {
+  const child = spawn(binary, ["--listen", `127.0.0.1:${port}`, ...FOLDERS.flatMap((name) => [`--${name}-folder`, join(folder, name)])], {
     stdio: ["ignore", log, log],
-    env: { PATH: process.env.PATH, HOME: folder, BOWERBIRD_SERVER__LISTEN: `127.0.0.1:${port}`, BOWERBIRD_METADATA__RELAY_URL: NOWHERE, HTTP_PROXY: NOWHERE, HTTPS_PROXY: NOWHERE, NO_PROXY: "127.0.0.1" },
+    env: { PATH: process.env.PATH, HOME: folder, HTTP_PROXY: NOWHERE, HTTPS_PROXY: NOWHERE, NO_PROXY: "127.0.0.1" },
   });
   const gone = new Promise((done) => child.once("exit", done));
   process.once("exit", () => child.kill());

@@ -1,6 +1,6 @@
 //! `settings_save` through the registry: settings and Config in one call, all or nothing.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -160,12 +160,6 @@ async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
     let view = call(&restarted, "settings_get", json!({})).await;
     assert_eq!(view["values"]["qbittorrent"]["url"], "http://127.0.0.1:1");
     assert_eq!(view["values"]["qbittorrent"]["username"], Value::Null);
-    assert!(
-        view["origins"]["qbittorrent.url"]
-            .as_str()
-            .is_some_and(|origin| origin.starts_with("file ")),
-        "{view}"
-    );
 }
 
 /// A refused value names its key and what the Field takes, never a Rust type.
@@ -2595,28 +2589,13 @@ async fn setup_turned_to_shadow_keeps_its_mode_and_connection_after_the_restart(
 }
 
 /// The table in docs/architecture/settings.md is what a person reads of which keys a save
-/// restarts for and which none changes: every `RESTART` and `PINNED` entry with its reason,
-/// and nothing else.
+/// restarts for: every `RESTART` entry with its reason, and nothing else.
 #[tokio::test]
 async fn restart_list_matches_the_docs() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let running = app.saved.running();
-    let mut code: Vec<(String, &str, String)> = Vec::new();
-    for (key, why) in &running.restarts {
-        code.push((key.clone(), "restart", why.clone()));
-    }
-    for (key, why) in &running.pinned {
-        let set_by_environment = matches!(
-            running.origins.get(key),
-            Some(bowerbird_settings::Origin::Environment(_))
-        );
-        if !set_by_environment {
-            code.push((key.clone(), "next start; pinned", why.clone()));
-        }
-    }
-    code.sort();
-    for (key, _, why) in &code {
+    let code = &app.saved.running().restarts;
+    for (key, why) in code {
         let length = why.chars().count();
         assert!((1..=60).contains(&length), "{key}: {length} characters");
     }
@@ -2625,35 +2604,30 @@ async fn restart_list_matches_the_docs() {
     let text = std::fs::read_to_string(path).expect("settings.md");
     let (_, entry) = (text.split_once("### A save applies live")).expect("the entry");
     let entry = entry.split("\n### ").next().unwrap_or_default();
-    let mut docs: Vec<(String, &str, String)> = (entry.lines())
+    let docs: BTreeMap<String, String> = (entry.lines())
         .filter(|line| line.starts_with("| `"))
         .filter_map(|line| {
             let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
-            let [key, applies, why] = cells.as_slice() else {
+            let [key, why] = cells.as_slice() else {
                 return None;
             };
-            Some((
-                key.trim_matches('`').to_owned(),
-                *applies,
-                (*why).to_owned(),
-            ))
+            Some((key.trim_matches('`').to_owned(), (*why).to_owned()))
         })
         .collect();
-    docs.sort();
-    assert_eq!(docs, code);
+    assert_eq!(&docs, code);
 }
 
 fn saveable_leaves(fields: &[bowerbird_settings::Field], out: &mut Vec<String>) {
     for field in fields {
         if !field.fields.is_empty() {
             saveable_leaves(&field.fields, out);
-        } else if field.pinned.is_none() && field.restarts.is_none() {
+        } else if field.restarts.is_none() {
             out.push(field.key.clone());
         }
     }
 }
 
-/// A key on no restart or pinned list applies at once. Each row of `live` saves one; a
+/// A key on no restart list applies at once. Each row of `live` saves one; a
 /// saveable key with no row fails here, so a new key is placed on purpose.
 #[tokio::test]
 async fn a_live_key_saved_restarts_nothing() {
@@ -2894,7 +2868,7 @@ async fn one_key_of_a_group_without_a_default_saves_on_a_fresh_instance() {
     for group in groups {
         let pointer = format!("/{}", group.key.replace('.', "/"));
         let whole = values.pointer(&pointer).expect("in force");
-        for child in group.fields.iter().filter(|child| child.pinned.is_none()) {
+        for child in &group.fields {
             let Some(value) = values.pointer(&format!("/{}", child.key.replace('.', "/"))) else {
                 continue;
             };

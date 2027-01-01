@@ -7,7 +7,7 @@ import { isSet, limitField, withLimit } from "../src/rate-limit.ts";
 import type { Field } from "../src/types.ts";
 
 const own = { calls: "1/m", at_once: 1, daily: null };
-const calls = { key: "rate_limit.calls", shape: "frequency", required: true, nullable: false, default: null, pinned: null, example: "10/m" } as unknown as Field;
+const calls = { key: "rate_limit.calls", shape: "frequency", required: true, nullable: false, default: null, example: "10/m" } as unknown as Field;
 
 test("the limit goes with its last value; one left keeps it set", () => {
   const noCalls = withLimit(own, own, "calls", undefined);

@@ -57,7 +57,6 @@ const whole = ({ fields = [], item, ...rest }: Slim): Field => ({
   minimum: null,
   nullable: false,
   pattern: null,
-  pinned: null,
   required: false,
   restarts: null,
   ...rest,
@@ -253,7 +252,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; files?: bo
   secret_list: (): SecretListOutput => ({
     secrets: ["qbittorrent.password", "auth.oidc.client_secret", "compare.sonarr.api_key", "tracker.example.username", "tracker.example.password"].map((name) => ({ name, set: true, used_by: [{ by: "settings", field: name }] })),
   }),
-  settings_get: (): SettingsGetOutput => ({ fields: SETTINGS, origins: {}, restarting: false, values }),
+  settings_get: (): SettingsGetOutput => ({ fields: SETTINGS, restarting: false, values }),
   system_info: (): SystemInfoOutput => ({
     scopes: ["read", "request", "manage", "delete", "metrics"],
     certificate: { state: "active", expires_at: "2027-03-01T00:00:00Z" },

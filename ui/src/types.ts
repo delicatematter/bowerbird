@@ -1572,8 +1572,6 @@ export type Field = {
   nullable: boolean;
   /** A regular expression a `text` value matches. */
   pattern: string | null;
-  /** Why no operation changes it; absent when one can. */
-  pinned: string | null;
   /** An item without it is refused. */
   required: boolean;
   /** Why a save that changes it restarts `serve`; absent when a save applies it at once. */
@@ -6200,7 +6198,7 @@ export type WarningItem = {
   name: string;
 };
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused" | "update_conflict" | "item_off" | "newer_file";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused" | "update_conflict" | "item_off" | "newer_file";
 
 /** A title's plays, as pages read them. */
 export type WatchData = {
@@ -7133,15 +7131,9 @@ export type SecretRemoveOutput = null;
 export type SettingsGetOutput = {
   /**
    * One `group` per section: each key's shape, default, choices or range, description,
-   * `pinned` with why when no save may change it, and `restarts` with why when a save
-   * that changes it restarts `serve`.
+   * and `restarts` with why when a save that changes it restarts `serve`.
    */
   fields: Field[];
-  /**
-   * Where each value that is not a default came from, by dotted key: `file
-   * <path>` (settings.yaml, which settings_save writes) or `environment <NAME>` (pinned).
-   */
-  origins: Record<string, string>;
   /**
    * A save changed a key whose field has `restarts`, and `serve` is restarting to apply
    * it.

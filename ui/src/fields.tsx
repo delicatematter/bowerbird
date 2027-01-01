@@ -14,7 +14,7 @@ import { restarted } from "./live";
 import { addLeaveGuard } from "./router";
 import { Help, HintScope, tipText } from "./help";
 import { ConfirmDialog } from "./confirm";
-import { marks, mustGive, originMark, scalar, takenMark } from "./field-marks";
+import { mustGive, restartsMark, scalar, takenMark, type StateWord } from "./field-marks";
 import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
 import { afterPress } from "./press";
 import { mayAnswer, refusalsIn, type Refusal } from "./refusals";
@@ -22,7 +22,7 @@ import { SaveCancel, useSaving, type Before, type Saving, type Submit } from "./
 import { NAME_RULES, nameChanges, type NameRule } from "./naming";
 import { at, withAt } from "./tree";
 import { refusalLine } from "./tuner";
-import { defaultOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, storedOf, unitOf, unitTyped, wordAfter, unitWords, type Unit } from "./units";
+import { defaultOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, storedOf, unitOf, unitTyped, wordAfter, type Unit } from "./units";
 import {
   chosen,
   defaults,
@@ -49,7 +49,7 @@ import {
 import { ResetIconButton } from "./icons";
 import { TableRow } from "./table-row";
 import type { Field, GivenSecret, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { capitalized, choiceWords, columnWords, entryWord, groupWords, NOT_SET, REQUIRED, type FieldMark } from "./words";
+import { capitalized, choiceWords, columnWords, entryWord, groupWords, NOT_SET, REQUIRED } from "./words";
 
 
 // ---- The Draft: every unsaved edit on a page.
@@ -467,12 +467,10 @@ export type Access = {
   /** `undefined` drops the key, so it follows its default. */
   write: (key: string, value: unknown) => void;
   /** Stored, even if equal to its default: a reset still has something to remove. */
-  pinned?: (key: string) => boolean;
+  stored?: (key: string) => boolean;
   errorOf: (key: string) => string | undefined;
   /** Every refusal strictly under `key`, for an input that cannot draw each beside its own place. */
   errorsUnder: (key: string) => Pick<SaveFieldError, "field" | "message">[];
-  /** settings_get's Origin of a key, null for the default; a Config item has none. */
-  origin?: (key: string) => string | null;
   /** Whether to draw a Field: a page draws only the keys it holds. */
   shows?: (field: Field) => boolean;
   /** A new item: a required key never filled in is refused too, where an edit is judged by what it changed. */
@@ -533,8 +531,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const tip = useContext(HintScope) + field.key;
   const hidden = access.shows && !access.shows(field);
   const name = label ?? `${access.base ?? ""}${field.key}`;
-  const marked = marks(field, above);
-  const why = props.locked ?? (marked.pinned && capitalized(marked.pinned));
+  const why = props.locked;
   const described = [(props.reason ?? tipText(tip)) && about, why && `${about}-why`].filter(Boolean).join(" ") || undefined;
   const read = access.read(field.key);
   // A key left out, or a choice set to null, holds its default: the input shows that, not unset.
@@ -544,7 +541,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   // A Secret typed over a stored one keeps the name the field holds.
   const retyped = field.shape === "secret" && typeof value === "string" && value in (draft?.secrets ?? {});
   const changed = retyped || !same(value, original);
-  const disabled = access.disabled || props.locked != null || field.pinned != null;
+  const disabled = access.disabled || why != null;
   const off = check && !check.on;
   const known: Refusal[] =
     hidden || disabled || off
@@ -557,43 +554,39 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const [refused, leave] = useRefusal(known[0]?.message, value);
   if (hidden) return null;
   const errors = refused === undefined ? access : both(errorLookup(known), access);
-  const restarts: StateWord[] = marked.restarts ? [{ word: "Restarts", why: marked.restarts }] : [];
+  const restarts = restartsMark(field, above);
   if (field.shape === "group") {
-    return <Group field={field} access={access} name={name} tip={tip} about={about} why={why} states={restarts} />;
+    return <Group field={field} access={access} name={name} tip={tip} about={about} why={why} states={restarts ? [restarts] : []} />;
   }
   const error = off ? undefined : errors.errorOf(field.key);
   const taken = field.shape === "secret" && typeof value === "string" ? takenMark(draft?.secrets[value]) : undefined;
-  const origin = taken ?? (simple(field) && !field.pinned ? originMark(changed, access.origin?.(field.key)) : undefined);
-  const states: StateWord[] = [...(origin ? [{ word: origin.origin, why: origin.why }] : []), ...restarts];
+  const states = [taken, restarts].filter((state) => state !== undefined);
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
-      <FieldKey name={name} plain={props.plain} origin={states.length > 0 && <StateMarks tip={tip} text={props.reason} name={name} id={about} states={states} />}>
+      <FieldKey name={name} plain={props.plain} states={states.length > 0 && <StateMarks tip={tip} text={props.reason} name={name} id={about} states={states} />}>
         <RequiredMark when={mustGive(field) || access.given?.(field.key) !== undefined} held={access.given?.(field.key) === "can wait"} />
         {states.length === 0 && <Help tip={props.reason === undefined ? tip : undefined} text={props.reason} about={name} id={about} />}
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">
         {check && <Checkbox type="switch" on={check.on} label={`Use ${name}`} disabled={disabled || check.disabled} onChange={check.onChange} />}
-        {/* A pinned value reads whole: an input would clip it. */}
-        {off ? null : field.pinned && pinnedText(field, value) !== undefined ? (
-          <PinnedText name={name} text={pinnedText(field, value) ?? ""} />
-        ) : (
-          (access.input?.({ field, value, disabled, describedBy: described, errors, onChange: (v) => access.write(field.key, v) }) ?? (
-            <Input
-              field={field}
-              value={value}
-              disabled={disabled}
-              label={field.key}
-              describedBy={described}
-              errors={errors}
-              fresh={access.fresh}
-              media_paths={access.media_paths}
-              onChange={(v) => access.write(field.key, v)}
-            />
-          ))
-        )}
-        {!check && simple(field) && !field.pinned && (!field.required || field.default != null) && (
-          <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
+        {off
+          ? null
+          : (access.input?.({ field, value, disabled, describedBy: described, errors, onChange: (v) => access.write(field.key, v) }) ?? (
+              <Input
+                field={field}
+                value={value}
+                disabled={disabled}
+                label={field.key}
+                describedBy={described}
+                errors={errors}
+                fresh={access.fresh}
+                media_paths={access.media_paths}
+                onChange={(v) => access.write(field.key, v)}
+              />
+            ))}
+        {!check && simple(field) && (!field.required || field.default != null) && (
+          <ResetButton field={field} value={value} disabled={disabled} stored={!!access.stored?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
         {why && <LockedWhy id={`${about}-why`}>{why}</LockedWhy>}
         {error ? <FieldError>{error}</FieldError> : access.example?.(field, value)}
@@ -608,9 +601,6 @@ export const LockedWhy = ({ id, children }: { id?: string; children: ReactNode }
     {children}
   </span>
 );
-
-/** One state a row or group head has: its word, and the fact behind it. Every word but Restarts is an Origin. */
-type StateWord = { word: FieldMark | "Restarts"; why: string };
 
 /**
  * A row's or group head's one question mark: the key's help, then a line per state. Beside a key stands only
@@ -670,7 +660,7 @@ const simple = (field: Field) => ["text", "integer", "number", "span", "size", "
  * A whole key, breaking only after a `.`, never inside a name; `children`, its marks, stay on its last line.
  * `htmlFor`: the input it labels. `plain`: a name for something that is no setting, in label type, not code.
  */
-export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: string; children?: ReactNode; origin?: ReactNode }) {
+export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: string; children?: ReactNode; states?: ReactNode }) {
   const pieces = props.name.split(/(?<=\.)/);
   const last = pieces.pop();
   const Box = props.htmlFor ? "label" : "span";
@@ -680,7 +670,7 @@ export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: strin
         <span className="key-end">
           {props.name}
           {props.children}
-          {props.origin}
+          {props.states}
         </span>
       </Box>
     );
@@ -700,7 +690,7 @@ export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: strin
       <span className="key-end">
         <code>{last}</code>
         {props.children}
-        {props.origin}
+        {props.states}
       </span>
     </Box>
   );
@@ -719,46 +709,25 @@ export function PlainRow({ name, tip, fill, code = false, changed = false, child
   );
 }
 
-/** A value as read-only text: "15 min", "on", "Not set". */
-function shownValue(field: Field, value: unknown): string {
-  if (value === null || value === undefined) return NOT_SET;
-  if (field.shape === "switch") return value === true ? "on" : "off";
-  if (field.shape === "choice" && typeof value === "string") return choiceWords(value, field);
-  const unit = unitOf(field);
-  return unit ? unitWords(String(value), fittingUnit(String(value), unit)) : String(value);
-}
-
-/** A pinned value as text, where it has one: a plain value, or a list of them. A switch stays a switch, disabled. */
-function pinnedText(field: Field, value: unknown): string | undefined {
-  if (field.shape === "switch") return undefined;
-  if (simple(field)) return shownValue(field, value);
-  if (field.shape !== "list" || !field.item || !simple(field.item)) return undefined;
-  const items = Array.isArray(value) ? value : [];
-  const item = field.item;
-  return items.length === 0 ? NOT_SET : items.map((entry) => shownValue(item, entry)).join(", ");
-}
-
-/** A pinned value on one line, cut with an ellipsis, whole in its title; `copy` adds Copy. */
-export function PinnedText({ name, text, copy = false }: { name: string; text: string; copy?: boolean }) {
+/** A value to copy, on one line, cut with an ellipsis, whole in its title. */
+export function CopyText({ name, text }: { name: string; text: string }) {
   const [copied, copyText] = useCopy();
   return (
     <>
-      <span className="pinned-value" title={text}>
+      <span className="text-value" title={text}>
         {text}
       </span>
-      {copy && (
-        <button type="button" aria-label={`Copy ${name}`} onClick={() => copyText(() => text)}>
-          {copied ?? "Copy"}
-        </button>
-      )}
+      <button type="button" aria-label={`Copy ${name}`} onClick={() => copyText(() => text)}>
+        {copied ?? "Copy"}
+      </button>
     </>
   );
 }
 
-function ResetButton(props: { field: Field; value: unknown; disabled: boolean; pinned: boolean; onReset: () => void }) {
+function ResetButton(props: { field: Field; value: unknown; disabled: boolean; stored: boolean; onReset: () => void }) {
   const fallback = props.field.default ?? null;
   return (
-    <ResetIconButton disabled={props.disabled || (same(props.value, fallback) && !props.pinned)} onClick={props.onReset} />
+    <ResetIconButton disabled={props.disabled || (same(props.value, fallback) && !props.stored)} onClick={props.onReset} />
   );
 }
 

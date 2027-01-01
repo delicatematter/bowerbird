@@ -61,14 +61,9 @@ impl Folders {
 
     /// `serve` until it is serving, then stopped; or until it refuses.
     fn start(&self) -> Started {
-        self.start_with(&[])
-    }
-
-    fn start_with(&self, environment: &[(&str, &str)]) -> Started {
         let mut child = self
             .command()
-            .env("BOWERBIRD_SERVER__LISTEN", "127.0.0.1:0")
-            .envs(environment.iter().copied())
+            .args(["--listen", "127.0.0.1:0"])
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -144,15 +139,6 @@ fn a_fresh_start_makes_the_key_once_and_a_restart_loads_it() {
     assert!(!again.log.contains(MADE), "{}", again.log);
     assert_eq!(std::fs::read(folders.key()).unwrap(), key);
     assert_eq!(std::fs::read(folders.signing_key()).unwrap(), signing);
-}
-
-#[test]
-fn a_variable_no_setting_has_refuses_the_start() {
-    let folders = Folders::new();
-    let started = folders.start_with(&[("BOWERBIRD_SERVER__LISTENS", "127.0.0.1:0")]);
-    assert!(!started.served, "{}", started.log);
-    let named = started.log.contains("BOWERBIRD_SERVER__LISTENS");
-    assert!(named, "{}", started.log);
 }
 
 #[test]

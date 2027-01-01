@@ -80,7 +80,7 @@ pub async fn serve(
     let tcp = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
-    // The bound address, so `server.listen` with port 0 says which port it got.
+    // The bound address, so `--listen` with port 0 says which port it got.
     let listen = tcp.local_addr().unwrap_or(listen);
     let certificates = workers.custom_certificate.certificates();
     let door = crate::https::door(Arc::clone(&certificates));

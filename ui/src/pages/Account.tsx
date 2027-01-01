@@ -4,7 +4,7 @@ import { ListHead, PageHead } from "../page-head";
 import { anyLoading, Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
 import { BinButton } from "../bin";
 import { session, signIn } from "../auth";
-import { FieldError, FieldKey, PinnedText, PlainRow, RequiredMark, UnitInput, useDraft } from "../fields";
+import { FieldError, FieldKey, CopyText, PlainRow, RequiredMark, UnitInput, useDraft } from "../fields";
 import { ButtonCopy, ButtonPrimary } from "../button";
 import { Dialog } from "../form";
 import { Modal } from "../modal";
@@ -537,5 +537,5 @@ function NewTokenDialog({ made, onClose }: { made: TokenAddOutput; onClose: () =
 
 /** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; without the DNS name, where to set it. */
 function McpAddress({ address }: { address: string | null }) {
-  return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">{tipText("auth.oidc_needs_name")}</span>;
+  return address ? <CopyText name="MCP" text={address} /> : <span className="muted">{tipText("auth.oidc_needs_name")}</span>;
 }

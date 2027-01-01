@@ -13,7 +13,7 @@ use tokio::time::Instant;
 use crate::config::merge::{CHANGED_SINCE, merge};
 use crate::config::{FileError, SETTINGS};
 use crate::field::{Field, Shape, fields_of};
-use crate::settings::{Effective, Origin, SettingsError, read_sections};
+use crate::settings::{Effective, SettingsError, read_sections};
 
 /// The refusal of a key no setting has.
 pub const NO_SUCH_SETTING: &str = "no such setting";
@@ -34,7 +34,7 @@ pub struct SavedSettings {
     /// The file as it was read last, when it was one a start takes.
     next: Mutex<Effective>,
     /// Every section as published last, before paths resolve: the start's, then each save
-    /// that applied at once. Pinned after `next`.
+    /// that applied at once. Locked after `next`.
     in_force: Mutex<Map<String, Value>>,
     /// When `serve` restarts: set by the first save that changed a key only a restart
     /// applies.
@@ -83,14 +83,10 @@ impl Prepared {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SettingsView {
     /// One `group` per section: each key's shape, default, choices or range, description,
-    /// `pinned` with why when no save may change it, and `restarts` with why when a save
-    /// that changes it restarts `serve`.
+    /// and `restarts` with why when a save that changes it restarts `serve`.
     pub fields: Vec<Field>,
     /// Every section as the next start reads it, before paths resolve.
     pub values: Map<String, Value>,
-    /// Where each value that is not a default came from, by dotted key: `file
-    /// <path>` (settings.yaml, which settings_save writes) or `environment <NAME>` (pinned).
-    pub origins: BTreeMap<String, String>,
     /// A save changed a key whose field has `restarts`, and `serve` is restarting to apply
     /// it.
     pub restarting: bool,
@@ -107,7 +103,7 @@ impl SavedSettings {
     }
 
     /// Turns to the moment of the restart, [`RESTART_HOLD`] after a save that changed a key
-    /// on a section's `RESTART` or `PINNED` list. `serve` holds one and restarts on it;
+    /// on a section's `RESTART` list. `serve` holds one and restarts on it;
     /// without a holder nothing restarts and the next start applies it.
     pub fn restart(&self) -> watch::Receiver<Option<Instant>> {
         self.restart.subscribe()
@@ -162,11 +158,6 @@ impl SavedSettings {
         Ok(SettingsView {
             fields: fields(&next),
             values: next.configured.clone(),
-            origins: next
-                .origins
-                .iter()
-                .map(|(key, origin)| (key.clone(), origin.to_string()))
-                .collect(),
             restarting: self.restarting(),
         })
     }
@@ -219,16 +210,6 @@ impl SavedSettings {
         for key in &keys {
             if find(&all, key).is_none() {
                 errors.push(ValidationError::new(key, NO_SUCH_SETTING));
-                continue;
-            }
-            // A key above a pinned one would replace it with its parent. A Secret field is
-            // never pinned: it is filled on the page, never by the environment.
-            let secret = find(&all, key).is_some_and(|field| field.shape == Shape::Secret);
-            if let Some(why) = listed(key, &next.pinned).filter(|_| !secret) {
-                errors.push(ValidationError::new(
-                    key,
-                    format!("This setting is pinned: {why}"),
-                ));
             }
         }
         if !errors.is_empty() {
@@ -254,15 +235,10 @@ impl SavedSettings {
                 .collect()
         };
         let built = next.with_file(file.clone()).map_err(refused)?;
-        let file_origin = Origin::File(next.path());
-        let left_out: Vec<&String> = (built.not_secret_names.iter())
-            .filter(|(_, origin)| **origin == file_origin)
-            .map(|(key, _)| key)
-            .collect();
-        let built = if left_out.is_empty() {
+        let built = if built.not_secret_names.is_empty() {
             built
         } else {
-            for key in left_out {
+            for key in &built.not_secret_names {
                 remove_path(&mut file, key);
             }
             next.with_file(file).map_err(refused)?
@@ -334,12 +310,9 @@ impl SavedSettings {
         );
         // Latched: once `serve` is going down, a save back to the running values still
         // answers `restarting`, and a later save does not move the restart. A save that
-        // restarts publishes nothing: no reader sees half of it. Inside a pinned key only a
-        // Secret field changes, which a restart applies.
+        // restarts publishes nothing: no reader sees half of it.
         if !self.restarting() {
-            let restart = changed.iter().any(|key| {
-                listed(key, &next.restarts).is_some() || listed(key, &next.pinned).is_some()
-            });
+            let restart = (changed.iter()).any(|key| is_listed(key, &next.restarts));
             if !restart {
                 for (section, value) in &next.configured {
                     if in_force.get(section) != Some(value) {
@@ -362,13 +335,12 @@ impl Prepared {
     }
 }
 
-/// Why `listed` names `key`, a key inside it, or a key around it.
-fn listed<'a>(key: &str, listed: &'a BTreeMap<String, String>) -> Option<&'a String> {
-    listed.iter().find_map(|(entry, why)| {
-        let related = entry == key
+/// Whether `listed` names `key`, a key inside it, or a key around it.
+fn is_listed(key: &str, listed: &BTreeMap<String, String>) -> bool {
+    listed.keys().any(|entry| {
+        entry == key
             || entry.starts_with(&format!("{key}."))
-            || key.starts_with(&format!("{entry}."));
-        related.then_some(why)
+            || key.starts_with(&format!("{entry}."))
     })
 }
 
@@ -382,14 +354,14 @@ fn unchanged(next: &Effective, prepared: &Prepared) -> Result<(), SaveError> {
 
 fn by_key(error: SaveError) -> ValidationError {
     match error {
-        SaveError::Settings(SettingsError::Invalid { key, message, .. }) => {
+        SaveError::Settings(SettingsError::Invalid { key, message }) => {
             ValidationError::new(key, message)
         }
         other => ValidationError::new("", other.to_string()),
     }
 }
 
-/// Every section as a `group`, each Field with its default and whether it is pinned.
+/// Every section as a `group`, each Field with its default and why a save of it restarts.
 fn fields(effective: &Effective) -> Vec<Field> {
     let empty = Map::new();
     let definitions = effective
@@ -401,45 +373,25 @@ fn fields(effective: &Effective) -> Vec<Field> {
     let defaults = Value::Object(effective.defaults.clone());
     let mut fields = fields_of(&schema, definitions, "", Some(&defaults));
     for field in &mut fields {
-        mark(field, &effective.pinned, &effective.restarts);
+        mark(field, &effective.restarts);
     }
     fields
 }
 
-fn mark(field: &mut Field, pinned: &BTreeMap<String, String>, restarts: &BTreeMap<String, String>) {
-    if field.pinned.is_none() {
-        field.pinned = pinned.get(&field.key).cloned();
-    }
+fn mark(field: &mut Field, restarts: &BTreeMap<String, String>) {
     if field.restarts.is_none() {
         field.restarts = restarts.get(&field.key).cloned();
     }
     for child in &mut field.fields {
-        child.pinned.clone_from(&field.pinned);
         child.restarts.clone_from(&field.restarts);
-        mark(child, pinned, restarts);
+        mark(child, restarts);
     }
     // A list, map or value of many shapes is saved whole: marked if anything in it is.
-    if matches!(field.shape, Shape::List | Shape::Map | Shape::Any) {
-        let inside = |listed: &BTreeMap<String, String>| {
-            let inside = format!("{}.", field.key);
-            (listed.iter())
-                .find(|(key, _)| key.starts_with(&inside))
-                .map(|(_, why)| why.clone())
-        };
-        if field.pinned.is_none() {
-            field.pinned = inside(pinned);
-        }
-        if field.restarts.is_none() {
-            field.restarts = inside(restarts);
-        }
-    }
-    // Not even inside a pinned group: the page fills every Secret.
-    if field.shape == Shape::Secret {
-        field.pinned = None;
-    }
-    // No save changes a pinned key, an environment variable's included.
-    if field.pinned.is_some() {
-        field.restarts = None;
+    if matches!(field.shape, Shape::List | Shape::Map | Shape::Any) && field.restarts.is_none() {
+        let inside = format!("{}.", field.key);
+        field.restarts = (restarts.iter())
+            .find(|(key, _)| key.starts_with(&inside))
+            .map(|(_, why)| why.clone());
     }
 }
 
@@ -569,7 +521,6 @@ mod tests {
         /// Unset by default, as `qbittorrent.url` is.
         client: Option<String>,
         workers: u32,
-        path: String,
         limit: Limit,
     }
 
@@ -589,7 +540,6 @@ mod tests {
                 url: "http://default".to_owned(),
                 client: None,
                 workers: 1,
-                path: "radarr.db".to_owned(),
                 limit: Limit {
                     per_minute: 60,
                     burst: 5,
@@ -601,7 +551,6 @@ mod tests {
 
     impl SettingsSection for Radarr {
         const KEY: &'static str = "radarr";
-        const PINNED: &'static [(&'static str, &'static str)] = &[("path", "moves the store")];
         const RESTART: &'static [(&'static str, &'static str)] =
             &[("workers", "Read once at start")];
 
@@ -623,15 +572,14 @@ mod tests {
         fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap()
     }
 
-    /// As a start reads them: the file and `BOWERBIRD_RADARR__LIMIT__BURST`.
+    /// As a start reads them.
     fn start(dir: &Path) -> Result<SavedSettings, SettingsError> {
         start_live(dir).map(|(saved, _)| saved)
     }
 
     fn start_live(dir: &Path) -> Result<(SavedSettings, Live<Radarr>), SettingsError> {
-        let environment = [("BOWERBIRD_RADARR__LIMIT__BURST".to_owned(), "7".to_owned())];
         let files = settings_files(dir);
-        let mut settings = Settings::from_sources(&files, read_sections(&files)?, environment);
+        let mut settings = Settings::from_sections(&files, read_sections(&files)?);
         let live = settings.section::<Radarr>();
         Ok((SavedSettings::new(settings.finish()), live))
     }
@@ -700,11 +648,6 @@ mod tests {
         let view = saved.view().unwrap();
         assert_eq!(view.values["radarr"]["workers"], 5);
         assert!(view.restarting);
-        assert!(
-            view.origins["radarr.url"].starts_with("file "),
-            "{:?}",
-            view.origins
-        );
         drop(restart);
         assert!(!saved.view().unwrap().restarting, "no serve holds it");
         let names: Vec<String> = fs::read_dir(dir.path())
@@ -743,7 +686,6 @@ mod tests {
             Some("Read once at start")
         );
         assert_eq!(restarts("radarr.url"), None);
-        assert_eq!(restarts("radarr.path"), None, "pinned instead");
 
         save(&saved, json!({"radarr.url": "http://live"}), &[]).unwrap();
         assert!(live.changed().await);
@@ -781,7 +723,6 @@ mod tests {
         let view = start(dir.path()).unwrap().view().unwrap();
         assert_eq!(view.values["radarr"]["url"], "http://default");
         assert_eq!(view.values["radarr"]["client"], "http://client");
-        assert!(!view.origins.contains_key("radarr.url"));
 
         save(&saved, json!({}), &["radarr.client"]).unwrap();
         let view = start(dir.path()).unwrap().view().unwrap();
@@ -807,45 +748,6 @@ mod tests {
         let errors = save(&saved, json!({"radarr.nope": 1}), &[]).unwrap_err();
         assert_eq!(fields_with_errors(errors), ["radarr.nope"]);
         assert_eq!(saved.view().unwrap().values["radarr"]["url"], "http://file");
-        assert_eq!(text(dir.path()), FILE, "nothing written");
-    }
-
-    #[test]
-    fn pinned_keys_are_refused() {
-        let (_dir, saved) = started(FILE);
-        let errors = save(
-            &saved,
-            json!({"radarr.path": "elsewhere.db", "radarr.limit.burst": 9}),
-            &[],
-        )
-        .unwrap_err();
-        assert_eq!(
-            fields_with_errors(errors),
-            ["radarr.limit.burst", "radarr.path"]
-        );
-        let view = saved.view().unwrap();
-        let radarr = view.fields.iter().find(|f| f.key == "radarr").unwrap();
-        let field = |key: &str| radarr.fields.iter().find(|f| f.key == key).unwrap();
-        assert_eq!(
-            field("radarr.path").pinned.as_deref(),
-            Some("moves the store")
-        );
-        assert_eq!(field("radarr.path").default, Some(json!("radarr.db")));
-        let limit = field("radarr.limit");
-        let burst = limit.fields.iter().find(|f| f.key == "radarr.limit.burst");
-        assert_eq!(
-            burst.unwrap().pinned.as_deref(),
-            Some("set by environment BOWERBIRD_RADARR__LIMIT__BURST")
-        );
-    }
-
-    #[test]
-    fn a_parent_of_a_pinned_key_is_refused() {
-        let (dir, saved) = started(FILE);
-        let errors = save(&saved, json!({"radarr": {"path": "x"}}), &[]).unwrap_err();
-        assert_eq!(fields_with_errors(errors), ["radarr"]);
-        let errors = save(&saved, json!({}), &["radarr"]).unwrap_err();
-        assert_eq!(fields_with_errors(errors), ["radarr"]);
         assert_eq!(text(dir.path()), FILE, "nothing written");
     }
 
@@ -912,7 +814,7 @@ mod tests {
     fn one_key_of_a_group_without_a_default_starts_from_its_value_in_force() {
         let (dir, saved) = started("version: 1\n");
         save(&saved, json!({"radarr.limit.per_minute": 9}), &[]).unwrap();
-        let limit = json!({"per_minute": 9, "burst": 7, "daily": 1000});
+        let limit = json!({"per_minute": 9, "burst": 5, "daily": 1000});
         assert_eq!(saved.view().unwrap().values["radarr"]["limit"], limit);
         assert_eq!(
             start(dir.path()).unwrap().view().unwrap().values["radarr"]["limit"],
@@ -945,97 +847,5 @@ mod tests {
             values["radarr"]["limit"]["daily"], 1000,
             "a reset of an optional key takes its default"
         );
-    }
-
-    #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
-    #[serde(default, deny_unknown_fields)]
-    struct SignIn {
-        key: Option<bowerbird_secrets::SecretName>,
-        oidc: Option<Oidc>,
-    }
-
-    #[derive(Debug, Serialize, Deserialize, JsonSchema)]
-    #[serde(deny_unknown_fields)]
-    struct Oidc {
-        issuer: String,
-        client_secret: bowerbird_secrets::SecretName,
-    }
-
-    impl SettingsSection for SignIn {
-        const KEY: &'static str = "sign_in";
-    }
-
-    fn sign_in(environment: &[(&str, &str)]) -> (tempfile::TempDir, SavedSettings, Live<SignIn>) {
-        let dir = tempfile::tempdir().unwrap();
-        let environment = (environment.iter()).map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
-        let files = settings_files(dir.path());
-        files.write_missing().unwrap();
-        let mut settings = Settings::from_sources(&files, Map::new(), environment);
-        let live = settings.section::<SignIn>();
-        (dir, SavedSettings::new(settings.finish()), live)
-    }
-
-    /// Whether no save may change `key`. The deepest Field at or around it decides: a Secret field
-    /// inside a pinned group is not pinned.
-    fn pinned_at(fields: &[Field], key: &str) -> bool {
-        let at = |field: &Field| field.key == key || key.starts_with(&format!("{}.", field.key));
-        fields.iter().filter(|field| at(field)).any(|field| {
-            if field.key != key && field.fields.iter().any(at) {
-                pinned_at(&field.fields, key)
-            } else {
-                field.pinned.is_some()
-            }
-        })
-    }
-
-    /// The environment sets no Secret field, one by one or inside a group it sets
-    /// whole. Each is left out, by its key, the start goes on, a required one names
-    /// its own place though that Secret is unset, and none reads pinned, so a save fills it.
-    #[test]
-    fn the_environment_sets_no_secret_field_and_a_save_still_can() {
-        let one_by_one = [
-            ("BOWERBIRD_SIGN_IN__KEY", "sign_in.key"),
-            ("BOWERBIRD_SIGN_IN__OIDC__ISSUER", "https://id.example.com"),
-            ("BOWERBIRD_SIGN_IN__OIDC__CLIENT_SECRET", "typed-value"),
-        ];
-        let whole = [(
-            "BOWERBIRD_SIGN_IN__OIDC",
-            "{issuer: 'https://id.example.com', client_secret: typed-value}",
-        )];
-        for (environment, group_pinned) in [(&one_by_one[..], false), (&whole[..], true)] {
-            let (_dir, saved, live) = sign_in(environment);
-            let running = saved.running();
-            let unknown: Vec<(&str, String)> = (running.secrets_in_environment.iter())
-                .map(|(key, origin)| (key.as_str(), origin.to_string()))
-                .collect();
-            let expected: Vec<(&str, String)> = (environment.iter())
-                .filter(|(name, _)| !name.ends_with("ISSUER"))
-                .map(|(name, _)| {
-                    let key = match *name {
-                        "BOWERBIRD_SIGN_IN__KEY" => "sign_in.key",
-                        _ => "sign_in.oidc.client_secret",
-                    };
-                    (key, format!("environment {name}"))
-                })
-                .collect();
-            assert_eq!(unknown, expected);
-            let section = live.get();
-            assert_eq!(section.key, None);
-            let oidc = section.oidc.as_ref().unwrap();
-            assert_eq!(oidc.issuer, "https://id.example.com");
-            assert_eq!(oidc.client_secret.as_str(), "sign_in.oidc.client_secret");
-
-            let view = saved.view().unwrap();
-            assert!(pinned_at(&view.fields, "sign_in.oidc.issuer"));
-            assert_eq!(pinned_at(&view.fields, "sign_in.oidc"), group_pinned);
-            assert!(!pinned_at(&view.fields, "sign_in.oidc.client_secret"));
-            assert!(!pinned_at(&view.fields, "sign_in.key"));
-            let secret = json!({"sign_in.oidc.client_secret": "sign_in.oidc.client_secret"});
-            let set: BTreeMap<String, Value> = serde_json::from_value(secret).unwrap();
-            assert!(saved.prepare(set, Vec::new()).is_ok(), "{environment:?}");
-            let issuer = json!({"sign_in.oidc.issuer": "https://other.example.com"});
-            let set: BTreeMap<String, Value> = serde_json::from_value(issuer).unwrap();
-            assert!(saved.prepare(set, Vec::new()).is_err(), "still pinned");
-        }
     }
 }

@@ -53,8 +53,7 @@ pub enum Subject {
     Library,
     /// A `history_unreadable`'s: its `reason` is `sonarr` or `radarr`.
     History,
-    /// An `unknown_key`'s: its `reason` is where the key is set, and the key. A
-    /// `setting_needed`'s: its `reason` is the key. An `update_conflict`'s and an `item_off`'s, which
+    /// A `setting_needed`'s: its `reason` is the key. An `update_conflict`'s and an `item_off`'s, which
     /// name their `item`, and a `newer_file`'s: its `reason` is the file.
     Settings,
     /// An `automation_failed`'s and a `webhook_failed`'s: its `reason` is the Automation's id.
@@ -1073,17 +1072,7 @@ fn open_for(
     Ok(None)
 }
 
-/// Raises an `unknown_key` for each of `found` ("file: key") not open yet, and closes each
-/// open one `found` no longer holds, logging each in the caller's transaction.
-pub fn unknown_keys(
-    connection: &Connection,
-    found: &BTreeSet<String>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let message = |key: &str| format!("{key}: unknown key, left out");
-    about_keys(connection, WarningKind::UnknownKey, found, message)
-}
-
-/// Keeps one `setting_needed` open for each key of `needed`, as [`unknown_keys`] does.
+/// Keeps one `setting_needed` open for each key of `needed`, in the caller's transaction.
 pub fn settings_needed(
     connection: &Connection,
     needed: &BTreeSet<String>,

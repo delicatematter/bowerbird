@@ -218,8 +218,7 @@ jobs:
             echo "Image: $image:$GITHUB_SHA@$digest" | tee -a "$GITHUB_STEP_SUMMARY" >&2
             echo "$digest"
           }
-          digest=$(push bowerbird "$IMAGE" \
-            --env BOWERBIRD_SERVER__LISTEN=0.0.0.0:7979)
+          digest=$(push bowerbird "$IMAGE" --cmd=--listen,0.0.0.0:7979)
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 

@@ -19,7 +19,6 @@ import { choicesOf, leadWords, missingWords, qualityWords, rowsNow, type Judged 
 import { TableRow } from "../table-row";
 import type { LeaveUpgrades, OperationError, ShadowLeaveOutput, ShadowPlanInput, ShadowPlanOutput, TitleUpdateOutput, UnmetTitle } from "../types";
 import { CHECKING_LABEL, CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCHING_TO_ACTIVE, SWITCH_TO_ACTIVE, shownError, sizeLabel, withoutYear } from "../words";
-import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const askPlan = (input: ShadowPlanInput) => call<ShadowPlanOutput>("shadow_plan", input);
 
@@ -39,7 +38,6 @@ export function SwitchToActive() {
     (change) => change.kind === "event" && change.event.name === "title.shadow_matched",
   );
   const fromSetup = useLocation().query.has(FROM_SETUP);
-  const settings = useSettings();
   const saving = useSaving();
   const [judged, setJudged] = useState<ReadonlyMap<string, Judged>>(new Map());
   const [leaving, setLeaving] = useState<LeaveUpgrades>();
@@ -54,7 +52,6 @@ export function SwitchToActive() {
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { plan, began } = loaded.value;
   const rows = rowsNow(plan, began, judged);
-  const off = settings.status !== "ready" || fieldAt(settings.value.fields, "server.mode")?.pinned != null;
 
   const setProfile = async (row: UnmetTitle, profile_id: string) => {
     await call<TitleUpdateOutput>("title_update", { title_id: row.title_id, profile_id });
@@ -96,7 +93,7 @@ export function SwitchToActive() {
               <h3 className="type-name tone-primary">{title}</h3>
               <p className="tone-info">{words}</p>
               <div className="switch-press">
-                <ButtonSecondary disabled={off || (leaving && leaving !== upgrades)} ask={() => leave(upgrades).then(() => undefined)}>
+                <ButtonSecondary disabled={leaving && leaving !== upgrades} ask={() => leave(upgrades).then(() => undefined)}>
                   {button}
                 </ButtonSecondary>
                 {refused?.upgrades === upgrades && (
@@ -108,7 +105,7 @@ export function SwitchToActive() {
         </div>
       ) : (
         <div className="switch-press">
-          <SaveButton submit={SWITCH_TO_ACTIVE} saving={saving} disabled={off} onSave={() => leave("skip")} />
+          <SaveButton submit={SWITCH_TO_ACTIVE} saving={saving} onSave={() => leave("skip")} />
           {refused && (
             <FieldError role="alert">{shownError(refused.error.message)}</FieldError>
           )}

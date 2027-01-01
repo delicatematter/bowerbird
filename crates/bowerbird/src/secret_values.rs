@@ -88,7 +88,7 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
             let logged = logs.finish();
             started += 1;
             assert!(
-                app.saved.running().not_secret_names.contains_key(key),
+                app.saved.running().not_secret_names.contains(key),
                 "{key} loaded {value}"
             );
             assert!(!logged.contains(value), "{key}: {logged}");

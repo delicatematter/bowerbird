@@ -171,7 +171,7 @@ getent passwd 1000 || useradd -u 1000 media
 mkdir -p /mnt/films /mnt/shows /mnt/downloads/films /mnt/downloads/shows /srv/films /etc/systemd/system/bowerbird.service.d
 chown -R 1000:1000 /mnt /srv/films
 cp /drop-in /etc/systemd/system/bowerbird.service.d/override.conf
-printf '[Service]\nEnvironment=BOWERBIRD_METADATA__RELAY_URL=http://127.0.0.1:9\n' >/etc/systemd/system/bowerbird.service.d/test.conf
+echo '127.0.0.1 relay.bowerbird.sh' >>/etc/hosts
 systemctl daemon-reload
 END
 }

@@ -38,7 +38,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 - `server.custom_certificate`
 
 **Over:** refusing the OIDC and password keys alone.
-**Because:** `token_lifetime` decides how long an agent stays let in. The address and its certificate decide where people type their password and where the OIDC provider sends them. `server.metrics.enabled`, `server.mode` and `server.log_level` let nobody in, so agents may change them. No save at all changes `server.listen`.
+**Because:** `token_lifetime` decides how long an agent stays let in. The address and its certificate decide where people type their password and where the OIDC provider sends them. `server.metrics.enabled`, `server.mode` and `server.log_level` let nobody in, so agents may change them.
 
 ### Nothing over HTTP without a sign-in
 **Chose:** REST and the live stream refuse a request without a valid session or token. MCP refuses one without a token. This holds before setup ("set up first") and after it ("sign in first"). There is no anonymous caller and no setting for one.
@@ -141,7 +141,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 - With passwords off, a save by `Caller::ProxyUser` that changes the proxy's own settings, or leaves their email out of the lists, is refused. There is no session to undo it from, as OIDC has.
 
 **Over:** a column that says how a session was made; a host command that turns the password back on.
-**Because:** a leaked password is otherwise a way in for good. Only someone who came through the provider proves that it signs this person in. When the provider is gone, whoever runs the host turns the password on in the settings file or the environment and restarts.
+**Because:** a leaked password is otherwise a way in for good. Only someone who came through the provider proves that it signs this person in. When the provider is gone, whoever runs the host turns the password on in `settings.yaml` and restarts.
 **Revisit if:** the person who runs the host is not one of the install's users.
 
 ## The sign-in provider

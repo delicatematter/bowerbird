@@ -6,10 +6,10 @@ A tracker, a profile and the library are not settings: each is a config item ([c
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/settings-dark.svg">
-  <img src="../diagrams/settings-light.svg" alt="At start a flag wins over an environment variable, which wins over settings.yaml, which wins over the default. The result is checked: a wrong value or an unknown key refuses the start. A save builds the same check from the changed file. An error writes nothing. A save that passes is written, then applies at once, or restarts Bowerbird in place after 3 seconds when a changed key needs it.">
+  <img src="../diagrams/settings-light.svg" alt="At start settings.yaml wins over the default. The result is checked: a wrong value or an unknown key refuses the start. A save builds the same check from the changed file. An error writes nothing. A save that passes is written, then applies at once, or restarts Bowerbird in place after 3 seconds when a changed key needs it.">
 </picture>
 
-A start merges the sources and builds each crate's section from them. A save does the same with the changed file, so a save can never write what the next start would refuse. Most keys then apply at once. The few that need a restart are [in a table below](#a-save-applies-live-a-restart-is-declared-per-key).
+A start builds each crate's section from the file and the defaults. A save does the same with the changed file, so a save can never write what the next start would refuse. Most keys then apply at once. The few that need a restart are [in a table below](#a-save-applies-live-a-restart-is-declared-per-key).
 
 ## Where a value comes from
 
@@ -21,7 +21,7 @@ A start merges the sources and builds each crate's section from them. A save doe
 ### One settings file, which Bowerbird rewrites
 **Chose:** `settings.yaml` in the config folder is the only file. A save reads it, changes its own keys, checks the result and writes the file whole. A reset removes the key, so it takes its default. The running settings come from the last start or save, so a hand edit made while Bowerbird runs takes effect at the next of either. A save is refused (`conflict`) if another came after it was checked, and refused while the file cannot be read.
 **Over:** a second file of saved values on top of it; a `--set` flag; a table in the store; writing the file from memory, which loses a hand edit.
-**Because:** one file gives one answer to "where is this set". With two, a reset had to save the default over the file's value, and one such reset turned the download client off. The cost: comments are lost at the first save. A read-only file (a ConfigMap) makes every save fail, so such an install sets its keys by environment.
+**Because:** one file gives one answer to "where is this set". With two, a reset had to save the default over the file's value, and one such reset turned the download client off. The cost: comments are lost at the first save. A read-only file (a ConfigMap) makes every save fail, so such an install changes its settings in that file.
 **Revisit if:** an install needs `settings.yaml` read-only and saves from the page.
 
 ### A value is in the file only after a person set it
@@ -29,41 +29,25 @@ A start merges the sources and builds each crate's section from them. A save doe
 **Over:** writing every default into the file; a table of old defaults.
 **Because:** a file that holds only choices says which are the person's, so an update never has to guess.
 
-### Environment keys nest with `__`
-**Chose:** `BOWERBIRD_<SECTION>__<KEY>` sets a key, wins over the file and pins the key. The section's schema gives the value its type, so a string field keeps `"5"`. `--log-level` is the one setting with a flag, and wins over both.
-**Over:** a single `_`.
-**Because:** keys contain `_` themselves.
+### Only `settings.yaml` sets a setting
+**Chose:** no flag and no environment variable sets a setting. The flags of a start are the folders and `--listen`, the address it serves on.
+**Over:** a variable for each key, which wins over the file; the address as a setting.
+**Because:** a page can then change every setting, and no field has to say what else sets it. The image and the Linux packages have to set the address, and a wrong one saved from a page could leave no way in.
 
 ### A key no field names refuses the start
-**Chose:** a field is one key as `settings_get` and `config_schema` serve it. These are [wrong values](config.md#an-unknown-key-is-a-wrong-value), for a start and for a save:
-
-- a key in `settings.yaml` that no field names;
-- a `BOWERBIRD_*` variable with `__` that sets no key;
-- a setting's name typed with one `_` where `__` belongs.
-
-The error names the known key it resembles: the nearest by letters changed, at most a third of them.
-**Over:** leaving the key out; refusing every `BOWERBIRD_*` variable, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
-**Because:** a misspelled key is a value the person believes is set. A key a release renames or removes is carried by [its patch](config.md#a-release-changes-a-file-by-a-patch). The cost: no patch reaches a variable, so an install that sets a renamed one does not start until the person renames it.
+**Chose:** a field is one key as `settings_get` and `config_schema` serve it. A key in `settings.yaml` that no field names is [a wrong value](config.md#an-unknown-key-is-a-wrong-value), for a start and for a save. The error names the known key it resembles: the nearest by letters changed, at most a third of them.
+**Over:** leaving the key out.
+**Because:** a misspelled key is a value the person believes is set. A key a release renames or removes is carried by [its patch](config.md#a-release-changes-a-file-by-a-patch).
 
 ### A setting that is only missing never stops the start
 **Chose:** `SettingsSection::needs` lists what each feature that is on lacks. A start goes on with the feature off, and a `setting_needed` warning names each key. A save that adds a need is refused; one there before refuses no save about something else. `validate` holds only what a value may be, and still stops a start.
 **Over:** refusing the start, as `validate` does.
-**Because:** a save is checked with the environment. Once the environment that set `auth.oidc.issuer` is gone, the file alone lacks it, and no page is up to fix it on. The cost: whatever reads a section must keep a feature with a need off. `Auth::password_sign_in` lets a password in while the sign-in provider does not run, and `Prowlarr::refresh` removes no tracker over half a connection.
-
-### The environment sets no secret field
-**Chose:** a variable for a secret field, alone or inside a group set whole, is left out at start. It gives one WARN line and an `unknown_key` warning, both naming only the key (`environment: <key>`). A secret field is never pinned, even inside a pinned group, so the page can always fill it.
-**Over:** a pinned secret field that only `bowerbird secret set` can fill.
-**Because:** a secret must not sit in plain text in the environment. It is typed on the page and sealed before it is stored ([secrets.md](secrets.md)).
+**Because:** a start that refuses leaves no page to set the key on. The cost: whatever reads a section must keep a feature with a need off. `Auth::password_sign_in` lets a password in while the sign-in provider does not run, and `Prowlarr::refresh` removes no tracker over half a connection.
 
 ### A secret field holding no name is left out at start
 **Chose:** a secret field holds a secret's name ([secrets.md](secrets.md#a-field-holds-a-name)). When `settings.yaml` holds something else there, the start goes on without the field. Nothing says so, since nobody edits the file by hand. The next save removes the field from the file. A required one (`auth.oidc.client_secret`) then names its own place and reads Not set until the secret is filled.
 **Over:** stopping the start, as a known key of the wrong type does.
 **Because:** such a value is most likely a secret typed in by hand (invariant 6). The start must not serve, log or repeat it, and it must still start. The cost: the setting runs at its default until the name is fixed.
-
-### Pinned keys are the section's to name
-**Chose:** `SettingsSection::PINNED` lists the keys no operation may change, each with a reason. A key set by the environment or a flag is pinned too, since a saved value would not apply. A page shows a pinned key's value as text, and a pinned group says so once.
-**Over:** one list in the settings crate.
-**Because:** the crate knows which of its keys could lock a person out.
 
 ### YAML through serde-saphyr
 **Chose:** `serde-saphyr`: pure safe Rust, actively maintained, and its syntax errors carry line and column.
@@ -85,7 +69,7 @@ The error names the known key it resembles: the nearest by letters changed, at m
 
 ### Internal limits are constants, not settings
 **Chose:** a limit nobody would change is a `#[serde(skip)]` field whose `Default` is the constant, or a struct that is no section at all. A test sets it on the struct. Examples: the time to connect, cache sizes and ages, the metadata sources' addresses, how the worker paces itself, the log format.
-**Over:** a key, a form field, a tooltip and an environment variable for each.
+**Over:** a key, a form field and a tooltip for each.
 **Because:** every key is a name a release must keep and a field a person reads past. The cost: changing one takes a build.
 **Revisit if:** people ask to change one: then it becomes a key.
 
@@ -188,7 +172,7 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 **Revisit if:** saves across many files fail partway in practice.
 
 ### A save checks by building every section again
-**Chose:** a save builds every section from the changed file under the same environment, with the code a start runs, `SettingsSection::validate` included. It also refuses each new one of `SettingsSection::needs`.
+**Chose:** a save builds every section from the changed file, with the code a start runs, `SettingsSection::validate` included. It also refuses each new one of `SettingsSection::needs`.
 **Over:** checking the changed keys against the JSON Schema.
 **Because:** a start that refuses the file is the failure to prevent, and only the start's own code knows every rule.
 
@@ -203,26 +187,24 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 
 - Each section is one watch channel. A component holds a `Live<S>` and reads it at use, or rebuilds on `changed()`.
 - A key on the section's `RESTART` list, with a reason of at most 60 characters, makes the save restart `serve` in place with `exec`. Such a save publishes nothing, so no reader sees half of it. `restarting` says so until the new process answers.
-- No save changes a pinned key. A secret field inside one can change, and restarts too.
 - Config items always apply at once, through their receivers.
 
 **Over:** a restart for every save; an `RwLock` or `arc-swap` per section; exiting and leaving the restart to a supervisor.
 **Because:** restarts are kept to a minimum, and what still needs one is an explicit list with reasons. Sessions, the live stream and jobs survive the `exec`. It needs only `/proc` and `execve`, which work with no capabilities and no new privileges (`crates/bowerbird/tests/restart.rs`; [ci.md](ci.md) runs it on the published image). If the `exec` fails, the process exits non-zero after the save is written, so a restart policy is the fallback.
 **Revisit if:** a restart key starts to change often.
 
-These keys need a restart or are pinned:
+These keys need a restart:
 
-| Key | Applies | Why |
-|---|---|---|
-| `server.mode` | restart | Shadow is read once at start |
-| `server.listen` | next start; pinned | could leave no way in |
-| `auth.aws` | restart | Built once at start |
-| `auth.cloudflare_access` | restart | Built once at start |
-| `auth.google_iap` | restart | Built once at start |
-| `auth.oidc` | restart | Built once at start |
-| `auth.pomerium` | restart | Built once at start |
-| `auth.provider` | restart | Built once at start |
-| `server.public_url` | restart | Built once at start |
+| Key | Why |
+|---|---|
+| `server.mode` | Shadow is read once at start |
+| `auth.aws` | Built once at start |
+| `auth.cloudflare_access` | Built once at start |
+| `auth.google_iap` | Built once at start |
+| `auth.oidc` | Built once at start |
+| `auth.pomerium` | Built once at start |
+| `auth.provider` | Built once at start |
+| `server.public_url` | Built once at start |
 
 ### A restart waits 3 seconds and the server counts it
 **Chose:** `serve` waits `RESTART_HOLD` from the first save that needs a restart, and sends a `restarting` nudge each second. A later save does not move it. `settings_save` answers `restart_in`, and `system_info.started_at` tells the new process from the old.

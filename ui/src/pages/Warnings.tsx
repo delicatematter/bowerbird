@@ -230,7 +230,7 @@ function WarningLine({ warning, control }: { warning: WarningDetail; control: Re
   const episodes = episodesLabel(partNumbers(warning.parts));
   return (
     <>
-      <TableRow rowStyle="plain" opens={!["unknown_key", "newer_file"].includes(warning.kind)}>
+      <TableRow rowStyle="plain" opens={warning.kind !== "newer_file"}>
         <td className="row-name" title={warning.paths.join("\n") || undefined}>
           <WarningSubject warning={warning} />
           {episodes && <span className="muted"> {episodes}</span>}
@@ -341,7 +341,6 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return <Link to="/settings/downloads">{clientName}</Link>;
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
   if (isAutomations(warning.kind)) return <Link to={automationPage(warning.reason ?? "")}>{failedAutomation(warning.message).name}</Link>;
-  if (warning.kind === "unknown_key") return <code>{warning.reason}</code>;
   if (warning.item) return <Link to={itemPage(warning.item, warning.kind === "item_off")}>{itemWords(warning.item)}</Link>;
   if (warning.kind === "newer_file") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/storage">{unplacedWords(warning)}</Link>;
@@ -521,7 +520,7 @@ export function WarningItem({ warning }: { warning: WarningDetail }) {
 const writtenBy = (warning: Warning) => warning.message.split(" is from ")[1]?.replace("a newer Bowerbird", "");
 
 // The pill of a client that is off, or of one that refused the password, says it whole.
-const hasReason = (warning: Warning) => (warning.kind === "newer_file" ? !!writtenBy(warning) : !!warning.reason) && !["no_media_path", "unknown_key", "setting_needed"].includes(warning.kind) && warning.client !== "off" && warningReason(warning) !== warningWord(warning);
+const hasReason = (warning: Warning) => (warning.kind === "newer_file" ? !!writtenBy(warning) : !!warning.reason) && !["no_media_path", "setting_needed"].includes(warning.kind) && warning.client !== "off" && warningReason(warning) !== warningWord(warning);
 
 function ReasonValue({ warning }: { warning: Warning }) {
   const reason = warning.reason ?? "";
@@ -750,7 +749,7 @@ function aboutWords(warning: Warning, names: Names, clientName: string): string 
   if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return clientName;
   if (warning.kind === "history_unreadable") return historySource(warning);
   if (isAutomations(warning.kind)) return failedAutomation(warning.message).name;
-  if (warning.kind === "unknown_key" || warning.kind === "newer_file") return warning.reason ?? "";
+  if (warning.kind === "newer_file") return warning.reason ?? "";
   if (warning.item) return itemWords(warning.item);
   if (isCertificates(warning.kind)) return CUSTOM_CERTIFICATE;
   if (warning.kind === "setting_needed") return neededWords(warning);

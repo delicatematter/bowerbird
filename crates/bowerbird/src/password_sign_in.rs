@@ -1,7 +1,7 @@
 //! Password sign-in off once `auth.provider` works: only someone signed in through that provider
 //! may turn it off by a save, which proves the provider signs that person in; likewise only a
-//! password Session leaves the provider. The settings file and the environment set either way: the
-//! way back in when the provider is gone. While both sign in, one `password_sign_in` Warning
+//! password Session leaves the provider. An edit of the settings file sets either way: the way
+//! back in when the provider is gone. While both sign in, one `password_sign_in` Warning
 //! suggests turning the password off.
 
 use std::collections::BTreeSet;
@@ -40,7 +40,7 @@ const TOKEN_CHANGES: &str =
     "a token cannot change who signs in or where: a person does, in the web UI";
 
 /// Settings a Token never changes: all of `auth`, and the address people open with its
-/// certificate. No save changes `server.listen`.
+/// certificate.
 const PERSONS: [&str; 3] = [
     AuthSettings::KEY,
     "server.public_url",

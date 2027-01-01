@@ -32,7 +32,7 @@ impl Default for HttpSettings {
 impl SettingsSection for HttpSettings {
     const KEY: &'static str = "http";
 
-    // A save is held to the schema's bounds; this holds the file and the environment to them.
+    // A save is held to the schema's bounds; this holds the file to them.
     fn validate(&self) -> Vec<ValidationError> {
         if (SHORTEST..=LONGEST).contains(&self.request_timeout.seconds()) {
             return Vec::new();

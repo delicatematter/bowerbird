@@ -11,7 +11,6 @@ use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
 use crate::config::{Config, ConfigFiles, KindFile};
-use crate::settings::read_sections;
 use crate::{Live, SETTINGS_FILE, SavedSettings, Settings, SettingsSection};
 
 /// The config files of the config folder `config`, when a test needs only the settings.
@@ -113,8 +112,8 @@ pub fn write_settings(config: &Path, sections: &str) {
     std::fs::write(file, format!("version: 1\n{sections}")).expect("written");
 }
 
-/// `S` started from a `settings.yaml` holding `value`, with no environment. Keep the
-/// `TempDir`: a save writes the file in it.
+/// `S` started from a `settings.yaml` holding `value`. Keep the `TempDir`: a save writes the
+/// file in it.
 pub fn started<S: SettingsSection>(value: &S) -> (TempDir, SavedSettings, Live<S>) {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let sections = serde_saphyr::to_string(&json!({ S::KEY: value })).expect("YAML");
@@ -123,11 +122,10 @@ pub fn started<S: SettingsSection>(value: &S) -> (TempDir, SavedSettings, Live<S
     (dir, saved, live)
 }
 
-/// `S` as a start in the config folder `config` reads it, with no environment.
+/// `S` as a start in the config folder `config` reads it.
 pub fn restarted<S: SettingsSection>(config: &Path) -> (SavedSettings, Live<S>) {
     let files = settings_files(config);
-    let sections = read_sections(&files).expect("the file");
-    let mut settings = Settings::from_sources(&files, sections, []);
+    let mut settings = Settings::load(&files);
     let live = settings.section::<S>();
     (SavedSettings::new(settings.finish()), live)
 }
@@ -141,6 +139,6 @@ pub fn save(saved: &SavedSettings, values: Value) {
     saved.commit(prepared).expect("written");
     assert!(
         saved.restart().borrow().is_none(),
-        "{keys:?} restarts serve: on a RESTART or PINNED list"
+        "{keys:?} restarts serve: on a RESTART list"
     );
 }

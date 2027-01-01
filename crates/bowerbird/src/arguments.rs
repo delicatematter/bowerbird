@@ -1,22 +1,22 @@
-//! The command line: `bowerbird [--log-level LEVEL] [--<name>-folder FOLDER]...` starts it,
+//! The command line: `bowerbird [--listen ADDRESS] [--<name>-folder FOLDER]...` starts it,
 //! and `bowerbird secret set|rm|ls` works on Secrets.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::PathBuf;
 
 use crate::folders::{self, Folders};
 
-/// The one setting with a flag.
-pub(crate) const LOG_LEVEL: &str = "log-level";
-const LOG_LEVEL_HELP: &str =
-    "debug, info, warn, error or fatal; wins over BOWERBIRD_SERVER__LOG_LEVEL and settings.yaml";
+/// A flag and no setting: an image and a package set it, and a save could leave no way in.
+const LISTEN: &str = "listen";
+const LISTEN_DEFAULT: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 7979);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Arguments {
     pub(crate) folders: Folders,
-    pub(crate) log_level: Option<String>,
+    pub(crate) listen: SocketAddr,
     /// `None` starts Bowerbird.
     pub(crate) secret: Option<SecretCommand>,
 }
@@ -97,7 +97,9 @@ impl Command {
             help.push_str(&format!("  {flag:<29}  {about}\n"));
         };
         if self == Self::Start {
-            option(&format!("    --{LOG_LEVEL} <LEVEL>"), LOG_LEVEL_HELP);
+            let about =
+                format!("Where it serves the pages, REST and MCP [default: {LISTEN_DEFAULT}]");
+            option(&format!("    --{LISTEN} <ADDRESS>"), &about);
         }
         for (flag, default, about) in folders::FLAGS {
             let about = format!("{about} [default: {default}]");
@@ -142,7 +144,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, Stop> {
     let mut args = args.into_iter().peekable();
     let mut command = Command::Start;
     let mut paths = folders::FLAGS.map(|(_, default, _)| PathBuf::from(default));
-    let mut log_level = None;
+    let mut listen = LISTEN_DEFAULT;
     let mut name = None;
     let mut given = Vec::new();
     let mut only_words = false;
@@ -181,9 +183,9 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, Stop> {
         let folder = folders::FLAGS
             .iter()
             .position(|(name, _, _)| flag.strip_prefix(b"--") == Some(name.as_bytes()));
-        let is_level =
-            command == Command::Start && flag.strip_prefix(b"--") == Some(LOG_LEVEL.as_bytes());
-        if folder.is_none() && !is_level {
+        let is_listen =
+            command == Command::Start && flag.strip_prefix(b"--") == Some(LISTEN.as_bytes());
+        if folder.is_none() && !is_listen {
             let flag = OsStr::from_bytes(flag).display();
             return Err(command.refuse(format!("unexpected argument '{flag}' found")));
         }
@@ -195,7 +197,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, Stop> {
         };
         // An empty folder would be the working directory.
         let value = value
-            .filter(|value| is_level || !value.is_empty())
+            .filter(|value| !value.is_empty())
             .ok_or_else(|| command.refuse(format!("a value is required for '{shown}'")))?;
         if given.contains(&flag) {
             let why = format!("the argument '{shown}' cannot be used multiple times");
@@ -204,8 +206,13 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, Stop> {
         if let Some(path) = folder.and_then(|at| paths.get_mut(at)) {
             *path = PathBuf::from(value);
         } else {
-            let level = value.into_string();
-            log_level = Some(level.map_err(|_| command.refuse("LEVEL is not UTF-8"))?);
+            let address = value.to_str().and_then(|value| value.parse().ok());
+            listen = address.ok_or_else(|| {
+                let value = value.display();
+                command.refuse(format!(
+                    "'{value}' is not an address and a port, like {LISTEN_DEFAULT}"
+                ))
+            })?;
         }
         given.push(flag);
     }
@@ -222,7 +229,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, Stop> {
     let [config, cache, key] = paths;
     Ok(Arguments {
         folders: Folders { config, cache, key },
-        log_level,
+        listen,
         secret,
     })
 }
@@ -283,18 +290,19 @@ mod tests {
         assert_eq!(arguments.folders.config, PathBuf::from("/config"));
         assert_eq!(arguments.folders.cache, PathBuf::from("/cache"));
         assert_eq!(arguments.folders.key, PathBuf::from("/key"));
-        assert_eq!((arguments.log_level, arguments.secret), (None, None));
+        assert_eq!(arguments.listen.to_string(), "127.0.0.1:7979");
+        assert_eq!(arguments.secret, None);
     }
 
     #[test]
     fn a_value_follows_its_flag_or_an_equals_sign() {
         for line in [
-            &["--config-folder", "/a=b", "--log-level", "debug"][..],
-            &["--log-level=debug", "--config-folder=/a=b"],
+            &["--config-folder", "/a=b", "--listen", "[::]:80"][..],
+            &["--listen=[::]:80", "--config-folder=/a=b"],
         ] {
             let arguments = read(line).unwrap();
             assert_eq!(arguments.folders.config, PathBuf::from("/a=b"), "{line:?}");
-            assert_eq!(arguments.log_level.as_deref(), Some("debug"), "{line:?}");
+            assert_eq!(arguments.listen.to_string(), "[::]:80", "{line:?}");
         }
     }
 
@@ -357,16 +365,18 @@ mod tests {
             (&["secret", "set"], "NAME"),
             (&["secret", "set", "a", "b"], "'b'"),
             (&["secret", "ls", "a"], "'a'"),
-            (&["secret", "--log-level", "info", "ls"], "'--log-level'"),
+            (&["secret", "--listen", "[::]:80", "ls"], "'--listen'"),
             (&["secret", "--version"], "'--version'"),
             (&["help", "bogus"], "'bogus'"),
             (&["--config-folder"], "'--config-folder'"),
             (&["--config-folder="], "'--config-folder'"),
             (
-                &["--config-folder", "--log-level", "info"],
+                &["--config-folder", "--listen", "[::]:80"],
                 "'--config-folder'",
             ),
-            (&["--log-level=a", "--log-level=b"], "multiple times"),
+            (&["--key-folder=/a", "--key-folder=/b"], "multiple times"),
+            (&["--listen", "nas:7979"], "'nas:7979'"),
+            (&["--listen=127.0.0.1"], "'127.0.0.1'"),
         ] {
             let said = refused(line);
             assert!(said.contains(why), "{line:?}: {said}");
@@ -382,7 +392,7 @@ mod tests {
             assert!(help.contains(&format!("--{flag} <FOLDER>")), "{help}");
             assert!(help.contains(&format!("[default: {default}]")), "{help}");
         }
-        assert!(help.contains("--log-level <LEVEL>"), "{help}");
+        assert!(help.contains("--listen <ADDRESS>"), "{help}");
         let set = asked(&["secret", "set", "--help"]);
         assert_eq!(asked(&["help", "secret", "set"]), set);
         assert_eq!(asked(&["secret", "help", "set"]), set);
@@ -390,7 +400,7 @@ mod tests {
             set.contains("Usage: bowerbird secret set [OPTIONS] <NAME>"),
             "{set}"
         );
-        assert!(!set.contains("--log-level"), "it belongs to a start: {set}");
+        assert!(!set.contains("--listen"), "it belongs to a start: {set}");
     }
 
     #[test]

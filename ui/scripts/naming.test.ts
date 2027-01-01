@@ -18,27 +18,25 @@ test("setup saves the ticked names and keeps one a person set here", () => {
   const folder = one("film_folder", "{title} ({year}) {id}");
   const file = one("film_file", "{title} ({year}) {quality}");
   const found = { radarr: { names: [folder, file, one("colon", null)] }, sonarr: null } as unknown as ImportCheckOutput;
-  const settings = (naming: Record<string, string>, origins: Record<string, string>) => ({ values: { naming: { film_folder: own, film_file: own, ...naming } }, origins, fields: [] });
+  const fields = [{ key: "naming", fields: ["film_folder", "film_file"].map((name) => ({ key: `naming.${name}`, default: own })) }];
+  const settings = (naming: Record<string, string>) => ({ values: { naming: { film_folder: own, film_file: own, ...naming } }, fields }) as unknown as Parameters<typeof namesSave>[2];
 
-  const fresh = settings({}, {});
+  const fresh = settings({});
   assert.deepEqual(namesSave({}, found, fresh), { values: { "naming.film_folder": folder.format, "naming.film_file": file.format } });
 
-  const changed = settings({ film_file: "{title} {year}" }, { "naming.film_file": "file settings.yaml" });
+  const changed = settings({ film_file: "{title} {year}" });
   assert.deepEqual(namesSave({}, found, changed), { values: { "naming.film_folder": folder.format } }, "one set here stays");
   assert.deepEqual(namesSave({ names: { radarr: { film_file: true, film_folder: false } } }, found, changed), { values: { "naming.film_file": file.format } });
 
-  const taken = settings({ film_file: file.format ?? "" }, { "naming.film_file": "file settings.yaml" });
+  const taken = settings({ film_file: file.format ?? "" });
   assert.equal(nameTicked({}, taken, "radarr", file), true, "shown as brought in");
   assert.deepEqual(namesSave({ names: { radarr: { film_file: false, film_folder: false } } }, found, taken), { reset: ["naming.film_file"] });
 
   const read = found;
-  const after = settings({ film_folder: folder.format ?? "" }, { "naming.film_folder": "file settings.yaml" });
+  const after = settings({ film_folder: folder.format ?? "" });
   assert.equal(nameTicked({}, after, "radarr", file, read), false, "one left out before stays out after a reload");
   assert.equal(nameTicked({}, after, "radarr", folder, read), true);
   assert.deepEqual(namesSave({}, found, after, read), {}, "and Next again changes nothing");
-
-  const pinned = settings({}, { "naming.film_folder": "environment BOWERBIRD_NAMING_FILM_FOLDER", "naming.film_file": "environment X" });
-  assert.deepEqual(namesSave({ names: { radarr: { film_folder: true } } }, found, pinned), {}, "no save changes a pinned one");
 });
 
 const rule = (tag: string, format: string, more: Partial<NameRule> = {}): NameRule => ({ kind: "show", match: "all", conditions: [{ fact: "tag", test: "is", values: [tag] }], format, ...more });
@@ -73,17 +71,16 @@ test("an edit is told by the column it changed, and counted once for each row", 
 test("setup puts a daily or anime name into the rule for that tag", () => {
   const anime: SourceName = { name: "anime_episode_file", format: "{title} {absolute} S{season}E{episode}", theirs: "theirs", without: [], other_ids: [] };
   const found = { radarr: null, sonarr: { names: [anime] } } as unknown as ImportCheckOutput;
-  const settings = (rules: NameRule[], origins: Record<string, string> = {}) =>
-    ({ values: { naming: { rules, episode_file: "{title} S{season}E{episode}" } }, origins, fields: [{ key: "naming", fields: [{ key: "naming.rules", default: SHIPPED }] }] }) as unknown as Parameters<typeof namesSave>[2];
+  const settings = (rules: NameRule[]) =>
+    ({ values: { naming: { rules, episode_file: "{title} S{season}E{episode}" } }, fields: [{ key: "naming", fields: [{ key: "naming.rules", default: SHIPPED }] }] }) as unknown as Parameters<typeof namesSave>[2];
   const theirs = rule("anime", anime.format ?? "");
-  const saved = { "naming.rules": "file settings.yaml" };
 
   assert.deepEqual(namesSave({}, found, settings(SHIPPED)), { values: { "naming.rules": [SHIPPED[0], theirs] } });
-  assert.deepEqual(namesSave({}, found, settings([], {})), { values: { "naming.rules": [theirs] } }, "a rule that is gone comes back");
-  assert.deepEqual(namesSave({}, found, settings([rule("anime", "{title} own")], saved)), {}, "one set here stays");
+  assert.deepEqual(namesSave({ names: { sonarr: { anime_episode_file: true } } }, found, settings([])), { values: { "naming.rules": [theirs] } }, "a rule that is gone comes back");
+  assert.deepEqual(namesSave({}, found, settings([rule("anime", "{title} own")])), {}, "one set here stays");
   const off = { names: { sonarr: { anime_episode_file: false } } };
-  assert.deepEqual(namesSave(off, found, settings([SHIPPED[0], theirs], saved)), { reset: ["naming.rules"] });
-  assert.deepEqual(namesSave(off, found, settings([rule("news", "{title}"), theirs], saved)), { values: { "naming.rules": [rule("news", "{title}"), SHIPPED[1]] } }, "another rule stays");
+  assert.deepEqual(namesSave(off, found, settings([SHIPPED[0], theirs])), { reset: ["naming.rules"] });
+  assert.deepEqual(namesSave(off, found, settings([rule("news", "{title}"), theirs])), { values: { "naming.rules": [rule("news", "{title}"), SHIPPED[1]] } }, "another rule stays");
 
   const out = { ...anime, format: null, left_out: "no_episode" } as SourceName;
   assert.equal(usedInstead(settings(SHIPPED), out), "Frieren - Beyond Journey's End S01E05.mkv");

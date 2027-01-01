@@ -37,7 +37,7 @@ const CONTROLS = [
 /** The keys drawn in a state, by what puts them there. */
 const EDITED = { "downloads.stuck_after": "3d", "storage.allow_unchecked_files": true };
 const REFUSED = [{ field: "qbittorrent.url", message: "not an http or https address" }];
-const STATES = [...Object.keys(EDITED), "qbittorrent.url", "server.listen"];
+const STATES = [...Object.keys(EDITED), "qbittorrent.url"];
 
 function Rows({ title, keys, edits = {}, refused = [] }: { title: string; keys: string[]; edits?: Record<string, unknown>; refused?: typeof REFUSED }) {
   const [edited, setEdited] = useState(edits);
@@ -106,7 +106,7 @@ export function SettingsSamples() {
             <Rows title="Controls" keys={CONTROLS} />
           </DraftProvider>
         </View>
-        <View name="FieldEditor: changed, refused, pinned" from="fields.tsx">
+        <View name="FieldEditor: changed, refused" from="fields.tsx">
           <DraftProvider onSaved={nothing}>
             <Rows title="States" keys={STATES} edits={EDITED} refused={REFUSED} />
           </DraftProvider>
