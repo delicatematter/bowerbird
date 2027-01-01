@@ -9,7 +9,8 @@ use axum::extract::{Form, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse as _;
 use axum::routing::{get, post};
-use bowerbird_core::{CallContext, Caller};
+use bowerbird_core::id::UserId;
+use bowerbird_core::{CallContext, Caller, ErrorKind};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
@@ -2039,6 +2040,16 @@ async fn a_removed_title_asked_for_again_is_on_a_profile_that_exists() {
     let title = call(&app, "title_create", first).await["title"].take();
     call(&app, "title_delete", json!({"title_id": title["id"]})).await;
     save(Value::Null).await;
+
+    let read = json!({"title_id": title["id"]});
+    let removed = call(&app, "title_read", read.clone()).await;
+    let mut seasons = film.clone();
+    seasons["scope"] = json!({"selection": {"seasons": [3]}, "future": false});
+    let caller = Caller::User(UserId::generate());
+    let refused = (app.registry).call(CallContext { caller }, "title_create", seasons);
+    let refused = refused.await.expect_err("a film has no seasons");
+    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+    assert_eq!(call(&app, "title_read", read).await, removed);
 
     let again = call(&app, "title_create", film).await;
     assert_eq!(again["title"]["id"], title["id"], "{again}");

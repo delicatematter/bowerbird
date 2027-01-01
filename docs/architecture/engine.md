@@ -145,7 +145,7 @@ The cost: the wants crate reads the engine's tables, so its tests create every a
 
 ### Cancel at a step boundary
 **Chose:** before each advance, the worker ends a job `canceled` when its want is canceled or every part it holds is `skipped`. A step result says why. Its download is let go under [its tracker's rule](downloads.md#a-complete-download-nothing-was-placed-from-follows-its-trackers-rule). A `canceled` job does not count as a search.
-**Over:** stopping jobs inside `want::widen` or `title_cancel`.
+**Over:** stopping jobs inside `want::widen_in` or `title_cancel`.
 **Because:** the worker already owns every job transition and every client call. A canceled job never searched to the end, so a part back in its scope is searched at once.
 
 ### A job that stops mid-search ends; the start does not wait for the import

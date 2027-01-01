@@ -249,8 +249,9 @@ impl Operation for TitleCreate {
                 };
                 // A Title with no Profile, as one set Locked, takes the caller's New
                 // Want Profile in `again`: check the pick under it.
-                let held = (input.profile_id.clone())
-                    .or_else(|| known.and_then(|want| self.held_profile(&want.title).cloned()));
+                let held = (input.profile_id.clone()).or_else(|| {
+                    known.and_then(|want| held_profile(&self.profiles, &want.title).cloned())
+                });
                 let profile_id = match held {
                     Some(profile_id) => profile_id,
                     None => self.new_want_profile(&context).await?,
@@ -331,16 +332,16 @@ fn with_origins(added: Vec<Tag>, removed: Vec<Tag>) -> Vec<(Tag, TagOrigin)> {
         .collect()
 }
 
+/// The Profile of `title` while it exists: one only removed Titles have can be deleted.
+fn held_profile<'a>(profiles: &Profiles, title: &'a Title) -> Option<&'a ProfileId> {
+    (title.profile_id.as_ref()).filter(|id| profiles.get(id).is_ok())
+}
+
 impl TitleCreate {
     /// Answered when `with_state` fails: a read-only Media path refuses the call, so only
     /// `no_tracker` and `not_matched` are left to say.
     fn not_searched(&self, want: &Want) -> Option<NotSearched> {
         NotSearched::of((self.served.is_searched)(&want.title), want.matched, None)
-    }
-
-    /// The Profile of `title` while it exists: one only removed Titles have can be deleted.
-    fn held_profile<'a>(&self, title: &'a Title) -> Option<&'a ProfileId> {
-        (title.profile_id.as_ref()).filter(|id| self.profiles.get(id).is_ok())
     }
 
     async fn new_want_profile(&self, context: &CallContext) -> Result<ProfileId, StoreError> {
@@ -413,63 +414,74 @@ impl TitleCreate {
         input: TitleCreateInput,
     ) -> Result<TitleCreateOutput, OperationError> {
         let by = context.caller.to_string();
-        let again = want::AskAgain {
+        let (named, asked) = (input.profile_id, input.scope);
+        let mut again = want::AskAgain {
             kind: input.kind,
             ids: input.ids,
+            profile_id: None,
             media_path_id: input.media_path_id,
             tags: with_origins(input.tags, input.tags_removed),
         };
-        let (bus, unplaceable_of, adopt_kept_of, id, asker) = (
+        let (bus, unplaceable_of, adopt_kept_of, profiles, caller) = (
             self.bus.clone(),
             self.served.unplaceable_of.clone(),
             self.adopt_kept_of.clone(),
-            want_id.clone(),
-            by.clone(),
+            self.profiles.clone(),
+            context.caller.clone(),
         );
-        // Done is read past a running upgrade's working word, as `fulfill` reads it.
-        let (mut want, change, was_done) = self
+        // One transaction: a refused call changes nothing. Done is read past a running upgrade's
+        // working word, as `fulfill` reads it.
+        let (mut want, mut said, new_profile, was_canceled, was_done, joined) = self
             .store
             .call(move |connection| {
-                let (want, change) = want::ask_again(
-                    connection,
-                    &bus,
-                    &id,
+                let transaction = connection.transaction()?;
+                let by = caller.to_string();
+                let title = want::get(&transaction, &want_id)?.title;
+                let held = held_profile(&profiles, &title);
+                let new_profile = match named {
+                    Some(to) => Some(to).filter(|to| held != Some(to)),
+                    // A canceled Want's Title may since have been set Locked.
+                    None if held.is_none() => {
+                        Some(want::new_want_profile(&transaction, &profiles, &caller)?)
+                    }
+                    None => None,
+                };
+                if let Some(to) = &new_profile {
+                    recheck_profile(&profiles, to)?;
+                }
+                again.profile_id.clone_from(&new_profile);
+                let (mut want, change, mut logged) = want::ask_again_in(
+                    &transaction,
+                    &want_id,
                     &again,
                     &unplaceable_of,
                     &adopt_kept_of,
-                    &asker,
+                    &by,
                 )?;
-                let done = want::reads_done(connection, &want)?;
-                Ok((want, change, done))
+                let mut said: Vec<String> = change.into_iter().collect();
+                let was_done = want::reads_done(&transaction, &want)?;
+                // `ask_again_in` leaves a canceled Want canceled until `widen_in`.
+                let was_canceled = want.state == WantState::Canceled;
+                let asked = match asked {
+                    None if want.scope.is_empty() => Some(Scope::default()),
+                    asked => asked,
+                };
+                let mut joined = false;
+                if let Some(asked) = asked {
+                    let today = date::today();
+                    let (widened, events) =
+                        want::widen_in(&transaction, &want_id, &asked, &today, Some(&by))?;
+                    want::ask_look_up(&transaction, &want_id)?;
+                    logged.extend(events);
+                    said.extend(widened.change());
+                    joined = !widened.unskipped.is_empty();
+                    want = widened.want;
+                }
+                transaction.commit()?;
+                want::publish(&bus, logged);
+                Ok((want, said, new_profile, was_canceled, was_done, joined))
             })
             .await?;
-        let mut said: Vec<String> = change.into_iter().collect();
-        // `ask_again` leaves a canceled Want canceled until `widen`.
-        let was_canceled = want.state == WantState::Canceled;
-        let asked = match input.scope {
-            None if want.scope.is_empty() => Some(Scope::default()),
-            asked => asked,
-        };
-        let mut joined = false;
-        if let Some(asked) = asked {
-            let (bus, id, asker) = (self.bus.clone(), want_id.clone(), by.clone());
-            let widened = self
-                .store
-                .call(move |connection| {
-                    want::widen(connection, &bus, &id, &asked, &date::today(), &asker)
-                })
-                .await?;
-            said.extend(widened.change());
-            joined = !widened.unskipped.is_empty();
-            want = widened.want;
-        }
-        let held = self.held_profile(&want.title);
-        let new_profile = match input.profile_id {
-            Some(to) => Some(to).filter(|to| held != Some(to)),
-            // A canceled Want's Title may since have been set Locked.
-            None if held.is_none() => Some(self.new_want_profile(context).await?),
-            None => None,
-        };
         // Asking is the sign it is wanted now: a reopened Want's held files its Profile wants
         // better are searched at once, as a new Profile's are. So are those of a
         // canceled one that what it holds makes done at once, as for a held film given
@@ -484,8 +496,13 @@ impl TitleCreate {
                     .await?;
                 if was_canceled { done } else { !done }
             };
+        // A Title back from a removal has its new Profile already, and only the search is left.
+        let (new_profile, back_on_new) = match new_profile {
+            Some(to) if want.title.profile_id.as_ref() == Some(&to) => (None, want.matched),
+            to => (to, false),
+        };
         // A Scope with nothing missing fulfills the Want: its Title takes the Profile all the same.
-        if new_profile.is_some() || search_held {
+        if new_profile.is_some() || back_on_new || search_held {
             let (set, change) = (self.ask_again_of)(want.id.clone(), new_profile, by).await?;
             said.extend(change);
             want = set;

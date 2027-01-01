@@ -474,28 +474,49 @@ async fn a_corrected_key_ends_the_trackers_failure_and_reads_its_feed_at_once() 
     settle(&app, &mut now).await;
     assert_eq!(state().await, failing, "another edit");
     save(&json!({"config": []}), Some(key)).await;
-    settle(&app, &mut now).await;
-    assert_eq!(state().await, clean, "the right key");
+    until("the right key", async || state().await == clean).await;
     assert_eq!(reads(), 0, "no call");
 
     schedule(true).await;
-    now += 3600;
-    app.schedules.run_due_at(now).await.expect("runs");
+    // At the same `now`: the new key makes it due, not the time.
+    until("read once it is on", async || {
+        app.schedules.run_due_at(now).await.expect("runs");
+        reads() > 0
+    })
+    .await;
     let before = reads();
     tracker["config"][1]["item"]["pages_per_search"] = json!(3);
     save(&tracker, None).await;
     settle(&app, &mut now).await;
     assert_eq!(reads(), before, "another edit reads nothing");
     save(&json!({"config": []}), Some("made-up-wrong-key")).await;
-    settle(&app, &mut now).await;
-    assert_eq!(state().await, failing, "read at once with the new key");
+    until("read at once with the new key", async || {
+        app.schedules.run_due_at(now).await.expect("runs");
+        state().await == failing
+    })
+    .await;
     save(&json!({"config": []}), Some(key)).await;
-    settle(&app, &mut now).await;
-    assert_eq!(reads(), before + 1, "read at once");
+    until("read at once", async || {
+        app.schedules.run_due_at(now).await.expect("runs");
+        reads() > before
+    })
+    .await;
+    assert_eq!(reads(), before + 1, "once");
     assert_eq!(state().await.0, Value::Null);
 }
 
-/// Lets what follows a save do its work, then runs what is due a second later.
+/// Waits until `done`, and fails after a minute.
+async fn until(what: &str, done: impl AsyncFn() -> bool) {
+    let waits = async {
+        while !done().await {
+            tokio::task::yield_now().await;
+        }
+    };
+    let limit = std::time::Duration::from_secs(60);
+    tokio::time::timeout(limit, waits).await.expect(what);
+}
+
+/// Gives what follows a save time for what it must not do, then runs what is due a second later.
 async fn settle(app: &crate::App, now: &mut i64) {
     for _ in 0..50 {
         // A store call: what waits on the store before it is done when it answers.
