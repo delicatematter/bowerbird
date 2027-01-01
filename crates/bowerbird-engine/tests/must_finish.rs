@@ -112,7 +112,7 @@ impl Downloading {
         self.store
             .call(move |c| {
                 want::set_part_state(c, &part, PartState::Available)?;
-                let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
+                let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null,"three_d":false,"interlaced":false}"#;
                 common::hold(c, &part, "films", path, 4 * GB, quality)?;
                 Ok(())
             })
@@ -237,31 +237,6 @@ async fn a_flag_stays_until_every_tracker_asked_has_answered() {
         assert_eq!(d.taken(), [FIRST, BETTER], "{case}: back");
         assert_eq!(d.flags().await, Value::Null, "{case}: back");
     }
-}
-
-/// An older build stored two flags: each reads as the one there is now, about the Parts of both.
-#[tokio::test]
-async fn the_flags_an_older_build_stored_are_searched_again() {
-    let d = Downloading::new(None, 8, 0.0, false).await;
-    let part = d.part.clone();
-    let stored = json!({ "needs_upgrading": [part], "search_when_loaded": [PartId::generate()] });
-    let title_id = d.title_id.clone();
-    (d.store)
-        .call(move |c| {
-            c.execute(
-                "UPDATE title SET body = json_set(body, '$.flags', json(?2)) WHERE id = ?1",
-                (&title_id, stored.to_string()),
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    assert_eq!(d.flags().await, json!(["search_again"]));
-    let flagged = (d.store).call(|c| want::flagged(c, TitleFlag::SearchAgain));
-    let [(_, parts)] = &flagged.await.unwrap()[..] else {
-        panic!("one title is flagged");
-    };
-    assert!(parts.len() == 2 && parts.contains(&d.part), "{parts:?}");
 }
 
 /// One with a Feed alone is not asked, so the flag does not wait for it, and it starts no search.

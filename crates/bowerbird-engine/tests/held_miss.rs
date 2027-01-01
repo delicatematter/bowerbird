@@ -36,7 +36,7 @@ async fn closest(from: Option<&str>) -> Value {
     let id = title_id.clone();
     rig.store
         .call(move |c| {
-            let quality = r#"{"source": "web_dl", "resolution": "480p"}"#;
+            let quality = r#"{"source": "web_dl", "resolution": "480p", "three_d": false, "interlaced": false}"#;
             common::hold(c, &part_id, "films", PATH, 2 * GB, quality)?;
             want::set_part_state(c, &part_id, PartState::Available)?;
             want::fulfill(c, &id)?;

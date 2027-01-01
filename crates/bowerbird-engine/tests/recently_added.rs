@@ -104,7 +104,7 @@ async fn listed(rig: &Rig) -> Vec<(String, Option<i64>)> {
 }
 
 /// Radarr's films come in before Sonarr's shows, so the order the Titles were made in says
-/// nothing. Imported with no time read, as an older build recorded files, a scan dates each by
+/// nothing. Imported with no time read, a scan dates each by
 /// its time on disk. A show is as new as its newest episode, and a Title with no file comes
 /// last. The source's own date then stands over the disk's, but not on a file that replaced
 /// one here: nothing new arrived.

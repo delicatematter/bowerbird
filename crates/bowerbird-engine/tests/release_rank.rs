@@ -183,7 +183,7 @@ impl Harness {
             .call(move |c| {
                 let part_id = want::parts(c, &id)?.remove(0).id;
                 want::set_part_state(c, &part_id, PartState::Available)?;
-                let quality = r#"{"source": "web_dl", "resolution": "1080p"}"#;
+                let quality = r#"{"source": "web_dl", "resolution": "1080p", "three_d": false, "interlaced": false}"#;
                 let path = format!("Glass Orchard (2019)/{HELD}");
                 common::hold(c, &part_id, "films", &path, bytes, quality)
             })

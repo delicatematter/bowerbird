@@ -1,6 +1,6 @@
 # Rust conventions
 
-The Rust rules that change how code is written here: where new code goes, which errors and types to use, and how a stored record may change. Read it before you add a crate, a type, an operation or a stored field. A mistake in most of it costs a review round; a mistake in [Stored records](#stored-records) makes an installed Bowerbird unable to read its own data.
+The Rust rules that change how code is written here: where new code goes, which errors and types to use, and how a stored record may change. Read it before you add a crate, a type, an operation or a stored field. A mistake in most of it costs a review round; a mistake in [Stored records](#stored-records) makes Bowerbird unable to read its own data.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/rust-dark.svg">
@@ -62,18 +62,17 @@ The base is the [Google Rust Style Guide](https://google.github.io/styleguide/ru
 
 ## Stored records
 
-A record struct is stored as JSON in its row's `body` ([store.md](../architecture/store.md)), and serde must read every body an installed store holds, however old. An event is stored too, and holds whole served structs (`Title`, `Want`, `Part`, `Warning`, ...). A field added to one of those follows these rules as well.
+A record struct is stored as JSON in its row's `body` ([store.md](../architecture/store.md)), and the code reads only the form in which it stores one. An event is stored too, and holds whole served structs (`Title`, `Want`, `Part`, `Warning`, ...), so a field of one of those is a stored field as well.
 
-| Change | Rule |
+**A stored form may change before v1, and no code is written for the old one:** no default, no alias, no rewrite at start, no test on an old store. The pull request says that the form changes, and gives the SQL that brings an installed store to the new one. Without that SQL, an install starts with a fresh store.
+
+| Field | Rule |
 |---|---|
-| Field added | `#[serde(default)]`, with a value that is true of every record written before it. If there is none, an `Option`, and the code says what `None` means. |
-| Field removed | Delete it. The old key is ignored, and gone at the next write, so a record never has `deny_unknown_fields`. |
-| Enum gains a variant | Nothing to do: an older build never reads a newer store. |
-| Stored word leaves its enum | Make the field `Word<T>`. A word no variant names reads as `Word::Retired` and is served as its raw text. `T`'s schema stays, as new records never hold one. |
-| Table | `tables.sql` only adds: an index, or a table whose reader copes with it being empty on an older store. |
-| Anything else: a rename, a new shape, a change to a fixed column or an id's format | Ask on the radio ([AGENTS.md](../../AGENTS.md)) and wait for a yes. |
+| Written in every row | No `#[serde(default)]`: a row without it is a fault, and the error names the field. |
+| Left out when empty | `#[serde(default, skip_serializing_if = ...)]`. |
+| No struct names it | It is ignored, and gone at the next write, so a record never has `deny_unknown_fields`. |
 
-**A stored field keeps its default forever.** Installed stores still hold rows written before the field. `crates/bowerbird/tests/kept_state.rs` reads a row of every table an older build wrote ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)). A new table adds its row there. Before v1 an event kind may be renamed or removed: its older rows are not shown.
+A table or column that `tables.sql` no longer defines, or defines otherwise, refuses the start until the SQL has run ([store.md](../architecture/store.md#open-refuses-a-store-whose-tables-differ)).
 
 **A missing field must not read as permission.** For a pause or a spent quota, refuse the record instead: `date::stored_option` for a time, as `RateLimitState.paused_until` does, else `deserialize_with = "Option::deserialize"`.
 
@@ -81,7 +80,7 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 
 - A time is UTC RFC 3339 to the second, `2026-12-13T03:43:47Z` (`date::timestamp`). A day is `YYYY-MM-DD`.
 - A field the code computes with holds Unix seconds under `#[serde(with = "date::stored")]`, `stored_option` or `stored_day`.
-- `stored_option` refuses a missing key, so a field added with it also needs `#[serde(default)]`.
+- `stored_option` refuses a missing key.
 
 ## Config and settings
 

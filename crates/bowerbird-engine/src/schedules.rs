@@ -19,5 +19,4 @@ pub use schedule::{
 pub const TABLES: Tables = Tables {
     area: "schedules",
     sql: include_str!("schedules/tables.sql"),
-    at_open: None,
 };

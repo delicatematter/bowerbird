@@ -388,8 +388,7 @@ function KeptApart({ title, attempt }: { title: Title; attempt: MatchAttempt }) 
         return (
           <p key={warning.id}>
             Same as <Link to={`/titles/${other.id}`}>{nameAndYear(other.name, other.year)}</Link>
-            {" · "}
-            {tipText(`kept_apart.${warning.kept_apart ?? "kept_apart"}`)}
+            {warning.kept_apart && <> · {tipText(`kept_apart.${warning.kept_apart}`)}</>}
           </p>
         );
       })}

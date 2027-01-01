@@ -94,11 +94,8 @@ impl ScheduleSettings {
             ScheduleName::WatchSync => timed(self.watch_sync),
             ScheduleName::ProwlarrSync => timed(self.prowlarr_sync),
             ScheduleName::ListSync => timed(self.list_sync),
-            // Fixed, or no Schedule now.
-            ScheduleName::MetadataRefresh
-            | ScheduleName::MissingSearch
-            | ScheduleName::TitleRefresh
-            | ScheduleName::Certificate => ScheduleChoice::default(),
+            // Fixed.
+            ScheduleName::MetadataRefresh => ScheduleChoice::default(),
         }
     }
 

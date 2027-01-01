@@ -293,10 +293,8 @@ export const failedRunWords = (outcome: string) => outcome.replace(/^(\d+ feeds?
 
 /** What started a Schedule's run other than its time or a person. */
 export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
-  first_tracker: "Tracker",
   watch_sync_on: "Sync on",
   watch_sync_off: "Sync off",
-  lets_encrypt_on: "Let's Encrypt on",
   prowlarr_saved: "Prowlarr saved",
   list_saved: "List saved",
 };
@@ -316,8 +314,8 @@ export function runWords(outcome: string, now: number): string {
   return until ? waitingUntilLabel(until, now) : capitalized(outcome);
 }
 
-/** A Feed's error under its Tracker's name, which the server's lead would say twice; older builds stored `Tracker <id>: `. */
-export const feedError = (id: string, error: string | null) => shownError([`Tracker ${id}: `, "The site: "].reduce<string | null>((text, lead) => text?.replace(lead, "") ?? null, error));
+/** A Feed's error under its Tracker's name, which the server's lead would say twice. */
+export const feedError = (error: string | null) => shownError(error?.replace("The site: ", "") ?? null);
 
 /** A Feed no poll has read. */
 export const NOT_YET = "Not yet";
@@ -808,11 +806,8 @@ export const COMPARISON_WORDS: Record<ComparisonReason, string> = {
   held_no_level: "Your file below every level",
   held_incomplete: "Your file incomplete",
   language_unlisted: "Language not in your list",
-  language_up: "Better language",
-  language_down: "Worse language",
   score_up: "Higher score",
   score_short: "Score not high enough",
-  done: "Nothing better wanted",
   same_file: "Same file",
   maybe_same_file: "Maybe the same file",
   file_shared: "File shared with other episodes",
@@ -926,8 +921,8 @@ export function fileFactLines(fact: FileFact, side: FileFacts): string[] {
   }
 }
 
-/** A Level's number as pages write it: the server's `Level 2, 1080p`, or an older build's `level 2`, reads "Priority 2, 1080p". */
-export const priorityWords = (text: string) => text.replace(/\blevel (\d+)(?=,| [·→]|$)/gi, "Priority $1");
+/** A Level's number as pages write it: the server's `Level 2, 1080p` reads "Priority 2, 1080p". */
+export const priorityWords = (text: string) => text.replace(/\bLevel (\d+)(?=,| [·→]|$)/g, "Priority $1");
 
 /** One side's cell in a comparison's row, as `words::fact_cell` writes it, a size spaced and a Level by its Priority: "Priority 1, 2160p", "HDR10", "6.1 GB/h". */
 export function factCell(fact: Fact, side: Facts, tracker: (id: string) => string = (id) => id): string {
@@ -991,7 +986,7 @@ export function differenceCell(fact: Fact, comparison: Comparison): string | und
 /** The points set under `scoring`. */
 const SCORED: Point[] = ["level", "on_target", "full_season", "hdr", "dolby_vision", "hdr10_plus", "recorded_from_tv", "upscaled"];
 
-/** A score's row by its key: `scoring.hdr`, or the language it is for. A point an older build stored reads as stored. */
+/** A score's row by its key: `scoring.hdr`, or the language it is for. */
 export const pointKey = ({ point, language }: ScorePart) => (language ? choiceWords(language) : (SCORED as string[]).includes(point) ? `scoring.${point}` : point);
 
 /** "scoring.level +5000 · Original +100 · scoring.hdr +200": a score's parts, signed. */
@@ -1655,7 +1650,6 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   unreadable: "Unreadable",
   leads_outside: "Links outside",
   not_imported: "Not imported",
-  auto_adopt_off: "Not imported",
   unscanned: "Unscanned",
   removed: "Title removed",
 };
@@ -1830,7 +1824,6 @@ export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",
   update: "changed",
   delete: "removed",
-  reset: "reset",
 };
 
 /** Activity's words before the hosts a save added to an Adapter. */
@@ -1965,7 +1958,6 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   not_merged: "Not merged",
   tracker_unavailable: "Not answering",
   history_unreadable: "History not read",
-  metadata_expired: "Expired",
   relay_too_old: "Too old",
   save_path_overlap: "Overlap",
   password_sign_in: "On",
@@ -1977,7 +1969,6 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   file_longer: LENGTH_LABEL.longer,
   media_path_full: "Full",
   files_copied: "Copied",
-  hardlink_refused: "Refused",
   automation_failed: "Failed",
   webhook_failed: "Webhook failed",
   update_conflict: "Yours and ours differ",
@@ -2032,7 +2023,6 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   not_imported: "closed",
   tracker_unavailable: "closed",
   history_unreadable: "read again",
-  metadata_expired: "closed",
   relay_too_old: "closed",
   save_path_overlap: "no longer overlaps",
   // Its pill, "On", names no Warning beside "closed".
@@ -2045,7 +2035,6 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   file_longer: "closed",
   media_path_full: "no longer full",
   files_copied: "no longer copied",
-  hardlink_refused: "closed",
   automation_failed: "closed",
   webhook_failed: "sent",
   update_conflict: "closed",
@@ -2276,17 +2265,6 @@ export function seedingWords(rule: SeedingRule): string {
   return terms.join(all ? " + " : " · ");
 }
 
-/** Older builds stored a transport failure as the library's chain: `host[ through proxy p]: error sending request: …`. */
-const STORED_CHAIN = /^([^\s:]+(?::\d+)?)(?: through proxy \S+)?: (error (?:sending request|decoding response body|trying to connect)\b.*)$/s;
-
-const CHAIN_WORDS: [RegExp, string][] = [
-  [/timed out|deadline/i, "timed_out"],
-  [/dns error|failed to lookup|name or service not known/i, "dns_failed"],
-  [/connection refused|tunnel error/i, "refused"],
-  [/close_notify|connection closed|connection reset|incomplete message|broken pipe|reading a body from connection/i, "connection_closed"],
-  [/certificate|tls|ssl|handshake/i, "tls_failed"],
-];
-
 /** Each transport word `NoAnswer::as_str` writes, and `HttpError::Unreadable`'s, in plain words before the host. */
 const NO_ANSWER_WORDS: Record<string, string> = {
   timed_out: "no answer in time from",
@@ -2309,18 +2287,16 @@ const CODED = /(^|: )([a-z_]+) · (.+)$/s;
 
 /**
  * A stored error as a person reads it, its code left to the API and MCP: "connection dropped by tracker.example",
- * "no room for 3 GB". An old transport chain reads the same.
+ * "no room for 3 GB".
  */
 export function shownError(text: string): string;
 export function shownError(text: string | null | undefined): string | undefined;
 export function shownError(text: string | null | undefined): string | undefined {
   if (text == null) return undefined;
   if (text === "no download client configured") return NO_CLIENT;
-  // As older builds stored a refused key or password. What is not one says it whole, without the state before it.
+  // A refused key or password. What is not one says it whole, without the state before it.
   text = text.replace(/^signed out: (?=the site (asks for|set no) |today's )/, "").replace(/^signed out(: .*)?$/s, UNAUTHORIZED);
-  const chain = STORED_CHAIN.exec(text);
-  const coded = chain ? `${CHAIN_WORDS.find(([pattern]) => pattern.test(chain[2]))?.[1] ?? "failed"} · ${chain[1]}` : text;
-  const said = coded.replace(CODED, (whole, before: string, code: string, rest: string) => {
+  const said = text.replace(CODED, (whole, before: string, code: string, rest: string) => {
     if (DISK_FAULTS.includes(code)) return before + rest;
     return NO_ANSWER_WORDS[code] && !/\s/.test(rest) ? `${before}${NO_ANSWER_WORDS[code]} ${rest}` : whole;
   });
@@ -2330,7 +2306,6 @@ export function shownError(text: string | null | undefined): string | undefined 
 export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
   refused: "Refused",
   unexpected: "Unexpected",
-  unanswered: "No answer",
 };
 
 /** A Sign-in hold's why, then what the site did: the message's last part. A refused password says it whole. */
@@ -2410,7 +2385,7 @@ export function jobWord(
     if (outcome === "canceled") return STATES.canceled;
     return { word: JOB_OUTCOME_LABEL[outcome], tip: `job.${outcome}` };
   }
-  if (job.state === "succeeded") return job.stage === "move" ? { word: MOVED_LABEL } : STATES.available;
+  if (job.state === "succeeded") return STATES.available;
   if (job.taken_over) return { word: TAKEN_OVER_LABEL, tone: "off" };
   return STATES[job.state];
 }
@@ -2451,7 +2426,7 @@ export function triesLabel(job: Pick<JobSummary, "state" | "refusals">): string 
   return job.state === "succeeded" && refused > 0 ? `try ${refused + 1}` : "";
 }
 
-/** A move that ended with the Title in its new Media path: its Event, or a Move to Job stored by an older build. */
+/** A move that ended with the Title in its new Media path: its Event. */
 export const MOVED_LABEL = "Moved";
 
 /** Why Move to refuses, one word each; the served reason follows it. */
@@ -2713,7 +2688,6 @@ const STEP_WORDS: Record<string, string> = {
   guard: "Kept a file safe",
   placer: "Placed",
   "cross-seed": "Cross-seed",
-  "needs help": "Needs help",
   cancel: "Stopped",
   "step aside": TAKEN_OVER_LABEL,
   engine: "Stopped",
@@ -2729,19 +2703,17 @@ export const PREFER_HDR_WORD = "Prefer HDR";
 /** What set the picked Release above the next best. */
 const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   level: "by level",
-  language: "by language",
   score: "by score",
   size: "by size",
   revision: "by PROPER or REPACK",
   seeders: "by seeders",
-  indexer: "by tracker priority",
   tie: "a tie",
 };
 
-/** Why the chosen Release won: "the only release that fits", or "best of 4 that fit, by score". A retired word an older build stored reads as stored. */
+/** Why the chosen Release won: "the only release that fits", or "best of 4 that fit, by score". */
 export function chosenWords({ acceptable, decided_by }: ChosenWhy): string {
   if (decided_by === "only") return "the only release that fits";
-  return `best of ${acceptable} that fit, ${(DECIDED_BY_WORDS as Partial<Record<DecidedBy, string>>)[decided_by] ?? decided_by}`;
+  return `best of ${acceptable} that fit, ${DECIDED_BY_WORDS[decided_by]}`;
 }
 
 /** "alpha", "alpha and beta", "alpha, beta and gamma"; with `or`, "alpha, beta or gamma". */
@@ -2904,7 +2876,7 @@ export function gapWords(point: Point | undefined, higher: boolean, has: boolean
     case "level":
       return higher ? COMPARISON_WORDS.level_up : COMPARISON_WORDS.level_down;
     case "language":
-      return higher ? COMPARISON_WORDS.language_up : COMPARISON_WORDS.language_down;
+      return higher ? "Better language" : "Worse language";
     case "tracker":
       return `${higher ? "Higher" : "Lower"} tracker priority`;
     case "hdr":

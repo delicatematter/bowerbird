@@ -329,9 +329,8 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
 
 /// A kept Warning stays closed while probes, as every ten minutes and at each start, still find
 /// the Media path read-only, and across one that fails, as of a mount that comes up late at boot.
-/// Writable again, the `keep` ends. A store from an older build holds a read-only probe with
-/// no Warning and no `keep`, and so does a Media path removed and added again: the next read-only
-/// probe raises one.
+/// Writable again, the `keep` ends. A Media path removed and added again holds a read-only
+/// probe with no Warning and no `keep`: the next read-only probe raises one.
 #[tokio::test]
 async fn a_kept_read_only_warning_stays_closed_until_the_media_path_turns_read_only_again() {
     let world = World::new();
@@ -1139,7 +1138,7 @@ async fn a_kept_download_is_placed_once_its_file_has_room() {
                     .call(move |c| {
                         let file = NewMediaFile {
                             quality: serde_json::from_str(
-                                r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
+                                r#"{"source":"web_dl","resolution":"720p","modifier":null,"three_d":false,"interlaced":false}"#,
                             )?,
                             ..NewMediaFile::new(
                                 part,

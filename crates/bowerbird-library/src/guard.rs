@@ -198,9 +198,8 @@ impl From<&Metadata> for Identity {
 pub struct Version {
     pub identity: Identity,
     pub bytes: u64,
-    /// In nanoseconds since the Unix epoch; none in a record made before it was kept, which
-    /// then goes by the rest.
-    pub modified: Option<i64>,
+    /// In nanoseconds since the Unix epoch.
+    pub modified: i64,
 }
 
 impl Version {
@@ -210,9 +209,7 @@ impl Version {
     }
 
     fn matches(&self, now: &Self) -> bool {
-        self.identity == now.identity
-            && self.bytes == now.bytes
-            && (self.modified.is_none() || self.modified == now.modified)
+        self.identity == now.identity && self.bytes == now.bytes && self.modified == now.modified
     }
 }
 
@@ -222,7 +219,7 @@ impl From<&Metadata> for Version {
         Self {
             identity: Identity::from(metadata),
             bytes: metadata.len(),
-            modified: Some(seconds.saturating_add(metadata.mtime_nsec())),
+            modified: seconds.saturating_add(metadata.mtime_nsec()),
         }
     }
 }

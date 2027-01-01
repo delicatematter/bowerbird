@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use crate::id::{IndexerId, MediaPathId, ReleaseId, WantId, WarningId};
 use crate::part::Part;
 use crate::plugin::{ClientState, MetadataSourceName};
+use crate::text_enum;
 use crate::title::Title;
 use crate::want::Want;
-use crate::{Word, text_enum};
 
 /// Something a person should look at and decide on. Not a state of a want: it stays open
 /// until answered, while everything else carries on.
@@ -21,9 +21,9 @@ pub struct Warning {
     /// The media path a `scan_refused`, `read_only`, `save_path_overlap` or `media_path_full` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_path_id: Option<MediaPathId>,
-    /// The metadata source a `metadata_unavailable` is about; a gone source's word as stored.
+    /// The metadata source a `metadata_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metadata_source: Option<Word<MetadataSourceName>>,
+    pub metadata_source: Option<MetadataSourceName>,
     /// The tracker an `indexer_failing` or `tracker_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indexer_id: Option<IndexerId>,
@@ -139,8 +139,6 @@ text_enum! {
         BothHold = "both_hold",
         /// The other holds two files for one episode.
         HeldTwice = "held_twice",
-        /// Stored by an older build, which kept only the words.
-        KeptApart = "kept_apart",
     }
 }
 
@@ -201,9 +199,6 @@ text_enum! {
         /// In Shadow, a read of Sonarr's or Radarr's history failed: one per source, named in
         /// `reason`, the cause in `message`. It takes no answer: the source's next read closes it.
         HistoryUnreadable = "history_unreadable",
-        /// An older build raised it for Titles whose stored metadata was past six months old.
-        /// Nothing raises it now, and a start closes it; the log still names it.
-        MetadataExpired = "metadata_expired",
         /// Every relay address refuses this Bowerbird as too old, by its 426 or its served
         /// `min_version`: one at a time, about the relay. It takes no answer: a call once an
         /// address no longer refuses closes it, and so do settings that send no call to the
@@ -220,7 +215,7 @@ text_enum! {
         /// `auth.provider` runs with `allowed_emails` and `allowed_domains` both empty, so nobody
         /// signs in through it: one at a time. It takes no answer: one of them filled in, or no
         /// provider, closes it.
-        ProviderAllowsNoOne = "provider_allows_no_one" (was "oidc_allows_no_one"),
+        ProviderAllowsNoOne = "provider_allows_no_one",
         /// A setting a feature needs is not set, so the feature is off (`reason`: the setting's
         /// key): one per setting, checked at start and after a save. It takes no answer: the
         /// setting filled in, or the feature turned off, closes it.
@@ -261,9 +256,6 @@ text_enum! {
         /// It takes no answer. Files no longer copied anywhere close it, but one a person
         /// dismissed stays dismissed for good.
         FilesCopied = "files_copied",
-        /// An older build raised it for a file copied where no hard link could be made. Nothing
-        /// raises it now, and a start closes it; the log still names it.
-        HardlinkRefused = "hardlink_refused",
         /// A person and a new version both changed one field of a Config item (`item`): one per
         /// field. The person's stays until an answer. It closes once the field is what this
         /// Bowerbird ships, or the item is gone.
@@ -319,7 +311,6 @@ impl WarningKind {
             | Self::NotMerged
             | Self::TrackerUnavailable
             | Self::HistoryUnreadable
-            | Self::MetadataExpired
             | Self::RelayTooOld
             | Self::SavePathOverlap
             | Self::PasswordSignIn
@@ -334,7 +325,6 @@ impl WarningKind {
             | Self::MediaPathFull
             | Self::NotImported
             | Self::FilesCopied
-            | Self::HardlinkRefused
             | Self::ItemOff
             | Self::NewerFile => &[],
         }

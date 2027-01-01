@@ -3046,10 +3046,10 @@ mod tests {
         }
     }
 
-    /// One from before scopes has no `token_scope` row, and its JWT another `aud`: either
+    /// One without a scope has no `token_scope` row, and its JWT another `aud`: either
     /// alone keeps it out.
     #[tokio::test]
-    async fn a_token_from_before_scopes_is_refused() {
+    async fn a_token_without_a_scope_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let login = login(&dir).await;
         let token = login.token().await;

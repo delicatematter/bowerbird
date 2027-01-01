@@ -18,7 +18,6 @@ use serde::{Deserialize, Serialize};
 pub const TABLES: Tables = Tables {
     area: "feedback",
     sql: include_str!("feedback/tables.sql"),
-    at_open: None,
 };
 
 /// Of each text. The relay checks the same (deploy/relay/worker/feedback.ts).

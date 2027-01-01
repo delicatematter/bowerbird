@@ -107,7 +107,6 @@ macro_rules! area {
         Tables {
             area: $area,
             sql: include_str!(concat!("../../", $folder, "/tables.sql")),
-            at_open: None,
         }
     };
 }
@@ -273,7 +272,7 @@ pub(crate) fn job(
         .execute(
             "INSERT INTO job (id, title_id, body) VALUES (?1, ?2, json_object('id', ?1,
                  'title_id', ?2, 'want_id', NULL, 'stage', 'decide', 'state', ?3,
-                 'release', NULL, 'offered', json_array(), 'take', NULL,
+                 'release', NULL, 'offered', json_array(),
                  'client_download_id', NULL, 'seeding_since', NULL, 'searches', 1,
                  'started_at', ?4, 'updated_at', ?4, 'choose_at', NULL,
                  'replaced', json_array()))",

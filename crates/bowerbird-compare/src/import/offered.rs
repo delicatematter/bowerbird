@@ -177,14 +177,11 @@ fn address(text: &str) -> Option<String> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Client {
-    /// Each kept before there was a second was a qBittorrent.
-    #[serde(default)]
     kind: DownloadClientKind,
     url: String,
     username: Option<String>,
     /// The category its downloads go in, or their folder at a client without categories. Never
     /// Bowerbird's own.
-    #[serde(default)]
     category: Option<String>,
 }
 
@@ -247,9 +244,7 @@ struct LeftOut {
 pub(crate) struct Offered {
     client: Option<Client>,
     trackers: Vec<Torznab>,
-    #[serde(default)]
     direct: Vec<Direct>,
-    #[serde(default)]
     left_out: Vec<LeftOut>,
 }
 
@@ -673,11 +668,6 @@ mod tests {
             assert_eq!(found.url, "http://r:8080/RPC2");
             assert_eq!(found.category.as_deref(), Some(category));
         }
-        // One kept before there was a second kind.
-        let kept: Client =
-            serde_json::from_value(json!({"url": "http://q", "username": null, "category": null}))
-                .unwrap();
-        assert_eq!(kept.kind, DownloadClientKind::Qbittorrent);
     }
 
     #[test]

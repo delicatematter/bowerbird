@@ -113,7 +113,7 @@ async fn lib_beside(wanted: bool, others: Vec<(&str, Arc<dyn IndexerProtocol>)>)
         .call(move |c| {
             let file = NewMediaFile {
                 quality: serde_json::from_str(
-                    r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
+                    r#"{"source":"web_dl","resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#,
                 )?,
                 ..NewMediaFile::new(
                     held,

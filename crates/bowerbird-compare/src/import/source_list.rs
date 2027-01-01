@@ -89,7 +89,6 @@ pub struct SourceList {
     /// A list here reads the same already.
     pub here: bool,
     /// The root folder it adds titles to there. Not brought in.
-    #[serde(default)]
     pub root_folder: Option<String>,
 }
 

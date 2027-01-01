@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::Placer;
 use bowerbird_core::store::{StoreError, event_log};
-use bowerbird_core::{CleanupReason, Event, LibraryPath, LoggedEvent, Nudge, SizePer, Word, date};
+use bowerbird_core::{CleanupReason, Event, LibraryPath, LoggedEvent, Nudge, SizePer, date};
 use bowerbird_library::guard;
 use bowerbird_library::media_file;
 use bowerbird_wants::cleaned_up::{self, Deletion};
@@ -419,7 +419,7 @@ impl Engine {
         let title_id = deletion.title_id.clone();
         if !deletion.files.is_empty() || !deletion.kept.is_empty() {
             let title = want::title(transaction, &title_id)?;
-            let reason = Word::from(deletion.reason);
+            let reason = deletion.reason;
             let bytes = deletion.files.iter().map(|(_, bytes)| bytes).sum();
             let files = deletion.files.into_iter().map(|(path, _)| path).collect();
             let kept = deletion.kept;

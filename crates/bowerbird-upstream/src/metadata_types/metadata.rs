@@ -33,9 +33,7 @@ pub struct TitleMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overview: Option<String>,
     /// A show's; `None` for a film or when the source does not say.
-    #[serde(default)]
     pub status: Option<ShowStatus>,
-    #[serde(default)]
     pub facts: TitleFacts,
     /// A show's other episode orders; empty when the source gives none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -317,7 +315,6 @@ pub struct PartMetadata {
     pub name: Option<String>,
     pub release_dates: ReleaseDates,
     /// What a level's sizes per hour are measured against.
-    #[serde(default)]
     pub running_minutes: Option<u32>,
     /// The episode's number counted across seasons, when the source gives one (TheTVDB).
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -21,13 +21,10 @@ pub struct Deletion {
     pub bytes: u64,
     pub reason: CleanupReason,
     /// What it let go, absolute, each with its bytes; none once [`Self::ended`].
-    #[serde(default)]
     pub files: Vec<(PathBuf, u64)>,
     /// The files that stay, each with why; none once [`Self::ended`].
-    #[serde(default)]
     pub kept: Vec<String>,
     /// Its Event is logged. Not so after a restart between its commit and that.
-    #[serde(default)]
     pub ended: bool,
 }
 

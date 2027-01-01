@@ -259,7 +259,6 @@ export const HINTS: Record<string, string> = {
   "kept_apart.has_warning": "The other has a warning.",
   "kept_apart.both_hold": "Both hold or fetch a file for the same film or episode.",
   "kept_apart.held_twice": "The other holds two files for one episode.",
-  "kept_apart.kept_apart": "Joining them would lose something.",
   "attempt.failed": "The last try hit an error, or no tracker answered.",
   "job.failed": "It hit an error, or no tracker answered.",
   "job.none_fit": "It found releases, but none fit the profile.",

@@ -207,7 +207,7 @@ async fn filled_at(world: &World, id: &TitleId, at: i64) {
         .unwrap();
 }
 
-/// Sets the stored Tags as an older build and a person left them.
+/// Sets the stored Tags.
 async fn tagged(world: &World, id: &TitleId, tags: serde_json::Value) {
     let (id, tags) = (id.clone(), tags.to_string());
     world
@@ -225,12 +225,12 @@ async fn tagged(world: &World, id: &TitleId, tags: serde_json::Value) {
 
 /// A film out for years is left alone until its facts are 180 days old, then looked up once. It
 /// takes the source's name, rating and genre, which it was stored without. Every Tag an
-/// older build gave stays, and one a person removed stays removed.
+/// Automation gave stays, and one a person removed stays removed.
 #[tokio::test(start_paused = true)]
 async fn a_title_is_looked_up_again_by_age_and_takes_what_the_source_says() {
     let start = now();
     let (library, ids) = Library::new(&[film("Lantern Bay", 7001)], start, 179 * DAY).await;
-    let tags = json!({"film": "classifier", "2000s": "classifier", "harbor-pictures": "classifier",
+    let tags = json!({"film": "automation", "2000s": "automation", "harbor-pictures": "automation",
         "keeper": "added", "drama": "removed"});
     tagged(&library, &ids[0], tags).await;
     run(&library, start).await;
@@ -589,7 +589,7 @@ async fn a_show_whose_source_never_listed_its_episodes_is_refreshed() {
                 "films",
                 "Quiet Harbor/Quiet.Harbor.S01E01.mkv",
                 4,
-                r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
+                r#"{"source":"web_dl","resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#,
             )?;
             Ok(())
         })
@@ -676,7 +676,7 @@ async fn deleting_the_caches_makes_every_title_due_once() {
     assert_eq!(due(start + HOUR).await, 0, "once");
 }
 
-/// Titles an older build filled have no facts for Automations: a run takes those once, and one whose
+/// Titles with no facts for Automations: a run takes those once, and one whose
 /// lookup fails again a day later, then two.
 #[tokio::test]
 async fn a_title_with_no_stored_facts_is_looked_up_once_at_the_next_run() {

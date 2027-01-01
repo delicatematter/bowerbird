@@ -338,13 +338,12 @@ export function WarningSubject({ warning }: { warning: Warning }) {
       </Link>
     );
   }
-  if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return <Link to="/settings/downloads">{clientName}</Link>;
+  if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{clientName}</Link>;
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
   if (isAutomations(warning.kind)) return <Link to={automationPage(warning.reason ?? "")}>{failedAutomation(warning.message).name}</Link>;
   if (warning.item) return <Link to={itemPage(warning.item, warning.kind === "item_off")}>{itemWords(warning.item)}</Link>;
   if (warning.kind === "newer_file") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/storage">{unplacedWords(warning)}</Link>;
-  if (warning.kind === "metadata_expired") return <Link to="/settings/metadata">{EXPIRED_SUBJECT}</Link>;
   if (warning.kind === "password_sign_in") {
     return (
       <Link to={`/settings/account?key=${PASSWORD_ENABLED}`}>{PASSWORD_SIGN_IN}</Link>
@@ -388,9 +387,6 @@ const IMPORT_TAB = "/?unmatched";
 
 /** A `not_imported`'s subject: how many paths wait. */
 const notImportedWords = (warning: Warning) => countOf(warning.paths.length, "file or folder", "files and folders");
-
-/** A `metadata_expired`'s subject: the Titles' stored metadata, named in its `titles`. */
-const EXPIRED_SUBJECT = "Metadata";
 
 /** A `history_unreadable`'s source, named in its `reason`: "Sonarr". */
 function historySource(warning: Warning): string {
@@ -746,7 +742,7 @@ function titleWords(warning: Warning): string {
 function aboutWords(warning: Warning, names: Names, clientName: string): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
-  if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return clientName;
+  if (warning.kind === "client_unavailable") return clientName;
   if (warning.kind === "history_unreadable") return historySource(warning);
   if (isAutomations(warning.kind)) return failedAutomation(warning.message).name;
   if (warning.kind === "newer_file") return warning.reason ?? "";
@@ -754,7 +750,6 @@ function aboutWords(warning: Warning, names: Names, clientName: string): string 
   if (isCertificates(warning.kind)) return CUSTOM_CERTIFICATE;
   if (warning.kind === "setting_needed") return neededWords(warning);
   if (warning.kind === "no_media_path") return unplacedWords(warning);
-  if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;
   if (warning.kind === "files_copied") return warning.paths.join(", ");
   if (warning.kind === "not_imported") return notImportedWords(warning);
   if (warning.kind === "password_sign_in") return PASSWORD_SIGN_IN;

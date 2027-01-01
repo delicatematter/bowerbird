@@ -41,11 +41,11 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | Votes | `TitleFacts::votes` | `votes` | How many people rated a title at the metadata source. Search ranks by it, as a sign of how well known the title is. |
 | Name languages | `TitleFacts::name_languages` | `name_languages` | How many languages a title's name is translated into at the metadata source. It stands in for votes where the source counts none; it says nothing about audio. |
 | Warning | `Warning`, `WarningId`, `WarningKind`, `WarningAnswer`, `WarningDetail`, `warning::Subject`, `warning::Answered` | `warning`, `warning_list`, `warning_get`, `warning_answer`, `warning.raised`, `warning.answered`, `warning.closed` | Something a person should decide, about one title, media path, tracker, source or setting. Its kinds are `WarningKind`. |
-| Described | `title::DESCRIBED`, `want::forget_described`, `event_log::forget_described_before` | | What a metadata source says of a title beyond its name. No event stores it. |
+| Described | `title::DESCRIBED`, `want::forget_described` | | What a metadata source says of a title beyond its name. No event stores it. |
 | Dismissed | `Dismissal`, `Warning::dismissed` | `dismissed`, `warning_dismiss`, `warning.dismissed` | A warning set aside. It is still open and can be answered. |
 | Restored | `Event::WarningRestored` | `undo` on `warning_dismiss`, `warning.restored` | A dismissed warning a person brought back. |
 | Hard error | `HardError`, `HardErrorKind`, `TrackersCause` | `hard_errors` (`system_info`), `download_client`, `media_paths`, `media_path_defaults`, `trackers`, `missing`, `client`, `none_on`, `none_working` | A state in which Bowerbird cannot do its work until a person fixes something. Never stored. Not a warning. |
-| Tag | `Tag`, `TagOrigin`, `TitleTag`, `Title::tags`, `Tag::MAX_CHARS`; UI `tagOf` | `tag`, `tags`, `origin`, `title_list_tags`, `tags_added`, `tags_removed`, `title.tags_updated` | A plain lowercase word about a title (`standup`, `1990s`), with `-` between words. Its origin is `automation`, `added` or `removed`, or in an older store `classifier` or `rule`; not a setting's origin. |
+| Tag | `Tag`, `TagOrigin`, `TitleTag`, `Title::tags`, `Tag::MAX_CHARS`; UI `tagOf` | `tag`, `tags`, `origin`, `title_list_tags`, `tags_added`, `tags_removed`, `title.tags_updated` | A plain lowercase word about a title (`standup`, `1990s`), with `-` between words. Its origin is `automation`, `added` or `removed`; not a setting's origin. |
 | List | `List`, `ListId`, `ListSource`, `Lists`, `Readers`, `TitleRecord::lists`, `Identity` | `list`, `list_identity`, `list_id`, `plex_watchlist`, `trakt`, `address`, `list_test`, `list_sync` | A config item: a list kept elsewhere, whose films and shows become wanted. It only adds. Not a page's list, and not a feed. [lists.md](lists.md). |
 | List preview | `Counts`, `Sorted`; UI `ListPreviewDialog` | `list_preview`, `known`, `away`, `barred`, `unidentified`, `wanted` | What a list would ask for, counted before it is saved. |
 | Kept off lists | `Barred`, `bar` | `list_barred`, `barred` | A title a Radarr or Sonarr kept its lists from adding: no list asks for it, and a person can. Not Removed. |
@@ -85,13 +85,13 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | Remux only | `Level::remux_only`, `Quality::is_remux_or_disc` | `remux_only` | A level that takes only a release whose name says Remux or full disc. A held file meets it when its stored source is one of those. |
 | On target | `Fit::on_target`, `CompiledProfile::off_target` | `on_target`, `off_target` | Within the profile's `tolerance` of its level's target. It decides when a want is done. |
 | Wait for better | `ScoringSettings::wait_for_better`, `Engine::wait_for_better` | `scoring.wait_for_better` | How long Bowerbird collects before it chooses, counted from when the first better release a feed brought was published. A search chooses at once. |
-| Choosing | `Job::choosing`, `Job::choose_at`, `job::Collected`, `WantDetail::choosing`, `Choosing`, `CollectedRelease`, `StepDetail::Choosing` | `choosing`, `choose_at`, `collected_release`, `collected`, `indexers`, `rate` | A job whose feed brought something better than what is held: it collects releases until `choose_at`, then picks one. Its stored step detail keeps the older name `collecting`. |
+| Choosing | `Job::choosing`, `Job::choose_at`, `job::Collected`, `WantDetail::choosing`, `Choosing`, `CollectedRelease`, `StepDetail::Choosing` | `choosing`, `choose_at`, `collected_release`, `collected`, `indexers`, `rate` | A job whose feed brought something better than what is held: it collects releases until `choose_at`, then picks one. |
 | Unsearched, Unchosen, Chosen | `decide::Holder`, `job::holders`, `job::unsearched_beside`, `job::take_from`, `StepDetail::TakenOver`, `JobTakenOver` | `step aside`, `taken_over` | How firmly a running job holds a part: its search has not run, it has not decided, or it has decided. |
 | Running time | `Running`, `PartMetadata::running_minutes`, `Measured` | `running`, `running_minutes` | How long a part runs, or a held file's own length from its container. Sizes are measured per hour of it. |
 | Tolerance | `Profile::tolerance` | `tolerance` | How far from the target still counts as On target, as a share of it. |
 | Library | `Library`, `LibraryId` | `library` | The one catalog of everything Bowerbird holds, and its config item in `config/library.yaml`. |
 | Library config | `LibraryConfig` | | The library as config holds it now, with the own folders no media path may overlap. Not the library's config item. |
-| Locked | `Title::locked`, `want::set_locked_in`, `want::locked_chosen`, `want::kept_as_is_of_titles`, `want::is_kept_as_is` (a pick or Locked) | `locked`, `locked_chosen`; stored as `never_upgrade`, `never_upgrade_chosen` | A title that gets no upgrades. Only missing files are searched for. BEHAVIORS.md 2.10 is the definition. Stored under the older `never_upgrade` keys. |
+| Locked | `Title::locked`, `want::set_locked_in`, `want::locked_chosen`, `want::kept_as_is_of_titles`, `want::is_kept_as_is` (a pick or Locked) | `locked`, `locked_chosen` | A title that gets no upgrades. Only missing files are searched for. BEHAVIORS.md 2.10 is the definition. |
 | Media path | `MediaPath`, `MediaPathId`, `MediaPathTitles` | `media_paths`, `media_path_id` | A place on disk the library spans. The library lists them in order, and a title is under the one the media path choice gives it. |
 | Download folder | `MediaPath::own_download_folder` | `download_folder`, `download_folder_list` | Where the downloads for one media path are saved, as Bowerbird sees it. Each media path must have one. |
 | Loaded (media path) | `Absent`, `absent`, `Looks`, `NotLoaded`, `MediaPaths::absent`, `Located::absent` | `not_loaded`, `absent`, `files_absent` | A media path whose folder reads and holds one of its recorded files, or has none recorded. One not loaded is `Absent` in the code. |
@@ -139,7 +139,7 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one step. |
 | Comparison | `Comparison`, `ComparisonReason`, `Facts`, `Fact`, `HdrSeen`, `Target`, `words::comparison_line`, `words::fact_cell`; `comparisonWords`, `reasonWords`, `factCell`, `differenceCell`, `litFact`, `Comparisons`, `FactTable` (`ui/src/comparison.tsx`) | `compared`, `reason`, `better`, `decided`, `held`, `release`, `held.target`, `release.target`, `over_max`, `parts`, `bytes_per_hour_up_to`, `incomplete`, `min_increase` | A release held against a file it would replace: both sides' facts and the one `ComparisonReason` that decided. |
 | File comparison | `FileComparison`, `FileFacts`, `FileFact`, `StepDetail::FileCompared`; `FileCompared` (`ui/src/comparison.tsx`) | `compared`, `file_compared`, `decided`, `held`, `new`, `running_seconds`, `audio`, `resolution`, `bytes_per_hour` | A video refused after download held against the file it would replace, both read from their headers. |
-| Step detail | `StepDetail`, `DiskFault`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `file_compared`, `not_placed`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest`, `canceled`, `category` | The typed facts of a search or decide step result, or of a person's cancel. |
+| Step detail | `StepDetail`, `DiskFault`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `choosing`, `missed`, `file_compared`, `not_placed`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest`, `canceled`, `category` | The typed facts of a search or decide step result, or of a person's cancel. |
 | Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `held`, `unsearched`, `unsure`, `lead`, `terms`, `outcome` | What a `decide` that took nothing saw, and why, with its job outcome. |
 | Best seen | `BestSeen`, `WantDetail::best_seen`, `want::with_best_seen` | `best_seen`, `why`, `indexers` | With nothing held, the closest release of a film's last missed, or of each season's, with the trackers that offered it. |
 
@@ -232,7 +232,7 @@ Words the states rest on:
 - **Dropped** (`PartRecord::dropped`): a numbered part the source no longer lists. It counts toward done only with a file, and no search takes it.
 - **Something to search**: a part choosing, searching or missing, or a held file that is off target or, while the want is not fulfilled, wants better.
 - **Good enough** (`Judged`, `want::JudgedOf`): a held file at the profile's top level, and on its target where it has one. Otherwise it wants better (`wants_better`, `Looking`). Wanting better does not keep a want open.
-- **Wants better reason** (`WantsBetterReason`, `WantProgress::wants_better_reason`, `Judged::reason`, `want::wanting_better_titles`): why a held file is not good enough, `below_top_level`, else `off_target`. Older events also hold `language_standing`. None means Bowerbird looks for nothing better.
+- **Wants better reason** (`WantsBetterReason`, `WantProgress::wants_better_reason`, `Judged::reason`, `want::wanting_better_titles`): why a held file is not good enough, `below_top_level`, else `off_target`. None means Bowerbird looks for nothing better.
 
 ## Part states
 
@@ -279,7 +279,6 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Fetch | `fetch` | Hand the chosen release to the download client. |
 | Process | `process` | Run the processor, if one applies, over the finished download. |
 | Place | `place` | Match files to parts, verify them, and put them in the library. |
-| Move | `move` | The stage of a Move to job stored by an older build. A move is tasks now. |
 
 ## Engine
 
@@ -527,7 +526,7 @@ What the parser reads from a release name.
 | Edition | | `edition` | A cut of a film, as written: `Director's Cut`, `IMAX`. |
 | Language | `Language` (`Language::from_code` reads a metadata code), `Spoken` (its points on Languages and whether it is stated alone), `ReleaseLanguage` (a language a release holds and its `LanguageFrom`), `release_explain`'s `languages` | `language` | An audio language; `original` is the film's own. `LanguageFrom` says where a release's came from. |
 | Languages | `Languages`, `LanguagePoints`, `EngineSettings::languages` | `engine.languages` (`language`, `points`), the rule `languages` | The languages taken, each with its points. Their order means nothing. |
-| Language standing | `Languages::spoken_of`, `DecidedBy::Language` | `language` (`decided_by`, older rows only), `language_standing` (older events only) | A file's language points on Languages, one row of its score. It never makes a file want better. |
+| Language standing | `Languages::spoken_of` | | A file's language points on Languages, one row of its score. It never makes a file want better. |
 
 ## Import
 
@@ -647,18 +646,17 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Release refused | `Event::TitleRefused` | `title.refused` | A refusal. |
 | Shadow choice | `Event::TitleShadowMatched`, `Job::shadowed_at`, `JobRecord::shadowed_over`, `JudgedFrom`, `job::JUDGED_NOT_TAKEN` | `title.shadow_matched`, `shadowed_at`, `replaces`, `shadowed_over`, `judged again: not taken` | In shadow, the release a job would fetch, recorded instead. Not Choose. |
 | Download replaced | `Event::TitleDownloadReplaced` | `title.download_replaced`, `replacement` | A running download removed and another release started, in one event. Its release is refused, unless the cause is `bettered`. |
-| Retired word | `Word`, `Word::Retired`, `record::decode_listed` | | A stored word an older build wrote that its enum no longer names. It reads, and is served, as its raw text. |
-| Event log | | `event_log` | The `event` table. Rows are only added, but for retention and one rewrite of old spellings at open. |
+| Event log | | `event_log` | The `event` table. Rows are only added, but for retention. |
 | Retention | `retention`, `Retention`, `Pruned`, `PruningSettings`, `Event::HistoryPruned` | `pruning.keep_activity`, `pruning.keep_jobs`, `history.pruned`, `oldest_at` | Deleting old events and finished jobs, by the `pruning.*` settings and the `pruning` schedule. [wants.md](wants.md). |
 | Schedule | `Schedule`, `ScheduleId`, `ScheduleName`, `Schedules`, `ScheduleDefault`, `SCHEDULE_DEFAULTS`, `ScheduleRef`, `ScheduleDefault::follows`, `ScheduleDefault::fixed`, `Follows`, `LAUNCH_WAIT` | `schedule`, `schedule_list`, `schedule_set`, `schedule_run`, `schedule.changed`, `follows`, `fixed` | One of the fixed timed jobs. [schedules.md](schedules.md). |
-| When | `Schedule::when`, `schedule::read_when` | `when` | How often a schedule runs: a span of at least `1m`. |
+| When | `Schedule::when` | `when` | How often a schedule runs: a span of at least `1m`. |
 | Span | `Span`, `NotASpan` | `span` | A length of time as people write it, largest part first: `1w2d`, `6h`, `90s`. Every setting and served value that is a length of time is one, and its key names no unit. Not a tracing span. |
 | Size | `Size`, `NotASize` | | A number of bytes as people write it, in powers of 1,000: `700MB`, `40GB`, `1.5TB`. A measured one is rounded to three digits. |
 | Rate | `Rate`, `NotARate` | `rate`, `per_hour` | A size per hour of running time, `1.8GB/h`: what a level measures. Not a rate limit, and not a bitrate (`Mb/s`). |
 | Percent | `Percent`, `NotAPercent` | `percent` | A number with `%`, `10%`: every setting that is a share. |
 | Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per span, `6/m`, `1000/d`, `1/2h`: every setting that is a count per time. Not a rate. |
 | Schedule run | `ScheduleRun`, `ScheduleRunId`, `Outcome`, `Event::ScheduleRan`, `Nudge::Schedule` | `schedule_run`, `schedule.ran`, `running_since`, `outcome` | One run of a schedule. |
-| Run cause | `RunCause`, `RUN_CAUSE_LABEL` | `cause`, `first_tracker`, `watch_sync_on`, `watch_sync_off`, `prowlarr_saved`, `list_saved` | What started a schedule run that neither its time nor a caller started. Pages say Tracker, Sync on, Sync off, Prowlarr saved, List saved. |
+| Run cause | `RunCause`, `RUN_CAUSE_LABEL` | `cause`, `watch_sync_on`, `watch_sync_off`, `prowlarr_saved`, `list_saved` | What started a schedule run that neither its time nor a caller started. Pages say Sync on, Sync off, Prowlarr saved, List saved. |
 | Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH`, `onboarding::unfinished`, `closedBySetup`, `stepMark`, `STEP_MARK_WORDS` | `onboarding_get`, `onboarding_skip`, `onboarding.skipped`, `unfinished`, `/start` | The steps after Setup, on `/start`. |
 | Logged event | `LoggedEvent` | | An event with its log `id` and `happened_at`. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of logged events, after commit. |
@@ -700,7 +698,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Draft | `DraftProvider`, `useDraft`, `ui/src/draft.ts`, `OwnEdit` (UI) | | The unsaved edits of a Settings subpage or a list item's form. An `OwnEdit` is one the page saves by its own operation. |
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/trackers/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
-| Tables | `Tables`, `TABLES`, `Tables::at_open` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. `at_open` then rewrites what an older build stored. |
+| Tables | `Tables`, `TABLES` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. |
 | Document | | `body` | A table whose row is an id, a few fixed columns and `body`, its record as JSON. |
 | Record | `record::encode`, `record::decode`, `ScheduleRecord`, `UserRecord`, `RateLimitRecord`, `JobRecord`, `StepRecord`, `CollectedRecord`, `MatchAttemptRecord`, `FeedRecord`, `TitleRecord`, `PartRecord`, `WantRecord`, `WarningRecord`, `SignInHoldRecord`, `CompareRecord` | | The struct a Document's `body` holds. |
 | Config | `Config` | `config` | What a person or an agent changes through `settings_save`, in nine YAML files. Crate `bowerbird_settings::config`. |
@@ -716,7 +714,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Plan, apply | `Commit` | `plan`, `applied` | A dry run that answers what a change would do, then the change. |
 | Config change | `Change`, `Written`, `ConfigChange`, `changed_fields`, `ChangedValue`, `changed_values` | `config`, `changes`, `config.updated`, `changed`, `values` | An item to create, replace or delete, and its record in `config.updated`. `changed` holds the fields an update changed, `values` each one before and after, with a secret field's left null. |
 | Save items | `SaveItems`, `InSave` | | A save's items as a kind's check sees them, before they are written. |
-| Config action | `ConfigAction` | `action` | `create`, `update` or `delete`. `reset` is only in older events. |
+| Config action | `ConfigAction` | `action` | `create`, `update` or `delete`. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |
 | Observability | `Observability`, `LogLevel` | `server.log_level`, `server.metrics.enabled` | Logs and metrics. |
 | Log level | `LogLevel` | `log_level` | The lowest level of Bowerbird's own lines written: `debug`, `info`, `warn`, `error` or `fatal`. Not a profile's level. |

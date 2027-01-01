@@ -24,13 +24,13 @@ use bowerbird_core::{
 use bowerbird_engine::EngineSettings;
 use bowerbird_library::media_file;
 use bowerbird_wants::want::{self, NewWant};
-use common::{DAY, Rig, Uncached, World, now};
+use common::{DAY, Rig, World, now};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 const HOUR: i64 = 3_600;
 /// A held file's quality.
-const WEB_1080P: &str = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+const WEB_1080P: &str = r#"{"source":"web_dl","resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#;
 
 fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
     TitleMetadata {
@@ -183,21 +183,14 @@ impl Harness {
 
     /// As a scan adopts a film: a Title by name and year, its Part, a file on disk.
     async fn adopt(&self, name: &str, year: u16, ids: ExternalIds) -> TitleId {
-        self.adopt_from(name, Some(year), ids, false).await
+        self.adopt_from(name, Some(year), ids).await
     }
 
-    /// [`Self::adopt`], with no year, or with `ids` read from the folder's name.
-    async fn adopt_from(
-        &self,
-        name: &str,
-        year: Option<u16>,
-        ids: ExternalIds,
-        from_folder: bool,
-    ) -> TitleId {
+    /// [`Self::adopt`], with no year.
+    async fn adopt_from(&self, name: &str, year: Option<u16>, ids: ExternalIds) -> TitleId {
         let dated = year.map(|y| format!(" ({y})")).unwrap_or_default();
-        let id = if from_folder { " [id]" } else { "" };
-        let path = format!("{name}{dated}{id}/{name}.mkv");
-        self.adopt_at(name, year, ids, from_folder, &path).await
+        let path = format!("{name}{dated}/{name}.mkv");
+        self.adopt_at(name, year, ids, &path).await
     }
 
     async fn adopt_at(
@@ -205,17 +198,12 @@ impl Harness {
         name: &str,
         year: Option<u16>,
         ids: ExternalIds,
-        from_folder: bool,
         path: &str,
     ) -> TitleId {
         let (name, path) = (name.to_owned(), path.to_owned());
         self.store
             .call(move |c| {
-                let found = if from_folder {
-                    want::title_for_folder_id(c, Kind::Film, &name, year, &ids)?
-                } else {
-                    want::title_for(c, Kind::Film, &name, year, &ids)?
-                };
+                let found = want::title_for(c, Kind::Film, &name, year, &ids)?;
                 let (title_id, _) = found.unwrap();
                 let part_id = want::film_part(c, &title_id)?;
                 want::set_part_state(c, &part_id, PartState::Available)?;
@@ -357,9 +345,7 @@ async fn a_folder_name_that_finds_nothing_tries_the_files() {
         let h = Harness::new();
         let path = "Night Raid 2 ()/Night Raid Second Strike (2024).mkv";
         let ids = ExternalIds::default();
-        let id = h
-            .adopt_at("Night Raid 2", Some(2024), ids, false, path)
-            .await;
+        let id = h.adopt_at("Night Raid 2", Some(2024), ids, path).await;
 
         if asked == "title_refresh" {
             h.call(asked, json!({"title_id": id})).await;
@@ -449,9 +435,7 @@ async fn an_exact_tie_takes_the_sources_first_and_a_want_for_the_second_is_its_o
 #[tokio::test]
 async fn a_film_with_no_year_waits_for_a_match_and_takes_one() {
     let h = Harness::new();
-    let id = h
-        .adopt_from("Dune", None, ExternalIds::default(), false)
-        .await;
+    let id = h.adopt_from("Dune", None, ExternalIds::default()).await;
 
     let unpicked = h.try_call("title_refresh", json!({"title_id": id})).await;
     assert_eq!(unpicked.unwrap_err().kind, ErrorKind::Conflict);
@@ -474,39 +458,10 @@ async fn a_film_with_no_year_waits_for_a_match_and_takes_one() {
     assert_eq!((title.ids.tmdb_id, title.needs_pick), (Some(841), false));
 }
 
-/// A folder's id is matched by a lookup, then placed by one search, beside a plain
-/// folder of the same name and year, which takes the source's first.
-#[tokio::test]
-async fn a_folder_id_is_looked_up_and_placed_and_the_plain_folder_takes_the_first() {
-    let source = Arc::new(Uncached::new(Arc::new(FakeMetadataSource {
-        titles: vec![
-            film("Halloween", 2007, 2082, "tt0373883"),
-            film("Halloween", 2007, 900_001, "tt9000001"),
-        ],
-    })));
-    let h = Harness::over(source.clone(), 1);
-    let plain = h.adopt("Halloween", 2007, ExternalIds::default()).await;
-    h.match_adopted(now()).await;
-    assert_eq!(h.title(&plain).await.ids.tmdb_id, Some(2082));
-
-    let named = h
-        .adopt_from("Halloween", Some(2007), tmdb(900_001), true)
-        .await;
-    assert_ne!(named, plain, "a title of its own");
-    let before = source.requests_sent();
-    h.match_adopted(now() + 1).await;
-
-    assert_eq!(source.requests_sent() - before, 2, "a lookup and a search");
-    let title = h.title(&named).await;
-    assert_eq!(title.ids.tmdb_id, Some(900_001), "{title:?}");
-    assert_eq!(title.namesakes, Some(Namesakes { place: 2, of: 2 }));
-    assert!(title.poster.is_some(), "matched: {title:?}");
-}
-
 /// A Title the source cannot fit stays as it is, waiting, with the reason, and is not due
 /// again until the match backoff has passed: a name it does not know, an id it does not know,
-/// and "Glass Orchard Bonus Disc", which an older build left with `metadata_at` and no id and
-/// so is not matched.
+/// and "Glass Orchard Bonus Disc" with `metadata_at` and no id, which is
+/// not matched.
 #[tokio::test]
 async fn a_title_the_source_does_not_know_stays_as_it_is_with_the_reason() {
     let h = Harness::new();
@@ -586,9 +541,7 @@ async fn a_title_the_source_does_not_know_stays_as_it_is_with_the_reason() {
 async fn a_held_film_with_a_want_and_no_match_is_listed_as_no_match() {
     let h = Harness::new();
     let unknown = h.adopt("Home Video", 2019, ExternalIds::default()).await;
-    let several = h
-        .adopt_from("Dune", None, ExternalIds::default(), false)
-        .await;
+    let several = h.adopt_from("Dune", None, ExternalIds::default()).await;
     h.want(Kind::Film, "Home Video", Some(2019), ExternalIds::default())
         .await;
     h.want(Kind::Film, "Dune", None, ExternalIds::default())

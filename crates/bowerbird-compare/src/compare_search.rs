@@ -35,9 +35,7 @@ pub struct CompareSearch {
     pub at: i64,
     /// The Release Best would have taken; none when it would take nothing.
     pub took: Option<String>,
-    /// What the search knew of `took`; none when it took nothing, and on a search an older
-    /// build kept.
-    #[serde(default)]
+    /// What the search knew of `took`; none when it took nothing.
     pub taken: Option<Taken>,
     /// Their Release was among the Trackers' answers. None when it was refused or a
     /// Tracker failed: an unanswered search says nothing about what they list.
@@ -45,12 +43,9 @@ pub struct CompareSearch {
     /// Why the Profile or a Rule rules their Release out; none when nothing does or it was
     /// not seen.
     pub their_ruled_out: Option<String>,
-    /// Their Release's facts; none when it was not seen or meets no Level, and on a search an
-    /// older build kept.
-    #[serde(default)]
+    /// Their Release's facts; none when it was not seen or meets no Level.
     pub their_facts: Option<Facts>,
-    /// What each Tracker's search came to; none on a search an older build kept.
-    #[serde(default)]
+    /// What each Tracker's search came to.
     pub terms: Vec<SearchTerms>,
 }
 

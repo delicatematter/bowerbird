@@ -59,7 +59,7 @@ pub use access::{
     Access, FilledLink, MAGNET_PLAIN, SecretMarker, mark_unlisted, percent_decode,
     percent_encode_marked,
 };
-pub use bowerbird_upstream::metadata_types::{UnknownVariant, Word, build, certificate, date};
+pub use bowerbird_upstream::metadata_types::{UnknownVariant, build, certificate, date};
 pub use bowerbird_upstream::text_enum;
 pub use comparison::{
     Comparison, ComparisonReason, DecidedBy, Fact, Facts, FileComparison, FileFact, FileFacts,

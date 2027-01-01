@@ -139,8 +139,9 @@ impl Harness {
     async fn hold(&self, part: PartId, relative: &str, resolution: &str) {
         self.write(relative);
         let relative = relative.to_owned();
-        let quality =
-            format!(r#"{{"source":"web_dl","resolution":"{resolution}","modifier":null}}"#);
+        let quality = format!(
+            r#"{{"source":"web_dl","resolution":"{resolution}","modifier":null,"three_d":false,"interlaced":false}}"#
+        );
         self.store
             .call(move |c| {
                 want::set_part_state(c, &part, PartState::Available)?;
@@ -619,7 +620,7 @@ async fn a_show_found_in_two_folders_wants_the_seasons_of_both() {
     assert!(h.wanted(&metadata).await.0.is_empty(), "canceled stays so");
 }
 
-/// A film an older build's scan took in has no Want: a day of rounds and a
+/// A film with no Want: a day of rounds and a
 /// higher Level in the Feed fetch nothing, with no Profile, with one, and once its file is
 /// deleted.
 #[tokio::test(start_paused = true)]

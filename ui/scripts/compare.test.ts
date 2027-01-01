@@ -27,7 +27,7 @@ import { numbersIn } from "./numbers-in.ts";
 const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): BowerbirdLine => ({
   at,
   job_id: `job_${at.slice(11, 13)}`,
-  level: "level 1, 2160p",
+  level: "Level 1, 2160p",
   quality: "WEB-DL 2160p",
   hdr: null,
   indexer_id: "tracker",

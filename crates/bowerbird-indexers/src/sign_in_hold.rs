@@ -18,9 +18,6 @@ bowerbird_core::text_enum! {
         /// Its credentials left and the site answered with no sign-in: an unreadable
         /// landing page, a 5xx, a 429.
         Unexpected = "unexpected",
-        /// Written by older builds, also for a sign-in the site never answered. Lifted at
-        /// start: no answer holds nothing now.
-        Unanswered = "unanswered",
     }
 }
 

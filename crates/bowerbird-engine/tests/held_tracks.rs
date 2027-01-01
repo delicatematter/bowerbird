@@ -111,31 +111,6 @@ async fn an_imported_film_serves_its_tracks_through_title_read() {
     assert_eq!(file["tracks"], film_tracks(), "{file:#}");
 }
 
-/// A record stored before tracks were read, by an earlier build, still reads; the next
-/// scan reads its headers again and it gains them.
-#[tokio::test(start_paused = true)]
-async fn a_record_written_before_tracks_reads_and_gains_them_at_the_next_scan() {
-    let (rig, title) = film_wanted(Vec::new()).await;
-    hold(&rig, film()).await;
-    rig.store
-        .call(|c| {
-            c.execute(
-                "UPDATE media_file SET body = json_set(json_remove(body, '$.tracks'),
-                     '$.headers_read.version', 'an earlier build')",
-                [],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let before = served(&rig, &title).await;
-    assert_eq!(before["tracks"], Value::Null, "{before:#}");
-    assert_eq!(before["width"], 3840, "the rest of the record reads");
-    scan(&rig).await;
-    let after = served(&rig, &title).await;
-    assert_eq!(after["tracks"], film_tracks(), "{after:#}");
-}
-
 /// A scanned remux serves what its first frames state: TrueHD Atmos with its 7.1,
 /// and the DTS:X Matroska names only `A_DTS`. A PGS track named "English (Forced)" whose
 /// forced flag is not set reads forced; one named "English SDH" reads hearing impaired.

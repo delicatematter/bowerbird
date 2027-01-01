@@ -2,12 +2,11 @@
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{Kind, OperationError, TagOrigin};
+use bowerbird_core::{OperationError, TagOrigin};
 use bowerbird_wants::{tag, want};
 use rusqlite::Connection;
 
 use crate::film_matcher::Unmatchable;
-use crate::folder_id;
 use crate::library_scan::{
     LibraryScan, LibraryScanInput, LibraryScanOutput, MediaPathUnmatched, counted, read_unmatched,
 };
@@ -50,7 +49,7 @@ impl LibraryScan {
 }
 
 /// Makes a Title with no Want of every film and show the scans found in `media_path_id`, by its
-/// name on disk, as the scans of older builds did.
+/// name on disk.
 pub fn take_found(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -75,16 +74,7 @@ pub fn take_found(
         };
         let served = stored.served();
         let (kind, name, year, ids) = (served.kind, &served.name, served.year, &served.ids);
-        let folder = match kind {
-            Kind::Show => Some(path.as_str()),
-            Kind::Film => path.as_str().rsplit_once('/').map(|(folder, _)| folder),
-        };
-        let by_folder = folder.is_some_and(|folder| folder_id::read(folder).1.is_some());
-        let found = if by_folder {
-            want::title_for_folder_id(connection, kind, name, year, ids)?
-        } else {
-            want::title_for(connection, kind, name, year, ids)?
-        };
+        let found = want::title_for(connection, kind, name, year, ids)?;
         let Some((title_id, created)) = found else {
             continue;
         };

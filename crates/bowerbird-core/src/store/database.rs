@@ -22,18 +22,12 @@ use rusqlite::{Connection, OpenFlags};
 pub struct Tables {
     pub area: &'static str,
     pub sql: &'static str,
-    /// Rewrites rows an older build stored, in the open's transaction after every area's
-    /// tables exist.
-    pub at_open: Option<AtOpen>,
 }
-
-pub type AtOpen = fn(&Connection) -> Result<(), StoreError>;
 
 /// The event log. Run before every other area's.
 pub const TABLES: Tables = Tables {
     area: "store",
     sql: include_str!("tables.sql"),
-    at_open: None,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -443,20 +437,12 @@ fn connect(path: &Path) -> Result<Connection, StoreError> {
     Ok(connection)
 }
 
-/// Tables an older build made and no file defines any more. Nothing in them is worth keeping:
-/// `tag_rule_set` was a copy of Config files, `metrics_token` marked Tokens from before scopes,
-/// which no longer work, `lets_encrypt_failure` was the last failed ask for a certificate.
-const RETIRED: [&str; 3] = ["tag_rule_set", "metrics_token", "lets_encrypt_failure"];
-
 fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     let mut connection = connect(path)?;
     let areas: Vec<&Tables> = std::iter::once(&TABLES).chain(areas).collect();
     let wanted = Connection::open_in_memory()?;
     run(&wanted, &areas)?;
     let transaction = connection.transaction()?;
-    for table in RETIRED {
-        transaction.execute(&format!("DROP TABLE IF EXISTS {table}"), [])?;
-    }
     // Checked before the files run: an index on a column an older table lacks would
     // otherwise fail first, with SQLite's message instead of ours.
     let differences = differences(&shapes(&wanted)?, &shapes(&transaction)?);
@@ -467,9 +453,6 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
         });
     }
     run(&transaction, &areas)?;
-    for at_open in areas.iter().filter_map(|area| area.at_open) {
-        at_open(&transaction)?;
-    }
     transaction.commit()?;
     Ok(connection)
 }
@@ -683,7 +666,6 @@ mod tests {
                   name TEXT NOT NULL UNIQUE
               ) STRICT;
               CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY) STRICT;",
-        at_open: None,
     };
 
     fn opened(dir: &TempDir, areas: &'static [Tables]) -> Result<Store, StoreError> {
@@ -699,7 +681,6 @@ mod tests {
                       name TEXT NOT NULL UNIQUE,
                       body TEXT NOT NULL
                   ) STRICT;",
-            at_open: None,
         };
         let dir = TempDir::new().unwrap();
         opened(&dir, &[OLD]).unwrap();
@@ -718,18 +699,6 @@ mod tests {
     }
 
     #[test]
-    fn a_retired_table_is_dropped_and_refuses_no_start() {
-        const RETIRED: Tables = Tables {
-            area: "test",
-            sql: "CREATE TABLE IF NOT EXISTS tag_rule_set (id TEXT PRIMARY KEY) STRICT;",
-            at_open: None,
-        };
-        let dir = TempDir::new().unwrap();
-        opened(&dir, &[RETIRED]).unwrap();
-        opened(&dir, &[]).unwrap();
-    }
-
-    #[test]
     fn a_comment_or_whitespace_edit_opens_and_an_added_index_appears() {
         const EDITED: Tables = Tables {
             area: "test",
@@ -739,7 +708,6 @@ mod tests {
                   ) STRICT;
                   CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY) STRICT;
                   CREATE INDEX IF NOT EXISTS thing_name ON thing (name);",
-            at_open: None,
         };
         let dir = TempDir::new().unwrap();
         opened(&dir, &[OLD]).unwrap();

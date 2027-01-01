@@ -90,10 +90,9 @@ async fn the_release_chosen_event_carries_the_chosen_steps_reason() {
 }
 
 /// A judged Release keeps the Tracker category it was listed under, beside its
-/// languages verdict; one listed under none, and a step stored before categories were kept,
-/// read with none.
+/// languages verdict; one listed under none reads with none.
 #[tokio::test]
-async fn a_judged_release_keeps_its_tracker_category_and_an_older_step_reads_without() {
+async fn a_judged_release_keeps_its_tracker_category() {
     let bare = "Dune.2021.1080p.WEB-DL-DUB";
     let plain = "Dune.2021.1080p.BluRay-GRP";
     let listed = Release {
@@ -115,18 +114,6 @@ async fn a_judged_release_keeps_its_tracker_category_and_an_older_step_reads_wit
     };
     assert_eq!(read(bare).await, (json!("film_hun"), "reject".into()));
     assert_eq!(read(plain).await, (Value::Null, "accept".into()));
-
-    rig.store
-        .call(|c| {
-            c.execute(
-                "UPDATE step_result SET body = json_remove(body, '$.detail.category')",
-                [],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    assert_eq!(read(bare).await, (Value::Null, "reject".into()), "older");
 }
 
 /// Quiet Harbor (2019), matched to metadata whose original language is `code`.

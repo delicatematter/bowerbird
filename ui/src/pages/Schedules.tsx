@@ -16,9 +16,9 @@ import {
   RUN_FAILED_LABEL,
   RUNNING_LABEL,
   everyError,
-  feedError,
   CLIENT_STATE_WORDS,
   failedRunWords,
+  feedError,
   countOf,
   pillClass,
   runWords,
@@ -214,7 +214,7 @@ function LastPoll({ last }: { last: ScheduleRun | undefined }) {
           ) : feed.waits_until ? (
             <Waiting until={feed.waits_until} />
           ) : (
-            feedError(feed.indexer_id, feed.error)
+            feedError(feed.error)
           )}
         </span>
       ))}
@@ -241,16 +241,13 @@ function LastScan({ last }: { last: ScheduleRun | undefined }) {
 /** Each Schedule's unit: the unit of its default `when` (bowerbird_engine::schedules `SCHEDULE_DEFAULTS`). */
 const EVERY_UNIT: Record<ScheduleName, Unit> = {
   new_releases: spanUnit("m"),
-  missing_search: spanUnit("d"), // Only in older stores.
   search_again: spanUnit("d"),
   stuck_downloads: spanUnit("h"),
   library_scan: spanUnit("h"),
   enumerate: spanUnit("h"),
   metadata_refresh: spanUnit("h"),
-  title_refresh: spanUnit("d"), // Only in older stores.
   pruning: spanUnit("d"),
   watch_sync: spanUnit("h"),
-  certificate: spanUnit("d"), // Only in older stores.
   prowlarr_sync: spanUnit("h"),
   list_sync: spanUnit("h"),
 };

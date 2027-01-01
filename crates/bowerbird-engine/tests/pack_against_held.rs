@@ -135,7 +135,7 @@ impl Harness {
             let on_disk = world.path("films").join(&relative);
             std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
             std::fs::write(&on_disk, b"").unwrap();
-            let quality = json!({"source": "web_dl", "resolution": resolution, "hdr": hdr});
+            let quality = json!({"source": "web_dl", "resolution": resolution, "three_d": false, "interlaced": false, "hdr": hdr});
             world
                 .store
                 .call(move |c| {

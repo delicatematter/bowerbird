@@ -270,28 +270,14 @@ async fn a_placed_dolby_vision_release_keeps_dolby_vision_in_its_name_and_record
     assert_eq!(served(&rig, &want.title.id).await, placed, "scanned");
 }
 /// The one held episode `S01E01 {named}.mkv` of `bytes`, as `title_read` serves it after a
-/// scan. With `stored_before`, that scan's record is then left as stored by an older build and
-/// scanned again.
-async fn scanned(named: &str, bytes: Vec<u8>, stored_before: bool) -> Value {
+/// scan.
+async fn scanned(named: &str, bytes: Vec<u8>) -> Value {
     let rig = rig(Vec::new());
     let want = rig
         .matched_show("Copper Kettle", 2024, "uhd", &[(1, 1)], Some(50))
         .await;
     write_episode(&rig, &format!("S01E01 {named}.mkv"), &bytes);
     scan(&rig).await;
-    if stored_before {
-        rig.store
-            .call(|c| {
-                c.execute(
-                    "UPDATE media_file SET body = json_remove(body, '$.headers_read.color_stated')",
-                    [],
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        scan(&rig).await;
-    }
     held(&rig, &want.title.id).await.remove(0)
 }
 
@@ -309,34 +295,23 @@ async fn headers_that_state_a_color_prove_hdr_and_silent_ones_leave_the_name() {
     // compatible base, as profile 5 writes).
     let cut_short = cut_short_matroska(matroska(video(None, Some(0))));
     let (plain, hdr10) = ("WEBDL-2160p", "WEBDL-2160p HDR10");
-    for (case, named, bytes, stored_before, hdr, unread, unchecked) in [
-        ("silent", plain, silent(), false, None, true, None),
-        ("silent", hdr10, silent(), false, Some("hdr10"), false, None),
-        ("BT.709, not HDR", plain, bt_709(), false, None, false, None),
-        // Read before `color_stated` was stored: read again at the next scan.
-        ("stored before", plain, bt_709(), true, None, false, None),
+    for (case, named, bytes, hdr, unread, unchecked) in [
+        ("silent", plain, silent(), None, true, None),
+        ("silent", hdr10, silent(), Some("hdr10"), false, None),
+        ("BT.709, not HDR", plain, bt_709(), None, false, None),
         // A player shows it as SDR.
-        ("10-bit", plain, silent_10_bit(), false, None, false, None),
-        (
-            "10-bit",
-            hdr10,
-            silent_10_bit(),
-            false,
-            Some("hdr10"),
-            false,
-            None,
-        ),
+        ("10-bit", plain, silent_10_bit(), None, false, None),
+        ("10-bit", hdr10, silent_10_bit(), Some("hdr10"), false, None),
         (
             "cut short",
             plain,
             cut_short,
-            false,
             Some("dolby_vision"),
             false,
             Some("cut_short"),
         ),
     ] {
-        let file = scanned(named, bytes, stored_before).await;
+        let file = scanned(named, bytes).await;
         let case = format!("{case}, {named}: {file:#}");
         assert_eq!(file["quality"]["hdr"], json!(hdr), "{case}");
         assert_eq!(file["hdr_unread"], json!(unread), "{case}");

@@ -327,14 +327,11 @@ pub struct SourceFound {
     pub profiles: Vec<ProfileMapped>,
     /// The rules it gives its tags by, as `automation` items to save: none is brought in by
     /// itself.
-    #[serde(default)]
     pub automations: Vec<SourceAutomation>,
     /// Its names for folders and files, as formats to save under `naming`: none is brought in by
     /// itself.
-    #[serde(default)]
     pub names: Vec<SourceName>,
     /// The lists it adds titles from: import_run brings in those it is told to.
-    #[serde(default)]
     pub lists: Vec<SourceList>,
 }
 

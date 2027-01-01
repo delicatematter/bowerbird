@@ -288,7 +288,7 @@ pub(crate) fn slow(watch: &Watch, status: &ClientDownload) -> Option<Slow> {
 }
 
 /// The Watch a restart picks up from the `stored` progress, so its time keeps counting; `None`
-/// starts the clocks again. An older build stored no `slow`: its `stuck` stands in.
+/// starts the clocks again. With no `slow`, `stuck` stands in.
 pub(crate) fn resumed(stored: &DownloadProgress, done: u64, now: At) -> Option<Watch> {
     let stuck = stored.stuck.as_ref();
     let stuck_at = stuck.and_then(|stuck| At::stored(&stuck.since, now));
@@ -452,7 +452,7 @@ mod tests {
         );
     }
 
-    /// Also from what a build before `slow` stored: `stuck` alone.
+    /// Also with no `slow`: from `stuck` alone.
     #[test]
     fn a_restart_keeps_counting_from_the_stored_time() {
         let start = Instant::now();
@@ -463,15 +463,15 @@ mod tests {
         let mut stored = DownloadProgress::new(Vec::new(), &polled, String::new());
         stored.stuck = waiting(&watch, &LIMITS, stopped).map(|stuck| stuck.served(None));
         stored.slow = slow(&watch, &polled);
-        let mut older = stored.clone();
-        older.slow = None;
-        for (build, stored) in [("this", stored), ("an older", older)] {
+        let mut without = stored.clone();
+        without.slow = None;
+        for (case, stored) in [("slow", stored), ("no slow", without)] {
             let resumed = resumed(&stored, GB, at(start, hours(151))).unwrap();
             for (hour, up) in [(167, false), (168, true)] {
                 let now = at(start, hours(hour));
                 let watch = observe(Some(resumed), &polled, &LIMITS, now);
                 let stuck = waiting(&watch, &LIMITS, now).unwrap();
-                assert_eq!((stuck.kind, stuck.up), (StuckKind::Stalled, up), "{build}");
+                assert_eq!((stuck.kind, stuck.up), (StuckKind::Stalled, up), "{case}");
             }
             let now = at(start, hours(152));
             let moved = observe(
@@ -480,7 +480,7 @@ mod tests {
                 &LIMITS,
                 now,
             );
-            assert_eq!(waiting(&moved, &LIMITS, now), None, "{build}");
+            assert_eq!(waiting(&moved, &LIMITS, now), None, "{case}");
         }
     }
 

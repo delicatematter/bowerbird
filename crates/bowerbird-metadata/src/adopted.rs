@@ -5,7 +5,7 @@ use bowerbird_library::{FilesName, files_name, media_file};
 use bowerbird_wants::want;
 
 use crate::completed::completed;
-use crate::pick::{Matched, NoMatch, find_adopted, with_namesakes};
+use crate::pick::{Matched, NoMatch, find_adopted};
 
 /// The one way an adopted Title is matched without a picked id, so the worker and
 /// `title_refresh` cannot disagree: [`find_adopted`] fed the episodes and files' name the
@@ -17,7 +17,7 @@ pub async fn find_for_adopted(
     title: &Title,
 ) -> Result<Result<Matched, NoMatch>, StoreError> {
     let (id, kind, no_ids) = (title.id.clone(), title.kind, title.ids.is_empty());
-    let (on_disk, files, needs_place) = store
+    let (on_disk, files) = store
         .call(move |c| {
             let on_disk: Vec<(u32, u32)> = if kind.is_show() {
                 // Specials are numbered too differently between sources to rule a show out.
@@ -33,19 +33,10 @@ pub async fn find_for_adopted(
             } else {
                 FilesName::Nothing
             };
-            Ok((on_disk, files, want::needs_place(c, &id)?))
+            Ok((on_disk, files))
         })
         .await?;
-    let found = match find_adopted(source, title, &on_disk, files).await {
-        // A Title from a folder id is placed, so a plain folder never joins a namesake.
-        Ok(Matched {
-            metadata,
-            namesakes: None,
-        }) if needs_place => with_namesakes(source, metadata)
-            .await
-            .map_err(NoMatch::from),
-        found => found,
-    };
+    let found = find_adopted(source, title, &on_disk, files).await;
     let Ok(Matched {
         metadata,
         namesakes,

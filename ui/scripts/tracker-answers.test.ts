@@ -19,7 +19,7 @@ test("a tracker failed only when none of its searches was answered", () => {
   assert.deepEqual(read([search("bay", 1), search("bay", 0, "unanswered")]), [["bay", 1, null, 2]]);
 });
 
-test("a failed tracker an older build stored without its search still has its answer", () => {
+test("a failed tracker with no search of its own still has its answer", () => {
   assert.deepEqual(read([search("fern", 0), search("bay", 0, "quota_spent")], ["bay", "elm"]), [
     ["fern", 0, null, 1],
     ["bay", 0, "quota_spent", 1],

@@ -33,8 +33,7 @@ use bowerbird_core::{
 use bowerbird_profiles::{Fit, Profiles, Rank, TrackerOrder};
 use rusqlite::{Connection, OptionalExtension, Params, ToSql, params};
 use schemars::JsonSchema;
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 use crate::automation::{self, By};
 use crate::cleanup;
@@ -632,7 +631,7 @@ pub fn ask_in(
             cleanup::refuse_scope(transaction, &title_id, &scope)?;
             // A matched Title's Want takes its match: matching again would be an unasked
             // refresh, replacing its poster, facts and Tags. Stamped now, not with
-            // `metadata_at` as first_start does: `missed` reads `matched_at` as the cutoff
+            // `metadata_at`: `missed` reads `matched_at` as the cutoff
             // for failed Jobs, and Jobs before this ask are not this Want's.
             let takes_match = title.matched() && scope_listed(transaction, &title, &scope)?;
             let matched_at = takes_match.then(|| date::timestamp(date::now_seconds()));
@@ -1304,9 +1303,6 @@ pub fn unsure(missed: &[Missed]) -> HashSet<PartId> {
         .collect()
 }
 
-/// The step a build that had the `needs_help` state recorded last on a Job, with no reason.
-pub const NEEDS_HELP_STEP: &str = "needs help";
-
 /// Fills `best_seen` from `missed`, which must be filled: per season, or for a film, the
 /// newest search's best when no Part of it in Scope is held. The Trackers come from that
 /// Job's `rule chain` steps, which Retention may have pruned.
@@ -1497,7 +1493,7 @@ fn job_outcome(
     }
 }
 
-/// What a failed Job came to, from its newest step but [`NEEDS_HELP_STEP`]: a person's
+/// What a failed Job came to, from its newest step: a person's
 /// cancel's `refuse` step reads canceled; a `choose` that took nothing reads by its Missed
 /// ([`Missed::outcome`]); any other end failed. Every reader of a Job's outcome asks here.
 pub fn ended_outcome(connection: &Connection, job_id: &JobId) -> Result<JobOutcome, StoreError> {
@@ -1505,9 +1501,8 @@ pub fn ended_outcome(connection: &Connection, job_id: &JobId) -> Result<JobOutco
     let newest: Option<(String, Option<String>)> = connection
         .query_row(
             "SELECT json_extract(body, '$.step'), json_extract(body, '$.detail')
-             FROM step_result WHERE job_id = ?1 AND json_extract(body, '$.step') != ?2
-             ORDER BY id DESC LIMIT 1",
-            (job_id, NEEDS_HELP_STEP),
+             FROM step_result WHERE job_id = ?1 ORDER BY id DESC LIMIT 1",
+            [job_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
@@ -2156,7 +2151,7 @@ pub fn refresh_title(
             "title_id = ?1 AND json_extract(body, '$.season') IS NOT NULL
                  AND json_extract(body, '$.number') IS NOT NULL
                  AND json_extract(body, '$.listed') = 1
-                 AND coalesce(json_extract(body, '$.dropped'), 0) = 0 LIMIT 1",
+                 AND json_extract(body, '$.dropped') = 0 LIMIT 1",
             [title_id],
         )?;
         if !listed.is_empty() {
@@ -3422,7 +3417,7 @@ pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError
             open_want!(),
             " OR (",
             done_want!(),
-            " AND coalesce(json_extract(want.body, '$.future'), 0) = 1)))
+            " AND json_extract(want.body, '$.future') = 1)))
              ORDER BY title.id"
         ),
         [Kind::Film.as_str()],
@@ -3559,7 +3554,7 @@ pub fn make_refresh_due(connection: &Connection) -> Result<(), StoreError> {
 }
 
 /// The matched Titles due whatever their age: those of [`make_refresh_due`], and those with no
-/// stored facts, which an older build filled or whose Kind changed.
+/// stored facts, whose Kind changed.
 pub fn due_at_any_age(connection: &Connection) -> Result<HashSet<TitleId>, StoreError> {
     let mut statement = connection.prepare(concat!(
         "SELECT title.id FROM title WHERE ",
@@ -3935,7 +3930,7 @@ fn set_scope(
     want.keep_canceled(scope);
     want.selection = scope.selection.clone();
     want.specials = scope.specials;
-    want.future = Some(scope.future);
+    want.future = scope.future;
     want.imported = false;
     want.from_disk = false;
     write_want(connection, &want)?;
@@ -4100,7 +4095,7 @@ pub fn widen_from_disk(
 /// A Part a person picked for: no better copy is looked for ([`PartRecord::picked`]).
 macro_rules! picked {
     () => {
-        "coalesce(json_extract(part.body, '$.picked'), 0)"
+        "json_extract(part.body, '$.picked')"
     };
 }
 
@@ -4108,11 +4103,7 @@ macro_rules! picked {
 /// again for a page: change both.
 macro_rules! kept_as_is {
     () => {
-        concat!(
-            "(",
-            picked!(),
-            " OR coalesce(json_extract(title.body, '$.never_upgrade'), 0))"
-        )
+        concat!("(", picked!(), " OR json_extract(title.body, '$.locked'))")
     };
 }
 
@@ -4183,7 +4174,7 @@ pub fn asked(connection: &Connection, ids: &[PartId]) -> Result<HashSet<PartId>,
     let ids: Vec<&str> = ids.iter().map(|id| id.as_str()).collect();
     let mut statement = connection.prepare(
         "SELECT id FROM part WHERE id IN (SELECT value FROM json_each(?1))
-             AND coalesce(json_extract(body, '$.asked'), 0)",
+             AND json_extract(body, '$.asked')",
     )?;
     let rows = statement.query_map([serde_json::to_string(&ids)?], |row| row.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -4391,7 +4382,7 @@ pub(crate) fn let_go(
     want.keep_canceled(&nothing);
     want.selection = nothing.selection;
     want.specials = nothing.specials;
-    want.future = Some(nothing.future);
+    want.future = nothing.future;
     write_want(connection, &want)?;
     for part in parts(connection, title_id)? {
         if part.state == PartState::Available {
@@ -4879,7 +4870,7 @@ pub(crate) use open_want;
 /// The SQL test of a canceled Want, `want` its row: its Scope empty, as [`Scope::is_empty`].
 macro_rules! canceled_want {
     () => {
-        "(coalesce(json_extract(want.body, '$.future'), 0) = 0
+        "(json_extract(want.body, '$.future') = 0
              AND coalesce(json_array_length(want.body, '$.selection.seasons'), 1) = 0
              AND coalesce(json_extract(want.body, '$.selection.seasonless'), 0) = 0)"
     };
@@ -4887,8 +4878,7 @@ macro_rules! canceled_want {
 pub(crate) use canceled_want;
 
 /// The SQL test of a done Want, `want` its row and `title` its Title's: `done_at` set and
-/// [`matched_want`]. A `done_at` an older build wrote on a Want it read as matched stays
-/// stored; done needs a match first.
+/// [`matched_want`].
 macro_rules! done_want {
     () => {
         concat!(
@@ -5522,8 +5512,7 @@ const SORT_NAME: &str = "CASE
 
 /// Every filter of a [`TitleFilter`], bound by [`FilterParams`]. `CROSS JOIN` keeps SQLite off
 /// the live-by-Media-path index, which walks every live file for each Title (wants.md has the
-/// timings). Locked is read at its stored key, `$.never_upgrade`. Tags compare without `-`, as
-/// `Tag` does.
+/// timings). Tags compare without `-`, as `Tag` does.
 const TITLE_FILTER: &str = concat!(
     "json_extract(title.body, '$.removed_at') IS NULL
          AND (:kinds IS NULL
@@ -5564,7 +5553,7 @@ const TITLE_FILTER: &str = concat!(
          AND (:min_year IS NULL OR json_extract(title.body, '$.year') >= :min_year)
          AND (:max_year IS NULL OR json_extract(title.body, '$.year') <= :max_year)
          AND (:min_rating IS NULL OR json_extract(title.body, '$.rating') >= :min_rating)
-         AND (NOT :locked OR json_extract(title.body, '$.never_upgrade'))
+         AND (NOT :locked OR json_extract(title.body, '$.locked'))
          AND (NOT :warned OR EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id))
          AND (NOT :unwatched OR NOT EXISTS (SELECT 1 FROM watched WHERE watched.title_id = title.id
              AND json_extract(watched.body, '$.never_played') IS NULL))
@@ -6275,7 +6264,7 @@ pub struct WantedPart {
 
 /// Which `missing` Parts are looked for, by a search and a Feed alike:
 /// not one the source dropped.
-const SEARCHED: &str = "NOT coalesce(json_extract(part.body, '$.dropped'), 0)";
+const SEARCHED: &str = "NOT json_extract(part.body, '$.dropped')";
 
 /// Every `missing` Part of a Title with a matched Want, oldest Title first, that is
 /// [`SEARCHED`].
@@ -6470,7 +6459,7 @@ pub fn moving(
     title_id: &TitleId,
 ) -> Result<Vec<Moving>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT job.id, coalesce(json_extract(job.body, '$.picked'), 0),
+        "SELECT job.id, json_extract(job.body, '$.picked'),
              json_group_array(part.id)
          FROM job JOIN job_part ON job_part.job_id = job.id JOIN part ON part.id = job_part.part_id
          WHERE job.title_id = ?1 AND json_extract(job.body, '$.state') = 'running'
@@ -6693,49 +6682,14 @@ pub fn title_for(
         year,
         ids,
     };
-    found_or_new(connection, &named, SameBy::IdOrName)
-}
-
-/// [`title_for`] for ids read from a folder's name, as a scan of an older build made the
-/// Title: it is joined by name only once a search placed it first.
-#[cfg(any(test, feature = "testing"))]
-pub fn title_for_folder_id(
-    connection: &Connection,
-    kind: Kind,
-    name: &str,
-    year: Option<u16>,
-    ids: &ExternalIds,
-) -> Result<Option<(TitleId, bool)>, StoreError> {
-    let named = Named {
-        kind,
-        name,
-        year,
-        ids,
-    };
-    match found_or_new(connection, &named, SameBy::IdOnly)? {
-        Some((id, true)) => {
-            let mut record = read_title(connection, &id)?;
-            record.named_by_folder = true;
-            write_title(connection, &record)?;
-            Ok(Some((id, true)))
-        }
-        found => Ok(found),
-    }
-}
-
-/// Whether a Title still needs a search to place it among its namesakes: one created from
-/// a folder id, until its match.
-pub fn needs_place(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
-    let record = read_title(connection, id)?;
-    Ok(record.named_by_folder && record.namesakes.is_none())
+    found_or_new(connection, &named)
 }
 
 fn found_or_new(
     connection: &Connection,
     named: &Named<'_>,
-    by: SameBy,
 ) -> Result<Option<(TitleId, bool)>, StoreError> {
-    match find_title(connection, named, None, by)? {
+    match find_title(connection, named, None, SameBy::IdOrName)? {
         Some(id) if title(connection, &id)?.removed => Ok(None),
         Some(id) => Ok(Some((id, false))),
         None => Ok(Some((
@@ -6853,8 +6807,7 @@ fn same_by_name(existing: &TitleRecord, named: &Named<'_>) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SameBy {
     IdOrName,
-    /// An id in a folder name, or a namesake the source placed after its first: the name
-    /// belongs to the first.
+    /// A namesake the source placed after its first: the name belongs to the first.
     IdOnly,
 }
 
@@ -6869,8 +6822,8 @@ impl SameBy {
 }
 
 /// The first Title by id [`is_same`] as `named`, other than `except`; one an id decides
-/// wins over one only the name does. A later namesake, or a Title from a folder id not yet
-/// placed, is never the same by name: a plain folder means the source's first.
+/// wins over one only the name does. A later namesake is never the same by name: a plain folder
+/// means the source's first.
 fn find_title(
     connection: &Connection,
     named: &Named<'_>,
@@ -6952,7 +6905,6 @@ pub(crate) fn insert_title(
         refresh_due: false,
         tags: BTreeMap::new(),
         namesakes: None,
-        named_by_folder: false,
         orders: Vec::new(),
         genre: None,
         rating: None,
@@ -7875,15 +7827,10 @@ pub(crate) struct TitleRecord {
     pub status: Option<ShowStatus>,
     /// Set by a Want and kept after it; `None` for a Title only adopted from disk.
     pub profile_id: Option<ProfileId>,
-    /// Its held files are never replaced. Stored under its first name.
-    #[serde(rename = "never_upgrade")]
+    /// Its held files are never replaced.
     pub locked: bool,
     /// A person set `locked`, on or off ([`set_title_in`]): an Import never sets it Locked.
-    #[serde(
-        rename = "never_upgrade_chosen",
-        default,
-        skip_serializing_if = "std::ops::Not::not"
-    )]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked_chosen: bool,
     /// The Media path a person picked at title_create; files already in a Media path win over it.
     pub picked_media_path_id: Option<MediaPathId>,
@@ -7908,16 +7855,13 @@ pub(crate) struct TitleRecord {
     /// The Lists it is or was on: one taken off a List keeps it.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub lists: BTreeSet<ListId>,
-    /// What Automations read. `None` until a match or refresh by a build that keeps it, and once
+    /// What Automations read. `None` until a match or refresh, and once
     /// [`forget_described`] dropped it. Not on [`Title`], as `orders`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts: Option<KeptFacts>,
     /// See [`Namesakes`]; kept from the match, since the folder is named from it later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namesakes: Option<Namesakes>,
-    /// Created from an id in a folder's name ([`title_for_folder_id`]).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub named_by_folder: bool,
     /// A show's other Episode orders, as of the last match or refresh. Not on [`Title`],
     /// which every Event holding one would copy whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -7928,11 +7872,7 @@ pub(crate) struct TitleRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<Rating>,
     /// Each flag set, with the Parts it is about: never none.
-    #[serde(
-        default,
-        deserialize_with = "read_flags",
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub flags: BTreeMap<TitleFlag, BTreeSet<PartId>>,
 }
 
@@ -7942,34 +7882,19 @@ pub(crate) struct KeptFacts {
     /// The source's: a Title keeps the year of its match.
     pub year: Option<u16>,
     pub said: TitleFacts,
-    /// Empty when an older build stored them.
+    /// Empty for a film, and for a show whose source gives no year of a season.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seasons: Vec<SeasonYear>,
 }
 
-/// An older build stored two flags that are one now: it is about the Parts of both.
-fn read_flags<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<BTreeMap<TitleFlag, BTreeSet<PartId>>, D::Error> {
-    let stored = BTreeMap::<String, BTreeSet<PartId>>::deserialize(deserializer)?;
-    let mut flags = BTreeMap::<TitleFlag, BTreeSet<PartId>>::new();
-    for (flag, parts) in stored {
-        let flag = flag.parse().map_err(D::Error::custom)?;
-        flags.entry(flag).or_default().extend(parts);
-    }
-    Ok(flags)
-}
-
 impl TitleRecord {
-    /// Not to be joined by name: placed after the source's first, or from a folder id and
-    /// not placed yet.
+    /// Not to be joined by name: placed after the source's first.
     fn later_namesake(&self) -> bool {
         self.namesakes
-            .map_or(self.named_by_folder, |namesakes| !namesakes.is_first())
+            .is_some_and(|namesakes| !namesakes.is_first())
     }
 
-    /// Filled in by a metadata source, with an id to search by. Older builds stored
-    /// `metadata_at` on Titles with no id: those are not confirmed (1.2).
+    /// Filled in by a metadata source, with an id to search by (1.2).
     fn matched(&self) -> bool {
         self.metadata_at.is_some() && !self.ids.is_empty()
     }
@@ -8169,17 +8094,14 @@ pub(crate) struct PartRecord {
     /// The metadata source has listed it at some match or refresh. A `parts_unlisted`
     /// Warning says "no longer" only of these: a file a scan numbered as an episode the
     /// source never had was never listed.
-    #[serde(default)]
     pub listed: bool,
     /// A numbered Part the source no longer lists, as of the last match or refresh: it
     /// counts toward done only with a file ([`counts_toward_done`]) and is not searched.
-    #[serde(default)]
     pub dropped: bool,
     /// An ask moved it into its Want's Scope, `missing`, the match of a Want asked for found it
     /// missing, Shadow took its Title over ([`ask_imported`]), or its Title's match changed, and no search Job has started for it since:
     /// searched at once, whatever its earlier Jobs ([`asked`]). A Part the worker cannot place
     /// yet keeps the mark, spending no search meanwhile.
-    #[serde(default)]
     pub asked: bool,
     /// When an import or a scan last found it missing: it counts as searched then, so it gets no
     /// first search. An ask, or the staggered search, searches it all the same.
@@ -8191,7 +8113,6 @@ pub(crate) struct PartRecord {
     pub found_missing_at: Option<i64>,
     /// A person picked the Release for it (Choose): its file is their choice, so no
     /// better Release replaces it until the person asks again: Search now, another pick, or a Profile change.
-    #[serde(default)]
     pub picked: bool,
 }
 
@@ -8272,10 +8193,8 @@ pub(crate) struct WantRecord {
     pub title_id: TitleId,
     pub selection: Selection,
     pub specials: bool,
-    /// The Scope's `future`. `None` in a record written while it lived on the Title as
-    /// `follow`, until the first start ([`crate::first_start`]) fills it in.
-    #[serde(default)]
-    pub future: Option<bool>,
+    /// The Scope's `future`.
+    pub future: bool,
     /// `None` until a metadata source matches the Title; set again when a person changes the
     /// match, which also restarts the still_wanted wait.
     pub matched_at: Option<String>,
@@ -8284,7 +8203,6 @@ pub(crate) struct WantRecord {
     pub added_at: String,
     /// When it last became done; `None` while open. `title.completed` is logged once each
     /// time this is set.
-    #[serde(default)]
     pub done_at: Option<String>,
     /// The Scope it had when last canceled, which Ask again asks for ([`with_ask_again`]).
     /// Left in place on reopen: read only while canceled, and the next cancel overwrites it.
@@ -8292,7 +8210,7 @@ pub(crate) struct WantRecord {
     pub canceled_scope: Option<Scope>,
     /// Its Scope was made from the seasons its Title held ([`held_scope`]) and no person has set
     /// anything out of it since, so nobody left out the Parts outside it (4.4). A change that only
-    /// adds keeps it. A record from an older build reads false: a person's Scope.
+    /// adds keeps it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held_scope: bool,
     /// An import made it and its Title is not matched yet: what the match finds missing is
@@ -8300,8 +8218,7 @@ pub(crate) struct WantRecord {
     /// them in. A person's change of its Scope or match clears it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub imported: bool,
-    /// An Import of files found on disk made it, and nothing has changed its Scope since. A
-    /// record from an older build reads false: a person's Scope.
+    /// An Import of files found on disk made it, and nothing has changed its Scope since.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_disk: bool,
     /// Asked for since its Title's look-up was last queued, so what an earlier one found, or its
@@ -8334,7 +8251,7 @@ impl WantRecord {
             title_id,
             selection: scope.selection.clone(),
             specials: scope.specials,
-            future: Some(scope.future),
+            future: scope.future,
             look_up_asked: matched_at.is_none(),
             matched_at,
             kept_at: None,
@@ -8352,7 +8269,7 @@ impl WantRecord {
     pub(crate) fn scope(&self) -> Scope {
         Scope {
             selection: self.selection.clone(),
-            future: self.future.unwrap_or(false),
+            future: self.future,
             specials: self.specials,
         }
     }
@@ -8672,7 +8589,6 @@ mod tests {
             refresh_due: false,
             tags: BTreeMap::new(),
             namesakes: None,
-            named_by_folder: false,
             orders: Vec::new(),
             genre: None,
             rating: None,
@@ -8681,14 +8597,6 @@ mod tests {
             facts: None,
             lists: BTreeSet::new(),
         }
-    }
-
-    /// A Part written by an older build has no `picked`: nobody picked for it.
-    #[test]
-    fn a_part_stored_without_picked_reads_as_not_picked() {
-        let body = r#"{"id":"part_0VdiYHxQU2XywSZjz","title_id":"title_0VdiYHxQU2XywSZjz","state":"available","season":null,"number":null,"name":null,"release_dates":{"cinema":null,"digital":null,"physical":null,"air":null},"absolute":null,"searched_at":null,"running_minutes":null,"download":null,"unlisted_kept":false,"listed":true,"dropped":false,"asked":false}"#;
-        let record: PartRecord = record::decode("part", "part_0VdiYHxQU2XywSZjz", body).unwrap();
-        assert!(!record.picked, "an older part was never picked");
     }
 
     /// A seasonless Part goes only when nothing names it: a numbered one, one with a gone
@@ -8757,27 +8665,6 @@ mod tests {
                 (false, true)
             ]
         );
-    }
-
-    /// `namesakes` and `named_by_folder` are skipped when unset, so a body without them
-    /// must read back.
-    #[test]
-    fn a_title_stored_without_namesakes_reads() {
-        let id = TitleId::generate();
-        let placed = TitleRecord {
-            namesakes: Some(Namesakes { place: 2, of: 3 }),
-            named_by_folder: true,
-            ..bare_title(id.to_string(), Kind::Film, "Halloween")
-        };
-        let mut body: serde_json::Value =
-            serde_json::from_str(&record::encode(&placed).unwrap()).unwrap();
-        assert_eq!(body["namesakes"], serde_json::json!({"place": 2, "of": 3}));
-        assert_eq!(body["named_by_folder"], true);
-        let fields = body.as_object_mut().unwrap();
-        fields.remove("namesakes");
-        fields.remove("named_by_folder");
-        let bare: TitleRecord = record::decode("title", id.as_str(), &body.to_string()).unwrap();
-        assert_eq!((bare.namesakes, bare.named_by_folder), (None, false));
     }
 
     fn bare_part(id: String, title_id: String) -> Part {
@@ -9067,7 +8954,7 @@ mod tests {
                     "UPDATE part SET body = json_set(body, '$.download',
                          json_object('client_download_id', 'abc',
                              'part_ids', json_array(id), 'state', ?2, 'progress', 0.5,
-                             'reported_at', '2026-12-12T00:00:00Z'))
+                             'reported_at', '2026-12-12T00:00:00Z', 'stopping', json('false')))
                      WHERE id = ?1",
                     (&p[1].id, state),
                 )
@@ -9407,53 +9294,6 @@ mod tests {
             let shows = refreshed_shows(connection)?;
             assert_eq!(shows.len(), 1, "its air date can still move");
             assert_eq!(shows[0].id, want.title.id);
-            Ok(())
-        })
-        .await;
-    }
-
-    #[tokio::test]
-    async fn the_first_start_moves_follow_onto_the_want_once() {
-        with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
-            let title_id = want.title.id.clone();
-            connection.execute(
-                "UPDATE title SET body = json_set(body, '$.follow', json('true')) WHERE id = ?1",
-                [&title_id],
-            )?;
-            connection.execute(
-                "UPDATE want SET body = json_remove(body, '$.future') WHERE id = ?1",
-                [&want.id],
-            )?;
-            assert_eq!(read_want(connection, &want.id)?.future, None);
-            assert!(!get(connection, &want.id)?.scope.future, "read as off");
-
-            use crate::first_start::first_start;
-            assert_eq!(first_start(connection)?.kept, 1);
-            assert_eq!(read_want(connection, &want.id)?.future, Some(true));
-            let follow: Option<String> = connection.query_row(
-                "SELECT json_type(body, '$.follow') FROM title WHERE id = ?1",
-                [&title_id],
-                |row| row.get(0),
-            )?;
-            assert_eq!(follow, None, "the key is gone");
-
-            let stored = |connection: &Connection| -> Result<Vec<String>, StoreError> {
-                let mut statement = connection.prepare(
-                    "SELECT body FROM title UNION ALL SELECT body FROM want
-                     UNION ALL SELECT payload FROM event",
-                )?;
-                let rows = statement.query_map([], |row| row.get(0))?;
-                Ok(rows.collect::<Result<_, _>>()?)
-            };
-            let before = stored(connection)?;
-            assert!(!first_start(connection)?.any());
-            assert_eq!(
-                stored(connection)?,
-                before,
-                "a second start changes nothing"
-            );
             Ok(())
         })
         .await;
@@ -10822,7 +10662,7 @@ mod tests {
         if missed {
             let missed = serde_json::json!({
                 "job_id": job_id, "part_ids": part_ids, "profile_id": "hd",
-                "releases": 1, "asked": 1, "causes": [], "unsearched": [],
+                "releases": 1, "asked": 1, "causes": [], "unsearched": [], "unsure": [], "terms": [],
             });
             let step = serde_json::json!({
                 "step": "choose", "outcome": "failed",
@@ -11414,7 +11254,6 @@ mod tests {
             refresh_due: false,
             tags: BTreeMap::new(),
             namesakes: None,
-            named_by_folder: false,
             orders: Vec::new(),
             genre: None,
             rating: None,
@@ -11655,105 +11494,6 @@ mod tests {
                 ],
                 "a want done: what has a file is available"
             );
-            Ok(())
-        })
-        .await;
-    }
-
-    /// A Want an older build stored with single episodes: a season it takes whole stays wanted,
-    /// one in part does not and keeps its files.
-    #[tokio::test]
-    async fn a_stored_want_of_single_episodes_rounds_down_to_whole_seasons_once() {
-        use PartState::{Available, Missing, Skipped, Unreleased};
-        with_store(|connection| {
-            let bus = EventBus::default();
-            let mut listed = show_metadata();
-            let mut out = listed.parts[2].clone();
-            (out.season, out.number) = (Some(3), Some(0));
-            listed.parts.push(out);
-            let stored = |connection: &mut Connection,
-                          name: &str,
-                          parts: &[(u32, u32)],
-                          future: bool|
-             -> Result<Want, StoreError> {
-                let ask = NewWant {
-                    name: name.into(),
-                    ..show(Scope::default())
-                };
-                let want = add(connection, &bus, ask, "local")?;
-                let mut metadata = listed.clone();
-                metadata.name = name.into();
-                metadata.ids = ExternalIds {
-                    tvdb_id: Some(name.len() as u64),
-                    ..ExternalIds::default()
-                };
-                let want = match_title(
-                    connection,
-                    &bus,
-                    &want.id,
-                    &metadata,
-                    None,
-                    TODAY,
-                    date::now_seconds(),
-                    &adopts_nothing(),
-                    None,
-                )?;
-                for part in super::parts(connection, &want.title.id)? {
-                    let number = part.part_number().unwrap();
-                    if !parts.contains(&(number.season, number.number)) {
-                        set_part_state(connection, &part.id, Skipped)?;
-                    }
-                }
-                let parts: Vec<_> = (parts.iter())
-                    .map(|(season, number)| serde_json::json!({"season": season, "number": number}))
-                    .collect();
-                connection.execute(
-                    "UPDATE want SET body = json_set(body, '$.future', json(?2),
-                         '$.selection', json(?3)) WHERE id = ?1",
-                    params![
-                        want.id,
-                        future.to_string(),
-                        serde_json::json!({"seasons": [], "parts": parts}).to_string()
-                    ],
-                )?;
-                Ok(want)
-            };
-            let some = stored(connection, "Some", &[(1, 1), (2, 1)], false)?;
-            let first = super::parts(connection, &some.title.id)?[0].id.clone();
-            place(connection, &first)?;
-            let one = stored(connection, "Only one", &[(1, 2)], false)?;
-            let airing = stored(connection, "Airing in part", &[(2, 1), (3, 1)], true)?;
-            let coming = stored(connection, "The rest is to come", &[(2, 1), (3, 0)], true)?;
-
-            assert_eq!(crate::whole_seasons::round_down(connection)?, 4);
-            let some = get(connection, &some.id)?;
-            assert_eq!(some.scope, chosen(&[2], false));
-            assert_eq!(
-                states(connection, &some.title.id),
-                [
-                    (1, 1, Skipped),
-                    (1, 2, Skipped),
-                    (2, 1, Missing),
-                    (3, 0, Skipped),
-                    (3, 1, Skipped)
-                ]
-            );
-            assert!(has_file(connection, &first)?, "its file stays");
-            let one = get(connection, &one.id)?;
-            assert_eq!(one.state, WantState::Canceled);
-            let kept = read_want(connection, &one.id)?.canceled_scope;
-            assert_eq!(kept, Some(chosen(&[1], false)), "what Ask again asks for");
-            let airing = get(connection, &airing.id)?;
-            assert_eq!(airing.scope, chosen(&[2], false), "new episodes stop");
-            let coming = get(connection, &coming.id)?;
-            assert_eq!(coming.scope, chosen(&[2, 3], true));
-            assert_eq!(
-                states(connection, &coming.title.id)[3..],
-                [(3, 0, Missing), (3, 1, Unreleased)]
-            );
-            assert!(!states(connection, &some.title.id).contains(&(1, 1, Available)));
-
-            assert_eq!(crate::whole_seasons::round_down(connection)?, 0);
             Ok(())
         })
         .await;
@@ -12022,7 +11762,7 @@ mod tests {
                         "client_download_id": hash, "part_ids": part_ids, "state": "downloading",
                         "progress": 0.25, "bytes": 1000, "bytes_done": 250,
                         "bytes_per_second": null, "seconds_left": null, "message": null,
-                        "reported_at": "2026-12-12T00:00:00Z"
+                        "reported_at": "2026-12-12T00:00:00Z", "stopping": false
                     }))?,
                 )?;
             }
@@ -12079,7 +11819,7 @@ mod tests {
                     "client_download_id": "upgrade", "part_ids": [s1e1], "state": "downloading",
                     "progress": fraction, "bytes": 1000, "bytes_done": null,
                     "bytes_per_second": null, "seconds_left": null, "message": null,
-                    "reported_at": "2026-12-12T00:00:00Z"
+                    "reported_at": "2026-12-12T00:00:00Z", "stopping": false
                 }))
             };
             let stopping = |connection: &Connection| -> Result<Option<bool>, StoreError> {
@@ -12142,7 +11882,7 @@ mod tests {
                     "client_download_id": "ended", "part_ids": [fetching], "state": "downloading",
                     "progress": 0.5, "bytes": 1000, "bytes_done": null,
                     "bytes_per_second": null, "seconds_left": null, "message": null,
-                    "reported_at": "2026-12-12T00:00:00Z"
+                    "reported_at": "2026-12-12T00:00:00Z", "stopping": false
                 }))?,
             )?;
             let ids = std::slice::from_ref(&fetching);
@@ -12183,7 +11923,7 @@ mod tests {
                     "client_download_id": "pack", "part_ids": ids, "state": "downloading",
                     "progress": fraction, "bytes": 1000, "bytes_done": null,
                     "bytes_per_second": null, "seconds_left": null, "message": null,
-                    "reported_at": "2026-12-12T00:00:00Z"
+                    "reported_at": "2026-12-12T00:00:00Z", "stopping": false
                 }))
             };
             for id in &ids {
@@ -12280,7 +12020,7 @@ mod tests {
                         "client_download_id": "abc", "part_ids": [ids[2]], "state": "downloading",
                         "progress": 0.25, "bytes": 1000, "bytes_done": 250,
                         "bytes_per_second": null, "seconds_left": null, "message": null,
-                        "reported_at": "2026-12-12T00:00:00Z"
+                        "reported_at": "2026-12-12T00:00:00Z", "stopping": false
                     }))?,
                 )?;
                 warning::raise(
@@ -12432,77 +12172,5 @@ mod tests {
         for ((what, error), expected) in refusals.iter().zip(expected) {
             assert!(error.contains(expected), "{what}: {error}");
         }
-    }
-
-    /// A Title and a Part as the frozen store wrote them read with no Episode orders
-    /// and no episode id.
-    #[test]
-    fn a_title_and_a_part_stored_before_episode_ids_read() {
-        let title: TitleRecord = record::decode(
-            "title",
-            "title_0VdiXxKILCbPcajs5",
-            r#"{"id":"title_0VdiXxKILCbPcajs5","kind":"film","name":"Paper Lanterns","year":2016,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":null,"never_upgrade":false,"picked_media_path_id":null,"follow":false,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{"2010s":"classifier","film":"classifier"}}"#,
-        )
-        .unwrap();
-        assert!(title.orders.is_empty());
-        let part: PartRecord = record::decode(
-            "part",
-            "part_0VdiXxKH7oSf2u4qy",
-            r#"{"id":"part_0VdiXxKH7oSf2u4qy","title_id":"title_0VdiXxKH7oSf2u4qx","state":"available","season":null,"number":null,"name":null,"release_dates":{"cinema":null,"digital":null,"physical":null,"air":null},"absolute":null,"searched_at":null,"running_minutes":null,"download":null,"unlisted_kept":false}"#,
-        )
-        .unwrap();
-        assert_eq!(part.part.tvdb_id, None);
-    }
-
-    /// A show and an episode as an older build stored them from Skyhook, which is gone,
-    /// still read with their ids, absolute number, genre and rating.
-    #[test]
-    fn a_show_stored_from_skyhook_reads() {
-        let title: TitleRecord = record::decode(
-            "title",
-            "title_0VdiXxKILCbPcajs6",
-            r#"{"id":"title_0VdiXxKILCbPcajs6","kind":"show","name":"Harbor Lights","year":2019,"ids":{"tmdb_id":null,"imdb_id":"tt9000001","tvdb_id":900001},"poster":null,"aliases":[],"show_type":"scripted","status":"continuing","profile_id":"any","never_upgrade":false,"picked_media_path_id":null,"follow":false,"removed_at":null,"needs_pick":false,"metadata_at":"2026-12-01T00:00:00Z","tags":{},"genre":"Drama","rating":7.8}"#,
-        )
-        .unwrap();
-        let served = title.title();
-        assert_eq!(served.ids.tvdb_id, Some(900001));
-        assert_eq!(served.genre.as_deref(), Some("Drama"));
-        assert_eq!(served.rating.map(Rating::tenths), Some(78));
-        let part: PartRecord = record::decode(
-            "part",
-            "part_0VdiXxKH7oSf2u4qz",
-            r#"{"id":"part_0VdiXxKH7oSf2u4qz","title_id":"title_0VdiXxKILCbPcajs6","state":"missing","season":1,"number":3,"name":"Episode 1x3","release_dates":{"cinema":null,"digital":null,"physical":null,"air":"2019-01-17"},"absolute":3,"tvdb_id":9100013,"searched_at":null,"running_minutes":45,"download":null,"unlisted_kept":false}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            (part.part.absolute, part.part.tvdb_id),
-            (Some(3), Some(9100013))
-        );
-    }
-
-    /// A Title an older build stored reads Locked, is served as
-    /// `locked`, and is stored again under the key it was read from; so is an Event's Title.
-    #[test]
-    fn an_old_stored_title_reads_locked() {
-        let stored = r#"{"id":"title_0VdiXxKILCbPcajs5","kind":"film","name":"Paper Lanterns","year":2016,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":"hd","never_upgrade":true,"never_upgrade_chosen":true,"picked_media_path_id":null,"follow":false,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{}}"#;
-        let record: TitleRecord =
-            record::decode("title", "title_0VdiXxKILCbPcajs5", stored).unwrap();
-        assert!(record.locked && record.locked_chosen);
-        let served = serde_json::to_value(record.title()).unwrap();
-        assert_eq!(
-            (served["locked"].clone(), served.get("never_upgrade")),
-            (serde_json::json!(true), None)
-        );
-        let again = serde_json::to_value(&record).unwrap();
-        assert_eq!(
-            (again["never_upgrade"].clone(), again.get("locked")),
-            (serde_json::json!(true), None)
-        );
-        // An Event holds the served Title.
-        let mut old = served.clone();
-        old.as_object_mut().unwrap().remove("locked");
-        old["never_upgrade"] = serde_json::json!(true);
-        let logged: Title = serde_json::from_value(old).unwrap();
-        assert!(logged.locked);
     }
 }

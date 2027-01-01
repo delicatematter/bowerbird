@@ -45,7 +45,7 @@ async fn held(world: &World, name: &str) -> (Want, PathBuf) {
     let video = world.path("films").join(&relative);
     std::fs::create_dir_all(video.parent().unwrap()).unwrap();
     std::fs::write(&video, b"video").unwrap();
-    let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
+    let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null,"three_d":false,"interlaced":false}"#;
     world
         .store
         .call(move |c| common::hold(c, &part, "films", &relative, 5, quality))

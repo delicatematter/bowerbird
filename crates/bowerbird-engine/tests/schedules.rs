@@ -659,7 +659,7 @@ async fn a_schedule_that_follows_a_feature_is_on_exactly_while_it_is() {
         let on = h.schedule(name).await;
         assert!(on.enabled, "{name} with it");
         assert!(on.next_run_at.is_some());
-        // A stored switch an older build wrote decides nothing.
+        // A stored switch decides nothing.
         let id = on.id.clone();
         h.store
             .call(move |c| {
@@ -718,68 +718,6 @@ async fn schedule_set_refuses_to_switch_a_followed_schedule_either_way() {
             assert_eq!((set.enabled, set.when), (feature, Span::hours(2)));
         }
     }
-}
-
-/// The Schedule was `retention`; a row an older build stored under that name is not
-/// read, and `pruning` starts and runs at its default.
-#[tokio::test]
-async fn a_stored_retention_row_is_left_alone_and_pruning_runs_at_its_default() {
-    let h = harness();
-    let old = ScheduleId::generate();
-    let id = old.clone();
-    h.store
-        .call(move |c| {
-            c.execute(
-                "INSERT INTO schedule (id, name, body) VALUES (?1, 'retention', ?2)",
-                rusqlite::params![
-                    id.as_str(),
-                    format!(
-                        r#"{{"id":"{id}","name":"retention","on":false,"when":"90d","next_run_at":null}}"#
-                    )
-                ],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    h.schedules.start().await;
-    let pruning = h.schedule(ScheduleName::Pruning).await;
-    assert!(pruning.enabled);
-    assert_eq!(pruning.when, Span::days(1));
-    assert!(
-        h.schedules
-            .list()
-            .await
-            .unwrap()
-            .iter()
-            .all(|s| s.id != old)
-    );
-    h.schedules.run_due_at(date::now_seconds()).await.unwrap();
-    assert_eq!(h.runs_of(ScheduleName::Pruning), 1);
-}
-
-/// A Schedule stored as `needs_upgrading` is `search_again`: its id is kept.
-#[tokio::test]
-async fn a_stored_needs_upgrading_row_is_search_again() {
-    let h = harness();
-    let id = ScheduleId::generate();
-    let body = format!(
-        r#"{{"id":"{id}","name":"needs_upgrading","on":false,"when":"3d","next_run_at":null}}"#
-    );
-    let stored = id.clone();
-    h.store
-        .call(move |c| {
-            c.execute(
-                "INSERT INTO schedule (id, name, body) VALUES (?1, 'needs_upgrading', ?2)",
-                rusqlite::params![stored.as_str(), body],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    h.schedules.start().await;
-    let search = h.schedule(ScheduleName::SearchAgain).await;
-    assert_eq!(search.id, id);
 }
 
 /// `metadata_refresh` is fixed: `schedule_set` refuses a change, and what it has is no change. It

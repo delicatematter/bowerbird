@@ -4,7 +4,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::DecidedBy;
-use crate::Word;
 use crate::config::ConfigChange;
 use crate::id::{
     ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TokenId,
@@ -38,8 +37,7 @@ text_enum! {
 /// A library file a placement replaced, as it was before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReplacedFile {
-    /// None: recorded by an older build, when a replaced file did not name its media path.
-    pub media_path_id: Option<MediaPathId>,
+    pub media_path_id: MediaPathId,
     pub path: LibraryPath,
     pub quality: Quality,
     pub bytes: u64,
@@ -48,7 +46,7 @@ pub struct ReplacedFile {
 /// The constant that decided a choice and how many releases were acceptable (BEHAVIORS 4.54).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ChosenWhy {
-    pub decided_by: Word<DecidedBy>,
+    pub decided_by: DecidedBy,
     /// Distinct names among the accepted, the chosen included.
     pub acceptable: usize,
 }
@@ -300,7 +298,7 @@ pub enum Event {
         bytes: u64,
         /// Files that stay on disk, each with why.
         kept: Vec<String>,
-        reason: Word<CleanupReason>,
+        reason: CleanupReason,
     },
     /// Bowerbird deleted the files of a season approved for cleanup, for room.
     #[serde(rename = "season.cleaned_up")]
@@ -312,7 +310,7 @@ pub enum Event {
         bytes: u64,
         /// Files that stay on disk, each with why.
         kept: Vec<String>,
-        reason: Word<CleanupReason>,
+        reason: CleanupReason,
     },
     /// Moved to another media path by Move to.
     #[serde(rename = "title.moved")]
@@ -401,8 +399,7 @@ pub enum Event {
         token: String,
         /// The email of the user it signs in as.
         user: String,
-        /// What it may do; absent when an older build logged it.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        /// What it may do.
         scopes: Vec<TokenScope>,
     },
     /// `token_remove` revoked a token.
@@ -678,7 +675,6 @@ pub enum Event {
         schedule: ScheduleName,
         by: String,
         enabled: bool,
-        #[serde(deserialize_with = "crate::schedule::read_when")]
         when: Span,
         /// RFC 3339, UTC; absent while off.
         next_run_at: Option<String>,
@@ -870,21 +866,5 @@ mod tests {
             want: want(),
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());
-    }
-
-    /// A replaced file stored by an older build has no `media_path_id`; its `path` keeps its bytes.
-    #[test]
-    fn an_older_replaced_file_decodes() {
-        let stored = serde_json::json!({
-            "path": "Dune (2021)/Dune.mkv",
-            "quality": Quality::default(),
-            "bytes": 7,
-        });
-        let file: ReplacedFile = serde_json::from_value(stored.clone()).unwrap();
-        assert_eq!(file.media_path_id, None);
-        assert_eq!(file.path, LibraryPath::new("Dune (2021)/Dune.mkv"));
-        let mut written = serde_json::json!(file);
-        written.as_object_mut().unwrap().remove("media_path_id");
-        assert_eq!(written, stored);
     }
 }

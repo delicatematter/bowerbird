@@ -180,7 +180,9 @@ impl Lib {
                     "films",
                     &file,
                     4,
-                    &format!(r#"{{"resolution":"{resolution}"}}"#),
+                    &format!(
+                        r#"{{"resolution":"{resolution}","three_d":false,"interlaced":false}}"#
+                    ),
                 )?;
                 Ok(())
             })
@@ -537,8 +539,7 @@ async fn a_search_of_many_titles_searches_each_once_and_only_for_a_person() {
 }
 
 /// A Profile change `title_set_profile` refuses, here for a Title with no Want and no file. The
-/// plan refuses it in the same words and counts no search. An older build planned no search
-/// and queued a Task that failed at its run. Asked for, it is answered refused, no Task is
+/// plan refuses it in the same words and counts no search. Asked for, it is answered refused, no Task is
 /// stored and no search starts (BEHAVIORS 8.39).
 #[tokio::test(start_paused = true)]
 async fn the_plan_and_the_queue_refuse_what_title_set_profile_refuses_in_its_words() {

@@ -175,7 +175,11 @@ async fn every_reader_compares_with_the_held_file_as_it_is_stored() {
         (
             "a name stating no quality, stored as 1080p: not `held_no_level`",
             two_levels(),
-            adopted(FILM, json!({"source": "web_dl", "resolution": "1080p"}), 8),
+            adopted(
+                FILM,
+                json!({"source": "web_dl", "resolution": "1080p", "three_d": false, "interlaced": false}),
+                8,
+            ),
             release_gb("Glass.Orchard.2019.2160p.WEB-DL-GRP", 20),
             "level_up",
             vec![],
@@ -187,7 +191,7 @@ async fn every_reader_compares_with_the_held_file_as_it_is_stored() {
             uhd(),
             adopted(
                 EPISODE,
-                json!({"source": "web_dl", "resolution": "2160p"}),
+                json!({"source": "web_dl", "resolution": "2160p", "three_d": false, "interlaced": false}),
                 13,
             ),
             release_gb("Copper.Kettle.S01E01.2160p.WEB-DL.HDR10.x265-GRP", 18),
@@ -201,7 +205,7 @@ async fn every_reader_compares_with_the_held_file_as_it_is_stored() {
             uhd(),
             adopted(
                 EPISODE,
-                json!({"source": "web_dl", "resolution": "2160p", "hdr": "dolby_vision_hdr10"}),
+                json!({"source": "web_dl", "resolution": "2160p", "three_d": false, "interlaced": false, "hdr": "dolby_vision_hdr10"}),
                 30,
             ),
             release_gb("Copper.Kettle.S01E01.2160p.BluRay.x265-GRP", 18),
@@ -277,7 +281,8 @@ async fn every_reader_compares_with_the_held_file_as_it_is_stored() {
 /// Hungarian: every reader holds it as Hungarian, and the original betters it.
 #[tokio::test]
 async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_reader() {
-    let quality = json!({"source": "web_dl", "resolution": "1080p"});
+    let quality =
+        json!({"source": "web_dl", "resolution": "1080p", "three_d": false, "interlaced": false});
     let held = Held {
         path: "Glass Orchard (2019)/Glass Orchard (2019) WEBDL-1080p.mkv",
         held_as: HeldAs::Adopted(quality, 8, Some("hu")),

@@ -249,7 +249,7 @@ Once the cause is gone, the next search takes the same release. The client answe
 ## Leaving the client
 
 ### A placed download follows its tracker's rule, read every round
-**Chose:** each round the seeding sweep asks config for the rule of the tracker behind each placed download (`Plugins::seeding_rules`). A tracker gone from config is unmanaged. A `seed_rule` an older build stored on a job is ignored. Seed time counts from placing. Ratios come from the round's list, and a download missing from it is no longer Bowerbird's.
+**Chose:** each round the seeding sweep asks config for the rule of the tracker behind each placed download (`Plugins::seeding_rules`). A tracker gone from config is unmanaged. Seed time counts from placing. Ratios come from the round's list, and a download missing from it is no longer Bowerbird's.
 **Over:** copying the rule onto each job when it places; global `downloads` settings.
 **Because:** a saved rule applies from the next round to every download of that tracker, old ones too, with no stored copy to edit. Counting from placing works with any client.
 **Revisit if:** a client reports its own seeding time and sites count from completion.

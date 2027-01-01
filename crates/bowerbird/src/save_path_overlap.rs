@@ -571,7 +571,10 @@ mod tests {
         (app.save_path_overlap.store)
             .call(|c| {
                 for (source, category) in [("radarr", "movies"), ("sonarr", "gone")] {
-                    let body = json!({"client": {"url": "http://q", "category": category}, "trackers": []});
+                    let client =
+                        json!({"kind": "qbittorrent", "url": "http://q", "category": category});
+                    let body =
+                        json!({"client": client, "trackers": [], "direct": [], "left_out": []});
                     let sql = "INSERT INTO import_offered (source, body) VALUES (?1, ?2)";
                     c.execute(sql, (source, body.to_string()))?;
                 }

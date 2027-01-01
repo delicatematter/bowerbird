@@ -116,13 +116,11 @@ pub struct Quality {
     #[serde(default)]
     pub audio: Option<Audio>,
     /// Full 3D, side-by-side or over-under.
-    #[serde(default)]
     pub three_d: bool,
     /// Its name says upscaled, as `UPSCALED`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub upscaled: bool,
     /// Named with an `i` height, as `1080i`. No level reads it.
-    #[serde(default)]
     pub interlaced: bool,
     /// Bytes per part: the film, or one episode of a pack (its size over the parts it
     /// holds). A name never gives it; `decide` takes it from the release and the library from
@@ -442,34 +440,5 @@ mod tests {
             serde_json::from_value::<ParsedRelease>(json).unwrap(),
             parsed
         );
-    }
-
-    /// The row is the kept-state fixture's, written by 9e687df6; the spellings are
-    /// every codec and audio main stored by an older build.
-    #[test]
-    fn a_stored_quality_from_before_reads() {
-        let row = r#"{"source":"web_dl","resolution":"2160p","modifier":null,"codec":"h265","hdr":"hdr10","audio":"eac3","size":18000000000}"#;
-        let quality: Quality = serde_json::from_str(row).unwrap();
-        assert_eq!(
-            (quality.codec, quality.audio, quality.size),
-            (Some(Codec::H265), Some(Audio::Eac3), Some(18_000_000_000))
-        );
-        let codecs = [
-            "xvid", "divx", "mpeg2", "vc1", "h264", "h265", "h266", "av1",
-        ];
-        let audio = [
-            "aac", "ac3", "eac3", "dts", "dts_hd", "dts_x", "truehd", "flac", "opus", "mp3",
-        ];
-        for (audio, codec) in audio.iter().zip(codecs.iter().cycle()) {
-            let row = row
-                .replace(r#""codec":"h265""#, &format!(r#""codec":"{codec}""#))
-                .replace(r#""audio":"eac3""#, &format!(r#""audio":"{audio}""#));
-            let quality: Quality = serde_json::from_str(&row).unwrap();
-            let written = serde_json::to_value(quality).unwrap();
-            assert_eq!(
-                (&written["codec"], &written["audio"]),
-                (&(*codec).into(), &(*audio).into())
-            );
-        }
     }
 }

@@ -432,7 +432,14 @@ impl World {
                 let part = want::film_part(c, &title.unwrap().0)?;
                 want::set_part_state(c, &part, PartState::Available)?;
                 let path = "Still Water (1998)/Still Water (1998).mkv";
-                hold(c, &part, media_path, path, 0, r#"{"resolution":"1080p"}"#)
+                hold(
+                    c,
+                    &part,
+                    media_path,
+                    path,
+                    0,
+                    r#"{"resolution":"1080p","three_d":false,"interlaced":false}"#,
+                )
             })
             .await
             .unwrap();
@@ -659,6 +666,9 @@ pub fn indexers(all: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Arc<Indexers> {
         .collect();
     Arc::new(move || all.clone())
 }
+
+/// The quality of a file whose name and headers say nothing.
+pub const NOT_READ: &str = r#"{"three_d": false, "interlaced": false}"#;
 
 /// A live media file of `part_id`, as a placement records one, on disk; `quality` is its JSON.
 pub fn hold(

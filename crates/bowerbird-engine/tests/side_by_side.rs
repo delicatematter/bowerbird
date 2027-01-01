@@ -30,7 +30,8 @@ const BIRCH: &str = "Birch.Lane.2019.1080p.WEB-DL-GRP";
 const CEDAR: &str = "Cedar.Point.2019.1080p.WEB-DL-GRP";
 
 const HELD_BYTES: u64 = 10_000_000_000;
-const HD: &str = r#"{"source":null,"resolution":"1080p","modifier":null}"#;
+const HD: &str =
+    r#"{"source":null,"resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#;
 
 /// Two Trackers with a Feed: `slow` has Amber Field and Cedar Point, `quick` has Birch Lane.
 struct Lib {

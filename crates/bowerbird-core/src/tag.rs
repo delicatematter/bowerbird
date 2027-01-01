@@ -46,8 +46,8 @@ impl Hash for Tag {
 }
 
 impl Tag {
-    /// The most characters a Tag a person adds may hold. Not checked on read: a longer one
-    /// stored before the limit, or brought by an Import, still reads.
+    /// The most characters a Tag a person adds may hold. Not checked on read: an Import
+    /// brings longer ones.
     pub const MAX_CHARS: usize = 40;
 
     /// Lowercases and joins the words with `-`; `None` when nothing is left.
@@ -124,10 +124,6 @@ impl<'de> Deserialize<'de> for Tag {
 text_enum! {
     /// Where a title's tag comes from. An automation changes none of a person's.
     pub enum TagOrigin ("tag origin") {
-        /// An older build gave it.
-        Classifier = "classifier",
-        /// An older build gave it.
-        Rule = "rule",
         /// An Automation added it.
         Automation = "automation",
         /// A person or agent added it.

@@ -111,7 +111,7 @@ async fn unlocking_under_a_spent_quota_owes_nothing_for_a_missing_film_and_keeps
                 "films",
                 "Heat.mkv",
                 4,
-                r#"{"resolution":"720p"}"#,
+                r#"{"resolution":"720p","three_d":false,"interlaced":false}"#,
             )?;
             want::set_picked(c, &[part_id], true)
         })

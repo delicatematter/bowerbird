@@ -337,7 +337,7 @@ impl Harness {
                     [],
                 )?;
                 let part: PartId = c.query_row("SELECT id FROM part", [], |r| r.get(0))?;
-                let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
+                let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null,"three_d":false,"interlaced":false}"#;
                 common::hold(c, &part, "films", path, 4, quality)
             })
             .await
@@ -1168,51 +1168,6 @@ async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
     assert_eq!(h.lookups(&[0, 1]).await, [0, 1], "looked up after");
     let listed = h.parts(&want.title.id).await;
     assert_eq!(listed.last(), Some(&(3, 2, PartState::Skipped)), "new");
-}
-
-/// A followed show an older store left held with no Want gets its one Want at the
-/// first start, and the episode a refresh finds later joins it and is fetched.
-#[tokio::test(start_paused = true)]
-async fn the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it() {
-    let two = [(1, 1, AIRED), (2, 1, AIRED)];
-    let running = ShowStatus::Continuing;
-    let (mut h, want) = night_ferry(&[(1, 1), (2, 1)], running, &two[..1], true).await;
-    h.place_all().await;
-    // As an older store left it: the Want deleted once fulfilled, `follow` on the Title.
-    let title_id = want.title.id.clone();
-    let want = h
-        .store
-        .call(move |c| {
-            c.execute("DELETE FROM want WHERE title_id = ?1", [&title_id])?;
-            c.execute(
-                "UPDATE title SET body = json_set(body, '$.follow', json('true')) WHERE id = ?1",
-                [&title_id],
-            )?;
-            let transaction = c.transaction()?;
-            let started = bowerbird_wants::first_start(&transaction)?;
-            transaction.commit()?;
-            assert_eq!(started.made, 1);
-            Ok(want::of_title(c, &title_id)?.unwrap())
-        })
-        .await
-        .unwrap();
-    assert_eq!(want.state, WantState::MayReturn, "first start");
-    assert!(want.scope.future, "first start");
-
-    h.answers(source(NIGHT_FERRY, Some(running), &two));
-    h.refresh().await;
-    h.place_all().await;
-    assert_eq!(
-        h.parts(&want.title.id).await,
-        [(1, 1, PartState::Available), (2, 1, PartState::Available)],
-        "refreshed"
-    );
-    let again = h.want(&want.id).await;
-    assert_eq!(
-        (again.id, again.state),
-        (want.id, WantState::MayReturn),
-        "refreshed"
-    );
 }
 
 /// An ended show with S02E05 missing. One answer with no episodes is a failed refresh: nothing

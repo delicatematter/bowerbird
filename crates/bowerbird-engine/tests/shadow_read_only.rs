@@ -167,7 +167,7 @@ async fn in_shadow_only_a_removal_that_deletes_files_is_refused() {
         .matched_film("Paper Lanterns", 2025, "hd", PartState::Available, None)
         .await;
     h.store
-        .call(move |c| common::hold(c, &part, "films", HELD, 5, "{}"))
+        .call(move |c| common::hold(c, &part, "films", HELD, 5, common::NOT_READ))
         .await
         .unwrap();
     let (empty, _) = h

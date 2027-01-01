@@ -16,10 +16,8 @@ use serde::{Deserialize, Serialize};
 pub struct WatchData {
     /// RFC 3339, UTC: the latest play by any user; null when it was marked played with no
     /// play.
-    #[serde(default)]
     pub at: Option<String>,
     /// Its held parts played: 1 for a watched film; for a show, of its `parts_available`.
-    #[serde(default)]
     pub parts: u32,
 }
 
@@ -31,10 +29,8 @@ struct StoredWatch {
     /// A player lists it and nobody played any of it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     never_played: bool,
-    /// Those with a held episode a player lists; none for a film. `None` in a row an older build
-    /// wrote, which had only what was played: its play facts are not known.
-    #[serde(default)]
-    seasons: Option<Vec<SeasonPlays>>,
+    /// Those with a held episode a player lists; none for a film.
+    seasons: Vec<SeasonPlays>,
 }
 
 /// The plays of one season's held episodes.
@@ -45,7 +41,6 @@ pub struct SeasonPlays {
     /// Held episodes played.
     pub played: u32,
     /// As [`WatchData::at`].
-    #[serde(default)]
     pub at: Option<String>,
 }
 
@@ -181,7 +176,7 @@ pub fn store(connection: &mut Connection, history: &WatchHistory) -> Result<Stor
                 },
             },
             never_played: !played,
-            seasons: Some(seasons),
+            seasons,
         };
         rows.insert((*title_id).clone(), row);
     }
@@ -306,11 +301,9 @@ pub fn of_titles(
 pub fn listed(connection: &Connection, title_id: &TitleId) -> Result<Option<Listed>, StoreError> {
     let row: Option<StoredWatch> =
         record::get(connection, "watched", "title_id", title_id.as_str())?;
-    Ok(row.and_then(|row| {
-        Some(Listed {
-            played: !row.never_played,
-            at: row.data.at,
-            seasons: row.seasons?,
-        })
+    Ok(row.map(|row| Listed {
+        played: !row.never_played,
+        at: row.data.at,
+        seasons: row.seasons,
     }))
 }

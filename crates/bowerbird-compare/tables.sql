@@ -38,12 +38,6 @@ CREATE TABLE IF NOT EXISTS compare_cutoff_read (
     read_at TEXT NOT NULL
 ) STRICT;
 
--- No longer read or written: `compare_from` replaced it. Kept so a store that holds it opens.
-CREATE TABLE IF NOT EXISTS compare_began (
-    source TEXT PRIMARY KEY,
-    began_at TEXT NOT NULL
-) STRICT;
-
 -- From when each source's grabs are compared, set once: its import was in and a Feed was read. A
 -- grab before it is no row and is never searched for.
 CREATE TABLE IF NOT EXISTS compare_from (
@@ -95,12 +89,10 @@ CREATE TABLE IF NOT EXISTS import_found (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- Every film or show a source held at its last whole read, by its TMDB or TVDB id. Only older
--- builds filled `path`.
+-- Every film or show a source held at its last whole read, by its TMDB or TVDB id.
 CREATE TABLE IF NOT EXISTS import_title (
     source TEXT NOT NULL,
     external_id INTEGER NOT NULL,
-    path TEXT,
     PRIMARY KEY (source, external_id)
 ) STRICT;
 

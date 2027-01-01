@@ -52,9 +52,9 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 **Revisit if:** a want needs more of its past scopes than the last one.
 
 ### A want records that its scope came from what its title held
-**Chose:** a `held_scope` flag on the stored want, set by `ask_held_in` (BEHAVIORS 2.11, Adopted profile) and first start, and cleared by a scope set whole.
+**Chose:** a `held_scope` flag on the stored want, set by `ask_held_in` (BEHAVIORS 2.11, Adopted profile), and cleared by a scope set whole.
 **Over:** reading who set the scope from the event log.
-**Because:** the event log is pruned. A want stored by an older build lacks the flag and reads as a person's scope, so BEHAVIORS 4.4 holds as it was for those wants.
+**Because:** the event log is pruned.
 
 ### A want records that files found on disk made it
 **Chose:** a `from_disk` flag, set by `library_adopt` and cleared by any other change of the scope. Another folder of the show then adds its seasons (`widen_from_disk`).
@@ -64,7 +64,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ### A season wanted in part is kept by its parts' states
 **Chose:** `change_seasons` names the parts of the seasons it does not change that are not `skipped`, and `apply_scope` leaves them.
 **Over:** storing single episodes in the scope.
-**Because:** a want is asked for by whole seasons, and which episodes joined by `future` is already in their states. The cost: a held episode an older build's scan put under the want counts as wanted too.
+**Because:** a want is asked for by whole seasons, and which episodes joined by `future` is already in their states.
 
 ## The state word
 
@@ -89,7 +89,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ### Matched is read, not stored: a title with no id is never matched
 **Chose:** every read of a match (`Want::matched`, `matched_want!`, `matched_title!`) also asks for an id. A stored `matched_at` or `metadata_at` on a title with none is left as written and not trusted.
 **Over:** a sweep at start that clears `matched_at` on those wants.
-**Because:** older builds left that shape, and so does a match whose ids stay with a title it is kept apart from. Reading the id needs no rewrite of stored records. Such a want may keep parts from that match, so the search reads (`missing`, `available`, `available_done`) ask for the match themselves.
+**Because:** a match whose ids stay with a title it is kept apart from leaves that shape. Such a want may keep parts from that match, so the search reads (`missing`, `available`, `available_done`) ask for the match themselves.
 **Revisit if:** a new read of `matched_at` skips the macros, or a fourth id source arrives: `has_id!` and `ExternalIds::is_empty` list the sources apart and must change together.
 
 ### Best seen is read from the last search, not kept
@@ -121,7 +121,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ### The name, year and added sorts use no index
 **Chose:** `title_list` sorts by name and by `year` on `json_extract`, and by `added` on the newest arrival of the title's live files, which `media_file_live_arrived` holds ([store.md](store.md)). A file's row keeps its arrival as `arrived_at`: its time on disk, or the date Radarr or Sonarr gives. A file placed or put in another's place takes over that one's.
 **Over:** the title's first media file id, which was the order the files were recorded in, so an import's order decided it; the file's time on disk alone, which some setups change to the film's release date; an expression index for the year.
-**Because:** a person reads Recently added as what came in last. `added_at` stays when Bowerbird recorded the file, which Compare and seeding read. An upgrade brings nothing new, so it does not put a title first. The cost: an upgrade an older version made counts from the upgrade.
+**Because:** a person reads Recently added as what came in last. `added_at` stays when Bowerbird recorded the file, which Compare and seeding read. An upgrade brings nothing new, so it does not put a title first.
 **Revisit if:** a first page passes 50 ms.
 
 ### The size sort reads a liveness index
@@ -205,7 +205,7 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 ### A part's latest job loses its judged releases
 **Chose:** past `pruning.keep_jobs`, a job kept as a part's latest loses its `rule chain` step per release and tracker. The other steps stay.
 **Over:** keeping them, about 50 MB a year at 5,000 titles that no age ever pruned; deleting the job.
-**Because:** once a job ended, only the job story's Seen table and `compare_list` read those steps. The choose step still names the release taken and counts those judged. `missed` reads that step, `release_explain` judges the releases it is given, and `refusal::back_to_work` reads a stopped job, which stays whole. At 50,000 jobs of 17 steps and 200,000 events, the first run took 6.7 s and a day's run after it 150 ms.
+**Because:** once a job ended, only the job story's Seen table and `compare_list` read those steps. The choose step still names the release taken and counts those judged. `missed` reads that step, and `release_explain` judges the releases it is given. At 50,000 jobs of 17 steps and 200,000 events, the first run took 6.7 s and a day's run after it 150 ms.
 **Revisit if:** something needs an old job's judgments.
 
 ### Retention logs one event a day at most
@@ -227,17 +227,3 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 **Over:** a reader exported by the engine or by this crate.
 **Because:** it reads each table once for all rows. The one engine reader it calls is `looks_for_better`, for the held-file rule it must not repeat ([compare.md](compare.md)).
 **Revisit if:** those fields change shape.
-
-## Older stores
-
-### Removed kinds are rewritten in SQL at open
-**Chose:** each open turns a title of the removed kind `daily_show` or `anime` into `show` with the tag `daily` or `anime` as `added` (over `removed` too), and the same kinds in `match_attempt`'s candidates into `show`.
-**Over:** an alias on `Kind`.
-**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias would also let every input take the old words again. The tag is `added` because no shipped automation gives it from the kind.
-**Revisit if:** no kept store can still hold the removed kinds.
-
-### An older store's titles get their one want at open
-**Chose:** each open runs `first_start` in the same transaction as the kind rewrite. The removed `follow` key on a title body marks what it has yet to handle; the rules are in `first_start`. It logs `title.requested`, and `fulfill` may log `title.completed` or `title.reopened`, but it publishes nothing: nothing listens yet.
-**Over:** a call from the binary after config loads; a marker row saying the pass ran.
-**Because:** no rule needs a profile from config, and running at open means nothing can write a title first and drop the key. A title with a profile, no held file and no `follow` gets a canceled want, not a missing one, so nothing is downloaded that nobody asked for again.
-**Revisit if:** no kept store can still hold `follow`.

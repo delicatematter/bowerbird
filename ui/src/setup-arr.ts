@@ -277,8 +277,8 @@ export function broughtIn({ found, films, shows }: { found: number; films: numbe
 }
 
 /** How far a Media path's scan is; `live` is newer than its own numbers. `value` is absent until it starts, and 0 with no total known. */
-export function scanShown(path: Scan & Pick<MediaPathStatus, "progress" | "held">, live?: ScanProgress): Partial<Far> & Pick<Far, "label"> {
-  if (scanSucceeded(path)) return { value: 1, total: 1, label: `${SCANNED_LABEL} · ${wholeCountOf(path.last_scan?.files ?? path.held.files, "file")}` };
+export function scanShown(path: Scan & Pick<MediaPathStatus, "progress">, live?: ScanProgress): Partial<Far> & Pick<Far, "label"> {
+  if (path.last_scan && scanSucceeded(path)) return { value: 1, total: 1, label: `${SCANNED_LABEL} · ${wholeCountOf(path.last_scan.files, "file")}` };
   if (!path.scanning) return { label: "Queued" };
   const { files, done } = live ?? path.progress ?? { files: 0 };
   if (done === undefined || done === null) return { value: 0, total: 1, label: files > 0 ? `${wholeCountOf(files, "file")} so far` : "Scanning" };

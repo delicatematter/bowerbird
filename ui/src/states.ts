@@ -67,6 +67,4 @@ export const STATES: Record<State, Said> = {
   fetch: WANT.downloading,
   process: WANT.processing,
   place: WANT.processing,
-  /** Move to: files on disk change their Media path. */
-  move: { word: "Moving" },
 };

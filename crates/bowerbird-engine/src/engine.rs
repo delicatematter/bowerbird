@@ -212,8 +212,6 @@ pub(crate) struct Inner {
     /// A client chosen before that did not answer, and when: not asked again for each Download
     /// left in it.
     pub(crate) former_silent: Mutex<Option<(DownloadClientKind, Option<String>, TokioInstant)>>,
-    /// Whether the first round has put back to work the Parts `refusal::back_to_work` finds.
-    put_back: AtomicBool,
     /// The round's list, which answers fine, must not close this Warning while a Job
     /// still waits to add.
     adds_turned_down: Mutex<Option<AddsTurnedDown>>,
@@ -848,7 +846,6 @@ impl Engine {
                 stuck: Mutex::default(),
                 given_up: Mutex::default(),
                 former_silent: Mutex::default(),
-                put_back: AtomicBool::new(false),
                 adds_turned_down: Mutex::default(),
                 folder_refused: Mutex::default(),
                 left_folders: Mutex::default(),
@@ -1710,7 +1707,7 @@ impl Engine {
     }
 
     /// Scans every Media path in this call, not as Tasks, and makes a Title with no Want of what
-    /// it finds, as a Library from an older build has: for tests, which run no Task worker. One
+    /// it finds: for tests, which run no Task worker. One
     /// refusing Media path is logged by the scan and does not stop the others. `None`
     /// while the Library has no Media path.
     #[cfg(feature = "testing")]
@@ -1901,19 +1898,6 @@ impl Engine {
 
     /// With `in_line`, a Job's file work is awaited where it starts.
     async fn round(&self, now: i64, in_line: bool) -> Result<(), StoreError> {
-        if !self.inner.put_back.load(Ordering::Relaxed) {
-            match self.inner.store.call(refusal::back_to_work).await {
-                Ok(back) => {
-                    self.inner.put_back.store(true, Ordering::Relaxed);
-                    if back > 0 {
-                        tracing::info!(parts = back, "Parts that needed help back to work");
-                    }
-                }
-                Err(error) => {
-                    tracing::error!(%error, "putting parts that needed help back to work")
-                }
-            }
-        }
         if let Err(error) = self
             .inner
             .store
@@ -4830,7 +4814,7 @@ impl Engine {
                     );
                     Choice::Chosen {
                         why: ChosenWhy {
-                            decided_by: decided_by.into(),
+                            decided_by,
                             acceptable,
                         },
                         alternatives: alternatives(&others, Some(&judged[best].release)),
@@ -4847,8 +4831,8 @@ impl Engine {
                             levels: profile.level_count(),
                             on_target: fit.on_target,
                             largest: profile.takes_largest(fit.level),
-                            decided_by: decided_by.into(),
-                            score: Some(judged[best].score.clone()),
+                            decided_by,
+                            score: judged[best].score.clone(),
                             next_score,
                         },
                     }
@@ -5817,8 +5801,7 @@ impl Engine {
                 && stored.reason == chosen.reason
                 && stored.detail.as_ref() == chosen.detail.as_deref()
         });
-        // Checked even when the step reads the same: a narrower step stored by an older build
-        // left the Job's Parts as they were.
+        // Checked even when the step reads the same.
         let kept: Vec<PartId> = (job.part_ids.iter())
             .filter(|id| {
                 takes.contains(id)
@@ -7446,7 +7429,7 @@ impl Engine {
                 (inputs.refused.entry(part_id.clone()).or_default()).push(Refused {
                     release_name: ruled_out.name.clone(),
                     reason: "ruled out".into(),
-                    cause: None,
+                    cause: RefusalCause::RuledOut,
                     blocked: false,
                     unsure: false,
                     link_of: None,
@@ -7751,7 +7734,7 @@ impl Engine {
                     Err(_) => false,
                 },
                 Stage::Process | Stage::Place => true,
-                Stage::Search | Stage::Decide | Stage::Move => false,
+                Stage::Search | Stage::Decide => false,
             };
             match self.let_go(&job.id, id, release, complete, job.stage).await {
                 Ok(let_go) => {
@@ -12456,7 +12439,7 @@ pub(crate) fn held_on_disk(
 struct Unwanted {
     /// [`want::is_canceled`].
     canceled: bool,
-    /// [`want::is_not_matched`]: a Job an older build started on such a Title ends here.
+    /// [`want::is_not_matched`].
     not_matched: bool,
 }
 

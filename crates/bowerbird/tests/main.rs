@@ -7,7 +7,6 @@ mod engine_jellyfin;
 mod engine_watched;
 mod event_list;
 mod jellyfin_sink;
-mod kept_state;
 mod metrics;
 mod one_instance;
 mod plex;

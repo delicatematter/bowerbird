@@ -27,9 +27,6 @@ pub fn works(
 ) -> impl Fn(ScheduleName) -> Work {
     move |name| match name {
         ScheduleName::NewReleases => new_releases(engine.clone()),
-        ScheduleName::MissingSearch | ScheduleName::TitleRefresh | ScheduleName::Certificate => {
-            work(|_: Run| async { Err("no longer a schedule".to_owned()) })
-        }
         ScheduleName::SearchAgain => search_again(engine.clone()),
         ScheduleName::StuckDownloads => stuck_downloads(engine.clone()),
         ScheduleName::LibraryScan => library_scan(engine.clone()),

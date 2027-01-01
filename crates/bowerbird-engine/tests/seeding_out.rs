@@ -626,7 +626,8 @@ async fn an_unplaced_download_goes_by_its_rule_once_its_film_has_another_file_or
     ] {
         let (rig, want_id, start) = unplaced(at_once()).await;
         let part_id = part(&rig, &want_id).await.id;
-        let quality = r#"{"source":"web_dl","resolution":"720p"}"#;
+        let quality =
+            r#"{"source":"web_dl","resolution":"720p","three_d":false,"interlaced":false}"#;
         let hold = move |c: &mut rusqlite::Connection| {
             common::hold(c, &part_id, "films", "Heron (2020)/h.mkv", 8, quality)?;
             want::set_part_state(c, &part_id, PartState::Available)?;

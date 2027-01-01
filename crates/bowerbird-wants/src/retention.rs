@@ -2,7 +2,6 @@
 //! never held long, and the rows of ended Sessions and Tokens. Reads the engine's, events' and auth's
 //! tables (`job`, `refusal`, `sink_cursor`, `credential`, `feedback`): the binary always creates them.
 
-use bowerbird_core::title::METADATA_UNREFRESHED_LIMIT;
 use bowerbird_core::{Event, EventBus, Span};
 use bowerbird_settings::Live;
 use rusqlite::Connection;
@@ -253,31 +252,18 @@ impl Retention {
             self.store.call(move |c| forget_feedback(c, before)).await?;
             pruned.held_by = self.store.call(move |c| holding_sinks(c, before)).await?;
         }
-        // After the prune, so no Event is rewritten only to be deleted.
         self.forget_described(now).await?;
         Ok(pruned)
     }
 
     /// TMDB's terms cap how long its text is kept, whatever `pruning.keep_activity` says.
     async fn forget_described(&self, now: i64) -> Result<(), StoreError> {
-        let before = now.saturating_sub(METADATA_UNREFRESHED_LIMIT);
         let titles = self
             .store
             .call(move |c| want::forget_described(c, now))
             .await?;
-        let mut events = 0;
-        let mut seq = 0;
-        loop {
-            let forgot = self
-                .store
-                .call(move |c| event_log::forget_described_before(c, before, seq, BATCH))
-                .await?;
-            events += forgot.rewritten;
-            let Some(last) = forgot.next_seq else { break };
-            seq = last;
-        }
-        if titles + events > 0 {
-            tracing::info!(titles, events, "Described text kept too long dropped");
+        if titles > 0 {
+            tracing::info!(titles, "Described text kept too long dropped");
         }
         Ok(())
     }
@@ -310,6 +296,7 @@ mod tests {
     use bowerbird_core::plugin::{
         EpisodeOrder, EpisodeOrderName, PartMetadata, ShowStatus, TitleFacts, TitleMetadata,
     };
+    use bowerbird_core::title::METADATA_UNREFRESHED_LIMIT;
     use bowerbird_core::{ExternalIds, Kind, Scope, date};
     use bowerbird_settings::testing::{save, started};
     use serde_json::json;
@@ -783,88 +770,6 @@ mod tests {
             .unwrap();
         let names: Vec<_> = left.into_iter().map(|reject| reject.name).collect();
         assert_eq!(names, ["Recent"]);
-    }
-
-    /// An Event as an older build logged it, `title` whole, at `at`.
-    fn logged_whole(c: &Connection, title: &bowerbird_core::Title, at: i64) -> String {
-        let event = Event::TitleMatchUpdated {
-            by: None,
-            title: title.clone(),
-            change: "matched".into(),
-        };
-        let id = bowerbird_core::id::EventId::generate();
-        c.execute(
-            "INSERT INTO event (id, seq, happened_at, name, payload)
-             VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), ?2, 'title.match_updated', ?3)",
-            (
-                &id,
-                date::timestamp(at),
-                serde_json::to_string(&event).unwrap(),
-            ),
-        )
-        .unwrap();
-        id.to_string()
-    }
-
-    #[tokio::test]
-    async fn an_event_older_than_five_months_loses_its_titles_source_text_and_keeps_its_place() {
-        let dir = tempfile::tempdir().unwrap();
-        let forever = PruningSettings {
-            keep_activity: Span::ZERO,
-            keep_jobs: Span::ZERO,
-        };
-        let (_settings, _saved, live) = started(&forever);
-        let retention = Retention::new(store(&dir), EventBus::default(), live);
-        let now = date::now_seconds();
-        let whole = bowerbird_core::Title {
-            id: bowerbird_core::id::TitleId::generate(),
-            kind: bowerbird_core::Kind::Film,
-            name: "Dune".into(),
-            year: Some(2021),
-            ids: bowerbird_core::ExternalIds::default(),
-            poster: Some("https://image.example/p.jpg".into()),
-            aliases: vec!["Other Name".into()],
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: Some("Science Fiction".into()),
-            rating: None,
-            original_language: None,
-            premiere_year: None,
-            language_names: Vec::new(),
-        };
-        let at = move |days: i64| now - days * DAY;
-        let rows = |c: &Connection| {
-            ids(
-                c,
-                "SELECT id || ' ' || seq || ' ' || happened_at || ' '
-                     || coalesce(json_extract(payload, '$.title.poster'), '-')
-                     || ' ' || json_extract(payload, '$.title.name') FROM event ORDER BY seq",
-            )
-        };
-        let (before, old, recent) = {
-            let whole = whole.clone();
-            retention
-                .store
-                .call(move |c| {
-                    let old = logged_whole(c, &whole, at(151));
-                    let recent = logged_whole(c, &whole, at(149));
-                    Ok((rows(c), old, recent))
-                })
-                .await
-                .unwrap()
-        };
-        retention.prune(now).await.unwrap();
-        let after = retention.store.call(move |c| Ok(rows(c))).await.unwrap();
-        let poster = "https://image.example/p.jpg";
-        assert_eq!(after[0], before[0].replace(poster, "-"), "{old}");
-        assert!(before[0].contains(poster));
-        assert_eq!(after[1], before[1], "{recent} is younger than five months");
     }
 
     /// A `kind` with every Described field set, a tmdb id and, for a show, a DVD order.

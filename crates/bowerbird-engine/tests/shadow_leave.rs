@@ -19,8 +19,8 @@ use common::{DAY, GB, Rig, World, now, release_gb};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-const HD: &str = r#"{"source":"web_dl","resolution":"1080p"}"#;
-const SMALL: &str = r#"{"source":"web_dl","resolution":"720p"}"#;
+const HD: &str = r#"{"source":"web_dl","resolution":"1080p","three_d":false,"interlaced":false}"#;
+const SMALL: &str = r#"{"source":"web_dl","resolution":"720p","three_d":false,"interlaced":false}"#;
 
 struct Library {
     rig: Rig,

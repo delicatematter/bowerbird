@@ -130,7 +130,7 @@ If one moved, nothing is written and the job runs again from the top. A feed pol
 ### A search that takes nothing stays `failed`; its outcome is read from its last step
 **Chose:** the job state stays `failed`. `want::ended_outcome` reads the newest step. A `choose` miss reads `nothing_found` or `none_fit` once a tracker answered. Anything else reads `failed`. `job_list`, `job_get`, the want's last attempt and the metric all ask it.
 **Over:** a `nothing_found` job state.
-**Because:** folding, pacing and the canceled reading all key on `failed`, and a new state would touch each of them. The step already holds the facts, so older stored jobs read right too.
+**Because:** folding, pacing and the canceled reading all key on `failed`, and a new state would touch each of them. The step already holds the facts.
 **Revisit if:** something other than a page needs to filter jobs by outcome in SQL.
 
 ### Why a want took nothing is read from its job's steps

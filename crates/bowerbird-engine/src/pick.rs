@@ -1361,7 +1361,7 @@ impl Engine {
             let why = best.map(|best| {
                 let (decided_by, acceptable, _) = decide::decided(&judged, best);
                 ChosenWhy {
-                    decided_by: decided_by.into(),
+                    decided_by,
                     acceptable,
                 }
             });

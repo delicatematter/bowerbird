@@ -399,10 +399,8 @@ pub struct LastScan {
     pub known: u32,
     pub unmatched: u32,
     pub gone: u32,
-    /// The films' and episodes' files it saw, however deep they lie, taken in or not. Absent
-    /// from a scan of an older version.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub files: Option<u32>,
+    /// The films' and episodes' files it saw, however deep they lie, taken in or not.
+    pub files: u32,
     /// How long the scan took.
     pub seconds: f64,
 }

@@ -164,13 +164,12 @@ Otherwise the largest is the film and the rest are `extra_video`. Each scan spli
 - they were never read;
 - the file's modified time changed (a new size makes it a new file);
 - another header reader read them (`headers_read`);
-- the last read failed, which is tried once at every later scan;
-- the stored read has no `color_stated`, because an older version made it.
+- the last read failed, which is tried once at every later scan.
 
 It reads every such file, with no pace and no cap, and records each read as it is made.
 **Over:** reading each file once and never again; a cap of 500 a scan; a read after every update; a version number kept by hand, which a fix can forget; a pace of 100 reads a second; a limit on retries.
-**Because:** a file that did not change has nothing new to say to the same reader, and a changed reader is how a fix reaches files already held. A Matroska or MP4 read is one open and 0.5 to 13 KB. `version` holds `READER`, a hash `build.rs` makes of the source that reads and records headers. So a changed comment there costs one more read of each file, and a fix elsewhere, as in `Hdr`, reaches held files only once that source changes too. `color_stated` is optional: read as false when missing, it would leave an older SDR read not known for good, and Prefer HDR would replace the file.
-**Revisit if:** the reads after an update are seen to stall playback on a spinning disk, or another fact of a read is stored; an optional field reads old files once for it.
+**Because:** a file that did not change has nothing new to say to the same reader, and a changed reader is how a fix reaches files already held. A Matroska or MP4 read is one open and 0.5 to 13 KB. `version` holds `READER`, a hash `build.rs` makes of the source that reads and records headers. So a changed comment there costs one more read of each file, and a fix elsewhere, as in `Hdr`, reaches held files only once that source changes too.
+**Revisit if:** the reads after an update are seen to stall playback on a spinning disk.
 
 ### A held file's HDR: headers over the name
 **Chose:** the HDR a file's headers state replaces the name's. HDR10+ in the name stays on a PQ picture, since only frames carry it. A file Bowerbird placed keeps its release's HDR, already checked at `place`, and its name carries it.
@@ -208,7 +207,6 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 - Held means a live row, in any media path, that this scan did not find missing. So a copy kept in another root, like a 4K library beside an HD one, is listed too.
 - A multi-episode file is recorded only for its episodes that hold nothing. An episode whose own file went takes its multi-episode file, unless Radarr or Sonarr said the file is not that episode's.
 - `library_adopt` judges a file a person names by hand the same way, so a name that gives no year or episode is no way around it.
-- A by-hand second row an older build recorded goes back on the list at the next scan. No upgrade deletes it ([file-safety.md](file-safety.md#placing-and-replacing)).
 - A gone file that comes back stays gone for a part that took another file, and is listed.
 - A hard link of a held file, by device and inode, is that file and is not listed. A scan stats only the files not held yet and the held ones of their sizes.
 - A show folder named as a release tells which show it copies only when every episode of the file is held. Otherwise its episodes wait under the folder's name: a release's name is no proof of the show.

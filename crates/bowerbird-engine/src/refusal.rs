@@ -5,13 +5,11 @@ use std::collections::HashMap;
 use bowerbird_core::id::{IndexerId, JobId, PartId, RefusalId, ReleaseId, TitleId};
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::{Event, FileComparison, LoggedEvent, PartState, RefusalCause, Release, date};
+use bowerbird_core::{Event, FileComparison, LoggedEvent, RefusalCause, Release, date};
 use bowerbird_wants::want;
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::job;
 
 // Decide matches it by name, not `release_id`: every Indexer that lists the same upload
 // names it alike. One with `link` is its Tracker's alone.
@@ -26,9 +24,7 @@ pub struct Refusal {
     /// The download's id in the client, a torrent's info hash; absent when it never got one.
     pub client_download_id: Option<ClientDownloadId>,
     pub reason: String,
-    /// Absent when an older build stored it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cause: Option<RefusalCause>,
+    pub cause: RefusalCause,
     /// RFC 3339, UTC.
     pub refused_at: String,
     /// Blocked: who canceled its download, or picked another over it; `bowerbird` when stuck. Best skips it
@@ -99,7 +95,7 @@ pub(crate) struct NewRefusal {
 pub(crate) struct Refused {
     pub release_name: String,
     pub reason: String,
-    pub cause: Option<RefusalCause>,
+    pub cause: RefusalCause,
     /// Its Download was canceled, stuck, or picked over: a pick may still take it.
     pub blocked: bool,
     /// Its file list is Unsure: a pick may still take it.
@@ -115,7 +111,7 @@ impl Refused {
     }
 
     pub fn overruled_by_pick(&self) -> bool {
-        self.blocked || self.unsure || self.cause.is_some_and(RefusalCause::overruled_by_pick)
+        self.blocked || self.unsure || self.cause.overruled_by_pick()
     }
 }
 
@@ -133,7 +129,7 @@ pub(crate) fn record(
             release_name: refusal.release_name.clone(),
             client_download_id: refusal.client_download_id.clone(),
             reason: refusal.reason.clone(),
-            cause: Some(refusal.cause),
+            cause: refusal.cause,
             refused_at: date::timestamp(date::now_seconds()),
             blocked_by: refusal.blocked_by.clone(),
             unsure: refusal.unsure,
@@ -239,23 +235,6 @@ fn list_all(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refusal>, S
     Ok(refusals)
 }
 
-/// Puts back to work every Part an earlier build left `needs_help`, a state no longer there:
-/// a query reads the stored word. Answers how many.
-pub(crate) fn back_to_work(connection: &mut Connection) -> Result<usize, StoreError> {
-    let transaction = connection.transaction()?;
-    let left: Vec<PartId> = {
-        let mut statement = transaction
-            .prepare("SELECT id FROM part WHERE json_extract(body, '$.state') = 'needs_help'")?;
-        let rows = statement.query_map([], |row| row.get(0))?;
-        rows.collect::<Result<_, rusqlite::Error>>()?
-    };
-    for part_id in &left {
-        job::settle(&transaction, part_id, PartState::Missing)?;
-    }
-    transaction.commit()?;
-    Ok(left.len())
-}
-
 /// Deletes the Title's Refusals named, or with none all of them, and what is kept of the same
 /// links' earlier failures. Answers how many, and a
 /// `title.refusal_cleared` for each Part that lost one, to publish after commit.
@@ -306,22 +285,6 @@ pub(crate) fn clear(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A Refusal stored by an older build has no `blocked_by`, no `cause` and no `link`, and one not Unsure
-    /// omits `unsure`: refused on every Tracker, neither blocked nor Unsure.
-    #[test]
-    fn a_refusal_without_blocked_by_reads_as_not_blocked() {
-        let body = r#"{"id": "refusal_0VdmV2s9Qk3RtYbZa", "part_id": "part_0VdmV2s9Qk3RtYbZa",
-            "job_id": "job_0VdmV2s9Qk3RtYbZa", "release_id": "release_0VdmV2s9Qk3RtYbZa",
-            "release_name": "Dune.2021.1080p-GRP", "client_download_id": null,
-            "reason": "the download stalled", "refused_at": "2026-12-14T10:00:00Z"}"#;
-        let refusal: Refusal =
-            record::decode("refusal", "refusal_0VdmV2s9Qk3RtYbZa", body).expect("decodes");
-        assert_eq!(refusal.blocked_by, None);
-        assert!(!refusal.unsure);
-        assert_eq!(refusal.link, None);
-        assert_eq!(refusal.cause, None);
-    }
 
     /// A season pack canceled while it brought E01 stays blocked when E02 is missing later. A
     /// Release refused for E01 may still hold a good E02.

@@ -21,9 +21,6 @@ use crate::media_file;
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum ScanRefusalCause {
     /// Its folder reads and holds none of the media files recorded there: an unmounted disk.
-    // An older build stored `empty`, and `too_many_gone` for a Media path with some files left:
-    // that one is found loaded at the first look.
-    #[serde(alias = "empty", alias = "too_many_gone")]
     NoneFound {
         /// Media files recorded there.
         recorded: u32,
@@ -308,38 +305,4 @@ pub fn absent_by_refusal(
         })
         .map(|(id, _)| id)
         .collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn decoded(body: &serde_json::Value) -> KeptRefusal {
-        record::decode("library_scan_refusal", "standup", &body.to_string()).unwrap()
-    }
-
-    /// What older builds stored: every cause with its counts, and the two causes
-    /// `none_found` took over.
-    #[test]
-    fn a_refusal_an_older_build_kept_still_reads() {
-        let none_found = ScanRefusalCause::NoneFound { recorded: 100 };
-        for (cause, reads) in [
-            ("missing", ScanRefusalCause::Missing),
-            ("empty", none_found.clone()),
-            ("too_many_gone", none_found),
-        ] {
-            for limit in [json!({"max_gone_percent": 10}), json!({"max_gone": "10%"})] {
-                let mut body = json!({
-                    "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": cause,
-                    "reason": "media files are missing", "hint": "check it is mounted",
-                    "gone": 11, "recorded": 100,
-                });
-                let limit = limit.as_object().unwrap().clone();
-                body.as_object_mut().unwrap().extend(limit);
-                assert_eq!(decoded(&body).refusal.cause, reads, "{body}");
-            }
-        }
-    }
 }

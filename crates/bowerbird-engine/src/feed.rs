@@ -36,17 +36,16 @@ pub(crate) struct FeedRow {
     #[serde(with = "date::stored_option")]
     pub gap_opened_at: Option<i64>,
     /// While the last poll was refused for a spent daily quota, when that resets.
-    #[serde(default, with = "date::stored_option")]
+    #[serde(with = "date::stored_option")]
     pub quota_resets_at: Option<i64>,
     /// While the last poll was held back by a pause the site asked for, or by the Tracker's
     /// pace, when that ends.
-    #[serde(default, with = "date::stored_option")]
+    #[serde(with = "date::stored_option")]
     pub waits_until: Option<i64>,
     /// When it last started the staggered search.
-    #[serde(default, with = "date::stored_option")]
+    #[serde(with = "date::stored_option")]
     pub missing_searched_at: Option<i64>,
     /// The pages the last poll read; 0 before one did.
-    #[serde(default)]
     pub pages: u32,
 }
 
@@ -63,18 +62,18 @@ pub(crate) struct FeedRecord {
     pub failing_cause: Option<FailingCause>,
     /// When the first of its calls since its last answer went unanswered: kept by
     /// [`unanswered`] and [`answered`].
-    #[serde(default, with = "date::stored_option")]
+    #[serde(with = "date::stored_option")]
     pub unanswered_since: Option<i64>,
     /// When the last of those calls did: a search it owes an answer waits [`RETRY_SECONDS`]
     /// from it.
-    #[serde(default, with = "date::stored_option")]
+    #[serde(with = "date::stored_option")]
     pub unanswered_at: Option<i64>,
     /// When the first of its calls since its last answer was asked to wait: kept by
     /// [`refused`] and [`answered`].
-    #[serde(default, with = "date::stored_option")]
+    #[serde(with = "date::stored_option")]
     pub refused_since: Option<i64>,
     /// When a Feed poll, search or link last worked: kept by [`worked`].
-    #[serde(default, with = "date::stored_option")]
+    #[serde(with = "date::stored_option")]
     pub worked_at: Option<i64>,
 }
 
@@ -513,19 +512,6 @@ mod tests {
 
     fn names(read: &Read) -> Vec<&str> {
         read.releases.iter().map(|r| r.name.as_str()).collect()
-    }
-
-    #[test]
-    fn a_feed_stored_before_unanswered_since_decodes() {
-        let body = r#"{"indexer_id":"feed","row":{"cursor":null,"polled_at":"2026-12-14T23:00:00Z",
-            "error":"timed out","succeeded_at":null,"seen":0,"matched":0,"dropped":{},
-            "gap_opened_at":null},"failing":null,"failed_at":null,"failing_cause":null}"#;
-        let stored: FeedRecord = record::decode("feed", "feed", body).unwrap();
-        assert_eq!(
-            (stored.unanswered_since, stored.refused_since),
-            (None, None)
-        );
-        assert_eq!(stored.row.waits_until, None);
     }
 
     #[test]

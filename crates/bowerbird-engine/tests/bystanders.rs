@@ -270,7 +270,7 @@ impl Lib {
                     "media",
                     GONE,
                     FILM.len() as u64,
-                    r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
+                    r#"{"source":"web_dl","resolution":"720p","modifier":null,"three_d":false,"interlaced":false}"#,
                 )?;
                 Ok(want.title.id)
             })

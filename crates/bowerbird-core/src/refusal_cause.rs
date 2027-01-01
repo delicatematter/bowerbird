@@ -6,8 +6,6 @@ text_enum! {
     pub enum RefusalCause ("refusal cause") {
         /// The download client would not add it.
         NotAdded = "not_added",
-        /// The client reported the Download failed. Only stored Refusals say it.
-        Failed = "failed",
         /// Some bytes, then less than `downloads.least_daily_progress` a day for
         /// `downloads.stuck_after`. A pick may still take it.
         Stalled = "stalled",
@@ -61,7 +59,7 @@ text_enum! {
         /// fits none. A pick may still take it.
         Unsure = "unsure",
         /// The Title's Profile, changed while it downloaded, rules it out, and another
-        /// Release was found. The Release itself is refused only in what an older build stored.
+        /// Release was found. The Release itself is not refused.
         RuledOut = "ruled_out",
         /// Another Release its Title's Profile counts as better was found while it
         /// downloaded. The Release itself is not refused.
@@ -87,7 +85,6 @@ impl RefusalCause {
             | Self::RuledOut
             | Self::Bettered => true,
             Self::NotAdded
-            | Self::Failed
             | Self::Vanished
             | Self::Short
             | Self::Processor

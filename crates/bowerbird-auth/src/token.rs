@@ -35,7 +35,7 @@ pub fn metrics_alone(scopes: &BTreeSet<TokenScope>) -> bool {
     scopes.iter().eq([&TokenScope::Metrics])
 }
 
-/// Tokens not revoked, with their user's email. One from before scopes is not listed: it no
+/// Tokens not revoked, with their user's email. One without a scope is not listed: it no
 /// longer works.
 const SELECT: &str = "SELECT credential.id, credential.name, user.email, credential.added_at,
         credential.expires_at,
@@ -140,7 +140,7 @@ fn add_scope(connection: &Connection, id: &TokenId, scope: TokenScope) -> Result
     Ok(())
 }
 
-/// What the Token may do; empty for one from before scopes.
+/// What the Token may do; empty for one without a scope.
 pub fn scopes(connection: &Connection, id: &TokenId) -> Result<BTreeSet<TokenScope>, StoreError> {
     let listed = connection.query_row(
         "SELECT json_group_array(scope) FROM token_scope WHERE id = ?1",

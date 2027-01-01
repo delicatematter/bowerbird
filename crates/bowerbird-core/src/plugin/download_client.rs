@@ -265,7 +265,6 @@ pub struct DownloadProgress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slow: Option<Slow>,
     /// No part it is for is wanted any more: its job lets go of it at the worker's next round.
-    #[serde(default)]
     pub stopping: bool,
 }
 
@@ -397,22 +396,4 @@ pub struct DownloadFiles {
 pub enum RemoveFiles {
     Keep,
     Delete,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A Part's `download` written before the figures beyond speed and seconds left.
-    #[test]
-    fn a_stored_progress_without_the_newer_figures_reads() {
-        let stored = r#"{"client_download_id":"abc","part_ids":["part_0123456789abcdefg"],"state":"downloading",
-            "progress":0.5,"bytes":100,"bytes_done":50,"bytes_per_second":10,
-            "seconds_left":5,"message":null,"reported_at":"2026-12-13T03:43:47Z"}"#;
-        let progress: DownloadProgress = serde_json::from_str(stored).unwrap();
-        assert_eq!(progress.figures.bytes_done, Some(50));
-        assert_eq!(progress.figures.seeders, None);
-        assert_eq!(progress.figures.reported_state, None);
-        assert_eq!(progress.stuck, None);
-    }
 }

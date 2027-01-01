@@ -142,7 +142,8 @@ fn uhd(first: &str, second: &str) -> Value {
 #[tokio::test(start_paused = true)]
 async fn a_saved_profile_that_rates_the_held_file_higher_ends_the_shadow_choice() {
     let h = Harness::shadow(uhd("2160p", "1080p"));
-    let quality = json!({"source": "web_dl", "resolution": "1080p"});
+    let quality =
+        json!({"source": "web_dl", "resolution": "1080p", "three_d": false, "interlaced": false});
     h.held_film("uhd", quality, 5).await;
     let start = now();
     h.run(start).await;
@@ -187,7 +188,8 @@ const HDR: &str = "Lark.Meadow.2021.2160p.WEB-DL.HDR10.x265-GRP";
 #[tokio::test(start_paused = true)]
 async fn a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice() {
     let h = Harness::shadow(hdr());
-    let quality = json!({"source": "web_dl", "resolution": "2160p"});
+    let quality =
+        json!({"source": "web_dl", "resolution": "2160p", "three_d": false, "interlaced": false});
     h.held_film("hdr", quality, 30).await;
     let start = now();
     h.run(start).await;
@@ -228,42 +230,44 @@ async fn a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice() {
     assert_eq!(h.shadowed().await, [HDR], "recorded once");
 }
 
-/// A choice whose step an earlier build stored without a Comparison is judged again at the
-/// next start, which writes it with one. A start after that writes nothing.
+/// A waiting choice is judged again at the next start, as its rules or the code may have
+/// changed: a stored step that says another score for the held file gets a new one beside it.
+/// A start that judges the same writes nothing.
 #[tokio::test(start_paused = true)]
-async fn a_step_stored_without_a_comparison_is_judged_again_at_start() {
-    let mut h = Harness::shadow(uhd("2160p", "1080p"));
-    let quality = json!({"source": "web_dl", "resolution": "1080p"});
-    h.held_film("uhd", quality, 5).await;
+async fn a_waiting_choice_is_judged_again_once_at_each_start() {
+    let mut h = Harness::shadow(hdr());
+    let quality =
+        json!({"source": "web_dl", "resolution": "2160p", "three_d": false, "interlaced": false});
+    h.held_film("hdr", quality, 30).await;
     let start = now();
     h.run(start).await;
-    h.chosen(UHD, 20, start + MINUTE).await;
+    h.chosen(HDR, 18, start + MINUTE).await;
+    let held = |judged: &[Value]| {
+        judged.last().unwrap()["detail"]["compared"][0]["held"]["score"]["total"].clone()
+    };
+    assert_eq!(held(&h.judged(HDR).await), 933);
     h.store
         .call(|c| {
-            c.execute(
-                "UPDATE step_result SET body = json_remove(body, '$.detail.compared')",
-                [],
-            )?;
+            let sql = "UPDATE step_result
+                       SET body = json_set(body, '$.detail.compared[0].held.score.total', 700)
+                       WHERE json_type(body, '$.detail.compared') = 'array'";
+            assert_eq!(c.execute(sql, [])?, 1);
             Ok(())
         })
         .await
         .unwrap();
-    // Not judged again without a change in this process.
     h.run(start + 5 * MINUTE).await;
-    let before = h.judged(UHD).await;
-    assert_eq!(before.last().unwrap()["detail"].get("compared"), None);
+    let before = h.judged(HDR).await;
+    assert_eq!(held(&before), 700, "not judged again without a change");
 
     h.rig.restart();
     h.run(start + 10 * MINUTE).await;
-    let judged = h.judged(UHD).await;
+    let judged = h.judged(HDR).await;
     assert_eq!(judged.len(), before.len() + 1, "{judged:?}");
-    let compared = &judged.last().unwrap()["detail"]["compared"];
-    assert_eq!(compared[0]["reason"], "level_up", "{compared}");
+    assert_eq!(held(&judged), 933);
 
     h.rig.restart();
     h.run(start + 15 * MINUTE).await;
-    assert_eq!(h.judged(UHD).await.len(), judged.len(), "nothing new");
-    let job = h.chosen_job().await;
-    assert_eq!(job["job"]["stage"], "fetch", "{job}");
-    assert_eq!(h.shadowed().await, [UHD]);
+    assert_eq!(h.judged(HDR).await.len(), judged.len(), "nothing new");
+    assert_eq!(h.shadowed().await, [HDR], "the choice stands");
 }

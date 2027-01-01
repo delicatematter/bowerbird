@@ -20,7 +20,6 @@ use serde_json::{Value, json};
 pub const TABLES: Tables = Tables {
     area: "onboarding",
     sql: include_str!("onboarding/tables.sql"),
-    at_open: None,
 };
 
 pub fn register(

@@ -84,8 +84,6 @@ text_enum! {
         LeadsOutside = "leads_outside",
         /// A film or show no Title has: `library_adopt` imports it.
         NotImported = "not_imported",
-        /// A new file an older build left alone; the next scan lists it again.
-        AutoAdoptOff = "auto_adopt_off",
         /// Ignored at the last scan, not since: the next scan takes it in or lists
         /// it.
         Unscanned = "unscanned",

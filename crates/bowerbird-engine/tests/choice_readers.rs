@@ -452,7 +452,7 @@ async fn an_open_wants_file_in_a_language_with_fewer_points_takes_the_most_from_
             .call(move |c| {
                 let part = want::parts(c, &id)?.remove(0).id;
                 want::set_part_state(c, &part, PartState::Available)?;
-                let quality = r#"{"source":"web_dl","resolution":"2160p"}"#;
+                let quality = r#"{"source":"web_dl","resolution":"2160p","three_d":false,"interlaced":false}"#;
                 let file = common::hold(c, &part, "films", path, 20 * GB, quality)?;
                 c.execute(
                     "UPDATE media_file SET body = json_set(body, '$.release_name', ?2)

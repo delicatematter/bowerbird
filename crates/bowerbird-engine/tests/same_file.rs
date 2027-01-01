@@ -24,7 +24,8 @@ const NAME: &str = "Glass.Orchard.2019.1080p.BluRay.x264-OFT";
 const HELD: u64 = 10_000_000_000;
 
 const PATH: &str = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
-const QUALITY: &str = r#"{"source":null,"resolution":"1080p","modifier":null}"#;
+const QUALITY: &str =
+    r#"{"source":null,"resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#;
 
 /// A torrent of episodes 1 on, as long as `videos`, and a .nfo; of an archive alone with none.
 fn torrent(videos: &[u64]) -> TorrentFile {

@@ -165,14 +165,14 @@ impl Harness {
     }
 
     async fn hold_bytes(&self, resolution: &str, bytes: u64) {
-        let quality = json!({"source": "blu_ray", "resolution": resolution});
+        let quality = json!({"source": "blu_ray", "resolution": resolution, "three_d": false, "interlaced": false});
         self.hold_quality(quality, bytes).await;
     }
 
     /// The episode's file on disk, `gb` GB of 2160p web: `hdr` as its record holds it, and
     /// `read` when a scan has read its headers, which gave its picture and stated its color.
     async fn hold_2160p(&self, gb: u64, hdr: Option<&str>, read: bool) {
-        let quality = json!({"source": "web_dl", "resolution": "2160p", "hdr": hdr});
+        let quality = json!({"source": "web_dl", "resolution": "2160p", "three_d": false, "interlaced": false, "hdr": hdr});
         self.hold_quality(quality, gb * GB).await;
         if read {
             self.headers_read(true).await;

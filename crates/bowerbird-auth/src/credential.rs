@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 /// `kind` `session` or `token`. The ids check their
 /// prefix, so a Session's `jti` never reads as a Token's. Unknown fields are refused.
 /// A Token's scopes are rows, not claims: a change counts at its next call.
-/// A Session from before `by_oidc` reads as made with a password.
+/// A Session without `by_oidc` was made with a password.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "aud", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Claims {
@@ -149,18 +149,17 @@ mod tests {
         );
     }
 
-    /// A Session from before it said how it was made counts as made with a password.
     #[test]
     fn a_session_that_does_not_say_how_it_was_made_reads_as_password() {
         let sub = UserId::generate();
         let jti = SessionId::generate();
-        let older = serde_json::json!({"aud": "ui", "sub": sub, "jti": jti, "exp": 1});
-        let read: Claims = serde_json::from_value(older.clone()).unwrap();
+        let plain = serde_json::json!({"aud": "ui", "sub": sub, "jti": jti, "exp": 1});
+        let read: Claims = serde_json::from_value(plain.clone()).unwrap();
         assert!(
             matches!(read, Claims::Ui { by_oidc: false, .. }),
             "{read:?}"
         );
-        let mut oidc = older;
+        let mut oidc = plain;
         oidc["by_oidc"] = true.into();
         let read: Claims = serde_json::from_value(oidc).unwrap();
         assert!(matches!(read, Claims::Ui { by_oidc: true, .. }), "{read:?}");

@@ -203,7 +203,7 @@ mod tests {
         Score {
             total,
             parts: vec![ScorePart {
-                point: Point::OnTarget.into(),
+                point: Point::OnTarget,
                 language: None,
                 points: total,
             }],
@@ -366,7 +366,7 @@ mod tests {
         assert_eq!(
             full_season,
             [&ScorePart {
-                point: Point::FullSeason.into(),
+                point: Point::FullSeason,
                 language: None,
                 points: 1000
             }]

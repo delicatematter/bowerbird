@@ -133,7 +133,14 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
                     continue;
                 };
                 let part = want::film_part(c, &title)?;
-                common::hold(c, &part, media_path, &format!("file_{n}"), 1, "{}")?;
+                common::hold(
+                    c,
+                    &part,
+                    media_path,
+                    &format!("file_{n}"),
+                    1,
+                    common::NOT_READ,
+                )?;
             }
             Ok(())
         })

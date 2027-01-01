@@ -127,7 +127,7 @@ impl Lib {
                 .call(move |c| {
                     let part = want::parts(c, &title)?.remove(0);
                     want::set_part_state(c, &part.id, PartState::Available)?;
-                    let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
+                    let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null,"three_d":false,"interlaced":false}"#;
                     common::hold(c, &part.id, "media", path, bytes as u64, quality)
                 })
                 .await

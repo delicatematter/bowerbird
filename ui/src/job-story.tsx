@@ -30,8 +30,7 @@ import {
 
 type Judged = Extract<StepDetail, { name: "judged" }>;
 type Chosen = Extract<StepDetail, { name: "chosen" }>;
-// The stored step keeps its old name.
-type ChoosingStep = Extract<StepDetail, { name: "collecting" }>;
+type ChoosingStep = Extract<StepDetail, { name: "choosing" }>;
 type MissedStep = Extract<StepDetail, { name: "missed" }>;
 
 /** An open Job choosing, with its Want's Profile for the Level words. */
@@ -88,13 +87,13 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
   const offered = gather(steps);
   const chosenStep = steps.find((step) => step.detail?.name === "chosen");
   const chosen = chosenStep?.detail as Chosen | undefined;
-  const choosingStep = steps.find((step) => step.detail?.name === "collecting")?.detail as ChoosingStep | undefined;
+  const choosingStep = steps.find((step) => step.detail?.name === "choosing")?.detail as ChoosingStep | undefined;
   const missed = steps.find((step) => step.detail?.name === "missed")?.detail as MissedStep | undefined;
   const scored = chosen?.score && packApart(chosen.score);
   const picked = chosenStep && offered.find((o) => sameRelease(o.name, chosenStep.release_name));
   // Decide's own failures, then Fetch, Process and Place.
   const rest = steps.filter(
-    (step) => step.detail == null || ["missed", "needs_help", "canceled", "file_compared", "not_placed", "cross_seeded"].includes(step.detail.name),
+    (step) => step.detail == null || ["missed", "canceled", "file_compared", "not_placed", "cross_seeded"].includes(step.detail.name),
   );
   return (
     <>
@@ -282,23 +281,6 @@ function Outcome({ step }: { step: StepResult }) {
     return (
       <>
         <TrackerName id={step.detail.indexer_id} /> · {shownError(step.reason)}
-      </>
-    );
-  }
-  if (step.detail?.name === "needs_help") {
-    return (
-      <>
-        {shownError(step.reason)}
-        <details>
-          <summary>{countOf(step.detail.release_names.length, "release")}</summary>
-          <ul>
-            {step.detail.release_names.map((name, at) => (
-              <li key={at}>
-                <ReleaseName name={name} />
-              </li>
-            ))}
-          </ul>
-        </details>
       </>
     );
   }

@@ -20,7 +20,8 @@ use common::{GB, Rig, World, agent, levels, now, release_from};
 use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
-const QUALITY: &str = r#"{"resolution":"1080p","source":"web_dl"}"#;
+const QUALITY: &str =
+    r#"{"resolution":"1080p","source":"web_dl","three_d":false,"interlaced":false}"#;
 
 struct Harness {
     rig: Rig,

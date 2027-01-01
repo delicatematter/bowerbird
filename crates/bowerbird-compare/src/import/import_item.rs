@@ -449,8 +449,7 @@ pub fn import_item(
         }
         return Ok(brought);
     };
-    // A Locked with no Profile stands, as a cancel does: a person's, or an older build's
-    // import's, which nothing tells apart.
+    // A Locked with no Profile stands, as a cancel does.
     if title.locked && title.profile_id.is_none() {
         brought.counts.skipped_by = BTreeMap::from([(SkipReason::Locked, 1)]);
         brought.skipped = Some(SkipReason::Locked);
@@ -1646,8 +1645,8 @@ mod tests {
     }
 
     /// A seasonless Part holds two files of the same bare number; Sonarr names one. The
-    /// Part still holds the other, so it stays, `available`. A scan records only the first,
-    /// so the second is a record from before that.
+    /// Part still holds the other, so it stays, `available`. A scan records only the first;
+    /// the second is recorded by hand.
     #[tokio::test]
     async fn a_seasonless_part_that_still_holds_a_file_stays() {
         with_store(|connection| {
@@ -2268,17 +2267,13 @@ mod tests {
 
     const TIDE_MILL: &str = "Tide Mill (1999)/Tide Mill (1999).mkv";
 
-    /// Locked beside a Profile stands at every run, whether an older build's import set it or
-    /// a person did; so does a person's off.
+    /// Locked beside a Profile stands at every run; so does a person's off.
     #[tokio::test]
     async fn an_import_changes_no_locked_beside_a_profile() {
         with_store(|connection| {
             let item = film("Tide Mill", 77, true);
             let (title, _) = run_held(connection, &item, TIDE_MILL)?;
             assert!(!title.locked, "comes in unlocked");
-            want::set_locked_in(connection, &title.id, true)?;
-            let (title, counts) = run_held(connection, &item, TIDE_MILL)?;
-            assert!(title.locked, "an older import's: {counts:?}");
             for locked in [true, false] {
                 let change = want::TitleChange {
                     locked: Some(locked),

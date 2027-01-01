@@ -32,11 +32,11 @@ use serde_json::json;
 const TMDB: u64 = 900_301;
 const TVDB: u64 = 99;
 /// The scan's S01E02 and the Want's.
-const THEIRS: &str = "films/Tin Orchard (2024) [tvdbid-99]/Season 01/Tin Orchard - S01E02.mkv";
+const THEIRS: &str = "films/Tin Orchard (2021) [tvdbid-99]/Season 01/Tin Orchard - S01E02.mkv";
 const OURS: &str = "films/Tin Orchard (2024)/Season 01/Tin Orchard - S01E02.mkv";
 /// The scan's S01E02 by air date, and its S02E01.
-const AIRED: &str = "films/Tin Orchard (2024) [tvdbid-99]/Season 01/Tin Orchard - 2024-01-02.mkv";
-const S02E01: &str = "films/Tin Orchard (2024) [tvdbid-99]/Season 02/Tin Orchard - S02E01.mkv";
+const AIRED: &str = "films/Tin Orchard (2021) [tvdbid-99]/Season 01/Tin Orchard - 2024-01-02.mkv";
+const S02E01: &str = "films/Tin Orchard (2021) [tvdbid-99]/Season 02/Tin Orchard - S02E01.mkv";
 
 /// Looks the show up with its TVDB id, which the first match did not have.
 struct Source(TitleMetadata);
@@ -542,8 +542,7 @@ async fn match_scanned(
 /// Both Titles hold a file for S01E02: they stay two, and the scan's stays unmatched under one
 /// `not_merged` naming the Want's, however often it is tried. The refusal names the
 /// Title it already is by name, never by its id. The Warning serves its reason as a
-/// constant beside the words; a row an older build stored, with only the words, serves
-/// `kept_apart`.
+/// constant beside the words.
 #[tokio::test(start_paused = true)]
 async fn an_adopted_title_stays_apart_when_both_hold_the_same_episode() {
     let world = World::new();
@@ -570,17 +569,6 @@ async fn an_adopted_title_stays_apart_when_both_hold_the_same_episode() {
     let words = Some("both hold or fetch S01E02");
     assert_eq!(open[0].reason.as_deref(), words, "tried again");
     assert_eq!(open[0].kept_apart, Some(KeptApart::BothHold));
-
-    (rig.store)
-        .call(|c| {
-            let sql = "UPDATE warning SET body = json_remove(body, '$.kept_apart')";
-            Ok(c.execute(sql, [])?)
-        })
-        .await
-        .unwrap();
-    let open = rig.open_warnings(WarningKind::NotMerged).await;
-    assert_eq!(open[0].kept_apart, Some(KeptApart::KeptApart), "older row");
-    assert_eq!(open[0].reason.as_deref(), words, "older row");
 }
 
 /// A person's choice on the scan's Title keeps it apart, though no episode meets. Once it is
@@ -606,7 +594,7 @@ async fn an_adopted_title_a_person_chose_for_stays_apart_until_the_choice_is_und
     let open = rig.open_warnings(WarningKind::NotMerged).await;
     assert_eq!(open.len(), 1, "locked");
     let reason = open[0].reason.as_deref();
-    assert_eq!(reason, Some("Tin Orchard (2024) is locked"));
+    assert_eq!(reason, Some("Tin Orchard (2021) is locked"));
 
     let id = scanned.clone();
     (rig.store)
@@ -633,7 +621,10 @@ async fn a_moved_episode_the_want_takes_is_missing_and_an_unlisted_one_stays_ski
     let (bus, id) = (rig.bus.clone(), scanned.clone());
     (rig.store)
         .call(move |c| {
-            let metadata = listing(5, None, Some(TVDB));
+            let metadata = TitleMetadata {
+                year: Some(2021),
+                ..listing(5, None, Some(TVDB))
+            };
             let today = bowerbird_core::date::today();
             want::match_adopted(c, &bus, &id, &metadata, None, &today, None)
         })
@@ -687,7 +678,7 @@ async fn an_episode_both_titles_hold_or_one_holds_twice_keeps_them_apart() {
         (
             vec![THEIRS, AIRED],
             None,
-            "Tin Orchard (2024) holds S01E02 twice",
+            "Tin Orchard (2021) holds S01E02 twice",
         ),
     ] {
         for refreshed in [false, true] {

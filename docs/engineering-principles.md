@@ -23,12 +23,12 @@ A rule that a machine can check is checked by one, and breaking it stops the wor
 - **Means:** Clippy refuses a raw file delete or rename outside the two guards. A test fails when a statement in `BEHAVIORS.md` names a test that does not exist. A wrong value in a setting stops the start.
 - **Not:** A promise to be careful. More text about a rule that was already broken. A check nobody has seen fail.
 
-## E4. Stored data outlives the build
+## E4. A stored row has one form
 
-What an older build stored must read in every later one.
+The code knows only the form in which today's build stores a row.
 
-- **Means:** A new field gets a default, and that default stays forever. A test starts the current binary on an old store and reads every row back. Nothing enters the store before it passes its checks.
-- **Not:** A renamed field that old rows no longer match. A missing value read as permission.
+- **Means:** Before v1 a stored form may change. The pull request that changes it gives the SQL that brings an installed store to the new form. Nothing enters the store before it passes its checks.
+- **Not:** A default, an alias or a rewrite at start for what an older build stored. A missing value read as permission.
 
 ## E5. Test the logic, fast
 

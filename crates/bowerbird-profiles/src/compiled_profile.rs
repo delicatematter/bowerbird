@@ -1035,11 +1035,8 @@ mod tests {
             );
             seen.push(reason);
         }
-        // Decide's own, and the three no comparison gives any more.
+        // Decide's own.
         let decide = [
-            ComparisonReason::LanguageUp,
-            ComparisonReason::LanguageDown,
-            ComparisonReason::Done,
             ComparisonReason::HeldIncomplete,
             ComparisonReason::FileShared,
             ComparisonReason::Picked,

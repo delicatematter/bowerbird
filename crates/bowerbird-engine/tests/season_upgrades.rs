@@ -84,7 +84,7 @@ impl Harness {
                     want::set_part_state(c, &part.id, PartState::Available)?;
                     let number = part.number.unwrap();
                     let path = format!("Quiet Harbor (2024)/Season 01/S01E{number:02}.mkv");
-                    let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+                    let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#;
                     common::hold(c, &part.id, "shows", &path, 1000, quality)?;
                 }
                 Ok(parts.into_iter().map(|part| part.id).collect())

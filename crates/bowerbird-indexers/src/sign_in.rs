@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::capabilities::Capabilities;
 use crate::days_sign_ins::{self, DaysSignIns};
 use crate::link_access::LinkAccess;
-use crate::sign_in_hold::{self, Hold, HoldWhy, SignInHold, SignInHoldRecord};
+use crate::sign_in_hold::{self, Hold, SignInHold, SignInHoldRecord};
 
 /// Form sign-ins an Indexer may make in a UTC day, besides the one after each start.
 /// Each is a few Site requests counted against the daily quota, and sites lock
@@ -167,14 +167,6 @@ impl SiteSessions {
             })
             .await?;
         let held = match stored {
-            // An older build held a sign-in the site never answered: no answer holds now.
-            Some(stored) if stored.hold().why == HoldWhy::Unanswered => {
-                let id = indexer_id.clone();
-                (self.store)
-                    .call(move |c| sign_in_hold::delete(c, &id))
-                    .await?;
-                None
-            }
             Some(stored) if stored.made_with(access).await? => Some(stored.hold()),
             Some(_) => {
                 let id = indexer_id.clone();
@@ -724,44 +716,6 @@ mod tests {
             .await;
         let again = sessions.count_sign_in(&id, &mut session, 10).await.unwrap();
         assert!(matches!(again, Some(SignInKind::Free)), "given back");
-    }
-
-    /// Stored records are forever: an older build held a sign-in its site never answered.
-    #[tokio::test]
-    async fn a_hold_stored_as_unanswered_is_lifted_at_start() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap();
-        let sessions = SiteSessions::new(store.clone(), bowerbird_secrets::testing::secrets().1);
-        let id = IndexerId::new("site");
-        let access = Access::default().with("password", "one");
-        let hold = |why| Hold {
-            error: OperationError::new(
-                ErrorKind::Unavailable,
-                "tracker.example: connection closed",
-            ),
-            since: 1_766_276_902,
-            why,
-        };
-        for (why, held) in [(HoldWhy::Unanswered, false), (HoldWhy::Unexpected, true)] {
-            let stored = SignInHoldRecord::new(&id, &hold(why), &access)
-                .await
-                .unwrap();
-            store
-                .call(move |c| sign_in_hold::write(c, &stored))
-                .await
-                .unwrap();
-            let mut session = SiteSession::default();
-            sessions
-                .settle(&id, &mut session, &access, &AdapterId::new("form"))
-                .await
-                .unwrap();
-            assert_eq!(session.held.is_some(), held, "{why:?}");
-            let read = store.call({
-                let id = id.clone();
-                move |c| Ok(sign_in_hold::read(c, &id)?.is_some())
-            });
-            assert_eq!(read.await.unwrap(), held, "{why:?}");
-        }
     }
 
     #[test]

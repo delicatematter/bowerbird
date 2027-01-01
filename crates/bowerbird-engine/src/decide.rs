@@ -3089,7 +3089,7 @@ mod tests {
             let refused = names.iter().map(|name| Refused {
                 release_name: name.to_ascii_lowercase(),
                 reason: "stalled: no data for 20 minutes".into(),
-                cause: None,
+                cause: bowerbird_core::RefusalCause::Stalled,
                 blocked: false,
                 unsure: false,
                 link_of: None,
@@ -3447,10 +3447,7 @@ mod tests {
             ..title()
         };
         let (judged, best) = run_listed(&film, &profile, held, (&none, lists), &order, vec![one]);
-        let reason = (judged[0].compared.first()).and_then(|one| match one.reason {
-            bowerbird_core::Word::Known(reason) => Some(reason),
-            bowerbird_core::Word::Retired(_) => None,
-        });
+        let reason = (judged[0].compared.first()).map(|one| one.reason);
         (best.is_some(), reason, judged[0].same.whole())
     }
 

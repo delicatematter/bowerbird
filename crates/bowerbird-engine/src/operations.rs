@@ -2018,8 +2018,7 @@ pub struct JobSummary {
     /// A canceled job whose parts another job took (its `step aside` step). It reads Taken
     /// over, not Canceled.
     pub taken_over: Option<JobTakenOver>,
-    /// Its newest step result other than the bare `needs help` marker and those of
-    /// cross-seeds: what an ended job ended on, and why.
+    /// Its newest step result but those of cross-seeds: what an ended job ended on, and why.
     pub last_step: Option<StepResult>,
     /// The chosen release's tracker.
     pub indexer_id: Option<IndexerId>,
@@ -2159,7 +2158,6 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
     for JobRow {
         job,
         release,
-        replaced,
         replaced_files,
         ..
     } in rows
@@ -2176,16 +2174,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
                 .and_then(|release| release.bytes)
                 .map(Size::from_bytes),
             release_quality: release.map(|release| parser.parse_release(&release).quality),
-            replaced: if replaced_files.is_empty() {
-                // A Job recorded by an older build: its rows, none taken over.
-                let mut files = Vec::new();
-                for file in media_file::of_ids(connection, &replaced)? {
-                    job::add_replaced(&mut files, job::replaced_file(&file));
-                }
-                files
-            } else {
-                replaced_files
-            },
+            replaced: replaced_files,
             refusals: job::refusals(connection, &job.id)?,
             canceled: canceled(connection, &job, last_step.as_ref())?,
             taken_over: taken_over(connection, &job, last_step.as_ref())?,
@@ -2626,6 +2615,7 @@ mod tests {
                         &NewMediaFile {
                             quality: serde_json::from_value(serde_json::json!({
                                 "source": "blu_ray", "resolution": resolution,
+                                "three_d": false, "interlaced": false,
                             }))?,
                             ..NewMediaFile::new(
                                 part_id.clone(),
@@ -2746,6 +2736,7 @@ mod tests {
                         &NewMediaFile {
                             quality: serde_json::from_value(serde_json::json!({
                                 "source": "web_dl", "resolution": resolution,
+                                "three_d": false, "interlaced": false,
                             }))?,
                             ..NewMediaFile::new(
                                 part_id,
@@ -2968,6 +2959,7 @@ mod tests {
                         &NewMediaFile {
                             quality: serde_json::from_value(serde_json::json!({
                                 "source": "blu_ray", "resolution": "1080p",
+                                "three_d": false, "interlaced": false,
                             }))?,
                             ..NewMediaFile::new(
                                 part_id,
@@ -3165,6 +3157,7 @@ mod tests {
                             connection,
                             &NewMediaFile { quality: serde_json::from_value(serde_json::json!({
                                     "source": "web_dl", "resolution": resolution,
+                                    "three_d": false, "interlaced": false,
                                 }))?, ..NewMediaFile::new(part_id, MediaPathId::new("tv"), LibraryPath::new(format!(
                                     "Show {n}/Show.{n}.S01E0{episode}.{resolution}.WEB-DL-GRP.mkv"
                                 )), 1_000_000_000) },
@@ -3337,6 +3330,7 @@ mod tests {
                                 &NewMediaFile {
                                     quality: serde_json::from_value(serde_json::json!({
                                         "source": "web_dl", "resolution": "720p",
+                                        "three_d": false, "interlaced": false,
                                     }))?,
                                     ..NewMediaFile::new(
                                         part_id,

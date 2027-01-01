@@ -17,7 +17,7 @@ import type {
 import { isShow } from "./words.ts";
 
 /** A film or show, or a video a person can say is one. The rest cannot be imported as it lies. */
-const IMPORTABLE: Unmatchable[] = ["not_imported", "no_title", "no_year", "no_episode", "no_show_folder", "auto_adopt_off", "unscanned"];
+const IMPORTABLE: Unmatchable[] = ["not_imported", "no_title", "no_year", "no_episode", "no_show_folder", "unscanned"];
 
 export const isImportable = (row: Pick<Listed, "reason">) => IMPORTABLE.includes(row.reason);
 

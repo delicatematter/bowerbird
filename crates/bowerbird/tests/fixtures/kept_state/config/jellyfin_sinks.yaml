@@ -1,5 +1,0 @@
-version: 1
-jellyfin_sinks:
-  home:
-    url: http://127.0.0.1:9/
-    api_key: jellyfin_sink.home.api_key

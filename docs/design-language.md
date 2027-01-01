@@ -460,7 +460,7 @@ What `design-check` lets through, each with its reason:
 | `fold` | `src/action-list.tsx` | What an action will do: a row per group, each opening to its lines |
 | `fold` | `src/comparison.tsx` | A comparison, open until closed |
 | `fold` | `src/pages/Compare.tsx` | A job's steps in an opened row: a row where Bowerbird did worse opens by itself, and its steps would push the next titles off the window. In a row a person opens they show |
-| `fold` | `src/job-story.tsx (2)` | A long list of release names inside an opened job |
+| `fold` | `src/job-story.tsx` | A long list of release names inside an opened job |
 | `fold` | `src/pages/ScanStep.tsx` | The paths an import left out |
 | `fold` | `src/pages/TitleHistory.tsx` | A title's old jobs, as the agreed title page has them |
 | `save` | `src/preview-dialog.tsx` | The button answers a dialog; the request is sent by a SaveButton |

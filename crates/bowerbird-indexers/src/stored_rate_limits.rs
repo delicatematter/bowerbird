@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 pub const TABLES: Tables = Tables {
     area: "indexers",
     sql: include_str!("../tables.sql"),
-    at_open: None,
 };
 
 /// An `indexer_rate_limit` body.
@@ -182,32 +181,6 @@ mod tests {
             ),
             "{error}"
         );
-    }
-
-    /// A row written before `quota_made`: every charged call reads as reserved.
-    #[tokio::test]
-    async fn a_body_without_calls_made_reads_them_as_reserved() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store(&dir);
-        let now = date::timestamp(date::now_seconds());
-        let today = &now[..10];
-        let body = format!(
-            r#"{{"indexer_id":"indexer_a","state":{{"due_at":"1970-01-01T00:00:00Z","paused_until":null,"quota_day":"{today}","quota_used":3}}}}"#
-        );
-        store
-            .call(move |c| {
-                c.execute(
-                    "INSERT INTO indexer_rate_limit (indexer_id, body) VALUES ('indexer_a', ?1)",
-                    [body],
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-
-        let key = RateLimitKey::Indexer(IndexerId::new("indexer_a"));
-        let quota = client(store, &key).quota(&key).await.unwrap();
-        assert_eq!((quota.used, quota.reserved, quota.left()), (0, 3, 7));
     }
 
     #[tokio::test]
